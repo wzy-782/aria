@@ -74,6 +74,7 @@ public final class AriaProtocolModels {
         public ItemStackSummary chest;
         public ItemStackSummary legs;
         public ItemStackSummary feet;
+        public List<ItemStackSummary> accessories = new ArrayList<>();
     }
 
     public static final class NearbySummary {

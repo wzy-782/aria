@@ -2,14 +2,14 @@
 
 **Aria** 是一位面向单人 Minecraft Java Edition（`1.21.1` / NeoForge）的旅行制图师同伴。她不是照本宣科的固定攻略机器人，也不是会越权执行指令的自动化外挂，而是记住当前存档里真正发生过的发现、翻车和约定，在玩家问出 **“我们接下来干嘛？”** 时结合眼下处境商量下一步的同行者。
 
-> **状态说明（诚实边界）**：本仓库已完成全部后端、规划/记忆、工具/MCP 适配、NeoForge 1.21.1 模组编译与打包、全套 137 项自动化测试（后端 79 + QA 黑盒场景 A–H 32 + Gradle JUnit 26）及 Java↔Python 跨进程回环桥接实测。受限于当前无桌面（headless Linux）构建环境，**Windows 11 真实图形客户端渲染/中文 IME 输入**、**运行中 Minecraft + McInsight 模组联调**、以及**付费云端大模型实机对话质量评估**均明确留待你在本机按文末清单验收，绝不以模拟测试冒充实机已通过。
+> **状态说明（诚实边界）**：本仓库已完成全部后端、数据保真修复（全 36+ 背包紧凑传输、组件/Curios 采集、按需 `inspect_item`、显式截断 `completeness` 提示）、NeoForge `1.21.1`（`21.1.268`）模组编译打包、**L1–L4 四层自动化验证框架（共 210 项自动化检查全绿，含真实无头 NeoForge GameTestServer 加载 22 个真实模组 / 2,749 个真实注册物品实测）** 及 Java↔Python 跨进程回环桥接实测。受限于无头 Linux 构建环境，**Windows 11 图形客户端渲染/中文 IME 输入**、**客户端侧 McInsight HTTP 联调（`Dist.CLIENT`）**、以及**付费云端大模型实机对话质量评估（`--live`）** 仍需你在本机按文末清单验收。详细测试与复现指南见 [TESTING.md](TESTING.md)。
 
 ---
 
 ## 1. 环境要求
 
 - **操作系统**：Windows 11（默认运行环境；同时支持 Linux 无头开发与测试）
-- **Minecraft / 加载器**：Minecraft Java Edition `1.21.1` + NeoForge `21.1.x`（本仓构建验证版本 `21.1.176`）
+- **Minecraft / 加载器**：Minecraft Java Edition `1.21.1` + NeoForge `21.1.x`（本仓构建与实测验证版本 `21.1.268`）
 - **Java**：JDK `21`（仅在从源码重新编译模组或运行游戏时需要；仓库已附带 `mod/gradlew.bat`）
 - **Python**：`3.11+`（使用项目内 `.venv`，不修改全局环境）
 - **Node.js（可选）**：`22.12+`（仅在使用 `McInsightMCP` 读取整合包实时配方/指南书时需要；缺少 Node 或 McInsight 时自动降级到 Aria 模组自带的基础快照）
@@ -124,26 +124,43 @@ $env:ARIA_LLM_API_KEY       = "你的真实API_Key"
 ./scripts/build_mod.sh
 ```
 
-### 自动化测试与能力探测
+### 自动化测试、L3 真实 Minecraft GameTest 与 L4 评测（完整命令见 [TESTING.md](TESTING.md)）
+
+```powershell
+# Windows 11 一键运行 L1/L2 后端与数据保真 + QA A–H + Verifier 反例 + L4 离线演练 + Java JUnit（零付费）
+.\scripts\run_tests.ps1
+
+# 附带 L3 真实 NeoForge 1.21.1 GameTestServer（含 22 个真实隔离模组）与跨进程桥接测试
+.\scripts\run_tests.ps1 -IncludeGameTest -DownloadGameTestMods -IncludeBridgeE2E
+```
 
 ```bash
-# 1. 全量后端单元测试（合约 + BE + PLAN + TOOLS）
+# Linux 一键运行全部离线测试（加 --gametest --bridge-e2e 可同步跑 L3 真实 GameTest 与跨进程桥接）
+./scripts/run_tests.sh --bridge-e2e
+
+# 1. 全量后端单测与数据保真测试（合约 + BE + PLAN + TOOLS + Fidelity = 98 项）
 .venv/bin/pytest -v backend/tests/
 
-# 2. 独立 QA 黑盒验收矩阵（覆盖 SPEC.md 场景 A–H，严格模式不允许跳过）
+# 2. 独立 QA 黑盒验收矩阵（场景 A–H，32 项）与 Verifier 独立反例集（26 项）
 .venv/bin/python qa/run_qa.py --strict
+.venv/bin/pytest -v qa/verification/
 
-# 3. 跨进程真实桥接联调（已编译 Java 模组 JAR <-> 实时 Python FastAPI 后端）
-.venv/bin/python scripts/verify_bridge_roundtrip.py
+# 3. L3 真实 Minecraft NeoForge 1.21.1 GameTestServer（22 真实模组 / 2,749 物品）
+.venv/bin/python scripts/setup_gametest_mods.py --verify-only
+(cd mod && JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test runGameTestServer --no-daemon)
 
-# 4. McInsightMCP 能力探测（模拟协议 vs 真实 Node MCP 进程握手）
+# 4. L4 60 场景动态规划评测集校验与零费用离线演练（绝不将假模型分数冒充真实模型能力）
+.venv/bin/pytest -v eval/tests/
+.venv/bin/python -m eval.cli validate
+.venv/bin/python -m eval.cli dry-run --out-dir reports/evaluation
+
+# 5. 可选付费云端模型单模型 / 多模型对比评测（默认绝不自动执行，须显式传 --live 与 API Key）
+# ARIA_LLM_API_KEY=... .venv/bin/python -m eval.cli run --model gpt-4.1-mini --endpoint https://api.openai.com/v1 --api-key-env ARIA_LLM_API_KEY --live --out-dir reports/evaluation/live_run
+
+# 6. McInsightMCP 能力探测与跨进程桥接联调
 .venv/bin/python -m aria.tools.probe --simulated
 .venv/bin/python -m aria.tools.probe --live-mcp --timeout 25
-
-# 5. 可选付费云端模型质量评估（默认绝不自动执行，须显式传 --run-live 与 ARIA_LLM_API_KEY）
-.venv/bin/python qa/eval_live.py --dry-run
-# 真正运行付费评测前请确认费用：
-# ARIA_LLM_API_KEY=... .venv/bin/python qa/eval_live.py --run-live
+.venv/bin/python scripts/verify_bridge_roundtrip.py
 ```
 
 ### 5 分钟实机手动验收路线
@@ -182,9 +199,10 @@ $env:ARIA_LLM_API_KEY       = "你的真实API_Key"
 
 | 模块 / 能力 | 状态 | 实际验证证据 | 局限 / 待实机确认项 |
 |---|---|---|---|
-| 合约 v1.0.0、安全边界（回环、鉴权、413 限流、日志脱敏、动作白名单、不可信文本隔离） | 已实现 & 已验证 | `backend/tests/test_contracts_v1.py`（5/5）+ `qa/tests/test_contracts_blackbox.py`（24/24） | 无 |
-| Python 后端运行时与 OpenAI 兼容 / 离线模拟 Provider（BE） | 已实现 & 已验证（模拟传输） | `backend/tests/runtime/`（29/29，`httpx.MockTransport` 覆盖超时/429/坏 JSON/未知工具/取消/缺 Key） | 真实付费云端推理质量需用户提供 Key 后运行 `qa/eval_live.py --run-live` |
-| 规划器、SQLite 存档级记忆、迁移与本地主动发言闸门（PLAN） | 已实现 & 已验证（真实磁盘 SQLite） | `backend/tests/planning/`（24/24）+ QA 场景 A–H（8/8，含反事实检验、重启与跨档隔离、恶意书本防注入） | 无 |
-| McInsightMCP 客户端、快照降级、外部文档开关与上游审计（TOOLS） | 已实现 & 协议实测 | `backend/tests/tools/`（21/21）；真实 `mcinsight-mcp-server@0.1.0-beta.5` Node stdio 握手并发现 12/12 工具；[docs/integrations.md](docs/integrations.md) | 无头 Linux 无运行中 MC 客户端，`mc_status` 正确降级；实机 JEI/KubeJS/Patchouli 需在 Windows MC 实测 |
-| NeoForge 1.21.1 原创同伴实体、快照/事件采集、异步桥接与私密中文 UI（MC + UX） | 已实现 & 已编译打包 | `./gradlew test build` 通过（26/26 JUnit 5），产出 `aria-neoforge-1.21.1-0.1.0.jar`；跨进程 Java↔Python 桥接联调通过 | 实机 3D 渲染、寻路、右键交互、Windows 中文 IME 选词与 GUI 缩放需在 Windows 11 客户端按 `qa/live_checklist.md` 实测 |
-| 六角色工程报告与项目状态追踪 | 已交付 | `reports/{BE,PLAN,TOOLS,MC,UX,QA}.md`、`qa/results.md`、`STATUS.md` | 可直接按 `STATUS.md` 断点续接 |
+| 合约 v1.0.0 (+ v1.1.0 向后兼容 `accessories` / 组件协议) 与安全边界 | 已实现 & 已验证 | `backend/tests/test_contracts_v1.py`（5/5）+ `qa/tests/test_contracts_blackbox.py`（24/24） | 无 |
+| 数据保真与物品识别修复（36+ 完整背包、紧凑组件、Curios 反射、按需 `inspect_item`、显式 `completeness`、`ICustomIngredient` 兼容） | 已实现 & 已验证（含修复前失败对照） | `backend/tests/fidelity/`（19/19）+ `SnapshotCaptureFidelityTest`（5/5）+ `qa/verification/`（26/26，记录修复前复现证据） | 无 |
+| Python 后端运行时、规划器、SQLite 存档级记忆、McInsightMCP 适配与安全防御 | 已实现 & 已验证 | `backend/tests/`（98/98）+ `qa/run_qa.py --strict`（32/32）+ 真实 `mcinsight-mcp-server@0.1.0-beta.5` stdio 发现 12/12 工具 | 付费云端对话质量需显式 `--live` 实测 |
+| L3 真实 Minecraft 1.21.1 NeoForge GameTest（含真实第三方模组） | 已实现 & 真实 MC 服务端实测 | `./gradlew verifyJavaToolchain test runGameTestServer`（31 JUnit + **4/4 真实 `@GameTest` 通过**）：22 真实模组、2,749 注册物品（2,748/2,748 识别、90/90 耐久、97/97 属性、126/126 食物、188/188 非原版组件键、3/3 真实 Curios+Artifacts 饰品、4,947 配方/54 配方类型、0 序列化失败）；报告见 [reports/gametest/summary.md](reports/gametest/summary.md) | 166 个仅依赖模组流体/气体自定义输入的配方需客户端 McInsight 解析；McInsight 服务端不启 HTTP（仅 `Dist.CLIENT` 启动） |
+| L4 动态冒险规划基准评测框架（60 场景 / 20 类别 / 15 指标 / 多模型对比 / 可选 Judge） | 已实现 & 离线演练验证 | `eval/tests/`（19/19）+ `eval.cli validate`（60 场景全过）+ `eval.cli dry-run` 生成 JSON/CSV/MD（明确标注 `is_real_model_evaluation=false`）；见 [reports/evaluation/summary.md](reports/evaluation/summary.md) | 本会话零付费 API 调用；真实云端模型智能水平须由用户使用 `--live` 评测 |
+| NeoForge `1.21.1`（`21.1.268`）模组打包与跨进程桥接 | 已编译 & 跨进程实测 | `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`（198 KB，已审计零 GameTest/第三方模组残留）+ `verify_bridge_roundtrip.py` 通过 | Windows 11 真实 3D 渲染、寻路、右键交互、中文 IME 选词与 GUI 缩放待实机按 [qa/live_checklist.md](qa/live_checklist.md) 验收 |
+| 独立 QA 审查与完整复现文档 | 已交付 | [reports/verification/audit_report.md](reports/verification/audit_report.md)（7 项实测缺陷发现并闭环复测，210/210 全绿）、[TESTING.md](TESTING.md)、[STATUS.md](STATUS.md) | 可直接按 [TESTING.md](TESTING.md) 复现全部层级 |

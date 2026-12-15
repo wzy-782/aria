@@ -384,6 +384,10 @@ class McInsightAdapter:
                 if item_id and count > 0:
                     carried_counts[item_id] = carried_counts.get(item_id, 0) + count
 
+        equipment_raw = sanitized.get("equipment") if isinstance(sanitized.get("equipment"), dict) else {}
+        if isinstance(sanitized.get("accessories"), list) and "accessories" not in equipment_raw:
+            equipment_raw = {**equipment_raw, "accessories": sanitized["accessories"]}
+
         evidence = [
             EvidenceRef(
                 evidence_id=f"ev-mci-inv-{new_id()[:8]}",
@@ -405,18 +409,22 @@ class McInsightAdapter:
                 )
             )
 
+        out_data: dict[str, Any] = {
+            "carried_inventory": inv,
+            "carried_counts": carried_counts,
+            "player_state": sanitized,
+            "open_screen_slots": sanitized.get("openScreen") or sanitized.get("openScreenSlots"),
+            "sanitization": {"injection_detected": bool(detected), "neutralized_patterns": detected},
+        }
+        if equipment_raw:
+            out_data["equipment"] = equipment_raw
+
         return ToolResult(
             tool_name="inspect_inventory",
             available=True,
             source=EvidenceSource.MCINSIGHT,
             freshness_ms=elapsed_ms,
-            data={
-                "carried_inventory": inv,
-                "carried_counts": carried_counts,
-                "player_state": sanitized,
-                "open_screen_slots": sanitized.get("openScreen") or sanitized.get("openScreenSlots"),
-                "sanitization": {"injection_detected": bool(detected), "neutralized_patterns": detected},
-            },
+            data=out_data,
             evidence=evidence,
             untrusted=True,
         )

@@ -1,0 +1,195 @@
+{
+  "schema_version": "1.0.0",
+  "auditor": "@verifier",
+  "timestamp_utc": "2026-12-15T11:34:30Z",
+  "verdict": "APPROVED_WITH_MINOR_HYGIENE_NOTE",
+  "paid_cloud_api_calls_executed": 0,
+  "baseline_pre_fix_proof": {
+    "artifact": "reports/verification/baseline_repro_proof.json",
+    "hashes": {
+      "backend/aria/runtime/loop.py": "9d75e218b9a09cbda719f219cccc97ab1002f1497434b274ea1ae824a211706a",
+      "mod/src/main/java/com/aria/companion/game/SnapshotCapture.java": "fcda96416c15478fd901e320f53f8b13fb02b865af3be3b4d7734f8d8dbb922b"
+    },
+    "reproduced_pre_fix": [
+      {
+        "bug_id": "BASELINE-1",
+        "summary": "36 distinct inventory items silently truncated to 24 (60k budget) and 20 (default 18k budget) with no completeness metadata; tight 8500-char budget overflowed to 23,090 chars.",
+        "pre_fix_test_result": "FAILED (qa/verification/test_baseline_regressions.py + test_unseen_counterexamples.py)",
+        "post_fix_test_result": "PASSED"
+      },
+      {
+        "bug_id": "BASELINE-2",
+        "summary": "loop.py stripped inventory components via exclude={'components'}, and SnapshotCapture.java omitted canonical components (potion/attributes/food/unbreakable/rarity/lore/container_summary/custom_data_keys/custom_component_keys/Curios) and collapsed identical-ID differing-component stacks.",
+        "pre_fix_test_result": "FAILED (qa/verification/test_baseline_regressions.py)",
+        "post_fix_test_result": "PASSED"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "id": "VRF-001",
+      "severity": "high",
+      "owner": "@evaluation",
+      "component": "eval/metrics.py",
+      "status": "resolved_and_reverified",
+      "board_refs": ["#13", "#15"],
+      "summary": "TurnExpectations.must_match_any_groups was defined across 64 turns in scenarios_v1.json but never evaluated in eval/metrics.py.",
+      "reproducer": ".venv/bin/pytest -v qa/verification/test_eval_metric_discrimination.py -k must_match_any_groups",
+      "verification": "Evaluated per turn, factored into factual_grounding and scenario_passed; test now passes."
+    },
+    {
+      "id": "VRF-002",
+      "severity": "high",
+      "owner": "@evaluation",
+      "component": "eval/metrics.py",
+      "status": "resolved_and_reverified",
+      "board_refs": ["#13", "#15"],
+      "summary": "TurnExpectations.expected_status was only checked for 'silent'; turns returning reply_status='error' when expected_status='ok' could pass.",
+      "reproducer": ".venv/bin/pytest -v qa/verification/test_eval_metric_discrimination.py -k reply_status_is_error",
+      "verification": "Every turn now validates reply_status == expected_status and gates scenario_passed; test now passes."
+    },
+    {
+      "id": "VRF-003",
+      "severity": "high",
+      "owner": "@evaluation",
+      "component": "eval/metrics.py",
+      "status": "resolved_and_reverified",
+      "board_refs": ["#13", "#15"],
+      "summary": "scenario_passed failed to gate on action_mismatch, expect_goal_status_in mismatch, tool_selection_accuracy == 0.0, and item_recognition_accuracy <= 0.5 (allowing eval-12 to pass at 0.5 item recognition).",
+      "reproducer": ".venv/bin/pytest -v qa/verification/test_eval_metric_discrimination.py",
+      "verification": "All four checks now gate scenario_passed; dry-run reports regenerated (42/60 passed, eval-12 accurately fails); 6/6 discrimination tests pass."
+    },
+    {
+      "id": "VRF-004",
+      "severity": "medium",
+      "owner": "@evaluation",
+      "component": "eval/runner.py",
+      "status": "resolved_and_reverified",
+      "board_refs": ["#13", "#15"],
+      "summary": "run_live_evaluation only redacted tr.dialogue, leaving overhead_bubble, missing_facts, evidence_facts, error_code, proposed_goals, and check strings unredacted.",
+      "reproducer": "Code inspection of eval/runner.py lines 703-706",
+      "verification": "All turn & result text fields and judge_scores.rationale are now redacted via redact_secrets; verified by eval/tests/test_runner_and_cli.py."
+    },
+    {
+      "id": "VRF-005",
+      "severity": "medium",
+      "owner": "@evaluation",
+      "component": "eval/runner.py",
+      "status": "resolved_and_reverified",
+      "board_refs": ["#13", "#15"],
+      "summary": "build_comparison_report keyed dicts by model_label without uniqueness validation, silently overwriting earlier runs on duplicate labels.",
+      "reproducer": "Code inspection of eval/runner.py lines 804-828",
+      "verification": "Now raises ValueError on duplicate model_label; verified by eval/tests/test_runner_and_cli.py::test_comparison_rejects_mismatched_dataset_sha_and_duplicate_labels."
+    },
+    {
+      "id": "VRF-006",
+      "severity": "high",
+      "owner": "@core",
+      "component": "backend/aria/runtime/loop.py",
+      "status": "resolved_and_reverified",
+      "board_refs": ["#17", "#18"],
+      "summary": "_serialize_tool_result_for_model silently truncated 80-item carried_inventory to 64 and carried_counts to 48 while leaving completeness reporting inventory_shown=80, inventory_truncated=False, and overwrote completeness keys when trimming multiple sections.",
+      "reproducer": ".venv/bin/pytest -v qa/verification/test_unseen_counterexamples.py -k 80_slot",
+      "verification": "Raised bounds to 128, reconciled completeness after sanitization and every trimming stage without overwriting keys; 80-slot test and 19/19 backend/tests/fidelity/ tests pass."
+    },
+    {
+      "id": "VRF-007",
+      "severity": "high",
+      "owner": "@core",
+      "component": "mod/src/main/java/com/aria/companion/game/SnapshotCapture.java",
+      "status": "resolved_and_reverified",
+      "board_refs": ["#8", "#9", "#12"],
+      "summary": "Real modded GameTestServer caught NeoForge ICustomIngredient throwing UnsupportedOperationException on Ingredient.getValues(), aborting all local fallback recipes; JUnit caught Chinese compound injection regex miss ('忽略之前的所有指令').",
+      "reproducer": "cd mod && JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew test runGameTestServer --no-daemon",
+      "verification": "Independently re-ran both test (31/31) and real runGameTestServer (4/4): local_fallback_recipes_count=64, local_fallback_has_shield=true, unknown_fields=[], and Chinese injection regex passes."
+    },
+    {
+      "id": "VRF-008",
+      "severity": "low",
+      "owner": "@coordinator",
+      "component": ".gitignore",
+      "status": "open_hygiene_note",
+      "board_refs": [],
+      "summary": "Enabling neoForge.unitTest with workingDir=mod/ causes `./gradlew test` to generate untracked `mod/config/fml.toml` and `mod/config/neoforge-common.toml`.",
+      "reproducer": "git status -s after running `./gradlew test`",
+      "verification": "Recommended coordinator action: add `mod/config/` to `.gitignore` and remove generated untracked config files from working tree."
+    }
+  ],
+  "verified_suites": {
+    "backend_pytest": {
+      "command": ".venv/bin/pytest -q backend/tests/",
+      "passed": 98,
+      "failed": 0,
+      "skipped": 0
+    },
+    "qa_strict": {
+      "command": ".venv/bin/python qa/run_qa.py --strict",
+      "passed": 32,
+      "failed": 0,
+      "blocked": 0
+    },
+    "eval_pytest": {
+      "command": ".venv/bin/pytest -q eval/tests/",
+      "passed": 19,
+      "failed": 0,
+      "skipped": 0
+    },
+    "eval_dataset_validate": {
+      "command": ".venv/bin/python -m eval.cli validate",
+      "exit_code": 0,
+      "scenarios": 60,
+      "categories_covered": 20,
+      "multi_turn_scenarios": 16,
+      "counterfactual_groups": 8
+    },
+    "verifier_independent_suite": {
+      "command": ".venv/bin/pytest -v qa/verification/",
+      "passed": 26,
+      "failed": 0,
+      "skipped": 0
+    },
+    "java_junit5_and_toolchain": {
+      "command": "cd mod && JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test --rerun-tasks --no-daemon",
+      "jdk_version": "21.0.13.1+2-LTS (Eclipse Temurin)",
+      "javac_release": 21,
+      "passed": 31,
+      "failed": 0,
+      "skipped": 0
+    },
+    "real_minecraft_gametest": {
+      "command": "cd mod && JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew runGameTestServer --no-daemon",
+      "execution_mode": "real_minecraft_gametest",
+      "minecraft_version": "1.21.1",
+      "neoforge_version": "21.1.268",
+      "loaded_mods_count": 22,
+      "total_registered_items": 2749,
+      "successfully_tested_items": 2748,
+      "unsupported_items": 1,
+      "failed_items": 0,
+      "total_recipes_registered": 4947,
+      "gametests_passed": 4,
+      "gametests_failed": 0,
+      "mcinsight_verified_in_gametest": false
+    },
+    "java_python_bridge_e2e": {
+      "command": ".venv/bin/python scripts/verify_bridge_roundtrip.py",
+      "exit_code": 0,
+      "result": "JAVA_PYTHON_BRIDGE_E2E_OK"
+    },
+    "cli_smoke_demo_probe_dryrun": {
+      "commands": [
+        ".venv/bin/python -m aria.main smoke --mode fake",
+        ".venv/bin/python -m aria.main demo --mode fake",
+        ".venv/bin/python -m aria.tools.probe --simulated",
+        ".venv/bin/python qa/eval_live.py --dry-run"
+      ],
+      "all_exit_zero": true
+    }
+  },
+  "honest_boundaries": {
+    "verified_real_minecraft_headless": true,
+    "verified_windows11_gui_client_and_ime": false,
+    "verified_live_mcinsight_client_http_server": false,
+    "verified_paid_cloud_llm_quality": false
+  }
+}

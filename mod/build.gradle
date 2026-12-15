@@ -21,7 +21,32 @@ base {
     archivesName = "${mod_id}-neoforge-${minecraft_version}"
 }
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+// Isolated GameTest sourceSet so GameTest code, structure templates, and third-party
+// runtime mods never leak into the distributable mod JAR.
+sourceSets {
+    gametest
+}
+
+def gameTestModsSourceDir = layout.projectDirectory.dir('.gametest_mods')
+def gameTestRunDir = layout.projectDirectory.dir('run-gametest')
+def gameTestReportsDir = layout.projectDirectory.dir('../reports/gametest')
+def resolvedJdk21Compiler = javaToolchains.compilerFor(java.toolchain)
+def resolvedJdk21Launcher = javaToolchains.launcherFor(java.toolchain)
+
+def syncGameTestMods = tasks.register('syncGameTestMods', Sync) {
+    description = 'Syncs isolated third-party NeoForge 1.21.1 test mods from gitignored mod/.gametest_mods/ into mod/run-gametest/mods/.'
+    group = 'verification'
+    from(gameTestModsSourceDir) {
+        include '*.jar'
+    }
+    into(gameTestRunDir.dir('mods'))
+}
 
 neoForge {
     version = project.neo_version
@@ -31,32 +56,51 @@ neoForge {
         minecraftVersion = project.parchment_minecraft_version
     }
 
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+        "${mod_id}_gametest" {
+            sourceSet(sourceSets.gametest)
+        }
+    }
+
+    unitTest {
+        enable()
+        testedMod = neoForge.mods."${mod_id}"
+    }
+
     runs {
         client {
             client()
+            loadedMods = [neoForge.mods."${mod_id}"]
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
         server {
             server()
             programArgument '--nogui'
+            loadedMods = [neoForge.mods."${mod_id}"]
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
         gameTestServer {
             type = "gameTestServer"
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            gameDirectory = gameTestRunDir.asFile
+            sourceSet = sourceSets.gametest
+            loadedMods = [neoForge.mods."${mod_id}", neoForge.mods."${mod_id}_gametest"]
+            taskBefore(syncGameTestMods)
+            jvmArgument '-Xmx4G'
+            systemProperty 'neoforge.enabledGameTestNamespaces', "${project.mod_id}_gametest"
+            systemProperty 'aria.gametest.reportDir', gameTestReportsDir.asFile.absolutePath
+            systemProperty 'aria.gametest.inventoryPath', gameTestReportsDir.file('mod_inventory.json').asFile.absolutePath
+            systemProperty 'aria.gametest.minecraftVersion', project.minecraft_version
+            systemProperty 'aria.gametest.neoforgeVersion', project.neo_version
         }
 
         configureEach {
             systemProperty 'forge.logging.markers', 'REGISTRIES'
             logLevel = org.slf4j.event.Level.INFO
-        }
-    }
-
-    mods {
-        "${mod_id}" {
-            sourceSet(sourceSets.main)
         }
     }
 }
@@ -67,15 +111,94 @@ configurations {
     runtimeClasspath.extendsFrom localRuntime
     testCompileClasspath.extendsFrom compileClasspath
     testRuntimeClasspath.extendsFrom runtimeClasspath
+    gametestCompileClasspath.extendsFrom compileClasspath
+    gametestRuntimeClasspath.extendsFrom runtimeClasspath
 }
 
 dependencies {
+    gametestImplementation sourceSets.main.output
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-tasks.named('test', Test).configure {
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+    javaCompiler.set(resolvedJdk21Compiler)
+    doFirst {
+        def meta = javaCompiler.get().metadata
+        if (meta.languageVersion.asInt() != 21) {
+            throw new GradleException(
+                    "Aria requires JDK 21 for ${name}, but resolved JDK ${meta.languageVersion} at ${meta.installationPath}. " +
+                    "Set JAVA_HOME to the project-local JDK 21 (.tools/jdk-21)."
+            )
+        }
+    }
+}
+
+tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    javaLauncher.set(resolvedJdk21Launcher)
+}
+
+// ModDevGradle's unitTest plugin changes test.workingDir in afterEvaluate; restore mod/
+// afterward so relative ../contracts/fixtures/... paths resolve cleanly while FML stays booted.
+afterEvaluate {
+    tasks.named('test', Test).configure {
+        workingDir = project.projectDir
+    }
+}
+
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    if (it.hasProperty('javaLauncher')) {
+        it.javaLauncher.set(resolvedJdk21Launcher)
+    }
+    doFirst {
+        def compilerMeta = resolvedJdk21Compiler.get().metadata
+        def launcherMeta = resolvedJdk21Launcher.get().metadata
+        if (compilerMeta.languageVersion.asInt() != 21 || launcherMeta.languageVersion.asInt() != 21) {
+            throw new GradleException(
+                    "runGameTestServer requires JDK 21 (compiler=${compilerMeta.languageVersion}, launcher=${launcherMeta.languageVersion})."
+            )
+        }
+        if (it.hasProperty('systemProperties')) {
+            it.systemProperty('aria.gametest.javacVersion', "${compilerMeta.jvmVersion} (${compilerMeta.vendor})")
+        }
+    }
+}
+
+tasks.register('verifyJavaToolchain') {
+    description = 'Verifies exact JDK 21 compiler/launcher versions across compileJava, compileTestJava, compileGametestJava, test, and runGameTestServer.'
+    group = 'verification'
+    doLast {
+        def compilerMeta = resolvedJdk21Compiler.get().metadata
+        def launcherMeta = resolvedJdk21Launcher.get().metadata
+        println "=== Aria Java 21 Toolchain Verification ==="
+        println "Gradle version        : ${gradle.gradleVersion}"
+        println "Gradle JVM            : ${System.getProperty('java.version')} (${System.getProperty('java.vendor')}) @ ${System.getProperty('java.home')}"
+        println "NeoForge / MC         : ${project.neo_version} / ${project.minecraft_version}"
+        println "Toolchain javac       : ${compilerMeta.jvmVersion} (${compilerMeta.vendor}) @ ${resolvedJdk21Compiler.get().executablePath}"
+        println "Toolchain java        : ${launcherMeta.jvmVersion} (${launcherMeta.vendor}) @ ${resolvedJdk21Launcher.get().executablePath}"
+        ['compileJava', 'compileTestJava', 'compileGametestJava'].each { taskName ->
+            def t = tasks.named(taskName, JavaCompile).get()
+            def m = t.javaCompiler.get().metadata
+            println "${taskName.padRight(22)}: release=${t.options.release.getOrNull()} jdk=${m.languageVersion} (${m.jvmVersion}) @ ${t.javaCompiler.get().executablePath}"
+            if (m.languageVersion.asInt() != 21 || t.options.release.getOrNull() != 21) {
+                throw new GradleException("${taskName} is not configured for Java 21 release!")
+            }
+        }
+        def testTask = tasks.named('test', Test).get()
+        def testMeta = testTask.javaLauncher.get().metadata
+        println "${'test'.padRight(22)}: jdk=${testMeta.languageVersion} (${testMeta.jvmVersion}) @ ${testTask.javaLauncher.get().executablePath}"
+        def gtTask = tasks.findByName('runGameTestServer')
+        def gtLauncher = (gtTask != null && gtTask.hasProperty('javaLauncher')) ? gtTask.javaLauncher.getOrNull() : null
+        if (gtLauncher != null) {
+            println "${'runGameTestServer'.padRight(22)}: jdk=${gtLauncher.metadata.languageVersion} (${gtLauncher.metadata.jvmVersion}) @ ${gtLauncher.executablePath}"
+        } else {
+            println "${'runGameTestServer'.padRight(22)}: inherits JavaToolchain 21 (${launcherMeta.jvmVersion})"
+        }
+        println "=== Java 21 Toolchain Verified OK ==="
+    }
 }
 
 var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
@@ -100,7 +223,3 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
 
 sourceSets.main.resources.srcDir generateModMetadata
 neoForge.ideSyncTask generateModMetadata
-
-tasks.withType(JavaCompile).configureEach {
-    options.encoding = 'UTF-8'
-}

@@ -1,0 +1,56 @@
+{
+  "captured_at_utc": "2026-12-15T11:11:27.776928+00:00",
+  "baseline_hashes": {
+    "backend/aria/runtime/loop.py": "9d75e218b9a09cbda719f219cccc97ab1002f1497434b274ea1ae824a211706a",
+    "mod/src/main/java/com/aria/companion/game/SnapshotCapture.java": "fcda96416c15478fd901e320f53f8b13fb02b865af3be3b4d7734f8d8dbb922b"
+  },
+  "observations": {
+    "36_items_budget_18000": {
+      "input_count": 36,
+      "outbound_count": 20,
+      "has_completeness_block": false,
+      "sample_entry": {
+        "item_id": "zephyria:astral_shard_00",
+        "display_name": "星澜碎片 #00",
+        "count": 1,
+        "damage": 0,
+        "max_damage": 0,
+        "enchantments": []
+      }
+    },
+    "36_items_budget_60000": {
+      "input_count": 36,
+      "outbound_count": 24,
+      "has_completeness_block": false,
+      "sample_entry": {
+        "item_id": "zephyria:astral_shard_00",
+        "display_name": "星澜碎片 #00",
+        "count": 1,
+        "damage": 0,
+        "max_damage": 0,
+        "enchantments": []
+      }
+    },
+    "identical_id_potions": {
+      "outbound_entries": [
+        {
+          "item_id": "minecraft:potion",
+          "display_name": "治疗药水",
+          "count": 1,
+          "damage": 0,
+          "max_damage": 0,
+          "enchantments": []
+        },
+        {
+          "item_id": "minecraft:potion",
+          "display_name": "剧毒药水",
+          "count": 1,
+          "damage": 0,
+          "max_damage": 0,
+          "enchantments": []
+        }
+      ],
+      "components_present": false
+    }
+  }
+}

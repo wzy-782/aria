@@ -71,6 +71,14 @@
                 }
               ],
               "default": null
+            },
+            "accessories": {
+              "items": {
+                "$ref": "#/$defs/ItemStackSummary"
+              },
+              "maxItems": 32,
+              "title": "Accessories",
+              "type": "array"
             }
           },
           "title": "EquipmentSummary",
@@ -894,6 +902,14 @@
                 }
               ],
               "default": null
+            },
+            "accessories": {
+              "items": {
+                "$ref": "#/$defs/ItemStackSummary"
+              },
+              "maxItems": 32,
+              "title": "Accessories",
+              "type": "array"
             }
           },
           "title": "EquipmentSummary",
@@ -2192,6 +2208,14 @@
                 }
               ],
               "default": null
+            },
+            "accessories": {
+              "items": {
+                "$ref": "#/$defs/ItemStackSummary"
+              },
+              "maxItems": 32,
+              "title": "Accessories",
+              "type": "array"
             }
           },
           "title": "EquipmentSummary",

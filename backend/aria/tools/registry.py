@@ -25,12 +25,34 @@ _CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="inspect_inventory",
         description=(
-            "Inspect the player's carried inventory, equipped gear, vitals, and (separately) "
-            "previously observed container contents."
+            "Inspect the player's carried inventory, equipped gear (including Curios accessories), "
+            "vitals, and (separately) previously observed container contents."
         ),
         parameters_schema={
             "type": "object",
             "properties": {},
+            "additionalProperties": False,
+        },
+        read_only=True,
+        requires_live_game=False,
+    ),
+    ToolSpec(
+        name="inspect_item",
+        description=(
+            "Inspect full sanitized item metadata and components (attributes, potion effects, "
+            "food, enchantments, durability, lore, custom keys) from carried inventory, equipment, "
+            "Curios accessories, and observed containers by item_id, display_name, slot, or index."
+        ),
+        parameters_schema={
+            "type": "object",
+            "properties": {
+                "item_id": {"type": "string"},
+                "display_name": {"type": "string"},
+                "slot": {"type": "string"},
+                "index": {"type": "integer", "minimum": 0, "maximum": 127},
+                "include_observed_containers": {"type": "boolean"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 32},
+            },
             "additionalProperties": False,
         },
         read_only=True,
@@ -328,6 +350,8 @@ class AriaToolRegistry:
 
         if tool_name == "inspect_inventory":
             return await self._dispatch_inventory(snapshot=snapshot, timeout_s=timeout_s)
+        if tool_name == "inspect_item":
+            return await self._dispatch_inspect_item(args, snapshot=snapshot, timeout_s=timeout_s)
         if tool_name == "inspect_target":
             return await self._dispatch_target(args, snapshot=snapshot, timeout_s=timeout_s)
         if tool_name == "search_registry":
@@ -357,16 +381,92 @@ class AriaToolRegistry:
         if self.mcinsight.has_tool("mc_player_state"):
             mci_res = await self.mcinsight.inspect_inventory(timeout_s=timeout_s)
             if mci_res.available:
-                if snapshot is not None and snapshot.observed_containers:
+                if snapshot is not None:
                     snap_res = self.snapshot_fallback.inspect_inventory(snapshot)
-                    mci_res.data["observed_containers"] = snap_res.data.get("observed_containers", [])
-                    mci_res.data["observed_containers_note"] = snap_res.data.get("observed_containers_note", "")
+                    if snapshot.observed_containers:
+                        mci_res.data["observed_containers"] = snap_res.data.get("observed_containers", [])
+                        mci_res.data["observed_containers_note"] = snap_res.data.get("observed_containers_note", "")
+                    if "equipment" not in mci_res.data or not isinstance(mci_res.data.get("equipment"), dict):
+                        mci_res.data["equipment"] = snap_res.data.get("equipment", {})
+                    elif "accessories" not in mci_res.data["equipment"]:
+                        mci_res.data["equipment"]["accessories"] = (
+                            snap_res.data.get("equipment", {}).get("accessories", [])
+                        )
+                    mci_res.data.setdefault("unknown_fields", list(snapshot.unknown_fields))
                 return mci_res
             mci_reason = mci_res.unknown_reason
         else:
             mci_reason = self.mcinsight.client.last_error or "McInsight MCP unavailable"
 
         fb = self.snapshot_fallback.inspect_inventory(snapshot)
+        return self._attach_fallback_meta(fb, mci_reason)
+
+    async def _dispatch_inspect_item(
+        self,
+        args: dict[str, Any],
+        *,
+        snapshot: WorldSnapshot | None,
+        timeout_s: float,
+    ) -> ToolResult:
+        fb = self.snapshot_fallback.inspect_item(
+            snapshot,
+            item_id=args.get("item_id"),
+            display_name=args.get("display_name"),
+            slot=args.get("slot"),
+            index=args.get("index"),
+            include_observed_containers=bool(args.get("include_observed_containers", True)),
+            limit=int(args.get("limit", 16)),
+        )
+        raw_item_id = str(args.get("item_id") or "").strip()
+        if fb.available:
+            if raw_item_id and ":" in raw_item_id and self.mcinsight.has_tool("mc_inspect"):
+                reg_res = await self.mcinsight.search_registry(
+                    query=raw_item_id,
+                    kind="item",
+                    inspect_exact=True,
+                    timeout_s=timeout_s,
+                )
+                if reg_res.available and reg_res.data.get("inspected"):
+                    fb.data["registry_definition"] = reg_res.data["inspected"]
+            return fb
+
+        mci_reason: str | None = None
+        if raw_item_id and ":" in raw_item_id and self.mcinsight.has_tool("mc_inspect"):
+            reg_res = await self.mcinsight.search_registry(
+                query=raw_item_id,
+                kind="item",
+                inspect_exact=True,
+                timeout_s=timeout_s,
+            )
+            if reg_res.available:
+                return ToolResult(
+                    tool_name="inspect_item",
+                    available=True,
+                    source=EvidenceSource.MCINSIGHT,
+                    freshness_ms=reg_res.freshness_ms,
+                    data={
+                        "matches": [
+                            {
+                                "provenance": "registry_definition",
+                                "carried": False,
+                                "slot": "registry",
+                                "item": reg_res.data.get("inspected") or {},
+                            }
+                        ],
+                        "total_matches": 1,
+                        "returned": 1,
+                        "truncated": False,
+                        "query": dict(args),
+                        "searched_scopes": ["mcinsight_registry"],
+                        "completeness": {"truncated": False, "snapshot_match": False},
+                    },
+                    evidence=reg_res.evidence,
+                    untrusted=True,
+                )
+            mci_reason = reg_res.unknown_reason
+        elif not self.mcinsight.has_tool("mc_inspect"):
+            mci_reason = self.mcinsight.client.last_error or "McInsight MCP unavailable"
+
         return self._attach_fallback_meta(fb, mci_reason)
 
     async def _dispatch_target(

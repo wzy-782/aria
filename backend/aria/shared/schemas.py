@@ -135,6 +135,7 @@ class EquipmentSummary(AriaBaseModel):
     chest: ItemStackSummary | None = None
     legs: ItemStackSummary | None = None
     feet: ItemStackSummary | None = None
+    accessories: list[ItemStackSummary] = Field(default_factory=list, max_length=32)
 
 
 class NearbySummary(AriaBaseModel):

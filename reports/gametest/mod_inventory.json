@@ -1,0 +1,666 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at_utc": "2026-12-15T11:32:33.124686+00:00",
+  "minecraft_version": "1.21.1",
+  "loader": "neoforge",
+  "destination_dir": "mod/.gametest_mods",
+  "redistribution_policy": "Third-party mod JARs are downloaded strictly into gitignored mod/.gametest_mods/ for isolated local NeoForge GameTest execution only. Never committed to git and never packaged into Aria's distributable mod JAR.",
+  "excluded_mods": [],
+  "downloaded_count": 15,
+  "mods": [
+    {
+      "slug": "curios",
+      "mod_id": "curios",
+      "all_mod_ids": [
+        "curios"
+      ],
+      "name": "Curios API",
+      "version": "9.6.1+1.21.1",
+      "modrinth_project_id": "vvuO3ImH",
+      "modrinth_version_id": "8lywiRts",
+      "filename": "curios-neoforge-9.6.1+1.21.1.jar",
+      "license": "LGPL-3.0-or-later",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/curios",
+      "download_url": "https://cdn.modrinth.com/data/vvuO3ImH/versions/8lywiRts/curios-neoforge-9.6.1%2B1.21.1.jar",
+      "sha256": "84188457b9ef22e74113f1856fca7ffeb1195445627bfdf976f2e3006f0f3f5b",
+      "sha512": "da2b98fac6c9c01cddbc37e35392f9ba4ef430b580549297bfbff2f04632d31b63da66f5db281e28bc7828f7a0f31672c0a71008ac8f2f530fe43e78ae0c4bc0",
+      "size_bytes": 411934,
+      "cached": true,
+      "requested_role": "target",
+      "required_by": [],
+      "jar_metadata": {
+        "mod_ids": [
+          "curios"
+        ],
+        "primary_mod_id": "curios",
+        "toml_license": "LGPL-3.0-or-later",
+        "required_neoforge_range": "[21.1.265,)",
+        "required_minecraft_range": "[1.21, 1.22)",
+        "declared_required_deps": [],
+        "side_constraints": {
+          "neoforge": "BOTH",
+          "minecraft": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "artifacts",
+      "mod_id": "artifacts",
+      "all_mod_ids": [
+        "artifacts"
+      ],
+      "name": "Artifacts",
+      "version": "13.2.5",
+      "modrinth_project_id": "P0Mu4wcQ",
+      "modrinth_version_id": "lMfuK0o7",
+      "filename": "artifacts-neoforge-13.2.5.jar",
+      "license": "MIT",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/artifacts",
+      "download_url": "https://cdn.modrinth.com/data/P0Mu4wcQ/versions/lMfuK0o7/artifacts-neoforge-13.2.5.jar",
+      "sha256": "e36a929420a0a616abdb28f5bbbdb866a426aa3bb78d1b39bc1183927c101ce6",
+      "sha512": "9079bc8a22c237881b22b38027bbab2a8a2e685a1f49c1e1e0e5796f3e0a5509a130d73753c7b2980f12e4f00845f8e8c967ee969f1eadcd52139c2780afe09d",
+      "size_bytes": 1086922,
+      "cached": true,
+      "requested_role": "target",
+      "required_by": [],
+      "jar_metadata": {
+        "mod_ids": [
+          "artifacts"
+        ],
+        "primary_mod_id": "artifacts",
+        "toml_license": "MIT",
+        "required_neoforge_range": "[21.0.133-beta,)",
+        "required_minecraft_range": "1.21.1",
+        "declared_required_deps": [],
+        "side_constraints": {
+          "neoforge": "BOTH",
+          "minecraft": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "cloth-config",
+      "mod_id": "cloth_config",
+      "all_mod_ids": [
+        "cloth_config"
+      ],
+      "name": "Cloth Config API",
+      "version": "15.0.166+neoforge",
+      "modrinth_project_id": "9s6osm5g",
+      "modrinth_version_id": "hKRoaPL6",
+      "filename": "cloth-config-15.0.166-neoforge.jar",
+      "license": "LGPL-3.0-only",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/cloth-config",
+      "download_url": "https://cdn.modrinth.com/data/9s6osm5g/versions/hKRoaPL6/cloth-config-15.0.166-neoforge.jar",
+      "sha256": "a9e5a11956b9e1600a7a11565987e2903cf20ef1208554c2daf8e6bba73c130f",
+      "sha512": "4060291c22073df88e5f79e5f458dc9f3b98ac70d4ea4f13f18bf774a8b18edba7e4c2cb7d9a6ecde28e688164fac9d4e61296f1fc1df28ac80576337392e1ac",
+      "size_bytes": 1164704,
+      "cached": true,
+      "requested_role": "optional_dependency",
+      "required_by": [],
+      "jar_metadata": {
+        "mod_ids": [
+          "cloth_config"
+        ],
+        "primary_mod_id": "cloth_config",
+        "toml_license": "GNU LGPLv3",
+        "required_neoforge_range": "[21.0.110-beta,)",
+        "required_minecraft_range": null,
+        "declared_required_deps": [],
+        "side_constraints": {
+          "neoforge": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "mekanism",
+      "mod_id": "mekanism",
+      "all_mod_ids": [
+        "mekanism"
+      ],
+      "name": "Mekanism",
+      "version": "10.7.19.85",
+      "modrinth_project_id": "Ce6I4WUE",
+      "modrinth_version_id": "5KzzycBT",
+      "filename": "Mekanism-1.21.1-10.7.19.85.jar",
+      "license": "MIT",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/mekanism",
+      "download_url": "https://cdn.modrinth.com/data/Ce6I4WUE/versions/5KzzycBT/Mekanism-1.21.1-10.7.19.85.jar",
+      "sha256": "004dbc9f3106f4d192aeaa1ee1190dd16ec9ca8059ed3d093b80034f4c574f43",
+      "sha512": "66745825330a98f3e4a5ea3a44aff8b00870f715c144edc38dd2f61b4240589600b58ae89efac3b54dbb5aa430b1059dac1a28fd71cac5cc9002bbeb5ba3f22b",
+      "size_bytes": 11976009,
+      "cached": true,
+      "requested_role": "target",
+      "required_by": [],
+      "jar_metadata": {
+        "mod_ids": [
+          "mekanism"
+        ],
+        "primary_mod_id": "mekanism",
+        "toml_license": "MIT",
+        "required_neoforge_range": "[21.1.194,)",
+        "required_minecraft_range": "[1.21.1]",
+        "declared_required_deps": [],
+        "side_constraints": {
+          "minecraft": "BOTH",
+          "neoforge": "BOTH",
+          "jei": "BOTH",
+          "appmek": "BOTH",
+          "enderio_conduits_modded": "BOTH",
+          "laserio": "BOTH",
+          "jaopca": "BOTH",
+          "fissionrecipe": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "create",
+      "mod_id": "create",
+      "all_mod_ids": [
+        "create"
+      ],
+      "name": "Create",
+      "version": "6.0.10+mc1.21.1",
+      "modrinth_project_id": "LNytGWDc",
+      "modrinth_version_id": "UjX6dr61",
+      "filename": "create-1.21.1-6.0.10.jar",
+      "license": "LicenseRef-Create-Mod-License",
+      "license_url": "https://github.com/Creators-of-Create/Create/blob/HEAD/LICENSE.md",
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/create",
+      "download_url": "https://cdn.modrinth.com/data/LNytGWDc/versions/UjX6dr61/create-1.21.1-6.0.10.jar",
+      "sha256": "ef87fe5709f1ba1f5b8bb20a2925b5afb4669e178fd6d8bf10c167759eefe37a",
+      "sha512": "11cc8fc049d2f67f6548c7abfada6b82a3adb5c7ca410a742de04bbca76e03862c518721b88d806f6e6d768a4d68531fdb903a85859b25d1484d550cc7bafd4b",
+      "size_bytes": 19123767,
+      "cached": true,
+      "requested_role": "target",
+      "required_by": [],
+      "jar_metadata": {
+        "mod_ids": [
+          "create"
+        ],
+        "primary_mod_id": "create",
+        "toml_license": "Read attached LICENSE.md",
+        "required_neoforge_range": "[21.1.219,)",
+        "required_minecraft_range": "[1.21.1]",
+        "declared_required_deps": [
+          {
+            "mod_id": "flywheel",
+            "version_range": "[1.0.0,2.0)",
+            "side": "CLIENT"
+          },
+          {
+            "mod_id": "ponder",
+            "version_range": "[1.0.82,)",
+            "side": "BOTH"
+          }
+        ],
+        "side_constraints": {
+          "neoforge": "BOTH",
+          "minecraft": "BOTH",
+          "flywheel": "CLIENT",
+          "ponder": "BOTH",
+          "sodium": "CLIENT",
+          "lithium": "BOTH",
+          "journeymap": "CLIENT",
+          "xaeroworldmap": "CLIENT",
+          "radium": "BOTH",
+          "palladium": "BOTH"
+        },
+        "jij_jars": [
+          "META-INF/jarjar/Registrate-MC1.21-1.3.0+67.jar",
+          "META-INF/jarjar/flywheel-neoforge-1.21.1-1.0.6.jar",
+          "META-INF/jarjar/ponder-neoforge-1.0.82+mc1.21.1.jar"
+        ]
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "apotheosis",
+      "mod_id": "apotheosis",
+      "all_mod_ids": [],
+      "name": "Apotheosis",
+      "version": "1.21.1-8.9.0",
+      "modrinth_project_id": "rqFWfVlz",
+      "modrinth_version_id": "veL1ccTb",
+      "filename": "Apotheosis-1.21.1-8.9.0.jar",
+      "license": "LicenseRef-All-Rights-Reserved",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/apotheosis",
+      "download_url": "https://cdn.modrinth.com/data/rqFWfVlz/versions/veL1ccTb/Apotheosis-1.21.1-8.9.0.jar",
+      "sha256": "23a8b4a21d0d8744f097c77c8a96fcba14c4b95f3b1bb542412f40dab272872e",
+      "sha512": "b3022bc31f4e9f99d298c36486e09cad308d4aa87e2aa65a341809aeca41f0067e744086768884959036a46685d4c0babc4274600884ad8962fe9d080d8ef3ee",
+      "size_bytes": 7184314,
+      "cached": true,
+      "requested_role": "target",
+      "required_by": [],
+      "jar_metadata": {
+        "mod_ids": [],
+        "primary_mod_id": null,
+        "toml_license": "MIT License (code) / All Rights Reserved (assets)",
+        "required_neoforge_range": "[21.1.235,)",
+        "required_minecraft_range": "[1.21.1,)",
+        "declared_required_deps": [
+          {
+            "mod_id": "placebo",
+            "version_range": "[9.9.2,)",
+            "side": "BOTH"
+          },
+          {
+            "mod_id": "apothic_attributes",
+            "version_range": "[2.10.0,)",
+            "side": "BOTH"
+          }
+        ],
+        "side_constraints": {
+          "minecraft": "BOTH",
+          "neoforge": "BOTH",
+          "placebo": "BOTH",
+          "apothic_attributes": "BOTH",
+          "apothic_spawners": "BOTH",
+          "apothic_enchanting": "BOTH",
+          "curios": "BOTH",
+          "gateways": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "farmers-delight",
+      "mod_id": "farmersdelight",
+      "all_mod_ids": [
+        "farmersdelight"
+      ],
+      "name": "Farmer's Delight",
+      "version": "1.21.1-1.3.4",
+      "modrinth_project_id": "R2OftAxM",
+      "modrinth_version_id": "XTVZDOol",
+      "filename": "FarmersDelight-1.21.1-1.3.4.jar",
+      "license": "MIT",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/farmers-delight",
+      "download_url": "https://cdn.modrinth.com/data/R2OftAxM/versions/XTVZDOol/FarmersDelight-1.21.1-1.3.4.jar",
+      "sha256": "139ad7696462c89c03eea463f805abffa552526c5dadaadae221dd9624cb197c",
+      "sha512": "1f6f8796469f747cff36f477b4f589a3d69613882399f9ee7f86db36c7bca9aa4828731f43db15dc6c7f5a4c1bbe3d4092a232e8cef010b09cec0581848fda90",
+      "size_bytes": 3160490,
+      "cached": true,
+      "requested_role": "target",
+      "required_by": [],
+      "jar_metadata": {
+        "mod_ids": [
+          "farmersdelight"
+        ],
+        "primary_mod_id": "farmersdelight",
+        "toml_license": "MIT License",
+        "required_neoforge_range": "[21.1.219,)",
+        "required_minecraft_range": "[1.21.1]",
+        "declared_required_deps": [],
+        "side_constraints": {
+          "neoforge": "BOTH",
+          "minecraft": "BOTH",
+          "crafttweaker": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "jei",
+      "mod_id": "jei",
+      "all_mod_ids": [],
+      "name": "Just Enough Items (JEI)",
+      "version": "19.76.1.484",
+      "modrinth_project_id": "u6dRKJwZ",
+      "modrinth_version_id": "Eynzc0hl",
+      "filename": "jei-1.21.1-neoforge-19.76.1.484.jar",
+      "license": "MIT",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/jei",
+      "download_url": "https://cdn.modrinth.com/data/u6dRKJwZ/versions/Eynzc0hl/jei-1.21.1-neoforge-19.76.1.484.jar",
+      "sha256": "792672a26e6f301916d2e234ca90311a3d9bc4ca2681fb2e4b967b07a97f0554",
+      "sha512": "ba1534370217b888f4cec4381139029745ff99339fe8b0a787c10d9aa1544d178fa621766a26b01a4ea6503a249e1a3ae20275de5787aa107dff4ac007d9a9e8",
+      "size_bytes": 7104181,
+      "cached": true,
+      "requested_role": "target",
+      "required_by": [],
+      "jar_metadata": {
+        "mod_ids": [],
+        "primary_mod_id": null,
+        "toml_license": "The MIT License (MIT)",
+        "required_neoforge_range": "[21.1.238,)",
+        "required_minecraft_range": "[1.21, 1.21.1)",
+        "declared_required_deps": [
+          {
+            "mod_id": "mezz_config",
+            "version_range": "[0.6.10,1.0.0)",
+            "side": "BOTH"
+          }
+        ],
+        "side_constraints": {
+          "mezz_config": "BOTH",
+          "mezz_config_gui": "CLIENT",
+          "neoforge": "BOTH",
+          "minecraft": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "patchouli",
+      "mod_id": "patchouli",
+      "all_mod_ids": [
+        "patchouli"
+      ],
+      "name": "Patchouli",
+      "version": "1.21.1-93-neoforge",
+      "modrinth_project_id": "nU0bVIaL",
+      "modrinth_version_id": "BIogJv2D",
+      "filename": "Patchouli-1.21.1-93-NEOFORGE.jar",
+      "license": "CC-BY-NC-SA-3.0",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/patchouli",
+      "download_url": "https://cdn.modrinth.com/data/nU0bVIaL/versions/BIogJv2D/Patchouli-1.21.1-93-NEOFORGE.jar",
+      "sha256": "959af52ed6640c316c3a8469203420be4aeea11ad6603890ba83bf48f5d9f993",
+      "sha512": "0b5c172db9a6eeecb5ca44b359a83548c3a60be7ff313959acdfc1e5b8039736c18e57e947d435b52d06da31159d2d02ea36e5742668dbc826308a4c99e4039f",
+      "size_bytes": 646777,
+      "cached": true,
+      "requested_role": "required_dependency",
+      "required_by": [
+        "apotheosis"
+      ],
+      "jar_metadata": {
+        "mod_ids": [
+          "patchouli"
+        ],
+        "primary_mod_id": "patchouli",
+        "toml_license": "CC BY-NC-SA 3.0",
+        "required_neoforge_range": "[21.0.31-beta,)",
+        "required_minecraft_range": "[1.21.1,1.21.2)",
+        "declared_required_deps": [],
+        "side_constraints": {
+          "neoforge": "BOTH",
+          "minecraft": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "placebo",
+      "mod_id": "placebo",
+      "all_mod_ids": [],
+      "name": "Placebo",
+      "version": "1.21.1-9.9.4",
+      "modrinth_project_id": "tCkE8p2N",
+      "modrinth_version_id": "B5zbSVlT",
+      "filename": "Placebo-1.21.1-9.9.4.jar",
+      "license": "MIT",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/placebo",
+      "download_url": "https://cdn.modrinth.com/data/tCkE8p2N/versions/B5zbSVlT/Placebo-1.21.1-9.9.4.jar",
+      "sha256": "d8952c019d6e54befe37155bc9876985ec57bf73dd33872115c7a65ac6bceba0",
+      "sha512": "4f3a9c5974132f3638c262c56b0c2886df2bc58027c961aa11d06d0ae2e608b63f24f949b2f8c240989e2a1bfe303fd237c5f2d49269453ad6c2ff1f85f2c648",
+      "size_bytes": 326063,
+      "cached": true,
+      "requested_role": "required_dependency",
+      "required_by": [
+        "apotheosis"
+      ],
+      "jar_metadata": {
+        "mod_ids": [],
+        "primary_mod_id": null,
+        "toml_license": "MIT License",
+        "required_neoforge_range": "[21.1.187,)",
+        "required_minecraft_range": "[1.21.1,)",
+        "declared_required_deps": [],
+        "side_constraints": {
+          "minecraft": "BOTH",
+          "neoforge": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "apothic-spawners",
+      "mod_id": "apothic_spawners",
+      "all_mod_ids": [],
+      "name": "Apothic-Spawners",
+      "version": "1.21.1-1.4.0",
+      "modrinth_project_id": "DfxVkOAO",
+      "modrinth_version_id": "pWfxcfO2",
+      "filename": "ApothicSpawners-1.21.1-1.4.0.jar",
+      "license": "LicenseRef-All-Rights-Reserved",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/apothic-spawners",
+      "download_url": "https://cdn.modrinth.com/data/DfxVkOAO/versions/pWfxcfO2/ApothicSpawners-1.21.1-1.4.0.jar",
+      "sha256": "f0cbc52ad606997789c36fac94ae651ab7e2e21c841e26a952c64041cad9cdbe",
+      "sha512": "2fdd49cdb3e6610846c3a746ab0730d6d49412eaf8c21e3d0b9d588d80c8cd1a1d0b7e19ade7fc86fd699ac02e270e5fa01fb5cf106d24a7740692ecc1ad8820",
+      "size_bytes": 129784,
+      "cached": true,
+      "requested_role": "required_dependency",
+      "required_by": [
+        "apotheosis"
+      ],
+      "jar_metadata": {
+        "mod_ids": [],
+        "primary_mod_id": null,
+        "toml_license": "MIT License",
+        "required_neoforge_range": "[21.1.187,)",
+        "required_minecraft_range": "[1.21.1,)",
+        "declared_required_deps": [
+          {
+            "mod_id": "placebo",
+            "version_range": "[9.9.0,)",
+            "side": "BOTH"
+          }
+        ],
+        "side_constraints": {
+          "minecraft": "BOTH",
+          "neoforge": "BOTH",
+          "placebo": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "apothic-attributes",
+      "mod_id": "apothic_attributes",
+      "all_mod_ids": [],
+      "name": "Apothic Attributes",
+      "version": "1.21.1-2.11.0",
+      "modrinth_project_id": "DGaH8Rh0",
+      "modrinth_version_id": "64fZbLnj",
+      "filename": "ApothicAttributes-1.21.1-2.11.0.jar",
+      "license": "LicenseRef-All-Rights-Reserved",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/apothic-attributes",
+      "download_url": "https://cdn.modrinth.com/data/DGaH8Rh0/versions/64fZbLnj/ApothicAttributes-1.21.1-2.11.0.jar",
+      "sha256": "17c42bb6dd5c0d820fe090e1bb5959578cd5ab7b70caf98a2a59b319fcc7e1ba",
+      "sha512": "568580e68016161151fc0254fb0da949b42cf285fa2bf7c3aec1cd320405c430483e9eb990aaddef537bfac4aa4beb21db82fbff9249131e05b15063b6839611",
+      "size_bytes": 319609,
+      "cached": true,
+      "requested_role": "required_dependency",
+      "required_by": [
+        "apotheosis"
+      ],
+      "jar_metadata": {
+        "mod_ids": [],
+        "primary_mod_id": null,
+        "toml_license": "MIT License",
+        "required_neoforge_range": "[21.1.235,)",
+        "required_minecraft_range": "[1.21.1,)",
+        "declared_required_deps": [
+          {
+            "mod_id": "placebo",
+            "version_range": "[9.9.0,)",
+            "side": "BOTH"
+          }
+        ],
+        "side_constraints": {
+          "minecraft": "BOTH",
+          "neoforge": "BOTH",
+          "placebo": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "apothic-enchanting",
+      "mod_id": "apothic_enchanting",
+      "all_mod_ids": [],
+      "name": "Apothic-Enchanting",
+      "version": "1.21.1-1.6.4",
+      "modrinth_project_id": "pL8MtgqY",
+      "modrinth_version_id": "JAQJkLJ1",
+      "filename": "ApothicEnchanting-1.21.1-1.6.4.jar",
+      "license": "LicenseRef-All-Rights-Reserved",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/apothic-enchanting",
+      "download_url": "https://cdn.modrinth.com/data/pL8MtgqY/versions/JAQJkLJ1/ApothicEnchanting-1.21.1-1.6.4.jar",
+      "sha256": "aff9837f45c1c981d47a9e60b780c37a151ef881937faf5f72092895104c8bbb",
+      "sha512": "b560ed61810030472c42fa39e6199b1db07c19baba8f78d98b44ab3e1d00a1bebff5f69942bd076fea9754f63940df920cfb19906073b77bcc459bb8d88575de",
+      "size_bytes": 5422885,
+      "cached": true,
+      "requested_role": "required_dependency",
+      "required_by": [
+        "apotheosis"
+      ],
+      "jar_metadata": {
+        "mod_ids": [],
+        "primary_mod_id": null,
+        "toml_license": "MIT License",
+        "required_neoforge_range": "[21.1.187,)",
+        "required_minecraft_range": "[1.21.1,)",
+        "declared_required_deps": [
+          {
+            "mod_id": "placebo",
+            "version_range": "[9.9.0,)",
+            "side": "BOTH"
+          },
+          {
+            "mod_id": "apothic_attributes",
+            "version_range": "[2.4.0,)",
+            "side": "BOTH"
+          }
+        ],
+        "side_constraints": {
+          "minecraft": "BOTH",
+          "neoforge": "BOTH",
+          "placebo": "BOTH",
+          "apothic_attributes": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "mezzconfig",
+      "mod_id": "mezz_config",
+      "all_mod_ids": [
+        "mezz_config"
+      ],
+      "name": "MezzConfig",
+      "version": "0.7.4",
+      "modrinth_project_id": "7tEfOcA7",
+      "modrinth_version_id": "EhHegHg5",
+      "filename": "mezz_config-1.21.1-neoforge-0.7.4-standalone.jar",
+      "license": "MIT",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/mezzconfig",
+      "download_url": "https://cdn.modrinth.com/data/7tEfOcA7/versions/EhHegHg5/mezz_config-1.21.1-neoforge-0.7.4-standalone.jar",
+      "sha256": "3c687ff594a02ea9b3231168e5c388ea1c4a382c7fd4bcfaee292281b30331c8",
+      "sha512": "ed1f44d0e87f5a29b1f8af4b24a93346c5377ae01849d1ec3b5ff9017ea23c2325fd589a9b133b630be73c1fd255f64852f96827d938bc682b9d7ed3fc24cfc3",
+      "size_bytes": 347845,
+      "cached": true,
+      "requested_role": "required_dependency",
+      "required_by": [
+        "jei"
+      ],
+      "jar_metadata": {
+        "mod_ids": [
+          "mezz_config"
+        ],
+        "primary_mod_id": "mezz_config",
+        "toml_license": "The MIT License (MIT)",
+        "required_neoforge_range": "[21.0.118-beta,)",
+        "required_minecraft_range": "[1.21.1]",
+        "declared_required_deps": [],
+        "side_constraints": {
+          "neoforge": "BOTH",
+          "minecraft": "BOTH"
+        },
+        "jij_jars": [
+          "META-INF/jarjar/mezz_config-1.21.1-neoforge-0.7.4.jar"
+        ]
+      },
+      "status": "downloaded"
+    },
+    {
+      "slug": "mcinsight",
+      "mod_id": "mcinsight",
+      "name": "McInsight (NeoForge 1.21.1)",
+      "version": "0.1.0-beta.5",
+      "license": "MIT",
+      "source": "github_release",
+      "project_url": "https://github.com/minetake01/McInsightMCP",
+      "requested_role": "optional_integration",
+      "status": "downloaded",
+      "filename": "mcinsight-neoforge-1.21.1-0.1.0-beta.5.jar",
+      "download_url": "https://github.com/minetake01/McInsightMCP/releases/download/v0.1.0-beta.5/mcinsight-neoforge-1.21.1-0.1.0-beta.5.jar",
+      "cached": true,
+      "sha256": "d6e824829efa847ed5edc28b73fc4e505601dbb79dec6038ddb7ea7c7041ee5d",
+      "sha512": "5784037c4900883cf41b439d312b2aa4fd4e4bc80d9c08bb13311569a428c805286b565a1ef5bf7a07bb5c69b6246a158464b2387d3f632f7388a374d65c400e",
+      "size_bytes": 621996,
+      "jar_metadata": {
+        "mod_ids": [
+          "mcinsight"
+        ],
+        "primary_mod_id": "mcinsight",
+        "toml_license": "MIT",
+        "required_neoforge_range": "[4,)",
+        "required_minecraft_range": "[1.21.1]",
+        "declared_required_deps": [],
+        "side_constraints": {
+          "neoforge": "BOTH",
+          "minecraft": "BOTH",
+          "jei": "CLIENT",
+          "emi": "CLIENT",
+          "roughlyenoughitems": "CLIENT"
+        },
+        "jij_jars": []
+      }
+    }
+  ],
+  "skipped_or_failed": [],
+  "removed_stale_jars": []
+}

@@ -13,7 +13,17 @@ from aria.shared.schemas import (
     new_id,
     now_ms,
 )
-from aria.tools.external_docs import sanitize_untrusted_text
+from aria.tools.external_docs import sanitize_nested_strings, sanitize_untrusted_text
+
+_RAW_BOOK_COMPONENT_KEYS = frozenset(
+    {
+        "written_book_content",
+        "writable_book_content",
+        "pages",
+        "book_text",
+    }
+)
+_BLOCKED_FREE_TEXT_KEYS = frozenset({"raw_text", "command", "run_command"})
 
 PRECEDENCE_ORDER: tuple[str, ...] = (
     "mcinsight_override",
@@ -213,17 +223,80 @@ def _snapshot_freshness_ms(snapshot: WorldSnapshot) -> int:
     return max(0, now_ms() - snapshot.captured_at_ms)
 
 
+def _sanitize_components_dict(components: dict[str, Any] | None) -> tuple[dict[str, Any], bool]:
+    """Sanitize item components recursively, blocking raw book bodies and neutralizing injections."""
+    if not components:
+        return {}, False
+    out: dict[str, Any] = {}
+    injection_detected = False
+    omitted = 0
+    raw_omitted = components.get("components_omitted_count")
+    if isinstance(raw_omitted, int) and not isinstance(raw_omitted, bool) and raw_omitted > 0:
+        omitted += raw_omitted
+
+    for raw_k, raw_v in components.items():
+        key = sanitize_untrusted_text(str(raw_k), max_chars=64).text
+        key_lower = key.lower()
+        if key == "components_omitted_count":
+            continue
+        if key_lower in _RAW_BOOK_COMPONENT_KEYS:
+            _, hits = sanitize_nested_strings(raw_v, max_chars=200)
+            if hits:
+                injection_detected = True
+            out["untrusted_book"] = True
+            continue
+        if key_lower in _BLOCKED_FREE_TEXT_KEYS:
+            _, hits = sanitize_nested_strings(raw_v, max_chars=200)
+            if hits:
+                injection_detected = True
+            omitted += 1
+            continue
+        if len(out) >= 24:
+            omitted += 1
+            continue
+        if key == "lore" and isinstance(raw_v, list):
+            lines: list[str] = []
+            for line in raw_v[:6]:
+                res = sanitize_untrusted_text(str(line), max_chars=100)
+                if res.injection_detected:
+                    injection_detected = True
+                if res.text:
+                    lines.append(res.text)
+            if len(raw_v) > 6:
+                omitted += len(raw_v) - 6
+            if lines:
+                out["lore"] = lines
+            continue
+        sanitized_val, hits = sanitize_nested_strings(raw_v, max_chars=200)
+        if hits:
+            injection_detected = True
+        out[key] = sanitized_val
+
+    if omitted > 0:
+        out["components_omitted_count"] = omitted
+    return out, injection_detected
+
+
 def _sanitize_stack_dict(stack: Any) -> dict[str, Any]:
     display = sanitize_untrusted_text(getattr(stack, "display_name", "") or "", max_chars=200)
+    ench_list: list[str] = []
+    ench_injection = False
+    for raw_ench in list(getattr(stack, "enchantments", []) or [])[:32]:
+        res = sanitize_untrusted_text(str(raw_ench), max_chars=100)
+        if res.injection_detected:
+            ench_injection = True
+        if res.text:
+            ench_list.append(res.text)
+    clean_components, comp_injection = _sanitize_components_dict(getattr(stack, "components", None))
     return {
         "item_id": stack.item_id,
         "display_name": display.text,
         "count": stack.count,
         "damage": stack.damage,
         "max_damage": stack.max_damage,
-        "enchantments": list(stack.enchantments),
-        "components": dict(stack.components),
-        "injection_detected": display.injection_detected,
+        "enchantments": ench_list,
+        "components": clean_components,
+        "injection_detected": display.injection_detected or ench_injection or comp_injection,
     }
 
 
@@ -244,7 +317,7 @@ class SnapshotFallbackTools:
         carried_items = [_sanitize_stack_dict(s) for s in snapshot.inventory]
         carried_counts = carried_inventory_counts(snapshot)
 
-        equipment = {
+        equipment: dict[str, Any] = {
             slot: (_sanitize_stack_dict(val) if val is not None else None)
             for slot, val in (
                 ("main_hand", snapshot.equipment.main_hand),
@@ -255,6 +328,8 @@ class SnapshotFallbackTools:
                 ("feet", snapshot.equipment.feet),
             )
         }
+        accessories = [_sanitize_stack_dict(acc) for acc in snapshot.equipment.accessories]
+        equipment["accessories"] = accessories
 
         observed_containers = []
         for container in snapshot.observed_containers:
@@ -283,6 +358,17 @@ class SnapshotFallbackTools:
                     verified=True,
                 )
             )
+        for acc in accessories[:4]:
+            curio_slot = acc.get("components", {}).get("curio_slot", "accessory")
+            evidence.append(
+                EvidenceRef(
+                    evidence_id=f"ev-snap-acc-{new_id()[:8]}",
+                    source=EvidenceSource.SNAPSHOT,
+                    fact=f"equipped accessory ({curio_slot}) {acc['item_id']} x{acc['count']}"[:400],
+                    freshness_ms=freshness,
+                    verified=True,
+                )
+            )
         for container in observed_containers[:4]:
             item_summary = ", ".join(f"{it['item_id']} x{it['count']}" for it in container["items"][:4]) or "empty"
             evidence.append(
@@ -298,6 +384,10 @@ class SnapshotFallbackTools:
                 )
             )
 
+        curios_available = (
+            "curios_not_installed" not in snapshot.unknown_fields
+            and "curios_unavailable" not in snapshot.unknown_fields
+        )
         return ToolResult(
             tool_name="inspect_inventory",
             available=True,
@@ -314,6 +404,273 @@ class SnapshotFallbackTools:
                 ),
                 "dimension": snapshot.dimension,
                 "unknown_fields": list(snapshot.unknown_fields),
+                "completeness": {
+                    "inventory_total": len(carried_items),
+                    "inventory_shown": len(carried_items),
+                    "inventory_truncated": False,
+                    "accessories_total": len(accessories),
+                    "containers_total": len(observed_containers),
+                    "curios_available": curios_available,
+                },
+            },
+            evidence=evidence,
+            untrusted=True,
+        )
+
+    def inspect_item(
+        self,
+        snapshot: WorldSnapshot | None,
+        *,
+        item_id: str | None = None,
+        display_name: str | None = None,
+        slot: str | None = None,
+        index: int | None = None,
+        include_observed_containers: bool = True,
+        limit: int = 16,
+    ) -> ToolResult:
+        """Inspect specific carried, equipped, accessory, or observed-container items with full sanitized components."""
+        if snapshot is None:
+            return ToolResult(
+                tool_name="inspect_item",
+                available=False,
+                source=EvidenceSource.MC_FALLBACK,
+                unknown_reason="No WorldSnapshot available to inspect item instances",
+                untrusted=True,
+            )
+
+        freshness = _snapshot_freshness_ms(snapshot)
+        norm_id = item_id.strip().lower() if item_id and item_id.strip() else None
+        norm_name = display_name.strip().lower() if display_name and display_name.strip() else None
+        norm_slot = slot.strip().lower() if slot and slot.strip() else None
+        if norm_slot in ("any", "all"):
+            norm_slot = None
+        max_results = max(1, min(int(limit), 32))
+
+        curios_available = (
+            "curios_not_installed" not in snapshot.unknown_fields
+            and "curios_unavailable" not in snapshot.unknown_fields
+        )
+        search_containers = include_observed_containers or norm_slot in (
+            "observed_containers",
+            "observed_container",
+            "containers",
+            "container",
+        )
+
+        # Build candidate records preserving provenance, carried vs observed distinction, and stack identity.
+        candidates: list[dict[str, Any]] = []
+        searched_scopes: list[str] = ["equipment", "accessories", "carried_inventory"]
+
+        for eq_slot in ("main_hand", "off_hand", "head", "chest", "legs", "feet"):
+            stack = getattr(snapshot.equipment, eq_slot, None)
+            if stack is None:
+                continue
+            candidates.append(
+                {
+                    "provenance": "equipment",
+                    "carried": True,
+                    "slot": eq_slot,
+                    "index": 0,
+                    "raw_display_name": stack.display_name or "",
+                    "item": _sanitize_stack_dict(stack),
+                }
+            )
+
+        for acc_idx, acc in enumerate(snapshot.equipment.accessories):
+            san = _sanitize_stack_dict(acc)
+            curio_slot = str(san.get("components", {}).get("curio_slot") or "accessories")
+            candidates.append(
+                {
+                    "provenance": "accessory",
+                    "carried": True,
+                    "slot": curio_slot,
+                    "curio_slot": curio_slot,
+                    "index": acc_idx,
+                    "raw_display_name": acc.display_name or "",
+                    "item": san,
+                }
+            )
+
+        for inv_idx, stack in enumerate(snapshot.inventory):
+            candidates.append(
+                {
+                    "provenance": "carried_inventory",
+                    "carried": True,
+                    "slot": "inventory",
+                    "index": inv_idx,
+                    "raw_display_name": stack.display_name or "",
+                    "item": _sanitize_stack_dict(stack),
+                }
+            )
+
+        if search_containers:
+            searched_scopes.append("observed_containers")
+            for container in snapshot.observed_containers:
+                clean_label = sanitize_untrusted_text(container.label, max_chars=200).text
+                for c_idx, stack in enumerate(container.items):
+                    candidates.append(
+                        {
+                            "provenance": "observed_container",
+                            "carried": False,
+                            "slot": "observed_containers",
+                            "container_id": container.container_id,
+                            "container_label": clean_label,
+                            "dimension": container.dimension,
+                            "observed_at_ms": container.observed_at_ms,
+                            "index": c_idx,
+                            "raw_display_name": stack.display_name or "",
+                            "item": _sanitize_stack_dict(stack),
+                        }
+                    )
+
+        exact_matches: list[dict[str, Any]] = []
+        partial_matches: list[dict[str, Any]] = []
+
+        for entry in candidates:
+            prov = entry["provenance"]
+            entry_slot = str(entry["slot"]).lower()
+
+            if norm_slot is not None:
+                if norm_slot in ("main_hand", "off_hand", "head", "chest", "legs", "feet"):
+                    if prov != "equipment" or entry_slot != norm_slot:
+                        continue
+                elif norm_slot == "equipment":
+                    if prov not in ("equipment", "accessory"):
+                        continue
+                elif norm_slot in ("accessories", "accessory", "curios"):
+                    if prov != "accessory":
+                        continue
+                elif norm_slot in ("inventory", "carried", "carried_inventory"):
+                    if prov != "carried_inventory":
+                        continue
+                elif norm_slot in ("observed_containers", "observed_container", "containers", "container"):
+                    if prov != "observed_container":
+                        continue
+                else:
+                    # Allow querying a specific Curios slot name (e.g. "ring", "charm") or container_id.
+                    curio_match = prov == "accessory" and entry_slot == norm_slot
+                    container_match = (
+                        prov == "observed_container"
+                        and str(entry.get("container_id") or "").lower() == norm_slot
+                    )
+                    if not (curio_match or container_match):
+                        continue
+
+            if index is not None:
+                # When no explicit slot is given, index addresses carried_inventory unambiguously.
+                if norm_slot is None and prov != "carried_inventory":
+                    continue
+                if entry["index"] != index:
+                    continue
+
+            item_dict = entry["item"]
+            cand_id = str(item_dict["item_id"]).lower()
+            cand_name = str(item_dict["display_name"]).lower()
+            raw_name = str(entry["raw_display_name"]).lower()
+
+            id_exact = False
+            if norm_id is not None:
+                if cand_id == norm_id:
+                    id_exact = True
+                elif norm_id not in cand_id:
+                    continue
+
+            if norm_name is not None:
+                if norm_name not in cand_name and norm_name not in raw_name:
+                    continue
+
+            cleaned_entry = {k: v for k, v in entry.items() if k != "raw_display_name"}
+            if id_exact or norm_id is None:
+                exact_matches.append(cleaned_entry)
+            else:
+                partial_matches.append(cleaned_entry)
+
+        all_matches = exact_matches + partial_matches
+        shown_matches = all_matches[:max_results]
+        truncated = len(all_matches) > len(shown_matches)
+
+        completeness = {
+            "inventory_total": len(snapshot.inventory),
+            "accessories_total": len(snapshot.equipment.accessories),
+            "containers_total": len(snapshot.observed_containers),
+            "curios_available": curios_available,
+            "matches_total": len(all_matches),
+            "matches_shown": len(shown_matches),
+            "truncated": truncated,
+        }
+        query_meta = {
+            "item_id": item_id,
+            "display_name": display_name,
+            "slot": slot,
+            "index": index,
+            "include_observed_containers": search_containers,
+        }
+
+        if not shown_matches:
+            curio_note = (
+                " (Curios accessories unavailable in snapshot)"
+                if not curios_available
+                else ""
+            )
+            return ToolResult(
+                tool_name="inspect_item",
+                available=False,
+                source=EvidenceSource.SNAPSHOT,
+                freshness_ms=freshness,
+                unknown_reason=(
+                    f"No matching item found in {', '.join(searched_scopes)} for query={query_meta!r}{curio_note}"
+                ),
+                data={
+                    "matches": [],
+                    "total_matches": 0,
+                    "returned": 0,
+                    "truncated": False,
+                    "query": query_meta,
+                    "searched_scopes": searched_scopes,
+                    "unknown_fields": list(snapshot.unknown_fields),
+                    "completeness": completeness,
+                },
+                untrusted=True,
+            )
+
+        evidence: list[EvidenceRef] = []
+        for match in shown_matches[:8]:
+            it = match["item"]
+            prov = match["provenance"]
+            if prov == "observed_container":
+                loc = f"observed_container:{match.get('container_id')} (NOT carried)"
+            elif prov == "accessory":
+                loc = f"accessory:{match['slot']}"
+            elif prov == "equipment":
+                loc = f"equipment:{match['slot']}"
+            else:
+                loc = f"carried_inventory[{match['index']}]"
+            comp_keys = sorted((it.get("components") or {}).keys())
+            comp_note = f" components={','.join(comp_keys[:5])}" if comp_keys else ""
+            evidence.append(
+                EvidenceRef(
+                    evidence_id=f"ev-snap-item-{new_id()[:8]}",
+                    source=EvidenceSource.SNAPSHOT,
+                    fact=f"{loc} {it['item_id']} x{it['count']}{comp_note}"[:400],
+                    freshness_ms=freshness,
+                    verified=True,
+                )
+            )
+
+        return ToolResult(
+            tool_name="inspect_item",
+            available=True,
+            source=EvidenceSource.SNAPSHOT,
+            freshness_ms=freshness,
+            data={
+                "matches": shown_matches,
+                "total_matches": len(all_matches),
+                "returned": len(shown_matches),
+                "truncated": truncated,
+                "query": query_meta,
+                "searched_scopes": searched_scopes,
+                "unknown_fields": list(snapshot.unknown_fields),
+                "completeness": completeness,
             },
             evidence=evidence,
             untrusted=True,
@@ -336,13 +693,20 @@ class SnapshotFallbackTools:
             if snapshot.equipment.main_hand is not None
             else None
         )
+        off_hand = (
+            _sanitize_stack_dict(snapshot.equipment.off_hand)
+            if snapshot.equipment.off_hand is not None
+            else None
+        )
+        accessories = [_sanitize_stack_dict(acc) for acc in snapshot.equipment.accessories]
+        sanitized_extra, _ = sanitize_nested_strings(dict(snapshot.target.extra), max_chars=200)
 
         target_data = {
             "kind": snapshot.target.kind,
             "id": snapshot.target.id,
             "display_name": clean_target_name.text,
             "position": snapshot.target.position.model_dump() if snapshot.target.position else None,
-            "extra": dict(snapshot.target.extra),
+            "extra": sanitized_extra,
         }
 
         evidence: list[EvidenceRef] = []
@@ -375,6 +739,8 @@ class SnapshotFallbackTools:
             data={
                 "target": target_data,
                 "held_item": main_hand,
+                "off_hand": off_hand,
+                "accessories": accessories,
                 "nearby_summary": snapshot.nearby_summary.model_dump(),
                 "position": snapshot.position.model_dump(),
                 "dimension": snapshot.dimension,
@@ -440,6 +806,8 @@ class SnapshotFallbackTools:
         ):
             if slot_val is not None:
                 _add(slot_val.item_id, slot_val.display_name, "item", "equipment")
+        for acc in snapshot.equipment.accessories:
+            _add(acc.item_id, acc.display_name, "item", "accessory")
         for container in snapshot.observed_containers:
             for stack in container.items:
                 _add(stack.item_id, stack.display_name, "item", "observed_container")

@@ -50,9 +50,27 @@
 
 ## Artifacts & Next Runnable Step for User (Windows 11)
 
-- **Distributable Mod JAR**: `dist/aria-neoforge-1.21.1-0.1.0.jar` (`SHA-256: 6b4eba88a9b0cc7d5c86371d6dd909cf48d47e8164cd4df4729c9703ba7e2891`)
+- **Distributable Mod JAR**: `dist/aria-neoforge-1.21.1-0.1.0.jar` (`SHA-256: 628247d849b54d8430ce472960ebf6d968240c439c6297b1ab4dbb95fd19144b`, 198 KB, NeoForge `21.1.268` / `neo_version_range=[21.1.0,)`, clean of gametest/third-party mods; local only, not pushed/released)
 - **Quick Start & Setup**: `README.md`, `scripts/setup.ps1`, `scripts/run_demo.ps1`, `scripts/start_backend.ps1`, `scripts/stop_backend.ps1`, `scripts/build_mod.ps1`
-- **Next runnable step on Windows 11**:
-  1. `.\scripts\setup.ps1`
-  2. `.\scripts\run_demo.ps1` (zero-cost offline demo)
-  3. Copy `dist\aria-neoforge-1.21.1-0.1.0.jar` (and optionally upstream McInsight NeoForge 1.21.1 mod JAR) into an isolated NeoForge 1.21.1 test instance `mods/` folder, start backend with `$env:ARIA_LLM_API_KEY="..."; .\scripts\start_backend.ps1 -Mode live`, and walk through `qa/live_checklist.md` (5-minute live acceptance).
+
+---
+
+## Validation & Fidelity Swarm (Phase 2 — Verified & Complete)
+
+- **Contract extension**: `contracts/VALIDATION_CONTRACT.md` (v1.1.0-additive, backward-compatible `EquipmentSummary.accessories` + canonical bounded `components` + L3/L4 report schemas; `contracts/schemas/v1_bundle.json` refreshed)
+- **Toolchain verified**: Eclipse Temurin JDK `21.0.13.1+2-LTS` (`.tools/jdk-21`), Gradle `8.14.2`, NeoForge `21.1.268` (`neo_version_range=[21.1.0,)`), NeoForm `20240808.144430`, `verifyJavaToolchain` enforcing `release=21` on every Java compile/test/gametest stage.
+- **Concurrency mode**: Active `/swarm` with 4 parallel named workers on exclusive disjoint paths.
+
+| Worker | Conversation ID | Scope | State | Evidence / Notes |
+|---|---|---|---|---|
+| `@core` | `99471792-de82-4a8e-ba98-62b5b26624a7` | L1/L2 fidelity fixes (`loop.py`, `SnapshotCapture.java`, `tools/`, `backend/tests/fidelity/`, `mod/.../fidelity/`) | verified | Pre-fix 4/4 repro -> fixed 24-item silent truncation, stripped components, Curios reflection, `inspect_item`, NeoForge `ICustomIngredient` (`VRF-007`), CJK injection regex, and 80-slot tool completeness (`VRF-006`); `backend/tests/fidelity/`: 19/19 passed, `SnapshotCaptureFidelityTest`: 5/5 passed, `reports/core_fidelity.md` |
+| `@gametest` | `7cd22d38-26bf-41e3-a6a7-e18de563b033` | L3 NeoForge GameTestServer + real mods (`mod/build.gradle`, `mod/.../gametest/`, `scripts/setup_gametest_mods.py`, `reports/gametest/`) | verified | JDK 21 verified; NeoForge `21.1.268`; **22 real mods** (Vanilla, Create `6.0.10`, Mekanism `10.7.19`, Curios `9.6.1+1.21.1`, Artifacts `13.2.5`, Apotheosis `8.9.0` + Apothic suite + Placebo + Patchouli, Farmer's Delight `1.3.4`, JEI `19.76.1.484`, Cloth Config `15.0.166`, McInsight `0.1.0-beta.5`) ran in real headless `runGameTestServer` -> **4/4 real `@GameTest`s PASSED**, 2,749 items (`2,748/2,748` recognized, `90/90` durability, `97/97` attributes, `126/126` food, `188/188` non-vanilla DataComponent keys, `2,053/2,219` extractable-ingredient recipes across `4,947` recipes / `54` RecipeTypes, `3/3` real Curios+Artifacts accessories, `0` serialization failures); `JAR_ISOLATION_OK`; reports under `reports/gametest/` |
+| `@evaluation` | `322efcdd-771c-4230-be29-3bb8bd8f6eb7` | L4 50+ scenario benchmark framework (`eval/`, `eval/tests/`, `reports/evaluation/`) | verified | Frozen `60`-scenario dataset across `20/20` categories, `16` multi-turn, `8` counterfactual pairs, `15` metrics, opt-in LLM-as-a-judge, multi-model comparator & CLI; fixed all 5 `@verifier` defects (`VRF-001..005`); `eval/tests/`: 19/19 passed, `eval.cli validate`: OK, `eval.cli dry-run`: 42/60 (`is_real_model_evaluation=false`, 0 paid calls); reports under `reports/evaluation/` |
+| `@verifier` | `5fbcefa4-2224-4a41-99b4-b56c4d94e7b3` | Independent QA & code review (`qa/verification/`, `reports/verification/`) | verified | **APPROVED**; proved pre-fix bugs (`baseline_repro_proof.json`), caught and closed 7 real defects (`VRF-001..007`) + 1 hygiene item (`VRF-008`, closed by Coordinator), independently ran **210/210** passing assertions; `reports/verification/{audit_report.md,findings.json}` |
+
+### Swarm Phase 2 Verified Totals & Artifacts
+
+- **Unified runners**: `scripts/run_tests.ps1` (Windows PowerShell), `scripts/run_tests.sh` (Linux), `TESTING.md`
+- **Total automated checks**: `210 / 210` passed (`backend/tests/` 98 + `qa/run_qa.py --strict` 32 + `eval/tests/` 19 + `qa/verification/` 26 + Gradle JUnit 5 31 + Real NeoForge GameTestServer 4) + cross-process Java↔Python bridge E2E + CLI smoke/demo/probe.
+- **Updated local distributable JAR**: `dist/aria-neoforge-1.21.1-0.1.0.jar` (198 KB, clean of third-party mods & GameTest classes; kept strictly local, not pushed or released remotely).
+- **Remaining unverified boundaries**: Windows 11 live GUI rendering/IME, client-side McInsight HTTP (`Dist.CLIENT`), and opt-in paid cloud model evaluation (`eval.cli run --live`).

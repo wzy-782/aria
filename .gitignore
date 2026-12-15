@@ -29,7 +29,9 @@ __pycache__/
 
 # Gradle & Minecraft dev runs
 mod/.gradle/
+mod/.gametest_mods/
 mod/build/
+mod/config/
 mod/run/
 mod/run-*/
 !mod/gradle/wrapper/gradle-wrapper.jar
