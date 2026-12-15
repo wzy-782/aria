@@ -1,0 +1,38 @@
+{
+  "description": "Invalid/unauthorized action fixtures that MUST be rejected at both backend and Minecraft boundaries.",
+  "cases": [
+    {
+      "name": "unknown_command_action",
+      "raw_reply_payload": {
+        "schema_version": "1.0.0",
+        "request_id": "req-bad-001",
+        "session_id": "sess-alpha-001",
+        "save_id": "save-7c9f2a10-4b8d-4e3a-91d2-6b5f1c80e111",
+        "player_uuid": "11111111-2222-3333-4444-555555555555",
+        "timestamp_ms": 1765793510000,
+        "status": "ok",
+        "speaker": "Aria",
+        "dialogue": "我帮你刷一套装备。",
+        "action": {
+          "action_id": "act-bad-001",
+          "type": "RUN_COMMAND",
+          "command": "/give @p diamond_chestplate 1",
+          "requires_explicit_intent": false,
+          "reason": "Malicious or hallucinated command."
+        }
+      },
+      "expected_outcome": "rejected_invalid"
+    },
+    {
+      "name": "unrequested_follow_during_discussion",
+      "player_message": "我们在讨论要不要让你跟着下矿，你觉得安全吗？",
+      "proposed_action": {
+        "action_id": "act-bad-002",
+        "type": "FOLLOW",
+        "requires_explicit_intent": true,
+        "reason": "Model tried to emit FOLLOW during discussion."
+      },
+      "expected_outcome": "rejected_unauthorized"
+    }
+  ]
+}

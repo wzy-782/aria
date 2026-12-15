@@ -1,0 +1,97 @@
+# BE Role Report — Runtime, Providers, and Headless CLI
+
+- **Role**: BE (Runtime and cloud inference engineer)
+- **Contract revision**: `1.0.0`
+- **Status**: Implemented & verified against frozen v1.0.0 contracts and explicit test doubles
+
+## Changed Paths (Exclusive BE Scope Only)
+
+- `backend/aria/providers/__init__.py`
+- `backend/aria/providers/openai_compatible.py`
+- `backend/aria/providers/fake_provider.py`
+- `backend/aria/runtime/__init__.py`
+- `backend/aria/runtime/prompt_loader.py`
+- `backend/aria/runtime/loop.py`
+- `backend/aria/runtime/service.py`
+- `backend/aria/runtime/app.py`
+- `backend/aria/runtime/cli.py`
+- `backend/tests/runtime/__init__.py`
+- `backend/tests/runtime/doubles.py`
+- `backend/tests/runtime/test_providers.py`
+- `backend/tests/runtime/test_runtime_loop.py`
+- `backend/tests/runtime/test_http_service.py`
+- `backend/tests/runtime/test_prompt_and_cli.py`
+- `reports/BE.md`
+
+No shared files, contracts, `STATUS.md`, or other workers' paths were modified.
+
+## Exact Commands Run & Test Outcomes
+
+1. `.venv/bin/pytest -v backend/tests/runtime/`
+   - **Outcome**: `29 passed in 0.74s` (0 warnings, 0 skips)
+2. `.venv/bin/pytest -v backend/tests/runtime/ backend/tests/test_contracts_v1.py`
+   - **Outcome**: `34 passed in 0.80s` (29 BE tests + 5 Stage 0 contract tests)
+
+### Verified Behaviors (Observed in Automated Tests)
+
+- **Loopback HTTP & Security (`app.py`, `service.py`)**:
+  - `create_app(config, provider, planner, memory_store, tool_registry)` validates loopback-only binding (`127.0.0.1`, `::1`, `localhost`; refuses `0.0.0.0` and non-loopback hosts).
+  - Constant-time `X-Aria-Token` auth middleware (`hmac.compare_digest`) enforces HTTP 401 on all `/v1/*` routes except `GET /v1/health`.
+  - Pure ASGI `MaxBodySizeMiddleware` enforces 262,144-byte max body limit (HTTP 413) for both `Content-Length` and chunked/streaming requests.
+  - `SecretRedactingFilter` + `redact_secrets` scrub `ARIA_LLM_API_KEY`, `Bearer ...`, `sk-...`, and `X-Aria-Token` from logs and error payloads.
+  - FastAPI lifespan runs `memory_store.initialize()` and `await tool_registry.startup()` on startup, and `await tool_registry.shutdown()`, `await provider.aclose()`, and `memory_store.close()` on shutdown.
+  - All 7 v1.0.0 endpoints verified: `GET /v1/health`, `POST /v1/turns`, `POST /v1/turns/{request_id}/cancel`, `POST /v1/events`, `POST /v1/actions/result`, `POST /v1/memory/export`, `POST /v1/memory/reset` (requires `confirm=true` and `confirm_save_id == save_id`).
+- **Conversation & Tool Loop (`loop.py`, `prompt_loader.py`)**:
+  - Recorded synthetic HTTP transport (`httpx.MockTransport`) verified end-to-end: request -> tool call -> evidence -> follow-up -> validated reply via `PlannerPort.validate_and_commit_turn(...)`.
+  - Per-turn deadline, `max_tool_calls_per_turn` hard cap (withholds tools after cap and exits `degraded` with `tool_call_limit_exceeded` if model refuses to stop), tool timeout degradation, and unknown-tool rejection (never invokes unregistered tools).
+  - In-flight cancellation via `asyncio.Event` (and HTTP `/v1/turns/{id}/cancel`) returns `status="cancelled"` and skips committing side effects.
+  - `ActionAllowlist` strips non-allowlisted actions (`RUN_COMMAND`, forbidden keys) and unrequested movement actions during discussion (`has_explicit_movement_intent`), while permitting explicit movement commands (`跟我来` / `在这里等我`).
+  - Duplicate `(session_id, save_id, player_uuid, request_id)` turns suppress re-emission of actions; duplicate `/v1/actions/result` reports are deduplicated by `action_id`.
+  - Session/save isolation enforced on snapshot scope, bounded dialogue history, and per-session usage counters (tokens reported only when `provider_reported=True`; never invents counts or prices).
+  - Private reasoning tags (`<think>...</think>`, unclosed tags, and JSON `reasoning`/`thought` fields) stripped from dialogue/bubble and never logged.
+  - Untrusted data (player messages, item names, book components, tool results) sanitized and fenced inside explicit context markers.
+  - `POST /v1/events` persists locally and runs `PlannerPort.evaluate_initiative(...)` locally; verified ZERO cloud calls when `initiative_enabled=False` (default), muted, `in_combat`, `in_screen`, cooldown active, or session initiative cap reached. When enabled and permitted, movement is forbidden (`NONE`) and model may choose silence (`choose_silence=true`).
+  - `PromptLoader` reads UTF-8 `character/{SOUL,LORE,BEHAVIOR}.md` + on-demand `skills/<name>.md`, falls back cleanly to minimal defaults when files are absent, and blocks path traversal (`../...`).
+- **Providers (`openai_compatible.py`, `fake_provider.py`)**:
+  - `OpenAICompatibleProvider` (`mode="live"`): async `httpx` client against `provider_base_url` / `provider_model` / `config.provider_api_key()`, bounded retries with `Retry-After`/backoff on 429 & 5xx, cancellable mid-flight & during backoff, timeout handling, invalid HTTP JSON & malformed tool-argument error handling, and explicit `ProviderConfigError(code="missing_api_key")` / `status="error"` when API key is missing (NO silent fallback to fake mode).
+  - `DeterministicFakeProvider` (`mode="fake"`): explicitly selected only when `config.mode == "fake"`, visibly reports `mode="fake"`, drives real tool calls, and grounds output dynamically in `PlanningContext` / `WorldSnapshot` / `ToolResult` / memory with zero scenario-name switching (counterfactually verified).
+
+## Verified vs. Simulated Limits
+
+- **Verified locally (real code)**: FastAPI ASGI routing, middlewares (auth, 413 body limit, redaction), lifespan lifecycle, `OpenAICompatibleProvider` HTTP serialization/retry/timeout/cancellation/parsing against `httpx.MockTransport`, `ConversationRuntime` loop & safety guards, `DeterministicFakeProvider`, `PromptLoader`, and `cli.py`.
+- **Simulated boundaries (explicit test doubles in `backend/tests/runtime/doubles.py`)**:
+  - Cloud LLM endpoint was simulated via synthetic `httpx.MockTransport` (no live paid cloud API calls were made).
+  - `PlannerPort`, `MemoryStorePort`, and `ToolRegistryPort` were exercised with explicit in-memory doubles pending Stage 2 integration with PLAN (`SQLiteMemoryStore`, `AdventurePlanner`) and TOOLS (`ToolRegistry` / `McInsightMCP`).
+  - Live Minecraft NeoForge bridge round-trip and live cloud model quality remain to be verified during Stage 2/3 integration and opt-in live eval.
+
+## Exact Integration Hooks for the Lead (`backend/aria/main.py`)
+
+No contract changes required; all BE interfaces strictly match `contracts v1.0.0`.
+
+1. **Startup / FastAPI App Factory**:
+   ```python
+   from aria.providers import create_provider
+   from aria.runtime import create_app, run_server
+
+   app = create_app(config, provider, planner, memory_store, tool_registry)
+   run_server(config, app)
+   ```
+2. **Headless CLI Wiring (`backend/aria/main.py`)**:
+   ```python
+   from aria.runtime import run_cli
+
+   def main(argv=None) -> int:
+       return run_cli(
+           argv,
+           planner_factory=lambda cfg: AdventurePlanner(...),
+           memory_factory=lambda cfg: SQLiteMemoryStore(cfg.db_path),
+           tools_factory=lambda cfg: ToolRegistry(cfg),
+       )
+   ```
+3. **Fixture-Driven Smoke & Demo Commands (once wired in `backend/aria/main.py`)**:
+   - Smoke test (explicit fake mode):
+     `.venv/bin/python -m aria.main --mode fake smoke --fixture contracts/fixtures/chinese_dialogue_roundtrip.json`
+   - Interactive terminal demo (explicit fake mode):
+     `.venv/bin/python -m aria.main --mode fake demo --fixture contracts/fixtures/chinese_dialogue_roundtrip.json`
+   - Start loopback HTTP server:
+     `.venv/bin/python -m aria.main serve`

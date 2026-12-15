@@ -1,0 +1,111 @@
+# MC Role Report — Minecraft 1.21.1 NeoForge Game Layer & Async Bridge
+
+- **Contract revision**: `1.0.0` (`contracts/README.md`, `contracts/schemas/v1_bundle.json`)
+- **Target toolchain**: Java 21, Minecraft `1.21.1`, NeoForge `21.1.176` (Parchment `2024.11.17`)
+
+## Changed Paths (Exclusive MC Scope)
+
+### Bridge (`mod/src/main/java/com/aria/companion/bridge/`)
+- `mod/src/main/java/com/aria/companion/bridge/AriaHttpClient.java` — Loopback-only JDK 21 `HttpClient`, `X-Aria-Token` header auth, 262,144-byte request/response cap, connect/request timeouts, exponential backoff (500ms–10s), secret redaction (`redactSecrets`).
+- `mod/src/main/java/com/aria/companion/bridge/EventCoalescer.java` — Bounded thread-safe event queue (max 128 pending, max 64/batch, LRU 512 sent-dedup cache) collapsing repeated pickups within 10s buckets and dropping duplicate non-pickup events.
+- `mod/src/main/java/com/aria/companion/bridge/GameThreadBridge.java` — Game-thread abstraction port between `bridge/` and `game/` enabling Minecraft-free JUnit 5 testing of threading, staleness, and action validation.
+- `mod/src/main/java/com/aria/companion/bridge/AriaBridgeService.java` — Implements `DialogueActionPort`; owns bounded off-thread executor (2 daemon threads, queue capacity 32, non-blocking reject), cancellation (`/v1/turns/{id}/cancel`), stale-session/save/request discard, double-checked `ActionAllowlist` + game-thread action revalidation, `ActionResultReport` submission, and offline-resilient direct local controls.
+
+### Game (`mod/src/main/java/com/aria/companion/game/`)
+- `mod/src/main/java/com/aria/companion/game/AriaCompanionMode.java` — `IDLE` / `FOLLOW` / `STAY` enum matching `NearbySummary.companion_mode` wire strings.
+- `mod/src/main/java/com/aria/companion/game/AriaWorldData.java` — Overworld `SavedData` (`aria_world_identity`) persisting stable UUID `save_id` (never keyed by display name, seed, or dimension), owner-to-companion canonical UUID map + `resolveDuplicates(...)`, persisted companion modes, and bounded location bookmarks (max 64).
+- `mod/src/main/java/com/aria/companion/game/AriaEntities.java` — Common-only `DeferredRegister<EntityType<?>>` registering `aria:companion` (`0.6x1.8`, eye `1.62`) + `EntityAttributeCreationEvent` listener. Zero `net.minecraft.client.*` imports.
+- `mod/src/main/java/com/aria/companion/game/AriaCompanionEntity.java` — Native `PathfinderMob` companion named `"Aria"`, persistent owner UUID + mode + overhead bubble in `SynchedEntityData` & NBT, vanilla `GoalSelector` AI (`FloatGoal`, `FollowOwnerGoal`, `LookAtOwnerGoal`, `LookAtPlayerGoal`, `SafeIdleGoal`), safe spawn/recall with cross-dimension teleport and duplicate guard, friendly-fire/hazard protection (while allowing `BYPASSES_INVULNERABILITY`), and right-click interaction hook delegating to UX dialogue opener.
+- `mod/src/main/java/com/aria/companion/game/AriaCompanionClientRenderer.java` — `@OnlyIn(Dist.CLIENT)` slim `HumanoidMobRenderer` (`PlayerModel` + `ModelLayers.PLAYER_SLIM`) rendering `assets/aria/textures/entity/aria_companion.png` and an optional overhead speech bubble above Aria's nameplate.
+- `mod/src/main/java/com/aria/companion/game/SnapshotCapture.java` — Server-thread-guarded `WorldSnapshot` capture: equipment, carried inventory (kept strictly separate from observed containers), health/food/xp/combat/effects, dimension/biome/time/position, block/entity raycast target, nearby hostiles/entities/blocks/companion state, live `RecipeManager` crafting fallback (`mc_fallback`, max 64), and explicit `unknown_fields` reporting.
+- `mod/src/main/java/com/aria/companion/game/GameEventCapture.java` — Server-side NeoForge event hooks (`ServerStartedEvent`, `ServerStoppingEvent`, `PlayerLoggedInEvent`, `PlayerLoggedOutEvent`, `PlayerChangedDimensionEvent`, `ItemEntityPickupEvent.Post`, `LivingDeathEvent` with real `DamageSource`, `PlayerContainerEvent.Open`/`Close` for observed chests & `MerchantMenu` trades, `ServerTickEvent.Post` non-blocking flush) and local `/aria` commands (`/aria summon`, `/aria follow`, `/aria stay`, `/aria bookmark <name>`, `/aria mute [on|off]`, `/aria status`) usable completely offline.
+- `mod/src/main/java/com/aria/companion/game/McRegistrationHooks.java` — Common-safe registration entrypoints for Lead (`AriaMod.java`) and UX (`getActionPort`, `setUiCallback`, `setDialogueOpenHandler`, `setClientThreadExecutor`, `setClientBubbleListener`). Zero client imports.
+- `mod/src/main/java/com/aria/companion/game/McClientHooks.java` — `@OnlyIn(Dist.CLIENT)` entrypoint registering `AriaCompanionClientRenderer::registerRenderers`, `Minecraft.getInstance()::execute`, and renderer overhead bubble forwarding.
+
+### Entity Asset
+- `mod/src/main/resources/assets/aria/textures/entity/aria_companion.png` — Original procedurally generated 64x64 RGBA slim player-format PNG (626 bytes; traveling cartographer palette: navy cloak, warm rust-amber scarf, leather & brass satchel; zero copyrighted assets).
+
+### JUnit 5 Tests
+- `mod/src/test/java/com/aria/companion/bridge/AriaHttpClientTest.java` (3 tests)
+- `mod/src/test/java/com/aria/companion/bridge/AriaBridgeServiceTest.java` (6 tests)
+- `mod/src/test/java/com/aria/companion/game/AriaWorldDataAndGuardTest.java` (4 tests)
+
+## Commands Run & Outcomes
+
+Per Lead serialization rules, `./gradlew` was **not** executed. Verification used read-only inspection of `mod/build/moddev/artifacts/neoforge-21.1.176-merged.jar` + `neoforge-21.1.176-sources.jar`, direct JDK 21 `javac` compilation to a scratch directory outside `mod/build/`, and direct execution of all 13 JUnit 5 test methods:
+
+1. **API Verification**: `$PWD/.tools/jdk-21/bin/javap` & `unzip -p` against `mod/build/moddev/artifacts/neoforge-21.1.176-{merged,sources}.jar` confirmed exact 1.21.1 signatures (`SavedData.Factory`, `SynchedEntityData.Builder`, `ItemEntityPickupEvent.Post`, `HumanoidMobRenderer`, `PlayerModel`, `EntityAttachment.NAME_TAG`, `Entity.teleportTo(ServerLevel, ...)`, `DataComponents.ENCHANTMENTS`, `RecipeManager`, `Commands`).
+2. **Texture Verification**: `.venv/bin/python` PNG header verification confirmed `64x64`, 8-bit RGBA (`color_type=6`), 626 bytes.
+3. **Client-Isolation Static Check**: `grep` verified zero `net.minecraft.client` / `neoforge.client` imports across all common classes (`bridge/*`, `AriaCompanionMode`, `AriaWorldData`, `AriaEntities`, `AriaCompanionEntity`, `SnapshotCapture`, `GameEventCapture`, `McRegistrationHooks`).
+4. **Java 21 Compile (`-Xlint:all,-serial`)**:
+   - Compiled `AriaConfig.java`, `protocol/*.java`, `bridge/*.java`, `game/*.java`, and all MC test files against `neoforge-21.1.176-merged.jar` + cached Gradle dependency jars into scratch output.
+   - **Result**: Exit code `0`, **0 errors, 0 warnings**.
+5. **JUnit 5 Execution (13/13 PASSED, 0 failed)**:
+   - `AriaHttpClientTest` (3/3): loopback `HttpServer` authenticated Chinese round-trip, oversized payload (>262,144B) rejection & secret redaction, HTTP 401 unauthorized & 5xx exponential backoff.
+   - `AriaBridgeServiceTest` (6/6): `RUN_COMMAND` rejected as `rejected_invalid`, unrequested `FOLLOW` during discussion rejected as `rejected_unauthorized`, stale save/session replies discarded + `/cancel` request dispatched, repeated cobblestone pickups coalesced into single event with bounded queue, offline closed-port backend returns immediately without blocking caller thread while preserving direct local `FOLLOW`/`STAY`/summon/mute controls, valid `LOOK_AT_PLAYER` + overhead bubble applied and reported `applied` over loopback.
+   - `AriaWorldDataAndGuardTest` (4/4): `save_id`/companion UUID/mode/bookmark NBT save & reload persistence, duplicate companion guard canonical preservation & extra discard, bookmark deduplication & 64-entry cap, mode/snapshot/importance helpers.
+
+## Verified vs Simulated / Live-Client Limits
+
+- **Verified (Observed in automated tests)**:
+  - Compilation with zero warnings against actual NeoForge `21.1.176` / Minecraft `1.21.1` bytecode.
+  - Real loopback HTTP transport (`127.0.0.1`) against JDK `com.sun.net.httpserver.HttpServer` stub, including auth header, size caps, backoff, redaction, Chinese UTF-8 JSON round-trip, and cancellation.
+  - `AriaBridgeService` staleness discarding, `ActionAllowlist` rejection of malformed/unauthorized actions, `EventCoalescer` pickup coalescing & bounds, non-blocking offline degradation, and direct local controls.
+  - `AriaWorldData` NBT serialization/deserialization (`CompoundTag`) and duplicate-companion resolution logic.
+- **Simulated / Not Yet Live-Client Verified**:
+  - `GameThreadBridge` in unit tests uses `RecordingGameBridge` (explicit test double).
+  - Full Gradle build (`cd mod && JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew test build`) is deferred to Lead Stage 2.
+  - Live NeoForge client rendering of `aria_companion.png` on `PlayerModel(PLAYER_SLIM)`, overhead bubble readability in 3D space, `FollowOwnerGoal` pathfinding around real terrain/water, right-click dialogue opening, and real world save/reconnect lifecycle have **not** yet been observed in a running Minecraft GUI client.
+
+## Exact Integration Hooks for Lead (`AriaMod.java`)
+
+No changes to `mod/build.gradle`, `contracts/`, or localization files (`zh_cn.json`/`en_us.json`) are required — MC uses existing keys (`entity.aria.companion`, `message.aria.*`) and already-present NeoForge/JDK 21 APIs.
+
+Wire into `AriaMod.java` constructor:
+
+```java
+import com.aria.companion.game.McClientHooks;
+import com.aria.companion.game.McRegistrationHooks;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.neoforge.common.NeoForge;
+
+// Inside AriaMod(IEventBus modEventBus, ModContainer modContainer):
+McRegistrationHooks.registerCommon(modEventBus, NeoForge.EVENT_BUS);
+if (FMLEnvironment.dist.isClient()) {
+    McClientHooks.registerClient(modEventBus);
+    // Wire UX hooks here in Stage 2:
+    // DialogueActionPort actionPort = McRegistrationHooks.getActionPort();
+    // McRegistrationHooks.setUiCallback(uxDialogueCallback);
+    // McRegistrationHooks.setDialogueOpenHandler(uxOpenDialogueRunnable);
+}
+```
+
+> **Note**: Keep `McClientHooks.registerClient(modEventBus)` strictly guarded behind `FMLEnvironment.dist.isClient()` (or a dedicated `@EventBusSubscriber(modid = MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)` class) so dedicated servers never load client classes.
+
+## Manual Live-Client Acceptance Checklist (Join -> Summon -> Follow -> Stay -> Reconnect)
+
+Run in an isolated NeoForge 1.21.1 development world (both with backend offline and with local Python backend running):
+
+1. **Join (First Load)**:
+   - Create a fresh isolated singleplayer world and enter it.
+   - Verify **exactly one** entity named `"Aria"` appears near the player with the cartographer skin (navy cloak, warm scarf, brass satchel) and visible `"Aria"` nameplate.
+   - Run `/aria status`: confirm private system message shows `实体:在场`, `模式:idle`, and a non-empty `save-...` ID.
+2. **Summon & Duplicate Prevention**:
+   - Walk 25 blocks away and run `/aria summon` (or press the summon keybind).
+   - Verify Aria teleports safely near the player without spawning a second copy, and private chat prints `message.aria.moved_to_player`.
+3. **Follow (Offline & Online)**:
+   - With Python backend **stopped**, run `/aria follow` or click “跟我来” in dialogue UI.
+   - Walk 15–30 blocks across terrain; verify Aria pathfinds smoothly toward you and stops ~2–3 blocks away without freezing ticks.
+   - Send a planning question while backend is offline; verify UI stays responsive, shows offline notice, and local controls still work.
+4. **Stay**:
+   - Run `/aria stay` or send `"在这里等我"`.
+   - Walk 15 blocks away; verify Aria stays anchored in place and turns to look when you approach.
+   - Discuss following (e.g., `"我们在讨论要不要让你跟着下矿？"`) with backend running; verify Aria does **not** move.
+5. **Right-Click Dialogue, Bookmark & Overhead Bubble**:
+   - Right-click Aria: verify private Chinese dialogue panel opens (nothing printed in public chat).
+   - Run `/aria bookmark 河对岸高塔`: verify private confirmation and bookmark count increment in `/aria status`.
+   - Ask `"我们接下来干嘛？"` with backend running: verify Chinese reply appears in panel and a short overhead bubble renders above Aria's nameplate.
+6. **Reconnect & World Isolation**:
+   - Save and quit to title, then rejoin the **same** world.
+   - Verify `/aria status` shows the **exact same** `save_id`, persisted `stay` mode, persisted bookmark count, and **still only one** Aria entity (no duplicate spawn).
+   - Switch to a **second** isolated world: verify a **different** `save_id` is generated and no reply/memory from World 1 leaks into World 2.

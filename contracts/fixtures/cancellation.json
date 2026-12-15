@@ -1,0 +1,17 @@
+{
+  "description": "In-flight turn cancellation fixture",
+  "request": {
+    "schema_version": "1.0.0",
+    "request_id": "req-cn-001",
+    "session_id": "sess-alpha-001",
+    "save_id": "save-7c9f2a10-4b8d-4e3a-91d2-6b5f1c80e111",
+    "player_uuid": "11111111-2222-3333-4444-555555555555",
+    "timestamp_ms": 1765793500800,
+    "reason": "player_pressed_cancel"
+  },
+  "response": {
+    "schema_version": "1.0.0",
+    "request_id": "req-cn-001",
+    "cancelled": true
+  }
+}

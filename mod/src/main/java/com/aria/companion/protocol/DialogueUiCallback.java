@@ -1,0 +1,18 @@
+package com.aria.companion.protocol;
+
+/**
+ * Callback interface owned by contracts, implemented by UX, invoked by MC/Bridge on the client thread.
+ */
+public interface DialogueUiCallback {
+    void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply);
+
+    void onError(String requestId, String errorCode, String userMessage);
+
+    void onPendingChanged(boolean pending, String activeRequestId);
+
+    void onConnectionStateChanged(ConnectionState state, String detail);
+
+    void onOverheadBubble(String speaker, String bubbleText, long durationMs);
+
+    void onSessionChanged(SessionContext newSession);
+}

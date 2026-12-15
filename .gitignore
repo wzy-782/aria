@@ -1,0 +1,42 @@
+# Local runtime & secrets
+.env
+.env.*
+!.env.example
+config.json
+.aria_runtime/
+*.token
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+logs/
+
+# Release binaries (published via GitHub Releases)
+dist/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+
+# Project-local toolchains (JDK, Gradle dist)
+.tools/
+
+# Gradle & Minecraft dev runs
+mod/.gradle/
+mod/build/
+mod/run/
+mod/run-*/
+!mod/gradle/wrapper/gradle-wrapper.jar
+*.iml
+.idea/
+.vscode/
+
+# Node / temporary test artifacts
+node_modules/
+qa/.tmp/

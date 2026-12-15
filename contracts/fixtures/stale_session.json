@@ -1,0 +1,36 @@
+{
+  "description": "Stale-session fixture: reply carries an old session_id after world switch/reconnect and MUST be discarded by MC and UX.",
+  "active_client_context": {
+    "session_id": "sess-beta-002",
+    "save_id": "save-99999999-aaaa-bbbb-cccc-dddddddddddd",
+    "player_uuid": "11111111-2222-3333-4444-555555555555",
+    "active_request_id": "req-beta-009"
+  },
+  "late_reply": {
+    "schema_version": "1.0.0",
+    "request_id": "req-alpha-001",
+    "session_id": "sess-alpha-001",
+    "save_id": "save-7c9f2a10-4b8d-4e3a-91d2-6b5f1c80e111",
+    "player_uuid": "11111111-2222-3333-4444-555555555555",
+    "timestamp_ms": 1765793505000,
+    "status": "ok",
+    "speaker": "Aria",
+    "dialogue": "上次河对岸那个村子的铁匠铺可以去看看。",
+    "overhead_bubble": "去河对岸看看？",
+    "action": {
+      "action_id": "act-stale-001",
+      "type": "FOLLOW",
+      "requires_explicit_intent": true,
+      "reason": "Stale response from previous world session."
+    },
+    "proposed_goal_changes": [],
+    "evidence": [],
+    "missing_facts": [],
+    "reconsider_when": [],
+    "mode": "fake",
+    "usage": null,
+    "error_code": null,
+    "error_message": null
+  },
+  "expected_outcome": "rejected_stale"
+}

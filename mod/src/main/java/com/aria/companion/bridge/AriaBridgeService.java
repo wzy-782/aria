@@ -1,0 +1,809 @@
+package com.aria.companion.bridge;
+
+import com.aria.companion.protocol.ActionAllowlist;
+import com.aria.companion.protocol.AllowedActionType;
+import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.ConnectionState;
+import com.aria.companion.protocol.DialogueActionPort;
+import com.aria.companion.protocol.DialogueUiCallback;
+import com.aria.companion.protocol.ProtocolConstants;
+import com.aria.companion.protocol.SessionContext;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Asynchronous bridge implementing DialogueActionPort.
+ * Owns the bounded background executor, event coalescing queue, request cancellation,
+ * stale-session/request discarding, game-thread action revalidation, and offline fallback.
+ */
+public final class AriaBridgeService implements DialogueActionPort {
+    private static final Logger LOGGER = LoggerFactory.getLogger("aria.bridge");
+    public static final long DEFAULT_BUBBLE_DURATION_MS = 6_000L;
+    private static final int WORKER_THREADS = 2;
+    private static final int WORKER_QUEUE_CAPACITY = 32;
+
+    private final AriaHttpClient httpClient;
+    private final EventCoalescer eventCoalescer;
+    private final ThreadPoolExecutor backgroundExecutor;
+
+    private volatile GameThreadBridge gameBridge;
+    private volatile DialogueUiCallback uiCallback;
+    private volatile Executor uiExecutor;
+
+    private final AtomicReference<SessionContext> activeSession = new AtomicReference<>(null);
+    private final AtomicReference<ActiveTurn> activeTurn = new AtomicReference<>(null);
+    private final AtomicReference<ConnectionState> connectionState = new AtomicReference<>(ConnectionState.DISCONNECTED);
+    private final AtomicBoolean silentMode = new AtomicBoolean(false);
+    private final AtomicBoolean eventFlushInFlight = new AtomicBoolean(false);
+    private final AtomicBoolean shutdownFlag = new AtomicBoolean(false);
+
+    private static final class ActiveTurn {
+        final String requestId;
+        final SessionContext session;
+        final String playerMessage;
+        final AllowedActionType directLocalAction;
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        volatile CompletableFuture<?> inFlightFuture;
+
+        ActiveTurn(
+                String requestId,
+                SessionContext session,
+                String playerMessage,
+                AllowedActionType directLocalAction) {
+            this.requestId = requestId;
+            this.session = session;
+            this.playerMessage = playerMessage;
+            this.directLocalAction = directLocalAction;
+        }
+    }
+
+    public AriaBridgeService(AriaHttpClient httpClient) {
+        this(httpClient, GameThreadBridge.NO_OP, Runnable::run, new EventCoalescer());
+    }
+
+    public AriaBridgeService(
+            AriaHttpClient httpClient,
+            GameThreadBridge gameBridge,
+            Executor uiExecutor,
+            EventCoalescer eventCoalescer) {
+        this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
+        this.gameBridge = gameBridge == null ? GameThreadBridge.NO_OP : gameBridge;
+        this.uiExecutor = uiExecutor == null ? Runnable::run : uiExecutor;
+        this.eventCoalescer = Objects.requireNonNull(eventCoalescer, "eventCoalescer");
+        AtomicInteger threadIndex = new AtomicInteger(1);
+        ThreadFactory factory = runnable -> {
+            Thread thread = new Thread(runnable, "aria-bridge-" + threadIndex.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        };
+        this.backgroundExecutor = new ThreadPoolExecutor(
+                WORKER_THREADS,
+                WORKER_THREADS,
+                30L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(WORKER_QUEUE_CAPACITY),
+                factory,
+                new ThreadPoolExecutor.AbortPolicy());
+        this.backgroundExecutor.allowCoreThreadTimeOut(true);
+    }
+
+    public void setGameBridge(GameThreadBridge gameBridge) {
+        this.gameBridge = gameBridge == null ? GameThreadBridge.NO_OP : gameBridge;
+    }
+
+    public void setUiCallback(DialogueUiCallback uiCallback) {
+        this.uiCallback = uiCallback;
+    }
+
+    public void setUiExecutor(Executor uiExecutor) {
+        this.uiExecutor = uiExecutor == null ? Runnable::run : uiExecutor;
+    }
+
+    public void onSessionStarted(SessionContext newSession) {
+        Objects.requireNonNull(newSession, "newSession");
+        cancelTurnInternal("session_rotated", false);
+        eventCoalescer.clear();
+        activeSession.set(newSession);
+        httpClient.resetBackoff();
+        notifyUi(cb -> cb.onSessionChanged(newSession));
+        probeHealthAsync();
+    }
+
+    public void onSessionEnded() {
+        cancelTurnInternal("session_ended", false);
+        activeSession.set(null);
+        eventCoalescer.clear();
+        updateConnectionState(ConnectionState.DISCONNECTED, "已离开世界存档");
+    }
+
+    public void probeHealthAsync() {
+        if (shutdownFlag.get()) {
+            return;
+        }
+        updateConnectionState(ConnectionState.CONNECTING, "正在连接本地 Aria 服务…");
+        try {
+            backgroundExecutor.execute(() -> {
+                try {
+                    AriaHttpClient.HealthResponse health = httpClient.fetchHealth();
+                    if ("live".equalsIgnoreCase(health.mode)) {
+                        updateConnectionState(ConnectionState.CONNECTED_LIVE, "已连接本地后端（云端模式）");
+                    } else if ("fake".equalsIgnoreCase(health.mode)) {
+                        updateConnectionState(ConnectionState.CONNECTED_FAKE, "已连接本地后端（离线演示模式）");
+                    } else {
+                        updateConnectionState(ConnectionState.DEGRADED, "已连接本地后端（降级模式）");
+                    }
+                } catch (AriaHttpClient.AriaHttpException ex) {
+                    updateConnectionState(ConnectionState.OFFLINE, "本地后端未连接，本地跟随/停留控制可用");
+                } catch (Exception ex) {
+                    LOGGER.debug("Unexpected health probe failure: {}", ex.getMessage());
+                    updateConnectionState(ConnectionState.OFFLINE, "本地后端未连接，本地跟随/停留控制可用");
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            LOGGER.debug("Health probe skipped because bridge queue is saturated");
+        }
+    }
+
+    @Override
+    public String sendMessage(String text, boolean detailRequested) {
+        String trimmed = text == null ? "" : text.trim();
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+        SessionContext session = activeSession.get();
+        if (session == null) {
+            notifyUi(cb -> cb.onError("", "no_active_session", "尚未进入存档，无法向 Aria 提问。"));
+            return "";
+        }
+        if (shutdownFlag.get()) {
+            notifyUi(cb -> cb.onError("", "bridge_stopped", "Aria 服务桥已停止。"));
+            return "";
+        }
+
+        // Cancel any previous in-flight turn immediately before dispatching the new turn.
+        cancelTurnInternal("superseded_by_new_message", true);
+
+        String requestId = "req-" + UUID.randomUUID();
+        Optional<AllowedActionType> directLocal = ActionAllowlist.detectDirectLocalCommand(trimmed);
+        AllowedActionType directAction = directLocal.orElse(null);
+
+        if (directAction != null) {
+            applyDirectLocalActionAsync(session, directAction, "direct_player_message");
+        }
+
+        // If this is a direct local control AND backend is currently offline in backoff,
+        // respond locally immediately with zero blocking or delay.
+        if (directAction != null
+                && (connectionState.get() == ConnectionState.OFFLINE || httpClient.isInBackoffWindow())) {
+            deliverLocalDirectReply(requestId, session, directAction);
+            return requestId;
+        }
+
+        ActiveTurn turn = new ActiveTurn(requestId, session, trimmed, directAction);
+        activeTurn.set(turn);
+        notifyUi(cb -> cb.onPendingChanged(true, requestId));
+
+        GameThreadBridge bridge = this.gameBridge;
+        CompletableFuture<AriaProtocolModels.WorldSnapshot> snapshotFuture;
+        try {
+            snapshotFuture = bridge.captureSnapshotAsync(session);
+        } catch (Exception ex) {
+            LOGGER.debug("Snapshot capture threw synchronously: {}", ex.getMessage());
+            snapshotFuture = CompletableFuture.completedFuture(buildFallbackSnapshot(session, "snapshot_capture_error"));
+        }
+
+        turn.inFlightFuture = snapshotFuture;
+        snapshotFuture.whenComplete((snapshot, snapErr) -> {
+            if (!isTurnStillActive(turn)) {
+                return;
+            }
+            AriaProtocolModels.WorldSnapshot effectiveSnapshot =
+                    (snapErr != null || snapshot == null)
+                            ? buildFallbackSnapshot(session, "snapshot_capture_failed")
+                            : snapshot;
+            dispatchTurnHttp(turn, effectiveSnapshot, detailRequested);
+        });
+
+        return requestId;
+    }
+
+    @Override
+    public boolean cancelActiveRequest() {
+        return cancelTurnInternal("player_cancelled", true);
+    }
+
+    @Override
+    public boolean issueLocalControl(AllowedActionType action) {
+        if (action == null || action == AllowedActionType.NONE) {
+            return false;
+        }
+        SessionContext session = activeSession.get();
+        if (session == null) {
+            return false;
+        }
+        applyDirectLocalActionAsync(session, action, "local_control");
+        if (action == AllowedActionType.FOLLOW || action == AllowedActionType.STAY) {
+            String bubble = action == AllowedActionType.FOLLOW ? "好，我跟着你。" : "行，我先在这儿等你。";
+            notifyUi(cb -> cb.onOverheadBubble("Aria", bubble, DEFAULT_BUBBLE_DURATION_MS));
+            gameBridge.showOverheadBubbleOnCompanion(session, bubble, DEFAULT_BUBBLE_DURATION_MS);
+        }
+        enqueueCompanionControlEvent(session, action);
+        return true;
+    }
+
+    @Override
+    public void setSilentMode(boolean silent) {
+        silentMode.set(silent);
+    }
+
+    @Override
+    public boolean isSilentMode() {
+        return silentMode.get();
+    }
+
+    @Override
+    public boolean summonOrCallCompanion() {
+        SessionContext session = activeSession.get();
+        if (session == null) {
+            return false;
+        }
+        return gameBridge.summonOrCallCompanion(session);
+    }
+
+    @Override
+    public ConnectionState getConnectionState() {
+        return connectionState.get();
+    }
+
+    @Override
+    public Optional<SessionContext> getActiveSession() {
+        return Optional.ofNullable(activeSession.get());
+    }
+
+    public EventCoalescer.EnqueueResult enqueueEvent(AriaProtocolModels.GameEvent event) {
+        if (event == null || shutdownFlag.get()) {
+            return EventCoalescer.EnqueueResult.REJECTED;
+        }
+        SessionContext current = activeSession.get();
+        if (current == null || !current.matches(event.sessionId, event.saveId, event.playerUuid)) {
+            return EventCoalescer.EnqueueResult.REJECTED;
+        }
+        return eventCoalescer.enqueue(event);
+    }
+
+    public int pendingEventCount() {
+        return eventCoalescer.pendingCount();
+    }
+
+    public void flushEventsAsync() {
+        if (shutdownFlag.get()) {
+            return;
+        }
+        SessionContext session = activeSession.get();
+        if (session == null || eventCoalescer.pendingCount() == 0 || httpClient.isInBackoffWindow()) {
+            return;
+        }
+        if (!eventFlushInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        List<AriaProtocolModels.GameEvent> drained = eventCoalescer.drainBatch(EventCoalescer.MAX_BATCH_SIZE);
+        List<AriaProtocolModels.GameEvent> scoped = new ArrayList<>(drained.size());
+        for (AriaProtocolModels.GameEvent evt : drained) {
+            if (session.matches(evt.sessionId, evt.saveId, evt.playerUuid)) {
+                scoped.add(evt);
+            }
+        }
+        if (scoped.isEmpty()) {
+            eventFlushInFlight.set(false);
+            return;
+        }
+
+        try {
+            backgroundExecutor.execute(() -> {
+                try {
+                    AriaProtocolModels.EventBatchRequest batch = new AriaProtocolModels.EventBatchRequest();
+                    batch.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+                    batch.sessionId = session.sessionId();
+                    batch.saveId = session.saveId();
+                    batch.playerUuid = session.playerUuid();
+                    batch.events = scoped;
+                    batch.snapshot = null;
+
+                    AriaProtocolModels.EventAckResponse ack = httpClient.postEvents(batch);
+                    if (ack != null && ack.proactiveReply != null) {
+                        handleProactiveReply(session, ack.proactiveReply);
+                    }
+                } catch (AriaHttpClient.AriaHttpException ex) {
+                    if ("backend_offline".equals(ex.errorCode()) || "missing_auth_token".equals(ex.errorCode())) {
+                        updateConnectionState(ConnectionState.OFFLINE, "本地后端未连接，本地跟随/停留控制可用");
+                    }
+                    LOGGER.debug("Event batch flush skipped ({}): {}", ex.errorCode(), ex.getMessage());
+                } catch (Exception ex) {
+                    LOGGER.debug("Event batch flush error: {}", ex.getMessage());
+                } finally {
+                    eventFlushInFlight.set(false);
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            eventFlushInFlight.set(false);
+        }
+    }
+
+    public void shutdown() {
+        shutdownFlag.set(true);
+        cancelTurnInternal("shutdown", false);
+        eventCoalescer.clear();
+        backgroundExecutor.shutdownNow();
+    }
+
+    private void dispatchTurnHttp(
+            ActiveTurn turn, AriaProtocolModels.WorldSnapshot snapshot, boolean detailRequested) {
+        if (shutdownFlag.get() || !isTurnStillActive(turn)) {
+            return;
+        }
+        AriaProtocolModels.PlayerMessageRequest req = new AriaProtocolModels.PlayerMessageRequest();
+        req.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+        req.requestId = turn.requestId;
+        req.sessionId = turn.session.sessionId();
+        req.saveId = turn.session.saveId();
+        req.playerUuid = turn.session.playerUuid();
+        req.timestampMs = System.currentTimeMillis();
+        req.message = turn.playerMessage;
+        req.snapshot = snapshot;
+        req.directLocalCommand = turn.directLocalAction == null ? null : turn.directLocalAction.name();
+        req.silentMode = silentMode.get();
+        req.detailRequested = detailRequested;
+
+        try {
+            backgroundExecutor.execute(() -> {
+                if (!isTurnStillActive(turn)) {
+                    return;
+                }
+                CompletableFuture<AriaProtocolModels.CompanionReplyResponse> httpFuture;
+                try {
+                    httpFuture = httpClient.postTurnAsync(req);
+                } catch (AriaHttpClient.AriaHttpException ex) {
+                    handleTurnFailure(turn, ex);
+                    return;
+                } catch (Exception ex) {
+                    handleTurnFailure(turn, new AriaHttpClient.AriaHttpException(
+                            "bridge_error", 0, true, ex.getMessage(), ex));
+                    return;
+                }
+                turn.inFlightFuture = httpFuture;
+                if (turn.cancelled.get()) {
+                    httpFuture.cancel(true);
+                    return;
+                }
+                httpFuture.whenComplete((reply, err) -> {
+                    if (err != null) {
+                        Throwable unwrapped = unwrap(err);
+                        if (turn.cancelled.get() || unwrapped instanceof java.util.concurrent.CancellationException) {
+                            return;
+                        }
+                        AriaHttpClient.AriaHttpException httpEx = (unwrapped instanceof AriaHttpClient.AriaHttpException h)
+                                ? h
+                                : new AriaHttpClient.AriaHttpException("backend_offline", 0, true,
+                                        unwrapped.getMessage() == null ? "Request failed" : unwrapped.getMessage(),
+                                        unwrapped);
+                        handleTurnFailure(turn, httpEx);
+                        return;
+                    }
+                    handleTurnReply(turn, reply);
+                });
+            });
+        } catch (RejectedExecutionException ex) {
+            if (activeTurn.compareAndSet(turn, null)) {
+                notifyUi(cb -> cb.onPendingChanged(false, null));
+                notifyUi(cb -> cb.onError(turn.requestId, "bridge_busy", "请求队列已满，请稍后再试。"));
+            }
+        }
+    }
+
+    private void handleTurnReply(ActiveTurn turn, AriaProtocolModels.CompanionReplyResponse reply) {
+        if (reply == null) {
+            handleTurnFailure(turn, new AriaHttpClient.AriaHttpException(
+                    "malformed_response", 200, false, "Null reply from backend"));
+            return;
+        }
+        SessionContext currentSession = activeSession.get();
+        boolean matchesSession = currentSession != null
+                && currentSession.equals(turn.session)
+                && currentSession.matches(reply.sessionId, reply.saveId, reply.playerUuid);
+        boolean matchesTurn = !turn.cancelled.get()
+                && activeTurn.get() == turn
+                && Objects.equals(turn.requestId, reply.requestId);
+
+        if (!matchesSession || !matchesTurn) {
+            LOGGER.debug("Discarded stale Aria reply (req={}, replySession={})", reply.requestId, reply.sessionId);
+            if (reply.action != null && reply.action.type != null && !"NONE".equalsIgnoreCase(reply.action.type)) {
+                String safeType = AllowedActionType.parseSafe(reply.action.type)
+                        .map(Enum::name)
+                        .orElse(AllowedActionType.NONE.name());
+                submitActionResultAsync(
+                        reply.action.actionId,
+                        reply.requestId,
+                        new SessionContext(reply.sessionId, reply.saveId, reply.playerUuid),
+                        safeType,
+                        "rejected_stale",
+                        "Session, save, or active request changed before reply arrived");
+            }
+            return;
+        }
+
+        if (!activeTurn.compareAndSet(turn, null)) {
+            return;
+        }
+        notifyUi(cb -> cb.onPendingChanged(false, null));
+
+        if ("live".equalsIgnoreCase(reply.mode)) {
+            updateConnectionState(ConnectionState.CONNECTED_LIVE, "已连接本地后端（云端模式）");
+        } else if ("fake".equalsIgnoreCase(reply.mode)) {
+            updateConnectionState(ConnectionState.CONNECTED_FAKE, "已连接本地后端（离线演示模式）");
+        } else {
+            updateConnectionState(ConnectionState.DEGRADED, "已连接本地后端（降级模式）");
+        }
+
+        validateAndApplyReplyAction(turn, reply);
+
+        if (!"silent".equalsIgnoreCase(reply.status)) {
+            notifyUi(cb -> cb.onReplyReceived(reply));
+            if (reply.overheadBubble != null && !reply.overheadBubble.isBlank()) {
+                String speaker = (reply.speaker == null || reply.speaker.isBlank()) ? "Aria" : reply.speaker;
+                String bubble = truncate(reply.overheadBubble.trim(), 64);
+                notifyUi(cb -> cb.onOverheadBubble(speaker, bubble, DEFAULT_BUBBLE_DURATION_MS));
+                gameBridge.showOverheadBubbleOnCompanion(turn.session, bubble, DEFAULT_BUBBLE_DURATION_MS);
+            }
+        }
+    }
+
+    private void validateAndApplyReplyAction(ActiveTurn turn, AriaProtocolModels.CompanionReplyResponse reply) {
+        if (reply.action == null) {
+            reply.action = new AriaProtocolModels.AllowedAction();
+            return;
+        }
+        String rawType = reply.action.type == null ? "NONE" : reply.action.type.trim();
+        String actionId = (reply.action.actionId == null || reply.action.actionId.isBlank())
+                ? "act-" + UUID.randomUUID()
+                : reply.action.actionId;
+        ActionAllowlist.ValidationResult validation =
+                ActionAllowlist.validate(rawType, turn.playerMessage, false);
+
+        if (validation == ActionAllowlist.ValidationResult.REJECTED_INVALID) {
+            reply.action.type = AllowedActionType.NONE.name();
+            submitActionResultAsync(
+                    actionId,
+                    reply.requestId,
+                    turn.session,
+                    AllowedActionType.NONE.name(),
+                    "rejected_invalid",
+                    "Rejected unknown or malformed action type: " + truncate(rawType, 80));
+            return;
+        }
+
+        AllowedActionType parsedAction = AllowedActionType.parseSafe(rawType).orElse(AllowedActionType.NONE);
+        if (validation == ActionAllowlist.ValidationResult.REJECTED_UNAUTHORIZED) {
+            reply.action.type = AllowedActionType.NONE.name();
+            submitActionResultAsync(
+                    actionId,
+                    reply.requestId,
+                    turn.session,
+                    parsedAction.name(),
+                    "rejected_unauthorized",
+                    "Movement action rejected without explicit player command intent");
+            return;
+        }
+
+        if (parsedAction == AllowedActionType.NONE) {
+            return;
+        }
+
+        if (turn.directLocalAction == parsedAction) {
+            submitActionResultAsync(
+                    actionId,
+                    reply.requestId,
+                    turn.session,
+                    parsedAction.name(),
+                    "applied",
+                    "Already applied immediately via direct local player command");
+            return;
+        }
+
+        String reason = reply.action.reason == null ? "" : reply.action.reason;
+        gameBridge.runOnServerThread(() -> {
+            SessionContext liveSession = activeSession.get();
+            if (liveSession == null
+                    || !liveSession.equals(turn.session)
+                    || !gameBridge.isSessionStillCurrent(turn.session)) {
+                submitActionResultAsync(
+                        actionId,
+                        reply.requestId,
+                        turn.session,
+                        parsedAction.name(),
+                        "rejected_stale",
+                        "Session became stale before server-thread action application");
+                return;
+            }
+            GameThreadBridge.ApplyOutcome outcome =
+                    gameBridge.applyCompanionActionOnServerThread(turn.session, parsedAction, reason);
+            String outcomeWire = switch (outcome) {
+                case APPLIED -> "applied";
+                case REJECTED_STALE -> "rejected_stale";
+                case FAILED_UNAVAILABLE -> "failed_unavailable";
+            };
+            submitActionResultAsync(
+                    actionId,
+                    reply.requestId,
+                    turn.session,
+                    parsedAction.name(),
+                    outcomeWire,
+                    "Server-thread action execution outcome: " + outcomeWire);
+        });
+    }
+
+    private void handleProactiveReply(SessionContext session, AriaProtocolModels.CompanionReplyResponse proactive) {
+        if (silentMode.get() || proactive == null || "silent".equalsIgnoreCase(proactive.status)) {
+            return;
+        }
+        SessionContext live = activeSession.get();
+        if (live == null || !live.equals(session)
+                || !live.matches(proactive.sessionId, proactive.saveId, proactive.playerUuid)) {
+            return;
+        }
+        // Proactive notes MUST NEVER trigger unrequested movement.
+        if (proactive.action != null && proactive.action.type != null) {
+            ActionAllowlist.ValidationResult check =
+                    ActionAllowlist.validate(proactive.action.type, "", false);
+            if (check != ActionAllowlist.ValidationResult.ALLOWED) {
+                proactive.action.type = AllowedActionType.NONE.name();
+            }
+        }
+        notifyUi(cb -> cb.onReplyReceived(proactive));
+        if (proactive.overheadBubble != null && !proactive.overheadBubble.isBlank()) {
+            String speaker = (proactive.speaker == null || proactive.speaker.isBlank()) ? "Aria" : proactive.speaker;
+            String bubble = truncate(proactive.overheadBubble.trim(), 64);
+            notifyUi(cb -> cb.onOverheadBubble(speaker, bubble, DEFAULT_BUBBLE_DURATION_MS));
+            gameBridge.showOverheadBubbleOnCompanion(session, bubble, DEFAULT_BUBBLE_DURATION_MS);
+        }
+    }
+
+    private void handleTurnFailure(ActiveTurn turn, AriaHttpClient.AriaHttpException ex) {
+        if (turn.cancelled.get() || !activeTurn.compareAndSet(turn, null)) {
+            return;
+        }
+        notifyUi(cb -> cb.onPendingChanged(false, null));
+
+        String code = ex.errorCode() == null ? "backend_offline" : ex.errorCode();
+        if ("backend_offline".equals(code) || "missing_auth_token".equals(code)) {
+            updateConnectionState(ConnectionState.OFFLINE, "本地后端未连接，本地跟随/停留控制可用");
+        } else if ("unauthorized".equals(code)) {
+            updateConnectionState(ConnectionState.DEGRADED, "本地令牌验证失败，请重启 Aria 后端");
+        } else {
+            updateConnectionState(ConnectionState.DEGRADED, "本地后端响应异常（" + code + "）");
+        }
+
+        // If this turn was already a direct local command, give an immediate local reply rather than an error.
+        if (turn.directLocalAction != null) {
+            deliverLocalDirectReply(turn.requestId, turn.session, turn.directLocalAction);
+            return;
+        }
+
+        String userMsg = switch (code) {
+            case "missing_auth_token", "backend_offline" ->
+                    "本地 Aria 后端尚未连接，暂时无法推理；跟随/停留等本地指令仍可直接使用。";
+            case "unauthorized" ->
+                    "本地服务鉴权失败，请检查并重启 Aria Python 服务。";
+            case "malformed_response" ->
+                    "收到格式异常的回复，已安全忽略，请重试。";
+            case "payload_too_large" ->
+                    "本次状态快照体积过大，已安全拦截。";
+            default ->
+                    "本地 Aria 服务暂时没有响应（" + code + "），你可以稍后再试或继续使用本地跟随/停留。";
+        };
+        notifyUi(cb -> cb.onError(turn.requestId, code, userMsg));
+    }
+
+    private void deliverLocalDirectReply(String requestId, SessionContext session, AllowedActionType action) {
+        String text = switch (action) {
+            case FOLLOW -> "好，我跟着你。";
+            case STAY -> "行，我先在这儿等你。";
+            case LOOK_AT_PLAYER -> "我在听。";
+            case NONE -> "";
+        };
+        AriaProtocolModels.CompanionReplyResponse localReply = new AriaProtocolModels.CompanionReplyResponse();
+        localReply.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+        localReply.requestId = requestId;
+        localReply.sessionId = session.sessionId();
+        localReply.saveId = session.saveId();
+        localReply.playerUuid = session.playerUuid();
+        localReply.timestampMs = System.currentTimeMillis();
+        localReply.status = "degraded";
+        localReply.speaker = "Aria";
+        localReply.dialogue = text;
+        localReply.overheadBubble = text;
+        localReply.mode = "offline_fallback";
+        localReply.action = new AriaProtocolModels.AllowedAction();
+        localReply.action.actionId = "act-local-" + UUID.randomUUID();
+        localReply.action.type = action.name();
+        localReply.action.requiresExplicitIntent = true;
+        localReply.action.reason = "Executed locally without backend.";
+
+        notifyUi(cb -> cb.onReplyReceived(localReply));
+        if (!text.isEmpty()) {
+            notifyUi(cb -> cb.onOverheadBubble("Aria", text, DEFAULT_BUBBLE_DURATION_MS));
+            gameBridge.showOverheadBubbleOnCompanion(session, text, DEFAULT_BUBBLE_DURATION_MS);
+        }
+    }
+
+    private void applyDirectLocalActionAsync(SessionContext session, AllowedActionType action, String reason) {
+        gameBridge.runOnServerThread(() -> {
+            SessionContext current = activeSession.get();
+            if (current != null && current.equals(session)) {
+                gameBridge.applyCompanionActionOnServerThread(session, action, reason);
+            }
+        });
+    }
+
+    private boolean cancelTurnInternal(String reason, boolean notifyBackend) {
+        ActiveTurn existing = activeTurn.getAndSet(null);
+        if (existing == null) {
+            return false;
+        }
+        existing.cancelled.set(true);
+        CompletableFuture<?> future = existing.inFlightFuture;
+        if (future != null) {
+            future.cancel(true);
+        }
+        notifyUi(cb -> cb.onPendingChanged(false, null));
+
+        if (notifyBackend && !shutdownFlag.get()) {
+            try {
+                backgroundExecutor.execute(() -> {
+                    AriaProtocolModels.CancellationRequest req = new AriaProtocolModels.CancellationRequest();
+                    req.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+                    req.requestId = existing.requestId;
+                    req.sessionId = existing.session.sessionId();
+                    req.saveId = existing.session.saveId();
+                    req.playerUuid = existing.session.playerUuid();
+                    req.timestampMs = System.currentTimeMillis();
+                    req.reason = reason;
+                    try {
+                        httpClient.postCancel(existing.requestId, req);
+                    } catch (Exception ex) {
+                        LOGGER.debug("Best-effort cancel notification failed for {}: {}",
+                                existing.requestId, ex.getMessage());
+                    }
+                });
+            } catch (RejectedExecutionException ignored) {
+                // Local cancellation already took effect immediately.
+            }
+        }
+        return true;
+    }
+
+    private void submitActionResultAsync(
+            String actionId,
+            String requestId,
+            SessionContext session,
+            String actionType,
+            String outcome,
+            String detail) {
+        if (shutdownFlag.get() || session == null
+                || session.sessionId() == null || session.sessionId().isBlank()
+                || session.saveId() == null || session.saveId().isBlank()
+                || session.playerUuid() == null || session.playerUuid().isBlank()) {
+            return;
+        }
+        AriaProtocolModels.ActionResultReport report = new AriaProtocolModels.ActionResultReport();
+        report.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+        report.actionId = (actionId == null || actionId.isBlank()) ? "act-" + UUID.randomUUID() : actionId;
+        report.requestId = (requestId == null || requestId.isBlank()) ? "req-unknown" : requestId;
+        report.sessionId = session.sessionId();
+        report.saveId = session.saveId();
+        report.playerUuid = session.playerUuid();
+        report.timestampMs = System.currentTimeMillis();
+        report.actionType = AllowedActionType.parseSafe(actionType).map(Enum::name).orElse(AllowedActionType.NONE.name());
+        report.outcome = outcome;
+        report.detail = truncate(detail, 390);
+        try {
+            backgroundExecutor.execute(() -> httpClient.postActionResult(report));
+        } catch (RejectedExecutionException ignored) {
+            LOGGER.debug("Dropped action result report due to saturated bridge queue");
+        }
+    }
+
+    private void enqueueCompanionControlEvent(SessionContext session, AllowedActionType action) {
+        long now = System.currentTimeMillis();
+        AriaProtocolModels.GameEvent evt = new AriaProtocolModels.GameEvent();
+        evt.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+        evt.eventId = "evt-" + UUID.randomUUID();
+        evt.dedupKey = "companion_control:" + action.name() + ":" + (now / 2_000L);
+        evt.sessionId = session.sessionId();
+        evt.saveId = session.saveId();
+        evt.playerUuid = session.playerUuid();
+        evt.timestampMs = now;
+        evt.eventType = "companion_control";
+        evt.summary = "Player set Aria mode to " + action.name();
+        evt.provenance = "player_input";
+        evt.importance = "low";
+        evt.untrusted = false;
+        evt.payload.put("action", action.name());
+        enqueueEvent(evt);
+    }
+
+    private boolean isTurnStillActive(ActiveTurn turn) {
+        SessionContext current = activeSession.get();
+        return !turn.cancelled.get()
+                && activeTurn.get() == turn
+                && current != null
+                && current.equals(turn.session);
+    }
+
+    private void updateConnectionState(ConnectionState newState, String detail) {
+        ConnectionState prev = connectionState.getAndSet(newState);
+        if (prev != newState) {
+            notifyUi(cb -> cb.onConnectionStateChanged(newState, detail));
+        }
+    }
+
+    private void notifyUi(java.util.function.Consumer<DialogueUiCallback> action) {
+        DialogueUiCallback callback = this.uiCallback;
+        if (callback == null) {
+            return;
+        }
+        Executor executor = this.uiExecutor;
+        try {
+            executor.execute(() -> {
+                try {
+                    action.accept(callback);
+                } catch (Exception ex) {
+                    LOGGER.warn("UI callback threw exception: {}", ex.getMessage());
+                }
+            });
+        } catch (Exception ex) {
+            LOGGER.warn("Failed to schedule UI callback: {}", ex.getMessage());
+        }
+    }
+
+    private static AriaProtocolModels.WorldSnapshot buildFallbackSnapshot(SessionContext session, String unknownReason) {
+        AriaProtocolModels.WorldSnapshot snapshot = new AriaProtocolModels.WorldSnapshot();
+        snapshot.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+        snapshot.snapshotId = "snap-" + UUID.randomUUID();
+        snapshot.sessionId = session.sessionId();
+        snapshot.saveId = session.saveId();
+        snapshot.playerUuid = session.playerUuid();
+        snapshot.capturedAtMs = System.currentTimeMillis();
+        snapshot.unknownFields.add(unknownReason);
+        return snapshot;
+    }
+
+    private static Throwable unwrap(Throwable t) {
+        if (t instanceof CompletionException && t.getCause() != null) {
+            return t.getCause();
+        }
+        return t;
+    }
+
+    private static String truncate(String s, int maxLen) {
+        if (s == null) {
+            return "";
+        }
+        return s.length() <= maxLen ? s : s.substring(0, maxLen);
+    }
+}

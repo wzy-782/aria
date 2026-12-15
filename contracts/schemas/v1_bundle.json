@@ -1,0 +1,3738 @@
+{
+  "schema_version": "1.0.0",
+  "models": {
+    "WorldSnapshot": {
+      "$defs": {
+        "EquipmentSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "main_hand": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "off_hand": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "head": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "chest": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "legs": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "feet": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "title": "EquipmentSummary",
+          "type": "object"
+        },
+        "ItemStackSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Item Id",
+              "type": "string"
+            },
+            "display_name": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Display Name",
+              "type": "string"
+            },
+            "count": {
+              "maximum": 999999,
+              "minimum": 0,
+              "title": "Count",
+              "type": "integer"
+            },
+            "damage": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Damage",
+              "type": "integer"
+            },
+            "max_damage": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Max Damage",
+              "type": "integer"
+            },
+            "enchantments": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Enchantments",
+              "type": "array"
+            },
+            "components": {
+              "additionalProperties": true,
+              "title": "Components",
+              "type": "object"
+            }
+          },
+          "required": [
+            "item_id",
+            "count"
+          ],
+          "title": "ItemStackSummary",
+          "type": "object"
+        },
+        "NearbySummary": {
+          "additionalProperties": false,
+          "properties": {
+            "hostiles_nearby": {
+              "default": false,
+              "title": "Hostiles Nearby",
+              "type": "boolean"
+            },
+            "nearby_entities": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "Nearby Entities",
+              "type": "array"
+            },
+            "nearby_blocks_of_interest": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "Nearby Blocks Of Interest",
+              "type": "array"
+            },
+            "companion_present": {
+              "default": false,
+              "title": "Companion Present",
+              "type": "boolean"
+            },
+            "companion_mode": {
+              "default": "absent",
+              "enum": [
+                "follow",
+                "stay",
+                "idle",
+                "absent"
+              ],
+              "title": "Companion Mode",
+              "type": "string"
+            },
+            "companion_distance": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Companion Distance"
+            }
+          },
+          "title": "NearbySummary",
+          "type": "object"
+        },
+        "ObservedContainer": {
+          "additionalProperties": false,
+          "properties": {
+            "container_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Container Id",
+              "type": "string"
+            },
+            "label": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Label",
+              "type": "string"
+            },
+            "dimension": {
+              "default": "minecraft:overworld",
+              "maxLength": 128,
+              "title": "Dimension",
+              "type": "string"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Position3D"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/ItemStackSummary"
+              },
+              "maxItems": 128,
+              "title": "Items",
+              "type": "array"
+            },
+            "observed_at_ms": {
+              "title": "Observed At Ms",
+              "type": "integer"
+            },
+            "provenance": {
+              "const": "observed_container",
+              "default": "observed_container",
+              "title": "Provenance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "container_id"
+          ],
+          "title": "ObservedContainer",
+          "type": "object"
+        },
+        "ObservedTrade": {
+          "additionalProperties": false,
+          "properties": {
+            "trade_id": {
+              "maxLength": 128,
+              "title": "Trade Id",
+              "type": "string"
+            },
+            "villager_profession": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Villager Profession",
+              "type": "string"
+            },
+            "location_label": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Location Label",
+              "type": "string"
+            },
+            "inputs": {
+              "items": {
+                "$ref": "#/$defs/ItemStackSummary"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "title": "Inputs",
+              "type": "array"
+            },
+            "output": {
+              "$ref": "#/$defs/ItemStackSummary"
+            },
+            "uses": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Uses",
+              "type": "integer"
+            },
+            "max_uses": {
+              "default": 12,
+              "minimum": 0,
+              "title": "Max Uses",
+              "type": "integer"
+            },
+            "observed_at_ms": {
+              "title": "Observed At Ms",
+              "type": "integer"
+            },
+            "provenance": {
+              "const": "observed_trade",
+              "default": "observed_trade",
+              "title": "Provenance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "villager_profession",
+            "inputs",
+            "output"
+          ],
+          "title": "ObservedTrade",
+          "type": "object"
+        },
+        "PlayerStateSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "health": {
+              "default": 20.0,
+              "minimum": 0.0,
+              "title": "Health",
+              "type": "number"
+            },
+            "max_health": {
+              "default": 20.0,
+              "exclusiveMinimum": 0.0,
+              "title": "Max Health",
+              "type": "number"
+            },
+            "food_level": {
+              "default": 20,
+              "maximum": 20,
+              "minimum": 0,
+              "title": "Food Level",
+              "type": "integer"
+            },
+            "saturation": {
+              "default": 5.0,
+              "minimum": 0.0,
+              "title": "Saturation",
+              "type": "number"
+            },
+            "xp_level": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Xp Level",
+              "type": "integer"
+            },
+            "in_combat": {
+              "default": false,
+              "title": "In Combat",
+              "type": "boolean"
+            },
+            "in_screen": {
+              "default": false,
+              "title": "In Screen",
+              "type": "boolean"
+            },
+            "active_effects": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Active Effects",
+              "type": "array"
+            }
+          },
+          "title": "PlayerStateSummary",
+          "type": "object"
+        },
+        "Position3D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            },
+            "z": {
+              "title": "Z",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "z"
+          ],
+          "title": "Position3D",
+          "type": "object"
+        },
+        "RecipeIngredient": {
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Item Id",
+              "type": "string"
+            },
+            "count": {
+              "maximum": 999,
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "tag": {
+              "anyOf": [
+                {
+                  "maxLength": 160,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tag"
+            }
+          },
+          "required": [
+            "item_id",
+            "count"
+          ],
+          "title": "RecipeIngredient",
+          "type": "object"
+        },
+        "RecipeSnapshot": {
+          "additionalProperties": false,
+          "properties": {
+            "recipe_id": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Recipe Id",
+              "type": "string"
+            },
+            "recipe_type": {
+              "default": "minecraft:crafting_shaped",
+              "maxLength": 160,
+              "title": "Recipe Type",
+              "type": "string"
+            },
+            "output_item_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Output Item Id",
+              "type": "string"
+            },
+            "output_count": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Output Count",
+              "type": "integer"
+            },
+            "ingredients": {
+              "items": {
+                "$ref": "#/$defs/RecipeIngredient"
+              },
+              "maxItems": 32,
+              "title": "Ingredients",
+              "type": "array"
+            },
+            "source": {
+              "default": "mc_fallback",
+              "enum": [
+                "mcinsight",
+                "mc_fallback",
+                "datapack_override"
+              ],
+              "title": "Source",
+              "type": "string"
+            },
+            "overrides_vanilla": {
+              "default": false,
+              "title": "Overrides Vanilla",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "recipe_id",
+            "output_item_id"
+          ],
+          "title": "RecipeSnapshot",
+          "type": "object"
+        },
+        "TargetSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "default": "none",
+              "enum": [
+                "block",
+                "entity",
+                "none"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "id": {
+              "default": "",
+              "maxLength": 160,
+              "title": "Id",
+              "type": "string"
+            },
+            "display_name": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Display Name",
+              "type": "string"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Position3D"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "extra": {
+              "additionalProperties": true,
+              "title": "Extra",
+              "type": "object"
+            }
+          },
+          "title": "TargetSummary",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "snapshot_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "session_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Session Id",
+          "type": "string"
+        },
+        "save_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Save Id",
+          "type": "string"
+        },
+        "player_uuid": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Player Uuid",
+          "type": "string"
+        },
+        "captured_at_ms": {
+          "minimum": 0,
+          "title": "Captured At Ms",
+          "type": "integer"
+        },
+        "game_tick": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Game Tick",
+          "type": "integer"
+        },
+        "dimension": {
+          "default": "minecraft:overworld",
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Dimension",
+          "type": "string"
+        },
+        "biome": {
+          "default": "unknown",
+          "maxLength": 128,
+          "title": "Biome",
+          "type": "string"
+        },
+        "time_of_day": {
+          "default": 1000,
+          "minimum": 0,
+          "title": "Time Of Day",
+          "type": "integer"
+        },
+        "is_day": {
+          "default": true,
+          "title": "Is Day",
+          "type": "boolean"
+        },
+        "position": {
+          "$ref": "#/$defs/Position3D"
+        },
+        "player_state": {
+          "$ref": "#/$defs/PlayerStateSummary"
+        },
+        "equipment": {
+          "$ref": "#/$defs/EquipmentSummary"
+        },
+        "inventory": {
+          "items": {
+            "$ref": "#/$defs/ItemStackSummary"
+          },
+          "maxItems": 128,
+          "title": "Inventory",
+          "type": "array"
+        },
+        "target": {
+          "$ref": "#/$defs/TargetSummary"
+        },
+        "nearby_summary": {
+          "$ref": "#/$defs/NearbySummary"
+        },
+        "observed_containers": {
+          "items": {
+            "$ref": "#/$defs/ObservedContainer"
+          },
+          "maxItems": 32,
+          "title": "Observed Containers",
+          "type": "array"
+        },
+        "observed_trades": {
+          "items": {
+            "$ref": "#/$defs/ObservedTrade"
+          },
+          "maxItems": 64,
+          "title": "Observed Trades",
+          "type": "array"
+        },
+        "available_local_recipes": {
+          "items": {
+            "$ref": "#/$defs/RecipeSnapshot"
+          },
+          "maxItems": 64,
+          "title": "Available Local Recipes",
+          "type": "array"
+        },
+        "recent_changes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Recent Changes",
+          "type": "array"
+        },
+        "unknown_fields": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Unknown Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "session_id",
+        "save_id",
+        "player_uuid"
+      ],
+      "title": "WorldSnapshot",
+      "type": "object"
+    },
+    "GameEvent": {
+      "$defs": {
+        "EventImportance": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "EventImportance",
+          "type": "string"
+        },
+        "EventType": {
+          "enum": [
+            "pickup",
+            "death",
+            "location_bookmark",
+            "player_goal",
+            "discovery",
+            "machine_placed",
+            "advancement",
+            "trade_observed",
+            "container_observed",
+            "resource_loss",
+            "dimension_change",
+            "companion_control"
+          ],
+          "title": "EventType",
+          "type": "string"
+        },
+        "Position3D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            },
+            "z": {
+              "title": "Z",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "z"
+          ],
+          "title": "Position3D",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "event_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Event Id",
+          "type": "string"
+        },
+        "dedup_key": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Dedup Key",
+          "type": "string"
+        },
+        "session_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Session Id",
+          "type": "string"
+        },
+        "save_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Save Id",
+          "type": "string"
+        },
+        "player_uuid": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Player Uuid",
+          "type": "string"
+        },
+        "timestamp_ms": {
+          "minimum": 0,
+          "title": "Timestamp Ms",
+          "type": "integer"
+        },
+        "dimension": {
+          "default": "minecraft:overworld",
+          "maxLength": 128,
+          "title": "Dimension",
+          "type": "string"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Position3D"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "event_type": {
+          "$ref": "#/$defs/EventType"
+        },
+        "summary": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Summary",
+          "type": "string"
+        },
+        "provenance": {
+          "default": "game_event",
+          "enum": [
+            "game_event",
+            "player_input",
+            "mcinsight",
+            "unknown"
+          ],
+          "title": "Provenance",
+          "type": "string"
+        },
+        "payload": {
+          "additionalProperties": true,
+          "title": "Payload",
+          "type": "object"
+        },
+        "importance": {
+          "$ref": "#/$defs/EventImportance",
+          "default": "medium"
+        },
+        "untrusted": {
+          "default": true,
+          "title": "Untrusted",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "dedup_key",
+        "session_id",
+        "save_id",
+        "player_uuid",
+        "event_type",
+        "summary"
+      ],
+      "title": "GameEvent",
+      "type": "object"
+    },
+    "EventBatchRequest": {
+      "$defs": {
+        "EquipmentSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "main_hand": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "off_hand": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "head": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "chest": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "legs": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "feet": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "title": "EquipmentSummary",
+          "type": "object"
+        },
+        "EventImportance": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "title": "EventImportance",
+          "type": "string"
+        },
+        "EventType": {
+          "enum": [
+            "pickup",
+            "death",
+            "location_bookmark",
+            "player_goal",
+            "discovery",
+            "machine_placed",
+            "advancement",
+            "trade_observed",
+            "container_observed",
+            "resource_loss",
+            "dimension_change",
+            "companion_control"
+          ],
+          "title": "EventType",
+          "type": "string"
+        },
+        "GameEvent": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_version": {
+              "default": "1.0.0",
+              "title": "Schema Version",
+              "type": "string"
+            },
+            "event_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Event Id",
+              "type": "string"
+            },
+            "dedup_key": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Dedup Key",
+              "type": "string"
+            },
+            "session_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Session Id",
+              "type": "string"
+            },
+            "save_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Save Id",
+              "type": "string"
+            },
+            "player_uuid": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Player Uuid",
+              "type": "string"
+            },
+            "timestamp_ms": {
+              "minimum": 0,
+              "title": "Timestamp Ms",
+              "type": "integer"
+            },
+            "dimension": {
+              "default": "minecraft:overworld",
+              "maxLength": 128,
+              "title": "Dimension",
+              "type": "string"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Position3D"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "event_type": {
+              "$ref": "#/$defs/EventType"
+            },
+            "summary": {
+              "maxLength": 512,
+              "minLength": 1,
+              "title": "Summary",
+              "type": "string"
+            },
+            "provenance": {
+              "default": "game_event",
+              "enum": [
+                "game_event",
+                "player_input",
+                "mcinsight",
+                "unknown"
+              ],
+              "title": "Provenance",
+              "type": "string"
+            },
+            "payload": {
+              "additionalProperties": true,
+              "title": "Payload",
+              "type": "object"
+            },
+            "importance": {
+              "$ref": "#/$defs/EventImportance",
+              "default": "medium"
+            },
+            "untrusted": {
+              "default": true,
+              "title": "Untrusted",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "dedup_key",
+            "session_id",
+            "save_id",
+            "player_uuid",
+            "event_type",
+            "summary"
+          ],
+          "title": "GameEvent",
+          "type": "object"
+        },
+        "ItemStackSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Item Id",
+              "type": "string"
+            },
+            "display_name": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Display Name",
+              "type": "string"
+            },
+            "count": {
+              "maximum": 999999,
+              "minimum": 0,
+              "title": "Count",
+              "type": "integer"
+            },
+            "damage": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Damage",
+              "type": "integer"
+            },
+            "max_damage": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Max Damage",
+              "type": "integer"
+            },
+            "enchantments": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Enchantments",
+              "type": "array"
+            },
+            "components": {
+              "additionalProperties": true,
+              "title": "Components",
+              "type": "object"
+            }
+          },
+          "required": [
+            "item_id",
+            "count"
+          ],
+          "title": "ItemStackSummary",
+          "type": "object"
+        },
+        "NearbySummary": {
+          "additionalProperties": false,
+          "properties": {
+            "hostiles_nearby": {
+              "default": false,
+              "title": "Hostiles Nearby",
+              "type": "boolean"
+            },
+            "nearby_entities": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "Nearby Entities",
+              "type": "array"
+            },
+            "nearby_blocks_of_interest": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "Nearby Blocks Of Interest",
+              "type": "array"
+            },
+            "companion_present": {
+              "default": false,
+              "title": "Companion Present",
+              "type": "boolean"
+            },
+            "companion_mode": {
+              "default": "absent",
+              "enum": [
+                "follow",
+                "stay",
+                "idle",
+                "absent"
+              ],
+              "title": "Companion Mode",
+              "type": "string"
+            },
+            "companion_distance": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Companion Distance"
+            }
+          },
+          "title": "NearbySummary",
+          "type": "object"
+        },
+        "ObservedContainer": {
+          "additionalProperties": false,
+          "properties": {
+            "container_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Container Id",
+              "type": "string"
+            },
+            "label": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Label",
+              "type": "string"
+            },
+            "dimension": {
+              "default": "minecraft:overworld",
+              "maxLength": 128,
+              "title": "Dimension",
+              "type": "string"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Position3D"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/ItemStackSummary"
+              },
+              "maxItems": 128,
+              "title": "Items",
+              "type": "array"
+            },
+            "observed_at_ms": {
+              "title": "Observed At Ms",
+              "type": "integer"
+            },
+            "provenance": {
+              "const": "observed_container",
+              "default": "observed_container",
+              "title": "Provenance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "container_id"
+          ],
+          "title": "ObservedContainer",
+          "type": "object"
+        },
+        "ObservedTrade": {
+          "additionalProperties": false,
+          "properties": {
+            "trade_id": {
+              "maxLength": 128,
+              "title": "Trade Id",
+              "type": "string"
+            },
+            "villager_profession": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Villager Profession",
+              "type": "string"
+            },
+            "location_label": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Location Label",
+              "type": "string"
+            },
+            "inputs": {
+              "items": {
+                "$ref": "#/$defs/ItemStackSummary"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "title": "Inputs",
+              "type": "array"
+            },
+            "output": {
+              "$ref": "#/$defs/ItemStackSummary"
+            },
+            "uses": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Uses",
+              "type": "integer"
+            },
+            "max_uses": {
+              "default": 12,
+              "minimum": 0,
+              "title": "Max Uses",
+              "type": "integer"
+            },
+            "observed_at_ms": {
+              "title": "Observed At Ms",
+              "type": "integer"
+            },
+            "provenance": {
+              "const": "observed_trade",
+              "default": "observed_trade",
+              "title": "Provenance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "villager_profession",
+            "inputs",
+            "output"
+          ],
+          "title": "ObservedTrade",
+          "type": "object"
+        },
+        "PlayerStateSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "health": {
+              "default": 20.0,
+              "minimum": 0.0,
+              "title": "Health",
+              "type": "number"
+            },
+            "max_health": {
+              "default": 20.0,
+              "exclusiveMinimum": 0.0,
+              "title": "Max Health",
+              "type": "number"
+            },
+            "food_level": {
+              "default": 20,
+              "maximum": 20,
+              "minimum": 0,
+              "title": "Food Level",
+              "type": "integer"
+            },
+            "saturation": {
+              "default": 5.0,
+              "minimum": 0.0,
+              "title": "Saturation",
+              "type": "number"
+            },
+            "xp_level": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Xp Level",
+              "type": "integer"
+            },
+            "in_combat": {
+              "default": false,
+              "title": "In Combat",
+              "type": "boolean"
+            },
+            "in_screen": {
+              "default": false,
+              "title": "In Screen",
+              "type": "boolean"
+            },
+            "active_effects": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Active Effects",
+              "type": "array"
+            }
+          },
+          "title": "PlayerStateSummary",
+          "type": "object"
+        },
+        "Position3D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            },
+            "z": {
+              "title": "Z",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "z"
+          ],
+          "title": "Position3D",
+          "type": "object"
+        },
+        "RecipeIngredient": {
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Item Id",
+              "type": "string"
+            },
+            "count": {
+              "maximum": 999,
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "tag": {
+              "anyOf": [
+                {
+                  "maxLength": 160,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tag"
+            }
+          },
+          "required": [
+            "item_id",
+            "count"
+          ],
+          "title": "RecipeIngredient",
+          "type": "object"
+        },
+        "RecipeSnapshot": {
+          "additionalProperties": false,
+          "properties": {
+            "recipe_id": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Recipe Id",
+              "type": "string"
+            },
+            "recipe_type": {
+              "default": "minecraft:crafting_shaped",
+              "maxLength": 160,
+              "title": "Recipe Type",
+              "type": "string"
+            },
+            "output_item_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Output Item Id",
+              "type": "string"
+            },
+            "output_count": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Output Count",
+              "type": "integer"
+            },
+            "ingredients": {
+              "items": {
+                "$ref": "#/$defs/RecipeIngredient"
+              },
+              "maxItems": 32,
+              "title": "Ingredients",
+              "type": "array"
+            },
+            "source": {
+              "default": "mc_fallback",
+              "enum": [
+                "mcinsight",
+                "mc_fallback",
+                "datapack_override"
+              ],
+              "title": "Source",
+              "type": "string"
+            },
+            "overrides_vanilla": {
+              "default": false,
+              "title": "Overrides Vanilla",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "recipe_id",
+            "output_item_id"
+          ],
+          "title": "RecipeSnapshot",
+          "type": "object"
+        },
+        "TargetSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "default": "none",
+              "enum": [
+                "block",
+                "entity",
+                "none"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "id": {
+              "default": "",
+              "maxLength": 160,
+              "title": "Id",
+              "type": "string"
+            },
+            "display_name": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Display Name",
+              "type": "string"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Position3D"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "extra": {
+              "additionalProperties": true,
+              "title": "Extra",
+              "type": "object"
+            }
+          },
+          "title": "TargetSummary",
+          "type": "object"
+        },
+        "WorldSnapshot": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_version": {
+              "default": "1.0.0",
+              "title": "Schema Version",
+              "type": "string"
+            },
+            "snapshot_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Snapshot Id",
+              "type": "string"
+            },
+            "session_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Session Id",
+              "type": "string"
+            },
+            "save_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Save Id",
+              "type": "string"
+            },
+            "player_uuid": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Player Uuid",
+              "type": "string"
+            },
+            "captured_at_ms": {
+              "minimum": 0,
+              "title": "Captured At Ms",
+              "type": "integer"
+            },
+            "game_tick": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Game Tick",
+              "type": "integer"
+            },
+            "dimension": {
+              "default": "minecraft:overworld",
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Dimension",
+              "type": "string"
+            },
+            "biome": {
+              "default": "unknown",
+              "maxLength": 128,
+              "title": "Biome",
+              "type": "string"
+            },
+            "time_of_day": {
+              "default": 1000,
+              "minimum": 0,
+              "title": "Time Of Day",
+              "type": "integer"
+            },
+            "is_day": {
+              "default": true,
+              "title": "Is Day",
+              "type": "boolean"
+            },
+            "position": {
+              "$ref": "#/$defs/Position3D"
+            },
+            "player_state": {
+              "$ref": "#/$defs/PlayerStateSummary"
+            },
+            "equipment": {
+              "$ref": "#/$defs/EquipmentSummary"
+            },
+            "inventory": {
+              "items": {
+                "$ref": "#/$defs/ItemStackSummary"
+              },
+              "maxItems": 128,
+              "title": "Inventory",
+              "type": "array"
+            },
+            "target": {
+              "$ref": "#/$defs/TargetSummary"
+            },
+            "nearby_summary": {
+              "$ref": "#/$defs/NearbySummary"
+            },
+            "observed_containers": {
+              "items": {
+                "$ref": "#/$defs/ObservedContainer"
+              },
+              "maxItems": 32,
+              "title": "Observed Containers",
+              "type": "array"
+            },
+            "observed_trades": {
+              "items": {
+                "$ref": "#/$defs/ObservedTrade"
+              },
+              "maxItems": 64,
+              "title": "Observed Trades",
+              "type": "array"
+            },
+            "available_local_recipes": {
+              "items": {
+                "$ref": "#/$defs/RecipeSnapshot"
+              },
+              "maxItems": 64,
+              "title": "Available Local Recipes",
+              "type": "array"
+            },
+            "recent_changes": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Recent Changes",
+              "type": "array"
+            },
+            "unknown_fields": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Unknown Fields",
+              "type": "array"
+            }
+          },
+          "required": [
+            "session_id",
+            "save_id",
+            "player_uuid"
+          ],
+          "title": "WorldSnapshot",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "session_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Session Id",
+          "type": "string"
+        },
+        "save_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Save Id",
+          "type": "string"
+        },
+        "player_uuid": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Player Uuid",
+          "type": "string"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/GameEvent"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Events",
+          "type": "array"
+        },
+        "snapshot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorldSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "session_id",
+        "save_id",
+        "player_uuid",
+        "events"
+      ],
+      "title": "EventBatchRequest",
+      "type": "object"
+    },
+    "EventAckResponse": {
+      "$defs": {
+        "AllowedAction": {
+          "additionalProperties": false,
+          "properties": {
+            "action_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Action Id",
+              "type": "string"
+            },
+            "type": {
+              "$ref": "#/$defs/AllowedActionType",
+              "default": "NONE"
+            },
+            "requires_explicit_intent": {
+              "default": true,
+              "title": "Requires Explicit Intent",
+              "type": "boolean"
+            },
+            "reason": {
+              "default": "",
+              "maxLength": 240,
+              "title": "Reason",
+              "type": "string"
+            }
+          },
+          "title": "AllowedAction",
+          "type": "object"
+        },
+        "AllowedActionType": {
+          "enum": [
+            "NONE",
+            "FOLLOW",
+            "STAY",
+            "LOOK_AT_PLAYER"
+          ],
+          "title": "AllowedActionType",
+          "type": "string"
+        },
+        "CompanionReplyResponse": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_version": {
+              "default": "1.0.0",
+              "title": "Schema Version",
+              "type": "string"
+            },
+            "request_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Request Id",
+              "type": "string"
+            },
+            "session_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Session Id",
+              "type": "string"
+            },
+            "save_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Save Id",
+              "type": "string"
+            },
+            "player_uuid": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Player Uuid",
+              "type": "string"
+            },
+            "timestamp_ms": {
+              "minimum": 0,
+              "title": "Timestamp Ms",
+              "type": "integer"
+            },
+            "status": {
+              "$ref": "#/$defs/ReplyStatus",
+              "default": "ok"
+            },
+            "speaker": {
+              "default": "Aria",
+              "maxLength": 64,
+              "title": "Speaker",
+              "type": "string"
+            },
+            "dialogue": {
+              "default": "",
+              "maxLength": 4000,
+              "title": "Dialogue",
+              "type": "string"
+            },
+            "overhead_bubble": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Overhead Bubble"
+            },
+            "action": {
+              "$ref": "#/$defs/AllowedAction"
+            },
+            "proposed_goal_changes": {
+              "items": {
+                "$ref": "#/$defs/GoalChangeProposal"
+              },
+              "maxItems": 8,
+              "title": "Proposed Goal Changes",
+              "type": "array"
+            },
+            "evidence": {
+              "items": {
+                "$ref": "#/$defs/EvidenceRef"
+              },
+              "maxItems": 32,
+              "title": "Evidence",
+              "type": "array"
+            },
+            "missing_facts": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16,
+              "title": "Missing Facts",
+              "type": "array"
+            },
+            "reconsider_when": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16,
+              "title": "Reconsider When",
+              "type": "array"
+            },
+            "mode": {
+              "$ref": "#/$defs/RuntimeMode",
+              "default": "fake"
+            },
+            "usage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UsageStats"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "error_code": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Error Code"
+            },
+            "error_message": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Error Message"
+            }
+          },
+          "required": [
+            "request_id",
+            "session_id",
+            "save_id",
+            "player_uuid"
+          ],
+          "title": "CompanionReplyResponse",
+          "type": "object"
+        },
+        "EvidenceRef": {
+          "additionalProperties": false,
+          "properties": {
+            "evidence_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Evidence Id",
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/EvidenceSource"
+            },
+            "fact": {
+              "maxLength": 400,
+              "minLength": 1,
+              "title": "Fact",
+              "type": "string"
+            },
+            "freshness_ms": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Freshness Ms"
+            },
+            "verified": {
+              "default": true,
+              "title": "Verified",
+              "type": "boolean"
+            },
+            "source_url": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Url"
+            }
+          },
+          "required": [
+            "evidence_id",
+            "source",
+            "fact"
+          ],
+          "title": "EvidenceRef",
+          "type": "object"
+        },
+        "EvidenceSource": {
+          "enum": [
+            "snapshot",
+            "memory",
+            "mcinsight",
+            "mc_fallback",
+            "external_doc",
+            "player"
+          ],
+          "title": "EvidenceSource",
+          "type": "string"
+        },
+        "GoalChangeProposal": {
+          "additionalProperties": false,
+          "properties": {
+            "goal_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Goal Id",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "target_status": {
+              "$ref": "#/$defs/GoalStatus",
+              "default": "proposed"
+            },
+            "reason": {
+              "default": "",
+              "maxLength": 400,
+              "title": "Reason",
+              "type": "string"
+            },
+            "constraints": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16,
+              "title": "Constraints",
+              "type": "array"
+            },
+            "evidence_ids": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16,
+              "title": "Evidence Ids",
+              "type": "array"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "title": "GoalChangeProposal",
+          "type": "object"
+        },
+        "GoalStatus": {
+          "enum": [
+            "proposed",
+            "accepted",
+            "paused",
+            "completed",
+            "rejected"
+          ],
+          "title": "GoalStatus",
+          "type": "string"
+        },
+        "ReplyStatus": {
+          "enum": [
+            "ok",
+            "cancelled",
+            "degraded",
+            "error",
+            "silent"
+          ],
+          "title": "ReplyStatus",
+          "type": "string"
+        },
+        "RuntimeMode": {
+          "enum": [
+            "live",
+            "fake",
+            "offline_fallback"
+          ],
+          "title": "RuntimeMode",
+          "type": "string"
+        },
+        "UsageStats": {
+          "additionalProperties": false,
+          "properties": {
+            "prompt_tokens": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Prompt Tokens"
+            },
+            "completion_tokens": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Completion Tokens"
+            },
+            "total_tokens": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Total Tokens"
+            },
+            "tool_calls": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Tool Calls",
+              "type": "integer"
+            },
+            "provider_reported": {
+              "default": false,
+              "title": "Provider Reported",
+              "type": "boolean"
+            }
+          },
+          "title": "UsageStats",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "accepted_event_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Accepted Event Ids",
+          "type": "array"
+        },
+        "deduplicated_event_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Deduplicated Event Ids",
+          "type": "array"
+        },
+        "proactive_reply": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CompanionReplyResponse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "EventAckResponse",
+      "type": "object"
+    },
+    "PlayerMessageRequest": {
+      "$defs": {
+        "AllowedActionType": {
+          "enum": [
+            "NONE",
+            "FOLLOW",
+            "STAY",
+            "LOOK_AT_PLAYER"
+          ],
+          "title": "AllowedActionType",
+          "type": "string"
+        },
+        "EquipmentSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "main_hand": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "off_hand": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "head": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "chest": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "legs": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "feet": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemStackSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "title": "EquipmentSummary",
+          "type": "object"
+        },
+        "ItemStackSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Item Id",
+              "type": "string"
+            },
+            "display_name": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Display Name",
+              "type": "string"
+            },
+            "count": {
+              "maximum": 999999,
+              "minimum": 0,
+              "title": "Count",
+              "type": "integer"
+            },
+            "damage": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Damage",
+              "type": "integer"
+            },
+            "max_damage": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Max Damage",
+              "type": "integer"
+            },
+            "enchantments": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Enchantments",
+              "type": "array"
+            },
+            "components": {
+              "additionalProperties": true,
+              "title": "Components",
+              "type": "object"
+            }
+          },
+          "required": [
+            "item_id",
+            "count"
+          ],
+          "title": "ItemStackSummary",
+          "type": "object"
+        },
+        "NearbySummary": {
+          "additionalProperties": false,
+          "properties": {
+            "hostiles_nearby": {
+              "default": false,
+              "title": "Hostiles Nearby",
+              "type": "boolean"
+            },
+            "nearby_entities": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "Nearby Entities",
+              "type": "array"
+            },
+            "nearby_blocks_of_interest": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "Nearby Blocks Of Interest",
+              "type": "array"
+            },
+            "companion_present": {
+              "default": false,
+              "title": "Companion Present",
+              "type": "boolean"
+            },
+            "companion_mode": {
+              "default": "absent",
+              "enum": [
+                "follow",
+                "stay",
+                "idle",
+                "absent"
+              ],
+              "title": "Companion Mode",
+              "type": "string"
+            },
+            "companion_distance": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Companion Distance"
+            }
+          },
+          "title": "NearbySummary",
+          "type": "object"
+        },
+        "ObservedContainer": {
+          "additionalProperties": false,
+          "properties": {
+            "container_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Container Id",
+              "type": "string"
+            },
+            "label": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Label",
+              "type": "string"
+            },
+            "dimension": {
+              "default": "minecraft:overworld",
+              "maxLength": 128,
+              "title": "Dimension",
+              "type": "string"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Position3D"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/ItemStackSummary"
+              },
+              "maxItems": 128,
+              "title": "Items",
+              "type": "array"
+            },
+            "observed_at_ms": {
+              "title": "Observed At Ms",
+              "type": "integer"
+            },
+            "provenance": {
+              "const": "observed_container",
+              "default": "observed_container",
+              "title": "Provenance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "container_id"
+          ],
+          "title": "ObservedContainer",
+          "type": "object"
+        },
+        "ObservedTrade": {
+          "additionalProperties": false,
+          "properties": {
+            "trade_id": {
+              "maxLength": 128,
+              "title": "Trade Id",
+              "type": "string"
+            },
+            "villager_profession": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Villager Profession",
+              "type": "string"
+            },
+            "location_label": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Location Label",
+              "type": "string"
+            },
+            "inputs": {
+              "items": {
+                "$ref": "#/$defs/ItemStackSummary"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "title": "Inputs",
+              "type": "array"
+            },
+            "output": {
+              "$ref": "#/$defs/ItemStackSummary"
+            },
+            "uses": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Uses",
+              "type": "integer"
+            },
+            "max_uses": {
+              "default": 12,
+              "minimum": 0,
+              "title": "Max Uses",
+              "type": "integer"
+            },
+            "observed_at_ms": {
+              "title": "Observed At Ms",
+              "type": "integer"
+            },
+            "provenance": {
+              "const": "observed_trade",
+              "default": "observed_trade",
+              "title": "Provenance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "villager_profession",
+            "inputs",
+            "output"
+          ],
+          "title": "ObservedTrade",
+          "type": "object"
+        },
+        "PlayerStateSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "health": {
+              "default": 20.0,
+              "minimum": 0.0,
+              "title": "Health",
+              "type": "number"
+            },
+            "max_health": {
+              "default": 20.0,
+              "exclusiveMinimum": 0.0,
+              "title": "Max Health",
+              "type": "number"
+            },
+            "food_level": {
+              "default": 20,
+              "maximum": 20,
+              "minimum": 0,
+              "title": "Food Level",
+              "type": "integer"
+            },
+            "saturation": {
+              "default": 5.0,
+              "minimum": 0.0,
+              "title": "Saturation",
+              "type": "number"
+            },
+            "xp_level": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Xp Level",
+              "type": "integer"
+            },
+            "in_combat": {
+              "default": false,
+              "title": "In Combat",
+              "type": "boolean"
+            },
+            "in_screen": {
+              "default": false,
+              "title": "In Screen",
+              "type": "boolean"
+            },
+            "active_effects": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Active Effects",
+              "type": "array"
+            }
+          },
+          "title": "PlayerStateSummary",
+          "type": "object"
+        },
+        "Position3D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            },
+            "z": {
+              "title": "Z",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "z"
+          ],
+          "title": "Position3D",
+          "type": "object"
+        },
+        "RecipeIngredient": {
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Item Id",
+              "type": "string"
+            },
+            "count": {
+              "maximum": 999,
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            },
+            "tag": {
+              "anyOf": [
+                {
+                  "maxLength": 160,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tag"
+            }
+          },
+          "required": [
+            "item_id",
+            "count"
+          ],
+          "title": "RecipeIngredient",
+          "type": "object"
+        },
+        "RecipeSnapshot": {
+          "additionalProperties": false,
+          "properties": {
+            "recipe_id": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Recipe Id",
+              "type": "string"
+            },
+            "recipe_type": {
+              "default": "minecraft:crafting_shaped",
+              "maxLength": 160,
+              "title": "Recipe Type",
+              "type": "string"
+            },
+            "output_item_id": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Output Item Id",
+              "type": "string"
+            },
+            "output_count": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Output Count",
+              "type": "integer"
+            },
+            "ingredients": {
+              "items": {
+                "$ref": "#/$defs/RecipeIngredient"
+              },
+              "maxItems": 32,
+              "title": "Ingredients",
+              "type": "array"
+            },
+            "source": {
+              "default": "mc_fallback",
+              "enum": [
+                "mcinsight",
+                "mc_fallback",
+                "datapack_override"
+              ],
+              "title": "Source",
+              "type": "string"
+            },
+            "overrides_vanilla": {
+              "default": false,
+              "title": "Overrides Vanilla",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "recipe_id",
+            "output_item_id"
+          ],
+          "title": "RecipeSnapshot",
+          "type": "object"
+        },
+        "TargetSummary": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "default": "none",
+              "enum": [
+                "block",
+                "entity",
+                "none"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "id": {
+              "default": "",
+              "maxLength": 160,
+              "title": "Id",
+              "type": "string"
+            },
+            "display_name": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Display Name",
+              "type": "string"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Position3D"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "extra": {
+              "additionalProperties": true,
+              "title": "Extra",
+              "type": "object"
+            }
+          },
+          "title": "TargetSummary",
+          "type": "object"
+        },
+        "WorldSnapshot": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_version": {
+              "default": "1.0.0",
+              "title": "Schema Version",
+              "type": "string"
+            },
+            "snapshot_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Snapshot Id",
+              "type": "string"
+            },
+            "session_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Session Id",
+              "type": "string"
+            },
+            "save_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Save Id",
+              "type": "string"
+            },
+            "player_uuid": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Player Uuid",
+              "type": "string"
+            },
+            "captured_at_ms": {
+              "minimum": 0,
+              "title": "Captured At Ms",
+              "type": "integer"
+            },
+            "game_tick": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Game Tick",
+              "type": "integer"
+            },
+            "dimension": {
+              "default": "minecraft:overworld",
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Dimension",
+              "type": "string"
+            },
+            "biome": {
+              "default": "unknown",
+              "maxLength": 128,
+              "title": "Biome",
+              "type": "string"
+            },
+            "time_of_day": {
+              "default": 1000,
+              "minimum": 0,
+              "title": "Time Of Day",
+              "type": "integer"
+            },
+            "is_day": {
+              "default": true,
+              "title": "Is Day",
+              "type": "boolean"
+            },
+            "position": {
+              "$ref": "#/$defs/Position3D"
+            },
+            "player_state": {
+              "$ref": "#/$defs/PlayerStateSummary"
+            },
+            "equipment": {
+              "$ref": "#/$defs/EquipmentSummary"
+            },
+            "inventory": {
+              "items": {
+                "$ref": "#/$defs/ItemStackSummary"
+              },
+              "maxItems": 128,
+              "title": "Inventory",
+              "type": "array"
+            },
+            "target": {
+              "$ref": "#/$defs/TargetSummary"
+            },
+            "nearby_summary": {
+              "$ref": "#/$defs/NearbySummary"
+            },
+            "observed_containers": {
+              "items": {
+                "$ref": "#/$defs/ObservedContainer"
+              },
+              "maxItems": 32,
+              "title": "Observed Containers",
+              "type": "array"
+            },
+            "observed_trades": {
+              "items": {
+                "$ref": "#/$defs/ObservedTrade"
+              },
+              "maxItems": 64,
+              "title": "Observed Trades",
+              "type": "array"
+            },
+            "available_local_recipes": {
+              "items": {
+                "$ref": "#/$defs/RecipeSnapshot"
+              },
+              "maxItems": 64,
+              "title": "Available Local Recipes",
+              "type": "array"
+            },
+            "recent_changes": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Recent Changes",
+              "type": "array"
+            },
+            "unknown_fields": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Unknown Fields",
+              "type": "array"
+            }
+          },
+          "required": [
+            "session_id",
+            "save_id",
+            "player_uuid"
+          ],
+          "title": "WorldSnapshot",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Request Id",
+          "type": "string"
+        },
+        "session_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Session Id",
+          "type": "string"
+        },
+        "save_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Save Id",
+          "type": "string"
+        },
+        "player_uuid": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Player Uuid",
+          "type": "string"
+        },
+        "timestamp_ms": {
+          "minimum": 0,
+          "title": "Timestamp Ms",
+          "type": "integer"
+        },
+        "message": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/WorldSnapshot"
+        },
+        "direct_local_command": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AllowedActionType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "silent_mode": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Silent Mode"
+        },
+        "detail_requested": {
+          "default": false,
+          "title": "Detail Requested",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "session_id",
+        "save_id",
+        "player_uuid",
+        "message",
+        "snapshot"
+      ],
+      "title": "PlayerMessageRequest",
+      "type": "object"
+    },
+    "CompanionReplyResponse": {
+      "$defs": {
+        "AllowedAction": {
+          "additionalProperties": false,
+          "properties": {
+            "action_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Action Id",
+              "type": "string"
+            },
+            "type": {
+              "$ref": "#/$defs/AllowedActionType",
+              "default": "NONE"
+            },
+            "requires_explicit_intent": {
+              "default": true,
+              "title": "Requires Explicit Intent",
+              "type": "boolean"
+            },
+            "reason": {
+              "default": "",
+              "maxLength": 240,
+              "title": "Reason",
+              "type": "string"
+            }
+          },
+          "title": "AllowedAction",
+          "type": "object"
+        },
+        "AllowedActionType": {
+          "enum": [
+            "NONE",
+            "FOLLOW",
+            "STAY",
+            "LOOK_AT_PLAYER"
+          ],
+          "title": "AllowedActionType",
+          "type": "string"
+        },
+        "EvidenceRef": {
+          "additionalProperties": false,
+          "properties": {
+            "evidence_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Evidence Id",
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/EvidenceSource"
+            },
+            "fact": {
+              "maxLength": 400,
+              "minLength": 1,
+              "title": "Fact",
+              "type": "string"
+            },
+            "freshness_ms": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Freshness Ms"
+            },
+            "verified": {
+              "default": true,
+              "title": "Verified",
+              "type": "boolean"
+            },
+            "source_url": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Url"
+            }
+          },
+          "required": [
+            "evidence_id",
+            "source",
+            "fact"
+          ],
+          "title": "EvidenceRef",
+          "type": "object"
+        },
+        "EvidenceSource": {
+          "enum": [
+            "snapshot",
+            "memory",
+            "mcinsight",
+            "mc_fallback",
+            "external_doc",
+            "player"
+          ],
+          "title": "EvidenceSource",
+          "type": "string"
+        },
+        "GoalChangeProposal": {
+          "additionalProperties": false,
+          "properties": {
+            "goal_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Goal Id",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "target_status": {
+              "$ref": "#/$defs/GoalStatus",
+              "default": "proposed"
+            },
+            "reason": {
+              "default": "",
+              "maxLength": 400,
+              "title": "Reason",
+              "type": "string"
+            },
+            "constraints": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16,
+              "title": "Constraints",
+              "type": "array"
+            },
+            "evidence_ids": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 16,
+              "title": "Evidence Ids",
+              "type": "array"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "title": "GoalChangeProposal",
+          "type": "object"
+        },
+        "GoalStatus": {
+          "enum": [
+            "proposed",
+            "accepted",
+            "paused",
+            "completed",
+            "rejected"
+          ],
+          "title": "GoalStatus",
+          "type": "string"
+        },
+        "ReplyStatus": {
+          "enum": [
+            "ok",
+            "cancelled",
+            "degraded",
+            "error",
+            "silent"
+          ],
+          "title": "ReplyStatus",
+          "type": "string"
+        },
+        "RuntimeMode": {
+          "enum": [
+            "live",
+            "fake",
+            "offline_fallback"
+          ],
+          "title": "RuntimeMode",
+          "type": "string"
+        },
+        "UsageStats": {
+          "additionalProperties": false,
+          "properties": {
+            "prompt_tokens": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Prompt Tokens"
+            },
+            "completion_tokens": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Completion Tokens"
+            },
+            "total_tokens": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Total Tokens"
+            },
+            "tool_calls": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Tool Calls",
+              "type": "integer"
+            },
+            "provider_reported": {
+              "default": false,
+              "title": "Provider Reported",
+              "type": "boolean"
+            }
+          },
+          "title": "UsageStats",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Request Id",
+          "type": "string"
+        },
+        "session_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Session Id",
+          "type": "string"
+        },
+        "save_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Save Id",
+          "type": "string"
+        },
+        "player_uuid": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Player Uuid",
+          "type": "string"
+        },
+        "timestamp_ms": {
+          "minimum": 0,
+          "title": "Timestamp Ms",
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/ReplyStatus",
+          "default": "ok"
+        },
+        "speaker": {
+          "default": "Aria",
+          "maxLength": 64,
+          "title": "Speaker",
+          "type": "string"
+        },
+        "dialogue": {
+          "default": "",
+          "maxLength": 4000,
+          "title": "Dialogue",
+          "type": "string"
+        },
+        "overhead_bubble": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overhead Bubble"
+        },
+        "action": {
+          "$ref": "#/$defs/AllowedAction"
+        },
+        "proposed_goal_changes": {
+          "items": {
+            "$ref": "#/$defs/GoalChangeProposal"
+          },
+          "maxItems": 8,
+          "title": "Proposed Goal Changes",
+          "type": "array"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/EvidenceRef"
+          },
+          "maxItems": 32,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "missing_facts": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Missing Facts",
+          "type": "array"
+        },
+        "reconsider_when": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Reconsider When",
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/RuntimeMode",
+          "default": "fake"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UsageStats"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Code"
+        },
+        "error_message": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Message"
+        }
+      },
+      "required": [
+        "request_id",
+        "session_id",
+        "save_id",
+        "player_uuid"
+      ],
+      "title": "CompanionReplyResponse",
+      "type": "object"
+    },
+    "ActionResultReport": {
+      "$defs": {
+        "ActionOutcome": {
+          "enum": [
+            "applied",
+            "rejected_invalid",
+            "rejected_stale",
+            "rejected_unauthorized",
+            "failed_unavailable"
+          ],
+          "title": "ActionOutcome",
+          "type": "string"
+        },
+        "AllowedActionType": {
+          "enum": [
+            "NONE",
+            "FOLLOW",
+            "STAY",
+            "LOOK_AT_PLAYER"
+          ],
+          "title": "AllowedActionType",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "action_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Action Id",
+          "type": "string"
+        },
+        "request_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Request Id",
+          "type": "string"
+        },
+        "session_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Session Id",
+          "type": "string"
+        },
+        "save_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Save Id",
+          "type": "string"
+        },
+        "player_uuid": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Player Uuid",
+          "type": "string"
+        },
+        "timestamp_ms": {
+          "minimum": 0,
+          "title": "Timestamp Ms",
+          "type": "integer"
+        },
+        "action_type": {
+          "$ref": "#/$defs/AllowedActionType"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ActionOutcome"
+        },
+        "detail": {
+          "default": "",
+          "maxLength": 400,
+          "title": "Detail",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action_id",
+        "request_id",
+        "session_id",
+        "save_id",
+        "player_uuid",
+        "action_type",
+        "outcome"
+      ],
+      "title": "ActionResultReport",
+      "type": "object"
+    },
+    "CancellationRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Request Id",
+          "type": "string"
+        },
+        "session_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Session Id",
+          "type": "string"
+        },
+        "save_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Save Id",
+          "type": "string"
+        },
+        "player_uuid": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Player Uuid",
+          "type": "string"
+        },
+        "timestamp_ms": {
+          "minimum": 0,
+          "title": "Timestamp Ms",
+          "type": "integer"
+        },
+        "reason": {
+          "default": "player_cancelled",
+          "maxLength": 200,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "session_id",
+        "save_id",
+        "player_uuid"
+      ],
+      "title": "CancellationRequest",
+      "type": "object"
+    },
+    "CancellationResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "cancelled": {
+          "title": "Cancelled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "request_id",
+        "cancelled"
+      ],
+      "title": "CancellationResponse",
+      "type": "object"
+    },
+    "MemoryScopeRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "save_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Save Id",
+          "type": "string"
+        },
+        "player_uuid": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Player Uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "save_id",
+        "player_uuid"
+      ],
+      "title": "MemoryScopeRequest",
+      "type": "object"
+    },
+    "MemoryResetRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "save_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Save Id",
+          "type": "string"
+        },
+        "player_uuid": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Player Uuid",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "title": "Confirm",
+          "type": "boolean"
+        },
+        "confirm_save_id": {
+          "default": "",
+          "maxLength": 128,
+          "title": "Confirm Save Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "save_id",
+        "player_uuid"
+      ],
+      "title": "MemoryResetRequest",
+      "type": "object"
+    },
+    "ErrorResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "default": "",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "error_code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Error Code",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        },
+        "retryable": {
+          "default": false,
+          "title": "Retryable",
+          "type": "boolean"
+        },
+        "timestamp_ms": {
+          "title": "Timestamp Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "error_code",
+        "message"
+      ],
+      "title": "ErrorResponse",
+      "type": "object"
+    },
+    "ToolSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 600,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "parameters_schema": {
+          "additionalProperties": true,
+          "title": "Parameters Schema",
+          "type": "object"
+        },
+        "read_only": {
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        },
+        "requires_live_game": {
+          "default": false,
+          "title": "Requires Live Game",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "description"
+      ],
+      "title": "ToolSpec",
+      "type": "object"
+    },
+    "ToolResult": {
+      "$defs": {
+        "EvidenceRef": {
+          "additionalProperties": false,
+          "properties": {
+            "evidence_id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Evidence Id",
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/EvidenceSource"
+            },
+            "fact": {
+              "maxLength": 400,
+              "minLength": 1,
+              "title": "Fact",
+              "type": "string"
+            },
+            "freshness_ms": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Freshness Ms"
+            },
+            "verified": {
+              "default": true,
+              "title": "Verified",
+              "type": "boolean"
+            },
+            "source_url": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Url"
+            }
+          },
+          "required": [
+            "evidence_id",
+            "source",
+            "fact"
+          ],
+          "title": "EvidenceRef",
+          "type": "object"
+        },
+        "EvidenceSource": {
+          "enum": [
+            "snapshot",
+            "memory",
+            "mcinsight",
+            "mc_fallback",
+            "external_doc",
+            "player"
+          ],
+          "title": "EvidenceSource",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "tool_name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Tool Name",
+          "type": "string"
+        },
+        "available": {
+          "default": true,
+          "title": "Available",
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/EvidenceSource",
+          "default": "mcinsight"
+        },
+        "freshness_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Freshness Ms"
+        },
+        "data": {
+          "additionalProperties": true,
+          "title": "Data",
+          "type": "object"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/EvidenceRef"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "unknown_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unknown Reason"
+        },
+        "source_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Url"
+        },
+        "untrusted": {
+          "default": true,
+          "title": "Untrusted",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tool_name"
+      ],
+      "title": "ToolResult",
+      "type": "object"
+    }
+  }
+}

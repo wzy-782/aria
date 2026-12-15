@@ -1,0 +1,191 @@
+{
+  "description": "Valid v1.0.0 Chinese dialogue round-trip fixture with grounded evidence and proposed (not auto-accepted) goal",
+  "request": {
+    "schema_version": "1.0.0",
+    "request_id": "req-cn-001",
+    "session_id": "sess-alpha-001",
+    "save_id": "save-7c9f2a10-4b8d-4e3a-91d2-6b5f1c80e111",
+    "player_uuid": "11111111-2222-3333-4444-555555555555",
+    "timestamp_ms": 1765793500000,
+    "message": "我们接下来干嘛？",
+    "snapshot": {
+      "schema_version": "1.0.0",
+      "snapshot_id": "snap-cn-001",
+      "session_id": "sess-alpha-001",
+      "save_id": "save-7c9f2a10-4b8d-4e3a-91d2-6b5f1c80e111",
+      "player_uuid": "11111111-2222-3333-4444-555555555555",
+      "captured_at_ms": 1765793499500,
+      "game_tick": 14200,
+      "dimension": "minecraft:overworld",
+      "biome": "minecraft:plains",
+      "time_of_day": 2400,
+      "is_day": true,
+      "position": { "x": 124.5, "y": 65.0, "z": -42.2 },
+      "player_state": {
+        "health": 20.0,
+        "max_health": 20.0,
+        "food_level": 18,
+        "saturation": 4.2,
+        "xp_level": 5,
+        "in_combat": false,
+        "in_screen": false,
+        "active_effects": []
+      },
+      "equipment": {
+        "main_hand": {
+          "item_id": "minecraft:stone_sword",
+          "display_name": "石剑",
+          "count": 1,
+          "damage": 12,
+          "max_damage": 131,
+          "enchantments": [],
+          "components": {}
+        },
+        "off_hand": null,
+        "head": null,
+        "chest": {
+          "item_id": "minecraft:leather_chestplate",
+          "display_name": "皮革外套",
+          "count": 1,
+          "damage": 5,
+          "max_damage": 80,
+          "enchantments": [],
+          "components": {}
+        },
+        "legs": null,
+        "feet": null
+      },
+      "inventory": [
+        {
+          "item_id": "minecraft:bread",
+          "display_name": "面包",
+          "count": 6,
+          "damage": 0,
+          "max_damage": 0,
+          "enchantments": [],
+          "components": {}
+        },
+        {
+          "item_id": "minecraft:iron_ingot",
+          "display_name": "铁锭",
+          "count": 1,
+          "damage": 0,
+          "max_damage": 0,
+          "enchantments": [],
+          "components": {}
+        },
+        {
+          "item_id": "minecraft:oak_planks",
+          "display_name": "橡木木板",
+          "count": 4,
+          "damage": 0,
+          "max_damage": 0,
+          "enchantments": [],
+          "components": {}
+        }
+      ],
+      "target": {
+        "kind": "none",
+        "id": "",
+        "display_name": "",
+        "position": null,
+        "extra": {}
+      },
+      "nearby_summary": {
+        "hostiles_nearby": false,
+        "nearby_entities": ["aria:companion"],
+        "nearby_blocks_of_interest": ["minecraft:oak_log", "minecraft:crafting_table"],
+        "companion_present": true,
+        "companion_mode": "idle",
+        "companion_distance": 3.1
+      },
+      "observed_containers": [],
+      "observed_trades": [],
+      "available_local_recipes": [
+        {
+          "recipe_id": "minecraft:shield",
+          "recipe_type": "minecraft:crafting_shaped",
+          "output_item_id": "minecraft:shield",
+          "output_count": 1,
+          "ingredients": [
+            { "item_id": "minecraft:iron_ingot", "count": 1, "tag": null },
+            { "item_id": "minecraft:oak_planks", "count": 6, "tag": "#minecraft:planks" }
+          ],
+          "source": "mc_fallback",
+          "overrides_vanilla": false
+        }
+      ],
+      "recent_changes": ["crafted minecraft:bread x6"],
+      "unknown_fields": []
+    },
+    "direct_local_command": null,
+    "silent_mode": false,
+    "detail_requested": false
+  },
+  "response": {
+    "schema_version": "1.0.0",
+    "request_id": "req-cn-001",
+    "session_id": "sess-alpha-001",
+    "save_id": "save-7c9f2a10-4b8d-4e3a-91d2-6b5f1c80e111",
+    "player_uuid": "11111111-2222-3333-4444-555555555555",
+    "timestamp_ms": 1765793501200,
+    "status": "ok",
+    "speaker": "Aria",
+    "dialogue": "现在天刚亮，包里也有6个面包了。要不要趁白天去把盾牌补齐（还差2块木板），再决定往外探哪边？",
+    "overhead_bubble": "先补面盾牌，再出门探路？",
+    "action": {
+      "action_id": "act-cn-001",
+      "type": "NONE",
+      "requires_explicit_intent": true,
+      "reason": "Planning advice only; no movement requested."
+    },
+    "proposed_goal_changes": [
+      {
+        "goal_id": "goal-shield-001",
+        "title": "补齐盾牌提升近战防护",
+        "target_status": "proposed",
+        "reason": "身上已有1个铁锭和4块橡木木板，门口有橡木，补2块木板即可合成盾牌。",
+        "constraints": [],
+        "evidence_ids": ["ev-inv-iron", "ev-inv-planks", "ev-rec-shield"]
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "ev-inv-iron",
+        "source": "snapshot",
+        "fact": "carried minecraft:iron_ingot x1",
+        "freshness_ms": 500,
+        "verified": true,
+        "source_url": null
+      },
+      {
+        "evidence_id": "ev-inv-planks",
+        "source": "snapshot",
+        "fact": "carried minecraft:oak_planks x4",
+        "freshness_ms": 500,
+        "verified": true,
+        "source_url": null
+      },
+      {
+        "evidence_id": "ev-rec-shield",
+        "source": "mc_fallback",
+        "fact": "minecraft:shield requires iron_ingot x1 + planks x6",
+        "freshness_ms": 500,
+        "verified": true,
+        "source_url": null
+      }
+    ],
+    "missing_facts": [],
+    "reconsider_when": ["player rejects local crafting", "shield already crafted"],
+    "mode": "fake",
+    "usage": {
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "tool_calls": 1,
+      "provider_reported": false
+    },
+    "error_code": null,
+    "error_message": null
+  }
+}
