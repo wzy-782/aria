@@ -1,0 +1,34 @@
+{
+  "records": [
+    {
+      "id": "pro.node.start",
+      "record_type": "quest_node",
+      "is_entry": true,
+      "next_ids": ["pro.ending.reachable_end"],
+      "offline_lines": ["序章起点。"],
+      "location_substitutes": ["portable_beacon"],
+      "cast_replacements": {"fallback": "society_letter"},
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    },
+    {
+      "id": "pro.ending.reachable_end",
+      "record_type": "quest_node",
+      "is_ending": true,
+      "next_ids": [],
+      "offline_lines": ["正常可达结局。"],
+      "location_substitutes": ["portable_beacon"],
+      "cast_replacements": {"fallback": "society_letter"},
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    },
+    {
+      "id": "pro.ending.orphaned_secret_end",
+      "record_type": "quest_node",
+      "is_ending": true,
+      "next_ids": [],
+      "offline_lines": ["没有任何入边指向的不可达结局。"],
+      "location_substitutes": ["portable_beacon"],
+      "cast_replacements": {"fallback": "society_letter"},
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    }
+  ]
+}

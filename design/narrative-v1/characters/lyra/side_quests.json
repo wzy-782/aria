@@ -1,0 +1,3521 @@
+{
+  "schema_version": "1.0.0",
+  "collection_id": "quest.lyra.side_quests.v1",
+  "records": [
+    {
+      "id": "quest.lyra.sq01_side_cinnamon_roast_tea",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq01_side_cinnamon_roast_tea",
+      "chapter_index": 1,
+      "title_zh": "支线一：烤大麦与缺一味肉桂",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq01_side_cinnamon_roast_tea",
+      "owner": "@lyra-writer",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch02_copperplate_invoice",
+        "world.lore.ordinary_livelihoods",
+        "prop.camp_lantern",
+        "prop.lyra_star_crystal"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Peaceful ordinary camp side quest: roast barley over camp embers, test warm mug-preheating, and find a local spice/sweet-berry substitute for cinnamon without any Rift drama.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Ordinary sensory camp quest establishing Lyra's everyday tea routine."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored camp tea-roasting scene offline.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "火候刚够，大麦粒焦边却不发苦。先拿滚水烫热铁皮杯，茶香才出得来。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "camp_rest",
+        "entry_predicates": [
+          { "op": "alive", "companion": "char.lyra", "expected": true }
+        ],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "在营地炉边歇脚时，莉拉发现随身肉桂皮见了底，邀你一起在铁锅里小火烘烤麦粒，试一味本地草本或烤苹果皮作替代。"
+      },
+      "scene_direction": {
+        "location_tag": "camp_hearth_cooking_stone",
+        "physical_props": ["prop.camp_lantern", "prop.lyra_star_crystal"],
+        "relationship_stake_zh": "完全无关宏大悲剧的日常烟火；玩家可以选择按老方子慢烘、加烤干苹果圈改良，或干脆坐等喝现成的。",
+        "mood_tags": ["ordinary_chore", "warm", "quiet_breathing_room"],
+        "graceful_exit_zh": "没空顾锅随时可离席，莉拉笑着自己翻炒。",
+        "blocking_notes_zh": "营火石灶上架着浅底铁锅，莉拉卷起一小截袖口用木勺慢搅麦粒，星晶停在肩侧当暖色计时灯。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "craft_or_verify",
+        "action_zh": "替莉拉掌稳小火烘熟小麦/大麦粒，并挑一味本地香料或干果试泡一壶新茶。",
+        "observable_world_change_zh": "营地炉灶获得“烘麦温茶”日常风味记录，玩家获得热烘麦茶食谱提示。",
+        "later_consequence_zh": "以后营地雨夜歇脚时，莉拉会自然提起今晚试出来的新口味。"
+      },
+      "objective": {
+        "player_visible_text_zh": "在营地火边帮莉拉烘一锅麦粒，试配一壶合口的热茶。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq01_side_cinnamon_roast_tea",
+        "spoiler_free": true,
+        "completion_predicates": [
+          { "op": "flag", "flag_id": "flag.lyra.sq01_done", "expected": true }
+        ],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "roast_with_apple_peel",
+          "label_zh": "往锅里添几片干苹果圈和一丁点晒干艾草，试一壶果香麦茶",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq01_done", "value": true },
+            { "op": "set_flag", "flag_id": "flag.lyra.tea_variant_apple", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "familiarity", "delta": 3, "reason_code": "brewed_apple_barley_tea", "cooldown_key": "rel.lyra.sq01", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq01_tea", "idempotency_key": "reward:quest.lyra.sq01_cinnamon_tea:v1", "reward_type": "recipe_hint", "target_id": "recipe_hint:camp_roasted_barley_tea", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq01_side_cinnamon_roast_tea", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "泡出微甜回甘的果香烘麦茶，莉拉认真记进了日常食谱角落。",
+          "offline_reply_zh": "哎，甜而不腻，把艾草那点苦尾正好压软了！比我以前单放肉桂还耐喝——下回赶路包里得多留两片干苹果。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "keep_plain_dark_roast",
+          "label_zh": "不加别的配料，把麦粒烘到深琥珀色喝纯粹焦香",
+          "intent_tag": "accept",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq01_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "safety", "delta": 3, "reason_code": "plain_camp_tea_evening", "cooldown_key": "rel.lyra.sq01", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq01_tea", "idempotency_key": "reward:quest.lyra.sq01_cinnamon_tea:v1", "reward_type": "recipe_hint", "target_id": "recipe_hint:camp_roasted_barley_tea", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq01_side_cinnamon_roast_tea", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "醇厚暖胃的焦香大麦茶出锅，两人安静捧杯暖手。",
+          "offline_reply_zh": "火候卡得真准，再晚五息就该冒黑烟了。……烫过杯壁再倒进去，闻着是不是整个人都松下来了？",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "不爱折腾泡茶也没事，我等会儿直接烧开水冲淡一点，照样解渴。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq01_side_cinnamon_roast_tea", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "麦粒先收在干布袋里，啥时候营地闲下来再烤。",
+        "camp_or_journal_reminder_zh": "中性备忘：莉拉想在营地火边试烘一锅麦茶。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq01_side_cinnamon_roast_tea", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "flag", "flag_id": "flag.lyra.sq01_scorched_batch", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "re_roast_second_handful",
+            "trigger_zh": "火太旺把第一把麦粒烤糊冒烟时。",
+            "recovery_line_zh": "咳咳，这锅算是替灶台熏了回香——没事，包里还留着半把备用的，咱把炭火扒开一点重来。",
+            "effects": [{ "op": "clear_flag", "flag_id": "flag.lyra.sq01_scorched_batch" }],
+            "target_node_id": "quest.lyra.sq01_side_cinnamon_roast_tea"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "营地小憩直接开展。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch02_copperplate_invoice"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq01",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq01_side_cinnamon_roast_tea", "checkpoint_id": "quest.lyra.cp_sq01" }],
+          "resume_node_id": "quest.lyra.sq01_side_cinnamon_roast_tea"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq01_tea",
+          "idempotency_key": "reward:quest.lyra.sq01_cinnamon_tea:v1",
+          "reward_type": "recipe_hint",
+          "target_id": "recipe_hint:camp_roasted_barley_tea",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "营地饮食笔记《烘麦温茶做法》，纯日常收藏。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "camp_hearth_cooking_stone",
+          "trigger_condition": "portable_preferred",
+          "substitute_mechanism": "camp_table_interaction",
+          "substitute_description_zh": "任意篝火、熔炉或营地提灯旁均可触发。",
+          "portable_prop_id": "prop.camp_lantern"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "authored_field_note_no_secret_leak",
+          "replacement_line_zh": "营地箱里静静收着半袋尚未拆封的烘大麦，无人再替你提前烫热第二只铁皮杯。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq01_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "糟糕，刚才翻茶罐才发现，肉桂皮只剩指甲盖那么一小撮了。别笑——我这人白天迷路倒不怕，晚上没口热茶喝才真发愁。",
+          "stage_note_zh": "莉拉晃了晃见底的小锡罐，语气里带着一本正经的自嘲。",
+          "emotional_state": "dry_amused",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq01_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "帮我看一眼灶膛里的火？麦粒刚出焦边时得赶紧离火，顺便拿主意——今夜咱们喝纯烤麦香，还是切两片干苹果圈进去试试？",
+          "stage_note_zh": "她递过木勺，自己拿滚水顺手把两只铁皮杯先淋烫了一遍。",
+          "emotional_state": "warm",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq02_side_pressed_leaf_folio",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq02_side_pressed_leaf_folio",
+      "chapter_index": 1,
+      "title_zh": "支线二：帽檐下的压叶夹",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq02_side_pressed_leaf_folio",
+      "owner": "@lyra-writer",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch02_copperplate_invoice",
+        "prop.lyra_pointed_hat",
+        "prop.lyra_self_writing_atlas"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Peaceful botanical walk: collect three ordinary local leaves/ferns to press in a plain paper sheaf completely separate from prop.lyra_self_writing_atlas, highlighting Lyra's affection for unenchanted ordinary things.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Works in any biome using generic foliage tags (leaves/ferns/flowers/moss)."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored leaf-pressing scene offline.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "这三片叶子绝不塞进自书星图里——夹在普通草纸下压平，干了之后脉络照样清清楚楚。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "companion_conversation",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "行经林间或草坡时，一片干细羽蕨叶从莉拉折尖紫帽的帽带里掉了出来，她顺势邀你顺路挑三片耐看的普通树叶或蕨草压进她的空白草纸夹。"
+      },
+      "scene_direction": {
+        "location_tag": "woodland_trail_or_camp_clearing",
+        "physical_props": ["prop.lyra_pointed_hat", "prop.lyra_self_writing_atlas"],
+        "relationship_stake_zh": "展现莉拉在宏大解谜之外的纯粹小欢喜——她特意把普通草叶与会自己落墨的星图分开收放，护着一角不沾魔法的静物癖。",
+        "mood_tags": ["warm", "ordinary_chore", "quiet_breathing_room"],
+        "graceful_exit_zh": "不爱采叶子随时可婉拒，莉拉只捡起帽带里掉出的那一片便作罢。",
+        "blocking_notes_zh": "莉拉弯腰拾起掉落的干叶，从行囊里抽出两片薄木板夹着的普通吸水草纸，小心避开右胯挂着的棕皮星图册。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "investigate",
+        "action_zh": "顺路采集三片本地常见的树叶、蕨草或干苔藓，与莉拉一起铺平夹入普通木板压叶夹。",
+        "observable_world_change_zh": "营地木架添上一册小巧的《本地压叶标本夹》，帽带里添了一片新的当季树叶。",
+        "later_consequence_zh": "第六章与第八章提到的细羽蕨叶星边书签正是源自这个压叶习惯。"
+      },
+      "objective": {
+        "player_visible_text_zh": "顺路挑三片本地树叶或蕨叶，帮莉拉放进普通草纸压叶夹。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq02_side_pressed_leaf_folio",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq02_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "pick_symmetrical_leaves",
+          "label_zh": "精挑三片叶脉最规整的完整树叶，按大小排整齐夹进草纸",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq02_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "affection", "delta": 3, "reason_code": "shared_leaf_pressing_joy", "cooldown_key": "rel.lyra.sq02", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq02_folio", "idempotency_key": "reward:quest.lyra.sq02_pressed_leaf:v1", "reward_type": "camp_prop", "target_id": "camp_prop:lyra_pressed_leaf_folio", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq02_side_pressed_leaf_folio", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "三片树叶压得齐齐整整，莉拉挑了一片最小的别回帽带边沿。",
+          "offline_reply_zh": "你比我还有强迫症——排得像折光台的标本柜一样齐。我就喜欢这种不用发亮、也不会自己改字的普通东西，压平了就是压平了。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "add_crooked_bug_bitten_leaf",
+          "label_zh": "故意塞进一片被虫咬出圆洞的歪叶子：“留点缺口才像真走过荒野的。”",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq02_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "curiosity", "delta": 3, "reason_code": "playful_bug_bitten_leaf", "cooldown_key": "rel.lyra.sq02", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq02_folio", "idempotency_key": "reward:quest.lyra.sq02_pressed_leaf:v1", "reward_type": "camp_prop", "target_id": "camp_prop:lyra_pressed_leaf_folio", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq02_side_pressed_leaf_folio", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "莉拉对着圆洞叶子忍不住轻笑出声，给它单独留了首页位置。",
+          "offline_reply_zh": "哈哈，这只甲虫啃得倒还挺圆。行，就压在第一页——起码说明这块林子活物不少，生态健康得很。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "不顺路就算了，我把帽带掉的这片重新别紧就行。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq02_side_pressed_leaf_folio", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "没事，哪天走过树林顺手摘两片也一样。",
+        "camp_or_journal_reminder_zh": "中性备忘：路过有草木的地方可顺手帮莉拉挑几片叶子压进普通纸夹。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq02_side_pressed_leaf_folio", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "weather", "condition": "rain" }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "dry_leaves_by_lantern",
+            "trigger_zh": "突降大雨打湿树叶无法直接压平时。",
+            "recovery_line_zh": "湿叶子夹进去会发霉，咱们回棚檐下在提灯边烤干水珠再压。",
+            "effects": [],
+            "target_node_id": "quest.lyra.sq02_side_pressed_leaf_folio"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "就算包里本来揣着树叶，我也想看着你亲手挑三片顺眼的，咱们一起夹进草纸里压平。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch02_copperplate_invoice"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq02",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq02_side_pressed_leaf_folio", "checkpoint_id": "quest.lyra.cp_sq02" }],
+          "resume_node_id": "quest.lyra.sq02_side_pressed_leaf_folio"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq02_folio",
+          "idempotency_key": "reward:quest.lyra.sq02_pressed_leaf:v1",
+          "reward_type": "camp_prop",
+          "target_id": "camp_prop:lyra_pressed_leaf_folio",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "营地摆件《木板压叶标本夹》，无魔法、纯日常收藏。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "woodland_trail",
+          "trigger_condition": "incompatible_biome",
+          "substitute_mechanism": "nearest_safe_clearing",
+          "substitute_description_zh": "若身处沙漠、雪原或无树林区域，改压当地枯草、蕨株或商队附赠干叶即可完成。",
+          "portable_prop_id": "prop.lyra_pointed_hat"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "authored_field_note_no_secret_leak",
+          "replacement_line_zh": "普通木板压叶夹里夹着几片早已被压得平展脆薄的细羽蕨叶，没有留下任何未曾言明的字句。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq02_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "哎呀，帽带里夹着的那片细羽蕨叶又滑出来了——上次顺手别进去忘了拿，边角都脆了。",
+          "stage_note_zh": "莉拉弯腰拾起干叶，又从行囊里取出两片用细皮绳绑着的小木板。",
+          "emotional_state": "dry_amused",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq02_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "我特意准备了这本绝不会自己写字的普通压叶夹。顺路帮我挑三片你觉得好看的本地叶子吧？什么常见野草都行。",
+          "stage_note_zh": "她笑着拍了拍右胯自书星图的硬皮壳，特意把两样东西隔开。",
+          "emotional_state": "warm",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq03_side_double_shadow_fish",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq03_side_double_shadow_fish",
+      "chapter_index": 2,
+      "title_zh": "支线三：错层河的双影鱼",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq03_side_double_shadow_fish",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch03_cinnamon_tea_toll",
+        "world.doc.ferryman_almanac_taboos",
+        "world.lore.folklore_thirteen_stars",
+        "prop.lyra_star_crystal"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Empirical folklore check: observe river/pond surface refraction with Lyra to test the old ferryman's double-shadow fish omen (world.doc.ferryman_almanac_taboos), illustrating Lyra's humble respect for grassroots observation when theory meets water.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Triggers near any water source or bucket basin at camp."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Resolve dusk water-refraction test offline.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "老渡夫的话一点没瞎吹——水面细纹真比水底鱼影慢了半拍，说明上游岩缝刚挪过微震。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "location_arrival",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "黄昏途经河岸、湖边或水塘时，莉拉想起老渡夫行船口诀里的“双影鱼”异象，想拿星晶做折射对照实测，看看民间忌讳背后是不是藏着真实的微震水文规律。"
+      },
+      "scene_direction": {
+        "location_tag": "riverside_bank_or_water_edge_dusk",
+        "physical_props": ["prop.lyra_star_crystal", "prop.lyra_self_writing_atlas"],
+        "relationship_stake_zh": "莉拉起初半信半疑以为只是夕阳重影，实测后痛快认输并夸赞老渡夫的经验，展现她“知错就改、不轻慢乡野常识”的学者品格。",
+        "mood_tags": ["mystery", "warm", "playful_friction"],
+        "graceful_exit_zh": "随时可收起木棍离开河边。",
+        "blocking_notes_zh": "水岸石块边，莉拉蹲低身子压稳垂落的深紫斗篷下摆，将青蓝星晶悬于水面半尺处映照鱼影与细微驻波。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "investigate",
+        "action_zh": "向水面轻抛一颗小石子并插下水位木签，与莉拉共同观测倒影延迟与底流脉动。",
+        "observable_world_change_zh": "水边竖起简易水文测签，图鉴收录《双影鱼水文实证注记》。",
+        "later_consequence_zh": "验证了民间渡夫口诀与复漂纪微震的物理关联，强化“草根经验同样是实证”的基调。"
+      },
+      "objective": {
+        "player_visible_text_zh": "在水边协助莉拉实测“双影鱼”倒影错拍现象，检验老渡夫的行船口诀。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq03_side_double_shadow_fish",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq03_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "measure_ripple_lag",
+          "label_zh": "把木签插在浅水处，配合她的星晶光束卡准水面驻波的延迟节奏",
+          "intent_tag": "investigate",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq03_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "curiosity", "delta": 4, "reason_code": "verified_double_shadow_hydrology", "cooldown_key": "rel.lyra.sq03", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq03_hydrology", "idempotency_key": "reward:quest.lyra.sq03_double_shadow:v1", "reward_type": "atlas_entry", "target_id": "atlas:double_shadow_fish_hydrology", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq03_side_double_shadow_fish", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "证实是极低频岩层微震造成的双层波纹折射，莉拉干脆划掉自己原先的怀疑批注。",
+          "offline_reply_zh": "好家伙，是我小瞧老渡夫了。真不是什么眼花重影，是河底微震在表层扯出了一道极薄的滞后水膜。我把刚才那句“疑为乡野附会”划掉——认输得心服口服。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "respect_ferryman_warning_directly",
+          "label_zh": "收起测签：“既然水纹不对劲，照老渡夫的话，今晚就别硬淌这片水了。”",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq03_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "respect", "delta": 4, "reason_code": "heeded_local_water_caution", "cooldown_key": "rel.lyra.sq03", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq03_hydrology", "idempotency_key": "reward:quest.lyra.sq03_double_shadow:v1", "reward_type": "atlas_entry", "target_id": "atlas:double_shadow_fish_hydrology", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq03_side_double_shadow_fish", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "莉拉笑着收起星晶，佩服玩家比折光台不少学究更懂敬畏实地经验。",
+          "offline_reply_zh": "说得实在。有时候能救命的不是把折射角算到小数点后三位，而是听懂老船夫那句“今天不撑船”。走吧，离水边远两步扎营。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "天确实快黑了，不蹲在河边喂蚊子也好，改天路过浅滩再看。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq03_side_double_shadow_fish", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "先赶路吧，水文异象哪条河边都能留心。",
+        "camp_or_journal_reminder_zh": "中性备忘：黄昏路过水边时可与莉拉实测“双影鱼”水纹。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq03_side_double_shadow_fish", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "in_combat", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "retry_calm_water",
+            "trigger_zh": "水边出现溺尸或其他敌对生物搅乱水面时。",
+            "recovery_line_zh": "先清开水边动静，等水面重新平下来再测折射。",
+            "effects": [],
+            "target_node_id": "quest.lyra.sq03_side_double_shadow_fish"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "实地水边观测直接推进。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch03_cinnamon_tea_toll"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq03",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq03_side_double_shadow_fish", "checkpoint_id": "quest.lyra.cp_sq03" }],
+          "resume_node_id": "quest.lyra.sq03_side_double_shadow_fish"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq03_hydrology",
+          "idempotency_key": "reward:quest.lyra.sq03_double_shadow:v1",
+          "reward_type": "atlas_entry",
+          "target_id": "atlas:double_shadow_fish_hydrology",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "图鉴条目《双影鱼水文实证注记》，以实测印证老渡夫行船口诀。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "riverside_bank",
+          "trigger_condition": "incompatible_biome",
+          "substitute_mechanism": "camp_table_interaction",
+          "substitute_description_zh": "若身处干旱地带，在营地倒满一盆清水放置于地砖上即可测得同类微震驻波。",
+          "portable_prop_id": "prop.lyra_star_crystal"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "solo_player_investigation",
+          "replacement_line_zh": "傍晚河面泛起滞后半拍的细纹，你依老渡夫口诀暂缓涉水，独自记下这处水文异常。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq03_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "等等，别走太快——你看水底下那尾灰鱼的影子，是不是比它游动的方向慢了半拍？",
+          "stage_note_zh": "莉拉提着深紫斗篷下摆蹲到岸边，青蓝星晶悬在水面上方轻轻发亮。",
+          "emotional_state": "curious",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq03_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "老渡夫口诀里说“见双影鱼当日不撑船”，我原先在书斋里还疑心是傍晚光影骗眼。帮我把这根木签插进浅滩，咱俩拿眼睛和星晶一起验个真假。",
+          "stage_note_zh": "她递过来一截削直的细木签，神情认真又带着几分跃跃欲试。",
+          "emotional_state": "focused",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq04_side_margin_argument",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq04_side_margin_argument",
+      "chapter_index": 2,
+      "title_zh": "支线四：页边吵架的两位老学者",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq04_side_margin_argument",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch03_cinnamon_tea_toll",
+        "world.doc.apocryphal_tide_sermon",
+        "prop.camp_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Dry-humored scholarly comedy: recover the missing second folio of world.doc.apocryphal_tide_sermon where two pomposity-prone scholars trade petty insults in the margins—and Lyra sheepishly admits the neat purple-grey pencil note was hers.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Connects directly to the purple-grey pencil marginalia in world_lore.json world.doc.apocryphal_tide_sermon."
+      },
+      "fallback": {
+        "mode": "portable_prop_or_letter",
+        "behavior": "Find the second bickering page inside a Seam Caravan scrap-paper bundle if no ruined shelf is present.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "折光台最精彩的学问不在正文里，全在两位老先生互相骂街的页边红字里……好吧，最底下那行紫灰铅笔字确实是我前年手痒添的。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "item_discovery",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "在旧书架残箱或营地整理残卷时，翻出《界膜潮汐论》论战残页的后半截——上面满是两位老学者互相挖苦的朱黑批注，以及角落一行极其眼熟的工整紫灰铅笔字。"
+      },
+      "scene_direction": {
+        "location_tag": "camp_lantern_reading_bench",
+        "physical_props": ["prop.camp_lantern", "prop.lyra_pointed_hat"],
+        "relationship_stake_zh": "展现莉拉与悲伤毫无关系的冷幽默快乐，以及被当场抓包曾经在协会馆藏书页上偷偷写毒舌批注的窘迫可爱。",
+        "mood_tags": ["playful_friction", "warm", "quiet_breathing_room"],
+        "graceful_exit_zh": "随时合上旧书页去做别的事。",
+        "blocking_notes_zh": "防风提灯下，两页批注密密麻麻的残卷并排摊开；莉拉起先笑得肩膀轻颤，看到最底角那行工整紫灰铅笔字时默默把兜里的短铅笔头往深处藏了半寸。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "interpret",
+        "action_zh": "帮莉拉对完两位老学者的互怼批注，并决定要不要戳破最底下那行紫灰铅笔字的作者身份。",
+        "observable_world_change_zh": "图鉴新增趣闻页《界膜潮汐论·完整页边论战录》。",
+        "later_consequence_zh": "成为营地里极轻松的冷笑话梗，让莉拉卸下“端庄学者”光环。"
+      },
+      "objective": {
+        "player_visible_text_zh": "与莉拉在灯下拼完《界膜潮汐论》两页互怼批注，看看谁笑到了最后。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq04_side_margin_argument",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq04_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "bust_purple_pencil_author",
+          "label_zh": "指指她衣袋口露出的短紫灰铅笔头：“底下这行‘二位都只看了一半’——字迹好像就在我对面坐着。”",
+          "intent_tag": "challenge",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq04_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "familiarity", "delta": 4, "reason_code": "caught_lyra_margin_snark", "cooldown_key": "rel.lyra.sq04", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq04_marginalia", "idempotency_key": "reward:quest.lyra.sq04_margin_argument:v1", "reward_type": "atlas_entry", "target_id": "atlas:tide_sermon_marginalia_complete", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq04_side_margin_argument", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "莉拉耳尖微红地举手投降，承认那会儿听馆长背书实在憋不住手痒。",
+          "offline_reply_zh": "……咳，那支铅笔其实很常见——好吧，就是我前年借阅时实在受不了他俩谁也不肯下矿看一眼，顺手添了句公道话。别告诉折光台管理员，不然下回借书又要多交两枚铜筹押金。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "add_fourth_player_margin_note",
+          "label_zh": "拿炭笔在最空白的页脚补上第四句批注：“不如先出门摸摸石头，别光在书房吵。”",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq04_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "affection", "delta": 4, "reason_code": "coauthored_cheeky_marginalia", "cooldown_key": "rel.lyra.sq04", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq04_marginalia", "idempotency_key": "reward:quest.lyra.sq04_margin_argument:v1", "reward_type": "atlas_entry", "target_id": "atlas:tide_sermon_marginalia_complete", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq04_side_margin_argument", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "莉拉笑得差点打翻茶杯，宣布这是整页里最像人话的一句。",
+          "offline_reply_zh": "哈哈哈，好极了！一百年后要是又有哪位倒霉学徒捡到这页纸，肯定会纳闷第四位批注者怎么比前三位加起来都清醒。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "也对，看老学究吵架确实费眼。我自己留着睡前当笑话翻两页就好。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq04_side_margin_argument", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "先折进书夹，哪天营地下雨无聊再一起念着解闷。",
+        "camp_or_journal_reminder_zh": "中性备忘：莉拉留了两页学者互怼残卷，闲时可在灯下同看。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq04_side_margin_argument", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "in_combat", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "resume_reading_after_fight",
+            "trigger_zh": "看书时被野怪打断。",
+            "recovery_line_zh": "两位老先生连纸上吵架都能引来怪，先清完场再回来笑。",
+            "effects": [],
+            "target_node_id": "quest.lyra.sq04_side_margin_argument"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "直接灯下共读即可。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch03_cinnamon_tea_toll"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq04",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq04_side_margin_argument", "checkpoint_id": "quest.lyra.cp_sq04" }],
+          "resume_node_id": "quest.lyra.sq04_side_margin_argument"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq04_marginalia",
+          "idempotency_key": "reward:quest.lyra.sq04_margin_argument:v1",
+          "reward_type": "atlas_entry",
+          "target_id": "atlas:tide_sermon_marginalia_complete",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "趣味图鉴《界膜潮汐论·完整页边论战录》。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "ruined_library_shelf",
+          "trigger_condition": "missing_structure",
+          "substitute_mechanism": "camp_table_interaction",
+          "substitute_description_zh": "可在营地任意书桌或提灯下直接翻阅拾缝商队捎来的残卷。",
+          "portable_prop_id": "prop.camp_lantern"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "authored_field_note_no_secret_leak",
+          "replacement_line_zh": "残页最末留着一行工整冷静的紫灰铅笔小字，字锋清润如昔，只是再也听不见旁边那声压低了的轻笑。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq04_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "快过来瞧瞧这页宝贝——维伦先生在正文里写得庄严肃穆，结果第二页朱笔批注直接骂他“连下界熔岩味都没闻过就敢替玄武岩写传记”，后头还画了个歪嘴茶壶讽刺他。",
+          "stage_note_zh": "莉拉在提灯下看得眉眼弯弯，难得笑得这么不端庄。",
+          "emotional_state": "dry_amused",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq04_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "折光台把两位先生的画像挂在走廊上受人瞻仰，要是把这页纸贴到画像底下，大概能把档案室的灰尘全笑震下来。",
+          "stage_note_zh": "她说完才意识到最底下还有一行自己的紫灰铅笔字，不动声色地用拇指想挡住半个字角。",
+          "emotional_state": "teasing",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq05_side_crystal_dimmer_lamp",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq05_side_crystal_dimmer_lamp",
+      "chapter_index": 2,
+      "title_zh": "支线五：替睡着的人调暗星晶",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq05_side_crystal_dimmer_lamp",
+      "owner": "@lyra-writer",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch03_cinnamon_tea_toll",
+        "prop.lyra_star_crystal",
+        "prop.camp_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Thoughtful camp craft quest: fold a warm amber parchment shade for prop.lyra_star_crystal after Lyra realizes her bright cyan-teal cube light kept campmates awake during rainy nights.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Showcases Lyra's quiet social consideration and ordinary handcraft."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored night-lamp shade folding scene offline.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "套上这层暖黄油纸折罩，我夜里看书够亮，你翻身睡觉也不刺眼了。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "camp_rest",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "雨夜扎营时，莉拉留意到左手悬浮星晶的冷青微光映在睡袋上有些晃眼，便拿来一张柔韧油纸和几根细竹篾，想折一只可拆卸的暖色小灯罩。"
+      },
+      "scene_direction": {
+        "location_tag": "camp_shelter_night",
+        "physical_props": ["prop.lyra_star_crystal", "prop.camp_lantern"],
+        "relationship_stake_zh": "体贴同行者的细腻小事：没有轰轰烈烈的牺牲，只是悄悄把自己习惯的光亮调得不打扰别人入睡。",
+        "mood_tags": ["warm", "ordinary_chore", "quiet_breathing_room"],
+        "graceful_exit_zh": "困了可以直接睡，莉拉会立刻收拢手心熄灭星晶。",
+        "blocking_notes_zh": "莉拉把折尖帽挂在床柱上，指尖灵巧地折起一张带六角折痕的暖黄油纸罩，小心地套在掌心悬浮的青蓝星晶四周。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "craft_or_verify",
+        "action_zh": "帮莉拉按住油纸折角、试调透光缝隙，替青蓝星晶做成一只柔光夜读灯罩。",
+        "observable_world_change_zh": "营地新增《折纸星晶柔光罩》小物，夜晚星晶投光由冷青转为不刺眼的柔和暖绿青光。",
+        "later_consequence_zh": "第六章缝制《普通日子小抄本》时，这只折纸小灯罩会继续亮在营地桌边。"
+      },
+      "objective": {
+        "player_visible_text_zh": "帮莉拉折叠一只暖色油纸灯罩，试试罩住星晶后的夜读亮度。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq05_side_crystal_dimmer_lamp",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq05_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "cut_tiny_star_vents",
+          "label_zh": "在折纸罩顶剪出四个透气小星孔，既散热又在棚顶投出柔光点",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq05_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "affection", "delta": 4, "reason_code": "crafted_star_vent_shade", "cooldown_key": "rel.lyra.sq05", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq05_shade", "idempotency_key": "reward:quest.lyra.sq05_crystal_shade:v1", "reward_type": "camp_prop", "target_id": "camp_prop:lyra_folded_crystal_shade", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq05_side_crystal_dimmer_lamp", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "棚顶洒下四颗温柔不晃眼的淡青光点，莉拉眼里亮起来。",
+          "offline_reply_zh": "哇，这一手比我原本的光板灯罩强多了——既有风过，又在顶棚映出四点小星光。这下以后就算睡在没窗户的石洞里，抬头也算有片温和的夜空了。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "fold_full_directional_hood",
+          "label_zh": "折成单面遮光罩，只照亮她膝头那一方书页",
+          "intent_tag": "accept",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq05_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "safety", "delta": 4, "reason_code": "practical_reading_hood", "cooldown_key": "rel.lyra.sq05", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq05_shade", "idempotency_key": "reward:quest.lyra.sq05_crystal_shade:v1", "reward_type": "camp_prop", "target_id": "camp_prop:lyra_folded_crystal_shade", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq05_side_crystal_dimmer_lamp", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "实用俐落，营地另一侧完全沉入舒眠微暗。",
+          "offline_reply_zh": "妙，像矿灯加了遮光檐一样利落。以后我要是熬夜看残卷，绝不再把你晃醒了——晚安。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "你先睡吧，我直接把手合上把星晶收起来就行，折纸明天白天再慢慢弄。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq05_side_crystal_dimmer_lamp", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "好，我先把星晶收回袖口，灯罩改晚再折。",
+        "camp_or_journal_reminder_zh": "中性备忘：莉拉想折一只油纸夜灯罩来调暗星晶。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq05_side_crystal_dimmer_lamp", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "flag", "flag_id": "flag.lyra.sq05_paper_torn", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "use_spare_parchment",
+            "trigger_zh": "折错折痕把第一张油纸撕裂时。",
+            "recovery_line_zh": "折歪了正好留着擦靴子——包里还有两张空白麻纸，咱们慢一点对折。",
+            "effects": [{ "op": "clear_flag", "flag_id": "flag.lyra.sq05_paper_torn" }],
+            "target_node_id": "quest.lyra.sq05_side_crystal_dimmer_lamp"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "夜读灯罩手工直接开展。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch03_cinnamon_tea_toll"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq05",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq05_side_crystal_dimmer_lamp", "checkpoint_id": "quest.lyra.cp_sq05" }],
+          "resume_node_id": "quest.lyra.sq05_side_crystal_dimmer_lamp"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq05_shade",
+          "idempotency_key": "reward:quest.lyra.sq05_crystal_shade:v1",
+          "reward_type": "camp_prop",
+          "target_id": "camp_prop:lyra_folded_crystal_shade",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "营地小物《折纸星晶柔光罩》，使夜晚营地星晶化作柔和暖青微光。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "camp_shelter_night",
+          "trigger_condition": "portable_preferred",
+          "substitute_mechanism": "camp_table_interaction",
+          "substitute_description_zh": "任意床铺旁或营地火堆边夜晚均可触发。",
+          "portable_prop_id": "prop.camp_lantern"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "authored_field_note_no_secret_leak",
+          "replacement_line_zh": "一只折得工整的暖黄油纸小罩安静立在灯架旁，里面已经没有悬浮微光。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq05_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "前两晚我发现一个毛病——这枚星晶夜里发青白光，我自己看惯了不觉得，映在旁边睡着的人眼皮上其实挺晃眼的。",
+          "stage_note_zh": "莉拉把星晶压低在掌心，摊开一张柔软的暖黄色油纸和两根细竹条。",
+          "emotional_state": "apologetic",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq05_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "帮我按一下这头折缝？折一只套上去就能柔光的纸灯罩，以后夜里我想翻两页书，你也还能睡个好觉。",
+          "stage_note_zh": "她递过细麻绳，眼神温和专注。",
+          "emotional_state": "warm",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq06_side_caravan_chestnuts",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq06_side_caravan_chestnuts",
+      "chapter_index": 3,
+      "title_zh": "支线六：拾缝商队的烤栗子账",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq06_side_caravan_chestnuts",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch04_niche_thirteen_rubbing",
+        "world.faction.seam_caravans",
+        "world.doc.hearth_warden_barter_sheet",
+        "prop.society_invitation_letter"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Ordinary social livelihood side quest: catch up with a Seam Caravan courier to return an accidentally overpaid copper-tally / salt-brick exchange, then pass the courier's warm thank-you roasted chestnuts along to the player and Ember (Lyra candidly admits she dislikes dry roasted chestnuts herself and only enjoys buying them for people who do).",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Grounds Lyra in ordinary trade etiquette while preserving CRIT-017 sensory distinction (chestnuts belong to Ember/couriers; Lyra prefers cold-steeped mint water and dried apple rings)."
+      },
+      "fallback": {
+        "mode": "portable_prop_or_letter",
+        "behavior": "Leave the returned copper tallies and chestnut thank-you parcel at a roadside society mail-box if no caravan camp is nearby.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "背篓信使跑断层路全靠那几枚铜筹挣辛苦钱，找错的账一定要还回去——你看，人家反手送了咱一包刚爆口的烤栗子。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "companion_conversation",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "清点补给时，莉拉发现上次托拾缝商队买纸墨时年轻背篓信使少算了三枚铜筹与半块盐砖，坚持趁对方还在附近驿站歇脚把差账送回去。"
+      },
+      "scene_direction": {
+        "location_tag": "roadside_caravan_rest_milestone",
+        "physical_props": ["prop.society_invitation_letter", "prop.lyra_pointed_hat"],
+        "relationship_stake_zh": "体现莉拉对普通跑腿人的体谅与不占小便宜的分寸感；她自己并不爱吃偏干的烤栗子，却乐于替跑断层路的信使和爱吃栗子的艾姆柏顺手捎上热乎的两纸包。",
+        "mood_tags": ["warm", "ordinary_chore"],
+        "graceful_exit_zh": "若不想折返，可把铜筹包交给下一个驿筒代转，绝不强行绕远路。",
+        "blocking_notes_zh": "路碑旁烤栗子炭盆冒着白烟；拾缝商队年轻信使搓着冻红的手接过差账，执意塞回两小纸包刚裂口的甜烤栗子。莉拉接过来直接递给你，自己只拧开水囊抿了口冷泡薄荷水。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "converse",
+        "action_zh": "把多找回来的铜筹与盐砖差额交还拾缝商队信使，顺手多买一纸包热栗子送给信使和回营地分享。",
+        "observable_world_change_zh": "拾缝商队驿站对玩家小队好感提升，获得热烤栗子补给包与市场折算单注记。",
+        "later_consequence_zh": "第四章拒绝分支与日常信使传递中，商队会主动多照拂莉拉和玩家的寄件。"
+      },
+      "objective": {
+        "player_visible_text_zh": "陪莉拉将多算的铜筹还给拾缝商队信使（或投入驿站回执箱）。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq06_side_caravan_chestnuts",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq06_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "return_tallies_and_buy_extra_bag",
+          "label_zh": "退还三枚铜筹，顺手再买两纸包热烤栗子给信使留一包暖手",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq06_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "affection", "delta": 4, "reason_code": "shared_chestnuts_with_courier", "cooldown_key": "rel.lyra.sq06", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq06_chestnuts", "idempotency_key": "reward:quest.lyra.sq06_chestnuts:v1", "reward_type": "item_tag", "target_id": "aria:roasted_chestnut_pouch", "quantity": 2 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq06_side_caravan_chestnuts", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "年轻信使连声道谢，莉拉把回赠的热栗子全塞进你怀里，笑称自己嫌干、正好带回营地分给艾姆柏。",
+          "offline_reply_zh": "都给你拿去吃吧，凉了壳就难剥了——我自己其实不太爱吃烤栗子，总嫌干，就是爱看你们剥壳时眉眼舒展的样子。回头留几颗带回营地给艾姆柏，她肯定高兴。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "return_via_waystation_box",
+          "label_zh": "写清条子装进蜡封布袋，放在路边商队寄件箱里省得绕远",
+          "intent_tag": "accept",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq06_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "respect", "delta": 3, "reason_code": "fair_practical_repayment", "cooldown_key": "rel.lyra.sq06", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq06_chestnuts", "idempotency_key": "reward:quest.lyra.sq06_chestnuts:v1", "reward_type": "item_tag", "target_id": "aria:roasted_chestnut_pouch", "quantity": 2 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq06_side_caravan_chestnuts", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "稳妥还清差账，次日驿箱回赠了两包谢礼烤栗子。",
+          "offline_reply_zh": "省脚程又讲规矩。商队行规认蜡封不认生人，这回肯定稳稳送到他手里。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "那我记在本子上，下回撞见商队骡车我自己补上就行。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq06_side_caravan_chestnuts", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "三枚铜筹我单独系在荷包角上，免得花混，回头顺路再还。",
+        "camp_or_journal_reminder_zh": "中性备忘：莉拉留着三枚待退还给拾缝商队信使的铜筹。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq06_side_caravan_chestnuts", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "in_combat", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "waystation_drop_fallback",
+            "trigger_zh": "路遇敌袭导致商队提前拔营离开时。",
+            "recovery_line_zh": "商队先避开怪群了，咱们把铜筹封进路标驿筒，照样能转交给那位小哥。",
+            "effects": [],
+            "target_node_id": "quest.lyra.sq06_side_caravan_chestnuts"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "直接交付退还即可。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch04_niche_thirteen_rubbing"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq06",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq06_side_caravan_chestnuts", "checkpoint_id": "quest.lyra.cp_sq06" }],
+          "resume_node_id": "quest.lyra.sq06_side_caravan_chestnuts"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq06_chestnuts",
+          "idempotency_key": "reward:quest.lyra.sq06_chestnuts:v1",
+          "reward_type": "item_tag",
+          "target_id": "aria:roasted_chestnut_pouch",
+          "quantity": 2,
+          "grant_on_recap": false,
+          "description_zh": "拾缝商队回赠的热烤栗子两纸包。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "roadside_caravan_rest_milestone",
+          "trigger_condition": "missing_structure",
+          "substitute_mechanism": "society_courier_letter",
+          "substitute_description_zh": "若附近未见商队骡车，在营地信匣投递蜡封退账袋亦可完成。",
+          "portable_prop_id": "prop.society_invitation_letter"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "world.faction.seam_caravans",
+          "replacement_mode": "authored_field_note_no_secret_leak",
+          "replacement_line_zh": "商队背篓信使摘下帽子低声道：“那位紫帽学者总怕亏着跑腿人，每次买纸还多塞两颗热栗子……这包栗子您收着，路上垫垫肚子。”",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq06_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "坏了，刚核对集市折算单才发现，上午那个年轻背篓信使把盐砖换铜筹算错了，多找了我三枚铜筹。那孩子刚入行，回去对不上账得自己垫钱。",
+          "stage_note_zh": "莉拉把三枚冲压铜筹单独包进小纸角里，神情认真。",
+          "emotional_state": "cautious",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq06_02",
+          "speaker": "world.faction.seam_caravans",
+          "is_silence": false,
+          "line_zh": "哎呀莉拉小姐！我正急得满脑门汗呢——这包刚出炉的烤栗子你们千万拿着，算我请二位暖手！",
+          "stage_note_zh": "商队信使连声道谢，把冒着焦甜热气的牛皮纸包塞到两人手里。",
+          "emotional_state": "relieved",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq07_side_thirteen_star_lullaby",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq07_side_thirteen_star_lullaby",
+      "chapter_index": 3,
+      "title_zh": "支线七：山村老人的第十三句童谣",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq07_side_thirteen_star_lullaby",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch04_niche_thirteen_rubbing",
+        "world.lore.folklore_thirteen_stars",
+        "world.faction.hearth_wardens",
+        "prop.camp_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Folklore quiet encounter: listen to a Hearth Warden elder sing 《数十三颗星》 at dusk, exposing Lyra's endearing misremembered lyric ('替人把忘了的茶壶数' vs '名字数') while showing she never condescendingly corrects rural folklore.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Foreshadows Lyra's memory fragments gently without spoiling world.secret.lyra_thirteenth_observer."
+      },
+      "fallback": {
+        "mode": "portable_prop_or_letter",
+        "behavior": "Hear the ballad via a Hearth Warden handwritten song-slip left at a village shelter hearth if no village elder is nearby.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "老人唱“替人把忘了的名字数”，我每次走神却老顺嘴哼成“把忘了的茶壶数”……大概以前真有人嫌我爱忘熄炉火吧。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "location_arrival",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "傍晚路过村口避寒灶（或无人避雨棚读到乡老会歌谣木牌），听见守炉乡老哄娃哼唱《数十三颗星》，莉拉忽然卡在了第四句。"
+      },
+      "scene_direction": {
+        "location_tag": "village_hearth_porch_dusk",
+        "physical_props": ["prop.camp_lantern", "prop.lyra_pointed_hat"],
+        "relationship_stake_zh": "细腻展现莉拉“记错了什么”的柔和喜剧与淡淡惆怅，同时展现她对乡野传说的温厚尊重。",
+        "mood_tags": ["warm", "mystery", "quiet_breathing_room"],
+        "graceful_exit_zh": "听完小谣随时可以道别离开。",
+        "blocking_notes_zh": "村口石灶烟囱飘出柴火香，莉拉摘下尖顶帽抱在胸前，安安静静听老乡长哼完四句童谣，绝不插嘴卖弄星图学问。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "converse",
+        "action_zh": "听完守炉乡老哼唱《数十三颗星》，与莉拉聊起她记岔的那句“茶壶”歌词。",
+        "observable_world_change_zh": "图鉴收录《边境童谣异文抄录》，村口灶边留下两块干火石与一小撮盐。",
+        "later_consequence_zh": "呼应第八章莉拉微笑引用《数十三颗星》放下第十三颗星执念的圆弧。"
+      },
+      "objective": {
+        "player_visible_text_zh": "在村口灶边（或避雨棚木牌前）与莉拉听完老童谣《数十三颗星》。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq07_side_thirteen_star_lullaby",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq07_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "laugh_gently_at_kettle_lyric",
+          "label_zh": "轻笑：“看来不管是谁教你唱的，当年肯定被你忘关茶壶吓过好几回。”",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq07_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "affection", "delta": 4, "reason_code": "warm_tease_about_kettle_lullaby", "cooldown_key": "rel.lyra.sq07", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq07_lullaby", "idempotency_key": "reward:quest.lyra.sq07_lullaby:v1", "reward_type": "atlas_entry", "target_id": "atlas:thirteen_stars_lullaby_variants", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq07_side_thirteen_star_lullaby", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "化解了记忆错位的一丝酸涩，莉拉笑着承认这个版本挺有人情味。",
+          "offline_reply_zh": "说得极有道理——听起来像哪位值夜班的朋友拿我打趣改的词。就算想不起他的脸，至少说明我以前身边也有过会开这种玩笑的人。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "leave_flint_and_salt_for_elder",
+          "label_zh": "按守炉规矩在灶边留两块干火石和一撮盐，静静谢过老人的歌谣",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq07_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "respect", "delta": 4, "reason_code": "honored_hearth_etiquette", "cooldown_key": "rel.lyra.sq07", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq07_lullaby", "idempotency_key": "reward:quest.lyra.sq07_lullaby:v1", "reward_type": "atlas_entry", "target_id": "atlas:thirteen_stars_lullaby_variants", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq07_side_thirteen_star_lullaby", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "老人欣慰点头，莉拉也安静向避寒灶微微鞠了一躬。",
+          "offline_reply_zh": "守炉乡老最看重这个。有些老歌不需要学者拿着红笔订正对错，有人在炉边听着、有人记得留把火石，它就活着。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "先赶路吧，歌谣在村里传了几十年，回头路过还能听见。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq07_side_thirteen_star_lullaby", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "好，天晚了，先找安稳处歇脚，改天再去村口听老乡长唱。",
+        "camp_or_journal_reminder_zh": "中性备忘：村口灶边有老人会唱《数十三颗星》旧谣。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq07_side_thirteen_star_lullaby", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "in_combat", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "shelter_song_slip_fallback",
+            "trigger_zh": "村口遇袭老人躲回屋内时。",
+            "recovery_line_zh": "先把外头清干净别惊着老人家，避雨棚墙板上也抄着全篇歌词。",
+            "effects": [],
+            "target_node_id": "quest.lyra.sq07_side_thirteen_star_lullaby"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "直接聆听对话即可。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch04_niche_thirteen_rubbing"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq07",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq07_side_thirteen_star_lullaby", "checkpoint_id": "quest.lyra.cp_sq07" }],
+          "resume_node_id": "quest.lyra.sq07_side_thirteen_star_lullaby"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq07_lullaby",
+          "idempotency_key": "reward:quest.lyra.sq07_lullaby:v1",
+          "reward_type": "atlas_entry",
+          "target_id": "atlas:thirteen_stars_lullaby_variants",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "图鉴民俗条目《数十三颗星·异文手抄》。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "village_hearth_porch",
+          "trigger_condition": "missing_structure",
+          "substitute_mechanism": "camp_table_interaction",
+          "substitute_description_zh": "附近无村庄时，可在荒野避雨棚冷灶边读到乡老会刻下的童谣木牌。",
+          "portable_prop_id": "prop.camp_lantern"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "world.faction.hearth_wardens",
+          "replacement_mode": "authored_field_note_no_secret_leak",
+          "replacement_line_zh": "老乡长轻轻唱完“第十三颗躲云后，替人把忘了的名字数”，添了把柴没再多问，只在灶石边多放了一撮盐。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq07_01",
+          "speaker": "world.faction.hearth_wardens",
+          "is_silence": false,
+          "line_zh": "十二颗星照大路，盐车铁车不迷途；第十三颗躲云后，替人把忘了的名字数——",
+          "stage_note_zh": "村口避寒灶边，守炉老乡长拍着膝盖慢慢哼完老童谣，炉火把夜色烘得极暖。",
+          "emotional_state": "warm",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq07_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "……真奇怪。这歌我明明会调子，每次一个人在营地哼，到第四句嘴瓢总唱成“替人把忘了的茶壶数”。方才差点在老人家面前顺嘴接岔了。",
+          "stage_note_zh": "莉拉走开几步后压低声音自嘲，眼神既觉得滑稽又掠过一丝极轻的怔神。",
+          "emotional_state": "dry_amused",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq08_side_unopened_courier_pouch",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq08_side_unopened_courier_pouch",
+      "chapter_index": 4,
+      "title_zh": "支线八：绝不私拆的失落邮袋",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq08_side_unopened_courier_pouch",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch05_sealer_parley",
+        "world.faction.seam_caravans",
+        "world.faction.star_atlas_society",
+        "prop.society_invitation_letter"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Privacy ethics test in action: recover a rain-soaked lost courier pouch whose wax seal on a private family letter has come loose; Lyra refuses to read a single word despite seeing a familiar observatory postmark, drying and re-sealing it unread.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Directly embodies curiosity coexisting with respect for privacy."
+      },
+      "fallback": {
+        "mode": "portable_prop_or_letter",
+        "behavior": "Return the dried sealed pouch to any roadside waystation or camp courier drop.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "封蜡被雨泡开了不等于人家准我们看。烘干、重新滴蜡、原样寄走——这才是外勤的规矩。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "item_discovery",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "在溪畔灌木或荒野驿路边捡到一只淋透雨的油布邮袋，里头除两张协会公文回执外，还有一封火漆已经被雨水泡松、露出半寸信纸的私人寄件，邮戳竟来自旧观星台邻镇。"
+      },
+      "scene_direction": {
+        "location_tag": "rainy_trail_lost_pouch_spot",
+        "physical_props": ["prop.society_invitation_letter", "prop.lyra_self_writing_atlas"],
+        "relationship_stake_zh": "好奇心撞上隐私红线的直观时刻：明明一抬眼就能看见松开的信纸，莉拉立刻反扣信封不看一字；玩家若好奇劝她偷看，她会温和却坚决地说不。",
+        "mood_tags": ["moral_compromise", "warm", "mystery"],
+        "graceful_exit_zh": "将邮袋就近挂在显眼路标上也能结束，不强迫跑腿。",
+        "blocking_notes_zh": "莉拉手指捏着潮湿的油布袋口，一眼瞄见信封松开的蜡封与熟稔的北港邮戳，手顿了半秒便立刻把信封正面朝下压在干布上，连自书星图都挪开半尺。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "converse",
+        "action_zh": "在营火远侧烘干淋湿的邮袋、重新压好封蜡，决定原封不动归还还是试探莉拉的底线。",
+        "observable_world_change_zh": "失落邮袋原封交还驿站，信使记下玩家与莉拉的诚信口碑。",
+        "later_consequence_zh": "与第五章拒拆老维斯松针私信形成前后呼应，证明她的隐私底线是一贯的行动而非口号。"
+      },
+      "objective": {
+        "player_visible_text_zh": "帮莉拉烘干捡到的失落邮袋并完好交还驿站（或路标信筒）。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq08_side_unopened_courier_pouch",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq08_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "dry_and_reseal_unread",
+          "label_zh": "拿干布把信封吸干水汽、重新滴蜡封严，一个字都不看原样转交驿站",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq08_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "trust", "delta": 5, "reason_code": "protected_stranger_letter_privacy", "cooldown_key": "rel.lyra.sq08", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq08_seal", "idempotency_key": "reward:quest.lyra.sq08_unopened_pouch:v1", "reward_type": "keepsake", "target_id": "keepsake:courier_honesty_wax_token", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq08_side_unopened_courier_pouch", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "原封归还赢得商队诚实蜡章谢礼，莉拉满眼欣慰。",
+          "offline_reply_zh": "滴得真齐整。说实话，看见北港邮戳那一下我心里确实痒了半秒——可好奇心要是没个刹车，就跟撬锁贼没两样了。谢谢你跟我站在同一边。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "tempt_peek_at_loose_flap",
+          "label_zh": "随口试探：“封蜡本来就泡开了，顺眼扫一下邮戳里头是不是你的线索不行吗？”",
+          "intent_tag": "challenge",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq08_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "respect", "delta": 2, "reason_code": "firm_privacy_boundary_explained", "cooldown_key": "rel.lyra.sq08", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq08_seal", "idempotency_key": "reward:quest.lyra.sq08_unopened_pouch:v1", "reward_type": "keepsake", "target_id": "keepsake:courier_honesty_wax_token", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq08_side_unopened_courier_pouch", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "莉拉没有发火，但非常坚决地按住信封并说明理由，随后与你一起重新封好归还。",
+          "offline_reply_zh": "不行——就算真跟我有关也不行。这封信收件人写的不是我，雨水把蜡泡开是意外，不是请帖。帮我递根蜡条吧，咱俩把它原样粘好送回去。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "不顺路去驿站的话，我把它烘干塞进最近的协会路标筒，一样稳妥。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq08_side_unopened_courier_pouch", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "先把袋子用干油布裹好放包里，路过驿站时顺手还掉。",
+        "camp_or_journal_reminder_zh": "中性备忘：失落邮袋已烘干封好，待顺路交还驿站或信筒。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq08_side_unopened_courier_pouch", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "weather", "condition": "rain" }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "shelter_wax_reseal",
+            "trigger_zh": "户外大雨导致无法点蜡重封时。",
+            "recovery_line_zh": "先揣进斗篷内衬挡住雨，回营地炉火边再烘干滴蜡。",
+            "effects": [],
+            "target_node_id": "quest.lyra.sq08_side_unopened_courier_pouch"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "拾获现场直接推进。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch05_sealer_parley"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq08",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq08_side_unopened_courier_pouch", "checkpoint_id": "quest.lyra.cp_sq08" }],
+          "resume_node_id": "quest.lyra.sq08_side_unopened_courier_pouch"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq08_seal",
+          "idempotency_key": "reward:quest.lyra.sq08_unopened_pouch:v1",
+          "reward_type": "keepsake",
+          "target_id": "keepsake:courier_honesty_wax_token",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "拾缝商队赠予的《原封信物蜡章》，证明持有人恪守不私拆行规。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "rainy_trail_lost_pouch_spot",
+          "trigger_condition": "portable_preferred",
+          "substitute_mechanism": "nearest_safe_clearing",
+          "substitute_description_zh": "任意荒野小路或营地外围均可发现失落邮袋，并可就近由营地信匣代交。",
+          "portable_prop_id": "prop.society_invitation_letter"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "society_letter",
+          "replacement_mode": "solo_player_investigation",
+          "replacement_line_zh": "你未窥一字，烘干并重新封好这封淋湿的私人信件投入驿筒。荒野里讲规矩的人，总能彼此照亮一程。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq08_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "灌木丛里卡着一只拾缝商队的油布邮袋……糟了，里头有封私人信的封蜡被雨泡软裂开了，邮戳居然写着北港。",
+          "stage_note_zh": "莉拉目光一顿，立刻将信封正面向下按在干燥手帕上，连星图册都顺手推远半尺。",
+          "emotional_state": "cautious",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq08_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "别翻过来——咱们只把外头油布烘干、重新滴一点蜂蜡压紧，照封皮上的收件驿站原样送回去。",
+          "stage_note_zh": "她的语气温和，却带着不容糊弄的清楚分寸。",
+          "emotional_state": "focused",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq09_side_wet_ink_salvage",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq09_side_wet_ink_salvage",
+      "chapter_index": 4,
+      "title_zh": "支线九：淋花的拓片与重抄（失败与补救）",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq09_side_wet_ink_salvage",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch05_sealer_parley",
+        "world.era.pre_rift_archive",
+        "prop.lyra_pointed_hat",
+        "prop.camp_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Explicit failure & calm recovery side quest: rushing a rubbing of a pre-Rift river water-gauge stone during rain smudges and tears the charcoal sheet; shows failure with real mess (inky fingers, torn paper) followed by grounded improvisation (oilcloth shield + dry notch-counting recovery) without melodrama.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Exercises explicit failed_recoverable -> recovery workflow with genuine tangible consequences."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored smudged-rubbing failure and oilcloth salvage recovery offline.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "淋花就淋花吧，还好石碑本身的刻槽还在。搭块油布挡雨，改用细绳量刻槽间距一样抄得准。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "location_arrival",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "发现一块半埋的旧纬纪水文刻石，刚铺上拓纸便赶上斜风细雨；急着收工反把炭拓揉成一团黑糊，必须另寻笨办法把水文刻度完整救回来。"
+      },
+      "scene_direction": {
+        "location_tag": "weathered_water_gauge_stone",
+        "physical_props": ["prop.lyra_pointed_hat", "prop.camp_lantern"],
+        "relationship_stake_zh": "面对真实搞砸的失败现场不互相埋怨；莉拉手上蹭得黑一道灰一道，还顺手在鼻尖抹出一撇炭印，两人笑着改用绳结测距法把数据救回来。",
+        "mood_tags": ["ordinary_chore", "playful_friction", "recovery"],
+        "graceful_exit_zh": "若觉得淋雨不值，随时记下坐标改天晴天再拓。",
+        "blocking_notes_zh": "水文石碑斜立草丛，第一张炭笔拓片被雨水泡烂粘在石面上；莉拉拿折尖宽帽檐挡着雨滴，指尖沾满湿炭灰，拿出一截打结细绳准备改用物理测距补救。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "repair",
+        "action_zh": "在拓印失败、纸面糊烂后，架起防雨油布或改用绳结逐格量取石碑干刻槽，重新誊写水文记录。",
+        "observable_world_change_zh": "糊烂的纸拓被洗净石面不留墨污，新的绳结实测水文表安全归档，莉拉鼻尖多出一道短暂炭灰印。",
+        "later_consequence_zh": "实证证明“方法失败不等于任务死路”，强化二人遇挫时的松弛默契。"
+      },
+      "objective": {
+        "player_visible_text_zh": "在雨天拓印淋花后，用防雨布和绳结测距替莉拉救回旧水文石刻的读数。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq09_side_wet_ink_salvage",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq09_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "knot_cord_measurement_recovery",
+          "label_zh": "弃纸不用，改拿细麻绳按石槽逐格打结量距，回营地再照结重画",
+          "intent_tag": "investigate",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq09_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "respect", "delta": 4, "reason_code": "clever_knot_measurement_recovery", "cooldown_key": "rel.lyra.sq09", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq09_gauge", "idempotency_key": "reward:quest.lyra.sq09_water_gauge:v1", "reward_type": "atlas_entry", "target_id": "atlas:pre_rift_water_gauge_knots", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq09_side_wet_ink_salvage", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "完全不怕雨水的绳结量法干净利落地救回全部刻度，莉拉服气地笑了。",
+          "offline_reply_zh": "结绳记尺！这么老的土办法我倒一时没想到——不怕雨淋也不怕风撕。顺便提醒我一下，我刚才揉脸是不是把炭灰抹到鼻尖上了？难怪你笑成那样。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "rig_cloak_and_oilcloth_canopy",
+          "label_zh": "拉起防雨油布替她和石碑搭个小斜棚，烘暖石面后重拓第二张",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq09_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "affection", "delta": 4, "reason_code": "held_rain_canopy_for_rubbing", "cooldown_key": "rel.lyra.sq09", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq09_gauge", "idempotency_key": "reward:quest.lyra.sq09_water_gauge:v1", "reward_type": "atlas_entry", "target_id": "atlas:pre_rift_water_gauge_knots", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq09_side_wet_ink_salvage", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "在小小油布棚下抢出了干爽清晰的第二张拓片，两人淋湿了半边袖子却乐在其中。",
+          "offline_reply_zh": "成了！这一张干干净净，一笔都没晕。不过你半边肩膀全替我挡湿了，回营地赶紧把外套烤干，今晚的大麦茶我双倍熬浓。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "算了算了，这雨下得跟专门跟纸作对似的，咱们把烂纸团收走别弄脏石碑，回营地烘干衣服要紧。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq09_side_wet_ink_salvage", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "记下石碑位置，等太阳出来晒干石面再折返重拓。",
+        "camp_or_journal_reminder_zh": "中性备忘：旧水文石碑首张拓片淋花，待重测或晴天补拓。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq09_side_wet_ink_salvage", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "flag", "flag_id": "flag.lyra.sq09_second_sheet_ruined", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "fallback_knot_count_only",
+            "trigger_zh": "连第二张备用纸也被风雨撕毁时。",
+            "recovery_line_zh": "两张纸全报销了！幸好咱还有麻绳和眼睛——直接量槽距打结记数，照样把水文表带回去。",
+            "effects": [{ "op": "clear_flag", "flag_id": "flag.lyra.sq09_second_sheet_ruined" }],
+            "target_node_id": "quest.lyra.sq09_side_wet_ink_salvage"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "失败补救现场直接触发。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch05_sealer_parley"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq09",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq09_side_wet_ink_salvage", "checkpoint_id": "quest.lyra.cp_sq09" }],
+          "resume_node_id": "quest.lyra.sq09_side_wet_ink_salvage"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq09_gauge",
+          "idempotency_key": "reward:quest.lyra.sq09_water_gauge:v1",
+          "reward_type": "atlas_entry",
+          "target_id": "atlas:pre_rift_water_gauge_knots",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "图鉴条目《旧水文石刻绳结补救录》，附带雨天野外测绘小贴士。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "weathered_water_gauge_stone",
+          "trigger_condition": "missing_structure",
+          "substitute_mechanism": "nearest_safe_clearing",
+          "substitute_description_zh": "可在任意溪岸、河堤石块或便携测绘信标旁遭遇半埋旧水文刻石。",
+          "portable_prop_id": "prop.camp_lantern"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "solo_player_investigation",
+          "replacement_line_zh": "你在雨中避开淋湿的拓纸，用打结细绳稳妥量下了旧水文石刻的间距。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq09_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "哎——完了！我就想着趁雨滴还没落密抢拓两下，结果整张纸泡成黑芝麻糊，全糊石缝里了。",
+          "stage_note_zh": "莉拉举起沾满湿炭灰的双手，下意识拿手腕推了推折尖帽檐，顺带在鼻梁边留下一抹滑稽灰痕。",
+          "emotional_state": "frustrated",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq09_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "别急，石碑本身还好好的。是你帮我拉起油布抢拓第二张，还是干脆别信纸了，拿根麻绳逐槽打结量回家再画？",
+          "stage_note_zh": "她很快笑出声来，抖落烂纸团塞进废纸袋，神情重新松弛利落。",
+          "emotional_state": "dry_amused",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq10_side_mod_anomaly_bench",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq10_side_mod_anomaly_bench",
+      "chapter_index": 4,
+      "title_zh": "支线十：单界实证·不靠传闻验奇物",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq10_side_mod_anomaly_bench",
+      "owner": "@lyra-writer",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch05_sealer_parley",
+        "world.lore.anomaly_taxonomy_empirical",
+        "world.doc.caravan_mod_anomaly_ledger",
+        "world.secret.save_local_anomaly_verified",
+        "prop.lyra_star_crystal",
+        "prop.lyra_self_writing_atlas"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Empirical verification & single-save isolation showcase: test any unfamiliar item, redstone circuit, amethyst resonance, or modded Drift Strata relic on a workbench, honestly tagging '本界已验' vs '本界未验' with zero required third-party mod.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Works identically in pure vanilla (redstone/amethyst/lapis) and modded packs; exercises world.secret.save_local_anomaly_verified."
+      },
+      "fallback": {
+        "mode": "honest_uncertainty_line",
+        "behavior": "Record honest '本界未验 / 暂无可用配方' conclusion if an item has no verified local recipe, never fabricating one.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "没查到本界可用配方就老老实实标“本界未验”，绝不拿别处的旧传闻硬凑数。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "companion_conversation",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "对照拾缝商队的《奇物验货手账》（world.doc.caravan_mod_anomaly_ledger），莉拉想与你在营地工作台实地检验一件当前世界的奇异材料或红石/紫水晶机关，演示《验物三律》的单界实证标准。"
+      },
+      "scene_direction": {
+        "location_tag": "camp_workbench_testing_bench",
+        "physical_props": ["prop.lyra_star_crystal", "prop.lyra_self_writing_atlas"],
+        "relationship_stake_zh": "把“不硬编配方、异界传闻不与本界混谈、工艺与星阵同属可观测规律”的实证精神落到一次好玩的动手小实验上。",
+        "mood_tags": ["mystery", "warm", "ordinary_chore"],
+        "graceful_exit_zh": "不想做实验随时可以收起工作台。",
+        "blocking_notes_zh": "木工作台上摆着商队验货手账、一小撮红石粉/紫水晶片或玩家带来的任意漂流层奇物；莉拉左手托起星晶做基线对照，右手拿炭笔准备实测落字。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "craft_or_verify",
+        "action_zh": "在工作台实地测试一件红石、紫水晶或漂流层奇物的输入与反应，并在图鉴中如实标明“本界已验”或“本界未验”。",
+        "observable_world_change_zh": "写入仅限本界实测有效的验证条目（flag.save.local_anomaly_verified），不将别处传闻强加于当前地界。",
+        "later_consequence_zh": "后续遇到陌生奇物机关或不可复现传闻时，莉拉可自然引用本次实证基准。"
+      },
+      "objective": {
+        "player_visible_text_zh": "在营地工作台与莉拉按“验物三律”实测一件机制材料，记下当前世界的真实边界。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq10_side_mod_anomaly_bench",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq10_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "run_reproducible_bench_test",
+          "label_zh": "按输入条件实测两次并核对本地配方，确认稳定复现后再写“本界已验”",
+          "intent_tag": "investigate",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq10_done", "value": true },
+            { "op": "set_flag", "flag_id": "flag.save.local_anomaly_verified", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "curiosity", "delta": 5, "reason_code": "rigorous_single_save_verification", "cooldown_key": "rel.lyra.sq10", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq10_bench", "idempotency_key": "reward:quest.lyra.sq10_anomaly_bench:v1", "reward_type": "atlas_entry", "target_id": "atlas:save_local_empirical_protocol", "quantity": 1 },
+            { "op": "record_memory", "memory_id": "dyn.mem.lyra_sq10_empirical_test", "epistemic_layer": "save_observed", "witness_scope": { "scope": "party_present", "allowed_knowers": ["player", "present_party", "char.lyra"], "shareable_in_group_banter": true }, "factual_summary_zh": "玩家与莉拉在本界营地工作台按双证规程实测了机制反应，如实标注了当前地界的可复现边界。", "provenance_source": "direct_observation" },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq10_side_mod_anomaly_bench", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "顺利复现并归档本界实证数据，莉拉对你的严谨赞不绝口。",
+          "offline_reply_zh": "两次反应分毫不差。无论是红石脉冲还是漂流层来的稀罕玩意儿，摸清输入与边界就是实在学问——这一条可以堂堂正正写进《本界已验》了。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "mark_honest_unverified_entry",
+          "label_zh": "发现商队手账里的传闻在本界没有对应配方，果断在页边盖上“本界未验”",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq10_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "respect", "delta": 5, "reason_code": "honest_uncertainty_over_guesswork", "cooldown_key": "rel.lyra.sq10", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq10_bench", "idempotency_key": "reward:quest.lyra.sq10_anomaly_bench:v1", "reward_type": "atlas_entry", "target_id": "atlas:save_local_empirical_protocol", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq10_side_mod_anomaly_bench", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "坦诚记入“疑物栏·本界未验”，践行了《验物三律》最高信条。",
+          "offline_reply_zh": "能痛痛快快写下“本界查无此方、不可复现”，其实比强行编出一段解释难得多。商队老爷子要是看见咱们这份批注，保准竖大拇指。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "今天懒得摆弄工作台也行，商队手账我先夹好，以后撞见奇怪物件再拿出来对照。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq10_side_mod_anomaly_bench", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "工作台一直在这儿，哪天想顺手试件稀罕材料再喊我。",
+        "camp_or_journal_reminder_zh": "中性备忘：莉拉备好《奇物验货手账》，随时可在工作台一起做单界实证。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq10_side_mod_anomaly_bench", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "flag", "flag_id": "flag.lyra.sq10_bench_broken", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "ground_flat_stone_test",
+            "trigger_zh": "原工作台被拆走或损毁时。",
+            "recovery_line_zh": "没工作台也没关系，找块平石铺开验货手账，对着手头材料一样能测出边界。",
+            "effects": [{ "op": "clear_flag", "flag_id": "flag.lyra.sq10_bench_broken" }],
+            "target_node_id": "quest.lyra.sq10_side_mod_anomaly_bench"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "直接工作台实测即可。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch05_sealer_parley"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq10",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq10_side_mod_anomaly_bench", "checkpoint_id": "quest.lyra.cp_sq10" }],
+          "resume_node_id": "quest.lyra.sq10_side_mod_anomaly_bench"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq10_bench",
+          "idempotency_key": "reward:quest.lyra.sq10_anomaly_bench:v1",
+          "reward_type": "atlas_entry",
+          "target_id": "atlas:save_local_empirical_protocol",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "图鉴条目《单界实证验物规程》，通用于人人都知道的老规矩与任意漂流层奇物。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "camp_workbench_testing_bench",
+          "trigger_condition": "portable_preferred",
+          "substitute_mechanism": "camp_table_interaction",
+          "substitute_description_zh": "可在任意工作台、木桌或营地平地上直接检验。",
+          "portable_prop_id": "prop.lyra_star_crystal"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "society_letter",
+          "replacement_mode": "solo_player_investigation",
+          "replacement_line_zh": "你依协会《验物三律》独立核验了当前世界的材料反应，将已验与未验分栏记妥。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq10_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "我刚翻了遍拾缝商队的《奇物验货手账》，里头记了不少别处漂流层的稀奇方子。但按协会规矩，别的世界管用的东西，在咱们眼前这片地界未必作数。",
+          "stage_note_zh": "莉拉把验货手账摊在工作台一角，左手青蓝星晶稳稳照亮台面。",
+          "emotional_state": "focused",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq10_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "挑一件你手头最拿不准的材料或红石件吧——不管是齿轮机关还是发光晶体，咱俩亲手试两回，能复现就写“本界已验”，查无此方就坦坦荡荡写“本界未验”。",
+          "stage_note_zh": "她拿起炭笔轻轻敲了敲账本空白栏，兴致盎然又脚踏实地。",
+          "emotional_state": "curious",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq11_side_mended_cloak_hem",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq11_side_mended_cloak_hem",
+      "chapter_index": 5,
+      "title_zh": "支线十一：补一截金线星轨",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq11_side_mended_cloak_hem",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch06_ordinary_days_notebook",
+        "prop.society_star_clasp",
+        "prop.camp_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Tactile ordinary mending scene: after thorns snag the constellation-stitched hem of Lyra's violet cloak, she re-stitches the line by firelight—deliberately leaving one tiny crooked gold stitch so the cloak belongs to her living days rather than an antique portrait.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Subtle thematic echo of Aria-Trio.png visual detail (constellation-stitched violet cloak hem)."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored cloak-mending firelight scene offline.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "故意留一针歪掉的亮金线——这样往后低头看一眼下摆，就知道这是我自己在路上穿旧补过的衣裳。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "camp_rest",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "钻过荆棘林或矿道碎石后，莉拉深紫长斗篷下摆的金色星轨被勾断了一截；夜里她解开四芒星斗篷扣坐在火边缝补，请你替她举稳提灯。"
+      },
+      "scene_direction": {
+        "location_tag": "camp_hearth_mending_stool",
+        "physical_props": ["prop.camp_lantern", "prop.society_star_clasp"],
+        "relationship_stake_zh": "把旧衣裳穿出自己的补丁——安静缝补里藏着莉拉渐渐与“旧日标本”拉开距离的自我认同。",
+        "mood_tags": ["ordinary_chore", "warm", "quiet_breathing_room"],
+        "graceful_exit_zh": "提灯往木桩一挂即可离开，莉拉自己慢慢缝完。",
+        "blocking_notes_zh": "莉拉只穿米白短衫坐在矮凳上，深紫暗青里衬的长斗篷摊在膝头，四芒金星扣收在掌边小碟里；针线穿过厚布发出轻微沙沙声。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "repair",
+        "action_zh": "替莉拉稳住提灯并穿针引线，一起把斗篷下摆勾断的金星线重新接牢。",
+        "observable_world_change_zh": "斗篷下摆添上一枚清晰结实的手工金星小补针，图鉴记录一则温馨营地琐事。",
+        "later_consequence_zh": "莉拉在雨天或风口整衣时会偶尔轻摸那枚小补针，记住这个安静夜晚。"
+      },
+      "objective": {
+        "player_visible_text_zh": "在营火旁替莉拉举稳提灯，一起补好勾脱线的斗篷星轨下摆。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq11_side_mended_cloak_hem",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq11_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "leave_deliberate_crooked_star_stitch",
+          "label_zh": "赞成她故意留一针歪掉的小亮金结：“像给星轨添了颗咱们自己走出来的路标。”",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq11_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "affection", "delta": 4, "reason_code": "blessed_living_crooked_stitch", "cooldown_key": "rel.lyra.sq11", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq11_thread", "idempotency_key": "reward:quest.lyra.sq11_mended_hem:v1", "reward_type": "keepsake", "target_id": "keepsake:lyra_gold_thread_spool", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq11_side_mended_cloak_hem", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "那枚微歪的亮金线结成了斗篷上独一无二的活人印记。",
+          "offline_reply_zh": "说得真好听。原本绣得那么工整，有时倒像陈列柜里借出来穿的——多了这枚歪歪扭扭的结，它才算真真正正是我的斗篷。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "hold_lantern_in_quiet_company",
+          "label_zh": "把提灯往她手边凑近半寸，不说话，安静看她一针一线收好线尾",
+          "intent_tag": "stay_silent",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq11_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "safety", "delta": 4, "reason_code": "quiet_firelight_mending", "cooldown_key": "rel.lyra.sq11", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq11_thread", "idempotency_key": "reward:quest.lyra.sq11_mended_hem:v1", "reward_type": "keepsake", "target_id": "keepsake:lyra_gold_thread_spool", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq11_side_mended_cloak_hem", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "一段只有柴火噼啪与穿针轻响的温和夜晚。",
+          "offline_reply_zh": null,
+          "is_silence_choice": true
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "你先去忙，我把灯挂木桩上凑合缝两针防它继续散边就行。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq11_side_mended_cloak_hem", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "我先把脱线处别个小扣针，哪晚营地清闲再仔细补。",
+        "camp_or_journal_reminder_zh": "中性备忘：莉拉斗篷下摆勾断了一截金星线，闲时可在灯下帮忙举灯缝补。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq11_side_mended_cloak_hem", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "in_combat", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "pack_needle_safely",
+            "trigger_zh": "缝补时营地突遇袭扰。",
+            "recovery_line_zh": "先把绣花针插回针包，别滚地上扎了脚，清完场再补。",
+            "effects": [],
+            "target_node_id": "quest.lyra.sq11_side_mended_cloak_hem"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "营地缝补直接进行。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch06_ordinary_days_notebook"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq11",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq11_side_mended_cloak_hem", "checkpoint_id": "quest.lyra.cp_sq11" }],
+          "resume_node_id": "quest.lyra.sq11_side_mended_cloak_hem"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq11_thread",
+          "idempotency_key": "reward:quest.lyra.sq11_mended_hem:v1",
+          "reward_type": "keepsake",
+          "target_id": "keepsake:lyra_gold_thread_spool",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "小物《半轴暗金补衣线轴》，随身针线包中的温柔纪念。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "camp_hearth_mending_stool",
+          "trigger_condition": "portable_preferred",
+          "substitute_mechanism": "camp_table_interaction",
+          "substitute_description_zh": "任意营地火堆或室内桌灯旁均可开展。",
+          "portable_prop_id": "prop.camp_lantern"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "authored_field_note_no_secret_leak",
+          "replacement_line_zh": "折叠整齐的深紫长斗篷收在纪念匣侧，下摆那一截细金星轨安静如初。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq11_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "方才钻过那丛野棘时听见“刺啦”一声，果然把下摆的金线勾散了三寸。帮我举一下提灯好不好？星晶光太冷，穿针眼总看岔。",
+          "stage_note_zh": "莉拉把斗篷摊平在膝头，小心地捋顺散开的细金线头。",
+          "emotional_state": "warm",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq11_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "我其实故意不想缝回原先那样严丝合缝。留一针微微歪掉的亮金线结吧——至少以后一看就知道，这件斗篷真真切切陪我走过泥路和荆棘。",
+          "stage_note_zh": "她抬头笑了笑，指腹轻巧地把针尖推进深紫厚布。",
+          "emotional_state": "calm",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq12_side_broken_prism_recalibration",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq12_side_broken_prism_recalibration",
+      "chapter_index": 5,
+      "title_zh": "支线十二：失谐晶块与过载晕眩（失败与补救）",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq12_side_broken_prism_recalibration",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch06_ordinary_days_notebook",
+        "prop.lyra_star_crystal",
+        "prop.portable_survey_beacon"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Second explicit failure & recovery quest: attempting to tune a deep-stratum amethyst/quartz resonance node at full output drops prop.lyra_star_crystal out of orbit and triggers brief resonance vertigo; recovers through grounded care (dry sand/wool damping, warm water, half-amplitude recalibration).",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Demonstrates physical vulnerability of Lyra's star crystal and realistic recovery without turning it into melodrama."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Resolve crystal vertigo and half-amplitude grounding recovery offline.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "刚才推满共鸣差点把星晶震哑，拿干羊毛裹着静放一会儿、减半输出果然稳住了。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "location_arrival",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "在地下晶洞、深板岩矿道或便携信标高频测点调谐地层脉动时，星晶突然高频尖鸣并坠落失光，莉拉一阵耳鸣眩晕不得不靠墙坐下。"
+      },
+      "scene_direction": {
+        "location_tag": "underground_crystal_vein_or_beacon_test",
+        "physical_props": ["prop.lyra_star_crystal", "prop.portable_survey_beacon"],
+        "relationship_stake_zh": "莉拉误判了深层共振幅度而出现真实失手与身体不适；玩家帮她稳住失谐晶块、递水喘息并改用半幅调谐，让她学会不硬撑。",
+        "mood_tags": ["danger", "recovery", "warm"],
+        "graceful_exit_zh": "随时可以暂停校准直接带她回地表透风。",
+        "blocking_notes_zh": "岩壁旁，失去浮力的青蓝晶块滚落在碎石上只余微弱蓝点；莉拉摘下尖顶帽用手背抵住额头缓神，老老实实承认自己把频率拧过头了。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "repair",
+        "action_zh": "先用干羊毛或细沙替失谐星晶导去余震、陪莉拉喝水缓神，再以半幅频率安全完成重校准。",
+        "observable_world_change_zh": "青蓝星晶重新稳稳浮回莉拉左手掌心，图鉴新增《深层共振过载处置笔记》。",
+        "later_consequence_zh": "莉拉在后续高能地层探索中会主动降低星晶负载，不再逞强。"
+      },
+      "objective": {
+        "player_visible_text_zh": "帮眩晕的莉拉稳住失谐坠落的星晶，并用缓冲材料以半幅频率重新校准。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq12_side_broken_prism_recalibration",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq12_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "dampen_and_recalibrate_half_power",
+          "label_zh": "先递上水壶等她不晕了，再用干羊毛垫住晶块，按一半频率慢慢对准",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq12_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "trust", "delta": 5, "reason_code": "calm_care_during_crystal_vertigo", "cooldown_key": "rel.lyra.sq12", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq12_recal", "idempotency_key": "reward:quest.lyra.sq12_prism_recal:v1", "reward_type": "atlas_entry", "target_id": "atlas:crystal_overload_grounding_guide", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq12_side_broken_prism_recalibration", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "星晶清脆轻鸣一声重新稳稳浮回掌心，莉拉脸色彻底缓和。",
+          "offline_reply_zh": "……好多了，耳鸣总算退下去。羊毛垫着吸走杂震这招真灵，它浮回来时连一点抖都没有。看来以后该少信书上的理论峰值，多听听自己太阳穴是不是在跳。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "abort_node_and_head_to_surface",
+          "label_zh": "把熄灭的晶块塞进衬布袋：“今天不测这鬼矿脉了，先上去晒太阳喘气。”",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq12_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "safety", "delta": 5, "reason_code": "prioritized_lyra_over_data", "cooldown_key": "rel.lyra.sq12", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq12_recal", "idempotency_key": "reward:quest.lyra.sq12_prism_recal:v1", "reward_type": "atlas_entry", "target_id": "atlas:crystal_overload_grounding_guide", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq12_side_broken_prism_recalibration", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "回到地表风中休息片刻，星晶自然平复重启，同样记入宝贵的过载教训。",
+          "offline_reply_zh": "嗯，听你的，上去吹阵地表的风。刚才真晕得连石砖缝都重影了——有你在旁边果断叫停，比再准的测绘数都值钱。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "没事，我自己坐两分钟缓过来，星晶静放半个钟头也能慢慢复原。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq12_side_broken_prism_recalibration", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "先把晶块包好揣兜里，回营地安安静静再调。",
+        "camp_or_journal_reminder_zh": "中性备忘：莉拉的星晶因过载暂时失谐，待回营地或静处减半频率重校。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq12_side_broken_prism_recalibration", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "flag", "flag_id": "flag.lyra.sq12_overloaded_again", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "surface_air_reset",
+            "trigger_zh": "强行全幅重启导致二次失谐时。",
+            "recovery_line_zh": "别再硬推满频了！直接用干布包住星晶带回营地空地，等自然退热后半幅启动就行。",
+            "effects": [{ "op": "clear_flag", "flag_id": "flag.lyra.sq12_overloaded_again" }],
+            "target_node_id": "quest.lyra.sq12_side_broken_prism_recalibration"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "过载失谐现场直接开展。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch06_ordinary_days_notebook"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq12",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq12_side_broken_prism_recalibration", "checkpoint_id": "quest.lyra.cp_sq12" }],
+          "resume_node_id": "quest.lyra.sq12_side_broken_prism_recalibration"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq12_recal",
+          "idempotency_key": "reward:quest.lyra.sq12_prism_recal:v1",
+          "reward_type": "atlas_entry",
+          "target_id": "atlas:crystal_overload_grounding_guide",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "图鉴条目《星晶共振过载与缓冲复原法》。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "underground_crystal_vein",
+          "trigger_condition": "missing_structure",
+          "substitute_mechanism": "portable_survey_beacon",
+          "substitute_description_zh": "即使不在地下紫水晶晶洞，于地表展开便携信标高档位扫描时亦可触发此失谐补救事件。",
+          "portable_prop_id": "prop.portable_survey_beacon"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "authored_field_note_no_secret_leak",
+          "replacement_line_zh": "岩壁矿脉发出低沉共鸣，你独自降低便携信标档位避开了过载风险。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq12_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "嘶……拉过头了！退半步——",
+          "stage_note_zh": "一声尖锐脆响后，青蓝星晶骤然失光滚落在地；莉拉扶着岩壁缓缓坐下，手背轻压发晕的额角。",
+          "emotional_state": "alarmed",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq12_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "没受伤，就是耳底像被铜钟敲了一记，有点天旋地转。我拿书里的旧共振系数硬套了这层岩脉，把星晶震脱了拍……别直接用手捡，拿块干羊毛或布垫一下，免得麻手。",
+          "stage_note_zh": "她呼吸略促却仍记着提醒玩家防麻，语气老实坦白自己的失算。",
+          "emotional_state": "apologetic",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq13_side_aria_route_wager",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq13_side_aria_route_wager",
+      "chapter_index": 5,
+      "title_zh": "支线十三：和艾莉娅打的半块盐砖赌",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq13_side_aria_route_wager",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch06_ordinary_days_notebook",
+        "world.era.pre_rift_archive",
+        "prop.lyra_self_writing_atlas",
+        "prop.aria_brass_compass"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Cross-companion empirical banter with Aria (gracefully falling back to Aria's mailed survey sketch if Aria is unrecruited, at camp, or dead): friendly half-salt-brick wager over whether an overgrown cut-stone trench is a pre-Rift roadbed or an Ash Winter drainage ditch—solved by digging three blocks down to check for brass benchmark nails.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Shows Lyra and Aria disagreeing playfully and converging on empirical ground truth without stereotype fights; safe across all 8 party subsets."
+      },
+      "fallback": {
+        "mode": "substitute_cast_or_journal",
+        "behavior": "Use Aria's correspondence sketch (or neutral Society survey note if Aria is dead) so the wager works identically whether Aria is present, absent, or deceased.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "往草甸下挖开三格见了真章——没有黄铜基准钉，真是条排洪沟。行，这半块盐砖输得痛快。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "location_arrival",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "路过一道爬满青苔的笔直石砌浅槽时，莉拉凭旧书图例断定是旧纬纪石质路基，而艾莉娅（在队或先前留下的勘测信笺）却一眼看成灰雾休耕期的村镇排洪沟——两人定下了半块盐砖的实证赌约。"
+      },
+      "scene_direction": {
+        "location_tag": "mossy_cut_stone_trench",
+        "physical_props": ["prop.lyra_self_writing_atlas", "prop.aria_brass_compass"],
+        "relationship_stake_zh": "打破“学者永远对”的光环：结果挖下去三格竟然真被艾莉娅说中了，莉拉不仅不恼，反而欢快地掏出半块盐砖认输，展现两位成年同伴彼此欣赏的分寸。",
+        "mood_tags": ["playful_friction", "warm", "ordinary_chore"],
+        "graceful_exit_zh": "不想挖土随时可以不管这道石槽。",
+        "blocking_notes_zh": "草甸石槽边，莉拉弯腰比划着旧文献里的路基宽尺，等你用铲子试挖三格草土揭晓谜底。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "investigate",
+        "action_zh": "沿石槽试挖三格深土层，查验地下究竟是带星标的黄铜基准钉，还是普通砾石泄水底槽。",
+        "observable_world_change_zh": "揭露砾石排水槽真相，莉拉当场划掉错误推断并记录《草甸石槽实证纠偏》。",
+        "later_consequence_zh": "若艾莉娅存活在队，营地闲聊里两人会偶尔拿这半块盐砖互相打趣。"
+      },
+      "objective": {
+        "player_visible_text_zh": "帮莉拉试挖草甸下的石槽三格深，查清它是旧路基还是排水沟。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq13_side_aria_route_wager",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq13_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "dig_and_confirm_drainage_ditch",
+          "label_zh": "掀开三格湿土露出底层碎砾石与陶片：“没有黄铜钉，真是排洪沟。”",
+          "intent_tag": "investigate",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq13_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "curiosity", "delta": 4, "reason_code": "cheerfully_proved_wrong_by_dirt", "cooldown_key": "rel.lyra.sq13", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq13_wager", "idempotency_key": "reward:quest.lyra.sq13_route_wager:v1", "reward_type": "atlas_entry", "target_id": "atlas:trench_drainage_errata", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq13_side_aria_route_wager", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "莉拉痛快认输掏出半块盐砖，笑着在笔记里把自己的推论打了个漂亮红叉。",
+          "offline_reply_zh": "底槽铺的是透水碎砾石，还卡着半截村里修窑的粗陶管……完败！艾莉娅看土色的眼力确实比我翻十本旧册子准。这半块盐砖我输得心甘情愿，晚上腌肉归你挑大块。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "keep_wager_friendly_draw",
+          "label_zh": "指指沟沿一块挪用来垫脚的旧纪元石砖：“严格说，村民拿旧路砖修了排洪沟——算你俩平局。”",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq13_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "familiarity", "delta": 4, "reason_code": "diplomatic_archaeology_draw", "cooldown_key": "rel.lyra.sq13", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq13_wager", "idempotency_key": "reward:quest.lyra.sq13_route_wager:v1", "reward_type": "atlas_entry", "target_id": "atlas:trench_drainage_errata", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq13_side_aria_route_wager", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "莉拉笑道你真会和稀泥，还是坚持把盐砖分出一半放进公用补给袋。",
+          "offline_reply_zh": "哈哈，这台阶给得太体面了，连灰雾期村民省料拆旧砖修水沟都圆上了。不过按艾莉娅的脾气，肯定得说我沾了你嘴甜的光——盐砖照旧归公账炖肉。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "不想弄脏铲子就算啦，我直接标个“待挖复核”的虚线。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq13_side_aria_route_wager", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "先走，哪天顺手带着结实铁锹路过再掀两铲看个明白。",
+        "camp_or_journal_reminder_zh": "中性备忘：草甸石槽待试挖三格验证是旧路基还是排水沟。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq13_side_aria_route_wager", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "in_combat", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "resume_dig_after_mobs",
+            "trigger_zh": "挖掘时惊动附近敌对生物。",
+            "recovery_line_zh": "先收好铁锹顾眼前，打完再看这沟底埋的啥。",
+            "effects": [],
+            "target_node_id": "quest.lyra.sq13_side_aria_route_wager"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "实地试挖即可揭晓。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch06_ordinary_days_notebook"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq13",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq13_side_aria_route_wager", "checkpoint_id": "quest.lyra.cp_sq13" }],
+          "resume_node_id": "quest.lyra.sq13_side_aria_route_wager"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq13_wager",
+          "idempotency_key": "reward:quest.lyra.sq13_route_wager:v1",
+          "reward_type": "atlas_entry",
+          "target_id": "atlas:trench_drainage_errata",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "图鉴条目《草甸石槽实证纠偏》，记录莉拉痛快认输的一次趣味考据。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "mossy_cut_stone_trench",
+          "trigger_condition": "missing_structure",
+          "substitute_mechanism": "nearest_safe_clearing",
+          "substitute_description_zh": "任意平原、丘陵或营地外围露出的石砌浅槽均可触发。",
+          "portable_prop_id": "prop.lyra_self_writing_atlas"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.aria",
+          "unavailability_reason": "dead",
+          "replacement_actor": "char.lyra",
+          "replacement_mode": "authored_field_note_no_secret_leak",
+          "replacement_line_zh": "莉拉轻抚着公开区段草图角落一句简短的铅笔批注，轻声道：“艾莉娅以前总说，书里画的路基埋在土里未必还姓旧纬纪——来，咱们替她挖开三格验个准。”",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        },
+        {
+          "missing_companion": "char.aria",
+          "unavailability_reason": "unrecruited",
+          "replacement_actor": "society_letter",
+          "replacement_mode": "society_correspondence",
+          "replacement_line_zh": "折光台外勤往来信笺里，艾莉娅在同区段草图旁注了一句“疑为灰雾期排水沟，非古路基”，正好成了莉拉这份实证赌约的对照件。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        },
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "solo_player_investigation",
+          "replacement_line_zh": "你独自掀开石槽三格湿土，确认那只是灰雾期村镇遗留的碎石排水沟。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq13_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "站住，裁判大人——瞧脚边这道笔直的青苔石槽！我拿旧纬纪路宽图册比对过，八成是古驿道基座；可艾莉娅瞄了一眼斜坡走势，偏说这是灰雾期村民挖的排洪沟。",
+          "stage_note_zh": "莉拉从包里掏出半块巴掌大的岩盐砖，眼神亮晶晶地带着一点不服输的促狭。",
+          "emotional_state": "teasing",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq13_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "我们押了半块盐砖。照老规矩，真路基底下三格深必有黄铜基准钉；如果是排洪沟，底下只会是碎砾石。劳驾你抡两铲子，让泥土替咱俩判个输赢？",
+          "stage_note_zh": "她退后一步让出下铲位置，把斗篷下摆拉高免得溅上泥点。",
+          "emotional_state": "dry_amused",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq14_side_ember_thermal_sketch",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq14_side_ember_thermal_sketch",
+      "chapter_index": 6,
+      "title_zh": "支线十四：替艾姆柏画一张不炸膛的阀门图",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq14_side_ember_thermal_sketch",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch07_windless_mirror_tally",
+        "world.lore.cinderhearth_mining_town",
+        "world.faction.lantern_commune",
+        "prop.lyra_star_crystal",
+        "prop.ember_wrench_kit"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Cross-companion collaboration with Ember (with safe absent/dead ledger fallback): Lyra translates a battered pre-Rift foundry pressure table for Ember's community heater valve—and laughs heartily when real wrench tolerance beats her idealized textbook decimals.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Breaks the magic-vs-machinery trope: Lyra and Ember collaborate warmly across shared verified physics; safe across all 8 party subsets."
+      },
+      "fallback": {
+        "mode": "substitute_cast_or_journal",
+        "behavior": "Cross-check against Ember's mailed foundry note (or Lantern Commune public furnace specs if Ember is dead) without breaking progression.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "旧纪元压力表译出来了，再照实际铁匠手里的公差放宽两分余量——纸面算式和真扳手合拍，才真不会炸膛。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "companion_conversation",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "艾姆柏（在队或寄来信笺）想替边境村镇改一只安全省煤的冬季热力减压阀，手里却卡在一张满是旧纬纪缩写的铜版压力换算表上；莉拉请你一起核对换算单位并加入实用冗余。"
+      },
+      "scene_direction": {
+        "location_tag": "camp_anvil_or_hearth_drafting_table",
+        "physical_props": ["prop.lyra_star_crystal", "prop.ember_wrench_kit"],
+        "relationship_stake_zh": "科技与铭文学本就共享同一套客观自然律；莉拉最初把阀门公差算到书本理想值，被实操经验点醒铁件热胀冷缩后开怀改图，绝不端学者架子。",
+        "mood_tags": ["warm", "ordinary_chore", "playful_friction"],
+        "graceful_exit_zh": "换算表随时可以夹回图夹等有空再算。",
+        "blocking_notes_zh": "木桌上摊着涂满油渍的灰炉镇手绘阀体草图和一张旧纬纪缩略铜版抄件；莉拉拿着短紫灰铅笔边算边笑，手边放着自己的冷泡薄荷水，桌角摆着一包专程替爱吃栗子的艾姆柏买的温烤栗子。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "interpret",
+        "action_zh": "协助莉拉把旧纬纪热压缩写换算为现代通用铁匠尺度，并留足手动泄压停机余量。",
+        "observable_world_change_zh": "绘成一份通俗易懂的《民用防爆减压阀译注图》，可供村镇炉匠直接照图打制。",
+        "later_consequence_zh": "让艾姆柏与莉拉的跨线协作建立在实打实的共同成果上。"
+      },
+      "objective": {
+        "player_visible_text_zh": "帮莉拉把旧纬纪压力缩写表译成实用公差，完成民用安全阀门草图。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq14_side_ember_thermal_sketch",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq14_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "add_practical_thermal_tolerance",
+          "label_zh": "按真实铁匠打铁的膨胀余量把公差放宽两成，再加一条醒目的手动停机红标",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq14_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "respect", "delta": 4, "reason_code": "bridged_scholarly_text_with_real_craft", "cooldown_key": "rel.lyra.sq14", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq14_valve", "idempotency_key": "reward:quest.lyra.sq14_valve_sketch:v1", "reward_type": "recipe_hint", "target_id": "recipe_hint:hearth_safe_relief_valve", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq14_side_ember_thermal_sketch", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "译图兼顾旧纪元准确度与小村炉匠的真实铁锤公差，零架子、极实用。",
+          "offline_reply_zh": "怪不得艾姆柏老笑我“画出来的零件只有在水晶罩里才不卡壳”。放宽两成余量加上红标停机位，镇上的老铁匠闭着眼都能看懂——这回真算帮上大忙了。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "double_check_unit_conversion",
+          "label_zh": "先拿两套旧历法反复交叉验算压力单位，防止换算错位十倍",
+          "intent_tag": "investigate",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq14_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "curiosity", "delta": 4, "reason_code": "caught_tenfold_unit_trap", "cooldown_key": "rel.lyra.sq14", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq14_valve", "idempotency_key": "reward:quest.lyra.sq14_valve_sketch:v1", "reward_type": "recipe_hint", "target_id": "recipe_hint:hearth_safe_relief_valve", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq14_side_ember_thermal_sketch", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "揪出一个差点把旧斤两算错十倍的隐藏缩写陷阱，避免了一场实打实的事故。",
+          "offline_reply_zh": "好险！旧纬纪深井行会用的居然是十二进制压度标，差点按十进制抄过去——幸亏你多核了一遍，不然这阀门装上去得把屋顶掀了。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "满纸算式看着是有点催眠，我自己慢慢核完寄给灰炉镇就好。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq14_side_ember_thermal_sketch", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "草图压在木镇纸底下，等你想换换脑子算数时再来看。",
+        "camp_or_journal_reminder_zh": "中性备忘：莉拉正在译注一张民用防爆减压阀旧压力表。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq14_side_ember_thermal_sketch", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "in_combat", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "resume_drafting_calmly",
+            "trigger_zh": "绘图核对时遇袭打断。",
+            "recovery_line_zh": "先顾安全，图纸我卷好塞进斗篷内袋了，清静下来再接着算。",
+            "effects": [],
+            "target_node_id": "quest.lyra.sq14_side_ember_thermal_sketch"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "直接案头译注即可。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch07_windless_mirror_tally"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq14",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq14_side_ember_thermal_sketch", "checkpoint_id": "quest.lyra.cp_sq14" }],
+          "resume_node_id": "quest.lyra.sq14_side_ember_thermal_sketch"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq14_valve",
+          "idempotency_key": "reward:quest.lyra.sq14_valve_sketch:v1",
+          "reward_type": "recipe_hint",
+          "target_id": "recipe_hint:hearth_safe_relief_valve",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "实用图谱《民用防爆减压阀译注草图》。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "camp_anvil_or_hearth_drafting_table",
+          "trigger_condition": "portable_preferred",
+          "substitute_mechanism": "camp_table_interaction",
+          "substitute_description_zh": "可在任意营地木桌或铁砧旁展开计算。",
+          "portable_prop_id": "prop.lyra_star_crystal"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.ember",
+          "unavailability_reason": "dead",
+          "replacement_actor": "char.lyra",
+          "replacement_mode": "authored_field_note_no_secret_leak",
+          "replacement_line_zh": "莉拉小心地抹平图纸边角的一道机油指印，轻声说：“这是艾姆柏生前打算寄给提灯互助社的冬季避寒阀草图。把最后这段旧单位译完寄回灰炉镇，算帮她把这份好意送到底。”",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        },
+        {
+          "missing_companion": "char.ember",
+          "unavailability_reason": "unrecruited",
+          "replacement_actor": "society_letter",
+          "replacement_mode": "society_correspondence",
+          "replacement_line_zh": "提灯互助社托拾缝商队转来一份带机油味的阀门草图与求助函，请折光台学者帮忙核对旧纬纪压度缩写。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        },
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "solo_player_investigation",
+          "replacement_line_zh": "你借公开换算简表补完了阀门图纸上剩余的旧单位标注，将其妥善寄往灰炉镇。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq14_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "你看这张沾着铜绿和机油味的草图——是替村镇避寒炉改的安全减压阀。机械结构艾姆柏画得滴水不漏，唯独参考的那张旧纬纪热压换算表全是冷僻缩写，看得她直抓头发。",
+          "stage_note_zh": "莉拉把草图与旧铜版抄页并排压在灯下，忍不住轻轻莞尔。",
+          "emotional_state": "warm",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq14_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "我刚按书上的标准算完一稿，可总觉得太精细了，真拿到小村铁匠铺里未必打得出来。你手巧，帮我瞧瞧哪里该留足公差，再核一遍单位别闹出乌龙？",
+          "stage_note_zh": "她把短紫灰铅笔递过来，虚心请教现场实操经验。",
+          "emotional_state": "curious",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq15_side_unnamed_map_burial",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq15_side_unnamed_map_burial",
+      "chapter_index": 6,
+      "title_zh": "支线十五：不烧无名图·石堆下的旧纸",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq15_side_unnamed_map_burial",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch07_windless_mirror_tally",
+        "world.lore.taboos_field_etiquette",
+        "world.doc.field_post_memorial_tag",
+        "prop.memorial_keepsake_case"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Quiet wilderness taboo side quest (world.lore.taboos_field_etiquette taboo #2: never burn an unnamed map): discover a badly drawn, water-stained traveler's map in a ruined shelter; verify one remaining sinkhole warning on it and bury the retired sheet respectfully in a tin case under a cairn with two flints and a pinch of salt.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Honors ordinary anonymous travelers and grounds world mourning/field etiquette without heavy-handed angst."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Resolve unnamed-map check and cairn burial offline.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "画得再歪也是从前哪位旅人踩出来的提醒。划道温和的叉，装进铁盒埋在路标石下，留两块火石和一撮盐吧。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party", "char.lyra"],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "item_discovery",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "在一处塌了半边的荒野避雨棚冷灶边，翻出一张画得歪歪扭扭、墨迹散乱的无名手绘草图；有人随手把它扔在引火柴堆旁，莉拉连忙抢了出来。"
+      },
+      "scene_direction": {
+        "location_tag": "ruined_shelter_cold_hearth_cairn",
+        "physical_props": ["prop.memorial_keepsake_case", "prop.lyra_pointed_hat"],
+        "relationship_stake_zh": "荒野禁忌“绝不烧无名地图”的鲜活注脚——即便画技拙劣、画者无名，也值得认真核对那道暗坑标记并体面安放。",
+        "mood_tags": ["quiet_breathing_room", "warm", "grief"],
+        "graceful_exit_zh": "若不想立石堆，直接收进铁盒放回灶台干处即可。",
+        "blocking_notes_zh": "避雨棚外堆着几块平石；莉拉摘下尖顶帽，先按草图拐角核实了二十步外确有一处浅草遮盖的暗坑，随后将草图划上退役斜线折进小铁盒埋在石堆下，留两块干火石与一撮盐。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "remember_or_mourn",
+        "action_zh": "照无名草图核实并标清附近一处暗坑，再替旧纸划叉装盒埋于路标石下，留火种与盐。",
+        "observable_world_change_zh": "棚外竖起一座整洁的小路标石堆并插上醒目暗坑提醒木桩，灶边备好两块干火石与一小撮盐。",
+        "later_consequence_zh": "加深玩家与莉拉对无名旅人与“空铜牌静默礼”的共鸣。"
+      },
+      "objective": {
+        "player_visible_text_zh": "与莉拉核实无名旧草图上的危险记号，并按荒野礼数妥善安放旧图。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq15_side_unnamed_map_burial",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq15_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "verify_hazard_and_bury_cairn",
+          "label_zh": "先在二十步外的暗坑边立起提醒木桩，再一起堆石埋盒、留火留盐",
+          "intent_tag": "memorial_accept",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq15_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "respect", "delta": 5, "reason_code": "honored_unnamed_traveler_map", "cooldown_key": "rel.lyra.sq15", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq15_cairn", "idempotency_key": "reward:quest.lyra.sq15_unnamed_map:v1", "reward_type": "atlas_entry", "target_id": "atlas:unnamed_map_field_etiquette", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq15_side_unnamed_map_burial", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "无名旅人的善意警告得以延续，冷灶边也添上了给下一位淋雨者的火石与盐。",
+          "offline_reply_zh": "幸亏没拿它引火——那口被枯草盖住的塌陷坑真够深的。划道退役线收进铁盒吧，这位不留名字的前辈，总算可以歇着了。",
+          "is_silence_choice": false
+        },
+        {
+          "choice_id": "store_respectfully_without_ritual",
+          "label_zh": "只替暗坑插好警示桩，把旧图压在避雨棚干石板下，不多做仪式",
+          "intent_tag": "memorial_decline",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq15_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "safety", "delta": 4, "reason_code": "practical_respect_no_forced_ritual", "cooldown_key": "rel.lyra.sq15", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq15_cairn", "idempotency_key": "reward:quest.lyra.sq15_unnamed_map:v1", "reward_type": "atlas_entry", "target_id": "atlas:unnamed_map_field_etiquette", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq15_side_unnamed_map_burial", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "不强求繁复仪式，既避开了险情又保住了旧图的体面。",
+          "offline_reply_zh": "这样也很好，实用又干净。给后来人立稳提醒桩，比多堆两块石头更实在。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "没关系，你先往前走，我把这张纸叠好塞进干石头缝就追上你。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq15_side_unnamed_map_burial", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "我先把草图收出火堆边，免得受潮或被风吹跑，回头再细看。",
+        "camp_or_journal_reminder_zh": "中性备忘：避雨棚捡到一张无名旅人旧草图，待核实暗坑标记并妥善安放。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq15_side_unnamed_map_burial", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "in_combat", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "clear_shelter_area",
+            "trigger_zh": "避雨棚附近刷新敌对生物时。",
+            "recovery_line_zh": "先清完外头，旧图我已经揣进怀里护住了。",
+            "effects": [],
+            "target_node_id": "quest.lyra.sq15_side_unnamed_map_burial"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "直接现场检视安放即可。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch07_windless_mirror_tally"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq15",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq15_side_unnamed_map_burial", "checkpoint_id": "quest.lyra.cp_sq15" }],
+          "resume_node_id": "quest.lyra.sq15_side_unnamed_map_burial"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq15_cairn",
+          "idempotency_key": "reward:quest.lyra.sq15_unnamed_map:v1",
+          "reward_type": "atlas_entry",
+          "target_id": "atlas:unnamed_map_field_etiquette",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "图鉴条目《不烧无名图：荒野安放礼数》。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "ruined_shelter_cold_hearth",
+          "trigger_condition": "missing_structure",
+          "substitute_mechanism": "nearest_safe_clearing",
+          "substitute_description_zh": "可在任意荒野遗迹、旧营火堆或路边石堆旁触发。",
+          "portable_prop_id": "prop.memorial_keepsake_case"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "solo_player_investigation",
+          "replacement_line_zh": "你按荒野老规矩替无名草图划上退役线，装进小铁盒压在路标石下，在冷灶旁添了两块干火石与一撮盐。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq15_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "慢着，柴堆边压着张画歪了的草图，差点被人当引火纸烧掉。荒野第二条老忌讳就是绝不烧无名地图——你看右下角画了个歪圈，标着“草下空心”。",
+          "stage_note_zh": "莉拉迅速拂去纸上的干草屑，神情比平时沉静几分。",
+          "emotional_state": "focused",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq15_02",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "咱们走二十步去确认一下那处暗坑吧。要是真有坑，立根木桩给后来人提个醒，再把这张不知谁画的旧纸体面安放好。",
+          "stage_note_zh": "她从行囊取出小铁盒与两块备用干火石。",
+          "emotional_state": "calm",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    },
+    {
+      "id": "quest.lyra.sq16_side_quiet_star_count",
+      "record_kind": "side_quest_node",
+      "quest_id": "quest.lyra.sq16_side_quiet_star_count",
+      "chapter_index": 7,
+      "title_zh": "支线十六：不数星星的十五分钟",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.quest.lyra.sq16_side_quiet_star_count",
+      "owner": "@lyra-writer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch08_unwritten_thirteenth_star",
+        "prop.lyra_self_writing_atlas",
+        "prop.lyra_star_crystal",
+        "prop.camp_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            { "op": "alive", "companion": "char.lyra", "expected": true },
+            { "op": "in_combat", "expected": false }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Wholly optional pure-silence sanctuary side quest: zero combat, zero puzzle, zero exposition; Lyra puts both her atlas and star crystal away on a hilltop or roof at night and asks simply to sit together in unhurried companionable silence, where choosing silence is the fullest resolution.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Honors BRIEF.md mandate: 'Preserve long stretches of comfortable silence' and ACCEPTANCE.md silence beats."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "Execute pure companionable silence beat offline with zero cloud calls.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "pair_private",
+        "allowed_knowers": ["player", "char.lyra"],
+        "excluded_companions": ["char.aria", "char.ember"],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "entry": {
+        "trigger_type": "camp_rest",
+        "entry_predicates": [{ "op": "alive", "companion": "char.lyra", "expected": true }],
+        "supports_late_save_entry": true,
+        "supports_replay_recap": true,
+        "entry_summary_zh": "一个没有任何紧迫事务的晴朗夜晚，莉拉解下自书星图、把星晶收回袖口，邀你到屋顶或营地山坡上坐十五分钟——不查经纬、不数星星，也不必找话聊。"
+      },
+      "scene_direction": {
+        "location_tag": "clear_night_hilltop_or_camp_roof",
+        "physical_props": ["prop.camp_lantern", "prop.lyra_self_writing_atlas", "prop.lyra_star_crystal"],
+        "relationship_stake_zh": "最高层次的默契不是说不完的话，而是放心把话头放空也绝不尴尬；选沉默正是最完整、最温暖的回应。",
+        "mood_tags": ["quiet_breathing_room", "warm"],
+        "graceful_exit_zh": "坐够了随时起身去忙或回屋睡觉，莉拉只轻轻点一下头。",
+        "blocking_notes_zh": "山坡草地或屋顶木瓦上，提灯拨至最暗；自书星图合拢在草边，星晶收进袖口；夜风吹过草叶与虫鸣，两人并肩而坐。",
+        "anim_refs": [],
+        "audio_refs": []
+      },
+      "player_verb": {
+        "verb_type": "observe_silence",
+        "action_zh": "放下工具、关暗提灯，陪莉拉在夜风与虫鸣里安安静静坐完这十五分钟。",
+        "observable_world_change_zh": "营地记入一段安静的星夜喘息记忆，获得平和称号/纪念注记《不数星星的夜晚》。",
+        "later_consequence_zh": "之后长途奔波后回营，莉拉偶尔会安静望向屋顶一笑，无须多言。"
+      },
+      "objective": {
+        "player_visible_text_zh": "在晴朗夜色里陪莉拉放下书与工具，安安静静坐一会儿。",
+        "journal_l10n_key": "aria.narrative.journal.lyra.sq16_side_quiet_star_count",
+        "spoiler_free": true,
+        "completion_predicates": [{ "op": "flag", "flag_id": "flag.lyra.sq16_done", "expected": true }],
+        "requires_third_party_mod": false,
+        "requires_specific_biome": false
+      },
+      "choices": [
+        {
+          "choice_id": "share_unbroken_silence",
+          "label_zh": "什么也不说，靠着木栏听风声和远处的虫鸣",
+          "intent_tag": "stay_silent",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq16_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "safety", "delta": 6, "reason_code": "perfect_unspoken_silence", "cooldown_key": "rel.lyra.sq16", "anti_farm_cap_per_day": 6 },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "affection", "delta": 3, "reason_code": "shared_quiet_night_air", "cooldown_key": "rel.lyra.sq16_aff", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq16_quiet", "idempotency_key": "reward:quest.lyra.sq16_quiet_night:v1", "reward_type": "atlas_entry", "target_id": "atlas:uncounted_stars_quiet_night", "quantity": 1 },
+            { "op": "record_memory", "memory_id": "dyn.mem.lyra_sq16_quiet_night", "epistemic_layer": "save_observed", "witness_scope": { "scope": "pair_private", "allowed_knowers": ["player", "char.lyra"], "excluded_companions": ["char.aria", "char.ember"], "shareable_in_group_banter": false, "requires_explicit_disclosure": false }, "factual_summary_zh": "某个晴朗夜晚，莉拉收起星图与星晶，与玩家并肩坐在风里安静度过了不发一言的十五分钟。", "provenance_source": "quest_outcome" },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq16_side_quiet_star_count", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "以纯粹无言的安静完成支线，收获最高的安宁与默契。",
+          "offline_reply_zh": null,
+          "is_silence_choice": true
+        },
+        {
+          "choice_id": "quiet_goodnight_when_ready",
+          "label_zh": "坐够了之后轻声道一句“风凉了，进去歇着吧”",
+          "intent_tag": "support",
+          "predicates": [{ "op": "always", "value": true }],
+          "effects": [
+            { "op": "set_flag", "flag_id": "flag.lyra.sq16_done", "value": true },
+            { "op": "delta_rel", "companion": "char.lyra", "axis": "safety", "delta": 5, "reason_code": "unhurried_evening_rest", "cooldown_key": "rel.lyra.sq16", "anti_farm_cap_per_day": 6 },
+            { "op": "grant_reward_once", "reward_claim_id": "quest.lyra.reward_sq16_quiet", "idempotency_key": "reward:quest.lyra.sq16_quiet_night:v1", "reward_type": "atlas_entry", "target_id": "atlas:uncounted_stars_quiet_night", "quantity": 1 },
+            { "op": "advance_quest", "quest_id": "quest.lyra.sq16_side_quiet_star_count", "to_state": "completed", "next_node_id": null }
+          ],
+          "next_node_id": null,
+          "consequence_summary_zh": "她微笑点头起身拍去衣角露水，轻松自然地结束夜晚。",
+          "offline_reply_zh": "嗯，正好够暖。走吧，晚安。",
+          "is_silence_choice": false
+        }
+      ],
+      "rejection": {
+        "supported": true,
+        "guilt_free": true,
+        "rejection_line_zh": "今晚想接着赶工或早点睡都没关系，我自己吹会儿风就下来。",
+        "effects": [{ "op": "advance_quest", "quest_id": "quest.lyra.sq16_side_quiet_star_count", "to_state": "declined", "next_node_id": null }],
+        "next_node_id": null,
+        "reentry_possible": true
+      },
+      "postponement": {
+        "supported": true,
+        "guilt_free": true,
+        "postponement_line_zh": "不急，好天气的夜晚多得很，哪天闲了再上来坐。",
+        "camp_or_journal_reminder_zh": "中性备忘：晴朗夜晚可随时邀莉拉在屋顶或高坡安静吹风。",
+        "resume_predicates": [{ "op": "quest_state", "quest_id": "quest.lyra.sq16_side_quiet_star_count", "state": "postponed" }],
+        "next_node_id": null
+      },
+      "failure_recovery": {
+        "failure_conditions": [{ "op": "in_combat", "expected": true }],
+        "softlock_proof": true,
+        "recovery_paths": [
+          {
+            "recovery_id": "resume_quiet_night_later",
+            "trigger_zh": "夜空突降雷雨或有幻翼/怪群袭扰时。",
+            "recovery_line_zh": "看来今晚风不打算留人看天——回屋避雨吧，改夜再坐。",
+            "effects": [],
+            "target_node_id": "quest.lyra.sq16_side_quiet_star_count"
+          }
+        ]
+      },
+      "pre_completion": {
+        "supported": false,
+        "detection_predicates": [],
+        "skip_to_node_id": null,
+        "acknowledgment_line_zh": "纯粹静坐体验，不设跳过。",
+        "idempotent_effects": []
+      },
+      "next_ids": ["quest.lyra.ch08_unwritten_thirteenth_star"],
+      "is_terminal_ending": false,
+      "reachable_ending_ids": ["quest.lyra.ch08_ending_friendship", "quest.lyra.ch08_ending_romance"],
+      "checkpoints": [
+        {
+          "checkpoint_id": "quest.lyra.cp_sq16",
+          "save_safe_on_reload": true,
+          "restore_state_effects": [{ "op": "set_checkpoint", "quest_id": "quest.lyra.sq16_side_quiet_star_count", "checkpoint_id": "quest.lyra.cp_sq16" }],
+          "resume_node_id": "quest.lyra.sq16_side_quiet_star_count"
+        }
+      ],
+      "idempotent_rewards": [
+        {
+          "reward_claim_id": "quest.lyra.reward_sq16_quiet",
+          "idempotency_key": "reward:quest.lyra.sq16_quiet_night:v1",
+          "reward_type": "atlas_entry",
+          "target_id": "atlas:uncounted_stars_quiet_night",
+          "quantity": 1,
+          "grant_on_recap": false,
+          "description_zh": "图鉴空白页纪念《不数星星的十五分钟》，留作营地安宁时刻。"
+        }
+      ],
+      "location_substitutes": [
+        {
+          "original_location_tag": "clear_night_hilltop",
+          "trigger_condition": "portable_preferred",
+          "substitute_mechanism": "nearest_safe_clearing",
+          "substitute_description_zh": "任意安全屋顶、露台或营地草坡在夜间均可触发。",
+          "portable_prop_id": "prop.camp_lantern"
+        }
+      ],
+      "cast_replacements": [
+        {
+          "missing_companion": "char.lyra",
+          "unavailability_reason": "dead",
+          "replacement_actor": "narrator",
+          "replacement_mode": "authored_field_note_no_secret_leak",
+          "replacement_line_zh": "晴朗夜空静静铺在屋顶上方。你把提灯调暗，独自听了一会儿夜风与虫鸣，没有去数天上有几颗星。",
+          "preserves_secret_boundaries": true,
+          "next_node_override_id": null
+        }
+      ],
+      "offline_lines": [
+        {
+          "line_id": "dlg.lyra.sq16_01",
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "今晚什么案子都别想，行吗？我把星图解在屋里了，星晶也收起来了。就借你十五分钟，坐在这儿吹吹风——不用说话，也不用数天上有几颗星。",
+          "stage_note_zh": "莉拉把营地提灯拨到最柔和的一档，轻抱膝盖靠着木栏坐下，浅浅笑了笑。",
+          "emotional_state": "quiet_companionable",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.lyra.sq16_02",
+          "speaker": "char.lyra",
+          "is_silence": true,
+          "line_zh": null,
+          "stage_note_zh": "长长的夜风掠过草叶，远处隐约有水声与虫鸣。她没有打破安静，只是偶尔把衣襟往肩上拢一拢，安心地与你共处同一段空白时间。",
+          "emotional_state": "quiet_companionable",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ]
+    }
+  ]
+}

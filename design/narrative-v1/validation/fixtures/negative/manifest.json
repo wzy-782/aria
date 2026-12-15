@@ -1,0 +1,109 @@
+{
+  "manifest_version": "1.0.0",
+  "description": "Isolated deliberately broken fixtures proving every major narrative-v1 validator catches real defects.",
+  "fixtures": [
+    {
+      "file": "neg_01_schema_error.json",
+      "expected_validator": "schema_checker",
+      "schema": "world_lore.schema.json",
+      "expected_codes": ["oneOf", "required", "pattern", "const"],
+      "description": "Violates world_lore.schema.json (invalid ID regex, missing required fields, bad enum, private scope shareable_in_group_banter=true)"
+    },
+    {
+      "file": "neg_02_duplicate_id.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["duplicate_id"],
+      "description": "Duplicate record ID across two records"
+    },
+    {
+      "file": "neg_03_broken_ref.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["broken_ref"],
+      "description": "Broken cross-references to nonexistent quest and animation IDs"
+    },
+    {
+      "file": "neg_04_illegal_transition.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["illegal_resurrection_transition", "illegal_romance_when_disabled", "illegal_quest_transition"],
+      "description": "Illegal state transitions: dead->active resurrection, romance while disabled, completed->available quest regression"
+    },
+    {
+      "file": "neg_05_unreachable_ending.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["unreachable_ending"],
+      "description": "Declared ending node unreachable from entry node"
+    },
+    {
+      "file": "neg_06_cyclic_softlock.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["cyclic_softlock"],
+      "description": "Inescapable cycle between two quest nodes with no exit edge"
+    },
+    {
+      "file": "neg_07_missing_fallback.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["missing_offline_fallback", "missing_location_fallback", "missing_cast_fallback", "missing_animation_fallback"],
+      "description": "Quest node missing offline/location/cast fallbacks and animation missing low_cost_fallback"
+    },
+    {
+      "file": "neg_08_repeat_reward_exploit.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["non_idempotent_reward_op", "missing_reward_once_key", "replay_reward_exploit"],
+      "description": "Non-idempotent reward grants and replay duplicate-reward exploit"
+    },
+    {
+      "file": "neg_09_private_knowledge_leak.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["private_confession_banter_leak", "private_scope_marked_shareable", "posthumous_secret_leak"],
+      "description": "Private confession leaked into shared banter, private scope marked shareable, and posthumous secret leak"
+    },
+    {
+      "file": "neg_10_dead_character_speech.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["dead_speaker_allowed", "dead_speaker_predicate"],
+      "description": "Dead companion emitting fresh live speech line"
+    },
+    {
+      "file": "neg_11_unsafe_shell_code_op.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["forbidden_unsafe_op", "forbidden_unsafe_key", "unsafe_code_or_command_string", "direct_llm_state_mutation"],
+      "description": "Unsafe shell/eval/direct-LLM-mutation ops and Minecraft command injection in predicates/effects"
+    },
+    {
+      "file": "neg_12_cosmetic_duplicate_inventory.json",
+      "expected_validator": "unique_inventory",
+      "expected_codes": ["cosmetic_parameter_swap_fingerprint_collision", "explicit_cosmetic_or_variant_flag"],
+      "description": "Cosmetic parameter-swap filler duplicates excluded from unique inventory counts"
+    },
+    {
+      "file": "neg_13_broken_anim_audio_sync.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["broken_anim_to_audio_sync", "broken_audio_to_anim_sync", "audio_hit_point_beat_oob"],
+      "description": "Broken bidirectional animations<->audio_cues hit-point sync and out-of-bounds beat_index"
+    },
+    {
+      "file": "neg_14_life_mutates_player_build.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["life_mutates_player_builds", "life_mutates_player_storage", "inter_life_prefix_mismatch"],
+      "description": "Companion life routine illegally mutating player builds/storage and violating inter/life separation"
+    },
+    {
+      "file": "neg_15_dialogue_cliche_and_bubble.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["banned_assistant_cliche", "overhead_bubble_violation", "dead_speaker_allowed"],
+      "description": "Dialogue containing banned AI/customer-service cliché, >48-char multiline bubble, and requires_speaker_alive=false"
+    },
+    {
+      "file": "neg_16_dynamic_mod_gate_and_provenance.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": ["dynamic_hard_mod_gate", "dynamic_requires_third_party_mod", "dynamic_non_save_observed_provenance", "dynamic_missing_absent_disclosure_guard", "dynamic_invents_unrecorded_details"],
+      "description": "Dynamic template with mod_present:true hard gate and memory callback violating save_observed provenance & no-invention rule"
+    },
+    {
+      "file": "neg_17_slice_missing_id.md",
+      "expected_validator": "slice_integrity",
+      "expected_codes": ["slice_missing_id", "slice_beat_timestamp_mismatch"],
+      "description": "Playable slice citing nonexistent IDs (including brace-expanded IDs) and mismatched animation beat timestamp"
+    }
+  ]
+}

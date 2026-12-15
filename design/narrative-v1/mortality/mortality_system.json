@@ -1,0 +1,1853 @@
+{
+  "schema_version": "1.0.0",
+  "collection_id": "mort.mortality_system.v1",
+  "records": [
+    {
+      "id": "mort.mode.casual",
+      "record_kind": "mort_mode",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.mode.casual",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "world.doc.field_post_memorial_tag",
+        "mort.state.recovering_at_camp"
+      ],
+      "state_predicates": [
+        {
+          "op": "difficulty_is",
+          "difficulty": "casual"
+        }
+      ],
+      "outcome_or_purpose": "定义单存档休闲难度：同伴绝不永久阵亡，遭遇致命伤害时由本地确定性逻辑安全撤回营地休养，保留全部装备与剧情进度且零好感惩罚。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "按 AriaWorldData.saveId 独立持久化的本存档难度规则，绝不委托 LLM，且中途下调至休闲模式绝不复活此前已 permanently_dead 的同伴。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线或后端不可用时完全由本地服务端刻将致命伤害路由至 recovering_at_camp 并发送本地离线中文提示。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "同伴已安全撤回营地休养，装备完好，待恢复后即可重新同行。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "difficulty": "casual",
+      "per_save_scoped": true,
+      "explained_before_commitment": true,
+      "downed_rescue_window_seconds": 0,
+      "permanent_death_possible": false,
+      "camp_recovery_allowed": true,
+      "deterministic_local_only": true,
+      "llm_involved": false,
+      "combat_switch_locked": true,
+      "player_warning_zh": "休闲模式（按本存档生效）：同伴不会在本存档永久阵亡。遭遇致命伤害时，她会安全撤回营地休养并在恢复后归队，装备与剧情进度完整保留，且不扣除好感。你随时可在非战斗状态下调整本存档难度；若此前已有同伴永久阵亡，下调至休闲模式不会将其复活。"
+    },
+    {
+      "id": "mort.mode.adventure",
+      "record_kind": "mort_mode",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.mode.adventure",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "world.doc.field_post_memorial_tag",
+        "mort.state.downed",
+        "mort.state.permanently_dead"
+      ],
+      "state_predicates": [
+        {
+          "op": "difficulty_is",
+          "difficulty": "adventure"
+        }
+      ],
+      "outcome_or_purpose": "定义默认推荐的单存档冒险难度：合法致命伤进入 30 秒（600 本地服务器刻）可见倒地救援窗口，玩家可贴近施救，超时或放弃救援则不可逆永久阵亡。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "默认倒地窗口 30 秒（600 local_server_tick，精确对齐 pos_suite4_mortality.json）；暂停、区块卸载、断线与服务器卡顿均自动冻结读秒；技术故障受 Fault Matrix 公平保护。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线时本地确定性服务端刻照常驱动 600 ticks 倒地计时、无声可读视觉信标与施救读条。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "同伴倒地，剩余 30 秒救援窗口！贴近 3 格内长按交互键即可施救。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "difficulty": "adventure",
+      "per_save_scoped": true,
+      "explained_before_commitment": true,
+      "downed_rescue_window_seconds": 30,
+      "permanent_death_possible": true,
+      "camp_recovery_allowed": true,
+      "deterministic_local_only": true,
+      "llm_involved": false,
+      "combat_switch_locked": true,
+      "player_warning_zh": "冒险模式（默认推荐 · 按本存档生效）：同伴在真实战斗或险境中遭受致命伤害时，会先倒地并亮起清晰的 30 秒（600 游戏刻）可见救援倒计时。贴近完成救援引导即可将其拉起；若读秒归零或你被迫撤离，她将在本存档永久阵亡且不可复活，但世界主线仍可公平完成。暂停、区块卸载、断线与寻路技术故障不会扣秒或造成冤枉阵亡。"
+    },
+    {
+      "id": "mort.mode.hardcore",
+      "record_kind": "mort_mode",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.mode.hardcore",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "world.doc.field_post_memorial_tag",
+        "mort.state.permanently_dead"
+      ],
+      "state_predicates": [
+        {
+          "op": "difficulty_is",
+          "difficulty": "hardcore"
+        }
+      ],
+      "outcome_or_purpose": "定义单存档极限难度：合法致命伤害跳过倒地救援窗口，立即进入不可逆 permanently_dead，同时继续保持全部引擎技术故障保护与恰好一次装备托管。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "极限模式下禁止合法致命伤转入 recovering_at_camp，但寻路/虚空Bug/传送门/损坏存档等技术故障依然拦截永久死亡，保证高风险绝对公平。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线时本地直接执行永久阵亡幂等账本写入、恰好一次装备交接及纪念匣钩子，零云端依赖。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "极限模式已记录同伴永久长眠，其传讯呼号已静默，装备已安全封存至遗物交接容器。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "difficulty": "hardcore",
+      "per_save_scoped": true,
+      "explained_before_commitment": true,
+      "downed_rescue_window_seconds": 0,
+      "permanent_death_possible": true,
+      "camp_recovery_allowed": false,
+      "deterministic_local_only": true,
+      "llm_involved": false,
+      "combat_switch_locked": true,
+      "player_warning_zh": "极限模式（高危 · 按本存档生效）：同伴遭受合法战斗或环境致命伤害时没有倒地救援窗口，将直接在本存档永久阵亡且绝不可复活；随身装备与主线物证将恰好一次安全移交至纪念匣或营地箱，不会导致主线卡死。寻路卡死、传送门失步与区块卸载等技术故障仍会得到公平保护。"
+    },
+    {
+      "id": "mort.state.healthy",
+      "record_kind": "mort_state",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.state.healthy",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.mode.casual",
+        "mort.mode.adventure",
+        "mort.mode.hardcore"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "正常健康生命态：同伴可自由随行、参与营地作息、执行探险与战斗，受击按难度与伤害级别合法迁往负伤、倒地、营地休养或极限永逝。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "健康态同时重置连续倒地递减计数器（需脱离战斗并恢复至健康后生效）。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "本地实体生命周期默认起始活跃态，离线完全自治。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "同伴当前状态健康，可正常同行或驻营。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "state_name": "healthy",
+      "allowed_next_states": [
+        "injured",
+        "downed",
+        "recovering_at_camp",
+        "permanently_dead"
+      ],
+      "timer_authority": "local_server_tick",
+      "pause_safe": true,
+      "dedup_death_event_guard": true,
+      "rescue_rules": {
+        "can_be_rescued": false,
+        "rescue_channel_seconds": 0,
+        "interrupt_resets_channel": false,
+        "rescue_cost_zh": "同伴健康，无需救援引导。"
+      },
+      "inventory_custody_policy": {
+        "exactly_once_idempotency": true,
+        "custody_target": "companion_keeps",
+        "description_zh": "健康同行或驻营期间，同伴自行保管其装备与注册道具，不发生遗物托管转移。"
+      }
+    },
+    {
+      "id": "mort.state.injured",
+      "record_kind": "mort_state",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.state.injured",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.healthy",
+        "mort.state.downed",
+        "mort.state.recovering_at_camp"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "负伤与获救后虚弱态：生命偏低或刚从倒地被救起（含 3 秒起身保护帧），优先避战、接受食物/药水或营火休整恢复，并允许主动送回营地休养。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "从 downed 获救进入 injured 时授予 60 ticks（3 秒）起身保护帧防瞬秒；通过补给恢复至 >=75% 生命或营火休整 20 秒回到 healthy。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线时本地状态机自动切换保守走位与避战阈值，无需任何云端提示。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "同伴负伤未愈，建议先撤出战圈补给或送回营地休整。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "state_name": "injured",
+      "allowed_next_states": [
+        "healthy",
+        "downed",
+        "recovering_at_camp",
+        "permanently_dead"
+      ],
+      "timer_authority": "local_server_tick",
+      "pause_safe": true,
+      "dedup_death_event_guard": true,
+      "rescue_rules": {
+        "can_be_rescued": false,
+        "rescue_channel_seconds": 0,
+        "interrupt_resets_channel": false,
+        "rescue_cost_zh": "尚未进入濒死倒地，可直接喂食、投掷治疗药水、营火歇脚或主动遣回营地休养，不触发倒地救援读条。"
+      },
+      "inventory_custody_policy": {
+        "exactly_once_idempotency": true,
+        "custody_target": "companion_keeps",
+        "description_zh": "负伤与获救后虚弱期间，同伴完整保留自身携带的全部装备与补给，不触发遗物转移。"
+      }
+    },
+    {
+      "id": "mort.state.downed",
+      "record_kind": "mort_state",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.state.downed",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.mode.adventure",
+        "mort.state.injured",
+        "mort.state.permanently_dead"
+      ],
+      "state_predicates": [
+        {
+          "op": "difficulty_is",
+          "difficulty": "adventure"
+        }
+      ],
+      "outcome_or_purpose": "冒险模式专属可见倒地濒死态：启动 600 本地活跃刻（30 秒）倒计时与无声可读信标，支持玩家 3.5 秒空手或 2.0 秒补给救援引导、受击打断重置读条、队友稳伤与护卫；读秒归零则不可逆转为 permanently_dead。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "倒地期间禁止通过队伍协议切回营地、禁止切换本存档难度、禁止提前拆卸装备；暂停/区块卸载/断线/卡顿严格冻结倒计时；存活队友 2.5 格内稳伤使读秒速率减半（上限 +300 ticks），仍须玩家亲自引导救起。"
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音或离线时通过高对比双编码视觉倒计时环、方向指示与本地字幕清晰呈现剩余秒数与施救操作。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "同伴倒地！贴近 3 格内长按交互键施救（空手 3.5 秒 / 携食物或药水 2.0 秒）；受击会打断读条。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "state_name": "downed",
+      "allowed_next_states": [
+        "injured",
+        "recovering_at_camp",
+        "permanently_dead"
+      ],
+      "timer_authority": "local_server_tick",
+      "pause_safe": true,
+      "dedup_death_event_guard": true,
+      "rescue_rules": {
+        "can_be_rescued": true,
+        "rescue_channel_seconds": 3.5,
+        "interrupt_resets_channel": true,
+        "diminishing_returns_ticks": [
+          900,
+          400,
+          240
+        ],
+        "rescue_cost_zh": "3 格内长按交互键空手引导 3.5 秒（零强制消耗品，起身回 20% 血）；持任意熟食、治疗药水或绷带可缩至 2.0 秒并消耗 1 份（起身回 35% 血）。900 刻内复倒递减至 400/240 刻；受击打断仅重置读条，绝不重置剩余倒计时。"
+      },
+      "inventory_custody_policy": {
+        "exactly_once_idempotency": true,
+        "custody_target": "companion_keeps",
+        "description_zh": "倒地读秒期间锁定实体装备栏禁止提前拆卸或掉落，杜绝生死竞态造成的装备复制或蒸发；仅在确认转为永久阵亡时执行一次性交接。"
+      }
+    },
+    {
+      "id": "mort.state.recovering_at_camp",
+      "record_kind": "mort_state",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.state.recovering_at_camp",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.mode.casual",
+        "mort.state.healthy",
+        "mort.state.injured"
+      ],
+      "state_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "difficulty_is",
+              "difficulty": "casual"
+            },
+            {
+              "op": "difficulty_is",
+              "difficulty": "adventure"
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "营地安全休养态：承接休闲模式致命伤安全撤离或冒险模式重伤主动回营，释放活跃跟随槽位、免受二次致死伤害，并在本地刻或过夜后恢复健康且零关系惩罚。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "休养 6000 活跃刻（约半个游戏日）或营地睡过一夜自动回到 healthy；极限模式禁止从致命伤进入本状态。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线时本地自动将同伴锚定至绑定营地（无营地则回退主世界重生点），按本地刻安全恢复。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "同伴正在营地安心休养，你可以先切换其他同行者或独自探索，稍后再来叫她。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "state_name": "recovering_at_camp",
+      "allowed_next_states": [
+        "injured",
+        "healthy"
+      ],
+      "timer_authority": "local_server_tick",
+      "pause_safe": true,
+      "dedup_death_event_guard": true,
+      "rescue_rules": {
+        "can_be_rescued": false,
+        "rescue_channel_seconds": 0,
+        "interrupt_resets_channel": false,
+        "rescue_cost_zh": "已脱离险境并在营地休养，无需战场施救；可在营地递交热食或治疗药水提前恢复出战。"
+      },
+      "inventory_custody_policy": {
+        "exactly_once_idempotency": true,
+        "custody_target": "companion_keeps",
+        "description_zh": "营地休养期间全部装备随同伴完好保存，不产生遗物匣也不发生任何掉落或复制。"
+      }
+    },
+    {
+      "id": "mort.state.permanently_dead",
+      "record_kind": "mort_state",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.state.permanently_dead",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "world.doc.field_post_memorial_tag",
+        "mort.mode.adventure",
+        "mort.mode.hardcore"
+      ],
+      "state_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "difficulty_is",
+              "difficulty": "adventure"
+            },
+            {
+              "op": "difficulty_is",
+              "difficulty": "hardcore"
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "严格不可逆永久阵亡吸收终态（allowed_next_states=[]）：严禁静默复活、永久切断亡者新鲜发言通道、冻结关系与私密秘密、执行恰好一次装备交接并激活主线替代路径。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "写入 death_events_processed 持久化幂等集合；任何读档、下调难度、损坏重建或重发包均不得覆盖此终态。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "本地硬阻断一切复活迁移与非归档发言，并通过三级托管链确保装备零丢失且主线可独行或由幸存者接续。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "同行者已在本存档永久长眠。其传讯呼号已永久静默，随身装备已按恰好一次规程安全移交。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "state_name": "permanently_dead",
+      "allowed_next_states": [],
+      "timer_authority": "local_server_tick",
+      "pause_safe": true,
+      "dedup_death_event_guard": true,
+      "rescue_rules": {
+        "can_be_rescued": false,
+        "rescue_channel_seconds": 0,
+        "interrupt_resets_channel": false,
+        "rescue_cost_zh": "不可逆终态：绝不可施救、绝不可静默复活、绝不可借难度下调或模型输出恢复生还。"
+      },
+      "inventory_custody_policy": {
+        "exactly_once_idempotency": true,
+        "custody_target": "memorial_urn",
+        "description_zh": "以持久化幂等键（custody:<save_id>:<companion_id>:death_v1）恰好一次将全部玩家装备、公共线索与不泄密纪念物移交至防爆防火遗物纪念匣（memorial_urn），若地形受限则依次回退至 camp_chest 或 player_inventory_or_parcel，原实体栏即刻清零。"
+      }
+    },
+    {
+      "id": "mort.memorial.aria_compass_cairn",
+      "record_kind": "mort_memorial",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.memorial.aria_compass_cairn",
+      "owner": "@mortality-designer",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "mort.state.permanently_dead",
+        "world.doc.field_post_memorial_tag",
+        "world.lore.taboos_field_etiquette",
+        "world.lore.solo_triangulation_method",
+        "prop.memorial_keepsake_case"
+      ],
+      "state_predicates": [
+        {
+          "op": "companion_state_is",
+          "companion": "char.aria",
+          "state": "permanently_dead"
+        }
+      ],
+      "outcome_or_purpose": "艾莉娅主纪念仪式与遗物交接：遵循空铜牌与留火规范立石安放停转黄铜罗盘，支持完全无负罪感拒绝仪式，严禁替亡者发声或代演未竟父女和解。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "仅当 char.aria 在本存档永久阵亡时激活；立碑（flag.mort.aria.memorial_placed）或拒绝（flag.mort.aria.ritual_opted_out）均以本地幂等状态落盘。"
+      },
+      "fallback": {
+        "mode": "portable_prop_or_letter",
+        "behavior": "若原阵亡地形不便或玩家选择便携留念，可在任意安全地借 prop.memorial_keepsake_case 完成静默安放或直接无负罪感跳过。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "你扣好便携遗物纪念匣的铜扣，把那枚停转的黄铜罗盘与两块干火石安放妥当；若此刻不想办仪式，收好东西继续赶路同样符合协会规程。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "companion_id": "char.aria",
+      "memorial_ritual_zh": "在河风吹不到的平石或营地石角叠起三块扁溪石，挂上一枚不刻虚言的星图协会空铜牌，石脚摆好两块干火石与一小撮粗盐，再将艾莉娅磨出暗铜包浆的黄铜野外罗盘安静放平。若玩家尚未准备好或不愿举行任何哀悼仪式，可直接选择跳过并收妥装备，全程零扣分、零催促。",
+      "keepsake_prop_id": "prop.aria_brass_compass",
+      "unfinished_promises_handling_zh": "她挎包中那卷探出袋口的空白羊皮卷永远停在最后一次并肩踏勘的虚线处；未完成的《没有终点的地图》个人章节静默归档，绝不伪造临终遗书替她演完父女情感和解。关于河谷公版图篡改的物理文献仍留存于原位，由老巴伦与独行/幸存者凭实证继续推进世界主线。",
+      "opt_out_refusal_allowed": true,
+      "opt_out_guilt_free": true,
+      "survivor_reactions": [
+        {
+          "surviving_companion": "char.ember",
+          "reaction_zh": "石基楔死了，夜里刮风也吹不倒。……刚过河湾三岔口那会儿，我差点顺嘴喊她拿红笔把水线圈一下，喊到一半才停住。",
+          "returning_home_note_zh": "匣子扣我替你按紧了。站这儿吹风也没用，走，先回营烤烤火。"
+        },
+        {
+          "surviving_companion": "char.lyra",
+          "reaction_zh": "我把她给悬崖那棵歪橡树起的怪名抄在普通纸背上了。不是怕星图收走，是怕过两年我自己忘了她当时的语气。",
+          "returning_home_note_zh": "你想直接离开吗？……好，我把匣子放进干布袋了，走吧。"
+        }
+      ],
+      "zero_survivor_solo_variant_zh": "河风拂过草叶，四周再没有熟悉的一步半跟防脚步声。你把黄铜罗盘、干火石与盐包收进便携遗物纪念匣，或独自垒好三块扁石。传讯晶石彻底静默，只留一片敞开而需要你独自丈量的远方。",
+      "journal_secret_leak_forbidden": true,
+      "replacement_quest_hooks": [
+        "quest.world.ch02_red_ink_valley",
+        "quest.world.xover_aria_map_audit",
+        "quest.world.ending.ember_lyra",
+        "quest.world.ending.solo_cartographer"
+      ],
+      "offline_lines": [
+        {
+          "speaker": "narrator",
+          "line_zh": "三块平石叠在风口背阴处，空铜牌垂在石侧，旁边放着两块干火石与一小撮盐。黄铜罗盘稳稳指北，传讯晶石不再作响。",
+          "emotional_state": "grieving"
+        },
+        {
+          "speaker": "char.ember",
+          "line_zh": "石基我用扳手楔实了。你要是不想在这儿多停，收好东西咱们就往前走，谁也不勉强谁。",
+          "emotional_state": "calm"
+        },
+        {
+          "speaker": "char.lyra",
+          "line_zh": "空铜牌不刻多余的字。她活着时走过的每一段实路，我们记在心里就够了。",
+          "emotional_state": "quiet_companionable"
+        }
+      ]
+    },
+    {
+      "id": "mort.memorial.aria_camp_homecoming",
+      "record_kind": "mort_memorial",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.memorial.aria_camp_homecoming",
+      "owner": "@mortality-designer",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "mort.memorial.aria_compass_cairn",
+        "world.doc.field_post_memorial_tag"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "companion_state_is",
+              "companion": "char.aria",
+              "state": "permanently_dead"
+            },
+            {
+              "op": "flag",
+              "flag_id": "flag.mort.aria.homecoming_visited",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "艾莉娅阵亡后首次重返旧营地/故居避雨棚：面对压着溪石的红叉野外图、未补完的比例尺小狼与半盒炒南瓜籽，呈现克制的日常生活余响与无负罪感离场。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "仅在玩家于艾莉娅阵亡后首次重返旧营地木桌时触发一次，完成后置 flag.mort.aria.homecoming_visited=true。"
+      },
+      "fallback": {
+        "mode": "portable_prop_or_letter",
+        "behavior": "若旧营地已被拆除，可在任意避雨棚木桌或背包查看 prop.aria_field_map 时安静触发，或由玩家直接跳过。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "木桌上那张展开的羊皮纸测绘图边角微微卷起，一旁放着半盒炒南瓜籽和两块留给后来人的干火石。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "companion_id": "char.aria",
+      "memorial_ritual_zh": "重返旧营地避雨棚，桌上还摊着那张压着四块溪石的羊皮野外测绘图，右下角留着她生前某晚随手画的巴掌大歪头小狼与半盒炒南瓜籽，冷灶边照旧码着两块干火石。玩家可选择将地图仔细折好带在身边、留在原桌，或直接转身去忙手头的事，不强求停留。",
+      "keepsake_prop_id": "prop.aria_field_map",
+      "unfinished_promises_handling_zh": "地图背面生前记下的渡口麦饼摊与未走完的北坡虚线保持原貌，绝不凭空长出新的墨迹或亡后提示；原属艾莉娅与同伴的跨线支线自动切换至生者独立收尾版本。",
+      "opt_out_refusal_allowed": true,
+      "opt_out_guilt_free": true,
+      "survivor_reactions": [
+        {
+          "surviving_companion": "char.ember",
+          "reaction_zh": "她把冷灶边那两块干火石码得比我工具盒还齐。南瓜籽别倒掉，火候比集市炒得好。",
+          "returning_home_note_zh": "棚屋里的图先按你的心意留着或收起来都行，今晚我先替你把营火生旺。"
+        },
+        {
+          "surviving_companion": "char.lyra",
+          "reaction_zh": "纸角被四块溪石压得平平整整，一点没受潮。右下角那只歪头狼……她生前总硬嘴说是比例尺参考。",
+          "returning_home_note_zh": "热水壶就在火边，今晚要是懒得说话，听棚外的风声就行。"
+        }
+      ],
+      "zero_survivor_solo_variant_zh": "旧避雨棚里只剩风吹过羊皮纸角的轻微沙沙声。你伸手把卷起的图边重新压回溪石底下，检查过屋顶没漏雨。炉火熄着，干火石就在手边，你可以坐下烧壶水，也可以背上包即刻远行。",
+      "journal_secret_leak_forbidden": true,
+      "replacement_quest_hooks": [
+        "quest.lyra.sq13_side_aria_route_wager",
+        "quest.world.ch07_triangulation_council",
+        "quest.world.ending.ember_only",
+        "quest.world.ending.lyra_only"
+      ],
+      "offline_lines": [
+        {
+          "speaker": "environment",
+          "line_zh": "微风掀动木桌上羊皮纸野外测绘图的一角，随后重新落在圆润的溪石镇纸下，扁锡盒里还留着淡淡的艾草干香。",
+          "emotional_state": "quiet_companionable"
+        },
+        {
+          "speaker": "char.lyra",
+          "line_zh": "棚里没漏雨，东西都好好的。想在这儿歇一晚还是直接动身，全听你的。",
+          "emotional_state": "grieving"
+        }
+      ]
+    },
+    {
+      "id": "mort.memorial.ember_hearth_lantern",
+      "record_kind": "mort_memorial",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.memorial.ember_hearth_lantern",
+      "owner": "@mortality-designer",
+      "priority": "P1",
+      "dependencies": [
+        "char.ember",
+        "mort.state.permanently_dead",
+        "world.doc.field_post_memorial_tag",
+        "world.lore.taboos_field_etiquette",
+        "world.lore.solo_triangulation_method",
+        "prop.memorial_keepsake_case"
+      ],
+      "state_predicates": [
+        {
+          "op": "companion_state_is",
+          "companion": "char.ember",
+          "state": "permanently_dead"
+        }
+      ],
+      "outcome_or_purpose": "艾姆柏主纪念仪式与遗物交接：在避风木桩挂起双层铜网防风提灯与空铜牌，严守零亡者新声与零越界代演，并无缝移交灰炉镇世界主线至梅姨替代路径。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "仅在 char.ember 永久阵亡后触发；严格支持无负罪感拒绝（flag.mort.ember.ritual_opted_out）与便携纪念匣兜底。"
+      },
+      "fallback": {
+        "mode": "portable_prop_or_letter",
+        "behavior": "若身处恶劣维度或玩家不便立灯，可通过 prop.memorial_keepsake_case 随时安放双网提灯或无负罪感跳过。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "双层铜网方框提灯已妥善收进便携遗物纪念匣，不愿举办仪式亦可直接收妥全部工具继续行程。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "companion_id": "char.ember",
+      "memorial_ritual_zh": "在营地避风木桩拧牢一只铁挂钩，挂上艾姆柏亲手改造过双层细铜丝滤网的暖光方框黄铜提灯，木桩脚摆齐空铜牌、两块干火石与一撮粗盐。提灯在夜风里亮得匀净稳当，不晃眼也不灭；玩家可随时选择不办仪式直接收好装备赶路，绝无任何惩罚或责怪。",
+      "keepsake_prop_id": "prop.ember_lantern",
+      "unfinished_promises_handling_zh": "她刚把标题改了一半的《会歇息的城市》草图停在最后一道炭笔尺寸线上；未完成的个人线静默关闭，绝不伪造她生前自己尚不知情的暗管遗书，亦不替她代演与灰炉镇老霍克、父亲老耿的私人和解。灰炉镇暗管物理实证与降载主线由提灯互助社梅姨无缝接手。",
+      "opt_out_refusal_allowed": true,
+      "opt_out_guilt_free": true,
+      "survivor_reactions": [
+        {
+          "surviving_companion": "char.aria",
+          "reaction_zh": "铁挂钩我复查了两遍，受力很稳。刚才记清单时顺手把这盏双网灯写成‘待换灯芯’了……写完才想起来，往后得我自己记着去买细铜丝。",
+          "returning_home_note_zh": "东西点齐了，一共四格装备都在包里。天黑前还能走两里平路，咱们先出发。"
+        },
+        {
+          "surviving_companion": "char.lyra",
+          "reaction_zh": "灯网里一点风声都没漏进去。她上月教过我辨认铜丝粗细号数，可我只记了一半——今晚回营趁还记得，先抄在普通纸上。",
+          "returning_home_note_zh": "你想直接收起提灯吗？……好，我把匣子放进干布袋了，走吧。"
+        }
+      ],
+      "zero_survivor_solo_variant_zh": "暖黄灯光照亮脚下三格青石，风穿过双层铜丝网只发出一声极轻的叹息。你独自扣上便携纪念匣，传讯频道再无爽朗的打趣声；接下来去灰炉镇拧紧阀门还是先回营地歇脚，都由你亲手决定。",
+      "journal_secret_leak_forbidden": true,
+      "replacement_quest_hooks": [
+        "quest.world.ch03_cinderhearth_tremor",
+        "quest.world.xover_ember_stop_lever",
+        "quest.world.ending.aria_lyra",
+        "quest.world.ending.solo_cartographer"
+      ],
+      "offline_lines": [
+        {
+          "speaker": "narrator",
+          "line_zh": "方框黄铜提灯挂在避风木桩上，暖黄灯焰在双层铜网后纹丝不动；桩脚放着空铜牌、两块干火石与一撮盐。",
+          "emotional_state": "grieving"
+        },
+        {
+          "speaker": "char.aria",
+          "line_zh": "灯油加满了，挂钩也卡牢了。不想办仪式就先收着，按你自己的步子来。",
+          "emotional_state": "calm"
+        },
+        {
+          "speaker": "char.lyra",
+          "line_zh": "灯还稳稳亮着。我们把该走的路走踏实，就够了。",
+          "emotional_state": "quiet_companionable"
+        }
+      ]
+    },
+    {
+      "id": "mort.memorial.ember_workshop_homecoming",
+      "record_kind": "mort_memorial",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.memorial.ember_workshop_homecoming",
+      "owner": "@mortality-designer",
+      "priority": "P1",
+      "dependencies": [
+        "char.ember",
+        "mort.memorial.ember_hearth_lantern",
+        "world.doc.field_post_memorial_tag"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "companion_state_is",
+              "companion": "char.ember",
+              "state": "permanently_dead"
+            },
+            {
+              "op": "flag",
+              "flag_id": "flag.mort.ember.homecoming_visited",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "艾姆柏阵亡后首次重返旧营地工作台/工坊：看见按号擦油归位的开口扳手组、涂过松节油的无声门轴与未烤的生栗子，克制收束日常羁绊。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "仅在玩家于艾姆柏阵亡后首次重返营地工作台触发一次，完成后置 flag.mort.ember.homecoming_visited=true。"
+      },
+      "fallback": {
+        "mode": "portable_prop_or_letter",
+        "behavior": "若旧工作台已搬迁，可在任意营地工作台或检视 prop.ember_wrench_kit 时静默触发，亦可随时跳过。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "从六号到十四号的开口扳手与三角钢锉都按号擦得发亮挂在皮环上，门轴涂过松节油，推开时安静无声。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "companion_id": "char.ember",
+      "memorial_ritual_zh": "推开旧营地木门时，门轴因为她生前顺手点过松节油而丝滑无声。工作台上的草纸堆依然像只鸟窝，旁边的开口扳手与三角钢锉却照着马洛师傅的规矩按号擦油挂得笔直，炭盆边的小陶碗里还放着几颗生栗子。玩家可带走整套工具、留在原处，或直接跳过继续干活。",
+      "keepsake_prop_id": "prop.ember_wrench_kit",
+      "unfinished_promises_handling_zh": "折叠小推车与安全停机杆的铅笔草图保留在工作台一角，不包含任何亡后新添字句；涉及艾姆柏的跨同伴支线已无缝切换至艾莉娅与莉拉的独立工匠草图兜底路线。",
+      "opt_out_refusal_allowed": true,
+      "opt_out_guilt_free": true,
+      "survivor_reactions": [
+        {
+          "surviving_companion": "char.aria",
+          "reaction_zh": "连门轴她都顺手上了松节油。扳手我补擦了一遍防锈油，先按号挂回架上了；钥匙留在门框钉上。",
+          "returning_home_note_zh": "别勉强自己把台面收拾干净——留着或者收起来，都没关系。"
+        },
+        {
+          "surviving_companion": "char.lyra",
+          "reaction_zh": "图纸角上用红炭标着停机杆的位置，写得特别清楚。人不在了，但这些让后来人安心停下来的记号还留着。",
+          "returning_home_note_zh": "草图我拿溪石压稳了。咱们先歇口气吧。"
+        }
+      ],
+      "zero_survivor_solo_variant_zh": "安静的工坊里没有扳手叮当声，只听见屋外水车匀称地敲出四拍水声。你伸手抚过按号排齐的开口扳手，可以把它们带在身上继续修桥建屋，也可以合上门安静离开。",
+      "journal_secret_leak_forbidden": true,
+      "replacement_quest_hooks": [
+        "quest.aria.sq13_side_ember_drainage_bet",
+        "quest.lyra.sq14_side_ember_thermal_sketch",
+        "quest.world.ending.aria_only",
+        "quest.world.ending.lyra_only"
+      ],
+      "offline_lines": [
+        {
+          "speaker": "environment",
+          "line_zh": "涂过松节油的木门无声滑开，工作台边按号擦亮的扳手与三角钢锉映着微弱炉光，陶碗里还留着几颗生栗子。",
+          "emotional_state": "quiet_companionable"
+        },
+        {
+          "speaker": "char.aria",
+          "line_zh": "工具都好好的，一个没少。想带走还是留在这儿，随你。",
+          "emotional_state": "grieving"
+        }
+      ]
+    },
+    {
+      "id": "mort.memorial.lyra_star_cairn",
+      "record_kind": "mort_memorial",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.memorial.lyra_star_cairn",
+      "owner": "@mortality-designer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "mort.state.permanently_dead",
+        "world.doc.field_post_memorial_tag",
+        "world.lore.taboos_field_etiquette",
+        "world.lore.solo_triangulation_method",
+        "prop.memorial_keepsake_case"
+      ],
+      "state_predicates": [
+        {
+          "op": "companion_state_is",
+          "companion": "char.lyra",
+          "state": "permanently_dead"
+        }
+      ],
+      "outcome_or_purpose": "莉拉主纪念仪式（精确对齐 scenario_runner.py）：安放熄灭失光的青蓝星晶立方、细羽蕨叶与空铜牌；绝对执行 strict_no_posthumous_leak，永不借遗物、星图或幸存者猜测泄露其个人秘密。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "与 scenario_runner.py Suite 4 严格同 ID（mort.memorial.lyra_star_cairn）；若莉拉永久阵亡，严禁泄露任何未解锁的 author_only 个人身世与星图扉页秘密。"
+      },
+      "fallback": {
+        "mode": "portable_prop_or_letter",
+        "behavior": "若身处末地/险地或玩家不愿立石，可通过 prop.memorial_keepsake_case 妥善收存熄光星晶与合扣册子，或完全无负罪感拒绝哀悼仪式。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "熄灭微光的青蓝星晶与彻底合扣的厚皮簿子已静默封入便携遗物纪念匣；不举行仪式亦无任何惩罚。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "companion_id": "char.lyra",
+      "memorial_ritual_zh": "在高地避风石台或营地石角垒起一小座端正的石堆，挂上无字空铜牌，摆放两块干火石、一小撮粗盐、那枚已彻底熄光不再悬浮的青蓝星晶立方，以及她帽带里常夹着的一片细羽蕨叶。严守不撬私物之戒，不对她生前未言明的过往做任何臆测；玩家可随时无负罪感拒绝或跳过此仪式。",
+      "keepsake_prop_id": "prop.lyra_star_crystal",
+      "unfinished_promises_handling_zh": "莉拉的自书星图册自确认永久阵亡当刻即永久停笔合扣，绝不自动翻页或浮字，绝不泄露任何生前未公开的身世真相或扉页休眠协议。世界主线第六章无风之镜直接绕过活体专属交叉节点衔接至第七章营地夜议，依靠六证链与公共换算简表公平收束，不阻塞任何结局。",
+      "opt_out_refusal_allowed": true,
+      "opt_out_guilt_free": true,
+      "survivor_reactions": [
+        {
+          "surviving_companion": "char.aria",
+          "reaction_zh": "她生前最讲究分寸，别人的信不拆，别人没开口的事不问。她自己没来得及说出口的过往，我们同样不翻、不猜——只记住她陪咱们走过的路、泡过的热大麦茶，就够了。",
+          "returning_home_note_zh": "那本合拢的厚皮册子我包了两层蜡油布收妥，连铜扣都没碰。你若此刻不想多留，咱们立刻走。"
+        },
+        {
+          "surviving_companion": "char.ember",
+          "reaction_zh": "她以前连星晶太亮怕晃着我睡觉，都要专门折个油纸罩子套上。现在不亮了，摸着只像块沾露水的凉石……走吧，别让人家连歇着都不清净。",
+          "returning_home_note_zh": "不立石堆也没关系，规矩本来就是给活人留余地的。"
+        }
+      ],
+      "zero_survivor_solo_variant_zh": "头顶夜空依然悬着十二颗清晰的主星。你把失去微光的青蓝星晶立方与彻底沉静的厚皮册子放进便携遗物纪念匣，或独自垒好石堆。石台静寂无风，没有突兀的浮字，也没有谁替她续写未尽之言。",
+      "journal_secret_leak_forbidden": true,
+      "replacement_quest_hooks": [
+        "quest.world.ch06_windless_mirror",
+        "quest.world.ch07_triangulation_council",
+        "quest.world.ending.aria_ember",
+        "quest.world.ending.solo_cartographer"
+      ],
+      "offline_lines": [
+        {
+          "speaker": "narrator",
+          "line_zh": "星石堆前挂着光洁的空铜牌，失去微光的青蓝晶块静静卧在细羽蕨叶旁，厚棕皮星图册铜扣紧闭，再无新墨。",
+          "emotional_state": "grieving"
+        },
+        {
+          "speaker": "char.aria",
+          "line_zh": "按协会戒律，我们不撬她合上的册子，也不替她猜没说出口的事。收好东西，随时可以走。",
+          "emotional_state": "calm"
+        },
+        {
+          "speaker": "char.ember",
+          "line_zh": "石头垒稳了。你要是累了不想办仪式，咱们直接回营烧壶热水。",
+          "emotional_state": "quiet_companionable"
+        }
+      ]
+    },
+    {
+      "id": "mort.memorial.lyra_teacup_homecoming",
+      "record_kind": "mort_memorial",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.memorial.lyra_teacup_homecoming",
+      "owner": "@mortality-designer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "mort.memorial.lyra_star_cairn",
+        "world.doc.field_post_memorial_tag"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "companion_state_is",
+              "companion": "char.lyra",
+              "state": "permanently_dead"
+            },
+            {
+              "op": "flag",
+              "flag_id": "flag.mort.lyra.homecoming_visited",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "莉拉阵亡后首次重返旧营地石桌：雨暮下并排的两只旧铁皮杯、普通压叶夹与永久合扣沉静的自书星图册（严格零泄密、零亡者新声）。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "仅在玩家于莉拉阵亡后首次重返雨棚石桌时触发一次，完成后置 flag.mort.lyra.homecoming_visited=true；严禁露出未解锁的个人秘密。"
+      },
+      "fallback": {
+        "mode": "portable_prop_or_letter",
+        "behavior": "若旧营地石桌不存在，可在雨暮营火旁或检视封存的 prop.lyra_self_writing_atlas 时静默触发，且绝不泄露任何私密条目。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "两只磕了小沿的旧铁皮杯静静摆在石桌上，合拢的厚棕皮星图册铜扣紧闭，只留生前已公开的寻常路记。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "companion_id": "char.lyra",
+      "memorial_ritual_zh": "细雨敲打避雨棚木檐，石桌上还并排放着两只旧铁皮茶杯，其中一只落了极淡的灰；普通木板压叶夹旁扣着彻底停笔的厚棕皮星图册，只保留生前已经公开的地形线，再无半分青墨渗出。玩家可收妥册子与茶杯、倒一杯热茶独自听雨，或直接跳过离去。",
+      "keepsake_prop_id": "prop.lyra_self_writing_atlas",
+      "unfinished_promises_handling_zh": "厚棕皮星图册在失去主人后彻底成为一本普通静默皮面簿，绝不自动补全六年前的空白，也不弹出任何隐藏扉页或遗书谜底；涉及莉拉的跨同伴观测支线改由生者按诚实虚线独立收尾。",
+      "opt_out_refusal_allowed": true,
+      "opt_out_guilt_free": true,
+      "survivor_reactions": [
+        {
+          "surviving_companion": "char.aria",
+          "reaction_zh": "纸受潮会发霉，我替她用干油布把合拢的册子包严实放到高架上了，没有翻开。棚里干爽，你先坐下暖暖手。",
+          "returning_home_note_zh": "想听会儿雨就听会儿，不想坐就走，都由你。"
+        },
+        {
+          "surviving_companion": "char.ember",
+          "reaction_zh": "她每次烧水都顺手多烫一只铁皮杯……我把落灰那只洗净晾火边了。今晚不赶工了，陪你坐会儿听雨？",
+          "returning_home_note_zh": "不爱闷在棚里的话，雨停了咱们立刻动身。"
+        }
+      ],
+      "zero_survivor_solo_variant_zh": "水壶渐渐发出低低的咕嘟声。你给自己倒了一杯微苦的热茶，把彻底沉静的厚棕皮册子与压叶夹放进干爽木箱。它生前本就回答不了人心，如今更安静地守着留白；棚外细雨绵密，明天的路依旧敞开。",
+      "journal_secret_leak_forbidden": true,
+      "replacement_quest_hooks": [
+        "quest.aria.sq14_side_lyra_unnamed_star_margin",
+        "quest.world.ch07_triangulation_council",
+        "quest.world.ending.aria_only",
+        "quest.world.ending.ember_only"
+      ],
+      "offline_lines": [
+        {
+          "speaker": "environment",
+          "line_zh": "檐水嗒嗒滴落石阶，石桌上的厚棕皮星图册铜扣紧闭，再无半点微光与墨迹，两只旧铁皮杯静静立在阴影里。",
+          "emotional_state": "quiet_companionable"
+        },
+        {
+          "speaker": "char.ember",
+          "line_zh": "我把杯子冲干净晾火边了。不急着干活，想歇就歇，想走我也随时背起工具囊。",
+          "emotional_state": "grieving"
+        }
+      ]
+    },
+    {
+      "id": "mort.fault.pathfinding_stuck_hazard",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.fault.pathfinding_stuck_hazard",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.healthy",
+        "mort.state.permanently_dead"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "拦截 AI 寻路卡墙窒息、实体挤压或在岩浆/仙人掌边缘原地抽搐震荡引发的非公平致命伤，即使在极限模式下也安全传送回玩家身侧而非判死。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "承接 @combat-behavior-designer 的 surv.recovery.pathfinding_failure 与 surv.recovery.stuck_oscillation 升级信号，严格运行于本地服务端刻。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "若玩家周围 6 格暂无安全落脚点，则退而将同伴安全回收至已登记营地或玩家最近记录的实心安全坐标。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "检测到寻路卡死或地形挤压故障，已自动将同伴安全移回你身侧。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "pathfinding_fault",
+      "is_unfair_engine_fault": true,
+      "resolution_policy": "safe_warp_to_owner",
+      "distinction_from_player_risk_zh": "仅当同伴处于非战斗跟随或绕路阶段、连续 60 刻位置位移小于 0.35 格并遭受卡墙窒息/实体挤压/边缘原地抽搐坠火时命中；若处于真实战斗中被敌怪推入岩浆或玩家主动带队强闯险地，则归为合法风险不予豁免。",
+      "expected_state_after_recovery": "active_follower",
+      "automated_test_assertions": [
+        "difficulty=hardcore + cause=pathing_fault -> companion_state != permanently_dead",
+        "recovery_policy == safe_warp_to_owner && llm_calls == 0",
+        "companion_inventory_conserved_without_duplication == true"
+      ]
+    },
+    {
+      "id": "mort.fault.unreliable_terrain_clip",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.healthy",
+        "mort.fault.pathfinding_stuck_hazard"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "拦截模组动态机械结构（升降梯/旋转装配体/移动平台）、活塞瞬时夹穿或异常碰撞箱导致的穿模窒息致命故障，防止第三方模组兼容问题吞掉同伴。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "承接 surv.recovery.unreliable_modded_terrain 升级信号，零硬编码特定模组，纯靠碰撞重叠与速度突变实证检测。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "连续 10 刻检测到实体嵌入动态/非常规碰撞箱且无敌怪攻击来源时，立刻赋予短暂穿模豁免并移回玩家最近实心安全格。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "检测到移动地形或非常规方块穿模挤压，已将同伴安全移至稳固地面。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "pathfinding_fault",
+      "is_unfair_engine_fault": true,
+      "resolution_policy": "safe_warp_to_owner",
+      "distinction_from_player_risk_zh": "区分于玩家故意带队走进已发出实证危险警告的模组粉碎机、激光阵或高热锅炉：仅当无明确敌意伤害来源且发生动态实体/移动结构穿模卡死时判定为引擎技术故障。",
+      "expected_state_after_recovery": "active_follower",
+      "automated_test_assertions": [
+        "moving_terrain_clip_in_hardcore -> safe_warp_to_owner && state == active_follower",
+        "zero_hardcoded_third_party_mod_dependency == true"
+      ]
+    },
+    {
+      "id": "mort.fault.void_pathing_bug",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.fault.void_pathing_bug",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.healthy",
+        "mort.fault.void_combat_knockback"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "拦截无战斗击退情况下 AI 寻路算错边沿、区块缝隙或末地出生黑曜石台滑步引起的非公平虚空坠落，安全拉回玩家最近实心立足点。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "承接 surv.recovery.void_pathing_rescue；在实体跌破维度最低安全 Y 阈值前（如 y < minBuildHeight - 4）若最近 60 刻无敌对击退且非玩家强行领入无护栏战斗桥，立即安全传送回玩家最后实心坐标。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "若玩家当前也悬空，则安全回收至该维度最近稳固平台或主世界营地。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "检测到虚空边缘寻路失步，已将同伴安全拉回稳固地面。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "void_fall",
+      "is_unfair_engine_fault": true,
+      "resolution_policy": "safe_warp_to_owner",
+      "distinction_from_player_risk_zh": "仅涵盖无敌怪击退且无玩家明示强闯行为时的寻路越界、传送落地偏出黑曜石台或区块边界穿落；若由末影龙冲撞、潜影贝漂浮跌落或敌怪击退推下虚空，则归属 mort.fault.void_combat_knockback 走合法风险规则。",
+      "expected_state_after_recovery": "active_follower",
+      "automated_test_assertions": [
+        "difficulty=hardcore + cause=void_pathing_bug -> outcome == fair_fault_recovery && state == active_follower",
+        "last_60_ticks_hostile_knockback == false -> safe_warp_to_owner"
+      ]
+    },
+    {
+      "id": "mort.fault.portal_transition_desync",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.fault.portal_transition_desync",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.healthy"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "保护主世界/下界/末地/模组维度传送门跨维同步：消除落地卡进黑曜石门框窒息、落入传送门旁岩浆湖及区块加载竞态被怪偷袭造成的冤枉死亡。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "承接 surv.recovery.portal_transit_safety，并与 surv.rule.portal_pad_safety / surv.recovery.void_pathing_rescue 全线统一为 100 ticks（5 秒）无伤跨维到达同步保护与安全立足垫搜索（DEC-009 / GP-008）。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "若目标传送门四周无安全站立格，则暂存同伴于跨维安全缓冲并落在玩家脚边首个稳固实心方块上。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "跨维传送门同步完成，已为同伴寻得安全落脚位置。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "portal_transition",
+      "is_unfair_engine_fault": true,
+      "resolution_policy": "safe_warp_to_owner",
+      "distinction_from_player_risk_zh": "仅保护维度切换及落地后 5 秒加载同步窗内的失步、门框窒息与落地瞬间岩浆/偷袭；同步窗结束后玩家主动领队离开传送门平台迎战下界或末地敌怪，则按正常难度规则结算。",
+      "expected_state_after_recovery": "active_follower",
+      "automated_test_assertions": [
+        "difficulty=hardcore + cause=portal_desync -> outcome == fair_fault_recovery && state != permanently_dead",
+        "portal_arrival_grace_ticks == 100 && no_obsidian_suffocation == true"
+      ]
+    },
+    {
+      "id": "mort.fault.player_disconnect_freeze",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.downed"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "在玩家客户端掉线、程序崩溃或退出多人服的瞬间立即冻结同伴伤害与倒地救援计时，杜绝断线重连期间同伴在无人操作时白白死去。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "承接 surv.recovery.owner_disconnect_suspend；玩家重新上线并完成场景加载后给予 40 ticks（2 秒）重连缓冲再恢复倒计时。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "断线瞬间立刻将剩余 downed_ticks 刷盘至 Overworld SavedData 并暂停实体受击。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "检测到连接中断，同伴状态与救援倒计时已安全冻结，重连后将原样恢复。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "disconnect",
+      "is_unfair_engine_fault": true,
+      "resolution_policy": "freeze_rescue_timer",
+      "distinction_from_player_risk_zh": "断线属于不可控网络或客户端中断，绝不扣除倒地秒数；但重连后系统绝不把原本已消耗的倒计时重置回满，避免拔网线无限续命的漏洞。",
+      "expected_state_after_recovery": "downed",
+      "automated_test_assertions": [
+        "owner_disconnected == true -> downed_timer_delta == 0 && damage_blocked == true",
+        "reconnect_preserves_exact_remaining_ticks_without_reset == true"
+      ]
+    },
+    {
+      "id": "mort.fault.chunk_unload_suspend",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.downed"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "当同伴所在区块卸载或存档保存重载时，严格挂起倒地倒计时与环境伤害并精确持久化剩余刻数，彻底消除后台静默失联与离线扣秒。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "承接 surv.recovery.chunk_unload_suspend；严格对齐 Suite 4 s4_fault_chunk_unload 与 s4_fault_save_reload。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "区块卸载瞬间挂起刻递减并写入持久化快照；重新加载区块或读档后按原样剩余刻数继续。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "同伴所在区块已安全挂起，重载区块或重读存档后将精确恢复原有状态与剩余倒计时。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "chunk_unload",
+      "is_unfair_engine_fault": true,
+      "resolution_policy": "defer_until_chunk_loaded",
+      "distinction_from_player_risk_zh": "区块超出模拟距离或存档关闭期间绝不后台流逝倒计时；若区块处于正常加载且玩家人在附近未去施救，则计时按活跃服务器刻照常递减。",
+      "expected_state_after_recovery": "downed",
+      "automated_test_assertions": [
+        "chunk_loaded == false -> ticks_advanced == 0 && downed_timer_unchanged == true",
+        "save_and_reload -> exact_companion_state_and_remaining_ticks_preserved == true"
+      ]
+    },
+    {
+      "id": "mort.fault.server_pause_freeze",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.downed"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "确保单人按 ESC 暂停或服务端停刻期间倒地计时完全静止，严格采用 local_server_tick 而非系统墙钟时间。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "承接 surv.recovery.pause_freeze；严格对齐 Suite 4 s4_fault_pause 与 pause_safe=true 契约。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "暂停状态下跳出全部倒计时递减与救援超时检测逻辑。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "游戏暂停期间救援倒计时已自动冻结。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "server_pause",
+      "is_unfair_engine_fault": true,
+      "resolution_policy": "freeze_rescue_timer",
+      "distinction_from_player_risk_zh": "玩家暂停去接电话、查合成表或离开电脑绝不消耗 1 刻救援时间；取消暂停后立即从精确原刻继续，既不吃秒也不白送额外时间。",
+      "expected_state_after_recovery": "downed",
+      "automated_test_assertions": [
+        "paused == true + wall_clock_elapsed_sec == 600 -> downed_timer_delta == 0",
+        "timer_authority == local_server_tick && pause_safe == true"
+      ]
+    },
+    {
+      "id": "mort.fault.server_tick_lag_spike",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.healthy",
+        "mort.state.injured",
+        "mort.state.downed"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "在服务端发生严重掉帧或 GC 停顿毛刺（单刻停顿 >250ms 或持续 MSPT >120ms）时冻结倒地读秒与回弹连段伤害堆积，并在恢复平滑后严格保持故障前原状态（健康保持 active_follower，倒地保持 downed 且保留原剩刻数，绝不误伤健康同伴或跳过施救读条白嫖拉起）。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "承接 surv.recovery.lag_spike_guard，阈值与 @combat-behavior-designer 严格对齐（MSPT >120ms / 单刻停顿 >250ms），恢复遵循 preserve_pre_fault_state（DEC-009 / GP-003）。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "卡顿窗口内暂停倒计时递减并合并截断异常批处理回弹伤害，恢复平稳帧率后严格还原故障前生命周期状态。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "检测到服务端卡顿毛刺，已临时冻结救援计时并维持故障前原状态。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "tick_lag",
+      "is_unfair_engine_fault": true,
+      "resolution_policy": "freeze_rescue_timer",
+      "distinction_from_player_risk_zh": "区分于平稳 20 TPS 下的真实高爆发围攻：仅在单刻停顿 >250ms 或连续 MSPT >120ms 时冻结计数并严格维持故障前状态（active_follower 不降级为 injured；downed 不绕过 3.5s/2.0s 施救读条直接恢复），恢复平稳后交还常规结算。",
+      "expected_state_after_recovery": "preserve_pre_fault_state",
+      "automated_test_assertions": [
+        "single_tick_stall_ms > 250 || rolling_mspt > 120 -> downed_timer_frozen == true",
+        "pre_fault_state == active_follower + lag_spike -> recovered_state == active_follower",
+        "pre_fault_state == downed(440_ticks) + lag_spike -> recovered_state == downed && remaining_ticks == 440",
+        "rubberband_stacked_damage_clamped_to_prevent_unfair_instakill == true"
+      ]
+    },
+    {
+      "id": "mort.fault.corrupt_state_reconstruct",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.mort.fault.corrupt_state_reconstruct",
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.recovering_at_camp",
+        "mort.state.permanently_dead"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "在实体 NBT 损坏、出现 NaN 坐标、非法枚举或存活着却实体失联时安全重建至营地；同时严守先查 death_events_processed 铁律，绝不借损坏修复静默复活亡者。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "承接 surv.recovery.corrupt_state_rebuild；重建前必须优先核对 Overworld SavedData 的 death_events_processed 账本。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "若同伴不在阵亡账本中则安全重建为 at_camp 并保全最近有效背包快照；若已在阵亡账本中则维持 permanently_dead 并清理残留幽灵实体。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "检测到异常实体数据，已按本存档持久化账本安全恢复状态（不会误杀生者，也不会静默复活亡者）。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "corrupt_state",
+      "is_unfair_engine_fault": true,
+      "resolution_policy": "reconstruct_safe_camp_state",
+      "distinction_from_player_risk_zh": "纯粹针对存档/实体数据损坏（NaN 血量、非法坐标、损坏枚举或未阵亡却丢失实体 UUID），与玩家在世界内承担的任何战斗或探索风险无关；且严格服从已记录的永久死亡账本，杜绝回档/修档穿帮复活。",
+      "expected_state_after_recovery": "at_camp",
+      "automated_test_assertions": [
+        "corrupt_nbt_and_not_in_death_ledger -> reconstructed_state == at_camp",
+        "corrupt_nbt_and_in_death_ledger -> state == permanently_dead && no_silent_resurrection == true"
+      ]
+    },
+    {
+      "id": "mort.fault.duplicate_death_packet",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.permanently_dead"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "幂等拦截同刻多发致命伤、模组兼容二次死亡钩子、网络重传或读档重放造成的重复死亡事件，保证零双倍装备、零重复纪念碑、零重复哀悼通知。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "通过 death_events_processed 与 custody:<save_id>:<companion_id>:death_v1 双重持久化幂等键守卫，对齐 Suite 4 s4_fault_duplicate_death。"
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "查到该同伴已在 death_events_processed 中时静默返回 duplicate_death_ignored，不产生任何物品或纪念碑副作用。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "duplicate_death_packet",
+      "is_unfair_engine_fault": true,
+      "resolution_policy": "idempotent_dedup_ignore",
+      "distinction_from_player_risk_zh": "首次合法死亡已正常按难度生效，本规则仅拦截针对同一已故同伴的第二次及后续重复死亡通知，避免技术重发破坏存档经济与哀悼体验。",
+      "expected_state_after_recovery": "permanently_dead",
+      "automated_test_assertions": [
+        "second_death_event_same_companion -> outcome == duplicate_death_ignored",
+        "memorial_count == 1 && custody_transfer_count == 1 && item_duplication == 0"
+      ]
+    },
+    {
+      "id": "mort.fault.legitimate_combat_damage",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.mode.casual",
+        "mort.mode.adventure",
+        "mort.mode.hardcore",
+        "mort.state.downed",
+        "mort.state.permanently_dead"
+      ],
+      "state_predicates": [
+        {
+          "op": "in_combat",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "界定合法战斗致命伤：同伴在正常寻路与平稳模拟下承受敌对近战、远程、爆炸或 Boss 攻击归零，严格按当前存档难度结算，绝不暗中免死。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Casual -> recovering_at_camp；Adventure -> downed（600 ticks 救援窗）；Hardcore -> 立即 permanently_dead。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线时由本地难度状态机按当前难度确定性流转，零云端参与。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "同伴在战斗中遭受致命打击，已按本存档难度规则结算。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "legitimate_combat_damage",
+      "is_unfair_engine_fault": false,
+      "resolution_policy": "apply_normal_difficulty_rules",
+      "distinction_from_player_risk_zh": "明确属于玩家主动参与的真实战斗风险（寻路有效、区块正常、无传送门同步故障、无服务端卡顿停顿）；按本存档事先披露的难度规则公平承担后果，保障冒险与极限模式的真实重量。",
+      "expected_state_after_recovery": "downed",
+      "automated_test_assertions": [
+        "casual + legitimate_combat_damage -> recovering_at_camp",
+        "adventure + legitimate_combat_damage -> downed(600_ticks)",
+        "hardcore + legitimate_combat_damage -> permanently_dead"
+      ]
+    },
+    {
+      "id": "mort.fault.legitimate_environmental_hazard",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.mode.casual",
+        "mort.mode.adventure",
+        "mort.mode.hardcore",
+        "mort.state.downed",
+        "mort.state.permanently_dead"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "界定合法环境险境致命伤：玩家主导深入岩浆、深井落石、高崖坠落、水下溺亡或已收到实证警示的模组陷阱导致同伴归零，按本存档难度正常结算。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "涵盖 Ch.3 深井落石与 Ch.5 炽脉热喷等真实险境；冒险模式岩浆海/深水倒地采用三级干岸兜底（GP-008）：先搜 12 格干岸 -> 再扩至 32 格实心岸沿 -> 若全为广阔岩浆海则锚回踏入液体前最后实心岸边坐标（或生成临时冷却浮石并熄火），确保 600 ticks 救援窗真实可达。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线由本地状态机直接判定环境风险归因并执行三级岸沿锚定与存档难度流转。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "同伴在险恶地形中受创倒下，已按本存档难度规则结算。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "legitimate_environmental_hazard",
+      "is_unfair_engine_fault": false,
+      "resolution_policy": "apply_normal_difficulty_rules",
+      "distinction_from_player_risk_zh": "与无端寻路卡墙或模组穿模相对：当同伴曾发出避险警示、处于玩家带队涉险行进或战斗波及跌入真实环境灾害（岩浆、跌落、溺水、塌方）时，视为真实冒险风险而非引擎故障；冒险模式超 12 格岩浆海通过 32 格/入水前实心岸沿兜底保障救援可行。",
+      "expected_state_after_recovery": "downed",
+      "automated_test_assertions": [
+        "adventure + player_led_lava_or_cave_collapse -> downed(600_ticks)",
+        "adventure + lava_sea_shore_distance > 12m -> downed_anchored_to_32m_or_last_solid_bank(600_ticks)",
+        "hardcore + legitimate_environmental_hazard -> permanently_dead"
+      ]
+    },
+    {
+      "id": "mort.fault.void_combat_knockback",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.mode.adventure",
+        "mort.mode.hardcore",
+        "mort.fault.void_pathing_bug",
+        "mort.state.permanently_dead"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "界定末地或空岛中的合法虚空击落风险：由敌怪击退（末影龙/潜影贝/敌对近战）或玩家领队硬闯无护栏战斗细桥所致，清晰区别于 AI 寻路失足（mort.fault.void_pathing_bug）。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "与 @combat-behavior-designer (#38/#85) 对齐（GP-008）：默认冒险模式下若 12 格内存在最近实心崖沿，则将倒地体锚回崖沿进入 downed（600 ticks 救援窗）；仅在全开阔无崖虚空或 Hardcore 模式下直接转为 permanently_dead，且装备经 camp_chest / player_inventory_or_parcel 零丢失托管；Casual 安全回营。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "冒险有崖沿时锚回崖沿开启救援窗；无崖虚空或极限永逝时自动跳过无法生成的虚空纪念匣，将全部装备零丢失路由至 camp_chest 或 player_inventory_or_parcel。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "同伴在虚空战况中被击落，已按当前难度与崖沿条件结算并保障随身装备安全保管。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "void_fall",
+      "is_unfair_engine_fault": false,
+      "resolution_policy": "apply_normal_difficulty_rules",
+      "distinction_from_player_risk_zh": "最近 60 刻内存在明确敌对击退伤害记录（且已过 100 ticks 跨维到达保护窗），或玩家不顾警示带队走上无护栏战斗虚空细桥导致跌落，属于真实高危探索代价而非寻路 Bug；按模式与崖沿条件分支结算并保障装备零丢失。",
+      "expected_state_after_recovery": "downed",
+      "automated_test_assertions": [
+        "casual + hostile_void_knockback -> recovering_at_camp",
+        "adventure + hostile_void_knockback + ledge_within_12m -> downed_on_ledge(600_ticks)",
+        "adventure + hostile_void_knockback + no_ledge_open_void -> permanently_dead && custody_target_in_(camp_chest,player_inventory_or_parcel)",
+        "hardcore + hostile_void_knockback -> permanently_dead && custody_target_in_(camp_chest,player_inventory_or_parcel)"
+      ]
+    },
+    {
+      "id": "mort.fault.rescue_window_expired",
+      "record_kind": "mort_fault",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@mortality-designer",
+      "priority": "P0",
+      "dependencies": [
+        "mort.mode.adventure",
+        "mort.state.downed",
+        "mort.state.permanently_dead"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "difficulty_is",
+              "difficulty": "adventure"
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "界定冒险模式下可见倒地救援窗（600 活跃服务器刻）因施救遭合法打断或玩家战略撤退而自然归零的确定性永逝结算。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "对齐 Suite 4 s4_adventure_interrupted_rescue_loss；仅在未暂停、区块已加载、未断线且非卡顿毛刺的真实活跃刻归零时触发，不可逆转入 permanently_dead。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "倒计时归零当刻原子性提交 permanently_dead、写入去重账本、移交装备并关闭新鲜语音通道，零云端依赖。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "救援倒计时已尽，同伴在本存档永久长眠。装备已安全移交，传讯呼号永久静默。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_category": "legitimate_combat_damage",
+      "is_unfair_engine_fault": false,
+      "resolution_policy": "apply_normal_difficulty_rules",
+      "distinction_from_player_risk_zh": "整个 600 刻窗口期间无暂停、无卸载、无断线、无卡顿吃秒；因敌势过猛撤退保命或施救屡次遭合法击退打断致超时，属于冒险模式核心的真实抉择后果，绝不责怪玩家亦不静默复活。",
+      "expected_state_after_recovery": "permanently_dead",
+      "automated_test_assertions": [
+        "adventure + downed(600_ticks) + step_active_ticks(600) -> permanently_dead",
+        "attempt_resurrect_after_expiry -> blocked_reason == no_silent_resurrection"
+      ]
+    }
+  ]
+}

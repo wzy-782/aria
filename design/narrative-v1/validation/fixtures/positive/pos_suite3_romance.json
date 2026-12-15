@@ -1,0 +1,7 @@
+{
+  "fixture_id": "pos.suite3.friendship_and_romance",
+  "friendship_reward_parity": true,
+  "adult_consent_required": true,
+  "no_pressure_boundary_id": "rom.boundary.no_pressure",
+  "leads": ["char.aria", "char.ember", "char.lyra"]
+}

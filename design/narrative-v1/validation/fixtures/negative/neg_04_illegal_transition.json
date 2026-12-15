@@ -1,0 +1,29 @@
+{
+  "records": [
+    {
+      "id": "mort.state.broken_transitions",
+      "fallback": {"mode": "deterministic_local_action", "behavior": "Local rule", "offline_safe": true},
+      "transitions": [
+        {
+          "domain": "mortality",
+          "from_state": "permanently_dead",
+          "to_state": "active_follower",
+          "note": "Deliberately illegal silent resurrection"
+        },
+        {
+          "domain": "romance",
+          "from_state": "friendship_only",
+          "to_state": "committed_romance",
+          "romance_enabled": false,
+          "note": "Deliberately illegal romance while disabled"
+        },
+        {
+          "domain": "quest",
+          "from_state": "completed",
+          "to_state": "available",
+          "note": "Deliberately illegal completed-quest reset"
+        }
+      ]
+    }
+  ]
+}

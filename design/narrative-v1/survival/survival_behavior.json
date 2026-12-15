@@ -1,0 +1,1658 @@
+{
+  "schema_version": "1.0.0",
+  "collection_id": "surv.local_survival_ai.v1",
+  "records": [
+    {
+      "id": "surv.profile.aria",
+      "record_kind": "surv_profile",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.profile_aria",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "prop.aria_brass_compass",
+        "prop.aria_field_map",
+        "prop.aria_map_satchel"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.aria",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "艾莉娅（野外制图师）的本地确定性战斗与生存配置：谨慎控距（4-8格高地侧翼）、高悬崖与苦力怕避险权重、40%血量战术撤退（65%滞回恢复），并在玩家拉人时优先举盾遮挡侧翼击退。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "纯本地服务端 tick 驱动的生存参数档位，零云端依赖、零每刻推理。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "后端离线或静默时完全依赖本地 PathfinderMob 目标栈执行控距、举盾、避险、撤退与施救护卫。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "先退一步稳住脚下，我替你看着侧翼。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "companion_id": "char.aria",
+      "risk_tolerance_0_to_1": 0.38,
+      "retreat_health_pct": 0.4,
+      "danger_avoidance_tags": [
+        "lava",
+        "cliff_drop",
+        "void_edge",
+        "creeper_fuse",
+        "drowning",
+        "fall_damage",
+        "fire_spread",
+        "powder_snow",
+        "modded_hazard_empirical",
+        "unstable_falling_block"
+      ],
+      "regroup_distance_blocks": 14,
+      "rescue_priority_order": [
+        "clear_immediate_lethal_hazard",
+        "shield_player_rescuing",
+        "stabilize_downed_teammate",
+        "escort_injured_to_cover",
+        "regroup_with_player"
+      ],
+      "cloud_independent": true,
+      "zero_per_tick_llm": true
+    },
+    {
+      "id": "surv.profile.ember",
+      "record_kind": "surv_profile",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.profile_ember",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "prop.ember_goggles",
+        "prop.ember_lantern",
+        "prop.ember_wrench_kit"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.ember",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "艾姆柏（矿镇工程师）的本地确定性战斗与生存配置：近中程前压（1.5-4.5格击退打断）、28%血量强制停机撤退（55%滞回恢复），优先在玩家施救时前顶挡刀清场，同时恪守不跳岩浆与虚空的保命底线。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "纯本地服务端 tick 驱动的前压抗压与停机红线参数档位，绝不委托云端决策。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线状态下按本地近战击退、提灯暗角警戒、28%停机撤离与倒地周界护卫目标栈稳定运行。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "退半步别硬扛，我把前面这只顶出去！",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "companion_id": "char.ember",
+      "risk_tolerance_0_to_1": 0.68,
+      "retreat_health_pct": 0.28,
+      "danger_avoidance_tags": [
+        "lava",
+        "void_edge",
+        "creeper_fuse",
+        "drowning",
+        "fall_damage",
+        "suffocation_crush",
+        "modded_hazard_empirical",
+        "kinetic_crush_hazard",
+        "high_voltage_or_heat_modded"
+      ],
+      "regroup_distance_blocks": 18,
+      "rescue_priority_order": [
+        "bodyblock_and_knockback_for_player_rescue",
+        "guard_downed_teammate_perimeter",
+        "clear_immediate_lethal_hazard",
+        "stabilize_downed_teammate",
+        "tactical_disengage_and_regroup"
+      ],
+      "cloud_independent": true,
+      "zero_per_tick_llm": true
+    },
+    {
+      "id": "surv.profile.lyra",
+      "record_kind": "surv_profile",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.profile_lyra",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "prop.lyra_star_crystal",
+        "prop.lyra_self_writing_atlas",
+        "prop.lyra_pointed_hat"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.lyra",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "莉拉（星图学者）的本地确定性战斗与生存配置：中远程视线压制（6-12格）、高毒云与魔法范围避险权重、35%血量掩体回血（60%滞回恢复），并在玩家拉人时优先压制远程打断火力。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "纯本地服务端 tick 驱动的中远程压制与异常环境边界规避档位，零每刻推理。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线模式下独立运行中远控距、远程火力压制、范围毒雾规避与倒地稳态护持。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "高处有远程瞄着，你先走位，我来压住它。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "companion_id": "char.lyra",
+      "risk_tolerance_0_to_1": 0.45,
+      "retreat_health_pct": 0.35,
+      "danger_avoidance_tags": [
+        "lava",
+        "cliff_drop",
+        "void_edge",
+        "creeper_fuse",
+        "drowning",
+        "fall_damage",
+        "wither_or_magic_aoe",
+        "dragon_breath_or_cloud",
+        "modded_hazard_empirical",
+        "unstable_portal_frame"
+      ],
+      "regroup_distance_blocks": 16,
+      "rescue_priority_order": [
+        "suppress_ranged_interrupters",
+        "stabilize_downed_teammate",
+        "shield_player_rescuing",
+        "clear_immediate_lethal_hazard",
+        "regroup_with_player"
+      ],
+      "cloud_independent": true,
+      "zero_per_tick_llm": true
+    },
+    {
+      "id": "surv.rule.combat_interrupt_banter",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_combat_interrupt_banter",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "最高战斗中断规则（Rank 10）：一旦进入战斗或遭遇致命威胁，同刻立即静音并挂起所有共享闲聊、营地日常与在途云端对话请求，丢弃迟到回复。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "与 party.rule.anti_interruption_turn_taking 对齐；通过 CancellationRequest 取消在途请求。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线或静音下同样于 0 刻延迟清空日常闲聊气泡并切换戒备姿态，静音模式不输出任何文本气泡。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "combat_interrupt",
+      "priority_rank": 10,
+      "trigger_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "in_combat",
+              "expected": true
+            },
+            {
+              "op": "flag",
+              "flag_id": "surv.hazard.immediate_lethal",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "local_behavior_zh": "战斗或致命危险触发当刻立刻清空非紧急闲聊气泡、向桥接层发送 CancellationRequest 取消在途云端生成、要求客户端在 150ms 内完成日常道具动画收拢，并锁定低优先级闲聊直至完全脱战满 100 刻；若未静音且冷却就绪，仅允许 1 名最相关同伴发出不超过 24 字的本地离线短警报。",
+      "interrupts_categories": [
+        "dialogue_banter",
+        "ambient_routine",
+        "camp_idle",
+        "pending_cloud_reply",
+        "look_at_player"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.rule.lethal_hazard_avoidance",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_lethal_hazard_avoidance",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "原版致命环境即时避险规则（Rank 12）：对岩浆、悬崖跌落、虚空边缘、苦力怕引信、水下溺水与致命高空坠落执行局部紧急脱离，优先级高于任何跟随、驻守或对话。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "基于本地服务端方块与实体几何探测，绝不擅自破坏或放置玩家世界方块。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线全程按本地碰撞与流体检测执行后撤、上浮换气与绕崖操作。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "当心脚下，先退回实心石面！",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "danger_avoidance",
+      "priority_rank": 12,
+      "trigger_predicates": [
+        {
+          "op": "flag",
+          "flag_id": "surv.hazard.immediate_lethal",
+          "expected": true
+        }
+      ],
+      "local_behavior_zh": "检测到 1.5 格内岩浆/火焰、悬崖落差大于 4 格、虚空边界、膨胀中的苦力怕（4.5 格内）、或水下氧气低于 40% 时，立刻抢占寻路向安全实心格撤离或上浮换气；苦力怕避险距离不小于 6.5 至 7.5 格且优先远离玩家箱子与倒地队友；STAY 模式下允许 3 至 6 格局部躲避并在脱险后自动返位。",
+      "interrupts_categories": [
+        "follow_stay_command",
+        "formation_spacing",
+        "dialogue_banter",
+        "ambient_routine",
+        "camp_idle"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.rule.modded_hazard_empirical",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_modded_hazard_empirical",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "第三方模组危害单界实证规避规则（Rank 15）：不硬编码必装模组，首次在当前存档实测到未知模组方块/流体/装置持续伤害时止损脱出并写入按 save_id 隔离的经验避险黑名单。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "经验黑名单严格绑定 AriaWorldData.saveId，绝不跨存档泄露，也不破坏玩家模组机械。"
+      },
+      "fallback": {
+        "mode": "honest_uncertainty_line",
+        "behavior": "对未验证模组伤害立即本地避让并按单界实证口吻发出可选离线警示，绝不编造该模组机制名称。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "前面这片地面有未测过的异常灼伤反应，先绕开两格再试。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "danger_avoidance",
+      "priority_rank": 15,
+      "trigger_predicates": [
+        {
+          "op": "flag",
+          "flag_id": "surv.hazard.unknown_modded_damage_observed",
+          "expected": true
+        }
+      ],
+      "local_behavior_zh": "当同伴受到非原版预设清单来源的连续 2 次伤害或单次不低于 15% 最大生命值的环境伤害时，首次触发保底 1 HP 弹回安全格止损，并将对应方块/流体/实体类型登记入当前存档 save_id 的经验避险缓存（寻路惩罚 +250、避让半径 2.5 至 4 格）；仅在场目击同伴立即习得，后续若玩家加盖安全覆盖层则自动恢复通行。",
+      "interrupts_categories": [
+        "follow_stay_command",
+        "formation_spacing",
+        "dialogue_banter",
+        "ambient_routine",
+        "camp_idle"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.rule.health_retreat_hysteresis",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_health_retreat_hysteresis",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra"
+      ],
+      "state_predicates": [
+        {
+          "op": "in_combat",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "基于血量与滞回带宽的战术撤退与回血举盾规则（Rank 18）：按各角色撤退阈值拉扯掩体并要求回血至滞回恢复线后再返场，消除阈值边缘反复横跳。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "entity_nbt",
+        "llm_may_mutate_state": false,
+        "notes": "艾莉娅 40%/65%、艾姆柏 28%/55%、莉拉 35%/60%；自备回血不擅动玩家箱子。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线执行确定性掩体寻找、侧身举盾与滞回回血状态机。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "血线压得太低了，我退掩体后缓一口气马上回位。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "health_retreat",
+      "priority_rank": 18,
+      "trigger_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "stat_lte",
+              "target": "char.aria",
+              "stat": "health_pct",
+              "value": 40
+            },
+            {
+              "op": "stat_lte",
+              "target": "char.ember",
+              "stat": "health_pct",
+              "value": 28
+            },
+            {
+              "op": "stat_lte",
+              "target": "char.lyra",
+              "stat": "health_pct",
+              "value": 35
+            }
+          ]
+        }
+      ],
+      "local_behavior_zh": "生命值跌破对应角色撤退阈值且当前未承担紧急救援挡刀任务时，切入战术撤退：侧身举盾或击退拉开 3 至 6 格、退至玩家身后或实心掩体后连续 30 刻未受击开始回血；仅当血量回升至滞回恢复线（65%/55%/60%）且脱离毒云或燃烧后才重回交战；遇紧急救援可下探至特例底线（22%/18%/25%）。",
+      "interrupts_categories": [
+        "combat_engage",
+        "follow_stay_command",
+        "formation_spacing",
+        "dialogue_banter",
+        "ambient_routine"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.rule.downed_self_lockout",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_downed_self_lockout",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra"
+      ],
+      "state_predicates": [
+        {
+          "op": "difficulty_is",
+          "difficulty": "adventure"
+        }
+      ],
+      "outcome_or_purpose": "自身倒地行动锁定规则（Rank 26）：处于 Adventure 倒地窗口的同伴立即中止所有移动、攻击、闲聊与营地切人操作，原地等待玩家引导救援。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "entity_nbt",
+        "llm_may_mutate_state": false,
+        "notes": "与 mort.state.downed 及 party.rule.mid_quest_swap_continuity 同步，禁止倒地时切回营地规避计时。"
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "倒地后固定本地低姿态并点亮可见救援倒计时 HUD，无云端依赖。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "我起不来了……先把边上的怪清开再拉我。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "rescue_assist",
+      "priority_rank": 26,
+      "trigger_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "companion_state_is",
+              "companion": "char.aria",
+              "state": "downed"
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.ember",
+              "state": "downed"
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.lyra",
+              "state": "downed"
+            }
+          ]
+        }
+      ],
+      "local_behavior_zh": "同伴转为 downed 后立即停止寻路、禁止主动攻击与切回营地，仅维持本地可见救援窗口计时（默认 600 server_tick，受暂停/卸载/断线/卡顿保护）并在玩家 3 格内接受 3.5 秒常规引导或 2.0 秒带补给引导拉起；拉起后转为 injured 缓步随行。",
+      "interrupts_categories": [
+        "combat_engage",
+        "follow_stay_command",
+        "formation_spacing",
+        "party_swap",
+        "dialogue_banter",
+        "ambient_routine",
+        "camp_idle"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.rule.rescue_protect_player",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_rescue_protect_player",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra",
+        "surv.rule.downed_self_lockout"
+      ],
+      "state_predicates": [
+        {
+          "op": "difficulty_is",
+          "difficulty": "adventure"
+        }
+      ],
+      "outcome_or_purpose": "保护正在施救玩家的优先护卫规则（Rank 28）：当玩家正在引导拉起倒地同伴时，所有存活同伴立刻按各自特长拦截近战击退与远程弹道，防止救援读条被打断重置。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "与 mort.state.downed 读条打断规则（受击/击退/离位超3格重置读条）直接协同。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线执行确定性施救防线站位：艾莉娅举盾卡线、艾姆柏前顶击退、莉拉压制远程。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "专心拉人，这边我顶住！",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "rescue_assist",
+      "priority_rank": 28,
+      "trigger_predicates": [
+        {
+          "op": "flag",
+          "flag_id": "surv.rescue.player_channeling",
+          "expected": true
+        }
+      ],
+      "local_behavior_zh": "检测到玩家进入救援引导读条时，健康存活同伴立刻切换护卫分工：艾莉娅抢占玩家与威胁连线中点（1.5-2.2 格）举盾挡击退，艾姆柏在 3.5 格半径内前顶击退近战怪，莉拉优先锁定并压制骷髅/烈焰人/掠夺者等远程打断源；仅在触及各自急救底线血量（22%/18%/25%）或遇必死岩浆虚空时才撤出。",
+      "interrupts_categories": [
+        "combat_roam",
+        "follow_stay_command",
+        "formation_spacing",
+        "dialogue_banter",
+        "ambient_routine",
+        "camp_idle"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.rule.rescue_stabilize_teammate",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_rescue_stabilize_teammate",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra",
+        "surv.rule.downed_self_lockout"
+      ],
+      "state_predicates": [
+        {
+          "op": "difficulty_is",
+          "difficulty": "adventure"
+        }
+      ],
+      "outcome_or_purpose": "同伴倒地守卫与本地稳态缓释规则（Rank 32）：当玩家尚未靠近施救时，活着的同伴主动在倒地队友 2.5 格内清障守卫并维持稳态，使倒地倒计时衰减减半（上限延长 300 刻）。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "与 @mortality-designer 约定一致：0.5x 速率、最多 +300 tick (+15s)，最终拉起仍须玩家亲自引导。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线确定性执行倒地周界清理与 0.5x 缓释守卫，无须后端在线。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "我守着这边稳住伤势，你清出空档就过来拉她！",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "rescue_assist",
+      "priority_rank": 32,
+      "trigger_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "flag",
+              "flag_id": "surv.rescue.teammate_downed_active",
+              "expected": true
+            },
+            {
+              "op": "flag",
+              "flag_id": "surv.rescue.player_channeling",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "local_behavior_zh": "场内存在倒地同伴且玩家尚未进入 3 格引导圈时，最近的安全存活同伴向倒地位置移动至 2.5 格内建立守卫圈并维持稳态照看：维持期间该倒地同伴的 Adventure 倒计时衰减速率降至 0.5x（单次倒地累计最多延长 300 server_tick / 15 秒）；若有多名活同伴，一名稳定守卫、另一名主动驱离 4 格内敌怪。",
+      "interrupts_categories": [
+        "combat_roam",
+        "follow_stay_command",
+        "formation_spacing",
+        "dialogue_banter",
+        "ambient_routine",
+        "camp_idle"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.rule.portal_pad_safety",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_portal_pad_safety",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "跨维度传送门到达安全台校验规则（Rank 36）：在主世界、下界与末地切换时筛选实心防跌落到达格并赋予短时落地保护，杜绝刷入岩浆或末地虚空。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "对标主世界/下界/末地全部三类跨维入口；仅作用于非 permanently_dead 的存活随行同伴。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "若目标传送门四周无安全实心格，暂挂至玩家安全落脚队列，绝不强行刷在空中或岩浆上方。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "portal_safety",
+      "priority_rank": 36,
+      "trigger_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "flag",
+              "flag_id": "surv.portal.transit_pending",
+              "expected": true
+            },
+            {
+              "op": "dimension_is",
+              "dimension": "minecraft:the_nether"
+            },
+            {
+              "op": "dimension_is",
+              "dimension": "minecraft:the_end"
+            }
+          ]
+        }
+      ],
+      "local_behavior_zh": "玩家跨维后 20 刻内把随行活同伴同步至目标维度，优先通过 isSafeRecoveryPad 扫描传送门外 1 至 5 格内带双邻格支撑的实心安全格（末地限定黑曜石出生台或距边缘不小于 1 格处，下界严格屏蔽岩浆与悬空帧），授予 100 刻（5 秒）落地防摔抗火保护；无安全格时暂挂至玩家踏上实心格的下一刻落位。",
+      "interrupts_categories": [
+        "follow_stay_command",
+        "formation_spacing",
+        "dialogue_banter",
+        "ambient_routine",
+        "camp_idle"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.rule.stuck_oscillation_break",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_stuck_oscillation_break",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "局部卡死与往返震荡打断规则（Rank 38）：实时监测移动无进展或两格折返震荡，清空坏路径并临时拉黑卡阻节点，久脱不出时交由安全复位传送接管。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "卡顿尖峰期间暂停计数，防止服务器掉 TPS 时误触发脱困传送。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "重算备选路径失败满 100 刻后平滑移交 surv.recovery.stuck_oscillation 执行安全归位。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "stuck_detection",
+      "priority_rank": 38,
+      "trigger_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "flag",
+              "flag_id": "surv.nav.stuck_or_oscillating",
+              "expected": true
+            },
+            {
+              "op": "flag",
+              "flag_id": "surv.server.lag_spike_active",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "local_behavior_zh": "意图移动状态下若 40 刻净位移小于 0.35 格、或 80 刻内在相邻两格内往返不低于 4 次，立刻清零当前导航路径、把卡阻坐标加入 200 刻临时避让并尝试侧向绕行；若发生卡墙窒息或实体挤压则即时微移 1 至 2 格至安全空气格，累计 100 刻仍无法脱困时移交安全复位传送。",
+      "interrupts_categories": [
+        "formation_spacing",
+        "ambient_routine",
+        "camp_idle"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.rule.unreliable_terrain_step",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_unreliable_terrain_step",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "易塌与动态地形落脚筛选规则（Rank 42）：对细雪、悬空沙砾、活板门、活塞推拉面及模组移动结构提高踏步惩罚并即时侧跳脱困。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "通过通用碰撞箱与位移变化检测适配第三方模组动态平台，不依赖硬编码模组名。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线通过本地碰撞体变化探测跳离失稳格，穿模时交由 surv.recovery.unreliable_modded_terrain 安全复位。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "unreliable_terrain",
+      "priority_rank": 42,
+      "trigger_predicates": [
+        {
+          "op": "flag",
+          "flag_id": "surv.terrain.unstable_footing_detected",
+          "expected": true
+        }
+      ],
+      "local_behavior_zh": "寻路节点评估时对细雪、悬空下落方块、开闭活板门、冰面与正在移动的活塞/模组动态平台附加高绕行权重；若脚下支撑突然消失或位移异常，立刻尝试向最近稳定实心方块跳跃侧移并暂时禁止把该不稳定方块作为停步编队位。",
+      "interrupts_categories": [
+        "formation_spacing",
+        "ambient_routine",
+        "camp_idle"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.rule.regroup_to_owner",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_regroup_to_owner",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "超距脱节安全归队规则（Rank 50）：随行同伴超出各自 regroup_distance_blocks（14/18/16 格）时主动收敛回玩家身边，超出 28 格硬距被阻断时移交安全汇聚。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "与 party.rule.regrouping_and_camp_roster 的 28 格硬距交接阈值 1:1 对齐。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "离线沿安全实心路径加速收敛；玩家乘船或滑翔远行时等待主人落陆后安全汇聚。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "regrouping",
+      "priority_rank": 50,
+      "trigger_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "flag",
+              "flag_id": "surv.nav.beyond_regroup_distance",
+              "expected": true
+            },
+            {
+              "op": "flag",
+              "flag_id": "surv.command.mode_follow",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "local_behavior_zh": "在 FOLLOW 模式下，同伴距玩家超出各自归队半径（艾莉娅 14 格、艾姆柏 18 格、莉拉 16 格）或丢失视线达 60 刻时，放弃远端追怪并沿已验证安全路径全速归队；若距离超过 28 格且路径被水域/峭壁/高速载具阻断，则移交 surv.recovery.pathfinding_failure 待玩家踏上实心安全格时无伤汇聚。",
+      "interrupts_categories": [
+        "combat_roam",
+        "ambient_routine",
+        "camp_idle",
+        "look_at_player"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.rule.explicit_command_resume",
+      "record_kind": "surv_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.rule_explicit_command_resume",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra",
+        "surv.rule.combat_interrupt_banter"
+      ],
+      "state_predicates": [
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "玩家显式 FOLLOW/STAY 指令优先执行与战后无缝恢复规则（Rank 60）：确保玩家经 ActionAllowlist 下达的显式移动命令高于对话与营地日常，并在紧急避险结束后精准恢复原指令。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "严格遵守 ActionAllowlist.java 显式意图校验，对话闲聊绝不篡改 FOLLOW/STAY 持久化状态。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "从 AriaWorldData 持久化模式直接恢复 FOLLOW 或 STAY，零云端交互。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "regrouping",
+      "priority_rank": 60,
+      "trigger_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "in_combat",
+              "expected": false
+            },
+            {
+              "op": "flag",
+              "flag_id": "surv.hazard.immediate_lethal",
+              "expected": false
+            },
+            {
+              "op": "flag",
+              "flag_id": "surv.command.explicit_active",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "local_behavior_zh": "当战斗与致命环境威胁完全解除并满 100 刻安全滞回后，自动恢复玩家此前通过显式指令持久化的 FOLLOW 或 STAY 模式：FOLLOW 切回与编队协议对齐的 2.5 至 3.5 格侧后阵型（窄通道自动单列礼让不堵门），STAY 若因局部避险位移则平稳返回原驻守点；全程高于对话、闲聊与营地日常。",
+      "interrupts_categories": [
+        "dialogue_banter",
+        "ambient_routine",
+        "camp_idle"
+      ],
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.recovery.pathfinding_failure",
+      "record_kind": "surv_recovery",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.recovery_pathfinding_failure",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.rule.regroup_to_owner"
+      ],
+      "state_predicates": [
+        {
+          "op": "flag",
+          "flag_id": "surv.command.mode_follow",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "寻路无解或超 28 格阻断时的本地安全恢复传送策略，防止因 Minecraft 复杂地形寻路失效导致同伴遗失或卡死。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "升级并复用 AriaCompanionEntity.findSafePositionNear 安全扫描，严禁对 permanently_dead 触发。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "若主人正在悬空或危险格，暂挂汇聚请求直至主人双脚踏上实心安全方块再落位。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "fault_trigger": "pathfinder_unreachable_or_beyond_28_blocks",
+      "detection_threshold_ticks": 60,
+      "recovery_action_zh": "连续 60 刻无法生成通往主人的可达路径（或距离超过 28 格受阻）时，先尝试 20 刻局部直线避障；仍无解且同伴存活处于 FOLLOW 模式时，调用 isSafeRecoveryPad 在主人周边 1 至 5 格扫描实心无害落点并执行无伤安全汇聚传送，STAY 模式则保持原地安全警戒不强行拉人。",
+      "escalates_to_mortality_fault_id": "mort.fault.pathfinding_stuck_hazard",
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.recovery.stuck_oscillation",
+      "record_kind": "surv_recovery",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.recovery_stuck_oscillation",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.rule.stuck_oscillation_break"
+      ],
+      "state_predicates": [
+        {
+          "op": "flag",
+          "flag_id": "surv.server.lag_spike_active",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "卡死、两格往返震荡、卡墙窒息与实体挤压的本地无损脱困策略，明确划归技术故障以免除 Hardcore 误杀。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "对应技术故障边界 EC-01；非敌对攻击引发的卡墙窒息/挤压即时拦截扣血并脱困。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "局部微移 1 至 2 格无效满 100 刻后无伤安全传送至主人最近安全格。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "fault_trigger": "entity_stuck_oscillating_or_wall_cramming",
+      "detection_threshold_ticks": 40,
+      "recovery_action_zh": "检测到 40 刻移动净位移不足 0.35 格、80 刻往返折返不少于 4 次、或承受非敌对卡墙窒息/实体挤压时，立即屏蔽本次挤压窒息伤害并向最近两格空腔脱出；若重算路径后累计满 100 刻仍卡死，则通过 isSafeRecoveryPad 无伤安全传送至玩家身边并记录技术故障恢复。",
+      "escalates_to_mortality_fault_id": "mort.fault.pathfinding_stuck_hazard",
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.recovery.unreliable_modded_terrain",
+      "record_kind": "surv_recovery",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.recovery_unreliable_modded_terrain",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.rule.modded_hazard_empirical",
+        "surv.rule.unreliable_terrain_step"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "沙砾塌陷、细雪沉陷、活塞/模组动态结构穿模及首次未知模组秒杀方块的本地止损脱困策略。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "对应技术故障边界 EC-07；仅首次未知模组致命方块享受实证止损，后续强闯黑名单转为合法风险。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "穿模或首次遇未知模组致死方块时保留 1 HP 弹回最近稳定实心格并更新本存档经验黑名单。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "fault_trigger": "moving_or_modded_terrain_clip_or_first_unknown_hazard",
+      "detection_threshold_ticks": 10,
+      "recovery_action_zh": "检测到动态活塞/模组旋转结构夹穿实体，或同伴首次接触当前存档未记录的未知模组致死方块时，10 刻内终止当前步态、保留至少 1 HP 复位至最近稳定实心安全格，并将该方块或结构键写入 save_id 隔离的经验避险黑名单；绝不破坏玩家建筑或模组机器。",
+      "escalates_to_mortality_fault_id": "mort.fault.unreliable_terrain_clip",
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.recovery.portal_transit_safety",
+      "record_kind": "surv_recovery",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.recovery_portal_transit_safety",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.rule.portal_pad_safety"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "主世界、下界与末地传送门跨维失步保护：通过跨维缓冲队列、安全到达台校验与 100 刻（5 秒）落地保护防止跨维瞬间误死。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "对应技术故障边界 EC-02 与 ACCEPTANCE Suite 4 s4_fault_portal。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "目标维度传送门外无安全格时暂挂同步队列，待玩家安全站定后落位至玩家身旁实心格。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "fault_trigger": "cross_dimension_portal_desync_or_unsafe_pad",
+      "detection_threshold_ticks": 20,
+      "recovery_action_zh": "玩家触发跨维度传送后 20 刻内冻结随行活同伴的跨维伤害与寻路，抵达主世界、下界或末地后强制经 isSafeRecoveryPad 验证双邻格实心到达台（末地严禁刷出黑曜石台外，下界严禁刷在岩浆上方），并授予 100 刻（5 秒）落地防摔抗火缓冲帧；若发生跨维加载失步则无伤拉回玩家当前安全落点。",
+      "escalates_to_mortality_fault_id": "mort.fault.portal_transition_desync",
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.recovery.void_pathing_rescue",
+      "record_kind": "surv_recovery",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.recovery_void_pathing_rescue",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.rule.portal_pad_safety",
+        "surv.rule.lethal_hazard_avoidance"
+      ],
+      "state_predicates": [
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "非战斗寻路故障或跨维落差掉入虚空的即时拦截与拉回策略，与战斗击飞落虚空（mort.fault.void_combat_knockback）严格区隔。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "对应技术故障边界 EC-03 与 EC-04 分流；仅当非战斗且近 60 刻无敌对击退时触发免责拉回。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "立即拦截虚空致死并将同伴拉回主人最近一次记录的实心安全坐标。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "fault_trigger": "non_combat_void_fall_or_end_pad_overshoot",
+      "detection_threshold_ticks": 1,
+      "recovery_action_zh": "实体跌破世界最低建筑高度减 2 格且满足非战斗状态、近 60 刻无敌对攻击击退归因（或处于 100 刻跨维保护窗口内）时，在 1 刻内拦截虚空伤害并将同伴无伤复位至主人最后确认的实心安全陆地；若系战斗中被敌怪击飞入虚空，则交由 mort.fault.void_combat_knockback 正常结算。",
+      "escalates_to_mortality_fault_id": "mort.fault.void_pathing_bug",
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.recovery.chunk_unload_suspend",
+      "record_kind": "surv_recovery",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.recovery_chunk_unload_suspend",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.rule.downed_self_lockout"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "区块卸载与重载挂起保护：同伴进入未加载区块时即时冻结 AI、环境伤害与倒地倒计时并持久化精确状态，杜绝离线暗杀。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "对应 ACCEPTANCE Suite 4 s4_fault_chunk_unload 与 s4_fault_save_reload。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "区块卸载瞬间挂起所有状态并写入 NBT 与 AriaWorldData，重载后零漂移恢复。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "fault_trigger": "companion_chunk_unloaded_or_out_of_sim_distance",
+      "detection_threshold_ticks": 1,
+      "recovery_action_zh": "监听到同伴所在区块即将卸载或超出模拟距离的当刻，立刻冻结实体 AI tick、所有环境/火焰/溺水扣血以及 Adventure 倒地救援剩余刻数，并把精确生命值、模式、坐标与 downed_timer_ticks 写入 NBT 与 AriaWorldData；区块重新加载或玩家执行安全召回时原样恢复计时。",
+      "escalates_to_mortality_fault_id": "mort.fault.chunk_unload_suspend",
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.recovery.pause_freeze",
+      "record_kind": "surv_recovery",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.recovery_pause_freeze",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.rule.downed_self_lockout"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "单人暂停与服务端冻结刻零推进保护：所有生存、撤退、卡死与倒地计时器严格以推进的 server_tick 为准，绝不使用系统墙钟。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "对应 ACCEPTANCE Suite 4 s4_fault_pause 与 mort.state.downed.pause_safe=true。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "暂停期间时钟增量恒为 0，解除暂停后从中断刻度无缝续算。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "fault_trigger": "singleplayer_pause_or_server_tick_freeze",
+      "detection_threshold_ticks": 1,
+      "recovery_action_zh": "单人暂停菜单开启、集成服务端挂起或服务端刻冻结期间，严禁以真实系统墙钟扣减倒地救援窗口、回血滞回、脱困计时或气泡过期时间；全部计时器仅随实际执行的 server_tick 步进，确保暂停期间推进量为 0 且恢复后状态精准无损。",
+      "escalates_to_mortality_fault_id": "mort.fault.server_pause_freeze",
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.recovery.lag_spike_guard",
+      "record_kind": "surv_recovery",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.recovery_lag_spike_guard",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.rule.stuck_oscillation_break",
+        "surv.rule.rescue_protect_player"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "服务端卡顿尖峰防误判保护：在 MSPT > 120ms 或单刻停顿 > 250ms 时暂停卡死检测、屏蔽跳帧挤压误伤、给予救援读条防抖宽限并限流寻路。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "与 mort.fault.server_tick_lag_spike 阈值（MSPT>120ms / stall>250ms）完全一致。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "卡顿期间降频寻路至每同伴 20 刻一次并冻结倒地异常掉刻，TPS 恢复后自动解除。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "fault_trigger": "server_mspt_above_120ms_or_single_tick_stall_250ms",
+      "detection_threshold_ticks": 5,
+      "recovery_action_zh": "检测到单刻耗时超过 250ms 或连续 20 刻平均 MSPT 超过 120ms 并持续 5 刻时，暂停卡死/震荡累计以防误传送、屏蔽跳帧放大的窒息挤压扣血、冻结异常跳跃的倒地倒计时、为进行中的玩家救援读条提供 20 刻网络抖动宽限，并将同伴寻路重算限流至 20 刻一次以减轻服务端负载。",
+      "escalates_to_mortality_fault_id": "mort.fault.server_tick_lag_spike",
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.recovery.owner_disconnect_suspend",
+      "record_kind": "surv_recovery",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.recovery_owner_disconnect_suspend",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.rule.downed_self_lockout"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "主人断线或退出存档时的同伴安全休眠保护，防止多人服或异常掉线期间同伴留在活跃区块遭到无防备击杀或倒地超时。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "与 mort.fault.player_disconnect_freeze 协同，确保断线重连零状态丢失。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "玩家登出当刻写入快照并挂起实体受击与倒计时，重连后精确还原。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "fault_trigger": "owner_player_disconnected_or_logged_out",
+      "detection_threshold_ticks": 1,
+      "recovery_action_zh": "主人玩家断线或退出世界当刻，立即将所有存活随行同伴切入安全休眠态：清除仇恨目标、屏蔽离线期间环境与怪物伤害、冻结 Adventure 倒地救援计时并将完整状态持久化至 AriaWorldData；主人重连后按存档快照精确唤醒恢复。",
+      "escalates_to_mortality_fault_id": "mort.fault.player_disconnect_freeze",
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.recovery.corrupt_state_rebuild",
+      "record_kind": "surv_recovery",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.recovery_corrupt_state_rebuild",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "实体坐标 NaN/超界、NBT 损坏或重复实体 UUID 的确定性自愈策略，严格遵守永久死亡不可逆红线（绝不静默复活已亡同伴）。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "扩展现有 AriaWorldData.resolveDuplicates；重建前必先核对 death_events_processed 账本。"
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "存活同伴重建至营地或主人身旁安全格，已永久阵亡同伴直接销毁异常残留实体。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "fault_trigger": "corrupt_nbt_nan_position_or_duplicate_companion_entity",
+      "detection_threshold_ticks": 1,
+      "recovery_action_zh": "加载或周期自检发现坐标为 NaN/超界、NBT 字段缺损或同一同伴存在多个活实体时，先查验 AriaWorldData 永久死亡账本：若已登记 permanently_dead 则立刻销毁多余残留实体绝不复活；若确认存活，则按 resolveDuplicates 保留唯一主 UUID 并将状态重建至安全营地或主人身旁安全实心格。",
+      "escalates_to_mortality_fault_id": "mort.fault.corrupt_state_reconstruct",
+      "cloud_independent": true
+    },
+    {
+      "id": "surv.recovery.offline_backend_continuity",
+      "record_kind": "surv_recovery",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.survival.recovery_offline_backend_continuity",
+      "owner": "@combat-behavior-designer",
+      "priority": "P0",
+      "dependencies": [
+        "surv.profile.aria",
+        "surv.profile.ember",
+        "surv.profile.lyra",
+        "surv.rule.combat_interrupt_banter"
+      ],
+      "state_predicates": [
+        {
+          "op": "offline_mode",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "本地 Python 后端断联、云端模型超时或关闭联网时的生存连续性保障，证明全部战斗、避险、救援与故障恢复 100% 脱离云端独立运行。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "对应 ACCEPTANCE Suite 6 离线与慢模型韧性测试；纯本地连续性记录，不触发死亡故障升级。"
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "无缝切换至本地精写离线战术短气泡（尊重静音开关），全程零阻塞、零每刻推理。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "联络晶石没回音也没关系，先照本地信号互相照应。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "fault_trigger": "backend_unreachable_or_cloud_provider_timeout",
+      "detection_threshold_ticks": 1,
+      "recovery_action_zh": "检测到本地后端断联、心跳超时或云端模型超响应窗口时，当刻保持 NeoForge 服务端本地战斗、危险规避、血量撤退、倒地护卫与全部故障恢复循环 100% 连续运行零降级，自动取消超时挂起请求并将战术提示切换为本地离线短句（静音时零输出），绝不阻塞游戏主线程。",
+      "escalates_to_mortality_fault_id": null,
+      "cloud_independent": true
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "records": [
+    {
+      "id": "char.lyra",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    },
+    {
+      "id": "dlg.lyra.zombie_fresh_line",
+      "record_type": "dialogue_event",
+      "speaker": "char.lyra",
+      "audience": ["player"],
+      "delivery_mode": "live_speech",
+      "allow_dead_speaker": true,
+      "state_predicates": [
+        {"op": "alive", "companion": "char.lyra", "expected": false}
+      ],
+      "line_zh": "已死亡同伴非法发送的实时新台词，应当被死亡发言守卫拦截。",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    }
+  ]
+}

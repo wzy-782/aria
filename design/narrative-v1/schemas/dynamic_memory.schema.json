@@ -1,0 +1,331 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aria.local/schemas/narrative-v1/dynamic_memory.schema.json",
+  "title": "Aria Narrative v1.0.0 Dynamic Quest Templates & Grounded Memory Callbacks Schema",
+  "description": "Validates 50+ grounded dynamic quest templates (dyn.tpl.*) and 50+ shared-memory callbacks (dyn.mem.*). Strictly separates factual_provenance (save_observed facts & witnesses) from subjective companion interpretation, preventing hallucinated history or unavailable-mod assumptions.",
+  "oneOf": [
+    { "$ref": "#/$defs/DynamicMemoryBundle" },
+    { "$ref": "#/$defs/DynamicQuestTemplateRecord" },
+    { "$ref": "#/$defs/MemoryCallbackRecord" }
+  ],
+  "$defs": {
+    "DynamicMemoryBundle": {
+      "type": "object",
+      "required": ["schema_version", "collection_id", "records"],
+      "properties": {
+        "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersionV1" },
+        "collection_id": { "$ref": "common.schema.json#/$defs/StableId" },
+        "records": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/DynamicQuestTemplateRecord" },
+              { "$ref": "#/$defs/MemoryCallbackRecord" }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "DynamicQuestTemplateRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "title_zh",
+        "category",
+        "eligibility_predicates",
+        "required_evidence_slots",
+        "requires_third_party_mod",
+        "repetition_limits",
+        "completion_predicates",
+        "idempotent_rewards",
+        "prompt_template"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^dyn\\.tpl\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "dynamic_quest_template" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "const": "save_observed" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "title_zh": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "exploration",
+            "resource_logistics",
+            "relic_mystery",
+            "craft_verification",
+            "camp_upkeep",
+            "companion_favor",
+            "aftermath_recovery",
+            "weather_opportunity"
+          ]
+        },
+        "eligibility_predicates": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/Predicate" },
+          "minItems": 1
+        },
+        "required_evidence_slots": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["slot_name", "allowed_sources", "must_be_verified", "never_invent_past"],
+            "properties": {
+              "slot_name": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+              "allowed_sources": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "enum": ["snapshot", "memory", "mcinsight", "mc_fallback", "player"]
+                }
+              },
+              "must_be_verified": { "type": "boolean" },
+              "never_invent_past": { "type": "boolean", "const": true }
+            },
+            "additionalProperties": false
+          }
+        },
+        "requires_third_party_mod": { "type": "boolean", "const": false },
+        "repetition_limits": {
+          "type": "object",
+          "required": ["cooldown_hours", "max_per_save", "dedup_scope_key"],
+          "properties": {
+            "cooldown_hours": { "type": "number", "minimum": 0.5, "maximum": 720 },
+            "max_per_save": { "type": "integer", "minimum": 1, "maximum": 20 },
+            "dedup_scope_key": { "type": "string", "pattern": "^[a-z0-9_.:\\-]+$", "maxLength": 128 }
+          },
+          "additionalProperties": false
+        },
+        "completion_predicates": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/Predicate" },
+          "minItems": 1
+        },
+        "idempotent_rewards": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/IdempotentReward" }
+        },
+        "prompt_template": {
+          "type": "object",
+          "required": [
+            "optional_cloud_phrasing",
+            "allowed_placeholder_slots",
+            "output_validation_rules",
+            "offline_authored_template_zh"
+          ],
+          "properties": {
+            "optional_cloud_phrasing": { "type": "boolean" },
+            "allowed_placeholder_slots": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[a-z0-9_]+$" }
+            },
+            "output_validation_rules": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 4, "maxLength": 240 },
+              "minItems": 1
+            },
+            "offline_authored_template_zh": { "type": "string", "minLength": 6, "maxLength": 800 }
+          },
+          "additionalProperties": false
+        },
+        "diary_before_after_example": {
+          "type": "object",
+          "required": ["before_zh", "after_zh"],
+          "properties": {
+            "before_zh": { "type": "string", "minLength": 4, "maxLength": 400 },
+            "after_zh": { "type": "string", "minLength": 4, "maxLength": 400 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "MemoryCallbackRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "callback_kind",
+        "factual_provenance",
+        "interpretation",
+        "retrieval_rules"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^dyn\\.mem\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "memory_callback" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "const": "save_observed" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "callback_kind": {
+          "type": "string",
+          "enum": [
+            "milestone_echo",
+            "shared_mishap",
+            "promised_return",
+            "changed_plan_acknowledgment",
+            "relic_reassessment",
+            "camp_quiet_recall",
+            "grief_echo",
+            "boundary_remembered"
+          ]
+        },
+        "factual_provenance": {
+          "type": "object",
+          "description": "Strictly objective save-scoped fact provenance; never mixed with companion interpretation or background lore.",
+          "required": [
+            "epistemic_layer",
+            "source_type",
+            "fact_event_types",
+            "required_witnesses",
+            "requires_disclosure_if_absent",
+            "staleness_and_contradiction_policy"
+          ],
+          "properties": {
+            "epistemic_layer": { "const": "save_observed" },
+            "source_type": {
+              "type": "string",
+              "enum": [
+                "game_event",
+                "world_snapshot",
+                "quest_outcome",
+                "player_choice",
+                "observed_container",
+                "observed_trade",
+                "mcinsight_tool"
+              ]
+            },
+            "fact_event_types": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "required_witnesses": {
+              "type": "array",
+              "items": { "$ref": "common.schema.json#/$defs/ActorId" },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "requires_disclosure_if_absent": { "type": "boolean", "const": true },
+            "staleness_and_contradiction_policy": {
+              "type": "object",
+              "required": ["max_age_days", "contradiction_check_predicates", "on_stale_or_contradicted"],
+              "properties": {
+                "max_age_days": {
+                  "anyOf": [
+                    { "type": "integer", "minimum": 1, "maximum": 3650 },
+                    { "type": "null" }
+                  ]
+                },
+                "contradiction_check_predicates": {
+                  "type": "array",
+                  "items": { "$ref": "common.schema.json#/$defs/Predicate" }
+                },
+                "on_stale_or_contradicted": {
+                  "type": "string",
+                  "enum": [
+                    "suppress_callback",
+                    "acknowledge_change_honestly",
+                    "reverify_with_tool"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "interpretation": {
+          "type": "object",
+          "description": "Subjective companion framing layered over verified factual_provenance; prohibited from inventing unrecorded past events.",
+          "required": [
+            "interpreting_companion",
+            "emotional_lens",
+            "meaning_zh",
+            "may_invent_unrecorded_details",
+            "callback_line_zh",
+            "silence_preferred_when_zh"
+          ],
+          "properties": {
+            "interpreting_companion": { "$ref": "common.schema.json#/$defs/CompanionId" },
+            "emotional_lens": { "$ref": "common.schema.json#/$defs/EmotionState" },
+            "meaning_zh": { "type": "string", "minLength": 4, "maxLength": 400 },
+            "may_invent_unrecorded_details": { "type": "boolean", "const": false },
+            "callback_line_zh": { "type": "string", "minLength": 2, "maxLength": 600 },
+            "silence_preferred_when_zh": { "type": "string", "minLength": 4, "maxLength": 300 }
+          },
+          "additionalProperties": false
+        },
+        "retrieval_rules": {
+          "type": "object",
+          "required": [
+            "trigger_predicates",
+            "min_importance_0_to_1",
+            "cooldown_seconds",
+            "max_callbacks_per_memory"
+          ],
+          "properties": {
+            "trigger_predicates": {
+              "type": "array",
+              "items": { "$ref": "common.schema.json#/$defs/Predicate" },
+              "minItems": 1
+            },
+            "min_importance_0_to_1": { "type": "number", "minimum": 0, "maximum": 1 },
+            "cooldown_seconds": { "type": "integer", "minimum": 60, "maximum": 604800 },
+            "max_callbacks_per_memory": { "type": "integer", "minimum": 1, "maximum": 5 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

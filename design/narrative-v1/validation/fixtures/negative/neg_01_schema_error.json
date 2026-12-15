@@ -1,0 +1,29 @@
+{
+  "id": "BAD-UPPERCASE-ID",
+  "record_kind": "world_secret",
+  "version": "2.9.9",
+  "l10n_key": "wrong.key",
+  "owner": "@not_a_real_role",
+  "priority": "P9",
+  "dependencies": [],
+  "state_predicates": [],
+  "outcome_or_purpose": "x",
+  "source_of_truth": {
+    "authority": "llm_direct_hack",
+    "epistemic_layer": "author_only",
+    "persistence_store": "none_static_asset",
+    "llm_may_mutate_state": true
+  },
+  "fallback": {
+    "mode": "offline_authored_line",
+    "behavior": "broken",
+    "offline_safe": false
+  },
+  "cost_class": "local_zero_cost",
+  "epistemic_layer": "author_only",
+  "witness_scope": {
+    "scope": "author_only",
+    "allowed_knowers": ["player"],
+    "shareable_in_group_banter": true
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "records": [
+    {
+      "id": "quest.world.broken_ref_node",
+      "record_type": "quest_node",
+      "is_entry": true,
+      "is_ending": true,
+      "dependencies": ["quest.world.nonexistent_chapter"],
+      "anim_ref": "anim.nonexistent_gesture",
+      "offline_lines": ["离线台词存在，但引用了不存在的章节与动画ID。"],
+      "location_substitutes": ["portable_camp"],
+      "cast_replacements": {"fallback": "solo_field_journal"},
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline text", "offline_safe": true}
+    }
+  ]
+}

@@ -1,0 +1,800 @@
+{
+  "schema_version": "1.0.0",
+  "manifest_id": "schemas.id_manifest.v1",
+  "status": "frozen_v1_0_0",
+  "owner": "@systems-designer",
+  "id_rules": {
+    "global_regex": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$",
+    "min_length": 3,
+    "max_length": 128,
+    "encoding": "ASCII lowercase alphanumeric + underscore segments separated by dots",
+    "immutability": "Once registered and shipped in v1.0.0, an ID is never reused for a different semantic record. Renames require a deprecation alias entry.",
+    "uniqueness_scope": "Globally unique across all JSON content files under design/narrative-v1/ (excluding isolated negative/example fixtures under schemas/examples/ and validation/fixtures/)."
+  },
+  "localization_rules": {
+    "key_regex": "^aria\\.narrative\\.[a-z0-9_]+(\\.[a-z0-9_]+)+$",
+    "pattern_template": "aria.narrative.<domain>.<record_suffix>",
+    "default_locale": "zh_cn",
+    "default_encoding": "UTF-8",
+    "player_identity_rule": "Default Simplified Chinese player address uses open second person ('你') or player-approved opt-in nicknames; never assume gender, name, or romantic orientation.",
+    "placeholder_syntax": "{slot_name} lowercase ASCII tokens validated against prompt_template.allowed_placeholder_slots; untrusted dynamic strings are sanitized before display.",
+    "overhead_bubble_constraints": "Max 48 characters, single line (no \\r or \\n), matching character/BEHAVIOR.md rule 7 and AriaCompanionClientRenderer.java (64-char hard render cap).",
+    "nullable_l10n_policy": "Non-player-visible pure rule records (rel.rule.*, mort.state.*, mort.fault.*, party.rule.*, surv.*, pure silence beats) may set l10n_key to null; all player-visible prose records require a valid l10n_key."
+  },
+  "registered_companions": [
+    {
+      "id": "char.aria",
+      "english_name": "Aria",
+      "display_name_zh": "艾莉娅",
+      "role_zh": "野外制图师",
+      "personal_arc_zh": "《没有终点的地图》",
+      "owner": "@aria-writer",
+      "adult_confirmed": true
+    },
+    {
+      "id": "char.ember",
+      "english_name": "Ember",
+      "display_name_zh": "艾姆柏",
+      "role_zh": "矿镇工程师",
+      "personal_arc_zh": "《永不停歇的城市》",
+      "owner": "@ember-writer",
+      "adult_confirmed": true
+    },
+    {
+      "id": "char.lyra",
+      "english_name": "Lyra",
+      "display_name_zh": "莉拉",
+      "role_zh": "星图学者",
+      "personal_arc_zh": "《不存在的第十三颗星》",
+      "owner": "@lyra-writer",
+      "adult_confirmed": true
+    }
+  ],
+  "registered_props": [
+    {
+      "id": "prop.society_star_clasp",
+      "holder": "shared",
+      "name_zh": "星图协会四角金星扣",
+      "canon_source": "CANON.md Section 1 / Aria-Trio.png"
+    },
+    {
+      "id": "prop.aria_field_map",
+      "holder": "char.aria",
+      "name_zh": "展开的羊皮纸野外测绘图（红叉河谷标记）",
+      "canon_source": "CANON.md Section 1 / Aria-Trio.png"
+    },
+    {
+      "id": "prop.aria_map_satchel",
+      "holder": "char.aria",
+      "name_zh": "右侧棕色皮质地图挎包（含备用卷轴）",
+      "canon_source": "CANON.md Section 1 / Aria-Trio.png"
+    },
+    {
+      "id": "prop.aria_brass_compass",
+      "holder": "char.aria",
+      "name_zh": "黄铜野外罗盘",
+      "canon_source": "CANON.md Section 1"
+    },
+    {
+      "id": "prop.ember_goggles",
+      "holder": "char.ember",
+      "name_zh": "青绿色微光方镜片黄铜护目镜",
+      "canon_source": "CANON.md Section 1 / Aria-Trio.png"
+    },
+    {
+      "id": "prop.ember_lantern",
+      "holder": "char.ember",
+      "name_zh": "左手提柄暖光方框黄铜铁提灯",
+      "canon_source": "CANON.md Section 1 / Aria-Trio.png"
+    },
+    {
+      "id": "prop.ember_tool_pouch",
+      "holder": "char.ember",
+      "name_zh": "右胯工具皮囊",
+      "canon_source": "CANON.md Section 1 / Aria-Trio.png"
+    },
+    {
+      "id": "prop.ember_wrench_kit",
+      "holder": "char.ember",
+      "name_zh": "腰带扳手与校准工具组",
+      "canon_source": "CANON.md Section 1"
+    },
+    {
+      "id": "prop.lyra_pointed_hat",
+      "holder": "char.lyra",
+      "name_zh": "折尖深紫金星徽学者尖顶帽",
+      "canon_source": "CANON.md Section 1 / Aria-Trio.png"
+    },
+    {
+      "id": "prop.lyra_self_writing_atlas",
+      "holder": "char.lyra",
+      "name_zh": "右胯压印金星徽自书星图册",
+      "canon_source": "CANON.md Section 1 / Aria-Trio.png"
+    },
+    {
+      "id": "prop.lyra_star_crystal",
+      "holder": "char.lyra",
+      "name_zh": "左手掌心悬浮青蓝星晶立方",
+      "canon_source": "CANON.md Section 1 / Aria-Trio.png"
+    },
+    {
+      "id": "prop.society_invitation_letter",
+      "holder": "shared",
+      "name_zh": "星图协会火漆邀请函",
+      "canon_source": "BRIEF.md Prologue / portable entry prop"
+    },
+    {
+      "id": "prop.portable_survey_beacon",
+      "holder": "shared",
+      "name_zh": "便携式测绘信标（毁损站点替代道具）",
+      "canon_source": "BRIEF.md Prologue / location_substitutes"
+    },
+    {
+      "id": "prop.resonance_crystal",
+      "holder": "shared",
+      "name_zh": "星图协会共鸣联络晶石",
+      "canon_source": "BRIEF.md Prologue / remote contact"
+    },
+    {
+      "id": "prop.camp_lantern",
+      "holder": "shared",
+      "name_zh": "营地防风提灯",
+      "canon_source": "Camp routines & quiet scenes"
+    },
+    {
+      "id": "prop.memorial_keepsake_case",
+      "holder": "shared",
+      "name_zh": "便携遗物纪念匣（可选仪式替代道具）",
+      "canon_source": "BRIEF.md Mortality / portable memorial fallback"
+    }
+  ],
+  "id_prefixes": [
+    {
+      "prefix": "world.era.",
+      "regex": "^world\\.era\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "World Chronology & Eras",
+      "schema_file": "world_lore.schema.json",
+      "record_kind": "world_era",
+      "primary_owner": "@worldbuilder",
+      "output_directory": "design/narrative-v1/world/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "world.faction.",
+      "regex": "^world\\.faction\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "World Factions & Society",
+      "schema_file": "world_lore.schema.json",
+      "record_kind": "world_faction",
+      "primary_owner": "@worldbuilder",
+      "output_directory": "design/narrative-v1/world/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "world.lore.",
+      "regex": "^world\\.lore\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "World Lore, Dimensions, Folklore & Anomaly Rules",
+      "schema_file": "world_lore.schema.json",
+      "record_kind": "world_lore",
+      "primary_owner": "@worldbuilder",
+      "output_directory": "design/narrative-v1/world/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "world.doc.",
+      "regex": "^world\\.doc\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Discoverable In-World Letters, Field Notes & Contradictory Accounts",
+      "schema_file": "world_lore.schema.json",
+      "record_kind": "world_document",
+      "primary_owner": "@worldbuilder",
+      "output_directory": "design/narrative-v1/world/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "world.secret.",
+      "regex": "^world\\.secret\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Master Secret Registry",
+      "schema_file": "world_lore.schema.json",
+      "record_kind": "world_secret",
+      "primary_owner": "@worldbuilder",
+      "output_directory": "design/narrative-v1/world/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "char.",
+      "regex": "^char\\.(aria|ember|lyra)$",
+      "domain": "Companion Profiles",
+      "schema_file": "character.schema.json",
+      "record_kind": "character_profile",
+      "primary_owner": "@aria-writer / @ember-writer / @lyra-writer",
+      "output_directory": "design/narrative-v1/characters/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "prop.",
+      "regex": "^prop\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Registered Physical Props",
+      "schema_file": "common.schema.json",
+      "record_kind": "registered_prop",
+      "primary_owner": "@creative-director / @systems-designer",
+      "output_directory": "design/narrative-v1/schemas/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "pro.node.",
+      "regex": "^pro\\.node\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Prologue Playable Nodes",
+      "schema_file": "quest_node.schema.json",
+      "record_kind": "scene_node",
+      "primary_owner": "@prologue-designer",
+      "output_directory": "design/narrative-v1/prologue/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "pro.puzzle.",
+      "regex": "^pro\\.puzzle\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Prologue Investigation/Repair/Rune Puzzles",
+      "schema_file": "quest_node.schema.json",
+      "record_kind": "puzzle_node",
+      "primary_owner": "@prologue-designer",
+      "output_directory": "design/narrative-v1/prologue/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "pro.ending.",
+      "regex": "^pro\\.ending\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Prologue Partner Selection & First-Evening Endings",
+      "schema_file": "quest_node.schema.json",
+      "record_kind": "ending_node",
+      "primary_owner": "@prologue-designer",
+      "output_directory": "design/narrative-v1/prologue/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "quest.world.",
+      "regex": "^quest\\.world\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "World Spine Chapters, Crossovers & Multi-Subset Endings",
+      "schema_file": "quest_node.schema.json",
+      "record_kind": "chapter_root / scene_node / branch_node / ending_node",
+      "primary_owner": "@quest-designer",
+      "output_directory": "design/narrative-v1/quests/world/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "quest.aria.",
+      "regex": "^quest\\.aria\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Aria Personal Chapters & Side Quests",
+      "schema_file": "quest_node.schema.json",
+      "record_kind": "chapter_root / scene_node / side_quest_node / ending_node",
+      "primary_owner": "@aria-writer",
+      "output_directory": "design/narrative-v1/characters/aria/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "quest.ember.",
+      "regex": "^quest\\.ember\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Ember Personal Chapters & Side Quests",
+      "schema_file": "quest_node.schema.json",
+      "record_kind": "chapter_root / scene_node / side_quest_node / ending_node",
+      "primary_owner": "@ember-writer",
+      "output_directory": "design/narrative-v1/characters/ember/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "quest.lyra.",
+      "regex": "^quest\\.lyra\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Lyra Personal Chapters & Side Quests",
+      "schema_file": "quest_node.schema.json",
+      "record_kind": "chapter_root / scene_node / side_quest_node / ending_node",
+      "primary_owner": "@lyra-writer",
+      "output_directory": "design/narrative-v1/characters/lyra/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "rel.axis.",
+      "regex": "^rel\\.axis\\.[a-z0-9_]+$",
+      "domain": "Relationship Axes (7 independent dimensions)",
+      "schema_file": "relationship_romance.schema.json",
+      "record_kind": "rel_axis",
+      "primary_owner": "@relationship-designer",
+      "output_directory": "design/narrative-v1/relationships/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "rel.stage.",
+      "regex": "^rel\\.stage\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Relationship Stages & Hysteresis Thresholds",
+      "schema_file": "relationship_romance.schema.json",
+      "record_kind": "rel_stage",
+      "primary_owner": "@relationship-designer",
+      "output_directory": "design/narrative-v1/relationships/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "rel.pair.",
+      "regex": "^rel\\.pair\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Pair & Trio Companion Dynamics",
+      "schema_file": "relationship_romance.schema.json",
+      "record_kind": "rel_pair",
+      "primary_owner": "@relationship-designer",
+      "output_directory": "design/narrative-v1/relationships/",
+      "priority_floor": "P1"
+    },
+    {
+      "prefix": "rel.rule.",
+      "regex": "^rel\\.rule\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Relationship Rules, Anti-Farming & Repair",
+      "schema_file": "relationship_romance.schema.json",
+      "record_kind": "rel_rule",
+      "primary_owner": "@relationship-designer",
+      "output_directory": "design/narrative-v1/relationships/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "rom.route.",
+      "regex": "^rom\\.route\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Optional Adult Romance & Complete Friendship Routes",
+      "schema_file": "relationship_romance.schema.json",
+      "record_kind": "rom_route",
+      "primary_owner": "@romance-designer",
+      "output_directory": "design/narrative-v1/romance/",
+      "priority_floor": "P1"
+    },
+    {
+      "prefix": "rom.scene.",
+      "regex": "^rom\\.scene\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Romance, Refusal, Breakup, Reconciliation & Friendship Payoff Scenes",
+      "schema_file": "relationship_romance.schema.json",
+      "record_kind": "rom_scene",
+      "primary_owner": "@romance-designer",
+      "output_directory": "design/narrative-v1/romance/",
+      "priority_floor": "P1"
+    },
+    {
+      "prefix": "rom.boundary.",
+      "regex": "^rom\\.boundary\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Consent & Boundary Memory Records",
+      "schema_file": "relationship_romance.schema.json",
+      "record_kind": "rom_boundary",
+      "primary_owner": "@romance-designer",
+      "output_directory": "design/narrative-v1/romance/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "mort.mode.",
+      "regex": "^mort\\.mode\\.[a-z0-9_]+$",
+      "domain": "Per-Save Difficulty Modes (Casual / Adventure / Hardcore)",
+      "schema_file": "mortality_survival.schema.json",
+      "record_kind": "mort_mode",
+      "primary_owner": "@mortality-designer",
+      "output_directory": "design/narrative-v1/mortality/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "mort.state.",
+      "regex": "^mort\\.state\\.[a-z0-9_]+$",
+      "domain": "Mortality State Machine & Rescue Windows",
+      "schema_file": "mortality_survival.schema.json",
+      "record_kind": "mort_state",
+      "primary_owner": "@mortality-designer",
+      "output_directory": "design/narrative-v1/mortality/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "mort.memorial.",
+      "regex": "^mort\\.memorial\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Memorials, Keepsakes, Opt-Out & Grief Reactions",
+      "schema_file": "mortality_survival.schema.json",
+      "record_kind": "mort_memorial",
+      "primary_owner": "@mortality-designer",
+      "output_directory": "design/narrative-v1/mortality/",
+      "priority_floor": "P1"
+    },
+    {
+      "prefix": "mort.fault.",
+      "regex": "^mort\\.fault\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Engine Fault vs Legitimate Risk Resolution Matrix",
+      "schema_file": "mortality_survival.schema.json",
+      "record_kind": "mort_fault",
+      "primary_owner": "@mortality-designer",
+      "output_directory": "design/narrative-v1/mortality/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "surv.profile.",
+      "regex": "^surv\\.profile\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Local Companion Combat & Survival Profiles",
+      "schema_file": "mortality_survival.schema.json",
+      "record_kind": "surv_profile",
+      "primary_owner": "@combat-behavior-designer",
+      "output_directory": "design/narrative-v1/survival/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "surv.rule.",
+      "regex": "^surv\\.rule\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Local Survival Interrupt & Danger Avoidance Rules",
+      "schema_file": "mortality_survival.schema.json",
+      "record_kind": "surv_rule",
+      "primary_owner": "@combat-behavior-designer",
+      "output_directory": "design/narrative-v1/survival/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "surv.recovery.",
+      "regex": "^surv\\.recovery\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Stuck/Portal/Terrain Fault Local Recovery Rules",
+      "schema_file": "mortality_survival.schema.json",
+      "record_kind": "surv_recovery",
+      "primary_owner": "@combat-behavior-designer",
+      "output_directory": "design/narrative-v1/survival/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "party.unlock.",
+      "regex": "^party\\.unlock\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Gradual Party Size Unlock & Camp Roster",
+      "schema_file": "party_protocol.schema.json",
+      "record_kind": "party_unlock",
+      "primary_owner": "@party-designer",
+      "output_directory": "design/narrative-v1/party/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "party.rule.",
+      "regex": "^party\\.rule\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Speaker Selection, Privacy Isolation & Call Budget Rules",
+      "schema_file": "party_protocol.schema.json",
+      "record_kind": "party_rule",
+      "primary_owner": "@party-designer",
+      "output_directory": "design/narrative-v1/party/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "party.scene.",
+      "regex": "^party\\.scene\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Paired, Trio & Solo Party Scenes",
+      "schema_file": "party_protocol.schema.json",
+      "record_kind": "party_scene",
+      "primary_owner": "@party-designer",
+      "output_directory": "design/narrative-v1/party/",
+      "priority_floor": "P1"
+    },
+    {
+      "prefix": "inter.",
+      "regex": "^inter\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Deliberate Player Interactions (100+)",
+      "schema_file": "interaction_life.schema.json",
+      "record_kind": "deliberate_interaction",
+      "primary_owner": "@interaction-designer",
+      "output_directory": "design/narrative-v1/interactions/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "life.",
+      "regex": "^life\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Environmental & Camp Reactions / Routines (100+)",
+      "schema_file": "interaction_life.schema.json",
+      "record_kind": "environmental_routine",
+      "primary_owner": "@companion-life",
+      "output_directory": "design/narrative-v1/life/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "anim.",
+      "regex": "^anim\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Animation Briefs & Timing Sheets (60-100)",
+      "schema_file": "animation.schema.json",
+      "record_kind": "animation_brief",
+      "primary_owner": "@animation-director",
+      "output_directory": "design/narrative-v1/animations/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "dlg.aria.",
+      "regex": "^dlg\\.aria\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Aria Shared Dialogue Bank (150+)",
+      "schema_file": "dialogue_event.schema.json",
+      "record_kind": "dialogue_line / ambient_bark / silence_beat",
+      "primary_owner": "@dialogue-designer",
+      "output_directory": "design/narrative-v1/dialogue/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "dlg.ember.",
+      "regex": "^dlg\\.ember\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Ember Shared Dialogue Bank (150+)",
+      "schema_file": "dialogue_event.schema.json",
+      "record_kind": "dialogue_line / ambient_bark / silence_beat",
+      "primary_owner": "@dialogue-designer",
+      "output_directory": "design/narrative-v1/dialogue/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "dlg.lyra.",
+      "regex": "^dlg\\.lyra\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Lyra Shared Dialogue Bank (150+)",
+      "schema_file": "dialogue_event.schema.json",
+      "record_kind": "dialogue_line / ambient_bark / silence_beat",
+      "primary_owner": "@dialogue-designer",
+      "output_directory": "design/narrative-v1/dialogue/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "dlg.multi.",
+      "regex": "^dlg\\.multi\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Multi-Turn Disagreements & Single-Call Batched Banter",
+      "schema_file": "dialogue_event.schema.json",
+      "record_kind": "multi_turn_scene / batched_banter",
+      "primary_owner": "@dialogue-designer",
+      "output_directory": "design/narrative-v1/dialogue/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "dyn.tpl.",
+      "regex": "^dyn\\.tpl\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Grounded Dynamic Quest Templates (50+)",
+      "schema_file": "dynamic_memory.schema.json",
+      "record_kind": "dynamic_quest_template",
+      "primary_owner": "@dynamic-narrative",
+      "output_directory": "design/narrative-v1/dynamic/",
+      "priority_floor": "P1"
+    },
+    {
+      "prefix": "dyn.mem.",
+      "regex": "^dyn\\.mem\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Grounded Shared-Memory Callbacks (50+)",
+      "schema_file": "dynamic_memory.schema.json",
+      "record_kind": "memory_callback",
+      "primary_owner": "@dynamic-narrative",
+      "output_directory": "design/narrative-v1/dynamic/",
+      "priority_floor": "P1"
+    },
+    {
+      "prefix": "audio.voice.",
+      "regex": "^audio\\.voice\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Companion Voice Direction & Nonverbal Specs",
+      "schema_file": "audio_cue.schema.json",
+      "record_kind": "audio_cue",
+      "primary_owner": "@audio-director",
+      "output_directory": "design/narrative-v1/audio/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "audio.sfx.",
+      "regex": "^audio\\.sfx\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Original Prop, UI & Action SFX Cues",
+      "schema_file": "audio_cue.schema.json",
+      "record_kind": "audio_cue",
+      "primary_owner": "@audio-director",
+      "output_directory": "design/narrative-v1/audio/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "audio.motif.",
+      "regex": "^audio\\.motif\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Original Character & World Musical Motifs",
+      "schema_file": "audio_cue.schema.json",
+      "record_kind": "audio_cue",
+      "primary_owner": "@audio-director",
+      "output_directory": "design/narrative-v1/audio/",
+      "priority_floor": "P1"
+    },
+    {
+      "prefix": "audio.amb.",
+      "regex": "^audio\\.amb\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Ambient Silence Beds & Camp Soundscapes",
+      "schema_file": "audio_cue.schema.json",
+      "record_kind": "audio_cue",
+      "primary_owner": "@audio-director",
+      "output_directory": "design/narrative-v1/audio/",
+      "priority_floor": "P0"
+    },
+    {
+      "prefix": "slice.",
+      "regex": "^slice\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "domain": "Wave 4 Integrated Playable-on-Paper Vertical Slice",
+      "schema_file": "quest_node.schema.json",
+      "record_kind": "scene_node / branch_node / ending_node",
+      "primary_owner": "@creative-director",
+      "output_directory": "design/narrative-v1/slice/",
+      "priority_floor": "P0"
+    }
+  ],
+  "cost_classes": {
+    "local_zero_cost": {
+      "max_llm_calls_per_trigger": 0,
+      "per_tick_llm_allowed": false,
+      "offline_required": true,
+      "authority": "local_game_deterministic",
+      "typical_use": "Movement, survival/combat AI, rescue timers, mortality, quest transitions, rewards, animations, audio, environmental routines, UI mute/cancel."
+    },
+    "offline_authored_only": {
+      "max_llm_calls_per_trigger": 0,
+      "per_tick_llm_allowed": false,
+      "offline_required": true,
+      "authority": "authored_static_canon",
+      "typical_use": "Required prologue/main/personal/memorial beats, authored offline dialogue lines, world lore documents, deliberate silence beats."
+    },
+    "single_speaker_llm": {
+      "max_llm_calls_per_trigger": 1,
+      "per_tick_llm_allowed": false,
+      "offline_required": true,
+      "authority": "llm_phrasing_only",
+      "typical_use": "Routine player questions directed to one locally-selected companion (opt-in cloud phrasing with mandatory authored offline fallback)."
+    },
+    "batched_group_llm": {
+      "max_llm_calls_per_trigger": 1,
+      "per_tick_llm_allowed": false,
+      "offline_required": true,
+      "authority": "llm_phrasing_only",
+      "typical_use": "Shared 2-3 companion banter in ONE single batched request using strictly shareable_in_group_banter=true context (never 3 parallel calls)."
+    },
+    "private_scene_llm": {
+      "max_llm_calls_per_trigger": 1,
+      "per_tick_llm_allowed": false,
+      "offline_required": true,
+      "authority": "llm_phrasing_only",
+      "typical_use": "Isolated 1-on-1 confession, boundary talk, or private secret conversation filtered to pair_private/companion_private witness_scope."
+    },
+    "tool_assisted_llm": {
+      "max_llm_calls_per_trigger": 2,
+      "per_tick_llm_allowed": false,
+      "offline_required": true,
+      "authority": "mcinsight_or_snapshot_tool",
+      "typical_use": "Uncertain item/recipe/mod verification combining 1 tool-dispatch turn + read-only AriaToolRegistry/McInsight lookup + 1 synthesis turn (fallback: honest uncertainty line)."
+    }
+  },
+  "enums": {
+    "priority": ["P0", "P1", "P2"],
+    "epistemic_layer": ["public_canon", "author_only", "disputed_account", "save_observed"],
+    "witness_scope": ["world_public", "party_present", "pair_private", "companion_private", "player_only", "author_only"],
+    "difficulty_mode": ["casual", "adventure", "hardcore"],
+    "allowed_action_type": ["NONE", "FOLLOW", "STAY", "LOOK_AT_PLAYER"],
+    "party_subset_tag": ["solo", "aria", "ember", "lyra", "aria_ember", "aria_lyra", "ember_lyra", "trio"],
+    "companion_lifecycle_state": [
+      "unrecruited",
+      "correspondence_only",
+      "active_follower",
+      "at_camp",
+      "injured",
+      "downed",
+      "recovering_at_camp",
+      "departed",
+      "permanently_dead"
+    ],
+    "quest_lifecycle_state": [
+      "locked",
+      "available",
+      "active",
+      "postponed",
+      "completed",
+      "failed_recoverable",
+      "failed_permanent",
+      "declined",
+      "skipped_recap_available"
+    ],
+    "rel_axis_name": ["trust", "familiarity", "affection", "respect", "safety", "curiosity", "frustration"],
+    "rel_stage_name": [
+      "stranger",
+      "acquaintance",
+      "field_partner",
+      "trusted_confidant",
+      "lifelong_friend",
+      "mutual_interest",
+      "committed_partner",
+      "estranged",
+      "reconciled"
+    ],
+    "romance_state_name": [
+      "friendship_only",
+      "uncertain_signal",
+      "mutual_interest",
+      "committed_romance",
+      "refused_enduring_friendship",
+      "separated",
+      "awkward_reunion",
+      "reconciled_romance",
+      "disabled_by_player"
+    ],
+    "emotion_state": [
+      "calm",
+      "warm",
+      "curious",
+      "dry_amused",
+      "teasing",
+      "focused",
+      "cautious",
+      "stubborn",
+      "uneasy",
+      "frustrated",
+      "hurt",
+      "apologetic",
+      "awed",
+      "alarmed",
+      "grieving",
+      "relieved",
+      "tender",
+      "guarded",
+      "quiet_companionable",
+      "honestly_uncertain"
+    ],
+    "predicate_ops": [
+      "all",
+      "any",
+      "not",
+      "always",
+      "flag",
+      "stat_gte",
+      "stat_lte",
+      "party_contains",
+      "alive",
+      "companion_state_is",
+      "witnessed",
+      "knows_secret",
+      "discovered_doc",
+      "difficulty_is",
+      "romance_enabled",
+      "rel_stage_is",
+      "romance_state_is",
+      "boundary_active",
+      "has_item_tag",
+      "mod_present",
+      "time_of_day",
+      "weather",
+      "biome_tag",
+      "dimension_is",
+      "quest_state",
+      "choice_taken",
+      "in_combat",
+      "muted",
+      "offline_mode",
+      "cooldown_ready"
+    ],
+    "effect_ops": [
+      "set_flag",
+      "clear_flag",
+      "delta_rel",
+      "set_rel_stage",
+      "set_romance_state",
+      "grant_reward_once",
+      "record_memory",
+      "reveal_secret",
+      "advance_quest",
+      "set_checkpoint",
+      "set_companion_state",
+      "unlock_companion",
+      "emit_event",
+      "set_boundary",
+      "spawn_memorial",
+      "trigger_local_action",
+      "set_cooldown",
+      "add_prologue_score",
+      "transfer_custody"
+    ]
+  },
+  "ownership_table": [
+    { "role": "@creative-director", "native_handle": "coordinator", "write_paths": ["design/narrative-v1/INDEX.md", "design/narrative-v1/STATUS.md", "design/narrative-v1/CANON.md", "design/narrative-v1/DECISIONS.md", "design/narrative-v1/HANDOFF.md", "design/narrative-v1/slice/"], "wave": "0-5" },
+    { "role": "@worldbuilder", "native_handle": "worldbuilder", "write_paths": ["design/narrative-v1/world/"], "wave": "1" },
+    { "role": "@systems-designer", "native_handle": "systems-designer", "write_paths": ["design/narrative-v1/schemas/"], "wave": "1" },
+    { "role": "@narrative-qa", "native_handle": "narrative-qa", "write_paths": ["design/narrative-v1/validation/"], "wave": "1,5" },
+    { "role": "@aria-writer", "native_handle": "aria-writer", "write_paths": ["design/narrative-v1/characters/aria/"], "wave": "2" },
+    { "role": "@ember-writer", "native_handle": "ember-writer", "write_paths": ["design/narrative-v1/characters/ember/"], "wave": "2" },
+    { "role": "@lyra-writer", "native_handle": "lyra-writer", "write_paths": ["design/narrative-v1/characters/lyra/"], "wave": "2" },
+    { "role": "@prologue-designer", "native_handle": "prologue-designer", "write_paths": ["design/narrative-v1/prologue/"], "wave": "2" },
+    { "role": "@quest-designer", "native_handle": "quest-designer", "write_paths": ["design/narrative-v1/quests/world/"], "wave": "2" },
+    { "role": "@relationship-designer", "native_handle": "relationship-designer", "write_paths": ["design/narrative-v1/relationships/"], "wave": "3" },
+    { "role": "@romance-designer", "native_handle": "romance-designer", "write_paths": ["design/narrative-v1/romance/"], "wave": "3" },
+    { "role": "@mortality-designer", "native_handle": "mortality-designer", "write_paths": ["design/narrative-v1/mortality/"], "wave": "3" },
+    { "role": "@party-designer", "native_handle": "party-designer", "write_paths": ["design/narrative-v1/party/"], "wave": "3" },
+    { "role": "@combat-behavior-designer", "native_handle": "combat-behavior-designer", "write_paths": ["design/narrative-v1/survival/"], "wave": "3" },
+    { "role": "@interaction-designer", "native_handle": "interaction-designer", "write_paths": ["design/narrative-v1/interactions/"], "wave": "4" },
+    { "role": "@animation-director", "native_handle": "animation-director", "write_paths": ["design/narrative-v1/animations/"], "wave": "4" },
+    { "role": "@companion-life", "native_handle": "companion-life", "write_paths": ["design/narrative-v1/life/"], "wave": "4" },
+    { "role": "@dialogue-designer", "native_handle": "dialogue-designer", "write_paths": ["design/narrative-v1/dialogue/"], "wave": "4" },
+    { "role": "@dynamic-narrative", "native_handle": "dynamic-narrative", "write_paths": ["design/narrative-v1/dynamic/"], "wave": "4" },
+    { "role": "@audio-director", "native_handle": "audio-director", "write_paths": ["design/narrative-v1/audio/"], "wave": "4" },
+    { "role": "@creative-critic", "native_handle": "creative-critic", "write_paths": ["design/narrative-v1/reviews/creative_critic.md"], "wave": "5" },
+    { "role": "@immersion-reviewer", "native_handle": "immersion-reviewer", "write_paths": ["design/narrative-v1/reviews/immersion_reviewer.md"], "wave": "5" },
+    { "role": "@gameplay-reviewer", "native_handle": "gameplay-reviewer", "write_paths": ["design/narrative-v1/reviews/gameplay_reviewer.md"], "wave": "5" }
+  ]
+}

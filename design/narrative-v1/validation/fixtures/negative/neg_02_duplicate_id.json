@@ -1,0 +1,16 @@
+{
+  "records": [
+    {
+      "id": "world.doc.duplicate_letter",
+      "version": "1.0.0",
+      "fallback": {"mode": "portable_prop_or_letter", "behavior": "Deliver via courier", "offline_safe": true},
+      "text_zh": "第一封同编号信件。"
+    },
+    {
+      "id": "world.doc.duplicate_letter",
+      "version": "1.0.0",
+      "fallback": {"mode": "portable_prop_or_letter", "behavior": "Deliver via courier", "offline_safe": true},
+      "text_zh": "第二封重复编号信件，应当被重复ID检查器拦截。"
+    }
+  ]
+}

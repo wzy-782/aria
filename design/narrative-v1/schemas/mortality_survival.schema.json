@@ -1,0 +1,535 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aria.local/schemas/narrative-v1/mortality_survival.schema.json",
+  "title": "Aria Narrative v1.0.0 Mortality, Rescue, Memorial & Local Survival AI Schema",
+  "description": "Validates per-save difficulty modes (casual/adventure/hardcore), deterministic local mortality state machines forbidding silent resurrection, memorials with guilt-free opt-out and no journal secret leaks, engine-fault vs player-risk resolution matrices, and cloud-independent local combat/survival AI.",
+  "oneOf": [
+    { "$ref": "#/$defs/MortalitySurvivalBundle" },
+    { "$ref": "#/$defs/MortModeRecord" },
+    { "$ref": "#/$defs/MortStateRecord" },
+    { "$ref": "#/$defs/MortMemorialRecord" },
+    { "$ref": "#/$defs/MortFaultRecord" },
+    { "$ref": "#/$defs/SurvProfileRecord" },
+    { "$ref": "#/$defs/SurvRuleRecord" },
+    { "$ref": "#/$defs/SurvRecoveryRecord" }
+  ],
+  "$defs": {
+    "MortalitySurvivalBundle": {
+      "type": "object",
+      "required": ["schema_version", "collection_id", "records"],
+      "properties": {
+        "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersionV1" },
+        "collection_id": { "$ref": "common.schema.json#/$defs/StableId" },
+        "records": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/MortModeRecord" },
+              { "$ref": "#/$defs/MortStateRecord" },
+              { "$ref": "#/$defs/MortMemorialRecord" },
+              { "$ref": "#/$defs/MortFaultRecord" },
+              { "$ref": "#/$defs/SurvProfileRecord" },
+              { "$ref": "#/$defs/SurvRuleRecord" },
+              { "$ref": "#/$defs/SurvRecoveryRecord" }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "MortModeRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "difficulty",
+        "per_save_scoped",
+        "explained_before_commitment",
+        "downed_rescue_window_seconds",
+        "permanent_death_possible",
+        "camp_recovery_allowed",
+        "deterministic_local_only",
+        "llm_involved",
+        "player_warning_zh"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^mort\\.mode\\.[a-z0-9_]+$", "maxLength": 128 },
+        "record_kind": { "const": "mort_mode" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "const": "local_zero_cost" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "difficulty": { "$ref": "common.schema.json#/$defs/DifficultyMode" },
+        "per_save_scoped": { "type": "boolean", "const": true },
+        "explained_before_commitment": { "type": "boolean", "const": true },
+        "downed_rescue_window_seconds": { "type": "integer", "minimum": 0, "maximum": 600 },
+        "permanent_death_possible": { "type": "boolean" },
+        "camp_recovery_allowed": { "type": "boolean" },
+        "deterministic_local_only": { "type": "boolean", "const": true },
+        "llm_involved": { "type": "boolean", "const": false },
+        "combat_switch_locked": {
+          "type": "boolean",
+          "description": "Locks difficulty switches during active combat or while any companion is downed (DEC-009 / GP-008)."
+        },
+        "player_warning_zh": { "type": "string", "minLength": 6, "maxLength": 600 }
+      },
+      "additionalProperties": false
+    },
+    "MortStateRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "state_name",
+        "allowed_next_states",
+        "timer_authority",
+        "pause_safe",
+        "dedup_death_event_guard",
+        "rescue_rules",
+        "inventory_custody_policy"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^mort\\.state\\.[a-z0-9_]+$", "maxLength": 128 },
+        "record_kind": { "const": "mort_state" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/NullableL10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "const": "local_zero_cost" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "state_name": {
+          "type": "string",
+          "enum": ["healthy", "injured", "downed", "recovering_at_camp", "permanently_dead"]
+        },
+        "allowed_next_states": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["healthy", "injured", "downed", "recovering_at_camp", "permanently_dead"]
+          },
+          "uniqueItems": true
+        },
+        "timer_authority": { "type": "string", "const": "local_server_tick" },
+        "pause_safe": { "type": "boolean", "const": true },
+        "dedup_death_event_guard": { "type": "boolean", "const": true },
+        "rescue_rules": {
+          "type": "object",
+          "required": ["can_be_rescued", "rescue_channel_seconds", "interrupt_resets_channel", "rescue_cost_zh"],
+          "properties": {
+            "can_be_rescued": { "type": "boolean" },
+            "rescue_channel_seconds": { "type": "number", "minimum": 0, "maximum": 30 },
+            "interrupt_resets_channel": { "type": "boolean" },
+            "diminishing_returns_ticks": {
+              "type": "array",
+              "items": { "type": "integer", "minimum": 1, "maximum": 12000 },
+              "minItems": 1,
+              "maxItems": 10,
+              "description": "Repeated downed rescue window schedule in server ticks (e.g. [900, 400, 240]) (DEC-009 / GP-008)."
+            },
+            "rescue_cost_zh": { "type": "string", "minLength": 2, "maxLength": 300 }
+          },
+          "additionalProperties": false
+        },
+        "inventory_custody_policy": {
+          "type": "object",
+          "required": ["exactly_once_idempotency", "custody_target", "description_zh"],
+          "properties": {
+            "exactly_once_idempotency": { "type": "boolean", "const": true },
+            "custody_target": {
+              "type": "string",
+              "enum": ["companion_keeps", "memorial_urn", "camp_chest", "player_inventory_or_parcel"]
+            },
+            "description_zh": { "type": "string", "minLength": 4, "maxLength": 400 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "if": {
+        "properties": { "state_name": { "const": "permanently_dead" } },
+        "required": ["state_name"]
+      },
+      "then": {
+        "properties": {
+          "allowed_next_states": { "maxItems": 0 }
+        }
+      },
+      "additionalProperties": false
+    },
+    "MortMemorialRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "companion_id",
+        "memorial_ritual_zh",
+        "keepsake_prop_id",
+        "unfinished_promises_handling_zh",
+        "opt_out_refusal_allowed",
+        "opt_out_guilt_free",
+        "survivor_reactions",
+        "zero_survivor_solo_variant_zh",
+        "journal_secret_leak_forbidden",
+        "replacement_quest_hooks",
+        "offline_lines"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^mort\\.memorial\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "mort_memorial" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "companion_id": { "$ref": "common.schema.json#/$defs/CompanionId" },
+        "memorial_ritual_zh": { "type": "string", "minLength": 6, "maxLength": 800 },
+        "keepsake_prop_id": { "$ref": "common.schema.json#/$defs/PropId" },
+        "unfinished_promises_handling_zh": { "type": "string", "minLength": 6, "maxLength": 600 },
+        "opt_out_refusal_allowed": { "type": "boolean", "const": true },
+        "opt_out_guilt_free": { "type": "boolean", "const": true },
+        "survivor_reactions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["surviving_companion", "reaction_zh", "returning_home_note_zh"],
+            "properties": {
+              "surviving_companion": { "$ref": "common.schema.json#/$defs/CompanionId" },
+              "reaction_zh": { "type": "string", "minLength": 4, "maxLength": 600 },
+              "returning_home_note_zh": { "type": "string", "minLength": 4, "maxLength": 400 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "zero_survivor_solo_variant_zh": { "type": "string", "minLength": 6, "maxLength": 600 },
+        "journal_secret_leak_forbidden": { "type": "boolean", "const": true },
+        "replacement_quest_hooks": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/StableId" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "offline_lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["speaker", "line_zh", "emotional_state"],
+            "properties": {
+              "speaker": { "$ref": "common.schema.json#/$defs/SpeakerId" },
+              "line_zh": { "type": "string", "minLength": 1, "maxLength": 600 },
+              "emotional_state": { "$ref": "common.schema.json#/$defs/EmotionState" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "MortFaultRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "fault_category",
+        "is_unfair_engine_fault",
+        "resolution_policy",
+        "distinction_from_player_risk_zh",
+        "expected_state_after_recovery",
+        "automated_test_assertions"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^mort\\.fault\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "mort_fault" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/NullableL10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "const": "local_zero_cost" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "fault_category": {
+          "type": "string",
+          "enum": [
+            "pathfinding_fault",
+            "void_fall",
+            "portal_transition",
+            "disconnect",
+            "chunk_unload",
+            "server_pause",
+            "tick_lag",
+            "corrupt_state",
+            "duplicate_death_packet",
+            "legitimate_combat_damage",
+            "legitimate_environmental_hazard"
+          ]
+        },
+        "is_unfair_engine_fault": { "type": "boolean" },
+        "resolution_policy": {
+          "type": "string",
+          "enum": [
+            "safe_warp_to_owner",
+            "freeze_rescue_timer",
+            "defer_until_chunk_loaded",
+            "idempotent_dedup_ignore",
+            "reconstruct_safe_camp_state",
+            "apply_normal_difficulty_rules"
+          ]
+        },
+        "distinction_from_player_risk_zh": { "type": "string", "minLength": 6, "maxLength": 500 },
+        "expected_state_after_recovery": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/CompanionLifecycleState" },
+            { "const": "preserve_pre_fault_state" }
+          ]
+        },
+        "automated_test_assertions": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 4, "maxLength": 300 },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "SurvProfileRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "companion_id",
+        "risk_tolerance_0_to_1",
+        "retreat_health_pct",
+        "danger_avoidance_tags",
+        "regroup_distance_blocks",
+        "rescue_priority_order",
+        "cloud_independent",
+        "zero_per_tick_llm"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^surv\\.profile\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "surv_profile" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/NullableL10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "const": "local_zero_cost" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "companion_id": { "$ref": "common.schema.json#/$defs/CompanionId" },
+        "risk_tolerance_0_to_1": { "type": "number", "minimum": 0, "maximum": 1 },
+        "retreat_health_pct": { "type": "number", "minimum": 0.05, "maximum": 0.9 },
+        "danger_avoidance_tags": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "regroup_distance_blocks": { "type": "number", "minimum": 2, "maximum": 64 },
+        "rescue_priority_order": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 2, "maxLength": 64 },
+          "minItems": 1
+        },
+        "cloud_independent": { "type": "boolean", "const": true },
+        "zero_per_tick_llm": { "type": "boolean", "const": true }
+      },
+      "additionalProperties": false
+    },
+    "SurvRuleRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "rule_category",
+        "priority_rank",
+        "trigger_predicates",
+        "local_behavior_zh",
+        "interrupts_categories",
+        "cloud_independent"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^surv\\.rule\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "surv_rule" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/NullableL10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "const": "local_zero_cost" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "rule_category": {
+          "type": "string",
+          "enum": ["danger_avoidance", "health_retreat", "regrouping", "rescue_assist", "portal_safety", "stuck_detection", "unreliable_terrain", "combat_interrupt"]
+        },
+        "priority_rank": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "trigger_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" }, "minItems": 1 },
+        "local_behavior_zh": { "type": "string", "minLength": 4, "maxLength": 500 },
+        "interrupts_categories": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 2, "maxLength": 64 },
+          "uniqueItems": true
+        },
+        "cloud_independent": { "type": "boolean", "const": true }
+      },
+      "additionalProperties": false
+    },
+    "SurvRecoveryRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "fault_trigger",
+        "detection_threshold_ticks",
+        "recovery_action_zh",
+        "escalates_to_mortality_fault_id",
+        "cloud_independent"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^surv\\.recovery\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "surv_recovery" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/NullableL10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "const": "local_zero_cost" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "fault_trigger": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "detection_threshold_ticks": { "type": "integer", "minimum": 1, "maximum": 6000 },
+        "recovery_action_zh": { "type": "string", "minLength": 4, "maxLength": 500 },
+        "escalates_to_mortality_fault_id": {
+          "anyOf": [
+            { "type": "string", "pattern": "^mort\\.fault\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$" },
+            { "type": "null" }
+          ]
+        },
+        "cloud_independent": { "type": "boolean", "const": true }
+      },
+      "additionalProperties": false
+    }
+  }
+}

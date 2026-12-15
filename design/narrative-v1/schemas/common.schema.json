@@ -1,0 +1,1286 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aria.local/schemas/narrative-v1/common.schema.json",
+  "title": "Aria Narrative v1.0.0 Common Definitions",
+  "description": "Shared primitives, stable ID patterns, localization key rules, epistemic layers, witness privacy scopes, cost classes, source-of-truth authority fences, deterministic fallbacks, bounded declarative predicate AST, and bounded deterministic effect operations. Prohibits arbitrary code, shell commands, and direct LLM state mutations.",
+  "$defs": {
+    "SchemaVersionV1": {
+      "type": "string",
+      "const": "1.0.0",
+      "description": "Frozen schema bundle version for narrative-v1."
+    },
+    "RecordVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$",
+      "description": "Semantic version within major v1 (default 1.0.0)."
+    },
+    "StableId": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$",
+      "minLength": 3,
+      "maxLength": 128,
+      "description": "Stable lowercase ASCII dotted identifier (CANON.md Section 3)."
+    },
+    "PropId": {
+      "type": "string",
+      "pattern": "^prop\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "minLength": 6,
+      "maxLength": 128,
+      "description": "Registered physical prop identifier."
+    },
+    "AnimRefId": {
+      "type": "string",
+      "pattern": "^anim\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "minLength": 6,
+      "maxLength": 128,
+      "description": "Registered animation brief identifier."
+    },
+    "AudioRefId": {
+      "type": "string",
+      "pattern": "^audio\\.(voice|sfx|motif|amb)\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "minLength": 10,
+      "maxLength": 128,
+      "description": "Registered audio cue identifier."
+    },
+    "L10nKey": {
+      "type": "string",
+      "pattern": "^aria\\.narrative\\.[a-z0-9_]+(\\.[a-z0-9_]+)+$",
+      "minLength": 16,
+      "maxLength": 160,
+      "description": "Localization key under aria.narrative.<domain>.<id>."
+    },
+    "NullableL10nKey": {
+      "anyOf": [
+        { "$ref": "#/$defs/L10nKey" },
+        { "type": "null" }
+      ]
+    },
+    "CompanionId": {
+      "type": "string",
+      "enum": [
+        "char.aria",
+        "char.ember",
+        "char.lyra"
+      ]
+    },
+    "CompanionOrTargetRef": {
+      "anyOf": [
+        { "$ref": "#/$defs/CompanionId" },
+        { "const": "$target_companion" }
+      ],
+      "description": "Concrete CompanionId or runtime target placeholder ($target_companion) for shared parameterized interactions (DEC-009 / GP-001)."
+    },
+    "ActorId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "char.aria",
+            "char.ember",
+            "char.lyra",
+            "player"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^(npc|world\\.faction)\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+          "maxLength": 128
+        }
+      ]
+    },
+    "SpeakerId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "char.aria",
+            "char.ember",
+            "char.lyra",
+            "player",
+            "narrator",
+            "society_letter",
+            "environment"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^(npc|world\\.faction)\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+          "maxLength": 128
+        }
+      ]
+    },
+    "PartySubsetTag": {
+      "type": "string",
+      "enum": [
+        "solo",
+        "aria",
+        "ember",
+        "lyra",
+        "aria_ember",
+        "aria_lyra",
+        "ember_lyra",
+        "trio"
+      ],
+      "description": "All 8 surviving/active companion subsets including solo player."
+    },
+    "OwnerRole": {
+      "type": "string",
+      "enum": [
+        "@creative-director",
+        "@worldbuilder",
+        "@systems-designer",
+        "@narrative-qa",
+        "@aria-writer",
+        "@ember-writer",
+        "@lyra-writer",
+        "@prologue-designer",
+        "@quest-designer",
+        "@relationship-designer",
+        "@romance-designer",
+        "@mortality-designer",
+        "@party-designer",
+        "@combat-behavior-designer",
+        "@interaction-designer",
+        "@animation-director",
+        "@companion-life",
+        "@dialogue-designer",
+        "@dynamic-narrative",
+        "@audio-director",
+        "@creative-critic",
+        "@immersion-reviewer",
+        "@gameplay-reviewer"
+      ]
+    },
+    "Priority": {
+      "type": "string",
+      "enum": ["P0", "P1", "P2"]
+    },
+    "EpistemicLayer": {
+      "type": "string",
+      "enum": [
+        "public_canon",
+        "author_only",
+        "disputed_account",
+        "save_observed"
+      ],
+      "description": "Four strictly separated epistemic layers (CANON.md Section 2.4)."
+    },
+    "DifficultyMode": {
+      "type": "string",
+      "enum": [
+        "casual",
+        "adventure",
+        "hardcore"
+      ]
+    },
+    "AllowedActionType": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "FOLLOW",
+        "STAY",
+        "LOOK_AT_PLAYER"
+      ],
+      "description": "Exact allowlist matching backend/aria/shared/schemas.py and AllowedActionType.java."
+    },
+    "CompanionLifecycleState": {
+      "type": "string",
+      "enum": [
+        "unrecruited",
+        "correspondence_only",
+        "active_follower",
+        "at_camp",
+        "injured",
+        "downed",
+        "recovering_at_camp",
+        "departed",
+        "permanently_dead"
+      ]
+    },
+    "QuestLifecycleState": {
+      "type": "string",
+      "enum": [
+        "locked",
+        "available",
+        "active",
+        "postponed",
+        "completed",
+        "failed_recoverable",
+        "failed_permanent",
+        "declined",
+        "skipped_recap_available"
+      ]
+    },
+    "RelAxisName": {
+      "type": "string",
+      "enum": [
+        "trust",
+        "familiarity",
+        "affection",
+        "respect",
+        "safety",
+        "curiosity",
+        "frustration"
+      ]
+    },
+    "RelStageName": {
+      "type": "string",
+      "enum": [
+        "stranger",
+        "acquaintance",
+        "field_partner",
+        "trusted_confidant",
+        "lifelong_friend",
+        "mutual_interest",
+        "committed_partner",
+        "estranged",
+        "reconciled"
+      ]
+    },
+    "RomanceStateName": {
+      "type": "string",
+      "enum": [
+        "friendship_only",
+        "uncertain_signal",
+        "mutual_interest",
+        "committed_romance",
+        "refused_enduring_friendship",
+        "separated",
+        "awkward_reunion",
+        "reconciled_romance",
+        "disabled_by_player"
+      ]
+    },
+    "EmotionState": {
+      "type": "string",
+      "enum": [
+        "calm",
+        "warm",
+        "curious",
+        "dry_amused",
+        "teasing",
+        "focused",
+        "cautious",
+        "stubborn",
+        "uneasy",
+        "frustrated",
+        "hurt",
+        "apologetic",
+        "awed",
+        "alarmed",
+        "grieving",
+        "relieved",
+        "tender",
+        "guarded",
+        "quiet_companionable",
+        "honestly_uncertain"
+      ]
+    },
+    "CostClass": {
+      "type": "string",
+      "enum": [
+        "local_zero_cost",
+        "offline_authored_only",
+        "single_speaker_llm",
+        "batched_group_llm",
+        "private_scene_llm",
+        "tool_assisted_llm"
+      ],
+      "description": "Execution and inference budget class; zero per-tick inference allowed."
+    },
+    "DependencyList": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/StableId" },
+      "uniqueItems": true,
+      "maxItems": 64
+    },
+    "WitnessScope": {
+      "type": "object",
+      "required": [
+        "scope",
+        "allowed_knowers",
+        "shareable_in_group_banter"
+      ],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": [
+            "world_public",
+            "party_present",
+            "pair_private",
+            "companion_private",
+            "player_only",
+            "author_only"
+          ]
+        },
+        "allowed_knowers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(author_only|public_world|player|all_companions|present_party|char\\.(aria|ember|lyra)|world\\.faction\\.[a-z0-9_]+|npc\\.[a-z0-9_]+)$"
+          },
+          "uniqueItems": true,
+          "maxItems": 16
+        },
+        "excluded_companions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CompanionId" },
+          "uniqueItems": true,
+          "maxItems": 3
+        },
+        "shareable_in_group_banter": {
+          "type": "boolean"
+        },
+        "requires_explicit_disclosure": {
+          "type": "boolean"
+        }
+      },
+      "if": {
+        "properties": {
+          "scope": {
+            "enum": [
+              "pair_private",
+              "companion_private",
+              "player_only",
+              "author_only"
+            ]
+          }
+        },
+        "required": ["scope"]
+      },
+      "then": {
+        "properties": {
+          "shareable_in_group_banter": { "const": false }
+        }
+      },
+      "additionalProperties": false
+    },
+    "SourceOfTruth": {
+      "type": "object",
+      "required": [
+        "authority",
+        "epistemic_layer",
+        "persistence_store"
+      ],
+      "properties": {
+        "authority": {
+          "type": "string",
+          "enum": [
+            "local_game_deterministic",
+            "world_saved_data",
+            "sqlite_save_memory",
+            "authored_static_canon",
+            "mcinsight_or_snapshot_tool",
+            "llm_phrasing_only"
+          ]
+        },
+        "epistemic_layer": { "$ref": "#/$defs/EpistemicLayer" },
+        "persistence_store": {
+          "type": "string",
+          "enum": [
+            "none_static_asset",
+            "neoforge_saved_data",
+            "entity_nbt",
+            "sqlite_world_db",
+            "client_config",
+            "ephemeral_session"
+          ]
+        },
+        "llm_may_mutate_state": {
+          "type": "boolean",
+          "const": false,
+          "description": "Hard invariant: models may never write game state directly."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        }
+      },
+      "additionalProperties": false
+    },
+    "FallbackSpec": {
+      "type": "object",
+      "required": [
+        "mode",
+        "behavior"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "offline_authored_line",
+            "portable_prop_or_letter",
+            "substitute_cast_or_journal",
+            "deterministic_local_action",
+            "silent_graceful_skip",
+            "slim_rig_base_pose",
+            "subtitle_and_visual_cue",
+            "honest_uncertainty_line"
+          ]
+        },
+        "behavior": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "fallback_ref_id": {
+          "anyOf": [
+            { "$ref": "#/$defs/StableId" },
+            { "type": "null" }
+          ]
+        },
+        "fallback_line_zh": {
+          "anyOf": [
+            { "type": "string", "maxLength": 600 },
+            { "type": "null" }
+          ]
+        },
+        "offline_safe": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "IdempotentReward": {
+      "type": "object",
+      "required": [
+        "reward_claim_id",
+        "idempotency_key",
+        "reward_type",
+        "target_id",
+        "quantity",
+        "grant_on_recap",
+        "description_zh"
+      ],
+      "properties": {
+        "reward_claim_id": { "$ref": "#/$defs/StableId" },
+        "idempotency_key": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.:\\-]+$",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "reward_type": {
+          "type": "string",
+          "enum": [
+            "item_tag",
+            "recipe_hint",
+            "atlas_entry",
+            "keepsake",
+            "title",
+            "camp_prop",
+            "xp_bounded"
+          ]
+        },
+        "target_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_:#/.\\-]+$",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "grant_on_recap": {
+          "type": "boolean",
+          "const": false
+        },
+        "description_zh": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "additionalProperties": false
+    },
+    "Predicate": {
+      "description": "Bounded declarative predicate AST (DEC-005). Arbitrary code, scripts, shell commands, or LLM evaluation ops are prohibited.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["op", "predicates"],
+          "properties": {
+            "op": { "const": "all" },
+            "predicates": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/Predicate" },
+              "minItems": 1,
+              "maxItems": 32
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "predicates"],
+          "properties": {
+            "op": { "const": "any" },
+            "predicates": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/Predicate" },
+              "minItems": 1,
+              "maxItems": 32
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "predicate"],
+          "properties": {
+            "op": { "const": "not" },
+            "predicate": { "$ref": "#/$defs/Predicate" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "value"],
+          "properties": {
+            "op": { "const": "always" },
+            "value": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "flag_id", "expected"],
+          "properties": {
+            "op": { "const": "flag" },
+            "flag_id": { "$ref": "#/$defs/StableId" },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "target", "stat", "value"],
+          "properties": {
+            "op": { "const": "stat_gte" },
+            "target": {
+              "type": "string",
+              "enum": ["char.aria", "char.ember", "char.lyra", "$target_companion", "player", "world"]
+            },
+            "stat": {
+              "type": "string",
+              "enum": [
+                "trust",
+                "familiarity",
+                "affection",
+                "respect",
+                "safety",
+                "curiosity",
+                "frustration",
+                "health_pct",
+                "party_size",
+                "survivor_count",
+                "days_elapsed",
+                "prologue_score_aria",
+                "prologue_score_ember",
+                "prologue_score_lyra"
+              ]
+            },
+            "value": { "type": "number", "minimum": -1000, "maximum": 100000 }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "target", "stat", "value"],
+          "properties": {
+            "op": { "const": "stat_lte" },
+            "target": {
+              "type": "string",
+              "enum": ["char.aria", "char.ember", "char.lyra", "$target_companion", "player", "world"]
+            },
+            "stat": {
+              "type": "string",
+              "enum": [
+                "trust",
+                "familiarity",
+                "affection",
+                "respect",
+                "safety",
+                "curiosity",
+                "frustration",
+                "health_pct",
+                "party_size",
+                "survivor_count",
+                "days_elapsed",
+                "prologue_score_aria",
+                "prologue_score_ember",
+                "prologue_score_lyra"
+              ]
+            },
+            "value": { "type": "number", "minimum": -1000, "maximum": 100000 }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "expected"],
+          "properties": {
+            "op": { "const": "party_contains" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "expected"],
+          "properties": {
+            "op": { "const": "alive" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "state"],
+          "properties": {
+            "op": { "const": "companion_state_is" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "state": { "$ref": "#/$defs/CompanionLifecycleState" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "actor", "event_or_fact_id", "expected"],
+          "properties": {
+            "op": { "const": "witnessed" },
+            "actor": { "$ref": "#/$defs/ActorId" },
+            "event_or_fact_id": { "$ref": "#/$defs/StableId" },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "actor", "secret_id", "expected"],
+          "properties": {
+            "op": { "const": "knows_secret" },
+            "actor": { "$ref": "#/$defs/ActorId" },
+            "secret_id": { "$ref": "#/$defs/StableId" },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "doc_id", "expected"],
+          "properties": {
+            "op": { "const": "discovered_doc" },
+            "doc_id": { "$ref": "#/$defs/StableId" },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "difficulty"],
+          "properties": {
+            "op": { "const": "difficulty_is" },
+            "difficulty": { "$ref": "#/$defs/DifficultyMode" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "expected"],
+          "properties": {
+            "op": { "const": "romance_enabled" },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "stage"],
+          "properties": {
+            "op": { "const": "rel_stage_is" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "stage": { "$ref": "#/$defs/RelStageName" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "state"],
+          "properties": {
+            "op": { "const": "romance_state_is" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "state": { "$ref": "#/$defs/RomanceStateName" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "boundary_id", "expected"],
+          "properties": {
+            "op": { "const": "boundary_active" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "boundary_id": { "$ref": "#/$defs/StableId" },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "tag", "min_count"],
+          "properties": {
+            "op": { "const": "has_item_tag" },
+            "tag": {
+              "type": "string",
+              "pattern": "^[a-z0-9_:#/.\\-]+$",
+              "minLength": 2,
+              "maxLength": 160
+            },
+            "min_count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "mod_id", "expected"],
+          "properties": {
+            "op": { "const": "mod_present" },
+            "mod_id": {
+              "type": "string",
+              "pattern": "^[a-z0-9_\\-]+$",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "window"],
+          "properties": {
+            "op": { "const": "time_of_day" },
+            "window": {
+              "type": "string",
+              "enum": ["dawn", "day", "dusk", "night", "midnight"]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "condition"],
+          "properties": {
+            "op": { "const": "weather" },
+            "condition": {
+              "type": "string",
+              "enum": ["clear", "rain", "thunder", "snow"]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "tag"],
+          "properties": {
+            "op": { "const": "biome_tag" },
+            "tag": {
+              "type": "string",
+              "pattern": "^[a-z0-9_:#/.\\-]+$",
+              "minLength": 2,
+              "maxLength": 160
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "dimension"],
+          "properties": {
+            "op": { "const": "dimension_is" },
+            "dimension": {
+              "type": "string",
+              "pattern": "^[a-z0-9_:\\-]+$",
+              "minLength": 3,
+              "maxLength": 128
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "quest_id", "state"],
+          "properties": {
+            "op": { "const": "quest_state" },
+            "quest_id": { "$ref": "#/$defs/StableId" },
+            "state": { "$ref": "#/$defs/QuestLifecycleState" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "node_id", "choice_id"],
+          "properties": {
+            "op": { "const": "choice_taken" },
+            "node_id": { "$ref": "#/$defs/StableId" },
+            "choice_id": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+$",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "expected"],
+          "properties": {
+            "op": { "const": "in_combat" },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "expected"],
+          "properties": {
+            "op": { "const": "muted" },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "expected"],
+          "properties": {
+            "op": { "const": "offline_mode" },
+            "expected": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "cooldown_key"],
+          "properties": {
+            "op": { "const": "cooldown_ready" },
+            "cooldown_key": {
+              "type": "string",
+              "pattern": "^[a-z0-9_.:\\-]+$",
+              "minLength": 2,
+              "maxLength": 128
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "EffectOp": {
+      "description": "Bounded deterministic state transition operations (DEC-005). Shell execution, arbitrary Minecraft commands, arbitrary code, and direct LLM state writes are prohibited.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["op", "flag_id"],
+          "properties": {
+            "op": { "const": "set_flag" },
+            "flag_id": { "$ref": "#/$defs/StableId" },
+            "value": { "type": "boolean", "default": true }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "flag_id"],
+          "properties": {
+            "op": { "const": "clear_flag" },
+            "flag_id": { "$ref": "#/$defs/StableId" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "axis", "delta", "reason_code"],
+          "properties": {
+            "op": { "const": "delta_rel" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "axis": { "$ref": "#/$defs/RelAxisName" },
+            "delta": { "type": "number", "minimum": -25, "maximum": 25 },
+            "reason_code": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+$",
+              "minLength": 2,
+              "maxLength": 64
+            },
+            "cooldown_key": {
+              "type": "string",
+              "pattern": "^[a-z0-9_.:\\-]+$",
+              "minLength": 2,
+              "maxLength": 128
+            },
+            "anti_farm_cap_per_day": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 25
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "stage"],
+          "properties": {
+            "op": { "const": "set_rel_stage" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "stage": { "$ref": "#/$defs/RelStageName" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "state", "consent_basis"],
+          "properties": {
+            "op": { "const": "set_romance_state" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "state": { "$ref": "#/$defs/RomanceStateName" },
+            "consent_basis": {
+              "type": "string",
+              "enum": [
+                "mutual_choice",
+                "unilateral_refusal_or_end",
+                "global_toggle_off"
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "state": {
+                "enum": ["mutual_interest", "committed_romance", "reconciled_romance"]
+              }
+            },
+            "required": ["state"]
+          },
+          "then": {
+            "properties": {
+              "consent_basis": { "const": "mutual_choice" }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "reward_claim_id", "idempotency_key", "reward_type", "target_id", "quantity"],
+          "properties": {
+            "op": { "const": "grant_reward_once" },
+            "reward_claim_id": { "$ref": "#/$defs/StableId" },
+            "idempotency_key": {
+              "type": "string",
+              "pattern": "^[a-z0-9_.:\\-]+$",
+              "minLength": 4,
+              "maxLength": 128
+            },
+            "reward_type": {
+              "type": "string",
+              "enum": [
+                "item_tag",
+                "recipe_hint",
+                "atlas_entry",
+                "keepsake",
+                "title",
+                "camp_prop",
+                "xp_bounded"
+              ]
+            },
+            "target_id": {
+              "type": "string",
+              "pattern": "^[a-z0-9_:#/.\\-]+$",
+              "minLength": 2,
+              "maxLength": 160
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "memory_id", "epistemic_layer", "witness_scope", "factual_summary_zh", "provenance_source"],
+          "properties": {
+            "op": { "const": "record_memory" },
+            "memory_id": { "$ref": "#/$defs/StableId" },
+            "epistemic_layer": { "const": "save_observed" },
+            "witness_scope": { "$ref": "#/$defs/WitnessScope" },
+            "factual_summary_zh": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 400
+            },
+            "provenance_source": {
+              "type": "string",
+              "enum": [
+                "game_event",
+                "quest_outcome",
+                "player_choice",
+                "direct_observation"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "secret_id", "to_actors"],
+          "properties": {
+            "op": { "const": "reveal_secret" },
+            "secret_id": { "$ref": "#/$defs/StableId" },
+            "to_actors": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/ActorId" },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "quest_id", "to_state"],
+          "properties": {
+            "op": { "const": "advance_quest" },
+            "quest_id": { "$ref": "#/$defs/StableId" },
+            "to_state": { "$ref": "#/$defs/QuestLifecycleState" },
+            "next_node_id": {
+              "anyOf": [
+                { "$ref": "#/$defs/StableId" },
+                { "type": "null" }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "quest_id", "checkpoint_id"],
+          "properties": {
+            "op": { "const": "set_checkpoint" },
+            "quest_id": { "$ref": "#/$defs/StableId" },
+            "checkpoint_id": { "$ref": "#/$defs/StableId" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "to_state", "cause_code"],
+          "properties": {
+            "op": { "const": "set_companion_state" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "to_state": { "$ref": "#/$defs/CompanionLifecycleState" },
+            "cause_code": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+$",
+              "minLength": 2,
+              "maxLength": 64
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "mode"],
+          "properties": {
+            "op": { "const": "unlock_companion" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "mode": {
+              "type": "string",
+              "enum": ["active_follower", "at_camp", "correspondence_only"]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "event_id", "event_category"],
+          "properties": {
+            "op": { "const": "emit_event" },
+            "event_id": { "$ref": "#/$defs/StableId" },
+            "event_category": {
+              "type": "string",
+              "enum": [
+                "dialogue_trigger",
+                "world_milestone",
+                "camp_routine",
+                "audio_cue",
+                "animation_cue",
+                "memorial_trigger"
+              ]
+            },
+            "witness_scope": { "$ref": "#/$defs/WitnessScope" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "boundary_id", "active", "reason_code"],
+          "properties": {
+            "op": { "const": "set_boundary" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "boundary_id": { "$ref": "#/$defs/StableId" },
+            "active": { "type": "boolean" },
+            "reason_code": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+$",
+              "minLength": 2,
+              "maxLength": 64
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "memorial_id", "portable_fallback_item", "opt_out_allowed"],
+          "properties": {
+            "op": { "const": "spawn_memorial" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "memorial_id": { "$ref": "#/$defs/StableId" },
+            "portable_fallback_item": { "$ref": "#/$defs/PropId" },
+            "opt_out_allowed": { "const": true }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "action", "requires_explicit_player_intent"],
+          "properties": {
+            "op": { "const": "trigger_local_action" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "action": { "$ref": "#/$defs/AllowedActionType" },
+            "requires_explicit_player_intent": { "type": "boolean" }
+          },
+          "if": {
+            "properties": {
+              "action": { "enum": ["FOLLOW", "STAY"] }
+            },
+            "required": ["action"]
+          },
+          "then": {
+            "properties": {
+              "requires_explicit_player_intent": { "const": true }
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "cooldown_key", "duration_seconds"],
+          "properties": {
+            "op": { "const": "set_cooldown" },
+            "cooldown_key": {
+              "type": "string",
+              "pattern": "^[a-z0-9_.:\\-]+$",
+              "minLength": 2,
+              "maxLength": 128
+            },
+            "duration_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "companion", "delta", "opportunity_tag"],
+          "properties": {
+            "op": { "const": "add_prologue_score" },
+            "companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "delta": { "type": "number", "minimum": -10, "maximum": 10 },
+            "opportunity_tag": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+$",
+              "minLength": 2,
+              "maxLength": 64
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["op", "from_companion", "to_storage", "idempotency_key"],
+          "properties": {
+            "op": { "const": "transfer_custody" },
+            "from_companion": { "$ref": "#/$defs/CompanionOrTargetRef" },
+            "to_storage": {
+              "type": "string",
+              "enum": [
+                "memorial_urn",
+                "camp_chest",
+                "player_inventory_or_parcel"
+              ]
+            },
+            "idempotency_key": {
+              "type": "string",
+              "pattern": "^[a-z0-9_.:\\-]+$",
+              "minLength": 4,
+              "maxLength": 128
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RecordEnvelope": {
+      "type": "object",
+      "description": "Reference base envelope documenting fields mandatory across every narrative-v1 content record.",
+      "required": [
+        "id",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/StableId" },
+        "version": { "$ref": "#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "#/$defs/NullableL10nKey" },
+        "owner": { "$ref": "#/$defs/OwnerRole" },
+        "priority": { "$ref": "#/$defs/Priority" },
+        "dependencies": { "$ref": "#/$defs/DependencyList" },
+        "state_predicates": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Predicate" },
+          "maxItems": 32
+        },
+        "outcome_or_purpose": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "source_of_truth": { "$ref": "#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "#/$defs/WitnessScope" }
+      }
+    }
+  }
+}

@@ -1,0 +1,386 @@
+{
+  "review_version": "1.0.0",
+  "reviewer": "@immersion-reviewer",
+  "wave": 5,
+  "audit_method": "Three-persona paper walkthrough (Quiet Explorer, Returning Player, Lore Enthusiast) + direct Aria-Trio.png visual audit + deterministic corpus predicate scan (no human playtest or live NeoForge runtime claim).",
+  "summary": {
+    "total": 10,
+    "by_severity": {
+      "Critical": 4,
+      "High": 4,
+      "Medium": 2,
+      "Low": 0
+    },
+    "open": 0,
+    "resolved": 10
+  },
+  "findings": [
+    {
+      "id": "IMM-001",
+      "owner": "@dialogue-designer",
+      "secondary_owners": [],
+      "severity": "Critical",
+      "target_ids": [
+        "dlg.aria.unc_*",
+        "dlg.aria.fact_*",
+        "dlg.aria.bnd_*",
+        "dlg.aria.grief_*",
+        "dlg.aria.slice_recruit_accept",
+        "dlg.aria.slice_relic_unverified",
+        "dlg.aria.slice_memory_callback",
+        "dlg.ember.unc_*",
+        "dlg.ember.fact_*",
+        "dlg.ember.grief_*",
+        "dlg.ember.slice_recruit_accept",
+        "dlg.ember.slice_relic_unverified",
+        "dlg.lyra.unc_*",
+        "dlg.lyra.fact_*",
+        "dlg.lyra.boundary_*",
+        "dlg.lyra.grief_*",
+        "dlg.lyra.slice_recruit_accept",
+        "dlg.lyra.slice_relic_unverified"
+      ],
+      "target_paths": [
+        "design/narrative-v1/dialogue/src/build_dialogue_bank.py",
+        "design/narrative-v1/dialogue/aria_lines.json",
+        "design/narrative-v1/dialogue/ember_lines.json",
+        "design/narrative-v1/dialogue/lyra_lines.json",
+        "design/narrative-v1/dialogue/DIALOGUE_BANK_GUIDE.md"
+      ],
+      "defect": "build_dialogue_bank.py:393-394 injects `muted: false` onto all `live_speech` lines, locking out 448/536 solo dialogue records (149 Aria, 148 Ember, 151 Lyra) including explicit Q&A, honest uncertainty, boundaries, refusals, apologies, grief lines, recruitment, and slice callbacks whenever muted mode is active, contradicting DIALOGUE_BANK_GUIDE.md:289 subtitle parity.",
+      "recommended_cut_or_fix": "Remove automatic `muted: false` injection from `live_speech` lines in build_dialogue_bank.py (particularly explicit Q&A, uncertainty, verification, refusal, boundary, apology, grief, recruitment, and slice records), letting subtitle/overhead_bubble_zh handle `muted: true` per DIALOGUE_BANK_GUIDE.md:289.",
+      "status": "resolved",
+      "resolution_notes": "Verified in dialogue/{aria,ember,lyra}_lines.json: muted==false dropped from 448/536 to 147/542 (49 each, strictly unprompted ambient/greeting/humor/travel chatter); all explicit Q&A, uncertainty, refusal, boundary, apology, grief, recruitment, and slice records now permit muted==true subtitles."
+    },
+    {
+      "id": "IMM-002",
+      "owner": "@dialogue-designer",
+      "secondary_owners": [],
+      "severity": "Critical",
+      "target_ids": [
+        "dlg.aria.grief_ember_lantern_polished",
+        "dlg.aria.grief_lyra_stars_left_blank",
+        "dlg.aria.grief_ritual_declined",
+        "dlg.aria.grief_ember_extra_bowl",
+        "dlg.aria.grief_lyra_mint_habit",
+        "dlg.ember.grief_aria_waiting",
+        "dlg.ember.grief_lyra_unfinished_stories",
+        "dlg.ember.grief_ritual_declined",
+        "dlg.ember.grief_aria_satchel_buckle",
+        "dlg.ember.grief_lyra_open_question",
+        "dlg.lyra.grief_aria_compass_stone",
+        "dlg.lyra.grief_ember_even_fire",
+        "dlg.lyra.grief_ritual_declined_ok",
+        "dlg.lyra.grief_aria_crossroad_habit",
+        "dlg.lyra.grief_ember_peeled_chestnuts",
+        "dlg.aria.bnd_father_not_today"
+      ],
+      "target_paths": [
+        "design/narrative-v1/dialogue/src/build_dialogue_bank.py",
+        "design/narrative-v1/dialogue/aria_lines.json",
+        "design/narrative-v1/dialogue/ember_lines.json",
+        "design/narrative-v1/dialogue/lyra_lines.json"
+      ],
+      "defect": "(1) All 15 `dlg.*.grief_*` records trigger solely on `alive(speaker) && companion_state_is(dead, permanently_dead)` with no `flag.mort.<dead>.witnessed_by_<speaker>`, `flag.disclosure.*`, or `grief_callbacks_opted_out == false` gate, creating camp telepathy; (2) all 3 `grief_ritual_declined*` lines omit `flag.mort.<dead>.ritual_opted_out == true`; (3) build_dialogue_bank.py:348 exempts 130 records (`camp_idle`, `silence`, `grief`, `romance_private`, `boundary`, `greeting`) from `party_contains` without requiring `active_follower` or `at_camp`; (4) `dlg.aria.bnd_father_not_today` lacks a pre-Ch.4 truth exclusion gate.",
+      "recommended_cut_or_fix": "Gate all 15 `grief_*` lines on `any(flag.mort.<dead>.witnessed_by_<speaker>, flag.disclosure.*)` and `grief_callbacks_opted_out == false`; gate all 3 `grief_ritual_declined*` lines on `flag.mort.<dead>.ritual_opted_out == true`; require local co-presence (`any(party_contains == true, companion_state_is == at_camp)`) for exempt contexts in build_dialogue_bank.py:348; add pre-Ch.4 completion exclusion to `dlg.aria.bnd_father_not_today`.",
+      "status": "resolved",
+      "resolution_notes": "Verified all 15 grief_* lines carry witness-or-disclosure + grief_callbacks_opted_out==false gates; all 3 grief_ritual_declined* require ritual_opted_out==true; exempt camp/greeting/boundary contexts require party_contains or at_camp; dlg.aria.bnd_father_not_today checks flag.aria.corin_truth_faced==false. (Runtime event bus should alias dialogue vs dynamic opt-out/disclosure flags cleanly.)"
+    },
+    {
+      "id": "IMM-003",
+      "owner": "@dynamic-narrative",
+      "secondary_owners": [],
+      "severity": "Critical",
+      "target_ids": [
+        "dyn.mem.camp_built_together_echo",
+        "dyn.mem.lyra_lent_manual_reading",
+        "dyn.mem.book_claim_reconsidered",
+        "dyn.mem.first_shared_camp_night",
+        "dyn.mem.hundredth_day_quiet",
+        "dyn.mem.interrupted_rescue_witnessed",
+        "dyn.mem.creeper_crater_at_camp",
+        "dyn.mem.relic_camp_custody_check",
+        "dyn.mem.quiet_camp_zero_cloud_recall",
+        "dyn.mem.rain_roof_repair_recall",
+        "dyn.mem.shared_tea_no_words",
+        "dyn.mem.aria_night_watch_nothing_came",
+        "dyn.mem.lantern_memorial_anniversary",
+        "dyn.mem.empty_seat_at_fire",
+        "dyn.mem.keepsake_lantern_carried",
+        "dyn.mem.grief_ritual_declined_respected"
+      ],
+      "target_paths": [
+        "design/narrative-v1/dynamic/memory_callbacks.json",
+        "design/narrative-v1/schemas/common.schema.json",
+        "design/narrative-v1/party/PARTY_PROTOCOL.md"
+      ],
+      "defect": "(1) Three callbacks require both mutually exclusive states `companion_state_is(..., 'at_camp')` and `party_contains(..., true)`; (2) 11 campfire/Beat-7/Beat-8 callbacks require `at_camp`, blocking active followers including Aria in 1-companion Playable Slice Beats 7-8; (3) `dyn.mem.grief_ritual_declined_respected` listens for `event.save.player_opted_out_memorial` instead of mortality's `flag.mort.<c>.ritual_opted_out`; (4) `dyn.mem.quiet_camp_zero_cloud_recall` requires `muted: false` and 6 `offline_authored_only` memories set `fallback_line_zh: null`.",
+      "recommended_cut_or_fix": "Replace `at_camp` on active/camp-night callbacks with `any(party_contains == true, companion_state_is == 'at_camp')` + camp/time context (reserving strict `at_camp` for `swapped_partner_handover` and `unwitnessed_camp_disclosure_gate`); align `grief_ritual_declined_respected` with `flag.mort.<c>.ritual_opted_out`; remove `muted: false` from `quiet_camp_zero_cloud_recall` and provide non-null offline lines for the 6 `offline_authored_only` entries (or align Beat 7 explicitly with `dlg.multi.slice_quiet_camp_silence`).",
+      "status": "resolved",
+      "resolution_notes": "Verified 0 contradictory at_camp && party_contains predicates in dynamic/memory_callbacks.json; strict at_camp restricted to swapped_partner_handover & unwitnessed_camp_disclosure_gate; camp callbacks widened with flag.dyn.camp.player_within_camp_radius; grief_ritual_declined_respected aligned with flag.mort.aria.ritual_opted_out; quiet_camp_zero_cloud_recall drops muted:false; 0 null fallback_line_zh across all 52 records."
+    },
+    {
+      "id": "IMM-004",
+      "owner": "@dialogue-designer",
+      "secondary_owners": [
+        "@prologue-designer",
+        "@interaction-designer",
+        "@creative-director"
+      ],
+      "severity": "Critical",
+      "target_ids": [
+        "dlg.aria.slice_first_contact",
+        "dlg.ember.slice_first_contact",
+        "dlg.lyra.slice_first_contact",
+        "dlg.aria.slice_memory_callback",
+        "dlg.multi.slice_first_contact_crystal",
+        "dlg.multi.slice_relic_verification",
+        "dlg.multi.slice_interrupted_rescue",
+        "dlg.multi.slice_memory_callback",
+        "pro.node.portable_camp_fallback",
+        "pro.node.crystal_contact",
+        "pro.puzzle.aria_survey_marks",
+        "pro.puzzle.ember_mechanism_repair",
+        "pro.puzzle.lyra_rune_star",
+        "inter.show.unexpected_relic_check",
+        "inter.refusal.travel_disagreement_refuse",
+        "inter.show.field_memory_evidence"
+      ],
+      "target_paths": [
+        "design/narrative-v1/dialogue/aria_lines.json",
+        "design/narrative-v1/dialogue/ember_lines.json",
+        "design/narrative-v1/dialogue/lyra_lines.json",
+        "design/narrative-v1/dialogue/multi_turn_scenes.json",
+        "design/narrative-v1/prologue/prologue_quests.json",
+        "design/narrative-v1/interactions/player_interactions.json",
+        "design/narrative-v1/slice/PLAYABLE_SLICE.md"
+      ],
+      "defect": "(1) `dlg.{aria,ember,lyra}.slice_first_contact` require `party_contains == true && rel_stage == stranger`, impossible pre-recruitment at Beat 1; (2) Entering via `pro.node.portable_camp_fallback` leads immediately into `pro.node.crystal_contact` and `dlg.multi.slice_first_contact_crystal` hallucinating physical outpost flagstones, relay turntable, survey stakes, and 13-notch crystal plinth; (3) `PLAYABLE_SLICE.md` recruits only Aria at Beat 3 yet requires all 3 companions in Beat 4 & Beat 6 before reverting to solo Aria; (4) `inter.*` Beat numbers are off-by-one (`Beat 3/4/9`) and `inter.show.field_memory_evidence` displays a 13-notch stone rubbing rather than Beat 5 travel refusal; (5) Beat 8 `dlg.multi.slice_memory_callback` records solo survey (`单人测，不写‘我们’`) while `dlg.aria.slice_memory_callback` falsely claims shared traversal (`第一条咱俩一起认过的路`).",
+      "recommended_cut_or_fix": "Drop `party_contains` from `dlg.*.slice_first_contact`; add `flag.pro.portable_fallback_used` branches/text to `pro.node.crystal_contact`, `dlg.multi.slice_first_contact_crystal`, and `pro.puzzle.*`; align Slice Beat 4/6 roster expectations (or supply solo/duo rescue fallback); fix Beat labels on `inter.*` and split/reconcile `dlg.aria.slice_memory_callback` vs `dlg.multi.slice_memory_callback` so solo surveys never claim shared credit.",
+      "status": "resolved",
+      "resolution_notes": "Verified dlg.*.slice_first_contact have no party_contains gate; portable-camp lines added to pro.node.crystal_contact, pro.puzzle.{aria,ember,lyra}, and dlg.multi.slice_first_contact_portable; PLAYABLE_SLICE.md v1.1.0 aligns Beat 1-8 1-companion track + optional 3-companion branch; inter.* Beat labels & Beat 5/8 route sketch updated; dlg.aria.slice_memory_callback matches Beat 8 single-survey framing while shared riverbank moved to dlg.aria.mem_riverbank_first_solid."
+    },
+    {
+      "id": "IMM-005",
+      "owner": "@ember-writer",
+      "secondary_owners": [
+        "@worldbuilder",
+        "@aria-writer",
+        "@quest-designer"
+      ],
+      "severity": "High",
+      "target_ids": [
+        "world.doc.valley_scout_complaint",
+        "quest.world.ch02_red_ink_valley",
+        "quest.world.xover_aria_map_audit",
+        "quest.world.ch07_triangulation_council",
+        "quest.world.ch08_meridian_reckoning",
+        "quest.world.ch08_path_open_charts",
+        "quest.world.ending.solo_cartographer",
+        "quest.aria.ch02_red_ink_margin",
+        "quest.aria.ch03_barons_broken_axle",
+        "quest.aria.ch04_red_x_ravine",
+        "quest.aria.ch04_alt_refusal",
+        "quest.aria.ch06_archivum_audit",
+        "quest.aria.ch07_honest_chart_for_valley",
+        "quest.aria.ch08_open_horizon_choice",
+        "quest.ember.ch05_cinderhearth_return",
+        "quest.ember.ch07_who_holds_the_lever",
+        "quest.ember.sq04_side_pickaxe_balance",
+        "quest.ember.sq16_side_night_watch_inventory"
+      ],
+      "target_paths": [
+        "design/narrative-v1/characters/ember/CHARACTER_BIBLE.md",
+        "design/narrative-v1/characters/ember/SCENES_AND_ARCS.md",
+        "design/narrative-v1/characters/ember/personal_chapters.json",
+        "design/narrative-v1/characters/ember/side_quests.json",
+        "design/narrative-v1/world/world_lore.json",
+        "design/narrative-v1/quests/world/world_chapters.json",
+        "design/narrative-v1/characters/aria/personal_chapters.json"
+      ],
+      "defect": "Major cast name collision: `老巴伦` is canonically the East-Sector guide/ferryman in `world_lore.json:2098`, `world_chapters.json`, and `aria/personal_chapters.json`, while `@ember-writer` independently uses `老巴伦（Barren）` for Ember's Pit-3 winchman father in Cinderhearth (`CHARACTER_BIBLE.md:51`, `SCENES_AND_ARCS.md:97,137`, `ember/personal_chapters.json`, `ember/side_quests.json`), placing two unrelated `老巴伦` characters in the same Ch.8/council orbit alongside 梅姨.",
+      "recommended_cut_or_fix": "Rename Ember's father consistently across `ember/{CHARACTER_BIBLE.md,SCENES_AND_ARCS.md,personal_chapters.json,side_quests.json}`, leaving canonical `老巴伦` exclusively as the East-Sector guide/ferryman.",
+      "status": "resolved",
+      "resolution_notes": "Verified 0 hits of 巴伦/Barren across characters/ember/ (renamed consistently to 老耿 / Geng across Ember docs, chapters, side quests, and synced in mortality/); canonical 老巴伦 preserved in world/, world_chapters.json, and aria/."
+    },
+    {
+      "id": "IMM-006",
+      "owner": "@dialogue-designer",
+      "secondary_owners": [
+        "@interaction-designer",
+        "@dynamic-narrative",
+        "@prologue-designer",
+        "@quest-designer",
+        "@aria-writer",
+        "@ember-writer",
+        "@lyra-writer"
+      ],
+      "severity": "High",
+      "target_ids": [
+        "dlg.ember.tech_unknown_mod_honest",
+        "dlg.ember.slice_relic_unverified",
+        "dlg.ember.uncertainty_power_draw",
+        "dlg.ember.revise_add_stop_button",
+        "dlg.lyra.fact_water_lava_obsidian",
+        "inter.show.verify_unknown_mod_recipe",
+        "dyn.tpl.unavailable_recipe_honesty",
+        "dyn.tpl.hearth_cooking_rotation",
+        "dyn.tpl.relic_unexpected_find_verify",
+        "pro.node.reconverge_select",
+        "quest.world.ch04_drift_strata_check",
+        "quest.aria.ch06_archivum_audit"
+      ],
+      "target_paths": [
+        "design/narrative-v1/dialogue/ember_lines.json",
+        "design/narrative-v1/dialogue/lyra_lines.json",
+        "design/narrative-v1/interactions/player_interactions.json",
+        "design/narrative-v1/dynamic/dynamic_templates.json",
+        "design/narrative-v1/prologue/prologue_quests.json",
+        "design/narrative-v1/quests/world/world_chapters.json",
+        "design/narrative-v1/characters/aria/personal_chapters.json",
+        "design/narrative-v1/characters/aria/prompts/SOUL.md",
+        "design/narrative-v1/characters/aria/prompts/LORE.md",
+        "design/narrative-v1/characters/aria/prompts/BEHAVIOR.md",
+        "design/narrative-v1/characters/ember/prompts/SOUL.md",
+        "design/narrative-v1/characters/ember/prompts/LORE.md",
+        "design/narrative-v1/characters/ember/prompts/BEHAVIOR.md",
+        "design/narrative-v1/characters/lyra/prompts/SOUL.md",
+        "design/narrative-v1/characters/lyra/prompts/LORE.md",
+        "design/narrative-v1/characters/lyra/prompts/BEHAVIOR.md"
+      ],
+      "defect": "Player-facing lines, UI notifications, templates, and live LLM prompt exemplars leak 4th-wall gaming jargon (`存档`, `本档`, `原版`, `整合包`, `前置模组`, `外溢模组`, `主线`, `世界线`, `稳态入库`), `pro.node.reconverge_select` includes a parenthetical tie-break design note (`（若为平局则如实并列呈现，绝不暗箱裁决）`), `dyn.tpl.relic_unexpected_find_verify` risks emitting raw `{relic_item_id}`, and `lyra/prompts/BEHAVIOR.md:41` names the secret phrase `立刻透露第十三观测员秘密` inside Lyra's own prompt.",
+      "recommended_cut_or_fix": "Replace all gaming/modpack jargon in spoken lines, UI text, and prompt examples with diegetic Star Atlas vocabulary; polish `pro.node.reconverge_select` into clean Society seal prose; swap `{relic_item_id}` for `{relic_display_name}`; scrub `立刻透露第十三观测员秘密` and `原版/整合包/模组` phrasing out of `characters/*/prompts/`.",
+      "status": "resolved",
+      "resolution_notes": "Verified 0 hits of jargon or '立刻透露第十三观测员秘密' across all 9 characters/*/prompts/*.md files and all player-facing JSON fields in dialogue/, dynamic/, interactions/, prologue/, world_chapters.json, and personal/side quests; pro.node.reconverge_select polished cleanly and {relic_display_name} applied."
+    },
+    {
+      "id": "IMM-007",
+      "owner": "@romance-designer",
+      "secondary_owners": [
+        "@interaction-designer",
+        "@dialogue-designer"
+      ],
+      "severity": "High",
+      "target_ids": [
+        "rom.route.aria",
+        "rom.route.ember",
+        "rom.route.lyra",
+        "rom.scene.*.awkward_reunion",
+        "rom.scene.*",
+        "dlg.multi.lyra_privacy_pace",
+        "dlg.multi.aria_private_evening_checkin",
+        "inter.gaze.private_soft_eye_contact",
+        "inter.gesture.request_physical_touch_consent",
+        "inter.gesture.gentle_sleeve_tug_signal",
+        "inter.gesture.offer_warm_hand_by_fire",
+        "inter.gesture.withdraw_touch_boundary_reset",
+        "inter.gift.return_unwanted_bribe_excess",
+        "inter.refusal.decline_romance_stay_friends",
+        "inter.refusal.request_pace_slowdown",
+        "inter.refusal.disable_romance_mid_run",
+        "inter.refusal.end_romance_respectfully",
+        "inter.trust.offer_honest_apology_step1",
+        "inter.trust.reaffirm_respected_boundary",
+        "inter.trust.estranged_first_clear_talk",
+        "inter.trust.mutual_reunion_check_in",
+        "inter.show.lyra_cross_check_portrait_or_seal",
+        "inter.camp.invite_walk_ten_paces_private",
+        "inter.leave.defer_heavy_story_topic",
+        "inter.leave.step_away_during_private_talk"
+      ],
+      "target_paths": [
+        "design/narrative-v1/romance/romance_routes.json",
+        "design/narrative-v1/romance/ROMANCE_AND_FRIENDSHIP.md",
+        "design/narrative-v1/dialogue/multi_turn_scenes.json",
+        "design/narrative-v1/interactions/player_interactions.json"
+      ],
+      "defect": "(1) All 33 `pair_private` `rom.scene.*` records, 2 `pair_private` multi-turn scenes, and 18 `pair_private` interactions omit `party_contains(<other>, false)` / `flag.party.private_walk_active` exclusion in `state_predicates`; (2) `rom.route.{aria,ember,lyra}.legal_transitions` omit `separated -> disabled_by_player`, `awkward_reunion -> disabled_by_player`, and `refused_enduring_friendship -> disabled_by_player` documented in `ROMANCE_AND_FRIENDSHIP.md:71,76,82`; (3) `rom.scene.{aria,ember,lyra}.awkward_reunion` omit `romance_enabled == true`.",
+      "recommended_cut_or_fix": "Add the 3 missing `-> disabled_by_player` transitions to `rom.route.*`; add `romance_enabled: true` to `awkward_reunion`; enforce explicit private isolation predicates (`party_contains(<other>, false)` or `flag.party.private_walk_active`) across `pair_private` romance scenes, dialogues, and private interactions.",
+      "status": "resolved",
+      "resolution_notes": "Verified 0 missing -> disabled_by_player transitions across all 3 rom.route.* records; all 3 awkward_reunion scenes require romance_enabled: true; 0/33 pair_private rom.scene.*, 0/2 dlg.multi.*, and 0/18 player_interactions.json private records lack party_contains(<other>, false) / flag.party.private_walk_active."
+    },
+    {
+      "id": "IMM-008",
+      "owner": "@animation-director",
+      "secondary_owners": [
+        "@interaction-designer",
+        "@lyra-writer"
+      ],
+      "severity": "High",
+      "target_ids": [
+        "anim.shared.mine_marker_torch_check",
+        "anim.ember.dialogue_animated_gestures",
+        "anim.lyra.stitch_notebook_firelight",
+        "inter.gaze.aria_terrain_line_of_sight",
+        "anim.aria.check_compass",
+        "char.lyra"
+      ],
+      "target_paths": [
+        "design/narrative-v1/animations/animations.json",
+        "design/narrative-v1/animations/ANIMATION_DIRECTION.md",
+        "design/narrative-v1/interactions/player_interactions.json",
+        "design/narrative-v1/characters/lyra/character_profile.json",
+        "design/narrative-v1/characters/lyra/CHARACTER_BIBLE.md",
+        "design/narrative-v1/CANON.md",
+        "narrative-swarm/Aria-Trio.png"
+      ],
+      "defect": "Visual/prop continuity errors vs `CANON.md` & `Aria-Trio.png`: (1) `anim.shared.mine_marker_torch_check` puts Lyra's star crystal in her RIGHT hand (`艾莉娅与莉拉右手火把或星晶`) instead of LEFT palm; (2) `anim.ember.dialogue_animated_gestures` invents a `左胯腰带环` (left-hip belt ring) whereas Ember's pouch is RIGHT hip, ring center-right front, and left leg has only a thigh strap; (3) `anim.lyra.stitch_notebook_firelight` binds `prop.camp_lantern` in `both_hands` while sewing a blank notebook/cloak hem; (4) `inter.gaze.aria_terrain_line_of_sight` puts braid sweep in Aria's LEFT hand and compass in RIGHT hand, contradicting Aria's right-shoulder braid and `anim.aria.check_compass` (`off_hand`); (5) `lyra/character_profile.json` & `CHARACTER_BIBLE.md:23-24` write `长袖短衫` (vs elbow/rolled sleeves with bare forearms) and hat star `帽带正中` (vs right-front side in `Aria-Trio.png`).",
+      "recommended_cut_or_fix": "Correct Lyra's crystal hand to LEFT palm (right hand only for torch) in `anim.shared.mine_marker_torch_check`; replace Ember's `左胯腰带环` in `anim.ember.dialogue_animated_gestures`; replace `prop.camp_lantern` in `anim.lyra.stitch_notebook_firelight` with `prop.lyra_self_writing_atlas` or a blank-book proxy; harmonize `inter.gaze.aria_terrain_line_of_sight` hand choreo with `anim.aria.check_compass`; update Lyra's sleeve length and hat-band emblem position to match `Aria-Trio.png`.",
+      "status": "resolved",
+      "resolution_notes": "Verified against CANON.md & Aria-Trio.png: anim.shared.mine_marker_torch_check keeps Lyra crystal over left palm; anim.ember.dialogue_animated_gestures drops 左胯腰带环; anim.lyra.stitch_notebook_firelight sets prop_id: null; inter.gaze.aria_terrain_line_of_sight places compass in left hand and right-shoulder braid sweep in right hand; lyra/character_profile.json & CHARACTER_BIBLE.md match elbow-rolled sleeves and right-front hat-band star."
+    },
+    {
+      "id": "IMM-009",
+      "owner": "@quest-designer",
+      "secondary_owners": [
+        "@aria-writer",
+        "@ember-writer"
+      ],
+      "severity": "Medium",
+      "target_ids": [
+        "quest.world.ending.aria_ember",
+        "quest.world.ending.aria_lyra",
+        "quest.world.ending.ember_lyra",
+        "quest.aria.ch01_unfinished_riverbank",
+        "quest.aria.ch03_barons_broken_axle",
+        "quest.aria.ch05_hearth_stone_note",
+        "quest.aria.ch06_archivum_audit",
+        "quest.aria.ch08_open_horizon_choice",
+        "quest.ember.ch03_aunt_mei_minutes",
+        "quest.ember.ch04_redline_prototype",
+        "quest.ember.ch04_alt_interruption",
+        "quest.ember.ch05_cinderhearth_return",
+        "quest.ember.ch06_deep_well_conduit",
+        "quest.ember.ch07_who_holds_the_lever",
+        "quest.ember.ch08_ending_friendship",
+        "quest.ember.ch08_ending_romance"
+      ],
+      "target_paths": [
+        "design/narrative-v1/quests/world/world_chapters.json",
+        "design/narrative-v1/characters/aria/personal_chapters.json",
+        "design/narrative-v1/characters/ember/personal_chapters.json"
+      ],
+      "defect": "`aria` and `ember` `personal_chapters.json` retain meta designer rules (`不代演`, `绝不触发虚幻对白`, `推进世界线`, `在世界主线第四章独立揭露`) inside player-facing `cast_replacements[].replacement_line_zh`, and `quest.world.ending.{aria_ember,aria_lyra,ember_lyra}.choices[*].offline_reply_zh` reuse 3rd-person consequence summaries (`两人...`) instead of in-scene beats/dialogue.",
+      "recommended_cut_or_fix": "Rewrite `aria` and `ember` `cast_replacements[].replacement_line_zh` into restrained in-world fallback narration matching `quest.world.xover_lyra_thirteenth_mirror`; rewrite the 3 dual-survivor ending `choices[*].offline_reply_zh` fields as grounded scene beats or character replies.",
+      "status": "resolved",
+      "resolution_notes": "Verified 0 meta-rule cast_replacements remaining across aria/ember/lyra personal_chapters.json and world_chapters.json; dual-survivor ending choices[*].offline_reply_zh rewritten as grounded in-scene beats/dialogue."
+    },
+    {
+      "id": "IMM-010",
+      "owner": "@worldbuilder",
+      "secondary_owners": [],
+      "severity": "Medium",
+      "target_ids": [
+        "world.era.first_drift"
+      ],
+      "target_paths": [
+        "design/narrative-v1/world/LORE_BIBLE.md",
+        "design/narrative-v1/CANON.md"
+      ],
+      "defect": "Terminology drift: `LORE_BIBLE.md:43` translates 折光台 as `(Ashport Observatory)` instead of `(Refraction Terrace)` used at `LORE_BIBLE.md:80,145` and `CANON.md:96`.",
+      "recommended_cut_or_fix": "Update `LORE_BIBLE.md:43` from `(Ashport Observatory)` to `(Refraction Terrace)`.",
+      "status": "resolved",
+      "resolution_notes": "Verified world/LORE_BIBLE.md:43 now reads 折光台（Refraction Terrace）; 0 hits of Ashport Observatory remain."
+    }
+  ]
+}

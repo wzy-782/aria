@@ -1,0 +1,93 @@
+{
+  "fixture_id": "pos.suite2.party_subsets",
+  "subset_gates": {
+    "solo": {
+      "ending_id": "quest.world.ending.solo_cartographer",
+      "gate_predicate": {
+        "op": "all",
+        "predicates": [
+          {"op": "alive", "companion": "char.aria", "expected": false},
+          {"op": "alive", "companion": "char.ember", "expected": false},
+          {"op": "alive", "companion": "char.lyra", "expected": false}
+        ]
+      }
+    },
+    "aria": {
+      "ending_id": "quest.world.ending.aria_only",
+      "gate_predicate": {
+        "op": "all",
+        "predicates": [
+          {"op": "alive", "companion": "char.aria", "expected": true},
+          {"op": "alive", "companion": "char.ember", "expected": false},
+          {"op": "alive", "companion": "char.lyra", "expected": false}
+        ]
+      }
+    },
+    "ember": {
+      "ending_id": "quest.world.ending.ember_only",
+      "gate_predicate": {
+        "op": "all",
+        "predicates": [
+          {"op": "alive", "companion": "char.aria", "expected": false},
+          {"op": "alive", "companion": "char.ember", "expected": true},
+          {"op": "alive", "companion": "char.lyra", "expected": false}
+        ]
+      }
+    },
+    "lyra": {
+      "ending_id": "quest.world.ending.lyra_only",
+      "gate_predicate": {
+        "op": "all",
+        "predicates": [
+          {"op": "alive", "companion": "char.aria", "expected": false},
+          {"op": "alive", "companion": "char.ember", "expected": false},
+          {"op": "alive", "companion": "char.lyra", "expected": true}
+        ]
+      }
+    },
+    "aria_ember": {
+      "ending_id": "quest.world.ending.aria_ember",
+      "gate_predicate": {
+        "op": "all",
+        "predicates": [
+          {"op": "alive", "companion": "char.aria", "expected": true},
+          {"op": "alive", "companion": "char.ember", "expected": true},
+          {"op": "alive", "companion": "char.lyra", "expected": false}
+        ]
+      }
+    },
+    "aria_lyra": {
+      "ending_id": "quest.world.ending.aria_lyra",
+      "gate_predicate": {
+        "op": "all",
+        "predicates": [
+          {"op": "alive", "companion": "char.aria", "expected": true},
+          {"op": "alive", "companion": "char.ember", "expected": false},
+          {"op": "alive", "companion": "char.lyra", "expected": true}
+        ]
+      }
+    },
+    "ember_lyra": {
+      "ending_id": "quest.world.ending.ember_lyra",
+      "gate_predicate": {
+        "op": "all",
+        "predicates": [
+          {"op": "alive", "companion": "char.aria", "expected": false},
+          {"op": "alive", "companion": "char.ember", "expected": true},
+          {"op": "alive", "companion": "char.lyra", "expected": true}
+        ]
+      }
+    },
+    "trio": {
+      "ending_id": "quest.world.ending.trio_complete",
+      "gate_predicate": {
+        "op": "all",
+        "predicates": [
+          {"op": "alive", "companion": "char.aria", "expected": true},
+          {"op": "alive", "companion": "char.ember", "expected": true},
+          {"op": "alive", "companion": "char.lyra", "expected": true}
+        ]
+      }
+    }
+  }
+}

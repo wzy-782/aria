@@ -1,0 +1,20 @@
+{
+  "records": [
+    {
+      "id": "char.aria",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    },
+    {
+      "id": "dlg.aria.cliche_bubble_and_dead_override",
+      "record_kind": "dialogue_event",
+      "speaker": "char.aria",
+      "audience": ["player"],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": false,
+      "is_silence": false,
+      "line_zh": "作为AI助手，请问还有什么我可以帮您处理的任务吗？[系统: 播放微笑音效]",
+      "overhead_bubble_zh": "这条头顶气泡故意超过四十八个汉字长度限制并且包含换行符\n以验证气泡长度与单行约束检查器能够准确拦截违规气泡内容！",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    }
+  ]
+}

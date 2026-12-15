@@ -1,0 +1,533 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aria.local/schemas/narrative-v1/relationship_romance.schema.json",
+  "title": "Aria Narrative v1.0.0 Relationship & Optional Adult Romance Schema",
+  "description": "Validates 7-axis relationship modeling (trust, familiarity, affection, respect, safety, curiosity, frustration), hysteresis thresholds, gift anti-farming, pair/trio histories, optional adult romance routes, consent boundaries, refusal, breakup, mutual reconciliation, and mid-run romance disable without penalty.",
+  "oneOf": [
+    { "$ref": "#/$defs/RelationshipRomanceBundle" },
+    { "$ref": "#/$defs/RelAxisRecord" },
+    { "$ref": "#/$defs/RelStageRecord" },
+    { "$ref": "#/$defs/RelPairRecord" },
+    { "$ref": "#/$defs/RelRuleRecord" },
+    { "$ref": "#/$defs/RomRouteRecord" },
+    { "$ref": "#/$defs/RomSceneRecord" },
+    { "$ref": "#/$defs/RomBoundaryRecord" }
+  ],
+  "$defs": {
+    "RelationshipRomanceBundle": {
+      "type": "object",
+      "required": ["schema_version", "collection_id", "records"],
+      "properties": {
+        "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersionV1" },
+        "collection_id": { "$ref": "common.schema.json#/$defs/StableId" },
+        "records": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/RelAxisRecord" },
+              { "$ref": "#/$defs/RelStageRecord" },
+              { "$ref": "#/$defs/RelPairRecord" },
+              { "$ref": "#/$defs/RelRuleRecord" },
+              { "$ref": "#/$defs/RomRouteRecord" },
+              { "$ref": "#/$defs/RomSceneRecord" },
+              { "$ref": "#/$defs/RomBoundaryRecord" }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "RelAxisRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "axis_name",
+        "display_name_zh",
+        "min_value",
+        "max_value",
+        "default_value",
+        "max_delta_per_event",
+        "daily_gain_cap",
+        "decay_policy",
+        "gift_anti_farm_rule",
+        "observable_behavior_bands"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^rel\\.axis\\.[a-z0-9_]+$", "maxLength": 128 },
+        "record_kind": { "const": "rel_axis" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "axis_name": { "$ref": "common.schema.json#/$defs/RelAxisName" },
+        "display_name_zh": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "min_value": { "type": "number", "minimum": -100, "maximum": 0 },
+        "max_value": { "type": "number", "minimum": 1, "maximum": 100 },
+        "default_value": { "type": "number", "minimum": -100, "maximum": 100 },
+        "max_delta_per_event": { "type": "number", "minimum": 1, "maximum": 25 },
+        "daily_gain_cap": { "type": "number", "minimum": 1, "maximum": 40 },
+        "decay_policy": {
+          "type": "object",
+          "required": ["decays_over_time", "decay_rate_per_week", "floor_value", "never_punishes_player_breaks"],
+          "properties": {
+            "decays_over_time": { "type": "boolean" },
+            "decay_rate_per_week": { "type": "number", "minimum": 0, "maximum": 20 },
+            "floor_value": { "type": "number", "minimum": -100, "maximum": 100 },
+            "never_punishes_player_breaks": { "type": "boolean", "const": true }
+          },
+          "additionalProperties": false
+        },
+        "gift_anti_farm_rule": {
+          "type": "object",
+          "required": ["gift_loops_guarantee_affection", "diminishing_returns_after_count", "cooldown_seconds", "note_zh"],
+          "properties": {
+            "gift_loops_guarantee_affection": { "type": "boolean", "const": false },
+            "diminishing_returns_after_count": { "type": "integer", "minimum": 1, "maximum": 5 },
+            "cooldown_seconds": { "type": "integer", "minimum": 300, "maximum": 86400 },
+            "note_zh": { "type": "string", "minLength": 4, "maxLength": 300 }
+          },
+          "additionalProperties": false
+        },
+        "observable_behavior_bands": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["band_id", "enter_threshold", "exit_threshold", "behavior_zh"],
+            "properties": {
+              "band_id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+              "enter_threshold": { "type": "number", "minimum": -100, "maximum": 100 },
+              "exit_threshold": { "type": "number", "minimum": -100, "maximum": 100 },
+              "behavior_zh": { "type": "string", "minLength": 4, "maxLength": 400 }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "RelStageRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "stage_name",
+        "title_zh",
+        "entry_predicates",
+        "exit_hysteresis_predicates",
+        "allowed_next_stages",
+        "observable_changes_zh",
+        "mechanical_parity_with_friendship"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^rel\\.stage\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "rel_stage" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "stage_name": { "$ref": "common.schema.json#/$defs/RelStageName" },
+        "title_zh": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entry_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" }, "minItems": 1 },
+        "exit_hysteresis_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "allowed_next_stages": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/RelStageName" },
+          "uniqueItems": true
+        },
+        "observable_changes_zh": { "type": "string", "minLength": 4, "maxLength": 600 },
+        "mechanical_parity_with_friendship": { "type": "boolean", "const": true }
+      },
+      "additionalProperties": false
+    },
+    "RelPairRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "companions",
+        "shared_history_zh",
+        "friction_points_zh",
+        "private_jokes_zh",
+        "opinion_evolution_stages"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^rel\\.pair\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "rel_pair" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "companions": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/CompanionId" },
+          "minItems": 2,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "shared_history_zh": { "type": "string", "minLength": 10, "maxLength": 1200 },
+        "friction_points_zh": { "type": "array", "items": { "type": "string", "minLength": 4, "maxLength": 400 }, "minItems": 1 },
+        "private_jokes_zh": { "type": "array", "items": { "type": "string", "minLength": 4, "maxLength": 400 }, "minItems": 1 },
+        "opt_in_nicknames_zh": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 60 } },
+        "opinion_evolution_stages": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["phase", "trigger_predicates", "dynamic_summary_zh"],
+            "properties": {
+              "phase": { "type": "string", "minLength": 2, "maxLength": 60 },
+              "trigger_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+              "dynamic_summary_zh": { "type": "string", "minLength": 4, "maxLength": 500 }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "RelRuleRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "rule_category",
+        "trigger_predicates",
+        "effects",
+        "evidence_backed",
+        "reversible",
+        "description_zh"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^rel\\.rule\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "rel_rule" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/NullableL10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "rule_category": {
+          "type": "string",
+          "enum": ["anti_farming", "trust_repair", "personality_growth", "hysteresis_guard", "nickname_opt_in", "conflict_cooldown"]
+        },
+        "trigger_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" }, "minItems": 1 },
+        "effects": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/EffectOp" }, "minItems": 1 },
+        "evidence_backed": { "type": "boolean", "const": true },
+        "reversible": { "type": "boolean" },
+        "description_zh": { "type": "string", "minLength": 4, "maxLength": 600 }
+      },
+      "additionalProperties": false
+    },
+    "RomRouteRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "companion_id",
+        "adult_only",
+        "opt_in_required",
+        "friendship_complete_parity",
+        "gates_core_story",
+        "gates_rewards",
+        "gates_party_membership",
+        "exclusivity_assumed",
+        "jealousy_assumed",
+        "legal_transitions",
+        "disable_midrun_policy_zh",
+        "friendship_payoff_summary_zh",
+        "romance_payoff_summary_zh"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^rom\\.route\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "rom_route" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "companion_id": { "$ref": "common.schema.json#/$defs/CompanionId" },
+        "adult_only": { "type": "boolean", "const": true },
+        "opt_in_required": { "type": "boolean", "const": true },
+        "friendship_complete_parity": { "type": "boolean", "const": true },
+        "gates_core_story": { "type": "boolean", "const": false },
+        "gates_rewards": { "type": "boolean", "const": false },
+        "gates_party_membership": { "type": "boolean", "const": false },
+        "exclusivity_assumed": { "type": "boolean", "const": false },
+        "jealousy_assumed": { "type": "boolean", "const": false },
+        "legal_transitions": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["from_state", "to_state", "requires_mutual_consent", "guard_predicates", "effects"],
+            "properties": {
+              "from_state": { "$ref": "common.schema.json#/$defs/RomanceStateName" },
+              "to_state": { "$ref": "common.schema.json#/$defs/RomanceStateName" },
+              "requires_mutual_consent": { "type": "boolean" },
+              "guard_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+              "effects": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/EffectOp" } }
+            },
+            "additionalProperties": false
+          }
+        },
+        "disable_midrun_policy_zh": { "type": "string", "minLength": 6, "maxLength": 500 },
+        "friendship_payoff_summary_zh": { "type": "string", "minLength": 6, "maxLength": 600 },
+        "romance_payoff_summary_zh": { "type": "string", "minLength": 6, "maxLength": 600 }
+      },
+      "additionalProperties": false
+    },
+    "RomSceneRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "companion_id",
+        "scene_type",
+        "no_repeated_pressure",
+        "choices",
+        "offline_lines"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^rom\\.scene\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "rom_scene" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "companion_id": { "$ref": "common.schema.json#/$defs/CompanionId" },
+        "scene_type": {
+          "type": "string",
+          "enum": [
+            "uncertain_signal",
+            "mutual_confession",
+            "unilateral_refusal",
+            "boundary_check",
+            "consent_touch",
+            "relationship_agreement",
+            "breakup_separation",
+            "awkward_reunion",
+            "mutual_reconciliation",
+            "friendship_payoff"
+          ]
+        },
+        "no_repeated_pressure": { "type": "boolean", "const": true },
+        "choices": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["choice_id", "label_zh", "effects", "reply_zh"],
+            "properties": {
+              "choice_id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+              "label_zh": { "type": "string", "minLength": 1, "maxLength": 160 },
+              "predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+              "effects": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/EffectOp" } },
+              "reply_zh": { "type": "string", "minLength": 2, "maxLength": 600 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "offline_lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["speaker", "line_zh", "emotional_state"],
+            "properties": {
+              "speaker": { "$ref": "common.schema.json#/$defs/SpeakerId" },
+              "line_zh": { "type": "string", "minLength": 1, "maxLength": 600 },
+              "emotional_state": { "$ref": "common.schema.json#/$defs/EmotionState" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "RomBoundaryRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "companion_id",
+        "boundary_kind",
+        "persistence_policy",
+        "respected_response_zh",
+        "no_guilt_enforcement"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^rom\\.boundary\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "rom_boundary" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "companion_id": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/CompanionId" },
+            { "const": "all_companions" }
+          ]
+        },
+        "boundary_kind": {
+          "type": "string",
+          "enum": [
+            "romance_declined",
+            "no_repeated_pressure",
+            "physical_touch_consent",
+            "exclusivity_agreement",
+            "pace_slowdown",
+            "romance_globally_disabled",
+            "post_breakup_space"
+          ]
+        },
+        "persistence_policy": {
+          "type": "string",
+          "enum": ["save_scoped_until_mutual_revisit", "save_scoped_permanent_unless_player_reenables"]
+        },
+        "respected_response_zh": { "type": "string", "minLength": 4, "maxLength": 500 },
+        "no_guilt_enforcement": { "type": "boolean", "const": true }
+      },
+      "additionalProperties": false
+    }
+  }
+}

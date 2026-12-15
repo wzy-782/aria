@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aria.local/schemas/narrative-v1/character.schema.json",
+  "title": "Aria Narrative v1.0.0 Companion Character Schema",
+  "description": "Validates companion profile records (char.aria, char.ember, char.lyra), visual continuity from Aria-Trio.png, psychology, voice profile, initial relationship baseline, and player-editable prompt asset references.",
+  "oneOf": [
+    { "$ref": "#/$defs/CharacterProfile" },
+    { "$ref": "#/$defs/CharacterCollection" }
+  ],
+  "$defs": {
+    "CharacterCollection": {
+      "type": "object",
+      "required": ["schema_version", "collection_id", "records"],
+      "properties": {
+        "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersionV1" },
+        "collection_id": { "$ref": "common.schema.json#/$defs/StableId" },
+        "records": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CharacterProfile" },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "CharacterProfile": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "display_name_zh",
+        "english_name",
+        "age_or_apparent_age_zh",
+        "adult_confirmed",
+        "role_title_zh",
+        "personal_arc_title_zh",
+        "personal_arc_id",
+        "visual_continuity",
+        "psychology",
+        "voice_profile",
+        "initial_relationship_baseline",
+        "prompt_asset_refs",
+        "keepsake_prop_ids",
+        "linked_secret_ids"
+      ],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/CompanionId" },
+        "record_kind": { "const": "character_profile" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/Predicate" }
+        },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "display_name_zh": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "english_name": { "type": "string", "enum": ["Aria", "Ember", "Lyra"] },
+        "age_or_apparent_age_zh": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "adult_confirmed": { "type": "boolean", "const": true },
+        "role_title_zh": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "personal_arc_title_zh": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "personal_arc_id": { "$ref": "common.schema.json#/$defs/StableId" },
+        "visual_continuity": {
+          "type": "object",
+          "required": [
+            "hair_zh",
+            "eyes_zh",
+            "attire_zh",
+            "society_emblem_placement_zh",
+            "signature_props",
+            "silhouette_notes_zh"
+          ],
+          "properties": {
+            "hair_zh": { "type": "string", "minLength": 2, "maxLength": 240 },
+            "eyes_zh": { "type": "string", "minLength": 2, "maxLength": 160 },
+            "attire_zh": { "type": "string", "minLength": 4, "maxLength": 500 },
+            "society_emblem_placement_zh": { "type": "string", "minLength": 4, "maxLength": 240 },
+            "signature_props": {
+              "type": "array",
+              "items": { "$ref": "common.schema.json#/$defs/PropId" },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "silhouette_notes_zh": { "type": "string", "minLength": 4, "maxLength": 400 }
+          },
+          "additionalProperties": false
+        },
+        "psychology": {
+          "type": "object",
+          "required": [
+            "core_desire_zh",
+            "hard_boundary_zh",
+            "way_to_be_wrong_zh",
+            "independent_activity_zh",
+            "delight_unrelated_to_loss_zh",
+            "contradictions_zh",
+            "fears_zh"
+          ],
+          "properties": {
+            "core_desire_zh": { "type": "string", "minLength": 4, "maxLength": 500 },
+            "hard_boundary_zh": { "type": "string", "minLength": 4, "maxLength": 500 },
+            "way_to_be_wrong_zh": { "type": "string", "minLength": 4, "maxLength": 500 },
+            "independent_activity_zh": { "type": "string", "minLength": 4, "maxLength": 500 },
+            "delight_unrelated_to_loss_zh": { "type": "string", "minLength": 4, "maxLength": 500 },
+            "contradictions_zh": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 4, "maxLength": 300 },
+              "minItems": 1
+            },
+            "fears_zh": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 4, "maxLength": 300 },
+              "minItems": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "voice_profile": {
+          "type": "object",
+          "required": [
+            "register_zh",
+            "rhythm_zh",
+            "humor_style_zh",
+            "silence_comfort_zh",
+            "forbidden_phrases_zh",
+            "technical_answering_lens_zh"
+          ],
+          "properties": {
+            "register_zh": { "type": "string", "minLength": 4, "maxLength": 400 },
+            "rhythm_zh": { "type": "string", "minLength": 4, "maxLength": 400 },
+            "humor_style_zh": { "type": "string", "minLength": 4, "maxLength": 400 },
+            "silence_comfort_zh": { "type": "string", "minLength": 4, "maxLength": 400 },
+            "verbal_tics_zh": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1, "maxLength": 120 }
+            },
+            "forbidden_phrases_zh": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 2, "maxLength": 120 },
+              "minItems": 3
+            },
+            "technical_answering_lens_zh": { "type": "string", "minLength": 4, "maxLength": 500 }
+          },
+          "additionalProperties": false
+        },
+        "initial_relationship_baseline": {
+          "type": "object",
+          "required": [
+            "trust",
+            "familiarity",
+            "affection",
+            "respect",
+            "safety",
+            "curiosity",
+            "frustration"
+          ],
+          "properties": {
+            "trust": { "type": "number", "minimum": 0, "maximum": 100 },
+            "familiarity": { "type": "number", "minimum": 0, "maximum": 100 },
+            "affection": { "type": "number", "minimum": 0, "maximum": 100 },
+            "respect": { "type": "number", "minimum": 0, "maximum": 100 },
+            "safety": { "type": "number", "minimum": 0, "maximum": 100 },
+            "curiosity": { "type": "number", "minimum": 0, "maximum": 100 },
+            "frustration": { "type": "number", "minimum": 0, "maximum": 100 }
+          },
+          "additionalProperties": false
+        },
+        "prompt_asset_refs": {
+          "type": "object",
+          "required": [
+            "soul_md_path",
+            "behavior_md_path",
+            "lore_md_path",
+            "editable_by_player",
+            "epistemic_fence_note"
+          ],
+          "properties": {
+            "soul_md_path": { "type": "string", "minLength": 4, "maxLength": 200 },
+            "behavior_md_path": { "type": "string", "minLength": 4, "maxLength": 200 },
+            "lore_md_path": { "type": "string", "minLength": 4, "maxLength": 200 },
+            "editable_by_player": { "type": "boolean", "const": true },
+            "epistemic_fence_note": { "type": "string", "minLength": 6, "maxLength": 400 }
+          },
+          "additionalProperties": false
+        },
+        "keepsake_prop_ids": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/PropId" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "linked_secret_ids": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/StableId" },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

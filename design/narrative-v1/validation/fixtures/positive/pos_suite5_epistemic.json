@@ -1,0 +1,7 @@
+{
+  "fixture_id": "pos.suite5.epistemic_separation",
+  "epistemic_layers": ["public_canon", "author_only", "disputed_account", "save_observed"],
+  "test_relic_id": "relic.rift_resonator",
+  "uncertain_mod_item": "modded:mystery_prism_x9",
+  "unavailable_recipe": "modded:unregistered_smelt_x9"
+}

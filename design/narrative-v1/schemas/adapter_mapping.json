@@ -1,0 +1,218 @@
+{
+  "schema_version": "1.0.0",
+  "adapter_id": "schemas.runtime_adapter_mapping.v1",
+  "target_runtime_contract_version": "1.0.0",
+  "design_only_notice": "This mapping documents observed Python/Java repository contracts read-only and specifies future additive integration work. No runtime code has been altered.",
+  "authority_separation": {
+    "deterministic_local_game_authority": [
+      "Save identity UUID (AriaWorldData.saveId in Overworld SavedData)",
+      "Per-save difficulty mode (casual / adventure / hardcore)",
+      "Companion spawning, duplicate prevention, and entity UUID ownership",
+      "Movement & navigation allowlist (NONE / FOLLOW / STAY / LOOK_AT_PLAYER) + explicit player intent verification (ActionAllowlist.java & schemas.py)",
+      "Local combat, danger avoidance, stuck recovery, portal safety, and ambient camp routines (zero per-tick LLM)",
+      "Downed rescue countdown timer (local server tick, pause-safe), rescue interruption, and permanent death irreversibility",
+      "Duplicate death packet deduplication and exactly-once inventory custody transfer",
+      "Quest node progression, checkpoint restoration, pre-completion detection, and idempotent reward grants (grant_reward_once)",
+      "Relationship axes bounds, hysteresis stage transitions, daily anti-farming caps, consent boundaries, and mid-run romance disable",
+      "Speaker selection policy, turn-taking cooldowns, mute/silent enforcement, privacy witness_scope filtering, and stale session/request discard",
+      "Untrusted input sanitization (book text, item names, chat, external docs)"
+    ],
+    "permitted_llm_phrasing_only": [
+      "Optional opt-in Simplified Chinese phrasing for single-speaker routine dialogue within CompanionReplyResponse.dialogue and overhead_bubble (<= 48 chars)",
+      "Optional single batched phrasing for 2-3 companions sharing strictly shareable_in_group_banter=true context (never 3 parallel calls)",
+      "Optional isolated phrasing for private 1-on-1 scenes scoped strictly to pair_private / companion_private witness_scope",
+      "Summarizing verified facts retrieved from WorldSnapshot, SQLiteMemoryStore, and read-only AriaToolRegistry / McInsightMCP",
+      "Proposing non-binding GoalChangeProposal entries (target_status=proposed only; never auto-committed)",
+      "Filling allowed_placeholder_slots in dynamic quest templates subject to deterministic output_validation_rules and offline authored fallback"
+    ],
+    "strictly_prohibited_for_llm": [
+      "Direct writes to quest flags, quest completion, checkpoints, or reward grants",
+      "Triggering or overruling companion injury, downed timers, rescue success, death, or resurrection",
+      "Issuing arbitrary Minecraft /commands, shell commands, code execution, file I/O, or URL fetches",
+      "Mutating relationship axes, romance consent states, or boundaries without deterministic player choice ops",
+      "Triggering FOLLOW/STAY movement without explicit player intent verified by ActionAllowlist",
+      "Reading or leaking pair_private / companion_private / author_only data into shared group banter"
+    ]
+  },
+  "field_mappings": [
+    {
+      "mapping_id": "map.save_identity",
+      "python_source": "backend/aria/shared/schemas.py :: WorldSnapshot.save_id, PlayerMessageRequest.save_id, GameEvent.save_id",
+      "java_source": "mod/src/main/java/com/aria/companion/game/AriaWorldData.java :: saveId (SavedData key 'aria_world_identity')",
+      "narrative_v1_target": "All save_observed predicates, memory records, idempotency keys, per-save difficulty, and secret reveal state",
+      "status": "exists_directly",
+      "authority": "world_saved_data",
+      "notes": "Persistent UUID independent of world display name, seed, or dimension; guarantees two saves on the same modpack never share memory."
+    },
+    {
+      "mapping_id": "map.session_and_staleness",
+      "python_source": "backend/aria/shared/schemas.py :: session_id, player_uuid, request_id, timestamp_ms, CancellationRequest",
+      "java_source": "mod/src/main/java/com/aria/companion/protocol/AriaProtocolModels.java :: PlayerMessageRequest, CompanionReplyResponse, CancellationRequest",
+      "narrative_v1_target": "dialogue_event.interruption_policy.late_reply_policy (discard_if_stale), response_window.cancelable",
+      "status": "exists_directly",
+      "authority": "local_game_deterministic",
+      "notes": "Late or cancelled LLM replies with mismatched session_id/save_id/request_id are discarded client/bridge-side."
+    },
+    {
+      "mapping_id": "map.world_environment",
+      "python_source": "backend/aria/shared/schemas.py :: WorldSnapshot.{dimension, biome, time_of_day, is_day, position, game_tick}",
+      "java_source": "mod/src/main/java/com/aria/companion/protocol/AriaProtocolModels.java :: WorldSnapshot",
+      "narrative_v1_target": "common.Predicate.{dimension_is, biome_tag, time_of_day}",
+      "status": "exists_partial_adaptation",
+      "authority": "local_game_deterministic",
+      "notes": "time_of_day ticks (0..23999) map deterministically to dawn/day/dusk/night/midnight; biome string maps to normalized biome_tag set; weather & loaded_mods require additive snapshot fields."
+    },
+    {
+      "mapping_id": "map.player_survival_state",
+      "python_source": "backend/aria/shared/schemas.py :: PlayerStateSummary.{health, max_health, food_level, in_combat, in_screen, active_effects}",
+      "java_source": "mod/src/main/java/com/aria/companion/protocol/AriaProtocolModels.java :: PlayerStateSummary",
+      "narrative_v1_target": "common.Predicate.{stat_gte/stat_lte(player, health_pct), in_combat}; dialogue_event.interruption_policy (combat_danger)",
+      "status": "exists_directly",
+      "authority": "local_game_deterministic",
+      "notes": "in_combat drives deterministic combat interruption priority over dialogue and ambient routines."
+    },
+    {
+      "mapping_id": "map.inventory_and_equipment",
+      "python_source": "backend/aria/shared/schemas.py :: WorldSnapshot.{equipment, inventory, observed_containers, observed_trades, available_local_recipes}; EquipmentSummary.accessories",
+      "java_source": "mod/src/main/java/com/aria/companion/protocol/AriaProtocolModels.java :: ItemStackSummary, EquipmentSummary, ObservedContainer, ObservedTrade, RecipeSnapshot",
+      "narrative_v1_target": "common.Predicate.has_item_tag; dynamic_memory.required_evidence_slots; quest_node.pre_completion",
+      "status": "exists_directly",
+      "authority": "mcinsight_or_snapshot_tool",
+      "notes": "Bounded sanitized components (VALIDATION_CONTRACT.md Section 2.2) preserve untrusted_book=true fences and distinguish carried items from observed containers."
+    },
+    {
+      "mapping_id": "map.nearby_and_companion_mode",
+      "python_source": "backend/aria/shared/schemas.py :: NearbySummary.{hostiles_nearby, nearby_entities, nearby_blocks_of_interest, companion_present, companion_mode, companion_distance}",
+      "java_source": "mod/src/main/java/com/aria/companion/game/AriaCompanionMode.java + AriaWorldData.ownerModes",
+      "narrative_v1_target": "common.Predicate.{party_contains, companion_state_is}; animation.allowed_states; mortality_survival.surv_rule",
+      "status": "requires_multi_companion_extension",
+      "authority": "local_game_deterministic",
+      "notes": "Current v1.0.0 runtime models one Aria companion per owner; narrative-v1 requires additive party_roster array keyed by CompanionId (char.aria/char.ember/char.lyra)."
+    },
+    {
+      "mapping_id": "map.allowed_actions",
+      "python_source": "backend/aria/shared/schemas.py :: AllowedActionType, AllowedAction, detect_direct_local_command, has_explicit_movement_intent",
+      "java_source": "mod/src/main/java/com/aria/companion/protocol/AllowedActionType.java + ActionAllowlist.java",
+      "narrative_v1_target": "common.EffectOp.trigger_local_action (NONE / FOLLOW / STAY / LOOK_AT_PLAYER)",
+      "status": "exists_directly",
+      "authority": "local_game_deterministic",
+      "notes": "Exact 1-to-1 enum match. Movement actions (FOLLOW/STAY) enforce requires_explicit_player_intent=true at both Python and Java boundaries."
+    },
+    {
+      "mapping_id": "map.game_events_and_dedup",
+      "python_source": "backend/aria/shared/schemas.py :: GameEvent.{event_id, dedup_key, event_type, summary, provenance, payload, importance, untrusted}",
+      "java_source": "mod/src/main/java/com/aria/companion/protocol/AriaProtocolModels.java :: GameEvent + EventBatchRequest",
+      "narrative_v1_target": "dynamic_memory.factual_provenance; mortality.dedup_death_event_guard; quest_node.entry triggers",
+      "status": "requires_additive_event_types",
+      "authority": "local_game_deterministic",
+      "notes": "Existing EventType covers pickup/death/location_bookmark/player_goal/discovery/machine_placed/advancement/trade_observed/container_observed/resource_loss/dimension_change/companion_control. Needs additive companion_id, witnesses[], and narrative/mortality EventType variants."
+    },
+    {
+      "mapping_id": "map.dialogue_reply_and_silence",
+      "python_source": "backend/aria/shared/schemas.py :: CompanionReplyResponse.{status, speaker, dialogue, overhead_bubble, evidence, missing_facts, reconsider_when, mode}",
+      "java_source": "mod/src/main/java/com/aria/companion/protocol/AriaProtocolModels.java :: CompanionReplyResponse; AriaCompanionClientRenderer.java :: renderOverheadBubble",
+      "narrative_v1_target": "dialogue_event.{speaker, is_silence, line_zh, overhead_bubble_zh, cost_class}; ReplyStatus.SILENT maps to is_silence=true; RuntimeMode.OFFLINE_FALLBACK maps to offline_lines",
+      "status": "exists_partial_adaptation",
+      "authority": "llm_phrasing_only",
+      "notes": "Current speaker defaults to 'Aria'; extend speaker to CompanionId and add optional batched_lines[] for batched_group_llm single-call responses plus anim_ref/audio_ref hints."
+    },
+    {
+      "mapping_id": "map.silent_mode_and_initiative",
+      "python_source": "backend/aria/shared/schemas.py :: PlayerMessageRequest.silent_mode; backend/aria/planning/initiative.py :: InitiativeGate; ports.py :: MemoryStorePort.get_silent_mode",
+      "java_source": "mod/src/main/java/com/aria/companion/protocol/AriaProtocolModels.java :: PlayerMessageRequest.silentMode",
+      "narrative_v1_target": "common.Predicate.muted; dialogue_event.interruption_policy (mute_toggle); audio_cue.accessibility_and_mute.respects_mute_toggle; party.rule (zero_per_tick_inference)",
+      "status": "exists_directly",
+      "authority": "local_game_deterministic",
+      "notes": "InitiativeGate already enforces local zero-idle-call default, mute suppression, cooldown, and per-session call caps."
+    },
+    {
+      "mapping_id": "map.memory_store_and_provenance",
+      "python_source": "backend/aria/shared/ports.py :: MemoryRecord, RetrievedMemory, MemoryStorePort; backend/aria/memory/store.py :: SQLiteMemoryStore",
+      "java_source": "N/A (backend SQLite keyed by save_id + player_uuid)",
+      "narrative_v1_target": "dynamic_memory.MemoryCallbackRecord.{factual_provenance, interpretation}; common.WitnessScope",
+      "status": "requires_schema_migration_in_sqlite",
+      "authority": "sqlite_save_memory",
+      "notes": "Existing SQLite store separates episodes/facts/preferences/goals/recommendations per (save_id, player_uuid) with provenance. Needs additive columns for epistemic_layer, witness_scope_json, and separate companion_interpretations table."
+    },
+    {
+      "mapping_id": "map.prompt_assets",
+      "python_source": "backend/aria/runtime/prompt_loader.py; character/SOUL.md, character/BEHAVIOR.md, character/LORE.md",
+      "java_source": "N/A (loaded by Python backend)",
+      "narrative_v1_target": "character.CharacterProfile.prompt_asset_refs",
+      "status": "requires_per_companion_expansion",
+      "authority": "authored_static_canon",
+      "notes": "Existing character/*.md establishes player-editable UTF-8 prompts and the strict LORE vs save_observed epistemic fence. Extend to per-companion editable folders (aria, ember, lyra)."
+    },
+    {
+      "mapping_id": "map.entity_renderer_and_rig",
+      "python_source": "N/A (client rendering)",
+      "java_source": "mod/src/main/java/com/aria/companion/game/AriaCompanionClientRenderer.java :: PlayerModel(ModelLayers.PLAYER_SLIM, true)",
+      "narrative_v1_target": "animation.AnimationRecord.{rig_assumptions, slim_reuse_vs_custom, low_cost_fallback}",
+      "status": "exists_base_slim_rig",
+      "authority": "local_game_deterministic",
+      "notes": "Current renderer uses vanilla Minecraft 1.21.1 slim PlayerModel; custom props (folded map, goggles, lantern, levitating crystal, pointed hat, hip atlas) require additive Geo/LayerRenderer geometry while low_cost_fallback stays 100% compatible with vanilla slim."
+    }
+  ],
+  "new_engineering_backlog": [
+    {
+      "backlog_id": "eng.p0.multi_companion_registry",
+      "priority": "P0",
+      "layer": "MC (Java)",
+      "summary": "Extend AriaWorldData and entity registration from single Aria per owner to 3 distinct companion entities (char.aria, char.ember, char.lyra) with per-companion lifecycle state (active_follower, at_camp, injured, downed, permanently_dead) and duplicate-entity guard."
+    },
+    {
+      "backlog_id": "eng.p0.narrative_state_engine",
+      "priority": "P0",
+      "layer": "MC + BE/PLAN",
+      "summary": "Implement deterministic local evaluator for common.schema.json Predicate AST (30 ops) and EffectOp executor (19 ops) with SQLite/SavedData transactional checkpointing and idempotent reward ledger (grant_reward_once)."
+    },
+    {
+      "backlog_id": "eng.p0.snapshot_and_event_v1_1",
+      "priority": "P0",
+      "layer": "Contracts (Python + Java)",
+      "summary": "Additive backward-compatible v1.1 fields on WorldSnapshot (weather, loaded_mods[], party_roster[], difficulty_mode, romance_enabled) and GameEvent (companion_id, witnesses[], new EventTypes: companion_downed, companion_rescued, companion_died, quest_choice, doc_discovered, interaction_triggered)."
+    },
+    {
+      "backlog_id": "eng.p0.mortality_and_rescue_ticks",
+      "priority": "P0",
+      "layer": "MC (Java)",
+      "summary": "Implement local server-tick downed state, pause-safe rescue countdown HUD, interruptible rescue channel, difficulty gate (casual/adventure/hardcore), fault-matrix detector (pathing/void/portal/chunk-unload/dedup-death), and exactly-once equipment custody transfer."
+    },
+    {
+      "backlog_id": "eng.p0.privacy_witness_filter",
+      "priority": "P0",
+      "layer": "PLAN + Memory (Python)",
+      "summary": "Add epistemic_layer and witness_scope columns to SQLiteMemoryStore; enforce server-side query filter preventing pair_private/companion_private/author_only rows from entering shared banter prompts or absent-companion retrieval."
+    },
+    {
+      "backlog_id": "eng.p0.speaker_selector_and_offline_router",
+      "priority": "P0",
+      "layer": "BE + PLAN + UX",
+      "summary": "Implement local speaker selector (1 speaker default for routine questions), offline authored line router (when backend/provider unavailable or muted), and single-call batched banter payload format (batched_lines[])."
+    },
+    {
+      "backlog_id": "eng.p1.relationship_and_romance_store",
+      "priority": "P1",
+      "layer": "PLAN + Memory (Python)",
+      "summary": "Persist 7-axis relationship scores per companion with daily anti-farming caps, hysteresis stage transitions, consent boundaries, and global/per-companion romance disable toggle."
+    },
+    {
+      "backlog_id": "eng.p1.interaction_radial_and_life_ai",
+      "priority": "P1",
+      "layer": "MC + UX (Java)",
+      "summary": "Add right-click radial menu + keyboard alternatives with hold/confirm accidental-trigger guards, plus local zero-LLM camp/weather/idle goal scheduler guaranteeing zero unauthorized modifications to player blocks or containers."
+    },
+    {
+      "backlog_id": "eng.p1.animation_and_audio_hooks",
+      "priority": "P1",
+      "layer": "MC Client (Java)",
+      "summary": "Add pose-layer animation controller over PlayerModel(PLAYER_SLIM), optional custom prop layer renderers (map, goggles, lantern, hat, atlas, crystal) with vanilla low_cost_fallback, and SoundEvent + subtitle + mute-compliant cue dispatcher."
+    },
+    {
+      "backlog_id": "eng.p2.dynamic_template_slot_validator",
+      "priority": "P2",
+      "layer": "BE + PLAN (Python)",
+      "summary": "Add deterministic slot validator for dynamic quest templates and memory callbacks ensuring factual_provenance vs interpretation separation and zero hallucinated past events."
+    }
+  ]
+}

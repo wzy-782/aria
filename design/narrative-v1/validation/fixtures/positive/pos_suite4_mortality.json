@@ -1,0 +1,7 @@
+{
+  "fixture_id": "pos.suite4.mortality_survival",
+  "difficulties": ["casual", "adventure", "hardcore"],
+  "default_adventure_rescue_ticks": 600,
+  "fair_fault_causes": ["pathing_fault", "void_pathing_bug", "portal_desync", "chunk_unload_hazard"],
+  "deterministic_local_authority": true
+}

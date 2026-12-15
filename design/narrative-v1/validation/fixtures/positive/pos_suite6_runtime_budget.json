@@ -1,0 +1,7 @@
+{
+  "fixture_id": "pos.suite6.runtime_budget",
+  "active_companions": ["char.aria", "char.ember", "char.lyra"],
+  "response_window_ms": 2500,
+  "simulated_idle_ticks": 1200,
+  "max_per_tick_llm_calls": 0
+}

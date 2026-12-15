@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aria.local/schemas/narrative-v1/party_protocol.schema.json",
+  "title": "Aria Narrative v1.0.0 Party Protocol, Speaker Policy & Group Scene Schema",
+  "description": "Validates gradual party unlock (1 -> 2 -> 3), switching/camp rosters, formation spacing, local speaker selection, anti-interruption, privacy-safe batched banter (never tripling inference), call budget ceilings, and paired/trio/solo scenes.",
+  "oneOf": [
+    { "$ref": "#/$defs/PartyProtocolBundle" },
+    { "$ref": "#/$defs/PartyUnlockRecord" },
+    { "$ref": "#/$defs/PartyRuleRecord" },
+    { "$ref": "#/$defs/PartySceneRecord" }
+  ],
+  "$defs": {
+    "PartyProtocolBundle": {
+      "type": "object",
+      "required": ["schema_version", "collection_id", "records"],
+      "properties": {
+        "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersionV1" },
+        "collection_id": { "$ref": "common.schema.json#/$defs/StableId" },
+        "records": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/PartyUnlockRecord" },
+              { "$ref": "#/$defs/PartyRuleRecord" },
+              { "$ref": "#/$defs/PartySceneRecord" }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "PartyUnlockRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "active_follower_cap",
+        "unlock_predicates",
+        "switching_rules_zh",
+        "camp_roster_behavior_zh",
+        "zero_survivor_solo_policy_zh"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^party\\.unlock\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "party_unlock" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "const": "local_zero_cost" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "active_follower_cap": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "unlock_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "switching_rules_zh": { "type": "string", "minLength": 4, "maxLength": 600 },
+        "camp_roster_behavior_zh": { "type": "string", "minLength": 4, "maxLength": 600 },
+        "zero_survivor_solo_policy_zh": { "type": "string", "minLength": 4, "maxLength": 600 }
+      },
+      "additionalProperties": false
+    },
+    "PartyRuleRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "rule_category",
+        "max_llm_calls_per_turn",
+        "no_triple_inference",
+        "zero_per_tick_inference",
+        "no_private_leak_in_shared_context",
+        "rule_specification_zh"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^party\\.rule\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "party_rule" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/NullableL10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "rule_category": {
+          "type": "string",
+          "enum": [
+            "speaker_selection",
+            "batched_banter",
+            "privacy_isolation",
+            "anti_interruption",
+            "formation_spacing",
+            "mid_quest_swap",
+            "regrouping",
+            "call_budget"
+          ]
+        },
+        "max_llm_calls_per_turn": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "no_triple_inference": { "type": "boolean", "const": true },
+        "zero_per_tick_inference": { "type": "boolean", "const": true },
+        "no_private_leak_in_shared_context": { "type": "boolean", "const": true },
+        "speaker_selection_priority": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 2, "maxLength": 64 }
+        },
+        "anti_interruption_cooldown_ms": { "type": "integer", "minimum": 0, "maximum": 600000 },
+        "formation_spacing_blocks": { "type": "number", "minimum": 1, "maximum": 16 },
+        "rule_specification_zh": { "type": "string", "minLength": 6, "maxLength": 800 }
+      },
+      "additionalProperties": false
+    },
+    "PartySceneRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "title_zh",
+        "required_companions",
+        "allowed_party_subsets",
+        "distinct_companion_objectives",
+        "private_opt_in_available",
+        "offline_lines"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^party\\.scene\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$", "maxLength": 128 },
+        "record_kind": { "const": "party_scene" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Predicate" } },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "title_zh": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "required_companions": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/CompanionId" },
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "allowed_party_subsets": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/PartySubsetTag" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "distinct_companion_objectives": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["companion_id", "objective_zh"],
+            "properties": {
+              "companion_id": { "$ref": "common.schema.json#/$defs/CompanionId" },
+              "objective_zh": { "type": "string", "minLength": 4, "maxLength": 300 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "private_opt_in_available": { "type": "boolean" },
+        "offline_lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["speaker", "line_zh", "emotional_state"],
+            "properties": {
+              "speaker": { "$ref": "common.schema.json#/$defs/SpeakerId" },
+              "line_zh": { "type": "string", "minLength": 1, "maxLength": 600 },
+              "emotional_state": { "$ref": "common.schema.json#/$defs/EmotionState" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

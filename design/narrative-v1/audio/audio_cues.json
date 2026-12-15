@@ -1,0 +1,5368 @@
+{
+  "schema_version": "1.0.0",
+  "collection_id": "audio.collection.aria_narrative_v1",
+  "records": [
+    {
+      "id": "audio.voice.aria.core_direction",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.aria.core_direction",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "world.faction.star_atlas_society",
+        "world.faction.silent_archivum",
+        "party.rule.dead_companion_silence_guard"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.aria",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Anchor Aria's adult field-cartographer voice acting, pacing envelope, pronunciation guide, and dead-speaker silence gate.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.aria.core_direction; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音或无录音时使用艾莉娅默认简体中文字幕与头顶单行气泡（<=48字），辅以罗盘轻响锚定发言者。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "先别急着赶路，脚底踩实了，咱们再看往哪边绕。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾莉娅核心声线、语速与正音导演规范",
+      "cue_kind": "voice_direction",
+      "companion_id": "char.aria",
+      "description_zh": "24岁成年女性偏中低音区（195-235Hz），带野外老手的干爽砂砾暖意。常态语速3.8-4.5字/秒，陈述判断与理由后平稳收尾留给玩家决定；第4章硬撑时短暂加快至5.0字/秒，认错后降至3.4-3.8字/秒。冷幽默须用平直正经语调落地，绝不抢笑或客服腔上扬。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 16,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 78,
+        "overlap_policy": "queue"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.dialogue_attentive_lean",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[艾莉娅 · 沉稳口语]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.aria.core_direction",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "在对话面板与头顶气泡展示艾莉娅标牌及简体中文台词，不输出语音波形。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/aria/core_direction",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      },
+      "voice_direction": {
+        "timbre_zh": "24岁成年女性中低音区，干燥清爽带轻微暖意，像走过多年泥路却依然从容的搭档。",
+        "pacing_zh": "常态3.8-4.5字/秒，1-3句落脚扎实；紧张控制时略提至5.0字/秒，坦诚松口后放慢至3.4-3.8字/秒。",
+        "pronunciation_notes_zh": "星图协会(Xingtú Xiéhuì)、折光台(Zhéguāngtái，折读zhé)、柯林(Kēlín)、艾莉娅(Àilìyà三去声自然缓冲)、缄星院(Jiānxīngyuàn，缄读jiān)。",
+        "nonverbal_examples_zh": [
+          "短促气声干笑",
+          "收声停顿呼气",
+          "单音平调轻哼“嗯”"
+        ],
+        "tts_fallback_policy": "optional_local_tts_opt_in"
+      }
+    },
+    {
+      "id": "audio.voice.ember.core_direction",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.ember.core_direction",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "world.lore.cinderhearth_mining_town",
+        "world.faction.lantern_commune",
+        "world.faction.anvil_directorate",
+        "party.rule.dead_companion_silence_guard"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.ember",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Anchor Ember's Cinderhearth engineer vocal cadence, warm workshop clarity, and quiet fatigue-aware shifts.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.ember.core_direction; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音或离线未装本地TTS时仅显示艾姆柏爽朗单行气泡与完整对白文本，绝不播放刺耳合成提示音。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "先别急着通电，停机闸留顺手了再往下调。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾姆柏核心声线、语速与正音导演规范",
+      "cue_kind": "voice_direction",
+      "companion_id": "char.ember",
+      "description_zh": "22岁成年女性中亮音区（225-270Hz），明快带工坊颗粒感与自然笑意。常态语速4.5-5.3字/秒，起承利落、咬字如校准棘轮般有节拍感；体恤他人疲惫、听闻灰炉镇旧账或第4章停机认错时主动降到3.5-4.1字/秒并下压3-4dB。严禁尖锐爆炸狂人嘶吼或撒娇腔。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 16,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 78,
+        "overlap_policy": "queue"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.ember.dialogue_animated_gestures",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[艾姆柏 · 明快口语]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.ember.core_direction",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "在对话窗与头顶气泡清晰呈现艾姆柏台词并伴随推镜倾听动作。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/ember/core_direction",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      },
+      "voice_direction": {
+        "timbre_zh": "22岁成年女性中亮音区，接地气带矿镇烟火暖度，干活时带一点微笑共鸣，绝不尖锐破音。",
+        "pacing_zh": "常态4.5-5.3字/秒，发现新机关略升至5.6字/秒；认错、体谅疲惫或深夜交谈降为3.5-4.1字/秒。",
+        "pronunciation_notes_zh": "艾姆柏(Àimǔbó，柏读bó绝非bǎi)、灰炉镇(Huīlúzhèn)、铁砧理事会(Tiězhēn Lǐshìhuì，砧读zhēn)、提灯互助社(Tídēng Hùzhùshè)、歇脚车(Xiējiǎochē)。",
+        "nonverbal_examples_zh": [
+          "鼻腔轻嗤带笑",
+          "拉镜前利落短吸气",
+          "四拍工坊轻哼"
+        ],
+        "tts_fallback_policy": "optional_local_tts_opt_in"
+      }
+    },
+    {
+      "id": "audio.voice.lyra.core_direction",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.lyra.core_direction",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "world.lore.self_writing_atlas_lore",
+        "world.lore.dimension_end_horizon",
+        "party.rule.dead_companion_silence_guard"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.lyra",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Anchor Lyra's unhurried scholar register, natural pauses, plain vulnerability, and anti-oracle vocal rules.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.lyra.core_direction; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音或默认离线路径直接输出莉拉清晰中文台词与平静留白间距，不附加多余播报声。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "先别急着下定论，把看到的痕迹照实记下来就是。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "莉拉核心声线、语速与正音导演规范",
+      "cue_kind": "voice_direction",
+      "companion_id": "char.lyra",
+      "description_zh": "外观约25岁成年女性清润中音区（210-250Hz），气息绵长平稳如雨夜捧茶聊天的学友。常态语速3.4-4.1字/秒，句间自然留白400-800ms，冷幽默慢半拍落下；感到不安或直白坦露脆弱时降到3.0-3.4字/秒、去除一切华丽修饰。严禁装神弄鬼的先知咏叹腔或空洞混响。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 16,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 78,
+        "overlap_policy": "queue"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.lyra.dialogue_calm_hand_pose",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[莉拉 · 从容口语]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.lyra.core_direction",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "在对话栏呈现实体文字并保留自然的句间停顿等待玩家按键翻页。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/lyra/core_direction",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      },
+      "voice_direction": {
+        "timbre_zh": "约25岁成年女性清润中音，平稳自然带书卷暖意而不端架子，绝无冷冰冰或先知式吟唱。",
+        "pacing_zh": "常态3.4-4.1字/秒，句间留白400-800ms；直白剖白恐惧时放慢至3.0-3.4字/秒的平白短句。",
+        "pronunciation_notes_zh": "莉拉(Lìlā，拉收音干脆)、折光台(Zhéguāngtái)、旧纬纪(Jiùwěijì，纬读wěi)、无风之镜(Wúfēng zhī Jìng)、缄星院(Jiānxīngyuàn)。",
+        "nonverbal_examples_zh": [
+          "慢半拍鼻息低笑",
+          "思索留白轻哼“嗯…”",
+          "指尖发冷极轻倒吸气"
+        ],
+        "tts_fallback_policy": "optional_local_tts_opt_in"
+      }
+    },
+    {
+      "id": "audio.voice.aria.dry_chuckle",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.aria.dry_chuckle",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "quest.aria.sq02_side_barley_flatbread_wager",
+        "quest.aria.sq03_side_stubborn_oak_sketch"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.aria",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Express Aria's understated dry humor nonverbally without breaking calm field tone.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.aria.dry_chuckle; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音时以轻点头与微扬嘴角动作配合封闭字幕表达笑意。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（轻笑）那真不是涂鸦，算比例尺参考。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾莉娅冷幽默短促干笑",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": "char.aria",
+      "description_zh": "420ms鼻息起音快收的低气声笑，多发生在给奇葩悬空橡木起名或被玩家戳破图角涂鸦“比例尺参考”时，克制不张扬。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 72,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.dry_chuckle_nod",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[艾莉娅 · 轻笑]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.aria.dry_chuckle",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾莉娅微微偏头轻点一下，角落显示短字幕 [艾莉娅 · 轻笑]。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/aria/dry_chuckle",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      },
+      "voice_direction": {
+        "timbre_zh": "鼻腔带气声的短促低笑，收得干净利落，绝不拉长。",
+        "pacing_zh": "总长420ms，常作为干幽默台词的前半拍或尾声点缀。",
+        "pronunciation_notes_zh": "无字词发音，切勿发出“嘿嘿”或夸张“哈哈哈”音节。",
+        "nonverbal_examples_zh": [
+          "极短促鼻息轻笑一声"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.aria.disagreement_breath",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.aria.disagreement_breath",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "quest.aria.ch04_alt_refusal",
+        "rel.rule.growth_aria_open_map"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.aria",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Playable-on-Paper Slice travel disagreement breath marking Aria stepping back from controlling caution.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.aria.disagreement_breath; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音或离线模式同步播放停肩吐息动作，以封闭字幕标示她收回急躁辩解。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（停顿一拍，慢慢呼出一口气）",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾莉娅行程分歧收声吐息（Slice Beat 5）",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": "char.aria",
+      "description_zh": "Playable-on-Paper Slice第5拍核心呼吸反应：当玩家当面拒绝绕远或质疑红叉折痕时，艾莉娅刚到嘴边的辩解咽回，200ms顿吸接750ms平稳泄气，代表松开控制欲、诚实退一步。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 76,
+        "overlap_policy": "queue"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.breath_exhale_disagree",
+          "beat_index": 1,
+          "offset_ms": -30
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[艾莉娅 · 轻呼一口气，松开手]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.aria.disagreement_breath",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾莉娅肩部微沉、移开按图的手掌，字幕提示 [艾莉娅 · 轻呼一口气]。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/aria/disagreement_breath",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      },
+      "voice_direction": {
+        "timbre_zh": "200ms喉头轻顿收声后转为750ms坦诚平缓呼气，不带怨气也不带委屈。",
+        "pacing_zh": "在1200ms安静空拍中段发声，为随后摊平地图与改订方案留足呼吸时间。",
+        "pronunciation_notes_zh": "纯呼吸声学包络，禁止带出“唉呀”叹词字音。",
+        "nonverbal_examples_zh": [
+          "半句咽回后的平缓长呼气"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.aria.listening_hum",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.aria.listening_hum",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "party.rule.speaker_selection_routine"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.aria",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Signal Aria's attentive listening during player item inspection or map review without full speech.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.aria.listening_hum; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音时靠微倾倾听姿态与短字幕表达专注接收。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（轻嗯一声，低头对照）",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾莉娅倾听确认单音轻哼",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": "char.aria",
+      "description_zh": "360ms低中音平调轻哼“嗯”，表达正在认真对照玩家展示的物品或路线提案，没有丝毫催促与敷衍。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 70,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.dialogue_attentive_lean",
+          "beat_index": 0,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.shared.honest_uncertainty_shrug",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[艾莉娅 · 轻嗯应声]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.aria.listening_hum",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾莉娅微倾身体并轻微颔首，无语音输出。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/aria/listening_hum",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      },
+      "voice_direction": {
+        "timbre_zh": "沉稳温和的单音闭口鼻音“嗯”，微降调收尾显笃定。",
+        "pacing_zh": "360ms，随玩家靠近交互后150ms响应。",
+        "pronunciation_notes_zh": "闭口鼻音ṅg，不上扬为疑问音“嗯？”。",
+        "nonverbal_examples_zh": [
+          "平稳单音轻哼“嗯”"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.aria.camp_relief_sigh",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.aria.camp_relief_sigh",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "quest.world.ch05_overworld_rain_camp",
+        "quest.aria.ch05_hearth_stone_note"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.aria",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Convey Aria's earned physical relaxation when settling back at camp after rain or danger.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.aria.camp_relief_sigh; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音时由营火落座姿态与轻微垂肩动作承接，绝不弹出焦虑提示。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（坐在火边舒缓地呼出一口气）",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾莉娅营地卸力轻叹",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": "char.aria",
+      "description_zh": "1100ms柔和胸腔呼气，出现在暴雨赶路回棚或历险脱困回到篝火边落座时刻，传达“总算能烤干靴子歇脚了”的安稳释放。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 68,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.campfire_pour_tea",
+          "beat_index": 2,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.shared.sip_warm_cup",
+          "beat_index": 2,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[艾莉娅 · 卸力舒气]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.aria.camp_relief_sigh",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾莉娅靠坐营火旁放松双肩，封闭字幕微显 [艾莉娅 · 卸力舒气]。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/aria/camp_relief_sigh",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      },
+      "voice_direction": {
+        "timbre_zh": "暖而松弛的胸腔吐气，略带一点奔波后的倦意却满是踏实。",
+        "pacing_zh": "1100ms，渐起渐消，绝无抱怨叹苦声色。",
+        "pronunciation_notes_zh": "纯呼吸气音，避免带颤音或哭腔。",
+        "nonverbal_examples_zh": [
+          "烤火落座后的放松长呼气"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.ember.amused_chuckle",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.ember.amused_chuckle",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.ember",
+        "rel.pair.aria_ember",
+        "pro.ending.first_evening_ember"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.ember",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Deliver Ember's warm teasing chuckle during workshop banter and companion exchanges.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.ember.amused_chuckle; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音时通过轻快摆手手势与短字幕传递打趣情绪。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（乐出半声）这刀补得真准！",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾姆柏促狭爽朗短笑",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": "char.ember",
+      "description_zh": "480ms鼻腔轻嗤带出的爽朗半声笑，用于自嘲工坊旧事、和队友打趣工程方案或接受玩家精准吐槽。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 72,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.ember.dialogue_animated_gestures",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.ember.chestnut_pass",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[艾姆柏 · 轻笑]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.ember.amused_chuckle",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾姆柏扬眉摊手轻晃，字幕提示 [艾姆柏 · 轻笑]。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/ember/amused_chuckle",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      },
+      "voice_direction": {
+        "timbre_zh": "爽朗清亮带鼻息起音的半声笑，有工坊烟火气而绝不疯癫。",
+        "pacing_zh": "480ms短笑，收音利落直接接入下句实事。",
+        "pronunciation_notes_zh": "极轻鼻笑转哈气音，不拖出尖锐狂笑。",
+        "nonverbal_examples_zh": [
+          "轻嗤转爽朗短笑"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.ember.wrench_breath_intake",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.ember.wrench_breath_intake",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.ember",
+        "prop.ember_goggles",
+        "prop.ember_wrench_kit"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.ember",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Highlight Ember's disciplined pre-work focus breath when dropping goggles over her eyes.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.ember.wrench_breath_intake; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音时以护目镜拉下卡扣动作表现进入检修专注态。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（短吸一口气，拉下护目镜）",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾姆柏拉镜实操前定气吸气",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": "char.ember",
+      "description_zh": "380ms干净短促的口鼻定气吸气，配合她把额头护目镜拉下准备拆检红石/齿轮机组的动作，凸显老练技师的专注纪律。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 71,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.ember.goggles_pull_down",
+          "beat_index": 0,
+          "offset_ms": 120
+        },
+        {
+          "anim_id": "anim.ember.lever_lock_twohand",
+          "beat_index": 0,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.ember.ai_tool_think_caliper",
+          "beat_index": 2,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[艾姆柏 · 定气专注]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.ember.wrench_breath_intake",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾姆柏拉下护目镜微低头凝视目标器件，无多余语音。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/ember/wrench_breath_intake",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      },
+      "voice_direction": {
+        "timbre_zh": "干脆稳定的定气吸气，如工匠拧紧螺母前憋住的半口气。",
+        "pacing_zh": "380ms，早于护目镜卡扣声约100ms起音。",
+        "pronunciation_notes_zh": "无字词，声门稳不发颤。",
+        "nonverbal_examples_zh": [
+          "稳腕短吸气"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.ember.workshop_hum_fourbeat",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.ember.workshop_hum_fourbeat",
+      "owner": "@audio-director",
+      "priority": "P2",
+      "dependencies": [
+        "char.ember",
+        "prop.ember_lantern",
+        "rel.rule.afk_break_non_punitive"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.ember",
+              "expected": true
+            },
+            {
+              "op": "in_combat",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Provide low-key independent camp texture reflecting Ember's delight in well-tuned machinery.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.ember.workshop_hum_fourbeat; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音或遇战斗威胁时立刻取消或跳过，毫不打扰玩家建造与走位。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾姆柏四拍工坊调顺轻哼",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": "char.ember",
+      "description_zh": "2400ms极轻贴气声四拍闭口哼鸣（102 BPM），灵感源自老水车木叶四拍与调顺后的铜壶节拍，仅在玩家忙碌、营地安全闲暇时触发。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 62,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.ember.lantern_clean_soot",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[艾姆柏 · 轻哼四拍小调]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.ember.workshop_hum_fourbeat",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾姆柏擦拭提灯烟灰时肩头随节拍轻晃，不输出声音。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/ember/workshop_hum_fourbeat",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P2"
+      },
+      "voice_direction": {
+        "timbre_zh": "近似自言自语般的极轻闭口哼鸣，温暖不喧闹，与环境炉火自然融合。",
+        "pacing_zh": "102 BPM规整四拍，持续2.4秒后自然停下不循环。",
+        "pronunciation_notes_zh": "无歌词，温和“hm-hm-hm-hm”四拍断奏带微弱呼吸。",
+        "nonverbal_examples_zh": [
+          "擦灯时四拍无意识轻哼"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.ember.burn_wince_hiss",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.ember.burn_wince_hiss",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.ember",
+        "quest.ember.ch04_redline_prototype"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.ember",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Capture Ember's understated flinch when caught hiding fatigue or touching hot hardware.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.ember.burn_wince_hiss; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音时以快速缩手甩指关节与推回护目镜表现细节。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（嘶——没事，就烫了半秒）",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾姆柏烫伤强撑克制轻嘶",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": "char.ember",
+      "description_zh": "320ms齿间短促收手吸气，发生于触碰过热矿道管道或疲惫强撑被玩家撞破时，表现她嘴硬却真实怕疼的瞬间。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 74,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.brace_heat_wave",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[艾姆柏 · 轻嘶缩手]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.ember.burn_wince_hiss",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾姆柏迅速缩回右手抖了抖指尖，字幕轻显 [艾姆柏 · 轻嘶]。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/ember/burn_wince_hiss",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      },
+      "voice_direction": {
+        "timbre_zh": "极短克制的齿间抽气声，紧接着硬撑般压回平稳声线。",
+        "pacing_zh": "320ms瞬间闪过，绝不拉长成夸张惨叫。",
+        "pronunciation_notes_zh": "短促“嘶”气声后收唇。",
+        "nonverbal_examples_zh": [
+          "被热铁烫指尖时的短促抽气"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.lyra.soft_chuckle",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.lyra.soft_chuckle",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "world.doc.apocryphal_tide_sermon",
+        "pro.ending.first_evening_lyra"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.lyra",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Express Lyra's warm understated humor and grounded scholarly joy.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.lyra.soft_chuckle; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音时以手指轻别发丝与浅笑点头传达温和笑意。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（低低笑了一声）这倒比正经古书有意思多了。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "莉拉清润低笑",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": "char.lyra",
+      "description_zh": "520ms慢半拍的温和气笑，常见于看到古卷边两位老学者互怼批注、发现村里青蛙蹲在台阶正中，或坦然认输自己猜错土办法时。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 72,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.lyra.dialogue_calm_hand_pose",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.lyra.hat_brim_tilt_listen",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[莉拉 · 轻声浅笑]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.lyra.soft_chuckle",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "莉拉微垂眼帘笑了一下，字幕提示 [莉拉 · 轻声浅笑]。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/lyra/soft_chuckle",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      },
+      "voice_direction": {
+        "timbre_zh": "清润柔和的短气声笑，带一点对生活巧思的真挚欢喜，绝不带神秘冷笑味。",
+        "pacing_zh": "520ms，常慢半拍落于句首或静默观景之后。",
+        "pronunciation_notes_zh": "轻柔气音笑，避免拖出“呵呵”讽刺感。",
+        "nonverbal_examples_zh": [
+          "翻见古籍批注时的微弯低笑"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.lyra.memory_chill_intake",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.lyra.memory_chill_intake",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "world.doc.lyra_margin_contradiction",
+        "quest.lyra.ch03_cinnamon_tea_toll"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.lyra",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Underscore Lyra's visceral chill when the self-writing atlas exacts a mundane memory toll.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.lyra.memory_chill_intake; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音时配合左手骤收星晶入袖的动作显示发冷短字幕。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（指尖一凉，轻轻倒吸半口气）",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "莉拉记忆典当指尖发冷倒吸气",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": "char.lyra",
+      "description_zh": "540ms极轻发冷倒吸气后骤然归静，仅在强行向自书星图追问过往导致近期日常记忆（如肉桂茶滋味）被抽走的时刻触发，严守生前隐私边界。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 75,
+        "overlap_policy": "queue"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.lyra.crystal_dim_flinch",
+          "beat_index": 0,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.lyra.inspect_atlas_frost",
+          "beat_index": 2,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[莉拉 · 指尖发冷微颤]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.lyra.memory_chill_intake",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "莉拉收拢左袖藏起黯淡星晶并略缩肩颈，提示 [莉拉 · 指尖发冷]。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/lyra/memory_chill_intake",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      },
+      "voice_direction": {
+        "timbre_zh": "极轻的突然凉意吸气，像冬天攥了一块冰，后半拍立刻稳住收声。",
+        "pacing_zh": "540ms，后接至少800ms静默留白再开口讲平白短句。",
+        "pronunciation_notes_zh": "严禁惊悚片尖叫或夸张哮喘音。",
+        "nonverbal_examples_zh": [
+          "突然记不起茶味时的短促吸气"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.lyra.contemplative_hum",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.lyra.contemplative_hum",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "prop.lyra_star_crystal",
+        "party.scene.trio_caravan_relic_audit"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "alive",
+              "companion": "char.lyra",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Convey Lyra's thoughtful empirical pause before admitting honest uncertainty.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.lyra.contemplative_hum; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音时以掌心星晶慢转与诚实耸肩姿态呈现。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（轻哼思索）这个得先试过才算。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "莉拉思索与留白气声轻哼",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": "char.lyra",
+      "description_zh": "450ms柔和单音轻哼，尾音微顿留出思考余地；用于观测异常遗物、比对残缺旧碑，或听到玩家问题但当前世界未验证而坦白拿不准时。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 70,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.lyra.ai_tool_think_crystal",
+          "beat_index": 2,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.lyra.preheat_two_mugs",
+          "beat_index": 2,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[莉拉 · 思索微顿]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.lyra.contemplative_hum",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "莉拉掌心星晶轻转半圈后诚实摇头表示待验。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/lyra/contemplative_hum",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      },
+      "voice_direction": {
+        "timbre_zh": "清亮而轻柔的鼻腔思考声“嗯……”，带温和探索感。",
+        "pacing_zh": "450ms，后接自然停顿后再平实回答或留白。",
+        "pronunciation_notes_zh": "音高平稳微微悬停，不带高傲审视感。",
+        "nonverbal_examples_zh": [
+          "端详未知遗物时的轻哼思考"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.shared.combat_alert_intake",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.shared.combat_alert_intake",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "surv.rule.combat_interrupt_banter",
+        "party.rule.anti_interruption_turn_taking",
+        "party.rule.dead_companion_silence_guard"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "in_combat",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Signal immediate physiological shift from relaxed exploration to combat alert when Tier 1 interrupts fire.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.shared.combat_alert_intake; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音时直接以急停举盾/拔扳手警戒动画与单行高对比气泡接管，绝不迟疑。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（骤然收声警戒！）",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "战斗突发警觉收声吸气（Slice Beat 6）",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": null,
+      "description_zh": "220ms爆发前短促警觉吸气，紧跟Rank 100的combat_interrupt_alert之后第60ms发出，在声音通道里完成“闲聊骤停切入戒备”的生理转折；由当前存活并处于active_follower的首位响应者按自身声纹播放，阵亡者绝对静默。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 20,
+        "max_concurrent_instances": 1,
+        "ducking_group": "combat_alert",
+        "combat_priority": 95,
+        "overlap_policy": "cancel_lower_priority"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.combat_brace_alert",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.shared.underwater_abort_surface",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[同伴 · 警觉收声！]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.shared.combat_alert_intake",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "同伴立刻收起日常道具切入战斗戒备姿态，头顶闪现简短警戒标识。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/shared/combat_alert_intake",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      },
+      "voice_direction": {
+        "timbre_zh": "按实际触发的存活现役同伴切换声带质感（艾莉娅沉实、艾姆柏利落、莉拉清脆）。",
+        "pacing_zh": "220ms瞬态吸气，自带4秒冷却防重复连呼。",
+        "pronunciation_notes_zh": "单次警觉收气，禁止任何拖泥带水台词或死后发声。",
+        "nonverbal_examples_zh": [
+          "发现伏兵或苦力怕膨胀时的短促定气"
+        ],
+        "tts_fallback_policy": "nonverbal_chime_plus_subtitle"
+      }
+    },
+    {
+      "id": "audio.voice.shared.companionable_silence_beat",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.voice.shared.companionable_silence_beat",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "party.rule.zero_survivor_solo_protocol",
+        "rel.rule.afk_break_non_punitive",
+        "pro.ending.first_evening_aria"
+      ],
+      "state_predicates": [
+        {
+          "op": "always",
+          "value": true
+        }
+      ],
+      "outcome_or_purpose": "Codify deliberate companionable silence as an intentional, non-error voice/acoustic state (zero LLM calls).",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.voice.shared.companionable_silence_beat; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "无论静音开启与否、云端离线与否，均平稳执行3.8秒舒适静坐陪伴，零催促零报错。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "（并肩安静坐着，没有多说一句话）",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "刻意留白陪伴静默节拍（Slice Beat 7）",
+      "cue_kind": "nonverbal_reaction",
+      "companion_id": null,
+      "description_zh": "3800ms正式注册的无台词陪伴反应：确认“什么都不说、只是坐在旁边添柴或听雨”是完整而受尊重的沟通响应。语音轨道保持极轻平缓呼吸与极微衣料拂动，绝不触发超时重试或客服式补问。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 8,
+        "max_concurrent_instances": 1,
+        "ducking_group": "voice",
+        "combat_priority": 60,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.ai_silence_companion_present",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[同伴 · 安静陪伴不语]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.voice.shared.companionable_silence_beat",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "同伴安稳并肩静坐或自然忙碌，不在屏幕刷出“你在吗”等催促文字。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/voice/shared/companionable_silence_beat",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      },
+      "voice_direction": {
+        "timbre_zh": "近乎无声的自然呼吸底律与衣角轻轻落定感，严格贴合环境空气底噪。",
+        "pacing_zh": "3800ms稳定静默节拍，可随玩家随时起身移动无缝退场。",
+        "pronunciation_notes_zh": "绝对禁止在此节拍插入“嗯？怎么不说话？”或任何系统提示音。",
+        "nonverbal_examples_zh": [
+          "雨棚下安静陪坐听风"
+        ],
+        "tts_fallback_policy": "subtitle_only_default"
+      }
+    },
+    {
+      "id": "audio.sfx.crystal_chime_contact",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.crystal_chime_contact",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "pro.node.crystal_contact",
+        "prop.resonance_crystal",
+        "prop.portable_survey_beacon"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Playable-on-Paper Slice Beat 1 first-contact chime for Resonance Crystal / Portable Relay Crystal.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.crystal_chime_contact; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [共鸣晶石 · 清亮接通回波] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[共鸣晶石 · 清亮接通回波]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "共鸣联络晶石首次接洽清鸣（Slice Beat 1）",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "三重错频稳定后的清透石英泛音，前300ms为双谐振玻璃微颤，随即收束为单音纯正五度尾韵（2200ms淡出），标记序章三方晶石或便携信标上线。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 24,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 68,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.hold_resonance_crystal",
+          "beat_index": 1,
+          "offset_ms": -20
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[共鸣晶石 · 清亮接通回波]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.crystal_chime_contact",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "晶石表面三色频段灯依次亮起后收束为温和白青光晕。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/crystal_chime_contact",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.wax_seal_crack",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.wax_seal_crack",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "pro.node.invitation",
+        "prop.society_invitation_letter",
+        "quest.world.ch04_sealer_audit"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Provide crisp tactile feedback when breaking the Society's wax seal on letters or archival envelopes.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.wax_seal_crack; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [火漆封蜡 · 脆裂拆封] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[火漆封蜡 · 脆裂拆封]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "星图协会火漆封蜡脆裂声",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "拇指掰开硬蜡火漆印时的干脆碎裂瞬态，带极轻微纸面摩擦尾音，用于拆阅协会邀约函与第4章缄星院密函。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 55,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.wax_letter_open",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[火漆封蜡 · 脆裂拆封]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.wax_seal_crack",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "信封UI图标显示蜡印裂开并展开正文折页。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/wax_seal_crack",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.beacon_tripod_click",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.beacon_tripod_click",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "pro.node.portable_camp_fallback",
+        "prop.portable_survey_beacon"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Confirm zero-destruction deployment of the portable survey beacon fallback.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.beacon_tripod_click; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [便携信标 · 支脚卡锁到位] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[便携信标 · 支脚卡锁到位]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "便携测绘信标三脚架卡锁声",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "轻质硬木与黄铜套筒展开到位后的三连清脆卡扣“咔-咔-哒”，用于坏哨或百日老档展开便携测绘信标。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 16,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 58,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.deploy_portable_beacon",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[便携信标 · 支脚卡锁到位]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.beacon_tripod_click",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "三脚架展开稳立于地面，顶部视准仪微微亮起基准线。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/beacon_tripod_click",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.parchment_unfold",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.parchment_unfold",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "prop.aria_field_map",
+        "pro.puzzle.aria_survey_marks"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Match valid_quest_node.json and anchor Aria's unfolded parchment field map across Slice Beat 2 and world quests.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.parchment_unfold; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [羊皮地图 · 沙沙展开] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[羊皮地图 · 沙沙展开]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "羊皮纸测绘图展开沙沙声（Slice Beat 2）",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.aria",
+      "description_zh": "厚实上蜡羊皮纸摊开绷平时的低频韧性纸响，严格避免廉价薄A4纸哗啦声；对齐valid_quest_node.json参考ID与艾莉娅展开红叉图。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 56,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.unfold_field_map",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.shared.wax_letter_open",
+          "beat_index": 2,
+          "offset_ms": 20
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[羊皮地图 · 沙沙展开]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.parchment_unfold",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾莉娅拨过右肩麻花辫压住展开的羊皮测绘图角。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/parchment_unfold",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.parchment_fold_tense",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.parchment_fold_tense",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "prop.aria_field_map",
+        "quest.aria.ch04_red_x_ravine"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Audibly underscore Aria's defensive map-crease hiding moment in Chapter 4 and Slice Beat 5.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.parchment_fold_tense; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [羊皮纸 · 用力压紧折角] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[羊皮纸 · 用力压紧折角]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "羊皮纸压折紧绷折痕声（Slice Beat 5）",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.aria",
+      "description_zh": "拇指与罗盘底座用力把北坡近路折角压死时的干硬压纸声，传达艾莉娅在害怕时下意识隐瞒险路的紧绷情绪。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 60,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.hide_map_crease",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[羊皮纸 · 用力压紧折角]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.parchment_fold_tense",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾莉娅右手用黄铜罗盘压死羊皮图右上角新折痕。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/parchment_fold_tense",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.sfx.parchment_smooth",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.parchment_smooth",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "prop.aria_field_map",
+        "quest.aria.ch04_alt_refusal",
+        "quest.aria.ch04_alt_return"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Mark Aria's honest revision and un-hiding of the short route after player refusal or interruption.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.parchment_smooth; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [羊皮纸 · 慢慢抚平折痕] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[羊皮纸 · 慢慢抚平折痕]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "摊平羊皮图折痕纸面抚平声（Slice Beat 5）",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.aria",
+      "description_zh": "指腹从折痕中心向外轻柔推平羊皮纸纤维的连贯摩挲声，伴随情绪释然，标志她承诺不再替玩家藏起险路。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 56,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.smooth_out_crease",
+          "beat_index": 2,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[羊皮纸 · 慢慢抚平折痕]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.parchment_smooth",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾莉娅移开罗盘，双指摊平折角把真实险道亮在桌上。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/parchment_smooth",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.sfx.brass_compass_tick",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.brass_compass_tick",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "prop.aria_brass_compass",
+        "quest.world.ch01_thirteenth_notch"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Match valid_quest_node.json and provide Aria's brass compass tactile signature across survey and callback beats.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.brass_compass_tick; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [黄铜罗盘 · 刻度轻嗒校准] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[黄铜罗盘 · 刻度轻嗒校准]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "黄铜野外罗盘合盖与刻度微颤声（Slice Beat 8）",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.aria",
+      "description_zh": "磨出暗铜包浆的罗盘铜盖轻扣“嗒”声加极细金属游丝停稳微颤，对齐valid_quest_node.json与复漂纪27.7度迟滞观测。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 58,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.check_compass",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.aria.hide_map_crease",
+          "beat_index": 2,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[黄铜罗盘 · 刻度轻嗒校准]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.brass_compass_tick",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "黄铜罗盘指针微晃后落定刻度，内盖发出轻微金属咬合感。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/brass_compass_tick",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.clasp_metal_tap",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.clasp_metal_tap",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "prop.society_star_clasp",
+        "quest.aria.ch03_barons_broken_axle",
+        "quest.aria.ch06_archivum_audit"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Provide subtle tactile confirmation when touching the shared Society star clasp.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.clasp_metal_tap; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [金星铜扣 · 轻触确认] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[金星铜扣 · 轻触确认]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "星图协会四角金星扣轻触声",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.aria",
+      "description_zh": "手指隔着护腕皮边轻碰斗篷领口四角金星铜扣的短促实心金属轻响，常见于艾莉娅提醒自己恪守宪章底线时。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 8,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 52,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.touch_star_clasp",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[金星铜扣 · 轻触确认]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.clasp_metal_tap",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "同伴指尖轻触领口四芒金星扣后自然垂手。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/clasp_metal_tap",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.sfx.tin_lid_slide",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.tin_lid_slide",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "prop.aria_map_satchel",
+        "quest.aria.sq11_side_silent_rain_watch"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Evoke domestic warmth unrelated to loss when Aria slides open her mother's tin box of pumpkin seeds.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.tin_lid_slide; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [扁锡盒 · 推盖沙沙轻响] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[扁锡盒 · 推盖沙沙轻响]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "扁锡茶盒推盖与南瓜籽轻晃声",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.aria",
+      "description_zh": "磨亮边角的扁锡盒滑开半寸、里头干艾草叶与炒南瓜籽轻微沙沙滚动的居家小物声，用于营地毫无压力的分食片刻。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 8,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 46,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.slide_tin_box_seeds",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[扁锡盒 · 推盖沙沙轻响]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.tin_lid_slide",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾莉娅将扁锡盒沿桌面轻推到两人中间。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/tin_lid_slide",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.sfx.ember_goggles_click",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.ember_goggles_click",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "prop.ember_goggles",
+        "pro.puzzle.ember_mechanism_repair"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Anchor Ember's iconic visual-audio toggle signaling work mode vs attentive listening.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.ember_goggles_click; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [护目镜 · 黄铜镜框清扣] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[护目镜 · 黄铜镜框清扣]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "黄铜护目镜下拉与推回卡扣声（Slice Beat 2/8）",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.ember",
+      "description_zh": "黄铜镜框滑过额发与皮带“啪哒”卡稳的清脆机关声；既用于进入实操前拉下防眩青绿镜片，也用于倾听别人时干脆推回额头。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 58,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.ember.goggles_pull_down",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.ember.goggles_push_up",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.ember.goggles_remove_table",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[护目镜 · 黄铜镜框清扣]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.ember_goggles_click",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾姆柏将青绿方镜片护目镜拉下护眼或推回额头露出双眼。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/ember_goggles_click",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.ember_lantern_clink",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.ember_lantern_clink",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "prop.ember_lantern",
+        "party.scene.mid_quest_camp_handover"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Signature prop audio for Ember's left-hand lantern during recruitment, mine checks, and escort.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.ember_lantern_clink; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [防风提灯 · 提柄微晃轻响] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[防风提灯 · 提柄微晃轻响]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "暖光黄铜铁提灯提柄清响（Slice Beat 3）",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.ember",
+      "description_zh": "双层防风铜丝方框提灯随步态或倾斜替同伴照路时，铁提柄与铆钉扣轻晃碰出的柔和暖金声响，耐听不刺耳。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 14,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 54,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.ember.adjust_lantern_bail",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.ember.lantern_tilt_share",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.shared.mine_marker_torch_check",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[防风提灯 · 提柄微晃轻响]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.ember_lantern_clink",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾姆柏左手暖光提灯轻晃一下，暖光往前稳稳照亮半格。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/ember_lantern_clink",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.ember_wrench_ping",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.ember_wrench_ping",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "prop.ember_wrench_kit",
+        "quest.ember.ch01_borrowed_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Support Ember's engineering verification, caliper checks, and Chapter 1/Prologue repairs.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.ember_wrench_ping; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [扳手测音 · 清脆回响] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[扳手测音 · 清脆回响]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "开口扳手与游标卡尺轻敲测音",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.ember",
+      "description_zh": "马洛师傅传下的钢具轻敲铜管、砖壁或卡尺合爪时发出的一声干脆微鸣，用来判别空腔厚度与零件应力，绝无夸张锤砸爆炸噪音。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 16,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 60,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.ember.goggles_caliper_measure",
+          "beat_index": 2,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.ember.wrench_tap_check",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.shared.staff_tap_ground",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[扳手测音 · 清脆回响]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.ember_wrench_ping",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "艾姆柏用扳手或卡尺轻点构件表面，仔细确认稳固读数。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/ember_wrench_ping",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.steam_valve_hiss",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.steam_valve_hiss",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "pro.puzzle.ember_mechanism_repair",
+        "quest.world.ch03_cinderhearth_tremor",
+        "quest.ember.ch07_who_holds_the_lever"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Represent safe pressure release and emergency stop-lever discipline in Ember's arc and Prologue Route B.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.steam_valve_hiss; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [泄压阀 · 平稳放气收闸] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[泄压阀 · 平稳放气收闸]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "黄铜泄压阀与停机闸放气嘶声",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.ember",
+      "description_zh": "拉下安全泄压杆后顺畅泄出多余蒸汽的柔和“哧——”放气声，代表按工程纪律安全停机，配合灰炉镇主炉降载与序章中继器检修。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 20,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 62,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.ember.lever_lock_twohand",
+          "beat_index": 1,
+          "offset_ms": 40
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[泄压阀 · 平稳放气收闸]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.steam_valve_hiss",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "阀门缓缓泄出白汽，红石状态灯从急促乱闪转为静止暗橙。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/steam_valve_hiss",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.ember_kettle_whistle_clean",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.ember_kettle_whistle_clean",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.ember",
+        "quest.world.ch03_hearth_breath",
+        "pro.ending.first_evening_ember"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Celebrate Ember's non-trauma delight in clean, soothing domestic mechanics at camp.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.ember_kettle_whistle_clean; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [铜水壶 · 清亮稳当微鸣] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[铜水壶 · 清亮稳当微鸣]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "修好铜水壶清亮稳当哨音",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.ember",
+      "description_zh": "没有破风箱杂音、清亮柔和且在2秒内自然降音的铜水壶水开哨音——艾姆柏在失去母亲后最痴迷的“一切被调顺”的生活欢喜声。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 16,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 48,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.sip_warm_cup",
+          "beat_index": 0,
+          "offset_ms": 150
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[铜水壶 · 清亮稳当微鸣]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.ember_kettle_whistle_clean",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "营火旁铜水壶壶嘴冒出稳定热汽，水壶发出温和短鸣后停沸。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/ember_kettle_whistle_clean",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.sfx.lyra_crystal_hum_soft",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.lyra_crystal_hum_soft",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "prop.lyra_star_crystal",
+        "pro.puzzle.lyra_rune_star"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Provide Lyra's signature levitating crystal texture during scan, inspection, and quiet evening reading.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.lyra_crystal_hum_soft; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [星晶立方 · 柔和微振共鸣] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[星晶立方 · 柔和微振共鸣]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "悬浮青蓝星晶立方柔和微光嗡鸣",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.lyra",
+      "description_zh": "极轻的玻璃碗谐振低嗡，带细微光尘闪烁质感，平时既是夜读暗灯也是探测地层共振的铅垂，不抢对话频率。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 52,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.lyra.crystal_scan_low",
+          "beat_index": 1,
+          "offset_ms": -40
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[星晶立方 · 柔和微振共鸣]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.lyra_crystal_hum_soft",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "莉拉左手掌心上方青蓝立方星晶缓缓自转并散落微尘光点。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/lyra_crystal_hum_soft",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.lyra_crystal_drop_dissonance",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.lyra_crystal_drop_dissonance",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "prop.lyra_star_crystal",
+        "quest.lyra.ch02_copperplate_invoice"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Signal acute epistemic/memory dissonance on Lyra's crystal without melodramatic horror stingers.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.lyra_crystal_drop_dissonance; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [星晶 · 失谐微鸣后黯淡] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[星晶 · 失谐微鸣后黯淡]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "星晶失谐骤暗坠落清响",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.lyra",
+      "description_zh": "当莉拉强询过往或遭遇第13号旧档案冲突时，星晶突然丢失稳态谐波发出一声微凉失谐降调清响后彻底哑声归暗。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 64,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.lyra.crystal_dim_flinch",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[星晶 · 失谐微鸣后黯淡]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.lyra_crystal_drop_dissonance",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "悬浮星晶亮度骤减并落回莉拉掌心被衣袖迅速裹住。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/lyra_crystal_drop_dissonance",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.sfx.atlas_frost_ink_bloom",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.atlas_frost_ink_bloom",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "prop.lyra_self_writing_atlas",
+        "world.secret.atlas_blindspot_failsafe",
+        "quest.lyra.ch01_frost_ink_margin"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Playable-on-Paper Slice Beat 2 atlas page frost-stop signaling the Self-Writing Atlas blindspot.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.atlas_frost_ink_bloom; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [星图册 · 墨迹凝霜停笔] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[星图册 · 墨迹凝霜停笔]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "自书星图霜花空白凝结停笔声（Slice Beat 2）",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.lyra",
+      "description_zh": "干棉麻纸面渗墨划行时突然凝出霜花状空星格的极细脆响（类似薄霜覆墨瞬间停滞），直观传达“此书无法写下未经言说的人心与未来”。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 60,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.lyra.crystal_scan_low",
+          "beat_index": 2,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.lyra.atlas_auto_write_pause",
+          "beat_index": 2,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[星图册 · 墨迹凝霜停笔]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.atlas_frost_ink_bloom",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "自书星图纸页行墨在空白处骤停，凝出一圈极淡的霜花方格。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/atlas_frost_ink_bloom",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.atlas_leather_close",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.atlas_leather_close",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "prop.lyra_self_writing_atlas",
+        "party.scene.opt_in_private_lyra_tea",
+        "quest.lyra.ch08_unwritten_thirteenth_star"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Physical audio promise of privacy when Lyra turns her atlas facedown in private or Slice Beat 8.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.atlas_leather_close; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [星图册 · 合拢反扣] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[星图册 · 合拢反扣]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "棕皮星图册合拢反扣沉声（Slice Beat 8）",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.lyra",
+      "description_zh": "厚实牛皮装帧书页稳重一合、反扣在膝头或石凳上的钝厚落木声，宣告“我没在偷记你的私人秘密”。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 56,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.lyra.atlas_turn_facedown",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[星图册 · 合拢反扣]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.atlas_leather_close",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "莉拉将自书星图合拢并反扣在膝头或木凳远端。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/atlas_leather_close",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.charcoal_rubbing_stone",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.charcoal_rubbing_stone",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "pro.puzzle.lyra_rune_star",
+        "world.doc.azimuth_ring_rubbing",
+        "quest.world.ch01_thirteenth_notch"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Support rubbing physical inscriptions across Prologue Route C and World Spine solo clues.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.charcoal_rubbing_stone; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [炭笔拓印 · 砂石摩擦] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[炭笔拓印 · 砂石摩擦]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "炭笔拓印青铜方位环与碑石摩擦声",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.lyra",
+      "description_zh": "软木炭棒压着韧纸在金属或古碑凹凸刻痕上往复刷拓的砂石质感声，用于序章第13道槽拓片与主线独行破局取证。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 52,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.calibrate_meridian_ring",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[炭笔拓印 · 砂石摩擦]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.charcoal_rubbing_stone",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "白色拓纸上逐步显出清晰的十三缺口刻度炭痕。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/charcoal_rubbing_stone",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.charcoal_pencil_sketch",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.charcoal_pencil_sketch",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "prop.aria_map_satchel",
+        "prop.lyra_self_writing_atlas",
+        "quest.lyra.ch06_ordinary_days_notebook"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Support companion camp routines (sketching, notebook writing, and page turning) requested by @companion-life.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.charcoal_pencil_sketch; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [炭笔速写 · 沙沙翻页] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[炭笔速写 · 沙沙翻页]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "营地速写与手账翻页轻响",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "紫灰铅笔头或炭笔在棉麻草纸上沙沙勾线、夹带一页轻柔翻纸的日常创作声，专门支持同伴在玩家忙碌时画小动物、门闩或写《普通日子小抄本》。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 10,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 45,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.circle_map_charcoal",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.lyra.atlas_auto_write_pause",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[炭笔速写 · 沙沙翻页]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.charcoal_pencil_sketch",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "同伴在膝头或桌角低头落笔勾画几笔后轻翻纸角。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/charcoal_pencil_sketch",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.sfx.tin_mug_clink_warm",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.tin_mug_clink_warm",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.aria.ch08_ending_friendship",
+        "quest.lyra.ch08_ending_friendship"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Mark Lyra's two-mugs routine and warm non-romantic/friendship hearth toasts.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.tin_mug_clink_warm; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [铁皮茶杯 · 温润轻碰] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[铁皮茶杯 · 温润轻碰]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "旧铁皮茶杯轻碰与烫杯水声",
+      "cue_kind": "sfx_cue",
+      "companion_id": "char.lyra",
+      "description_zh": "带着磕痕的旧铁皮杯先用滚水烫热，再轻轻放在木桌或两杯轻碰的柔和金属钝响，呼应莉拉“下意识摆出两只杯子”的温暖习惯。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 8,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 48,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.lyra.preheat_two_mugs",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[铁皮茶杯 · 温润轻碰]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.tin_mug_clink_warm",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "两只烫热的旧铁皮杯稳稳摆在营火石凳旁。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/tin_mug_clink_warm",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.sfx.camp_tea_pour_quiet",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.camp_tea_pour_quiet",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "prop.camp_lantern",
+        "pro.ending.first_evening_aria",
+        "party.scene.opt_in_private_lyra_tea"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Deliver cozy camp tea pouring texture across Slice Beat 3, romance scenes, and quiet routines.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.camp_tea_pour_quiet; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [营地暖壶 · 斟倒热茶] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[营地暖壶 · 斟倒热茶]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "营地暖壶轻倒热茶声（Slice Beat 3）",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "铁壶嘴倾出热艾草茶或肉桂大麦茶落入粗陶/铁皮杯的柔和连贯水流声，音量克制，营造不催促赶路的营火喘息感。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 8,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 46,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.campfire_pour_tea",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[营地暖壶 · 斟倒热茶]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.camp_tea_pour_quiet",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "同伴稳稳倾斜营火上的热茶壶为杯中添满热茶。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/camp_tea_pour_quiet",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.sfx.relic_anomaly_ping",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.relic_anomaly_ping",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "world.lore.anomaly_taxonomy_empirical",
+        "party.scene.trio_caravan_relic_audit",
+        "quest.aria.sq05_side_mod_contraption_audit"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Playable-on-Paper Slice Beat 4 neutral empirical probe sound for relic or unknown modded item checks.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.relic_anomaly_ping; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [异常实证 · 轻声探测] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[异常实证 · 轻声探测]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "未知遗物与模组物件实证探音（Slice Beat 4）",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "短促中立的铜晶探测谐音，绝不偏向“魔法风”或“科幻风”——面对任何第三方模组奇物或未知遗物时提示“开始当前存档本地实测”，结果以事实为准。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 16,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 65,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.relic_inspect_empirical",
+          "beat_index": 2,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[异常实证 · 轻声探测]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.relic_anomaly_ping",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "同伴蹲下以常规工具或星晶近距检视陌生遗物表面纹路。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/relic_anomaly_ping",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.distant_thunder_rumble",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.distant_thunder_rumble",
+      "owner": "@audio-director",
+      "priority": "P2",
+      "dependencies": [
+        "prop.camp_lantern",
+        "quest.world.ch05_overworld_rain_camp"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "weather",
+              "condition": "thunder"
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Provide soft atmospheric thunder cue supporting weather shelter routines without startling players.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.distant_thunder_rumble; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [远空 · 沉雷低滚] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[远空 · 沉雷低滚]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "远空沉雷滚响（天气避雨响应）",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "经过120Hz以下柔化处理的远距离闷雷余响（禁止爆破惊吓高音），用于雨天触发同伴抬头观天或退回避雨棚的日常反应。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 48,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 42,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.listen_to_rain",
+          "beat_index": 1,
+          "offset_ms": 120
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[远空 · 沉雷低滚]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.distant_thunder_rumble",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "天边光影微闪，同伴抬头看天一眼后往避雨棚檐下挪半步。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/distant_thunder_rumble",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P2"
+      }
+    },
+    {
+      "id": "audio.sfx.combat_interrupt_alert",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.combat_interrupt_alert",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "surv.rule.combat_interrupt_banter",
+        "party.rule.anti_interruption_turn_taking"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "in_combat",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Enforce Rank 100 combat interruption canceling active banter, props, and stale cloud replies in Slice Beat 6.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.combat_interrupt_alert; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [警戒！敌袭打断交谈] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[警戒！敌袭打断交谈]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "Tier 1 战斗突袭瞬时打断警报（Slice Beat 6）",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "Rank 100最高抢占权清脆铁盾/弓弦短促警戒击响，在in_combat上升沿第0毫秒发射：立即打断闲聊语音与动画道具（<=150ms清理），下发CancellationRequest并压制全部背景动机。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 24,
+        "max_concurrent_instances": 2,
+        "ducking_group": "combat_alert",
+        "combat_priority": 100,
+        "overlap_policy": "cancel_lower_priority"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.combat_brace_alert",
+          "beat_index": 0,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.shared.rescue_interrupted_recoil",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[警戒！敌袭打断交谈]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.combat_interrupt_alert",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "日常气泡瞬间清空，同伴在150ms内收起手头物件举盾/架武器戒备。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/combat_interrupt_alert",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.downed_beacon_pulse",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.downed_beacon_pulse",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "mort.mode.adventure",
+        "mort.state.downed",
+        "mort.fault.server_pause_freeze",
+        "mort.fault.server_tick_lag_spike"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "difficulty_is",
+              "difficulty": "adventure"
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Signal Adventure-mode downed rescue window clearly without ear fatigue while honoring pause/lag freeze invariants.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.downed_beacon_pulse; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [同伴倒地 · 待救信标脉动] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[同伴倒地 · 待救信标脉动]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "Adventure 倒地待救柔和低频脉动（Slice Beat 6）",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "间隔约1.2秒的温厚低频心搏般双拍信标音（绝不用刺耳高频警笛轰炸），随600 tick救援窗稳定脉冲；当ESC暂停、区块卸载或MSPT>120ms卡顿时严格同步静止。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 24,
+        "max_concurrent_instances": 2,
+        "ducking_group": "combat_alert",
+        "combat_priority": 92,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.downed_kneel_signal",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[同伴倒地 · 待救信标脉动]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.downed_beacon_pulse",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "倒地同伴身周亮起高对比双编码琥珀计时光环，静音下100%可读。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/downed_beacon_pulse",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.rescue_channel_tick",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.rescue_channel_tick",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.downed",
+        "mort.fault.rescue_window_expired",
+        "surv.rule.rescue_protect_player"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Give exact deterministic feedback for hold-channel rescue progress and instant cutoff on interruption.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.rescue_channel_tick; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [救援引导中 · 稳伤读取] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[救援引导中 · 稳伤读取]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "救援读条稳步推进节拍音（Slice Beat 6）",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "随玩家长按救援读条逐段升半音的稳重布带拉紧与木扣刻度声；遭遇击退打断（rescue_interrupted_recoil）时0ms内硬切中止，杜绝误导玩家以为读条仍在进行。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 1,
+        "ducking_group": "combat_alert",
+        "combat_priority": 90,
+        "overlap_policy": "cancel_lower_priority"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.rescue_stabilize_hold",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.shared.rescue_shield_flank",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[救援引导中 · 稳伤读取]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.rescue_channel_tick",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "屏幕中央展示清晰的环形/条形救援读条进度，被打断时立刻变红归零。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/rescue_channel_tick",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.rescue_complete_breath",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.rescue_complete_breath",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "mort.state.injured",
+        "surv.rule.rescue_stabilize_teammate"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Confirm successful rescue transition from downed to injured without triumphalist fanfare.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.rescue_complete_breath; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [救援成功 · 同伴已稳伤起身] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[救援成功 · 同伴已稳伤起身]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "救援成功稳伤落地声（Slice Beat 6）",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "皮带扣紧加上一行短促而踏实的轻缓护具落定声，标志着同伴从downed安全转入injured态，并立刻把混音权平和移交掩体撤离态。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 14,
+        "max_concurrent_instances": 1,
+        "ducking_group": "combat_alert",
+        "combat_priority": 88,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.rescue_recovery_stand",
+          "beat_index": 1,
+          "offset_ms": 20
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[救援成功 · 同伴已稳伤起身]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.rescue_complete_breath",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "倒地光环消散，同伴扶伤起身进入掩体跟随状态。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/rescue_complete_breath",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.sfx.memorial_flint_tag_place",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.memorial_flint_tag_place",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "world.doc.field_post_memorial_tag",
+        "world.lore.taboos_field_etiquette",
+        "prop.memorial_keepsake_case",
+        "mort.memorial.aria_compass_cairn"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Honor optional memorial etiquette (flint, salt, blank brass tag) with zero dead-speaker speech and zero guilt on opt-out.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.memorial_flint_tag_place; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [纪念静礼 · 安放火石与空铜牌] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[纪念静礼 · 安放火石与空铜牌]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "纪念礼放置火石粗盐与空铜牌轻响",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "两块干火石平放冷灶台边、一小撮盐纸包落定及无名黄铜牌轻挂木柱的克制静响；遵循协会“绝不冒用亡者呼号、不泄私密、允许零负罪跳过仪式”铁律。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 58,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.leave_flint_and_salt",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[纪念静礼 · 安放火石与空铜牌]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.memorial_flint_tag_place",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "纪念匣或木柱旁整齐放好两块火石与一撮粗盐，无多余弹窗。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/memorial_flint_tag_place",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.sfx.boot_yield_step_soft",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.boot_yield_step_soft",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "party.rule.formation_tight_spaces_and_player_yield",
+        "mort.state.recovering_at_camp"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Confirm doorway yield, narrow-corridor single-file step, and soft camp retreat physically without unnecessary chatter.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.boot_yield_step_soft; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [轻步退让 · 让出通行空位] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[轻步退让 · 让出通行空位]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "门洞窄道让位与营地缓步轻声",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "厚底翻口皮靴在木板或石阶上轻侧半步让出通道时的极轻摩擦步声，在窄矿道错身或伤退靠柱休养时直接用声音反馈物理礼让，无须废话台词。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 12,
+        "max_concurrent_instances": 2,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 44,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.sidestep_yield",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[轻步退让 · 让出通行空位]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.boot_yield_step_soft",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "同伴主动往门侧退开一格空出通道，不堵门口。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/boot_yield_step_soft",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.sfx.rel_stage_hearth_chime",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.sfx.rel_stage_hearth_chime",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "rel.stage.field_partner",
+        "rel.stage.lifelong_friend",
+        "rom.boundary.aria_friendship_boundary",
+        "rom.boundary.ember_friendship_pace",
+        "rom.boundary.lyra_friendship_kept"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Provide gentle acoustic acknowledgment for relationship milestones and respectful boundary confirmation.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.sfx.rel_stage_hearth_chime; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音模式抑制音频输出，改以视觉动作同步与封闭字幕 [同行默契 · 关系微光提示] 保持100%信息等价。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "[同行默契 · 关系微光提示]",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "关系阶段与边界确认暖木单音",
+      "cue_kind": "sfx_cue",
+      "companion_id": null,
+      "description_zh": "极轻的暖木琴加单根尼龙弦泛音（无升阶升级式华丽特效音），平等服务挚友路线、恋人确认以及平稳划定边界后尊重退让（rel.rule / rom.boundary）。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 1,
+        "ducking_group": "sfx_prop",
+        "combat_priority": 50,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.gift_decline_gentle",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[同行默契 · 关系微光提示]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.sfx.rel_stage_hearth_chime",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "日志角浮现一行简短温柔的同行状态提示，不打断动作。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/sfx/rel_stage_hearth_chime",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.motif.society_meridian_theme",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.motif.society_meridian_theme",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "world.faction.star_atlas_society",
+        "pro.node.invitation",
+        "quest.world.ch01_thirteenth_notch"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "in_combat",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Serve as the Star Atlas Society signature musical motif across exploration milestones and world spine chapters.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.motif.society_meridian_theme; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音、战斗打断或后端离线均优雅跳过或瞬停音乐动机，绝不影响核心台词与任务判定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "星图协会主题动机《未竟经纬》",
+      "cue_kind": "musical_motif",
+      "companion_id": null,
+      "description_zh": "6/8拍84BPM D多利亚调式，尼龙吉他指拨接中音木笛与极轻黄铜钟片泛音（上限14秒，冷却300秒）。在首次踏入完整观测哨、展开协会旅途或解开世界主线节点时响应，保留开阔留白。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 1,
+        "ducking_group": "motif",
+        "combat_priority": 32,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.calibrate_meridian_ring",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[配乐 · 星图协会主题：未竟经纬]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.motif.society_meridian_theme",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "无额外音量干扰；若在观测哨/主线里程碑触发，由标题日志角低调标明章节名称。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/motif/society_meridian_theme",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.motif.aria_open_horizon",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.motif.aria_open_horizon",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "quest.aria.ch07_honest_chart_for_valley",
+        "quest.aria.ch08_ending_friendship"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "in_combat",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Express Aria's field-cartographer identity, quiet resilience, and open-ended map endings (friendship & romance parity).",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.motif.aria_open_horizon; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音、战斗打断或后端离线均优雅跳过或瞬停音乐动机，绝不影响核心台词与任务判定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾莉娅角色动机《没有终点的地图》",
+      "cue_kind": "musical_motif",
+      "companion_id": "char.aria",
+      "description_zh": "4/4拍76BPM G混合利底亚调式，弱音木吉他与柔和干爽手风琴风箱音色（上限12秒，冷却240秒）。每四小节故意留出两拍休止，末音悬停在未完全落死的九音上，呼应诚实画虚线的活地图精神。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 1,
+        "ducking_group": "motif",
+        "combat_priority": 32,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.smooth_out_crease",
+          "beat_index": 0,
+          "offset_ms": 200
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[配乐 · 艾莉娅主题：没有终点的地图]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.motif.aria_open_horizon",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式自动跳过旋律播放，保持人物动作与章节文字纯净呈递。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/motif/aria_open_horizon",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.motif.ember_hearth_fourbeat",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.motif.ember_hearth_fourbeat",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.ember",
+        "quest.ember.ch07_who_holds_the_lever",
+        "quest.ember.ch08_the_city_that_rests"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "in_combat",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Represent Ember's labor-grounded engineering rhythm and shift from relentless work to restful balance.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.motif.ember_hearth_fourbeat; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音、战斗打断或后端离线均优雅跳过或瞬停音乐动机，绝不影响核心台词与任务判定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "艾姆柏角色动机《会歇息的城市》",
+      "cue_kind": "musical_motif",
+      "companion_id": "char.ember",
+      "description_zh": "4/4拍102BPM C大调五声音阶，软毛毡槌暖木琴搭配钢弦轻拨与微弱铜壶谐波（上限11秒，冷却240秒）。以稳当四拍水车律动起笔，末尾柔和减慢收停于温暖主和弦，像收工熄炉让人睡个好觉。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 1,
+        "ducking_group": "motif",
+        "combat_priority": 32,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.ember.chestnut_pass",
+          "beat_index": 2,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[配乐 · 艾姆柏主题：会歇息的城市]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.motif.ember_hearth_fourbeat",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式静默跳过，由停机闸稳稳合闸的视觉动作承载收工满足感。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/motif/ember_hearth_fourbeat",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.motif.lyra_thirteenth_margin",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.motif.lyra_thirteenth_margin",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "quest.lyra.ch08_unwritten_thirteenth_star",
+        "quest.world.ch06_windless_mirror"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "in_combat",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Convey Lyra's thirteenth-star cadence and quiet human choice over deterministic fate.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.motif.lyra_thirteenth_margin; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音、战斗打断或后端离线均优雅跳过或瞬停音乐动机，绝不影响核心台词与任务判定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "莉拉角色动机《不存在的第十三颗星》",
+      "cue_kind": "musical_motif",
+      "companion_id": "char.lyra",
+      "description_zh": "13/8不对称节拍（3+3+3+2+2）72BPM E小调泛音，钢片琴弱奏与竖琴天然泛音（上限13秒，冷却240秒）。乐句中55%以上为空气留白，清澈透明而不装神弄鬼。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 1,
+        "ducking_group": "motif",
+        "combat_priority": 32,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.lyra.atlas_turn_facedown",
+          "beat_index": 0,
+          "offset_ms": 150
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[配乐 · 莉拉主题：第十三颗星的留白]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.motif.lyra_thirteenth_margin",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式跳过旋律，保留夜空星位与合拢星图册的静谧画面。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/motif/lyra_thirteenth_margin",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.motif.trio_camp_hearth",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.motif.trio_camp_hearth",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "party.scene.trio_camp_route_council",
+        "party.scene.trio_caravan_relic_audit",
+        "rel.pair.trio_dynamics"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "in_combat",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Accompany full-trio camp councils and shared discoveries without overpowering banter.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.motif.trio_camp_hearth; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音、战斗打断或后端离线均优雅跳过或瞬停音乐动机，绝不影响核心台词与任务判定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "三人营火合奏动机《同炉夜话》",
+      "cue_kind": "musical_motif",
+      "companion_id": null,
+      "description_zh": "3/4拍80BPM D大调，木笛、暖木琴与钢片琴各自演奏一小句互不掩盖的短音后交融成轻量九和弦并迅速退还给营火环境床（上限14秒，冷却360秒）。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 1,
+        "ducking_group": "motif",
+        "combat_priority": 32,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.sit_campfire_quiet",
+          "beat_index": 0,
+          "offset_ms": 200
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[配乐 · 三人营火短调]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.motif.trio_camp_hearth",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式跳过音乐，专心展现三人围坐营火的分工手势。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/motif/trio_camp_hearth",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.motif.memory_callback_echo",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.motif.memory_callback_echo",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "party.rule.privacy_shared_context_filter",
+        "rel.rule.growth_aria_open_map"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "in_combat",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Playable-on-Paper Slice Beat 8 subtle musical cue anchoring verified save-scoped memory callbacks.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.motif.memory_callback_echo; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音、战斗打断或后端离线均优雅跳过或瞬停音乐动机，绝不影响核心台词与任务判定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "共享记忆回调短倒影乐句（Slice Beat 8）",
+      "cue_kind": "musical_motif",
+      "companion_id": null,
+      "description_zh": "仅3.5-4.2秒、70BPM自由呼吸的单件角色主奏乐器倒影碎句（仅三四个音），电平压在-16 LUFS并在对白响起时自动让出-10dB，严格仅在当前save_id真实目击事实被提起时触发。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 1,
+        "ducking_group": "motif",
+        "combat_priority": 32,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.aria.check_compass",
+          "beat_index": 0,
+          "offset_ms": 250
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[轻柔记忆回响短句]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.motif.memory_callback_echo",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式跳过乐句，仅通过同伴台词中的真实回忆锚点体现共鸣。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/motif/memory_callback_echo",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.motif.quiet_remembrance",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.motif.quiet_remembrance",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "mort.memorial.aria_camp_homecoming",
+        "mort.memorial.ember_workshop_homecoming",
+        "mort.memorial.lyra_teacup_homecoming"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "in_combat",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Provide restrained acoustic space for optional homecoming/memorial scenes while respecting opt-out.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.motif.quiet_remembrance; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音、战斗打断或后端离线均优雅跳过或瞬停音乐动机，绝不影响核心台词与任务判定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "重返旧营地极简追忆乐句",
+      "cue_kind": "musical_motif",
+      "companion_id": null,
+      "description_zh": "4/4散板58BPM A自然小调，仅以单支独奏低音长笛或弱音大提琴空弦奏出4个缓慢呼吸长音（上限10秒，冷却600秒）；若玩家选择跳过纪念仪式则绝对不播，严禁廉价悲情弦乐堆砌。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 1,
+        "ducking_group": "motif",
+        "combat_priority": 32,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.camp_homecoming_pause",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[极简追忆 · 长音留白]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.motif.quiet_remembrance",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音或跳过仪式时保持无音乐，尊重玩家与逝者的安静边界。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/motif/quiet_remembrance",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.motif.atlas_horizon_epilogue",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.motif.atlas_horizon_epilogue",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "quest.world.ch08_meridian_reckoning",
+        "quest.world.ending.solo_cartographer",
+        "quest.world.ending.trio_complete"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "in_combat",
+              "expected": false
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Close major world-spine endings with grounded warmth across all 8 surviving-party subsets.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.motif.atlas_horizon_epilogue; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音、战斗打断或后端离线均优雅跳过或瞬停音乐动机，绝不影响核心台词与任务判定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "终章远岸尾声动机《活人的图鉴》",
+      "cue_kind": "musical_motif",
+      "companion_id": null,
+      "description_zh": "6/8拍82BPM G大调，尼龙吉他、木笛、暖木琴与钢片琴轻声合流后渐弱融入风声（上限18秒），平等适配独行、双人及三人全部8种存活终局组合。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 1,
+        "ducking_group": "motif",
+        "combat_priority": 32,
+        "overlap_policy": "skip_if_busy"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.calibrate_meridian_ring",
+          "beat_index": 0,
+          "offset_ms": 300
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[尾声 · 活人的图鉴]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.motif.atlas_horizon_epilogue",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式跳过配乐，让终局文字与平静远景自行落幕。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/motif/atlas_horizon_epilogue",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.amb.campfire_rain_silence",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.amb.campfire_rain_silence",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "prop.camp_lantern",
+        "quest.world.ch05_overworld_rain_camp",
+        "quest.aria.sq11_side_silent_rain_watch"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Primary Slice Beat 7 and zero-cloud camp silence bed proving intentional acoustic silence is never dead air.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.amb.campfire_rain_silence; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音或音频引擎关闭时自动停播底噪并维持1200ms无爆音淡出，不影响任何游戏逻辑。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "营火细雨有声留白床（Slice Beat 7）",
+      "cue_kind": "ambient_silence_bed",
+      "companion_id": null,
+      "description_zh": "专为长时间零台词陪伴与零云端静默营地雕刻：-45 LUFS棚内空气底噪为底，叠加每4-7秒才响一次的硬木炭轻爆与打蜡油布棚稀疏雨滴，保证>=60%净空气留白，证明沉默是有生命力的声学层而非音频断线。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 2,
+        "ducking_group": "ambient",
+        "combat_priority": 15,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.sit_campfire_quiet",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.shared.listen_to_rain",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[环境 · 棚外细雨与营火余烬]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.amb.campfire_rain_silence",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式停播声床，保留雨丝与火光摇曳的静谧视觉氛围。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/amb/campfire_rain_silence",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.amb.hearth_embers_soft",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.amb.hearth_embers_soft",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "prop.camp_lantern",
+        "party.scene.opt_in_private_aria_walk",
+        "party.scene.opt_in_private_ember_bench",
+        "party.scene.opt_in_private_lyra_tea"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Intimate hearth-side silence bed for private conversations, late-night tea, and camp recovery.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.amb.hearth_embers_soft; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音或音频引擎关闭时自动停播底噪并维持1200ms无爆音淡出，不影响任何游戏逻辑。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "室内/深夜炉火余温与微沸留白床",
+      "cue_kind": "ambient_silence_bed",
+      "companion_id": null,
+      "description_zh": "比屋外雨声更贴近的炭火余烬微响与极低铜壶热气嘶鸣，-46 LUFS空间房间底噪托底，服务pair_private私密谈话、深夜坐歇与伤退营地静养。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 2,
+        "ducking_group": "ambient",
+        "combat_priority": 14,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.camp_rest_lean",
+          "beat_index": 1,
+          "offset_ms": 0
+        },
+        {
+          "anim_id": "anim.shared.sleep_bedroll_lie",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[环境 · 室内炉火余烬静谧]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.amb.hearth_embers_soft",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式下炉火余温光晕稳定跳动，无声音亦维持温暖感。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/amb/hearth_embers_soft",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.amb.overworld_breeze_grass",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.amb.overworld_breeze_grass",
+      "owner": "@audio-director",
+      "priority": "P0",
+      "dependencies": [
+        "world.lore.dimension_overworld_scarps",
+        "rel.rule.afk_break_non_punitive"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "dimension_is",
+              "dimension": "minecraft:overworld"
+            },
+            {
+              "op": "weather",
+              "condition": "clear"
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Provide breathable daytime overworld room tone during extended quiet sandbox building and travel.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.amb.overworld_breeze_grass; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音或音频引擎关闭时自动停播底噪并维持1200ms无爆音淡出，不影响任何游戏逻辑。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "主世界晴日旷野微风留白床",
+      "cue_kind": "ambient_silence_bed",
+      "companion_id": null,
+      "description_zh": "-47 LUFS开阔草甸空气流加极其稀疏的树叶微颤，绝不循环插播高频鸟叫噪音，支持玩家专心建造两小时而不觉得声场烦躁或死寂。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 2,
+        "ducking_group": "ambient",
+        "combat_priority": 10,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.look_up_sky",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[环境 · 旷野轻风拂草]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.amb.overworld_breeze_grass",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式维持晴空旷野纯净视觉空间，零强迫音频。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/amb/overworld_breeze_grass",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P0"
+      }
+    },
+    {
+      "id": "audio.amb.night_crickets_wind",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.amb.night_crickets_wind",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "pro.ending.first_evening_lyra",
+        "quest.aria.sq14_side_lyra_unnamed_star_margin"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "time_of_day",
+              "window": "night"
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Accompany night-watch routines and stargazing without fatiguing high-pitched cricket loops.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.amb.night_crickets_wind; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音或音频引擎关闭时自动停播底噪并维持1200ms无爆音淡出，不影响任何游戏逻辑。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": [
+          "public_world",
+          "player",
+          "all_companions"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "晴夜营地草虫与晚风守夜床",
+      "cue_kind": "ambient_silence_bed",
+      "companion_id": null,
+      "description_zh": "经过中高频柔化的远方稀疏草虫间歇鸣声与平稳夜风，留白比例达65%，专门服务夜间守夜、观星与安静扎营。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 2,
+        "ducking_group": "ambient",
+        "combat_priority": 12,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.night_watch_seated",
+          "beat_index": 1,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[环境 · 夜风与远方草虫]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.amb.night_crickets_wind",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式下以星夜天幕与手头提灯微光承载守夜静气。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/amb/night_crickets_wind",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.amb.solo_wind_lantern",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.amb.solo_wind_lantern",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "party.scene.solo_zero_survivor_camp",
+        "party.rule.zero_survivor_solo_protocol",
+        "quest.world.ending.solo_cartographer"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Support zero-survivor solo camp scenes with dignified wind and lantern air tone, zero dead voices.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.amb.solo_wind_lantern; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音或音频引擎关闭时自动停播底噪并维持1200ms无爆音淡出，不影响任何游戏逻辑。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "player_only",
+        "allowed_knowers": [
+          "player"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "零存活独行营地提灯风声床",
+      "cue_kind": "ambient_silence_bed",
+      "companion_id": null,
+      "description_zh": "风掠过防风黄铜提灯铁框发出的极微弱空腔低嗡，零人声、零逼哭配乐，服务全员阵亡或独行玩家的平静坚韧营夜（solo_zero_survivor_camp）。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 2,
+        "ducking_group": "ambient",
+        "combat_priority": 16,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.ai_offline_local_steady",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[环境 · 夜风轻拂孤灯]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.amb.solo_wind_lantern",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式保留防风提灯微晃光影，独行旅程一切照常推进。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/amb/solo_wind_lantern",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.amb.memorial_cold_hearth",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.amb.memorial_cold_hearth",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "world.doc.field_post_memorial_tag",
+        "mort.memorial.aria_compass_cairn",
+        "mort.memorial.ember_hearth_lantern",
+        "mort.memorial.lyra_star_cairn"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Hold respectful acoustic stillness at optional memorial cairns and empty brass tags.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.amb.memorial_cold_hearth; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音或音频引擎关闭时自动停播底噪并维持1200ms无爆音淡出，不影响任何游戏逻辑。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "player_only",
+        "allowed_knowers": [
+          "player"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "冷灶纪念处与荒野遗物匣静谧床",
+      "cue_kind": "ambient_silence_bed",
+      "companion_id": null,
+      "description_zh": "近似无声却保留-48 LUFS石壁空气感与远方高空风流的静默声床，烘托星图协会“空铜牌静默礼”，拒绝煽情轰炸。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 2,
+        "ducking_group": "ambient",
+        "combat_priority": 16,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.leave_flint_and_salt",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[环境 · 冷灶石碑微风静默]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.amb.memorial_cold_hearth",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音或跳过纪念时直接保持环境原本风貌，绝无强迫仪式音。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/amb/memorial_cold_hearth",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.amb.cinderhearth_mine_drip",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.amb.cinderhearth_mine_drip",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "world.lore.cinderhearth_mining_town",
+        "quest.world.ch03_cinderhearth_tremor",
+        "quest.aria.sq07_side_compass_lag_deepslate"
+      ],
+      "state_predicates": [
+        {
+          "op": "muted",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "Give subterranean spatial depth to Cinderhearth and deepslate caves while preserving combat awareness.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.amb.cinderhearth_mine_drip; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音或音频引擎关闭时自动停播底噪并维持1200ms无爆音淡出，不影响任何游戏逻辑。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "深板岩矿道滴水与巷道回响床",
+      "cue_kind": "ambient_silence_bed",
+      "companion_id": null,
+      "description_zh": "带深层洞穴早期反射的稀疏水滴声与远风道微流，清晰避让2-5kHz频段以绝不遮挡敌怪脚步或苦力怕嘶嘶预警。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 2,
+        "ducking_group": "ambient",
+        "combat_priority": 11,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.mine_marker_torch_check",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[环境 · 深岩矿道滴水回响]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.amb.cinderhearth_mine_drip",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式下以矿道火把与提灯明暗反差保持地下空间可读性。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/amb/cinderhearth_mine_drip",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.amb.nether_basalt_hum",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.amb.nether_basalt_hum",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "world.lore.dimension_nether_veins",
+        "quest.world.ch05_nether_vein_relay"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "dimension_is",
+              "dimension": "minecraft:the_nether"
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Replace harsh Nether crackle fatigue with grounded geothermal airflow ambience.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.amb.nether_basalt_hum; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音或音频引擎关闭时自动停播底噪并维持1200ms无爆音淡出，不影响任何游戏逻辑。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "炽脉层玄武岩稳态热气流声床",
+      "cue_kind": "ambient_silence_bed",
+      "companion_id": null,
+      "description_zh": "以浑厚稳态的60-140Hz玄武岩地热气流低鸣替代传统刺耳熔岩噼啪噪音，兼顾高压地热世界观与长时间探索听感耐受度。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 2,
+        "ducking_group": "ambient",
+        "combat_priority": 12,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.shared.brace_heat_wave",
+          "beat_index": 2,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[环境 · 炽脉层深处热气流低鸣]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.amb.nether_basalt_hum",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式保留炽脉层热浪微尘视觉效果，安全提示改走字幕条。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/amb/nether_basalt_hum",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    },
+    {
+      "id": "audio.amb.end_windless_silence",
+      "record_kind": "audio_cue",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.audio.amb.end_windless_silence",
+      "owner": "@audio-director",
+      "priority": "P1",
+      "dependencies": [
+        "world.lore.dimension_end_horizon",
+        "quest.world.ch06_windless_mirror"
+      ],
+      "state_predicates": [
+        {
+          "op": "all",
+          "predicates": [
+            {
+              "op": "muted",
+              "expected": false
+            },
+            {
+              "op": "dimension_is",
+              "dimension": "minecraft:the_end"
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Deliver the End dimension's serene Windless Mirror acoustic vacuum contrasting with Overworld rain.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Deterministic local audio cue specification for audio.amb.end_windless_silence; obeys silent_mode and zero per-tick inference."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "静音或音频引擎关闭时自动停播底噪并维持1200ms无爆音淡出，不影响任何游戏逻辑。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "excluded_companions": [],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "虚穹层无风之镜极静耳鸣留白床",
+      "cue_kind": "ambient_silence_bed",
+      "companion_id": null,
+      "description_zh": "抽空一切风声与生物声、仅留极高真空空间感与微弱晶尘共鸣震颤的“无风之镜”专属极静床；当玩家回到主世界雨棚切入campfire_rain_silence时形成极强温暖反差。",
+      "spatial_and_mix": {
+        "distance_attenuation_blocks": 0,
+        "max_concurrent_instances": 2,
+        "ducking_group": "ambient",
+        "combat_priority": 13,
+        "overlap_policy": "duck_ambient"
+      },
+      "animation_hit_points": [
+        {
+          "anim_id": "anim.lyra.crystal_orbit_idle",
+          "beat_index": 0,
+          "offset_ms": 0
+        }
+      ],
+      "accessibility_and_mute": {
+        "subtitle_text_zh": "[环境 · 无风之镜辽阔寂静]",
+        "subtitle_l10n_key": "aria.narrative.audio.sub.amb.end_windless_silence",
+        "respects_mute_toggle": true,
+        "silent_visual_fallback_zh": "静音模式呈现纯粹安静的浮岛虚空天幕，字幕安静不打扰。"
+      },
+      "production_status": {
+        "asset_placeholder_id": "aria:audio/amb/end_windless_silence",
+        "recording_required_for_design_v1": false,
+        "production_priority": "P1"
+      }
+    }
+  ]
+}

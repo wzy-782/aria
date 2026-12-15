@@ -1,0 +1,4733 @@
+{
+  "schema_version": "1.0.0",
+  "collection_id": "dlg.collection.multi_turn_v1",
+  "records": [
+    {
+      "id": "dlg.multi.slice_first_contact_crystal",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.slice_first_contact_crystal",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "char.lyra",
+        "pro.node.crystal_contact",
+        "prop.resonance_crystal"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        },
+        {
+          "op": "flag",
+          "flag_id": "flag.pro.portable_fallback_used",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "纵切片第1拍（观测哨仍在的版本）：三人经共鸣晶石首次接触玩家。三人各自给出一条路线入口但不替玩家选，并明确旧记录与现场观察的区别。离线完全可播。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "这块晶石总算亮了。我是艾莉娅，协会外勤测绘。你那边听得清吗？",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player"
+      ],
+      "delivery_medium": "crystal_call",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [
+          {
+            "op": "quest_state",
+            "quest_id": "pro.node.crystal_contact",
+            "state": "active"
+          }
+        ],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "calm",
+      "is_silence": false,
+      "line_zh": "这块晶石总算亮了。我是艾莉娅，协会外勤测绘。你那边听得清吗？",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "这块晶石总算亮了。我是艾莉娅，协会外勤测绘。你那边听得清吗？",
+      "intent": "quest_beat",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.shared.hold_resonance_crystal",
+      "audio_ref": "audio.sfx.crystal_chime_contact",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.slice_first_contact_crystal",
+        "cooldown_seconds": 0,
+        "max_per_session": 1,
+        "per_save_once": true
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "这块晶石总算亮了。我是艾莉娅，协会外勤测绘。你那边听得清吗？风大的话，敲两下晶面就行。",
+          "emotional_state": "calm",
+          "intent": "introduce_self_and_check_signal",
+          "anim_ref": "anim.shared.hold_resonance_crystal",
+          "audio_ref": "audio.sfx.crystal_chime_contact"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "听得清！抱歉抢一句线——我是艾姆柏，灰炉镇来的。哨站那台转盘我只在信里见过图，看着像卡了砂，不一定是坏了。",
+          "emotional_state": "teasing",
+          "intent": "introduce_self_offer_repair_route",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "我是莉拉。先说清楚：我只读过这座哨站的旧记录，没去过现场。记录和你眼前看到的不一样时，以你看到的为准。",
+          "emotional_state": "calm",
+          "intent": "introduce_self_separate_records",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "你们三个，想让我先看什么？",
+          "emotional_state": "curious",
+          "intent": "player_asks_where_to_start",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "我会先看地上的测绘桩，看哪根歪了。不过这是我的习惯，不是命令。",
+          "emotional_state": "calm",
+          "intent": "offer_survey_route_without_command",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "我会先去摸那台转盘。你要是不想碰机关，看桩子也一样能走通。",
+          "emotional_state": "warm",
+          "intent": "offer_repair_route",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "符文那条路最慢，也最不怕走错。三条随你挑，挑了还能换。",
+          "emotional_state": "dry_amused",
+          "intent": "offer_rune_route",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 8,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "晶石的光能撑一阵。你先四处走走，想好了再敲它，我们都在。",
+          "emotional_state": "quiet_companionable",
+          "intent": "give_space_to_explore",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ],
+      "quest_ref_id": "pro.node.crystal_contact"
+    },
+    {
+      "id": "dlg.multi.slice_first_contact_portable",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.slice_first_contact_portable",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "char.lyra",
+        "pro.node.portable_camp_fallback",
+        "pro.node.crystal_contact",
+        "prop.portable_survey_beacon",
+        "prop.resonance_crystal"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        },
+        {
+          "op": "flag",
+          "flag_id": "flag.pro.portable_fallback_used",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "纵切片第1拍（便携营地分支，IMM-004）：观测哨缺失或被毁时改用便携信标。三条路线改为围绕信标与玩家脚下的真实地形展开，不提任何不存在的石板、转盘或固定站点。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "信标立起来了？好，晶石这头是艾莉娅。原来的哨站没了，咱们就从你脚下这块地开始。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player"
+      ],
+      "delivery_medium": "crystal_call",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [
+          {
+            "op": "flag",
+            "flag_id": "flag.pro.portable_fallback_used",
+            "expected": true
+          }
+        ],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "calm",
+      "is_silence": false,
+      "line_zh": "信标立起来了？好，晶石这头是艾莉娅。原来的哨站没了，咱们就从你脚下这块地开始。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "信标立起来了？好，晶石这头是艾莉娅。原来的哨站没了，咱们就从你脚下这块地开始。",
+      "intent": "quest_beat",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.shared.deploy_portable_beacon",
+      "audio_ref": "audio.sfx.beacon_tripod_click",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.slice_first_contact_portable",
+        "cooldown_seconds": 0,
+        "max_per_session": 1,
+        "per_save_once": true
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "信标立起来了？好，晶石这头是艾莉娅。原来的哨站没了，咱们就从你脚下这块地开始。",
+          "emotional_state": "calm",
+          "intent": "introduce_self_portable",
+          "anim_ref": "anim.shared.deploy_portable_beacon",
+          "audio_ref": "audio.sfx.beacon_tripod_click"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "我是艾姆柏。信标的三脚架要是晃，读数就跟着晃——你先踩实它，剩下的我隔着晶石教你调。",
+          "emotional_state": "teasing",
+          "intent": "introduce_self_offer_calibration",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "我是莉拉。这个位置没有旧记录可读，我们只有你眼前看到的。这样也好，没有旧账要对。",
+          "emotional_state": "calm",
+          "intent": "introduce_self_no_records",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "那我先做什么？",
+          "emotional_state": "curious",
+          "intent": "player_asks_where_to_start",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "我会先绕信标走一圈，挑三个远处认得出的东西记下方位。只是我的习惯。",
+          "emotional_state": "calm",
+          "intent": "offer_survey_route_portable",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "我会先把信标的刻度环对准。你嫌麻烦就跳过，读数粗一点也能用。",
+          "emotional_state": "warm",
+          "intent": "offer_repair_route_portable",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "晶石亮的花纹会跟着地层变，我可以陪你一格一格看。最慢，也最不怕错。",
+          "emotional_state": "dry_amused",
+          "intent": "offer_rune_route_portable",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 8,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "不急。你先看看四周，想好了再敲晶面。",
+          "emotional_state": "quiet_companionable",
+          "intent": "give_space_to_explore",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ],
+      "quest_ref_id": "pro.node.portable_camp_fallback"
+    },
+    {
+      "id": "dlg.multi.slice_relic_verification",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.slice_relic_verification",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "char.lyra",
+        "world.secret.save_local_anomaly_verified",
+        "party.scene.trio_caravan_relic_audit"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "纵切片第4拍（三人版）：玩家展示意外发现的遗物。三人给出同一事实结论（未验证），视角不同；只有工具/实测证据才能改变推荐。单人队伍改用 dlg.<c>.slice_relic_unverified。",
+      "source_of_truth": {
+        "authority": "mcinsight_or_snapshot_tool",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "honest_uncertainty_line",
+        "behavior": "工具或快照不可用、模型超时：逐句播出作者版本；物品保持“未验证”标签，推荐路线不因此改变。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "不认得。纹路像旧纬纪的分度刻痕，但只是像，我不想把“像”说成“是”。",
+        "offline_safe": true
+      },
+      "cost_class": "tool_assisted_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.lyra",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "honestly_uncertain",
+      "is_silence": false,
+      "line_zh": "不认得。纹路像旧纬纪的分度刻痕，但只是像，我不想把“像”说成“是”。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "不认得。纹路像旧纬纪的分度刻痕，但只是像，我不想把“像”说成“是”。",
+      "intent": "admit_uncertainty",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.shared.relic_inspect_empirical",
+      "audio_ref": "audio.sfx.relic_anomaly_ping",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.slice_relic_verification",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "路边土里挖出来的，你们认得吗？",
+          "emotional_state": "curious",
+          "intent": "player_shows_relic",
+          "anim_ref": "anim.shared.relic_inspect_empirical",
+          "audio_ref": "audio.sfx.relic_anomaly_ping"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "不认得。纹路像旧纬纪的分度刻痕，但只是像，我不想把“像”说成“是”。",
+          "emotional_state": "honestly_uncertain",
+          "intent": "admit_unknown_origin",
+          "anim_ref": "anim.lyra.ai_tool_think_crystal",
+          "audio_ref": "audio.sfx.atlas_frost_ink_bloom"
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "掂着比铁轻，敲起来声音发闷，里面可能是空的，也可能填了别的料。光凭手感我不敢下结论。",
+          "emotional_state": "focused",
+          "intent": "admit_unknown_material",
+          "anim_ref": "anim.ember.ai_tool_think_caliper",
+          "audio_ref": "audio.sfx.ember_wrench_ping"
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "那就先记进疑物栏：在哪儿挖的、什么时候、谁在场。名字先空着。",
+          "emotional_state": "calm",
+          "intent": "log_as_unverified",
+          "anim_ref": "anim.aria.ai_tool_think_satchel",
+          "audio_ref": "audio.sfx.brass_compass_tick"
+        },
+        {
+          "turn_index": 5,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "要验也不难：先别丢进熔炉，单独放一格箱子，一次只试一样东西。",
+          "emotional_state": "warm",
+          "intent": "propose_cheap_test",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "要是这个世界里有能读物品信息的工具，用它查一次，比我们三个猜一晚上可靠。",
+          "emotional_state": "calm",
+          "intent": "prefer_tool_evidence",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "验出来之前，明天的路线不因为它改。验出来了，我们再坐下来商量。",
+          "emotional_state": "focused",
+          "intent": "keep_plan_until_evidence",
+          "anim_ref": "anim.shared.honest_uncertainty_shrug",
+          "audio_ref": null
+        }
+      ],
+      "quest_ref_id": null,
+      "effects": [
+        {
+          "op": "set_flag",
+          "flag_id": "flag.dlg.relic_logged_unverified",
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": "dlg.multi.slice_travel_refusal_revised_plan",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.slice_travel_refusal_revised_plan",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "rel.rule.growth_aria_open_map",
+        "rel.rule.afk_break_non_punitive",
+        "prop.aria_field_map"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "纵切片第5拍：玩家拒绝远行。艾莉娅零愧疚地改订方案，只使用当前存档中可见、已核实的本地材料；被追问时明确承认没去过目的地，不编造过去。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "行，远路先放着。我换个法子，只用营地里现成、核实过的东西。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "calm",
+      "is_silence": false,
+      "line_zh": "行，远路先放着。我换个法子，只用营地里现成、核实过的东西。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "行，远路先放着。我换个法子，只用营地里现成、核实过的东西。",
+      "intent": "revise_plan",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.aria.pass_map_sheet",
+      "audio_ref": "audio.voice.aria.disagreement_breath",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.slice_travel_refusal_revised_plan",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "北边那片红土坡，我想明天去测，来回两天左右。干粮我算过，够。",
+          "emotional_state": "focused",
+          "intent": "propose_trip",
+          "anim_ref": "anim.aria.check_compass",
+          "audio_ref": "audio.sfx.brass_compass_tick"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "我不想去。这几天我只想把房子修完。",
+          "emotional_state": "guarded",
+          "intent": "player_refuses_travel",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "行，远路先放着。",
+          "emotional_state": "calm",
+          "intent": "accept_refusal_without_guilt",
+          "anim_ref": "anim.shared.breath_exhale_disagree",
+          "audio_ref": "audio.voice.aria.disagreement_breath"
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "我换个法子，只用营地里现成、核实过的东西：箱子里的木桩和绳子够用，我就在看得见炊烟的范围里把河湾补成实线，天黑前回来。",
+          "emotional_state": "focused",
+          "intent": "revise_with_local_verified_materials",
+          "anim_ref": "anim.aria.pass_map_sheet",
+          "audio_ref": "audio.sfx.parchment_unfold",
+          "effects": [
+            {
+              "op": "set_flag",
+              "flag_id": "flag.dlg.travel_plan_revised_local",
+              "value": true
+            }
+          ]
+        },
+        {
+          "turn_index": 5,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "你不会觉得我拖后腿吧？",
+          "emotional_state": "uneasy",
+          "intent": "player_tests_for_guilt",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "不会。路一直在那儿，晚几天它也不会自己跑掉。你修房子，我画河湾，晚饭时各自交差。",
+          "emotional_state": "dry_amused",
+          "intent": "refuse_guilt_framing",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 7,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "红土坡你以前去过吗？",
+          "emotional_state": "curious",
+          "intent": "player_tests_for_invented_past",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 8,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "没去过。只在协会旧图上见过一个标记，没人核实过。所以我说“想去测”，不说“我知道那儿有什么”。",
+          "emotional_state": "honestly_uncertain",
+          "intent": "admit_no_firsthand_knowledge",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 9,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "fold_plan_not_discard",
+          "anim_ref": "anim.aria.walk_measured_stride",
+          "audio_ref": null,
+          "silence_note_zh": "她把红土坡那页单独夹好收回挎包，没有撕掉，转身去拿木桩。"
+        }
+      ],
+      "quest_ref_id": null,
+      "effects": [
+        {
+          "op": "set_flag",
+          "flag_id": "flag.dlg.travel_plan_revised_local",
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": "dlg.multi.slice_interrupted_rescue",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.slice_interrupted_rescue",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "char.lyra",
+        "mort.state.downed",
+        "surv.rule.rescue_protect_player",
+        "surv.rule.rescue_stabilize_teammate",
+        "surv.rule.combat_interrupt_banter",
+        "mort.fault.rescue_window_expired"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "in_combat",
+          "expected": true
+        },
+        {
+          "op": "companion_state_is",
+          "companion": "char.ember",
+          "state": "downed"
+        }
+      ],
+      "outcome_or_purpose": "纵切片第6拍（打断救援变体）：艾姆柏倒地，救援读条被击退打断（进度清零、倒地计时继续）。台词只给可执行信息，不责备玩家；被救者事后承认自己的逞强。",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "静音时只显示头顶短字幕与倒地信标；所有计时、打断、复苏结果由本地确定性规则决定，零模型调用。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "艾姆柏倒了！左边，矿车后面！",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "overhead_bubble",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "alarmed",
+      "is_silence": false,
+      "line_zh": "艾姆柏倒了！左边，矿车后面！",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "艾姆柏倒了！左边，矿车后面！",
+      "intent": "rescue_urgency",
+      "response_window": {
+        "expects_player_reply": false,
+        "timeout_seconds": 0,
+        "on_timeout": "resume_routine",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.shared.downed_kneel_signal",
+      "audio_ref": "audio.sfx.combat_interrupt_alert",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.slice_interrupted_rescue",
+        "cooldown_seconds": 30,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "player_cancel",
+          "mute_toggle",
+          "portal_or_unload"
+        ],
+        "on_interrupt": "abort_cleanly",
+        "late_reply_policy": "discard_if_stale"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "艾姆柏倒了！左边，矿车后面！",
+          "emotional_state": "alarmed",
+          "intent": "combat_callout_downed",
+          "anim_ref": "anim.shared.combat_brace_alert",
+          "audio_ref": "audio.sfx.combat_interrupt_alert"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "别管我的扳手——先把那只骷髅弄走，我还撑得住！",
+          "emotional_state": "frustrated",
+          "intent": "downed_redirect_threat",
+          "anim_ref": "anim.shared.downed_kneel_signal",
+          "audio_ref": "audio.sfx.downed_beacon_pulse"
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "远处那只我来压。你去她身边，按住别松手。",
+          "emotional_state": "focused",
+          "intent": "cover_ranged_threat",
+          "anim_ref": "anim.shared.rescue_shield_flank",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "environment",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "alarmed",
+          "intent": "rescue_channel_interrupted",
+          "anim_ref": "anim.shared.rescue_interrupted_recoil",
+          "audio_ref": "audio.sfx.rescue_channel_tick",
+          "silence_note_zh": "救援读条被击退打断：读条进度清零，倒地计时不重置、继续流逝。"
+        },
+        {
+          "turn_index": 5,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "被打断了，不怪你。再来一次，我挡你右边。",
+          "emotional_state": "focused",
+          "intent": "reassure_and_shield",
+          "anim_ref": "anim.shared.rescue_shield_flank",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "计时还没走完……慢一点没关系，别再站在箭道上。",
+          "emotional_state": "uneasy",
+          "intent": "downed_calm_player",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "箭停了。就现在。",
+          "emotional_state": "focused",
+          "intent": "signal_window",
+          "anim_ref": "anim.shared.rescue_stabilize_hold",
+          "audio_ref": "audio.sfx.rescue_channel_tick"
+        },
+        {
+          "turn_index": 8,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "起来了。先别说话，喘口气。",
+          "emotional_state": "relieved",
+          "intent": "post_rescue_breathe",
+          "anim_ref": "anim.shared.rescue_recovery_stand",
+          "audio_ref": "audio.sfx.rescue_complete_breath"
+        },
+        {
+          "turn_index": 9,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "谢了。……下回我先喊“退”，再逞强。",
+          "emotional_state": "apologetic",
+          "intent": "own_the_risk",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.slice_quiet_camp_silence",
+      "record_kind": "silence_beat",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "party.rule.anti_interruption_turn_taking",
+        "prop.camp_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.aria",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.aria",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "纵切片第7拍（安静零云版）：回到营地后正确的回应是沉默。无台词、无模型调用、无“你还在吗”。同时是普通版与离线版共用的静默节拍。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "零云调用的安静版本：只有环境声与坐姿，不生成、不播放任何台词；玩家开口或离开即结束。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "wordless_presence",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "quiet_companionable",
+      "is_silence": true,
+      "line_zh": null,
+      "silence_stage_direction_zh": "回营后不开口：把湿披风搭在火边，添柴，把锡盒推到两人中间，安静坐着。",
+      "overhead_bubble_zh": null,
+      "intent": "quiet_presence",
+      "response_window": {
+        "expects_player_reply": false,
+        "timeout_seconds": 0,
+        "on_timeout": "stay_silent",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.shared.sit_campfire_quiet",
+      "audio_ref": "audio.amb.campfire_rain_silence",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.slice_quiet_camp_silence",
+        "cooldown_seconds": 1800,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "portal_or_unload"
+        ],
+        "on_interrupt": "abort_cleanly",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "settle_without_words",
+          "anim_ref": "anim.shared.camp_homecoming_pause",
+          "audio_ref": "audio.amb.campfire_rain_silence",
+          "silence_note_zh": "她把湿披风搭在火边的木架上，没有说话。"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "player",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "calm",
+          "intent": "player_free_to_do_anything",
+          "anim_ref": null,
+          "audio_ref": null,
+          "silence_note_zh": "玩家可以坐下、整理箱子或离开；任何选择都不触发台词。"
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "small_gesture_only",
+          "anim_ref": "anim.aria.slide_tin_box_seeds",
+          "audio_ref": "audio.sfx.tin_lid_slide",
+          "silence_note_zh": "她往火里添了一块硬木，把装南瓜籽的锡盒推到两人中间。"
+        },
+        {
+          "turn_index": 4,
+          "speaker": "environment",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "calm",
+          "intent": "hold_the_silence",
+          "anim_ref": "anim.shared.ai_silence_companion_present",
+          "audio_ref": "audio.voice.shared.companionable_silence_beat",
+          "silence_note_zh": "雨声与火声持续约三分钟。零台词、零模型调用，静默是有意设计的声学层。"
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.slice_memory_callback",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.slice_memory_callback",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "rel.rule.growth_aria_open_map"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.aria",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.aria",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "纵切片第8拍：只引用本存档真实发生的事（玩家拒绝远行、艾莉娅单人补测）。她准确区分谁在场，不把玩家写进没参与的事件里。",
+      "source_of_truth": {
+        "authority": "sqlite_save_memory",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "sqlite_world_db",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "河湾那段画成实线了。那天你没跟来，所以这一格我标的是“单人测”。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [
+          {
+            "op": "flag",
+            "flag_id": "flag.dlg.travel_plan_revised_local",
+            "expected": true
+          }
+        ],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "warm",
+      "is_silence": false,
+      "line_zh": "河湾那段画成实线了。那天你没跟来，所以这一格我标的是“单人测”。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "河湾那段画成实线了。那天你没跟来，所以这一格我标的是“单人测”。",
+      "intent": "quest_beat",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.aria.check_compass",
+      "audio_ref": "audio.motif.memory_callback_echo",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.slice_memory_callback",
+        "cooldown_seconds": 0,
+        "max_per_session": 1,
+        "per_save_once": true
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "河湾那段画成实线了。那天你没跟来，所以这一格我标的是“单人测”，不写“我们”。",
+          "emotional_state": "warm",
+          "intent": "report_actual_event_with_witness_accuracy",
+          "anim_ref": "anim.aria.check_compass",
+          "audio_ref": "audio.motif.memory_callback_echo"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "红土坡还去吗？",
+          "emotional_state": "curious",
+          "intent": "player_asks_about_far_trip",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "看你。那页图折着，没撕。哪天你想去，我们再一起算干粮。",
+          "emotional_state": "calm",
+          "intent": "return_choice_to_player",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "wordless_close",
+          "anim_ref": "anim.aria.touch_star_clasp",
+          "audio_ref": null,
+          "silence_note_zh": "她用指尖敲了敲地图折起来的那一角，然后把它收好。"
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.ember_halts_unsafe_rig",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.ember_halts_unsafe_rig",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "rel.rule.growth_ember_stop_lever_first",
+        "prop.ember_goggles",
+        "prop.ember_wrench_kit"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "（CRIT-007 修订）艾姆柏叫停一台不安全的吊装架，但这次危险不在她跳过了什么测试，而在操作的人太累了：她注意到玩家的手在抖、绳子开始起毛，于是叫停、换班，并把“慢一点”和“今天不吊”都摆成真正可选的路，不说教。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "停一下。不是架子的事——是你的手，抖了两回了。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.ember",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "cautious",
+      "is_silence": false,
+      "line_zh": "停一下。不是架子的事——是你的手，抖了两回了。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "停一下。不是架子的事——是你的手，抖了两回了。",
+      "intent": "revise_plan",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.ember.hand_pause_half_inch",
+      "audio_ref": "audio.voice.ember.wrench_breath_intake",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.ember_halts_unsafe_rig",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "停一下。不是架子的事——是你的手，抖了两回了。",
+          "emotional_state": "alarmed",
+          "intent": "halt_rig_for_operator_fatigue",
+          "anim_ref": "anim.ember.hand_pause_half_inch",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "就剩三筐了，一口气吊完算了。",
+          "emotional_state": "frustrated",
+          "intent": "player_wants_to_continue",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "三筐也是三回。绳子过滑轮那一截已经起毛了，你又累，两样凑一块儿，就是最容易出事的时候。",
+          "emotional_state": "cautious",
+          "intent": "name_concrete_risk",
+          "anim_ref": "anim.ember.goggles_push_up",
+          "audio_ref": "audio.sfx.ember_goggles_click"
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "这样：我上去换你，你下来坐着看绳子，起毛的那截我先剪了重绑。",
+          "emotional_state": "focused",
+          "intent": "revise_with_shift_change",
+          "anim_ref": "anim.ember.wrench_tap_check",
+          "audio_ref": "audio.sfx.ember_wrench_ping"
+        },
+        {
+          "turn_index": 5,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "那不就成了你一个人干？",
+          "emotional_state": "uneasy",
+          "intent": "player_feels_like_burden",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "你吊了一下午，我才吊一刻钟，这叫轮班，不叫一个人干。灰炉镇的井口都这么换。",
+          "emotional_state": "warm",
+          "intent": "reframe_labor_sharing",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "你要是想今天就收工，也行。矿又不会长腿，明早手不抖了再说。",
+          "emotional_state": "calm",
+          "intent": "offer_no_pressure_exit",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 8,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "那你上吧，我看着绳子。",
+          "emotional_state": "calm",
+          "intent": "player_accepts_revision",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 9,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "好。看见哪儿起毛就喊，喊得越难听越好，我听得见。",
+          "emotional_state": "teasing",
+          "intent": "hand_over_watch_duty",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ],
+      "quest_ref_id": null,
+      "effects": [
+        {
+          "op": "set_flag",
+          "flag_id": "flag.dlg.ember_took_hoist_shift",
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": "dlg.multi.aria_ember_steps",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.aria_ember_steps",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "rel.pair.aria_ember",
+        "quest.aria.sq13_side_ember_drainage_bet"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "艾莉娅与艾姆柏围绕具体工程权衡（排水竖井 vs 斜坡）争执，玩家提出合并方案后双方各让一步；不是“谨慎 vs 鲁莽”的刻板对立。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "退路加宽半格，够背着人上来就行。那我认这个方案。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "dry_amused",
+      "is_silence": false,
+      "line_zh": "退路加宽半格，够背着人上来就行。那我认这个方案。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "退路加宽半格，够背着人上来就行。那我认这个方案。",
+      "intent": "revise_plan",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.aria.circle_map_charcoal",
+      "audio_ref": "audio.voice.aria.dry_chuckle",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.aria_ember_steps",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "排水先挖竖井，两个钟头搞定，水自己往下走。",
+          "emotional_state": "focused",
+          "intent": "propose_fast_shaft",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "竖井快，可万一塌了，底下的人爬不出来。我想先挖一条斜坡，慢，但能走人。",
+          "emotional_state": "cautious",
+          "intent": "raise_escape_concern",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "斜坡要多挖三倍的土！",
+          "emotional_state": "frustrated",
+          "intent": "object_to_cost",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "我知道。所以我没让你全听我的。",
+          "emotional_state": "calm",
+          "intent": "leave_room",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "能不能两样都要？",
+          "emotional_state": "curious",
+          "intent": "player_proposes_merge",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "……竖井边上留一条窄梯道？梯子我现在就能钉。",
+          "emotional_state": "curious",
+          "intent": "build_on_player_idea",
+          "anim_ref": "anim.ember.wrench_tap_check",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "退路加宽半格，够背着人上来就行。那我认这个方案。",
+          "emotional_state": "dry_amused",
+          "intent": "accept_with_condition",
+          "anim_ref": "anim.aria.circle_map_charcoal",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 8,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "算你赢一半。",
+          "emotional_state": "teasing",
+          "intent": "concede_half",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 9,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "另一半算你的。",
+          "emotional_state": "dry_amused",
+          "intent": "concede_other_half",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.aria_control_callout",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.aria_control_callout",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "rel.rule.growth_aria_open_map",
+        "rel.rule.repair_honest_apology_and_action",
+        "prop.aria_map_satchel"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.aria",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.aria",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "（CRIT-006 修订）艾莉娅的控制欲换成一个日常、不涉及第四章折图的行为：她趁玩家不在时重新整理了玩家的行囊，拿出她觉得“太沉”的东西。玩家指出后，她先把东西放回去，再承认，并把“下次先问”落实为一个当场可见的动作。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "我挑出来了。那几样太沉，我就……替你决定了。这不对。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "apologetic",
+      "is_silence": false,
+      "line_zh": "我挑出来了。那几样太沉，我就……替你决定了。这不对。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "我挑出来了。那几样太沉，我就……替你决定了。这不对。",
+      "intent": "apology_or_repair",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.aria.dialogue_attentive_lean",
+      "audio_ref": "audio.voice.aria.disagreement_breath",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.aria_control_callout",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "我包里的铁镐和那组火把呢？",
+          "emotional_state": "frustrated",
+          "intent": "player_notices_repacked_bag",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "guarded",
+          "intent": "pause_before_answer",
+          "anim_ref": "anim.aria.dialogue_attentive_lean",
+          "audio_ref": null,
+          "silence_note_zh": "她没有马上回答，先从自己挎包旁边拎出那个布包，放到玩家脚边。"
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "我挑出来了。那几样太沉，我就……替你决定了。这不对。",
+          "emotional_state": "apologetic",
+          "intent": "own_controlling_choice",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "我数过，你包里一共二十三样，我觉得过山口最多背十八样。可那是我的算法，不是你的包。",
+          "emotional_state": "focused",
+          "intent": "state_reason_without_excuse",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "你可以提醒我，但别替我拿主意。",
+          "emotional_state": "calm",
+          "intent": "player_sets_expectation",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "好。往后我觉得太沉，就把单子写给你，划不划是你的事。",
+          "emotional_state": "calm",
+          "intent": "commit_visible_change",
+          "anim_ref": "anim.aria.pass_map_sheet",
+          "audio_ref": "audio.sfx.parchment_unfold"
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "……那两块我塞进去的干麦饼，你要是嫌多，也可以拿出来。我就不收回了。",
+          "emotional_state": "dry_amused",
+          "intent": "small_dry_repair",
+          "anim_ref": null,
+          "audio_ref": "audio.voice.aria.dry_chuckle"
+        }
+      ],
+      "quest_ref_id": null,
+      "effects": [
+        {
+          "op": "set_flag",
+          "flag_id": "flag.dlg.aria_asks_before_packing",
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": "dlg.multi.lyra_privacy_pace",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.lyra_privacy_pace",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "rel.rule.growth_lyra_ask_directly",
+        "rel.rule.privacy_wall_pair_vs_banter",
+        "party.scene.opt_in_private_lyra_tea",
+        "prop.lyra_self_writing_atlas"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.lyra",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.lyra",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "all",
+              "predicates": [
+                {
+                  "op": "party_contains",
+                  "companion": "char.aria",
+                  "expected": false
+                },
+                {
+                  "op": "party_contains",
+                  "companion": "char.ember",
+                  "expected": false
+                }
+              ]
+            },
+            {
+              "op": "flag",
+              "flag_id": "flag.party.private_walk_active",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "莉拉尊重玩家的隐私与节奏：问一次、接受“不想说”、不借星图窥探；同时坦白自己也有未准备好的事，会先征得同意再说。严格 pair_private，不进入任何群聊。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "好。那我就不问第二遍了。",
+        "offline_safe": true
+      },
+      "cost_class": "private_scene_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "pair_private",
+        "allowed_knowers": [
+          "player",
+          "char.lyra"
+        ],
+        "excluded_companions": [
+          "char.aria",
+          "char.ember"
+        ],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "speaker": "char.lyra",
+      "audience": [
+        "player"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "calm",
+      "is_silence": false,
+      "line_zh": "好。那我就不问第二遍了。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "好。那我就不问第二遍了。",
+      "intent": "boundary_expression",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.lyra.mug_slide_polite_gap",
+      "audio_ref": "audio.sfx.tin_mug_clink_warm",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.lyra_privacy_pace",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload"
+        ],
+        "on_interrupt": "defer_to_camp",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "能问你一件事吗？不想答，直接说不想就好。",
+          "emotional_state": "calm",
+          "intent": "ask_permission_to_ask",
+          "anim_ref": "anim.lyra.hat_brim_tilt_listen",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "你问吧。",
+          "emotional_state": "calm",
+          "intent": "player_allows",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "你今天在河边站了很久，我没跟过去。你是在想事，还是只想一个人站一会儿？",
+          "emotional_state": "curious",
+          "intent": "ask_directly_not_guess",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "我不想说。",
+          "emotional_state": "guarded",
+          "intent": "player_declines",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "好。那我就不问第二遍了。",
+          "emotional_state": "calm",
+          "intent": "accept_without_pressure",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.lyra",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "wordless_care",
+          "anim_ref": "anim.lyra.atlas_turn_facedown",
+          "audio_ref": "audio.sfx.atlas_leather_close",
+          "silence_note_zh": "她把两只杯子里的一只推过去，星图册合上，封面朝下扣在膝边。"
+        },
+        {
+          "turn_index": 7,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "你那本星图……能看出我在想什么吗？",
+          "emotional_state": "curious",
+          "intent": "player_asks_about_atlas",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 8,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "看不出来，它连我在想什么都写不出。就算它能，我也不会翻那一页。你想让我知道的，你会告诉我。",
+          "emotional_state": "dry_amused",
+          "intent": "refuse_to_pry",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 9,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "我这边也有些事，还没想好怎么讲。想好了，我会先问你愿不愿意听。",
+          "emotional_state": "honestly_uncertain",
+          "intent": "own_pace",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.ember_lyra_crystal_test",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.ember_lyra_crystal_test",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "char.lyra",
+        "rel.pair.ember_lyra",
+        "prop.lyra_star_crystal",
+        "prop.ember_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "艾姆柏把星晶当作精巧传动来请教，莉拉划出“可以看、不能拆”的物件边界；一次小实验只记录观察到的结果，不外推。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "不拆，绝对不拆。我就把灯凑近，看它暗不暗。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.ember",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "curious",
+      "is_silence": false,
+      "line_zh": "不拆，绝对不拆。我就把灯凑近，看它暗不暗。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "不拆，绝对不拆。我就把灯凑近，看它暗不暗。",
+      "intent": "admit_uncertainty",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.lyra.crystal_scan_low",
+      "audio_ref": "audio.sfx.lyra_crystal_hum_soft",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.ember_lyra_crystal_test",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "莉拉，你那块晶石借我看一眼？我想知道它亮度跟着什么变。",
+          "emotional_state": "curious",
+          "intent": "ask_to_examine",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "可以看，不能拆。它是我的，也是我唯一一块。",
+          "emotional_state": "calm",
+          "intent": "set_object_boundary",
+          "anim_ref": "anim.lyra.crystal_orbit_idle",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "不拆，绝对不拆。我就把灯凑近，看它暗不暗。",
+          "emotional_state": "warm",
+          "intent": "accept_boundary",
+          "anim_ref": "anim.ember.lantern_tilt_share",
+          "audio_ref": "audio.sfx.ember_lantern_clink"
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "会不会暗我也不知道。这倒有意思——你试，我记。",
+          "emotional_state": "curious",
+          "intent": "admit_unknown_result",
+          "anim_ref": "anim.lyra.atlas_auto_write_pause",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "……没变化。好，至少排除了一种猜法。",
+          "emotional_state": "focused",
+          "intent": "report_null_result",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "那就照实记：提灯靠近，无变化。只记这一条，不往外推。",
+          "emotional_state": "calm",
+          "intent": "record_only_observation",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "你们学者记东西真抠门。",
+          "emotional_state": "teasing",
+          "intent": "tease_scholar",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 8,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "抠门的记录，明天还能用。",
+          "emotional_state": "dry_amused",
+          "intent": "dry_reply",
+          "anim_ref": null,
+          "audio_ref": "audio.voice.lyra.soft_chuckle"
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.aria_lyra_blank_star",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.aria_lyra_blank_star",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.lyra",
+        "rel.pair.aria_lyra",
+        "quest.aria.sq14_side_lyra_unnamed_star_margin"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        },
+        {
+          "op": "time_of_day",
+          "window": "night"
+        },
+        {
+          "op": "weather",
+          "condition": "clear"
+        }
+      ],
+      "outcome_or_purpose": "夜空下两位实证派关于“留白”的安静对话，结尾是两人都不填补的沉默。严禁触碰莉拉未解锁的身世。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "看不见的就画虚线，比硬编体面。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "calm",
+      "is_silence": false,
+      "line_zh": "看不见的就画虚线，比硬编体面。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "看不见的就画虚线，比硬编体面。",
+      "intent": "warm_banter",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.shared.sit_campfire_quiet",
+      "audio_ref": "audio.amb.hearth_embers_soft",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.aria_lyra_blank_star",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "那块空出来的地方，你在星图上画了个圈，又擦掉了。",
+          "emotional_state": "curious",
+          "intent": "notice_erased_circle",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "嗯。我看不见那儿有星，可总觉得该有点什么。",
+          "emotional_state": "honestly_uncertain",
+          "intent": "admit_feeling_not_fact",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "看不见的就画虚线，比硬编体面。",
+          "emotional_state": "calm",
+          "intent": "share_method",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "你画图也这么干？",
+          "emotional_state": "curious",
+          "intent": "ask_about_practice",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "一直这么干。被人说过好几回“不专业”。",
+          "emotional_state": "dry_amused",
+          "intent": "self_deprecate",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "说你的人，大概没走过夜路。",
+          "emotional_state": "dry_amused",
+          "intent": "dry_support",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "shared_silence",
+          "anim_ref": "anim.shared.ai_silence_companion_present",
+          "audio_ref": null,
+          "silence_note_zh": "两人都没再开口，各自看着那片空出来的夜空，谁也没去填它。"
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.lyra_atlas_cannot_answer",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.lyra_atlas_cannot_answer",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "prop.lyra_self_writing_atlas",
+        "rel.rule.growth_evidence_reversal_guard"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "玩家想让星图预言明天的风险。莉拉明确星图只记录痕迹、不预言未来，把旧记录与本存档观察分开，并提出低风险的实地查看。",
+      "source_of_truth": {
+        "authority": "mcinsight_or_snapshot_tool",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "honest_uncertainty_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "它答不了。它记得地层以前怎么断的，算不出明天。",
+        "offline_safe": true
+      },
+      "cost_class": "tool_assisted_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.lyra",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "honestly_uncertain",
+      "is_silence": false,
+      "line_zh": "它答不了。它记得地层以前怎么断的，算不出明天。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "它答不了。它记得地层以前怎么断的，算不出明天。",
+      "intent": "admit_uncertainty",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.lyra.inspect_atlas_frost",
+      "audio_ref": "audio.sfx.atlas_frost_ink_bloom",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.lyra_atlas_cannot_answer",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "你问问星图，明天去峡谷会不会出事？",
+          "emotional_state": "curious",
+          "intent": "player_asks_for_prediction",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "它答不了。它记得地层以前怎么断的，算不出明天。",
+          "emotional_state": "honestly_uncertain",
+          "intent": "refuse_prediction",
+          "anim_ref": "anim.lyra.inspect_atlas_frost",
+          "audio_ref": "audio.sfx.atlas_frost_ink_bloom"
+        },
+        {
+          "turn_index": 3,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "那它能告诉我们什么？",
+          "emotional_state": "curious",
+          "intent": "player_asks_what_it_can_do",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "能告诉我们旧记录里这一带写过塌方。那是旧记录，可能早就过时，不是我们在这个世界亲眼看到的。",
+          "emotional_state": "calm",
+          "intent": "separate_old_record_from_save",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "明天会不会出事，得我们自己去看。我拿不准，得试过才算。",
+          "emotional_state": "honestly_uncertain",
+          "intent": "admit_need_to_test",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "那先去边上看看。",
+          "emotional_state": "calm",
+          "intent": "player_proposes_scouting",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "好。只看，不进去。看完回来再定。",
+          "emotional_state": "warm",
+          "intent": "agree_low_risk_plan",
+          "anim_ref": "anim.lyra.atlas_turn_facedown",
+          "audio_ref": null
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.trio_unavailable_recipe",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.trio_unavailable_recipe",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "char.lyra",
+        "world.secret.save_local_anomaly_verified"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "party_contains",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "本界不可用配方：三人给出完全相同的事实结论（做不出来），各自从替代用途、来源可靠性、本地验证切入；不编造配方。",
+      "source_of_truth": {
+        "authority": "mcinsight_or_snapshot_tool",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "honest_uncertainty_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "这个世界的合成表里查不到它。不是我忘了，是真的没有。",
+        "offline_safe": true
+      },
+      "cost_class": "tool_assisted_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.ember",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "honestly_uncertain",
+      "is_silence": false,
+      "line_zh": "这个世界的合成表里查不到它。不是我忘了，是真的没有。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "这个世界的合成表里查不到它。不是我忘了，是真的没有。",
+      "intent": "admit_uncertainty",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.ember.ai_tool_think_caliper",
+      "audio_ref": "audio.sfx.ember_wrench_ping",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.trio_unavailable_recipe",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "那种“共鸣锭”要怎么合成？",
+          "emotional_state": "curious",
+          "intent": "player_asks_recipe",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "这个世界的合成表里查不到它。不是我忘了，是真的没有。",
+          "emotional_state": "honestly_uncertain",
+          "intent": "report_lookup_failed",
+          "anim_ref": "anim.ember.ai_tool_think_caliper",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "我在别人的笔记里见过这个名字，但那本笔记写的世界和这个世界不是一回事。",
+          "emotional_state": "calm",
+          "intent": "flag_source_mismatch",
+          "anim_ref": "anim.lyra.ai_tool_think_crystal",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "所以结论只有一条：这里做不出来。要是你想要的是它的用处，可以找本界有的东西替。",
+          "emotional_state": "focused",
+          "intent": "state_single_conclusion",
+          "anim_ref": "anim.aria.ai_tool_think_satchel",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "你要它干嘛？说用途，我挑最省料的替代，先在工作台上试给你看。",
+          "emotional_state": "warm",
+          "intent": "ask_for_purpose",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "试过一次再下结论，比我们三个嘴上说准。",
+          "emotional_state": "calm",
+          "intent": "verify_before_claim",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.trio_rain_camp_banter",
+      "record_kind": "batched_banter",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.trio_rain_camp_banter",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "char.lyra",
+        "rel.pair.trio_dynamics",
+        "party.rule.batched_banter_single_call",
+        "party.rule.privacy_shared_context_filter"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.aria",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.aria",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.ember",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.ember",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.lyra",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.lyra",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        },
+        {
+          "op": "weather",
+          "condition": "rain"
+        }
+      ],
+      "outcome_or_purpose": "单次批量调用的三人雨夜闲聊，只使用三人共同目击的公开事实（棚顶漏雨、栗子）；离线时播出本作者版本。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "雨再下一刻钟，我的栗子就要被蒸熟了，都不用火。",
+        "offline_safe": true
+      },
+      "cost_class": "batched_group_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "dry_amused",
+      "is_silence": false,
+      "line_zh": "雨再下一刻钟，我的栗子就要被蒸熟了，都不用火。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "雨再下一刻钟，我的栗子就要被蒸熟了，都不用火。",
+      "intent": "warm_banter",
+      "response_window": {
+        "expects_player_reply": false,
+        "timeout_seconds": 20,
+        "on_timeout": "resume_routine",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.shared.listen_to_rain",
+      "audio_ref": "audio.amb.campfire_rain_silence",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.trio_rain_camp_banter",
+        "cooldown_seconds": 5400,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "switch_to_combat_bark",
+        "late_reply_policy": "discard_if_stale"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "雨再下一刻钟，我的栗子就要被蒸熟了，都不用火。",
+          "emotional_state": "teasing",
+          "intent": "open_banter",
+          "anim_ref": "anim.ember.chestnut_pass",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.lyra",
+          "is_silence": false,
+          "line_zh": "那你得先跟雨谈好火候。",
+          "emotional_state": "dry_amused",
+          "intent": "dry_reply",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "别谈了，分我两颗，我替你们盯着棚顶哪儿滴水。",
+          "emotional_state": "dry_amused",
+          "intent": "practical_joke",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "你哪是盯着，你早在图上标好了吧？",
+          "emotional_state": "teasing",
+          "intent": "call_out_aria",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "标了三处。第四处是刚漏的，算你们俩的。",
+          "emotional_state": "dry_amused",
+          "intent": "deadpan_confirm",
+          "anim_ref": null,
+          "audio_ref": "audio.voice.aria.dry_chuckle"
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.lyra",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "wordless_laugh",
+          "anim_ref": "anim.lyra.mug_slide_polite_gap",
+          "audio_ref": "audio.voice.lyra.soft_chuckle",
+          "silence_note_zh": "她低低笑了一声，把杯子从新漏的那滴水下面挪开。"
+        }
+      ],
+      "quest_ref_id": null,
+      "batched_banter_speakers": [
+        "char.aria",
+        "char.ember",
+        "char.lyra"
+      ]
+    },
+    {
+      "id": "dlg.multi.ember_apology_promised_your_time",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.ember_apology_promised_your_time",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "rel.rule.repair_honest_apology_and_action",
+        "rel.rule.conflict_cooling_window",
+        "rel.rule.afk_break_non_punitive"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.ember",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.ember",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "（CRIT-007 / CRIT-010 修订）艾姆柏的错误换成社会性的：她没问玩家，就替玩家答应了村里今晚去修磨坊。道歉的形状是“先把事情处理掉，再说一句话”：她已经去村口撤回了承诺，然后简短承认，不追着要原谅，玩家要时间时她主动走开。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "村口的磨坊，我已经去说过了，今晚不修。是我先替你答应的，没问你。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.ember",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [
+          {
+            "op": "flag",
+            "flag_id": "flag.dlg.ember_promised_player_time",
+            "expected": true
+          }
+        ],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "apologetic",
+      "is_silence": false,
+      "line_zh": "村口的磨坊，我已经去说过了，今晚不修。是我先替你答应的，没问你。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "村口的磨坊，我已经去说过了，今晚不修。是我先替你答应的，没问你。",
+      "intent": "apology_or_repair",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.ember.goggles_remove_table",
+      "audio_ref": "audio.sfx.ember_goggles_click",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.ember_apology_promised_your_time",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "村口的磨坊，我已经去说过了，今晚不修。是我先替你答应的，没问你。",
+          "emotional_state": "apologetic",
+          "intent": "report_fix_first",
+          "anim_ref": "anim.ember.goggles_remove_table",
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "你总是这样，替别人把时间安排好。",
+          "emotional_state": "frustrated",
+          "intent": "player_expresses_anger",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "嗯。……我听见了，不辩。",
+          "emotional_state": "hurt",
+          "intent": "no_excuses",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "我一看见有人等着用东西，手就先替所有人举起来了。可举起来的不止我的手。",
+          "emotional_state": "focused",
+          "intent": "name_the_pattern",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "我想自己待一会儿。",
+          "emotional_state": "guarded",
+          "intent": "player_needs_time",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 6,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "好。我去工作台那边。你想说话了再过来，不来也行。",
+          "emotional_state": "calm",
+          "intent": "give_space",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.ember",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "walk_away_without_checking",
+          "anim_ref": "anim.shared.polite_step_back_camp",
+          "audio_ref": "audio.sfx.boot_yield_step_soft",
+          "silence_note_zh": "她把护目镜推回额头，走到工作台那边坐下，没有回头看玩家有没有跟来。"
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.player_leaves_mid_story",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.player_leaves_mid_story",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "rel.rule.afk_break_non_punitive",
+        "party.rule.anti_interruption_mute_and_cancel"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.ember",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.ember",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        }
+      ],
+      "outcome_or_purpose": "玩家在艾姆柏讲故事时走开：她把半句话咽回去、不喊人、不抱怨；玩家回来时只轻描淡写地提一句，可以不接。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "说起灰炉镇那台旧水车，它最早其实是——",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.ember",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "calm",
+      "is_silence": false,
+      "line_zh": "说起灰炉镇那台旧水车，它最早其实是——",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "说起灰炉镇那台旧水车，它最早其实是——",
+      "intent": "camp_routine",
+      "response_window": {
+        "expects_player_reply": false,
+        "timeout_seconds": 10,
+        "on_timeout": "resume_routine",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.ember.hand_pause_half_inch",
+      "audio_ref": null,
+      "cooldown": {
+        "cooldown_key": "dlg.multi.player_leaves_mid_story",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload",
+          "higher_priority_quest"
+        ],
+        "on_interrupt": "pause_and_offer_resume",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "说起灰炉镇那台旧水车，它最早其实是——",
+          "emotional_state": "warm",
+          "intent": "start_story",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "player",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "calm",
+          "intent": "player_walks_away",
+          "anim_ref": null,
+          "audio_ref": null,
+          "silence_note_zh": "玩家转身走开，去做别的事。"
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.ember",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "calm",
+          "intent": "drop_story_gracefully",
+          "anim_ref": "anim.ember.wrench_tap_check",
+          "audio_ref": "audio.voice.ember.workshop_hum_fourbeat",
+          "silence_note_zh": "她把后半句咽了回去，没有喊人，低头接着拧手里那颗螺丝。"
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.ember",
+          "is_silence": false,
+          "line_zh": "刚才说到水车？不急，哪天想听再说。",
+          "emotional_state": "warm",
+          "intent": "optional_resume_on_return",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.aria_private_evening_checkin",
+      "record_kind": "multi_turn_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.dlg.multi.aria_private_evening_checkin",
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "rom.route.aria",
+        "rom.scene.aria.consent_touch",
+        "rel.rule.privacy_wall_pair_vs_banter",
+        "party.rule.privacy_opt_in_private_exchange"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.aria",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.aria",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        },
+        {
+          "op": "romance_enabled",
+          "expected": true
+        },
+        {
+          "op": "romance_state_is",
+          "companion": "char.aria",
+          "state": "committed_romance"
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "all",
+              "predicates": [
+                {
+                  "op": "party_contains",
+                  "companion": "char.ember",
+                  "expected": false
+                },
+                {
+                  "op": "party_contains",
+                  "companion": "char.lyra",
+                  "expected": false
+                }
+              ]
+            },
+            {
+              "op": "flag",
+              "flag_id": "flag.party.private_walk_active",
+              "expected": true
+            }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "成年人恋爱线的日常同意确认：先问、给出两个同样体面的选项、不先伸手。严格 pair_private，永不进入群聊或亡后纪念文本。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "离线或模型迟到：按作者撰写的全部回合逐句播出，选项结果完全由本地状态决定。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "今晚想一起坐会儿，还是想一个人待着？两样我都不介意。",
+        "offline_safe": true
+      },
+      "cost_class": "private_scene_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "pair_private",
+        "allowed_knowers": [
+          "player",
+          "char.aria"
+        ],
+        "excluded_companions": [
+          "char.ember",
+          "char.lyra"
+        ],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player"
+      ],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "tender",
+      "is_silence": false,
+      "line_zh": "今晚想一起坐会儿，还是想一个人待着？两样我都不介意。",
+      "silence_stage_direction_zh": null,
+      "overhead_bubble_zh": "今晚想一起坐会儿，还是想一个人待着？两样我都不介意。",
+      "intent": "affection_or_romance",
+      "response_window": {
+        "expects_player_reply": true,
+        "timeout_seconds": 60,
+        "on_timeout": "graceful_pause",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.aria.sleeve_tug_gentle",
+      "audio_ref": "audio.motif.aria_open_horizon",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.aria_private_evening_checkin",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "mute_toggle",
+          "portal_or_unload"
+        ],
+        "on_interrupt": "defer_to_camp",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "问你件事，说“不”完全可以。",
+          "emotional_state": "tender",
+          "intent": "ask_with_easy_no",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "今晚想一起坐会儿，还是想一个人待着？两样我都不介意。",
+          "emotional_state": "tender",
+          "intent": "offer_two_equal_options",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 3,
+          "speaker": "player",
+          "is_silence": false,
+          "line_zh": "想一起坐。",
+          "emotional_state": "warm",
+          "intent": "player_chooses_together",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 4,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "那我把提灯拧暗一点。",
+          "emotional_state": "warm",
+          "intent": "small_practical_care",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "turn_index": 5,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "tender",
+          "intent": "leave_space_not_reach_first",
+          "anim_ref": "anim.shared.sit_campfire_quiet",
+          "audio_ref": null,
+          "silence_note_zh": "她在旁边坐下，中间留了一掌宽，没有先伸手。"
+        },
+        {
+          "turn_index": 6,
+          "speaker": "player",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "tender",
+          "intent": "player_initiates_touch",
+          "anim_ref": null,
+          "audio_ref": null,
+          "silence_note_zh": "玩家主动伸手（交互：牵手，需当前恋爱状态与触碰同意）。"
+        },
+        {
+          "turn_index": 7,
+          "speaker": "char.aria",
+          "is_silence": false,
+          "line_zh": "嗯。……这样挺好。",
+          "emotional_state": "tender",
+          "intent": "receive_quietly",
+          "anim_ref": null,
+          "audio_ref": null
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.silence_after_companion_loss",
+      "record_kind": "silence_beat",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@dialogue-designer",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "mort.state.permanently_dead",
+        "rel.rule.grief_shift_living_witness",
+        "party.rule.dead_companion_silence_guard",
+        "mort.memorial.ember_hearth_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.aria",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.aria",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        },
+        {
+          "op": "companion_state_is",
+          "companion": "char.ember",
+          "state": "permanently_dead"
+        },
+        {
+          "op": "flag",
+          "flag_id": "flag.mort.ember.witnessed_by_aria",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "非提示的沉默时刻：亲眼目睹艾姆柏离世的艾莉娅回营后，正确的回应是沉默。逝者不发出任何新台词，纪念仪式由玩家自愿发起且可拒绝。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "不播放任何悼词、不提示纪念仪式、不引用逝者私密记忆；玩家离开营地或开口即静默结束。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "wordless_presence",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "grieving",
+      "is_silence": true,
+      "line_zh": null,
+      "silence_stage_direction_zh": "同伴永久离世后回营：不说悼词，把空座位擦干净但不挪走，提灯往空位挪半寸。",
+      "overhead_bubble_zh": null,
+      "intent": "grief_or_memorial",
+      "response_window": {
+        "expects_player_reply": false,
+        "timeout_seconds": 0,
+        "on_timeout": "stay_silent",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.shared.camp_homecoming_pause",
+      "audio_ref": "audio.amb.memorial_cold_hearth",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.silence_after_companion_loss",
+        "cooldown_seconds": 86400,
+        "max_per_session": 1,
+        "per_save_once": true
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "portal_or_unload"
+        ],
+        "on_interrupt": "abort_cleanly",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "grieving",
+          "intent": "silent_care_for_empty_seat",
+          "anim_ref": "anim.shared.camp_homecoming_pause",
+          "audio_ref": null,
+          "silence_note_zh": "回到营地后，她没有说话，把艾姆柏常坐的那块木墩擦干净，没有挪走。"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "player",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "grieving",
+          "intent": "player_free",
+          "anim_ref": null,
+          "audio_ref": null,
+          "silence_note_zh": "玩家可以坐下、离开，或发起纪念交互；不发起也不会被提醒。"
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "grieving",
+          "intent": "lantern_toward_empty_seat",
+          "anim_ref": "anim.shared.sit_campfire_quiet",
+          "audio_ref": "audio.motif.quiet_remembrance",
+          "silence_note_zh": "过了很久，她把提灯往空位那边挪了半寸，然后坐回自己的位置。"
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.silence_after_player_respawn",
+      "record_kind": "silence_beat",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@dialogue-designer",
+      "priority": "P1",
+      "dependencies": [
+        "char.ember",
+        "party.rule.anti_interruption_turn_taking",
+        "prop.ember_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.ember",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.ember",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        },
+        {
+          "op": "flag",
+          "flag_id": "flag.dlg.player_respawned_recently",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "非提示的沉默时刻：玩家刚死亡复生、可能丢了东西。此时任何评价都多余，艾姆柏只做实事。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "保持在场与沉默；不补台词、不调用模型。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.ember",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "wordless_presence",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "quiet_companionable",
+      "is_silence": true,
+      "line_zh": null,
+      "silence_stage_direction_zh": "玩家死亡复生回到营地：不追问、不点评，递一支火把和半块麦饼，回去干活。",
+      "overhead_bubble_zh": null,
+      "intent": "quiet_presence",
+      "response_window": {
+        "expects_player_reply": false,
+        "timeout_seconds": 0,
+        "on_timeout": "stay_silent",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.ember.chestnut_pass",
+      "audio_ref": "audio.amb.hearth_embers_soft",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.silence_after_player_respawn",
+        "cooldown_seconds": 3600,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "portal_or_unload"
+        ],
+        "on_interrupt": "abort_cleanly",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.ember",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "hand_supplies_silently",
+          "anim_ref": "anim.ember.chestnut_pass",
+          "audio_ref": null,
+          "silence_note_zh": "她看见玩家从床边站起来，没说话，把一支火把和半块咸麦饼塞进玩家手里。"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.ember",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "return_to_work",
+          "anim_ref": "anim.ember.lantern_tilt_share",
+          "audio_ref": "audio.sfx.ember_lantern_clink",
+          "silence_note_zh": "她转身回到工作台，把提灯往玩家那边的路上挪了挪，继续干自己的活。"
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.silence_dawn_watch",
+      "record_kind": "silence_beat",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@dialogue-designer",
+      "priority": "P1",
+      "dependencies": [
+        "char.lyra",
+        "prop.lyra_star_crystal"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.lyra",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.lyra",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        },
+        {
+          "op": "time_of_day",
+          "window": "dawn"
+        }
+      ],
+      "outcome_or_purpose": "非提示的沉默时刻：清晨换班时，一句“早”都显得打扰。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "保持在场与沉默；不补台词、不调用模型。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.lyra",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "wordless_presence",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "quiet_companionable",
+      "is_silence": true,
+      "line_zh": null,
+      "silence_stage_direction_zh": "守了一夜的莉拉在玩家醒来时不打招呼，只把温着的茶杯推过来，然后自己去睡。",
+      "overhead_bubble_zh": null,
+      "intent": "quiet_presence",
+      "response_window": {
+        "expects_player_reply": false,
+        "timeout_seconds": 0,
+        "on_timeout": "stay_silent",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.lyra.preheat_two_mugs",
+      "audio_ref": "audio.amb.overworld_breeze_grass",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.silence_dawn_watch",
+        "cooldown_seconds": 86400,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "portal_or_unload"
+        ],
+        "on_interrupt": "abort_cleanly",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.lyra",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "push_warm_mug",
+          "anim_ref": "anim.lyra.preheat_two_mugs",
+          "audio_ref": "audio.sfx.tin_mug_clink_warm",
+          "silence_note_zh": "天刚亮，她把一只温着的铁皮杯推到玩家铺盖边，没出声。"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.lyra",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "dim_crystal_and_rest",
+          "anim_ref": "anim.lyra.crystal_dim_flinch",
+          "audio_ref": null,
+          "silence_note_zh": "她把星晶调暗，裹紧斗篷，在火堆另一侧躺下。"
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.silence_build_focus",
+      "record_kind": "silence_beat",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@dialogue-designer",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "rel.rule.afk_break_non_punitive",
+        "prop.aria_field_map"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.aria",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.aria",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        },
+        {
+          "op": "flag",
+          "flag_id": "flag.dlg.player_building_session",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "非提示的沉默时刻：玩家进入建造心流时，任何“需要帮忙吗”都是打断。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "保持在场与沉默；不补台词、不调用模型。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.aria",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "wordless_presence",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "quiet_companionable",
+      "is_silence": true,
+      "line_zh": null,
+      "silence_stage_direction_zh": "玩家专心建造时，艾莉娅坐在不碍事的围栏上画自己的图，整段时间不评价、不插话。",
+      "overhead_bubble_zh": null,
+      "intent": "quiet_presence",
+      "response_window": {
+        "expects_player_reply": false,
+        "timeout_seconds": 0,
+        "on_timeout": "stay_silent",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.aria.circle_map_charcoal",
+      "audio_ref": "audio.amb.overworld_breeze_grass",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.silence_build_focus",
+        "cooldown_seconds": 2400,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "portal_or_unload"
+        ],
+        "on_interrupt": "abort_cleanly",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "sit_out_of_the_way",
+          "anim_ref": "anim.aria.circle_map_charcoal",
+          "audio_ref": "audio.sfx.charcoal_rubbing_stone",
+          "silence_note_zh": "她在离施工点几格远的围栏上坐下，摊开自己的图，低头描河岸。"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "glance_and_return",
+          "anim_ref": "anim.aria.check_compass",
+          "audio_ref": null,
+          "silence_note_zh": "偶尔抬头看一眼玩家搭的墙，又低下头去，什么都没说。"
+        }
+      ],
+      "quest_ref_id": null
+    },
+    {
+      "id": "dlg.multi.trio_quiet_offline_camp",
+      "record_kind": "silence_beat",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@dialogue-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "char.lyra",
+        "party.rule.call_budget_envelope",
+        "party.rule.anti_interruption_turn_taking",
+        "prop.camp_lantern"
+      ],
+      "state_predicates": [
+        {
+          "op": "alive",
+          "companion": "char.aria",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.ember",
+          "expected": true
+        },
+        {
+          "op": "alive",
+          "companion": "char.lyra",
+          "expected": true
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.aria",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.aria",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.ember",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.ember",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "any",
+          "predicates": [
+            {
+              "op": "party_contains",
+              "companion": "char.lyra",
+              "expected": true
+            },
+            {
+              "op": "companion_state_is",
+              "companion": "char.lyra",
+              "state": "at_camp"
+            }
+          ]
+        },
+        {
+          "op": "in_combat",
+          "expected": false
+        },
+        {
+          "op": "offline_mode",
+          "expected": true
+        }
+      ],
+      "outcome_or_purpose": "纵切片安静版（三人、离线）：证明没有云端调用时营地依然完整，沉默是设计而不是故障。",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "离线后端或玩家关闭云功能时的三人营地：零模型调用、零台词，仅本地动作与环境声。",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": [
+          "player",
+          "present_party"
+        ],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "speaker": "char.lyra",
+      "audience": [
+        "player",
+        "present_party"
+      ],
+      "delivery_medium": "wordless_presence",
+      "requires_speaker_alive": true,
+      "knowledge_gate": {
+        "required_epistemic_layers": [
+          "save_observed"
+        ],
+        "required_predicates": [],
+        "forbidden_secret_ids": [
+          "world.secret.rift_true_cause",
+          "world.secret.second_drift_trigger",
+          "world.secret.sealer_faction_purge",
+          "world.secret.aria_father_redaction",
+          "world.secret.ember_hometown_conduit",
+          "world.secret.lyra_thirteenth_observer",
+          "world.secret.atlas_blindspot_failsafe"
+        ]
+      },
+      "emotional_state": "quiet_companionable",
+      "is_silence": true,
+      "line_zh": null,
+      "silence_stage_direction_zh": "离线零云营地：三人各做各的小事，不说话，火堆、雨声与偶尔的杯碰声就是全部。",
+      "overhead_bubble_zh": null,
+      "intent": "quiet_presence",
+      "response_window": {
+        "expects_player_reply": false,
+        "timeout_seconds": 0,
+        "on_timeout": "stay_silent",
+        "cancelable": true,
+        "skippable": true
+      },
+      "anim_ref": "anim.shared.ai_offline_local_steady",
+      "audio_ref": "audio.amb.campfire_rain_silence",
+      "cooldown": {
+        "cooldown_key": "dlg.multi.trio_quiet_offline_camp",
+        "cooldown_seconds": 1800,
+        "max_per_session": 1,
+        "per_save_once": false
+      },
+      "interruption_policy": {
+        "interruptible_by": [
+          "combat_danger",
+          "downed_rescue",
+          "player_cancel",
+          "player_walk_away",
+          "portal_or_unload"
+        ],
+        "on_interrupt": "abort_cleanly",
+        "late_reply_policy": "discard_if_context_changed"
+      },
+      "multi_turn_turns": [
+        {
+          "turn_index": 1,
+          "speaker": "char.lyra",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "mend_cloak",
+          "anim_ref": "anim.lyra.stitch_notebook_firelight",
+          "audio_ref": null,
+          "silence_note_zh": "她借火光穿针，补斗篷下摆的金线。"
+        },
+        {
+          "turn_index": 2,
+          "speaker": "char.ember",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "clean_lantern",
+          "anim_ref": "anim.ember.lantern_clean_soot",
+          "audio_ref": "audio.sfx.ember_lantern_clink",
+          "silence_note_zh": "她拆开提灯，用布擦灯罩上的煤灰。"
+        },
+        {
+          "turn_index": 3,
+          "speaker": "char.aria",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "quiet_companionable",
+          "intent": "wax_map",
+          "anim_ref": "anim.aria.wax_seal_map_camp",
+          "audio_ref": null,
+          "silence_note_zh": "她给羊皮纸边重新打蜡，偶尔抬头看一眼雨。"
+        },
+        {
+          "turn_index": 4,
+          "speaker": "environment",
+          "is_silence": true,
+          "line_zh": null,
+          "emotional_state": "calm",
+          "intent": "ambient_bed_only",
+          "anim_ref": "anim.shared.ai_silence_companion_present",
+          "audio_ref": "audio.voice.shared.companionable_silence_beat",
+          "silence_note_zh": "雨声、火声持续；零台词、零模型调用。"
+        }
+      ],
+      "quest_ref_id": null
+    }
+  ]
+}

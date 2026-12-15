@@ -1,0 +1,21 @@
+{
+  "records": [
+    {
+      "id": "quest.world.no_fallbacks_node",
+      "record_type": "quest_node",
+      "is_entry": true,
+      "is_ending": true,
+      "next_ids": [],
+      "offline_lines": [],
+      "location_substitutes": [],
+      "cast_replacements": {}
+    },
+    {
+      "id": "anim.missing_fallback_anim",
+      "record_type": "animation",
+      "affected_bones": ["right_arm"],
+      "low_cost_fallback": "",
+      "cancellation_cleanup": ""
+    }
+  ]
+}

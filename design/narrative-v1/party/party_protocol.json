@@ -1,0 +1,1677 @@
+{
+  "schema_version": "1.0.0",
+  "collection_id": "party.protocol.v1",
+  "records": [
+    {
+      "id": "party.unlock.slot0_solo_baseline",
+      "record_kind": "party_unlock",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.unlock.slot0_solo_baseline",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "pro.node.invitation",
+        "quest.world.ending.solo_cartographer",
+        "world.lore.solo_triangulation_method",
+        "prop.portable_survey_beacon",
+        "prop.resonance_crystal",
+        "prop.memorial_keepsake_case"
+      ],
+      "state_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            { "op": "flag", "flag_id": "flag.pro.partner_solo_deferred", "expected": true },
+            { "op": "stat_lte", "target": "player", "stat": "survivor_count", "value": 0 },
+            { "op": "flag", "flag_id": "flag.mort.all_companions_fallen", "expected": true }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Guarantee a complete, guilt-free solo baseline (cap=0) for players who defer recruitment or lose all surviving companions, with zero dead-speaker fabrication and full main-story solvability.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Aligned with AriaWorldData save-scoped roster registry and mortality zero-survivor state."
+      },
+      "fallback": {
+        "mode": "substitute_cast_or_journal",
+        "behavior": "Route all narrative checkpoints, world triangulation steps, and camp prompts through portable survey beacon and local solo field journal with 0 LLM calls.",
+        "fallback_ref_id": "prop.portable_survey_beacon",
+        "fallback_line_zh": "营地防风提灯稳稳亮着，便携测绘信标与野外日志可独立完成全部经纬勘验。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "player_only",
+        "allowed_knowers": ["player"],
+        "excluded_companions": ["char.aria", "char.ember", "char.lyra"],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "active_follower_cap": 0,
+      "unlock_predicates": [
+        { "op": "always", "value": true }
+      ],
+      "switching_rules_zh": "编制为 0 时不启用随行槽位；若玩家仅在序章暂缓招募且仍有存活同伴处于书信往来状态，可随时拆开邀请函或使用共鸣联络晶石升入 1 人随行编制。若全部同伴均已永久阵亡，名册永久锁定独行，绝不触发任何静默复活。",
+      "camp_roster_behavior_zh": "营地仅保留防风提灯、便携测绘信标、公共文献与可选的便携遗物纪念匣。玩家可按星图协会礼数留两块干火石与一小撮盐，也可无负罪感跳过一切纪念仪式，专注建造、挖矿与独行勘测。",
+      "zero_survivor_solo_policy_zh": "当存活同伴数为 0 时，本地发言人选择器强制返回空发言人与 solo_journal_fallback（0 次云端调用），严禁任何阵亡角色发声或通过遗物日记泄露生前未公开秘密；世界主线六步物证链与独行终局保持 100% 可通关。"
+    },
+    {
+      "id": "party.unlock.slot1_initial_partner",
+      "record_kind": "party_unlock",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.unlock.slot1_initial_partner",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.unlock.slot0_solo_baseline",
+        "pro.node.reconverge_select",
+        "pro.node.direct_selection",
+        "char.aria",
+        "char.ember",
+        "char.lyra",
+        "prop.resonance_crystal"
+      ],
+      "state_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            { "op": "flag", "flag_id": "flag.pro.completed", "expected": true },
+            { "op": "flag", "flag_id": "flag.pro.skipped", "expected": true }
+          ]
+        },
+        { "op": "stat_gte", "target": "player", "stat": "survivor_count", "value": 1 }
+      ],
+      "outcome_or_purpose": "Unlock the first active companion slot immediately after Prologue completion or skip, keeping unselected living companions organically present via correspondence without early cognitive or inference overload.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Syncs with DEC-006 prologue exit flags (flag.pro.completed/skipped and flag.<c>.recruited)."
+      },
+      "fallback": {
+        "mode": "portable_prop_or_letter",
+        "behavior": "If the initial selected partner is temporarily unavailable or resting, allow solo continuation or resonance crystal contact with remaining living companions.",
+        "fallback_ref_id": "prop.resonance_crystal",
+        "fallback_line_zh": "首位同行者正在营地整顿行囊，其余两位调查员的共鸣晶石频段随时畅通。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": ["player", "all_companions"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "active_follower_cap": 1,
+      "unlock_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            { "op": "flag", "flag_id": "flag.pro.completed", "expected": true },
+            { "op": "flag", "flag_id": "flag.pro.skipped", "expected": true }
+          ]
+        }
+      ],
+      "switching_rules_zh": "序章结束或跳过直选后开启 1 人现役随行编制。玩家可随时让当前同伴留守营地改为独自行动，零好感惩罚；其余两位未首发选中的存活同伴保持 correspondence_only 书信联络态，直至实地重逢再纳入营地轮换。",
+      "camp_roster_behavior_zh": "首发同伴留在营地时围绕防风提灯半径 16 格执行独立作息，绝不改动玩家方块或箱内物品；未选中的两位通过初夜便签与定期外勤简报保持在场感，绝无被冷落的怨言或催促。",
+      "zero_survivor_solo_policy_zh": "若首位同伴在冒险或极限模式永久阵亡且尚有其余存活同伴，玩家可通过共鸣晶石改邀尚存者同行；若三名同伴均已永久阵亡，自动平稳退回 slot0_solo_baseline 独行协议。"
+    },
+    {
+      "id": "party.unlock.slot2_camp_rotation",
+      "record_kind": "party_unlock",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.unlock.slot2_camp_rotation",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.unlock.slot1_initial_partner",
+        "quest.world.ch02_red_ink_valley",
+        "quest.world.ch03_cinderhearth_tremor",
+        "prop.camp_lantern",
+        "prop.resonance_crystal"
+      ],
+      "state_predicates": [
+        { "op": "stat_gte", "target": "player", "stat": "survivor_count", "value": 2 }
+      ],
+      "outcome_or_purpose": "Unlock the 2nd active follower slot, full camp roster rotation, and seamless mid-quest switching via either World Spine Ch.2-3 rendezvous or organic sandbox days-elapsed progression.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Dual-track unlock prevents sandbox-first players from being gated behind main-story rush."
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "Dynamically clamp effective follower cap to min(2, living_recruited_count) if only one living companion remains.",
+        "fallback_ref_id": "party.unlock.slot1_initial_partner",
+        "fallback_line_zh": "小队名册已开放双人随行与营地轮班，随时可自由带 0 至 2 位存活同伴同行。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "all_companions"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "active_follower_cap": 2,
+      "unlock_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            { "op": "quest_state", "quest_id": "quest.world.ch02_red_ink_valley", "state": "completed" },
+            { "op": "quest_state", "quest_id": "quest.world.ch03_cinderhearth_tremor", "state": "completed" },
+            { "op": "flag", "flag_id": "flag.party.second_companion_met", "expected": true },
+            {
+              "op": "all",
+              "predicates": [
+                { "op": "stat_gte", "target": "player", "stat": "days_elapsed", "value": 10 },
+                { "op": "stat_gte", "target": "player", "stat": "survivor_count", "value": 2 }
+              ]
+            }
+          ]
+        }
+      ],
+      "switching_rules_zh": "正式开启双人随行与营地名册换班。玩家可在营地当面或野外安全区通过共鸣晶石任意增减、对调现役成员（0/1/2 人），任务检查点与物证归属存档绝不因换班断裂；但战斗中或同伴处于 downed 救援读条期间禁止换班退营。",
+      "camp_roster_behavior_zh": "所有已招募但未随行的存活同伴自动入驻营地名册（at_camp），按昼夜与天气开展各自独立作息（打蜡修图、保养提灯、压叶泡茶），严禁私动玩家箱柜；未亲历野外事件的留守者不会凭空得知内情。",
+      "zero_survivor_solo_policy_zh": "当存活数降至 1 人时实际随行上限自动收缩为 1；降至 0 人时无缝退回 slot0_solo_baseline 独行协议，确保无死锁、无幽灵发言。"
+    },
+    {
+      "id": "party.unlock.slot3_full_trio",
+      "record_kind": "party_unlock",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.unlock.slot3_full_trio",
+      "owner": "@party-designer",
+      "priority": "P1",
+      "dependencies": [
+        "party.unlock.slot2_camp_rotation",
+        "quest.world.ch04_sealer_audit",
+        "quest.world.ending.trio_complete",
+        "prop.camp_lantern"
+      ],
+      "state_predicates": [
+        { "op": "stat_gte", "target": "player", "stat": "survivor_count", "value": 3 }
+      ],
+      "outcome_or_purpose": "Unlock full 3-companion field party formation and trio camp roster while preserving 1-speaker default Q&A, single-call batched banter, and graceful cap contraction on permanent loss.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Effective cap always equals min(3, living_recruited_count); players may still travel with 0, 1, or 2 followers."
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "Automatically adapt active roster ceiling to min(3, living_recruited_count) across all 8 surviving-party subsets.",
+        "fallback_ref_id": "party.unlock.slot2_camp_rotation",
+        "fallback_line_zh": "三人完整外勤编制已就绪，可自由选择独行、单人、双人或三人全员同行。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "char.aria", "char.ember", "char.lyra"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "active_follower_cap": 3,
+      "unlock_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            { "op": "quest_state", "quest_id": "quest.world.ch04_sealer_audit", "state": "completed" },
+            { "op": "flag", "flag_id": "flag.party.all_three_converged", "expected": true },
+            {
+              "op": "all",
+              "predicates": [
+                { "op": "stat_gte", "target": "player", "stat": "days_elapsed", "value": 24 },
+                { "op": "stat_gte", "target": "player", "stat": "survivor_count", "value": 3 }
+              ]
+            }
+          ]
+        }
+      ],
+      "switching_rules_zh": "解锁完整 3 人随行上限后，玩家可自由编组 0/1/2/3 名存活同伴出行，随时在安全区或营地轮换，绝不强制满编。三人同场时依然严守“普通提问本地选 1 人作答、共享闲聊单次打包调用”的预算红线。",
+      "camp_roster_behavior_zh": "营地支持同时容纳 1 至 3 位留守同伴并行开展互不干扰的本地零推理作息；若玩家邀请其中一人至篝火外十步私谈，其余二人自动保持 8 至 12 格礼貌空间距离，无偷听、无默认嫉妒。",
+      "zero_survivor_solo_policy_zh": "即使已解锁 3 人上限，若后续在冒险或极限模式痛失全部同伴，上限立刻归零并切回 slot0_solo_baseline，绝不强求招募替身或静默复活已故同伴。"
+    },
+    {
+      "id": "party.rule.speaker_selection_routine",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "char.lyra",
+        "party.unlock.slot1_initial_partner"
+      ],
+      "state_predicates": [
+        { "op": "in_combat", "expected": false },
+        { "op": "muted", "expected": false }
+      ],
+      "outcome_or_purpose": "Deterministically pick strictly 1 living present companion to answer routine player questions so 2-3 companion parties never trigger parallel 2x/3x LLM inference.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "Runs locally in 0ms before any ProviderPort call; maps to eng.p0.speaker_selector_and_offline_router."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "If backend is offline or exceeds 2500ms response window, selected speaker delivers authored Simplified Chinese offline line with 0 LLM calls.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "手头讯号略慢，我先按已知的实测记录给你答复。",
+        "offline_safe": true
+      },
+      "cost_class": "single_speaker_llm",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "speaker_selection",
+      "max_llm_calls_per_turn": 1,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "speaker_selection_priority": [
+        "explicit_name_or_mention",
+        "direct_gaze_or_proximity_interaction",
+        "active_personal_quest_lead",
+        "domain_lens_match_on_tie",
+        "recent_conversational_partner_within_90s",
+        "designated_active_lead_or_roster_order"
+      ],
+      "anti_interruption_cooldown_ms": 0,
+      "rule_specification_zh": "普通玩家提问先执行硬过滤，剔除 permanently_dead、downed、recovering_at_camp 及 24 格以外的缺席同伴；若候选为空直接走独行日志（0 次推理）。其余情形按 6 级确定性漏斗选出严格唯一的 1 位发言人：显式点名 > 5 格内注视/右键交互 > 当前活跃个人线主责 > 视角平手切分（仅切分谁开口，三方已验证配方事实完全一致） > 90 秒内对话连贯 > 默认带队者/轮转。严禁对同一问题并行唤醒多名同伴模型。"
+    },
+    {
+      "id": "party.rule.batched_banter_single_call",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.unlock.slot2_camp_rotation",
+        "party.rule.privacy_shared_context_filter",
+        "party.rule.anti_interruption_turn_taking"
+      ],
+      "state_predicates": [
+        { "op": "stat_gte", "target": "player", "stat": "party_size", "value": 2 },
+        { "op": "in_combat", "expected": false },
+        { "op": "muted", "expected": false },
+        { "op": "cooldown_ready", "cooldown_key": "party.banter.group_shared" }
+      ],
+      "outcome_or_purpose": "Deliver natural 2-3 companion shared banter in strictly 1 single batched call (or 0 offline) using exclusively shareable_in_group_banter facts and staggered playback.",
+      "source_of_truth": {
+        "authority": "llm_phrasing_only",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "Maps to CompanionReplyResponse.batched_lines[] with <=48-char overhead bubble ceiling."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Serve authored offline_lines banter or graceful silence when offline, muted, or cloud latency exceeds 2500ms.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "火堆噼啪作响，同伴们彼此交换了个安静的眼神，继续整理手头行囊。",
+        "offline_safe": true
+      },
+      "cost_class": "batched_group_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "batched_banter",
+      "max_llm_calls_per_turn": 1,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "anti_interruption_cooldown_ms": 180000,
+      "rule_specification_zh": "仅当至少 2 名存活同伴同在现场、非战斗、非静音且 180 秒共享闲聊冷却就绪时允许触发群聊拌嘴。离线模式直接播放预置中文多轮对白（0 次推理）；启用可选云端润色时，严格只发起 1 次 batched_group_llm 请求，返回至多 2–3 句单行 <=48 字的结构化 batched_lines[]，由本地客户端按 1.8–2.6 秒错峰依次呈现。绝不拆分为 2 路或 3 路独立请求，且随时可被高优先级险情或沉默偏好立即中断。"
+    },
+    {
+      "id": "party.rule.privacy_shared_context_filter",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "world.secret.lyra_thirteenth_observer",
+        "world.secret.atlas_blindspot_failsafe"
+      ],
+      "state_predicates": [
+        { "op": "always", "value": true }
+      ],
+      "outcome_or_purpose": "Build a privacy-safe shared context before any group banter or dialogue prompt, strictly stripping pair_private, companion_private, player_only, author_only, and unwitnessed records.",
+      "source_of_truth": {
+        "authority": "sqlite_save_memory",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "sqlite_world_db",
+        "llm_may_mutate_state": false,
+        "notes": "Enforces eng.p0.privacy_witness_filter; aligns with rel.rule.privacy_wall_pair_vs_banter and flag.rom.<c>.disclosed_to_party."
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "Default-deny any memory row with missing or ambiguous witness_scope metadata so private data can never fail-open into shared banter.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": ["player", "all_companions"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "privacy_isolation",
+      "max_llm_calls_per_turn": 0,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "rule_specification_zh": "一套共享世界状态（WorldSnapshot）叠加三本独立按 save_id 与 witness_scope 隔离的目击记忆库。构造任何共享群聊上下文之前，本地 SQLite 过滤器强制执行默认拒绝（fail-closed）：凡 scope 属于 pair_private、companion_private、player_only、author_only，或 shareable_in_group_banter == false，或任一在场发言人不在 allowed_knowers 中，或属于亡者封存秘密（含莉拉 strict_no_posthumous_leak）的条目一律剥离；私密告白与浪漫边界除非玩家显式置位 flag.rom.<c>.disclosed_to_party，否则永不进入群聊上下文。"
+    },
+    {
+      "id": "party.rule.privacy_opt_in_private_exchange",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.rule.privacy_opt_in_private_exchange",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.rule.privacy_shared_context_filter",
+        "char.aria",
+        "char.ember",
+        "char.lyra"
+      ],
+      "state_predicates": [
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Enable explicit opt-in 1-on-1 private camp or field talks with spatial courtesy yield (8-12 blocks) by non-participating companions and strict pair_private memory write isolation.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "sqlite_world_db",
+        "llm_may_mutate_state": false,
+        "notes": "Aligned with @romance-designer opt-in consent, refusal, breakup, open-bond, and zero-jealousy contracts."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Execute complete authored 1-on-1 private exchange offline with 0 cloud calls and identical pair_private isolation.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "其余同伴识趣地退回十步外的篝火旁各自忙碌，留出安静不被打扰的独处空间。",
+        "offline_safe": true
+      },
+      "cost_class": "private_scene_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "pair_private",
+        "allowed_knowers": ["player"],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "rule_category": "privacy_isolation",
+      "max_llm_calls_per_turn": 1,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "formation_spacing_blocks": 10,
+      "rule_specification_zh": "玩家在营地或安全休息点可显式发起 1 对 1 私密交谈（涵盖个人心事、恋爱确认、边界拒绝、分手、和解或安静独处）；同伴邀约也可零负罪感拒绝。进入私谈时，其余在场同伴以本地零推理动作自然退至 8–12 格外继续营地作息，绝不偷听，也绝不产生吃醋或酸言酸语（严守无预设排他与无预设嫉妒）。对话产出记忆一律写入 scope=pair_private、shareable_in_group_banter=false，且仅在隔离单人通道内消耗至多 1 次调用。"
+    },
+    {
+      "id": "party.rule.dead_companion_silence_guard",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "world.doc.field_post_memorial_tag",
+        "world.secret.lyra_thirteenth_observer",
+        "world.secret.atlas_blindspot_failsafe"
+      ],
+      "state_predicates": [
+        { "op": "always", "value": true }
+      ],
+      "outcome_or_purpose": "Hard-block permanently_dead companions from all speaker selection, fresh dialogue, banter, and LLM calls while strictly separating pre-death archival texts and sealing posthumous secrets.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Aligned with @mortality-designer mort.state.permanently_dead and scenario_runner.py::attempt_fresh_speech."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "Suppress any malformed fresh speech attempt by a permanently_dead companion, log blocked_reason=speaker_permanently_dead, and issue 0 LLM calls.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": ["player", "all_companions"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "privacy_isolation",
+      "max_llm_calls_per_turn": 0,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "rule_specification_zh": "任一同伴进入 permanently_dead（flag.mort.<c>.permanently_dead == true）的同一刻，其共鸣呼号永久切断：禁止被选为发言人、禁止生成任何新鲜台词、环境气泡、群聊插话或云端调用（llm_calls=0）。仅允许在明确标注为生前介质（prewritten_letter / memorial_inscription / recorded_archive）的界面查看生前既有文本，绝不冒充活人发声；未公开的 pair_private 心事与莉拉底牌秘密（strict_no_posthumous_leak）永久封存。"
+    },
+    {
+      "id": "party.rule.witness_propagation_credible_briefing",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@party-designer",
+      "priority": "P1",
+      "dependencies": [
+        "party.rule.privacy_shared_context_filter",
+        "party.rule.mid_quest_swap_continuity",
+        "prop.resonance_crystal"
+      ],
+      "state_predicates": [
+        { "op": "always", "value": true }
+      ],
+      "outcome_or_purpose": "Prevent absent camp or correspondence companions from magically knowing unwitnessed field events unless informed via explicit player briefing, living co-witness handover, or camp documents.",
+      "source_of_truth": {
+        "authority": "sqlite_save_memory",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "sqlite_world_db",
+        "llm_may_mutate_state": false,
+        "notes": "Coordinates with flag.mort.<c>.witnessed_by_<w> so camp companions do not telepathically learn of field deaths."
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "Treat any event lacking explicit witness or briefing provenance as unknown to absent companions.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "all_companions"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "privacy_isolation",
+      "max_llm_calls_per_turn": 0,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "rule_specification_zh": "留守营地（at_camp）或书信往来（correspondence_only）的同伴仅知晓其亲历过的 save_observed 记忆与公共世界事实，绝不具备“千里眼心灵感应”。缺席者只能通过三条可信路径获知新进展：1) 玩家当面或通过共鸣晶石显式告知；2) 换班时由另一位亲历该事件的存活同伴转述标记为 party_present 且可共享的任务简报；3) 玩家把公共文献/测绘图钉在营地桌上。pair_private 私密记录与野外噩耗绝不自动广播。"
+    },
+    {
+      "id": "party.rule.anti_interruption_turn_taking",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.rule.speaker_selection_routine"
+      ],
+      "state_predicates": [
+        { "op": "always", "value": true }
+      ],
+      "outcome_or_purpose": "Enforce single-speaker turn-taking lock, 1-100 interrupt priority ladder aligned with local survival AI, and 2500ms stale/scene-shift late-reply discard.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "ephemeral_session",
+        "llm_may_mutate_state": false,
+        "notes": "1-100 rank ladder synced 1:1 with @combat-behavior-designer (#31) and CancellationRequest."
+      },
+      "fallback": {
+        "mode": "silent_graceful_skip",
+        "behavior": "Cancel active ambient lines and discard late cloud responses on combat, scene shift, or timeout without corrupting game state.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "anti_interruption",
+      "max_llm_calls_per_turn": 0,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "anti_interruption_cooldown_ms": 45000,
+      "rule_specification_zh": "严格遵守与生存 AI 对齐的 1–100 优先级阶梯（1 最高）：引擎故障冻结(1-10) > 致命险情与战斗打断(11-25，立即静默群聊并发送 CancellationRequest 取消在途云端包) > 倒地与施救(26-40) > 战斗站位与重聚(41-55) > 玩家显式 FOLLOW/STAY 与静音/取消/开界面(56-70) > 编队让位、主动问答与主线节点(71-85) > 营地作息与群聊拌嘴(86-100)。全局单发言人互斥锁杜绝重音抢话；单句主动闲聊间隔 >=45 秒；超过 2500ms 或已切场景的迟到云端包按 session_id/request_id 静默丢弃。"
+    },
+    {
+      "id": "party.rule.anti_interruption_mute_and_cancel",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.rule.anti_interruption_mute_and_cancel",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.rule.anti_interruption_turn_taking"
+      ],
+      "state_predicates": [
+        {
+          "op": "any",
+          "predicates": [
+            { "op": "muted", "expected": true },
+            { "op": "offline_mode", "expected": true }
+          ]
+        }
+      ],
+      "outcome_or_purpose": "Guarantee instant, guilt-free compliance with mute/silent_mode, UI screen focus, cancel, and skip controls with 0 background LLM calls.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Maps directly to PlayerMessageRequest.silent_mode, InitiativeGate, ReplyStatus.SILENT, and CancellationRequest."
+      },
+      "fallback": {
+        "mode": "subtitle_and_visual_cue",
+        "behavior": "Keep required quest objectives readable silently in field journal and accessible text bars while suppressing all unsolicited audio and overhead bubbles.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "已切入静默同行模式，同伴将保持安静陪伴且不发起任何后台语音或云端调用。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": ["player", "all_companions"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "anti_interruption",
+      "max_llm_calls_per_turn": 0,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "anti_interruption_cooldown_ms": 0,
+      "rule_specification_zh": "当玩家开启静音（muted / silent_mode）、打开箱子/工作台/书籍界面（in_screen == true）、按下取消或跳过键时，立即返回 ReplyStatus.SILENT 并停止一切非紧急主动发言与云端调用（0 次调用、0 关系扣分、0 怨言）。玩家在任何时候选择“保持沉默”同行均被视作完整互动，绝不通过气泡催促刷存在感；主线与个人线关键说明仍在日志界面提供完整离线静默文本。"
+    },
+    {
+      "id": "party.rule.formation_open_and_flanks",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.unlock.slot1_initial_partner",
+        "party.unlock.slot3_full_trio"
+      ],
+      "state_predicates": [
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Maintain readable staggered rear-arc formation spacing (1-3 followers) in open terrain without obstructing the player's forward sightline, yielding immediately to survival AI on combat.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "entity_nbt",
+        "llm_may_mutate_state": false,
+        "notes": "Synced with @combat-behavior-designer (#31): 2.5-3.5m open baseline, immediate handoff to surv.profile.* on in_combat."
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "Collapse smoothly to nearest valid solid anchor within 2.5-4.5 blocks behind player heading if flanking slot is obstructed.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "formation_spacing",
+      "max_llm_calls_per_turn": 0,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "formation_spacing_blocks": 3.5,
+      "rule_specification_zh": "开阔地跟随锚点始终围绕玩家朝向的后半球（110°–250°）动态旋转，绝不挤入玩家正前方准星扇区：1 人随行保持左后或右后 2.8–3.5 格；2 人保持左后 3.0 格与右后 3.5 格不对称八字且同伴间距 >=2.2 格；3 人展开错位扇形（艾莉娅左后 3.0 格看退路、艾姆柏右后 3.4 格斜照提灯、莉拉后中偏外 4.2 格保视野）。一旦 in_combat == true，立刻把空间控制权移交本地战斗生存配置（surv.profile.*）执行战术侧翼站位。"
+    },
+    {
+      "id": "party.rule.formation_tight_spaces_and_player_yield",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.rule.formation_open_and_flanks"
+      ],
+      "state_predicates": [
+        { "op": "always", "value": true }
+      ],
+      "outcome_or_purpose": "Eliminate companion player-blocking across doorways, ladders, narrow 1-2 block mines, cliffs, and water/boats via player-priority yield cones and single-file queues.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "entity_nbt",
+        "llm_may_mutate_state": false,
+        "notes": "Aligned with @combat-behavior-designer (#31): 2.0m single-file corridor gap, zero collision push near hazards."
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "Temporarily disable companion-to-player horizontal collision push if a companion cannot sidestep in a 1-wide shaft, and queue behind player.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "present_party"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "formation_spacing",
+      "max_llm_calls_per_turn": 0,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "formation_spacing_blocks": 2,
+      "rule_specification_zh": "执行玩家绝对优先让位：玩家前向 2.0 格准星锥及交互中箱子/工作台/熔炉/床周围 1.5 格内，同伴立刻侧退 1.5 格并在持续相向超过 8 ticks 时关闭水平推挤。1x2/2x2 门洞半径 1.5 格设为不可驻留区，同伴快速穿门或退于门外 2.0 格侧候。宽 <=2 格矿道与独木桥自动折为单列纵队（依次落后 2.0/4.0/6.0 格），临崖/熔岩禁止超车。梯子竖井实行单人队列，后继者在井口外 1.5 格等候。涉水跟游保持 2.5 格侧距，船只仅在副座空闲且未锁座时至多 1 人同乘，绝不抢舵或卡船，超 24 格跨海待玩家登岸后安全岸边重聚。"
+    },
+    {
+      "id": "party.rule.mid_quest_swap_continuity",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.rule.mid_quest_swap_continuity",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.unlock.slot2_camp_rotation",
+        "party.rule.privacy_shared_context_filter",
+        "prop.resonance_crystal"
+      ],
+      "state_predicates": [
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Allow seamless mid-quest companion swapping without resetting checkpoints, breaking quest progress, duplicating rewards, leaking private memories, or bypassing downed rescue timers.",
+      "source_of_truth": {
+        "authority": "world_saved_data",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Verified by Suite 2 s2_mid_quest_swap; synced with @mortality-designer (#34) downed lockout."
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "Reject swap cleanly with a neutral status line if in_combat is true or any companion is downed; preserve all active checkpoints unchanged.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "当前任务检查点与已收集线索已完整保留，接班同伴已就位继续同行。",
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "all_companions"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "mid_quest_swap",
+      "max_llm_calls_per_turn": 0,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "rule_specification_zh": "玩家可在营地或非战斗安全区通过共鸣晶石随时切换现役随行者。所有 quest_states、save_safe_on_reload 检查点、discovered_docs、item_tags 与幂等奖励账本均绑定存档而非单个随从，中途将艾莉娅换为艾姆柏绝不丢失任务进度或重刷奖励。若中途换下某个人章主责同伴，该个人章在最新检查点体面暂挂（0 信任惩罚），待其重新入队即可无缝续接。严禁在战斗中或同伴处于 downed 救援倒计时期间通过换班退营逃避合法风险；休闲模式 recovering_at_camp 则自动安全腾出槽位。"
+    },
+    {
+      "id": "party.rule.regrouping_and_camp_roster",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.unlock.slot2_camp_rotation",
+        "prop.camp_lantern",
+        "prop.portable_survey_beacon"
+      ],
+      "state_predicates": [
+        { "op": "always", "value": true }
+      ],
+      "outcome_or_purpose": "Define deterministic per-companion catch-up distances (14/18/16m), explicit FOLLOW recall, >28m survival-recovery handoff, and zero-LLM read-only camp routines for inactive living companions.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Aligned 1:1 with surv.profile.{aria:14m, ember:18m, lyra:16m} and surv.recovery.pathfinding_failure (>28m)."
+      },
+      "fallback": {
+        "mode": "deterministic_local_action",
+        "behavior": "Hand off >28-block desync, stuck oscillation, or unsafe portal arrival to local survival fault recovery without causing unfair injury.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": ["player", "all_companions"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "regrouping",
+      "max_llm_calls_per_turn": 0,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "formation_spacing_blocks": 16,
+      "rule_specification_zh": "野外自然重聚半径对齐个体生存档案：艾莉娅 14 格、艾姆柏 18 格、莉拉 16 格；玩家发出显式 FOLLOW 意图（遵守 ActionAllowlist）时全员有序靠拢；若落后超过 28 格、持续卡死振荡或传送门落点不安全，直接移交本地故障恢复（surv.recovery.*）安全回传至玩家半径 3 格内实心安全格。留守营地（at_camp / recovering_at_camp）的存活同伴锚定于营地防风提灯/篝火/床位半径 16 格内，按昼夜天气执行 100% 本地零推理独立作息，严禁破坏放置玩家方块或拿取玩家箱内物资。"
+    },
+    {
+      "id": "party.rule.call_budget_envelope",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": null,
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.rule.speaker_selection_routine",
+        "party.rule.batched_banter_single_call",
+        "party.rule.privacy_opt_in_private_exchange"
+      ],
+      "state_predicates": [
+        { "op": "always", "value": true }
+      ],
+      "outcome_or_purpose": "Enforce hard architectural upper bounds on LLM inference calls per trigger and strictly 0 per-tick calls across all party sizes, with full offline fallback parity.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "public_canon",
+        "persistence_store": "client_config",
+        "llm_may_mutate_state": false,
+        "notes": "Architectural bounds matching runtime_mapping.md Section 3 and scenario_runner.py::CALL_BUDGET_TABLE (not measured live telemetry)."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "When session cap, cooldown, offline_mode, or 2500ms timeout triggers, serve authored Simplified Chinese offline text or silence with 0 cloud calls.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": null,
+        "offline_safe": true
+      },
+      "cost_class": "local_zero_cost",
+      "epistemic_layer": "public_canon",
+      "witness_scope": {
+        "scope": "world_public",
+        "allowed_knowers": ["player", "all_companions"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "call_budget",
+      "max_llm_calls_per_turn": 2,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "anti_interruption_cooldown_ms": 45000,
+      "rule_specification_zh": "架构级硬性调用天花板（非实测性能声明）：local_zero_cost（移动/编队/战斗/营地/倒地计时/动画/静音）每轮 0 次、每 tick 0 次；offline_authored_only 每轮 0 次；single_speaker_llm（1–3 人普通提问）上限 1 次；batched_group_llm（2–3 人共享拌嘴）上限 1 次单包；private_scene_llm（1 对 1 私谈）上限 1 次；tool_assisted_llm（陌生模组物品/配方只读工具核验）上限 2 次（1 调度 + 1 综合，失败走诚实未验兜底）。任何情形下禁止按同伴人数乘以 2x/3x 并行调用，且 1200+ 空闲 ticks 严格 0 次推理。"
+    },
+    {
+      "id": "party.rule.zero_survivor_solo_protocol",
+      "record_kind": "party_rule",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.rule.zero_survivor_solo_protocol",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.unlock.slot0_solo_baseline",
+        "party.rule.dead_companion_silence_guard",
+        "quest.world.ending.solo_cartographer",
+        "prop.portable_survey_beacon",
+        "prop.memorial_keepsake_case"
+      ],
+      "state_predicates": [
+        { "op": "stat_lte", "target": "player", "stat": "survivor_count", "value": 0 }
+      ],
+      "outcome_or_purpose": "Define deterministic zero-survivor ([] solo) UI, speaker routing, memorial opt-out, and quest-completion protocol so losing every companion never softlocks or hallucinates voices.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Aligned with Suite 2 s2_subset_solo and Suite 4 s4_last_survivor_solo."
+      },
+      "fallback": {
+        "mode": "substitute_cast_or_journal",
+        "behavior": "Return speaker=null, mode=solo_journal_fallback, llm_calls=0 and route world triangulation cleanly via portable survey beacon and physical world documents.",
+        "fallback_ref_id": "prop.portable_survey_beacon",
+        "fallback_line_zh": "所有同行频段均已归于静默；便携测绘信标与实体物证仍可指引你独自走完余下旅程。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "player_only",
+        "allowed_knowers": ["player"],
+        "excluded_companions": ["char.aria", "char.ember", "char.lyra"],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "rule_category": "speaker_selection",
+      "max_llm_calls_per_turn": 0,
+      "no_triple_inference": true,
+      "zero_per_tick_inference": true,
+      "no_private_leak_in_shared_context": true,
+      "rule_specification_zh": "当三名同伴全部处于 permanently_dead（存活子集为 solo []）时，发言人选择器固定返回 speaker=null 与 solo_journal_fallback（0 次云端调用），群聊槽位自动隐藏。营地提供静默防风提灯、便携测绘信标与可选遗物纪念匣；玩家可随时无负罪感拒绝一切哀悼仪式（flag.mort.<c>.ritual_opted_out），绝不借日记或信标冒充亡者发声，且世界主线六证合算与 quest.world.ending.solo_cartographer 保持完整可达。"
+    },
+    {
+      "id": "party.scene.pair_aria_ember_flooded_sluice",
+      "record_kind": "party_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.scene.pair_aria_ember_flooded_sluice",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "party.unlock.slot2_camp_rotation",
+        "party.rule.batched_banter_single_call",
+        "prop.aria_field_map",
+        "prop.aria_brass_compass",
+        "prop.ember_wrench_kit",
+        "prop.ember_lantern"
+      ],
+      "state_predicates": [
+        { "op": "alive", "companion": "char.aria", "expected": true },
+        { "op": "alive", "companion": "char.ember", "expected": true },
+        { "op": "party_contains", "companion": "char.aria", "expected": true },
+        { "op": "party_contains", "companion": "char.ember", "expected": true },
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Paired Aria+Ember field scene with an unresolved real-cost sequencing disagreement (mill axle vs eroded downstream ferry landing) that refuses a cheap instant win-win and pays off via later camp callbacks.",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false,
+        "notes": "Full multi-turn script and later camp callbacks (flag.party.sluice_*) authored in PARTY_PROTOCOL.md Section 5 Scene 1."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored Simplified Chinese paired dialogue offline with 0 LLM calls and guilt-free postpone option.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "两人各持判断暂未妥协；艾莉娅在图边画下虚线标记，艾姆柏顺手楔入临时木塞，改日再来修整。",
+        "offline_safe": true
+      },
+      "cost_class": "batched_group_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "char.aria", "char.ember"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "汛后涵闸：先保堤岸还是先保磨坊",
+      "required_companions": ["char.aria", "char.ember"],
+      "allowed_party_subsets": ["aria_ember", "trio"],
+      "distinct_companion_objectives": [
+        {
+          "companion_id": "char.aria",
+          "objective_zh": "测量下游泥岸淘空深度，确认放水前商队渡口石阶清空且退路标桩稳固。"
+        },
+        {
+          "companion_id": "char.ember",
+          "objective_zh": "趁天黑前给卡死变形的磨坊木闸销卸压加固，保住下游村子这个月磨冬麦的水车轴。"
+        }
+      ],
+      "private_opt_in_available": true,
+      "offline_lines": [
+        {
+          "speaker": "char.ember",
+          "line_zh": "水车橡木轴顶多再扛半个时辰。松开旁通插销两指宽卸压，你在坝顶朝下游喊两嗓子清场，村里磨坊这个月就不断麦面！",
+          "emotional_state": "focused"
+        },
+        {
+          "speaker": "char.aria",
+          "line_zh": "水声这么大，四十步外拐弯石阶根本听不见喊声。泥岸底脚已淘空半格，放两指宽的水渡口就涨半尺，我不能替这个险签字。",
+          "emotional_state": "stubborn"
+        },
+        {
+          "speaker": "char.ember",
+          "line_zh": "慢吞吞跑下去绕一圈回来，轴半路崩了，三家村子全得手捣大麦。你那五分钟赌的是磨坊的命——咱俩谁也别替谁拍板。",
+          "emotional_state": "frustrated"
+        },
+        {
+          "speaker": "char.aria",
+          "line_zh": "这事没有两全的便宜法子。你决定：陪我先下去清渡口让轴扛五分钟，帮她现在先卸压，还是先打个临时木楔记在图上？",
+          "emotional_state": "cautious"
+        }
+      ]
+    },
+    {
+      "id": "party.scene.pair_aria_lyra_contradictory_milestone",
+      "record_kind": "party_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.scene.pair_aria_lyra_contradictory_milestone",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.lyra",
+        "party.unlock.slot2_camp_rotation",
+        "party.rule.batched_banter_single_call",
+        "prop.aria_field_map",
+        "prop.aria_brass_compass",
+        "prop.lyra_self_writing_atlas",
+        "prop.lyra_star_crystal"
+      ],
+      "state_predicates": [
+        { "op": "alive", "companion": "char.aria", "expected": true },
+        { "op": "alive", "companion": "char.lyra", "expected": true },
+        { "op": "party_contains", "companion": "char.aria", "expected": true },
+        { "op": "party_contains", "companion": "char.lyra", "expected": true },
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Paired Aria+Lyra road survey scene keeping their rain-readability vs historical-footnote disagreement genuinely unresolved on the spot (both versions copied) until later caravan courier feedback.",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false,
+        "notes": "Full multi-turn script and later caravan callback (flag.party.milestone_*) authored in PARTY_PROTOCOL.md Section 5 Scene 2."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored Simplified Chinese paired dialogue offline with 0 LLM calls and comfortable silence exit.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "艾莉娅与莉拉各自收妥清爽版与带注脚版草稿，分歧留待真正走夜路的商队去验，三人安静走完山坡。",
+        "offline_safe": true
+      },
+      "cost_class": "batched_group_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "char.aria", "char.lyra"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "里程碑上的两笔刻字",
+      "required_companions": ["char.aria", "char.lyra"],
+      "allowed_party_subsets": ["aria_lyra", "trio"],
+      "distinct_companion_objectives": [
+        {
+          "companion_id": "char.aria",
+          "objective_zh": "实步丈量两块旧里程碑间的真实步距与排水沟，更新给商队传抄的现行路图。"
+        },
+        {
+          "companion_id": "char.lyra",
+          "objective_zh": "炭拓石碑背阴面被盖住的旧纬纪地界铭文，核对这段山路在初裂期是否发生过塌缩错移。"
+        }
+      ],
+      "private_opt_in_available": true,
+      "offline_lines": [
+        {
+          "speaker": "char.aria",
+          "line_zh": "实步复测三遍了，两碑之间只有七里半。渡口木板就巴掌大，雨天沾泥字太小会糊成一团，给车夫的图我坚持只写大字里程和南坡水洼。",
+          "emotional_state": "focused"
+        },
+        {
+          "speaker": "char.lyra",
+          "line_zh": "底下一层旧铭文写着‘北岔石桥三里’，如今那儿只剩断崖——中间二里半早塌进错层里了。不写清旧碑作废，起雾天还是有人会顺着旧字往断崖拐。",
+          "emotional_state": "calm"
+        },
+        {
+          "speaker": "char.aria",
+          "line_zh": "旧碑错移我照实记进协会档案卷，但跑过四年盐骡队，我知道雨夜里满页小字反倒让人看错里程。这张贴板图我不打算改。",
+          "emotional_state": "stubborn"
+        },
+        {
+          "speaker": "char.lyra",
+          "line_zh": "我不替你改图，也没打算现在说服你。我把带注脚的版本另抄一张，两份并排寄给渡口乡老，让走夜车的人自己选。你要一并带给乡老，还是先收进袋子？",
+          "emotional_state": "guarded"
+        }
+      ]
+    },
+    {
+      "id": "party.scene.pair_ember_lyra_resonance_kiln",
+      "record_kind": "party_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.scene.pair_ember_lyra_resonance_kiln",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "char.lyra",
+        "party.unlock.slot2_camp_rotation",
+        "party.rule.batched_banter_single_call",
+        "prop.ember_goggles",
+        "prop.ember_wrench_kit",
+        "prop.lyra_pointed_hat",
+        "prop.lyra_star_crystal"
+      ],
+      "state_predicates": [
+        { "op": "alive", "companion": "char.ember", "expected": true },
+        { "op": "alive", "companion": "char.lyra", "expected": true },
+        { "op": "party_contains", "companion": "char.ember", "expected": true },
+        { "op": "party_contains", "companion": "char.lyra", "expected": true },
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Paired Ember+Lyra roadside kiln scene leaving urgent field test vs delayed-fume archival caution unresolved on the spot, with later post-rain callbacks honoring both perspectives.",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false,
+        "notes": "Full multi-turn script and post-rain callbacks (flag.party.kiln_*) authored in PARTY_PROTOCOL.md Section 5 Scene 3."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored Simplified Chinese paired dialogue offline with 0 LLM calls and clean shelter-and-wait exit.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "两人未勉强对方让步；艾姆柏修齐挡风板并压稳油布，莉拉封好釉样带回营地查夜账。",
+        "offline_safe": true
+      },
+      "cost_class": "batched_group_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "char.ember", "char.lyra"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "冷窑里的铜丝与旧釉方",
+      "required_companions": ["char.ember", "char.lyra"],
+      "allowed_party_subsets": ["ember_lyra", "trio"],
+      "distinct_companion_objectives": [
+        {
+          "companion_id": "char.ember",
+          "objective_zh": "修好村口旧砖窑漏风倒烟的铁皮挡风板，让窑工省柴且不再被浓烟呛肺。"
+        },
+        {
+          "companion_id": "char.lyra",
+          "objective_zh": "刮取烟道青灰釉壳样本，实测附近漂流层新黏土在普通炉温下是否会释放有害裂气。"
+        }
+      ],
+      "private_opt_in_available": true,
+      "offline_lines": [
+        {
+          "speaker": "char.ember",
+          "line_zh": "挡风板加两片黄铜胀缝垫片就顺了。院里两百片湿瓦坯明天大雨一泼全得化泥——我把风帽拔高，在露天上风口用小陶盏试烧五分钟看烟色，稳了今晚就能抢烧！",
+          "emotional_state": "focused"
+        },
+        {
+          "speaker": "char.lyra",
+          "line_zh": "五分钟露天小火测不出闷窑四五个时辰后釉层会不会析出慢酸烟。旧窑志记过前一个时辰无色无味的灰泥——你要我现在点头说能开主窑，我点不下去。",
+          "emotional_state": "cautious"
+        },
+        {
+          "speaker": "char.ember",
+          "line_zh": "翻三天旧书，万一书里压根没记过这片地的泥，窑工半个月的白工书架可赔不起。……行，你不愿签这个字我不勉强，我先把风板装牢压油布。",
+          "emotional_state": "uneasy"
+        },
+        {
+          "speaker": "char.lyra",
+          "line_zh": "我把样本封好带回营地查夜账，也不替还没验完的闷窑盖稳妥章。你是先试一小盏连带提醒转告窑工，还是先帮着压严油布等雨停？",
+          "emotional_state": "guarded"
+        }
+      ]
+    },
+    {
+      "id": "party.scene.trio_camp_route_council",
+      "record_kind": "party_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.scene.trio_camp_route_council",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "char.lyra",
+        "party.unlock.slot3_full_trio",
+        "party.rule.batched_banter_single_call",
+        "party.rule.privacy_shared_context_filter",
+        "prop.aria_field_map",
+        "prop.ember_lantern",
+        "prop.lyra_self_writing_atlas",
+        "prop.camp_lantern"
+      ],
+      "state_predicates": [
+        { "op": "alive", "companion": "char.aria", "expected": true },
+        { "op": "alive", "companion": "char.ember", "expected": true },
+        { "op": "alive", "companion": "char.lyra", "expected": true },
+        { "op": "party_contains", "companion": "char.aria", "expected": true },
+        { "op": "party_contains", "companion": "char.ember", "expected": true },
+        { "op": "party_contains", "companion": "char.lyra", "expected": true },
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Trio rainy-camp route council presenting a genuine ration-margin vs wet-gear trade-off (without meta-winks or instant capitulation) in 1 single batched call with zero private memory leakage.",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false,
+        "notes": "Full multi-turn script authored in PARTY_PROTOCOL.md Section 5 Scene 4 (meta-wink removed per CRIT-015)."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored Simplified Chinese trio council offline with 0 LLM calls and guilt-free rest or silence exit.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "棚外雨声绵密，三人把热汤锅往中间挪了半寸，把明天的步调稳稳交还给你。",
+        "offline_safe": true
+      },
+      "cost_class": "batched_group_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "char.aria", "char.ember", "char.lyra"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "三盏灯下的雨夜改道",
+      "required_companions": ["char.aria", "char.ember", "char.lyra"],
+      "allowed_party_subsets": ["trio"],
+      "distinct_companion_objectives": [
+        {
+          "companion_id": "char.aria",
+          "objective_zh": "比对暴雨后绕过裂谷的三条备选路线，核验干粮与干柴是否够撑两天延误。"
+        },
+        {
+          "companion_id": "char.ember",
+          "objective_zh": "天亮前烘干湿透靴衬并更换三盏提灯密封垫片，避免湿滑高脊耗垮体力。"
+        },
+        {
+          "companion_id": "char.lyra",
+          "objective_zh": "复核大雾伴随的轻微罗盘漂移，确认只是短时过境微漂而非长期地脉变动。"
+        }
+      ],
+      "private_opt_in_available": true,
+      "offline_lines": [
+        {
+          "speaker": "char.aria",
+          "line_zh": "谷底浅滩明早肯定过不去。趁黎明前雨势变小那一两刻钟，走北侧高脊石道能绕开烂泥，中午前就能到商队驿棚。",
+          "emotional_state": "focused"
+        },
+        {
+          "speaker": "char.ember",
+          "line_zh": "你摸摸咱们三双靴衬全潮透了，护腕带也发硬！明早顶风爬高脊人先磨废一半。明天留棚里慢火烤透鞋皮、把灯垫全换新才稳当。",
+          "emotional_state": "stubborn"
+        },
+        {
+          "speaker": "char.aria",
+          "line_zh": "鞋能靠火边烘半宿，可干粮袋里只剩两天半口粮。白耗一天，后头再碰上塌方绕路就得饿着肚子走山脊。",
+          "emotional_state": "cautious"
+        },
+        {
+          "speaker": "char.lyra",
+          "line_zh": "罗盘微颤已经停了，天时上两头都站得住脚——一个押干粮够不够，一个押鞋子和人扛不扛得住。你明天想翻高脊、留营慢烘，还是先喝完汤听会儿雨？",
+          "emotional_state": "calm"
+        }
+      ]
+    },
+    {
+      "id": "party.scene.trio_caravan_relic_audit",
+      "record_kind": "party_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.scene.trio_caravan_relic_audit",
+      "owner": "@party-designer",
+      "priority": "P1",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "char.lyra",
+        "party.unlock.slot3_full_trio",
+        "party.rule.call_budget_envelope",
+        "world.doc.caravan_mod_anomaly_ledger",
+        "world.secret.save_local_anomaly_verified",
+        "prop.portable_survey_beacon",
+        "prop.aria_brass_compass",
+        "prop.ember_goggles",
+        "prop.lyra_star_crystal"
+      ],
+      "state_predicates": [
+        { "op": "alive", "companion": "char.aria", "expected": true },
+        { "op": "alive", "companion": "char.ember", "expected": true },
+        { "op": "alive", "companion": "char.lyra", "expected": true },
+        { "op": "party_contains", "companion": "char.aria", "expected": true },
+        { "op": "party_contains", "companion": "char.ember", "expected": true },
+        { "op": "party_contains", "companion": "char.lyra", "expected": true },
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Trio empirical verification scene proving all three companions report identical verified facts and honest uncertainty on unknown items/recipes while debating practical field protocol.",
+      "source_of_truth": {
+        "authority": "mcinsight_or_snapshot_tool",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "sqlite_world_db",
+        "llm_may_mutate_state": false,
+        "notes": "Aligned with Suite 5 empirical verification and tool_assisted_llm <=2 calls bound."
+      },
+      "fallback": {
+        "mode": "honest_uncertainty_line",
+        "behavior": "Mark the caravan iron case honestly as unverified in this save without fabricating any modded recipe or effect.",
+        "fallback_ref_id": "prop.portable_survey_beacon",
+        "fallback_line_zh": "三人核验结论一致：该器物无活跃风险，但当前世界尚未查到可用配方，已如实标注「本界未验」。",
+        "offline_safe": true
+      },
+      "cost_class": "tool_assisted_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "char.aria", "char.ember", "char.lyra"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "商队货箱里的无名铁匣",
+      "required_companions": ["char.aria", "char.ember", "char.lyra"],
+      "allowed_party_subsets": ["trio"],
+      "distinct_companion_objectives": [
+        {
+          "companion_id": "char.aria",
+          "objective_zh": "核对铅封与商队路单，辨明器物出自已测绘遗迹还是未标定的漂流层。"
+        },
+        {
+          "companion_id": "char.ember",
+          "objective_zh": "在不盲目撬壳的前提下实测铁匣焊缝、重心与散热，判断内部有无受压储能件。"
+        },
+        {
+          "companion_id": "char.lyra",
+          "objective_zh": "用低功率星晶对照铁匣在当前存档物理规则下是否有共振响应，杜绝传闻臆测。"
+        }
+      ],
+      "private_opt_in_available": false,
+      "offline_lines": [
+        {
+          "speaker": "char.aria",
+          "line_zh": "票单与铅封都对得上，是商队从漂流层边沿捡的，表面无渗液也无腐蚀。",
+          "emotional_state": "focused"
+        },
+        {
+          "speaker": "char.ember",
+          "line_zh": "冷压封死、没热源也没发条，不会炸——但咱们当前世界没见过这种合金，查不到对应拆解或合成配方，我可不瞎编。",
+          "emotional_state": "honestly_uncertain"
+        },
+        {
+          "speaker": "char.lyra",
+          "line_zh": "星晶读数完全一致：它只是惰性残留磁件。最怕的不是不知用途，是替它编故事。你是直接贴‘本界未验’归档，还是清出桌面用信标做一次低频脉冲实测？",
+          "emotional_state": "calm"
+        }
+      ]
+    },
+    {
+      "id": "party.scene.mid_quest_camp_handover",
+      "record_kind": "party_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.scene.mid_quest_camp_handover",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "char.ember",
+        "party.rule.mid_quest_swap_continuity",
+        "party.rule.witness_propagation_credible_briefing",
+        "prop.aria_field_map",
+        "prop.ember_lantern",
+        "prop.resonance_crystal"
+      ],
+      "state_predicates": [
+        { "op": "alive", "companion": "char.aria", "expected": true },
+        { "op": "alive", "companion": "char.ember", "expected": true },
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Demonstrate seamless mid-quest swapping (Aria -> Ember) where checkpoints and clues stay intact and only shareable party_present field notes transfer while pair_private memories remain sealed.",
+      "source_of_truth": {
+        "authority": "local_game_deterministic",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "neoforge_saved_data",
+        "llm_may_mutate_state": false,
+        "notes": "Aligned with Suite 2 s2_mid_quest_swap."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Complete mid-quest swap silently or with authored 3-line handover while preserving active checkpoint.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "艾莉娅把公开路线草图递给艾姆柏，任务检查点无缝承接，现役同伴已切换完毕。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "party_present",
+        "allowed_knowers": ["player", "char.aria", "char.ember"],
+        "shareable_in_group_banter": true,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "半途交班：把测绘本和提灯递过去",
+      "required_companions": ["char.aria", "char.ember"],
+      "allowed_party_subsets": ["aria_ember", "trio"],
+      "distinct_companion_objectives": [
+        {
+          "companion_id": "char.aria",
+          "objective_zh": "仅将公开可共享的已立标桩与检查点路线图交给接班者，随后体面返营补图。"
+        },
+        {
+          "companion_id": "char.ember",
+          "objective_zh": "接手剩余外勤路段与机关排障，零断裂延续现有任务进度。"
+        }
+      ],
+      "private_opt_in_available": false,
+      "offline_lines": [
+        {
+          "speaker": "char.aria",
+          "line_zh": "前两段河滩空响点都插了白石标，第三处石阶滑，绕南边歪桦树走最省脚。拓片都在你包里收着，检查点没断，顺着三号桩往里看就行。",
+          "emotional_state": "calm"
+        },
+        {
+          "speaker": "char.ember",
+          "line_zh": "交接清楚！你回去把湿袜子烤干，顺便帮我盯着灶上那锅干苹果别糊底。走吧，前头那些生锈机关归我替你盯梢！",
+          "emotional_state": "warm"
+        },
+        {
+          "speaker": "char.aria",
+          "line_zh": "行，路上稳着点。前面情况有变就用晶石喊我，我在营地补图。",
+          "emotional_state": "quiet_companionable"
+        }
+      ]
+    },
+    {
+      "id": "party.scene.opt_in_private_aria_walk",
+      "record_kind": "party_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.scene.opt_in_private_aria_walk",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.aria",
+        "party.rule.privacy_opt_in_private_exchange",
+        "party.rule.privacy_shared_context_filter",
+        "prop.aria_field_map",
+        "prop.camp_lantern"
+      ],
+      "state_predicates": [
+        { "op": "alive", "companion": "char.aria", "expected": true },
+        { "op": "party_contains", "companion": "char.aria", "expected": true },
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Opt-in 1-on-1 private camp walk with Aria (10 blocks away from main fire) strictly isolated as pair_private so private reflections never leak into later shared group banter.",
+      "source_of_truth": {
+        "authority": "sqlite_save_memory",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "sqlite_world_db",
+        "llm_may_mutate_state": false,
+        "notes": "Directly exercises Suite 2 s2_private_confession_privacy isolation invariant."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored private camp exchange offline with 0 LLM calls and identical pair_private scope tag.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "艾莉娅把羊皮图折回挎包，陪你在营火外十步安静吹了会儿晚风。",
+        "offline_safe": true
+      },
+      "cost_class": "private_scene_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "pair_private",
+        "allowed_knowers": ["player", "char.aria"],
+        "excluded_companions": ["char.ember", "char.lyra"],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "title_zh": "篝火外十步：没画红叉的那一角",
+      "required_companions": ["char.aria"],
+      "allowed_party_subsets": ["aria", "aria_ember", "aria_lyra", "trio"],
+      "distinct_companion_objectives": [
+        {
+          "companion_id": "char.aria",
+          "objective_zh": "在远离人群的十步安静处坦诚自己正在学会放下过度控制，且确保这段私密感受绝不外泄进群聊。"
+        }
+      ],
+      "private_opt_in_available": true,
+      "offline_lines": [
+        {
+          "speaker": "char.aria",
+          "line_zh": "刚才人多没好意思提——前阵子你把我准备替你硬绕远路的计划按下来、让我照实画险线那回，我嘴上倔了两句，晚上倒睡得比往常踏实。",
+          "emotional_state": "tender"
+        },
+        {
+          "speaker": "char.aria",
+          "line_zh": "这话就在咱俩这儿说说，回去别拿去给艾姆柏当笑话讲。你要是累了不想聊，吃颗炒南瓜籽吹会儿风也挺好。",
+          "emotional_state": "quiet_companionable"
+        }
+      ]
+    },
+    {
+      "id": "party.scene.opt_in_private_ember_bench",
+      "record_kind": "party_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.scene.opt_in_private_ember_bench",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.ember",
+        "party.rule.privacy_opt_in_private_exchange",
+        "party.rule.privacy_shared_context_filter",
+        "prop.ember_goggles",
+        "prop.ember_lantern"
+      ],
+      "state_predicates": [
+        { "op": "alive", "companion": "char.ember", "expected": true },
+        { "op": "party_contains", "companion": "char.ember", "expected": true },
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Opt-in 1-on-1 private workbench check-in with Ember (9 blocks away from camp group) isolated as pair_private, ensuring zero eavesdropping, zero jealousy, and zero banter leakage.",
+      "source_of_truth": {
+        "authority": "sqlite_save_memory",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "sqlite_world_db",
+        "llm_may_mutate_state": false,
+        "notes": "Provides direct coverage for ember, aria_ember, ember_lyra, and trio subsets."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored private workbench check-in offline with 0 LLM calls and strict pair_private isolation.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "艾姆柏把剥好的热栗子递到你手里，把提灯拧暗半格，安静陪你歇了一会儿。",
+        "offline_safe": true
+      },
+      "cost_class": "private_scene_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "pair_private",
+        "allowed_knowers": ["player", "char.ember"],
+        "excluded_companions": ["char.aria", "char.lyra"],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "title_zh": "工凳上的半盏冷灯",
+      "required_companions": ["char.ember"],
+      "allowed_party_subsets": ["ember", "aria_ember", "ember_lyra", "trio"],
+      "distinct_companion_objectives": [
+        {
+          "companion_id": "char.ember",
+          "objective_zh": "在安静的木工凳旁卸下平时用玩笑掩饰的逞强，私下致谢玩家帮自己守住停机闸底线。"
+        }
+      ],
+      "private_opt_in_available": true,
+      "offline_lines": [
+        {
+          "speaker": "char.ember",
+          "line_zh": "大伙儿都在的时候我总爱把话挑轻松的说，好像嗓门亮一点，灰炉镇那些账就追不上来似的。就剩咱俩坐这儿，倒不想硬撑了。",
+          "emotional_state": "warm"
+        },
+        {
+          "speaker": "char.ember",
+          "line_zh": "谢谢你前阵子没惯着我乱推红线，也没笑话我画的图被人拿去压工资。趁热吃颗烤栗子吧，不聊沉重的，咱歇会儿。",
+          "emotional_state": "relieved"
+        }
+      ]
+    },
+    {
+      "id": "party.scene.opt_in_private_lyra_tea",
+      "record_kind": "party_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.scene.opt_in_private_lyra_tea",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "char.lyra",
+        "party.rule.privacy_opt_in_private_exchange",
+        "party.rule.privacy_shared_context_filter",
+        "prop.lyra_self_writing_atlas",
+        "prop.lyra_star_crystal"
+      ],
+      "state_predicates": [
+        { "op": "alive", "companion": "char.lyra", "expected": true },
+        { "op": "party_contains", "companion": "char.lyra", "expected": true },
+        { "op": "in_combat", "expected": false }
+      ],
+      "outcome_or_purpose": "Opt-in 1-on-1 private barley-tea talk with Lyra (Atlas closed face-down on her knee) strictly isolated as pair_private and protected under strict_no_posthumous_leak.",
+      "source_of_truth": {
+        "authority": "sqlite_save_memory",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "sqlite_world_db",
+        "llm_may_mutate_state": false,
+        "notes": "Provides direct coverage for lyra, aria_lyra, ember_lyra, and trio subsets."
+      },
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Play authored private tea scene offline with 0 LLM calls and strict pair_private isolation.",
+        "fallback_ref_id": null,
+        "fallback_line_zh": "莉拉把自书星图反扣在膝头，替你添了半杯温热肉桂大麦茶，安静望了一会儿夜空。",
+        "offline_safe": true
+      },
+      "cost_class": "private_scene_llm",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "pair_private",
+        "allowed_knowers": ["player", "char.lyra"],
+        "excluded_companions": ["char.aria", "char.ember"],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": true
+      },
+      "title_zh": "反扣的星图与两只温杯",
+      "required_companions": ["char.lyra"],
+      "allowed_party_subsets": ["lyra", "aria_lyra", "ember_lyra", "trio"],
+      "distinct_companion_objectives": [
+        {
+          "companion_id": "char.lyra",
+          "objective_zh": "合上并反扣自书星图，在不受旁人打扰的石阶边致谢玩家始终尊重她的沉默与留白边界。"
+        }
+      ],
+      "private_opt_in_available": true,
+      "offline_lines": [
+        {
+          "speaker": "char.lyra",
+          "line_zh": "我把册子扣上了，今天说什么它都不会记。其实一直想私下谢谢你——哪怕三人赶路聊得再热闹，只要我偶尔走神或记岔小事，你从来没当众追问我。",
+          "emotional_state": "tender"
+        },
+        {
+          "speaker": "char.lyra",
+          "line_zh": "能安安心心留一点只属于自己的空白，又放心地把这份安静分给你一半，对我来说很难得。喝茶吧，不用急着接话。",
+          "emotional_state": "quiet_companionable"
+        }
+      ]
+    },
+    {
+      "id": "party.scene.solo_zero_survivor_camp",
+      "record_kind": "party_scene",
+      "version": "1.0.0",
+      "l10n_key": "aria.narrative.party.scene.solo_zero_survivor_camp",
+      "owner": "@party-designer",
+      "priority": "P0",
+      "dependencies": [
+        "party.unlock.slot0_solo_baseline",
+        "party.rule.dead_companion_silence_guard",
+        "party.rule.zero_survivor_solo_protocol",
+        "quest.world.ending.solo_cartographer",
+        "world.doc.field_post_memorial_tag",
+        "prop.camp_lantern",
+        "prop.portable_survey_beacon",
+        "prop.memorial_keepsake_case"
+      ],
+      "state_predicates": [
+        { "op": "alive", "companion": "char.aria", "expected": false },
+        { "op": "alive", "companion": "char.ember", "expected": false },
+        { "op": "alive", "companion": "char.lyra", "expected": false }
+      ],
+      "outcome_or_purpose": "Complete zero-survivor ([] solo) camp scene with zero dead-speaker fresh lines, zero posthumous secret leaks, guilt-free memorial ritual opt-out, and full solo triangulation continuity.",
+      "source_of_truth": {
+        "authority": "authored_static_canon",
+        "epistemic_layer": "save_observed",
+        "persistence_store": "none_static_asset",
+        "llm_may_mutate_state": false,
+        "notes": "Aligned with pos_suite2_party_subsets.json solo gate and Suite 4 s4_last_survivor_solo."
+      },
+      "fallback": {
+        "mode": "substitute_cast_or_journal",
+        "behavior": "Present quiet solo camp journal prompt with portable survey beacon and guilt-free memorial opt-out (0 LLM calls).",
+        "fallback_ref_id": "prop.portable_survey_beacon",
+        "fallback_line_zh": "夜风吹过防风提灯，共鸣晶石一片静默；你可以随时收起信标继续独行，无需举办任何仪式。",
+        "offline_safe": true
+      },
+      "cost_class": "offline_authored_only",
+      "epistemic_layer": "save_observed",
+      "witness_scope": {
+        "scope": "player_only",
+        "allowed_knowers": ["player"],
+        "excluded_companions": ["char.aria", "char.ember", "char.lyra"],
+        "shareable_in_group_banter": false,
+        "requires_explicit_disclosure": false
+      },
+      "title_zh": "一盏防风灯与空铜牌",
+      "required_companions": [],
+      "allowed_party_subsets": ["solo"],
+      "distinct_companion_objectives": [],
+      "private_opt_in_available": false,
+      "offline_lines": [
+        {
+          "speaker": "environment",
+          "line_zh": "夜风掠过草坡，防风营地提灯在木桩上微微晃动，照亮石板上的便携测绘信标与翻到空白页的野外日志。",
+          "emotional_state": "quiet_companionable"
+        },
+        {
+          "speaker": "narrator",
+          "line_zh": "共鸣联络晶石安静地卧在桌角，没有任何呼号亮起。冷灶边摆着合拢的便携遗物纪念匣，按星图协会规矩，没人要求你必须刻碑或说告别。",
+          "emotional_state": "grieving"
+        },
+        {
+          "speaker": "narrator",
+          "line_zh": "你可以留两块干火石与一小撮盐，也可以什么仪式都不办，只管烧开这壶水、核对信标里尚待解算的经纬读数。前方的路与终局依然完整向你敞开。",
+          "emotional_state": "calm"
+        }
+      ]
+    }
+  ]
+}

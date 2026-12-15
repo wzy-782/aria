@@ -1,0 +1,32 @@
+{
+  "records": [
+    {
+      "id": "quest.world.loop_entry",
+      "record_type": "quest_node",
+      "is_entry": true,
+      "next_ids": ["quest.world.loop_a"],
+      "offline_lines": ["进入任务分支。"],
+      "location_substitutes": ["portable_camp"],
+      "cast_replacements": {"fallback": "solo_field_journal"},
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    },
+    {
+      "id": "quest.world.loop_a",
+      "record_type": "quest_node",
+      "next_ids": ["quest.world.loop_b"],
+      "offline_lines": ["无出口循环节点A。"],
+      "location_substitutes": ["portable_camp"],
+      "cast_replacements": {"fallback": "solo_field_journal"},
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    },
+    {
+      "id": "quest.world.loop_b",
+      "record_type": "quest_node",
+      "next_ids": ["quest.world.loop_a"],
+      "offline_lines": ["无出口循环节点B，跳回节点A构成死循环软锁。"],
+      "location_substitutes": ["portable_camp"],
+      "cast_replacements": {"fallback": "solo_field_journal"},
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    }
+  ]
+}

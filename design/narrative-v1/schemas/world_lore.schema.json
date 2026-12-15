@@ -1,0 +1,486 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aria.local/schemas/narrative-v1/world_lore.schema.json",
+  "title": "Aria Narrative v1.0.0 World Lore & Master Secret Registry Schema",
+  "description": "Validates world eras, factions, lore entries, discoverable in-world documents (letters/field notes/contradictory accounts), and the Master Secret Registry with strict epistemic separation and solo-resolvable clue trails.",
+  "oneOf": [
+    { "$ref": "#/$defs/WorldLoreBundle" },
+    { "$ref": "#/$defs/EraRecord" },
+    { "$ref": "#/$defs/FactionRecord" },
+    { "$ref": "#/$defs/LoreEntryRecord" },
+    { "$ref": "#/$defs/InWorldDocumentRecord" },
+    { "$ref": "#/$defs/SecretRecord" }
+  ],
+  "$defs": {
+    "WorldLoreBundle": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "eras",
+        "factions",
+        "lore_entries",
+        "documents",
+        "secrets"
+      ],
+      "properties": {
+        "schema_version": { "$ref": "common.schema.json#/$defs/SchemaVersionV1" },
+        "collection_id": { "$ref": "common.schema.json#/$defs/StableId" },
+        "eras": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/EraRecord" },
+          "minItems": 1
+        },
+        "factions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/FactionRecord" },
+          "minItems": 1
+        },
+        "lore_entries": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/LoreEntryRecord" },
+          "minItems": 1
+        },
+        "documents": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/InWorldDocumentRecord" },
+          "minItems": 1
+        },
+        "secrets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SecretRecord" },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "EraRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "title_zh",
+        "order_index",
+        "time_span_zh",
+        "summary_zh",
+        "contested_accounts_zh",
+        "physical_traces_zh",
+        "associated_dimensions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^world\\.era\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+          "maxLength": 128
+        },
+        "record_kind": { "const": "world_era" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/Predicate" }
+        },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "title_zh": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "order_index": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "time_span_zh": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summary_zh": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "contested_accounts_zh": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 2, "maxLength": 600 },
+          "minItems": 1
+        },
+        "physical_traces_zh": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 2, "maxLength": 400 },
+          "minItems": 1
+        },
+        "associated_dimensions": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 2, "maxLength": 128 },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "FactionRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "name_zh",
+        "faction_type",
+        "charter_and_ethics_zh",
+        "ranks",
+        "stance_on_rift_zh",
+        "stance_on_anomalies_zh",
+        "ordinary_livelihoods_zh",
+        "companion_ties"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^world\\.faction\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+          "maxLength": 128
+        },
+        "record_kind": { "const": "world_faction" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/Predicate" }
+        },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "name_zh": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "faction_type": {
+          "type": "string",
+          "enum": ["society", "guild", "settlement", "splinter", "rival", "informal"]
+        },
+        "charter_and_ethics_zh": { "type": "string", "minLength": 10, "maxLength": 1600 },
+        "ranks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["rank_id", "title_zh", "duties_zh"],
+            "properties": {
+              "rank_id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+              "title_zh": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "duties_zh": { "type": "string", "minLength": 2, "maxLength": 400 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "stance_on_rift_zh": { "type": "string", "minLength": 4, "maxLength": 800 },
+        "stance_on_anomalies_zh": { "type": "string", "minLength": 4, "maxLength": 800 },
+        "ordinary_livelihoods_zh": { "type": "string", "minLength": 4, "maxLength": 800 },
+        "companion_ties": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["companion_id", "tie_summary_zh"],
+            "properties": {
+              "companion_id": { "$ref": "common.schema.json#/$defs/CompanionId" },
+              "tie_summary_zh": { "type": "string", "minLength": 2, "maxLength": 400 }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "LoreEntryRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "title_zh",
+        "category",
+        "body_zh",
+        "requires_third_party_mod",
+        "contradicted_by",
+        "related_secrets",
+        "solo_resolvable_clue"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^world\\.lore\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+          "maxLength": 128
+        },
+        "record_kind": { "const": "world_lore" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/Predicate" }
+        },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "title_zh": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "chronology",
+            "rift_theory",
+            "society_law",
+            "anomaly_science",
+            "dimension",
+            "folklore",
+            "taboo",
+            "livelihood",
+            "mystery_clue"
+          ]
+        },
+        "body_zh": { "type": "string", "minLength": 10, "maxLength": 2500 },
+        "requires_third_party_mod": { "type": "boolean", "const": false },
+        "observed_anomaly_rule_zh": { "type": "string", "maxLength": 600 },
+        "contradicted_by": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/StableId" },
+          "uniqueItems": true
+        },
+        "related_secrets": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/StableId" },
+          "uniqueItems": true
+        },
+        "solo_resolvable_clue": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "InWorldDocumentRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "title_zh",
+        "doc_kind",
+        "author_in_world_zh",
+        "reliability",
+        "discovery_locations_generic",
+        "portable_fallback_delivery_zh",
+        "text_zh",
+        "contradicts_doc_ids",
+        "clue_tags",
+        "unlocks_secret_ids",
+        "solo_discoverable",
+        "requires_third_party_mod"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^world\\.doc\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+          "maxLength": 128
+        },
+        "record_kind": { "const": "world_document" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/Predicate" }
+        },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "title_zh": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "doc_kind": {
+          "type": "string",
+          "enum": [
+            "letter",
+            "field_note",
+            "society_memo",
+            "ledger",
+            "folk_pamphlet",
+            "contradictory_report",
+            "damaged_journal",
+            "survey_sketch"
+          ]
+        },
+        "author_in_world_zh": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "author_actor_id": {
+          "anyOf": [
+            { "$ref": "common.schema.json#/$defs/SpeakerId" },
+            { "type": "null" }
+          ]
+        },
+        "reliability": {
+          "type": "string",
+          "enum": [
+            "verified_observation",
+            "eyewitness_biased",
+            "rumor",
+            "deliberate_omission",
+            "disputed"
+          ]
+        },
+        "discovery_locations_generic": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 2, "maxLength": 160 },
+          "minItems": 1
+        },
+        "portable_fallback_delivery_zh": { "type": "string", "minLength": 4, "maxLength": 400 },
+        "text_zh": { "type": "string", "minLength": 20, "maxLength": 4000 },
+        "contradicts_doc_ids": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/StableId" },
+          "uniqueItems": true
+        },
+        "clue_tags": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "uniqueItems": true
+        },
+        "unlocks_secret_ids": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/StableId" },
+          "uniqueItems": true
+        },
+        "solo_discoverable": { "type": "boolean" },
+        "requires_third_party_mod": { "type": "boolean", "const": false }
+      },
+      "additionalProperties": false
+    },
+    "SecretRecord": {
+      "type": "object",
+      "required": [
+        "id",
+        "record_kind",
+        "version",
+        "l10n_key",
+        "owner",
+        "priority",
+        "dependencies",
+        "state_predicates",
+        "outcome_or_purpose",
+        "source_of_truth",
+        "fallback",
+        "cost_class",
+        "epistemic_layer",
+        "witness_scope",
+        "title_zh",
+        "truth_summary_zh",
+        "public_misconception_zh",
+        "initial_knowers",
+        "reveal_conditions",
+        "reveal_consequences",
+        "consequences_summary_zh",
+        "solo_resolvable",
+        "solo_reveal_path_zh",
+        "linked_companion_arcs",
+        "dead_companion_policy"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^world\\.secret\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+          "maxLength": 128
+        },
+        "record_kind": { "const": "world_secret" },
+        "version": { "$ref": "common.schema.json#/$defs/RecordVersion" },
+        "l10n_key": { "$ref": "common.schema.json#/$defs/L10nKey" },
+        "owner": { "$ref": "common.schema.json#/$defs/OwnerRole" },
+        "priority": { "$ref": "common.schema.json#/$defs/Priority" },
+        "dependencies": { "$ref": "common.schema.json#/$defs/DependencyList" },
+        "state_predicates": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/Predicate" }
+        },
+        "outcome_or_purpose": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "source_of_truth": { "$ref": "common.schema.json#/$defs/SourceOfTruth" },
+        "fallback": { "$ref": "common.schema.json#/$defs/FallbackSpec" },
+        "cost_class": { "$ref": "common.schema.json#/$defs/CostClass" },
+        "epistemic_layer": { "$ref": "common.schema.json#/$defs/EpistemicLayer" },
+        "witness_scope": { "$ref": "common.schema.json#/$defs/WitnessScope" },
+        "title_zh": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "truth_summary_zh": { "type": "string", "minLength": 10, "maxLength": 1600 },
+        "public_misconception_zh": { "type": "string", "minLength": 4, "maxLength": 800 },
+        "initial_knowers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(author_only|public_world|all_companions|player|char\\.(aria|ember|lyra)|world\\.faction\\.[a-z0-9_]+|npc\\.[a-z0-9_]+)$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "reveal_conditions": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/Predicate" },
+          "minItems": 1
+        },
+        "reveal_consequences": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/EffectOp" },
+          "minItems": 1
+        },
+        "consequences_summary_zh": { "type": "string", "minLength": 6, "maxLength": 1000 },
+        "solo_resolvable": { "type": "boolean" },
+        "solo_reveal_path_zh": { "type": "string", "minLength": 6, "maxLength": 800 },
+        "linked_companion_arcs": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/$defs/CompanionId" },
+          "uniqueItems": true
+        },
+        "dead_companion_policy": { "type": "string", "minLength": 6, "maxLength": 500 }
+      },
+      "additionalProperties": false
+    }
+  }
+}
