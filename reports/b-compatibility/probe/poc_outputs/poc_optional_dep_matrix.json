@@ -1,0 +1,401 @@
+{
+  "urlClassLoaderDetection_withoutModJars": {
+    "createPresent": false,
+    "mekanismPresent": false
+  },
+  "urlClassLoaderDetection_withRealModJars": {
+    "createPresent": true,
+    "mekanismPresent": true
+  },
+  "codecDisabled_optionalAdapterPresent": {
+    "generation": 10,
+    "executionMode": "standalone_path_a_common_probe",
+    "totalRecipes": 3,
+    "supportedCount": 0,
+    "partialCount": 3,
+    "unsupportedCount": 0,
+    "recipes": [
+      {
+        "id": "create:crushing/raw_copper",
+        "recipeType": "create:crushing",
+        "modNamespace": "create",
+        "source": "mod:mod/create",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "supportLevel": "PARTIAL",
+        "extractionPath": "optional_mod_adapter:create",
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "idOrTag": "c:raw_materials/copper",
+            "countOrAmount": 1,
+            "unit": "item",
+            "alternatives": [
+              "minecraft:raw_copper"
+            ],
+            "customOrUnsupported": false,
+            "unsupportedReason": ""
+          }
+        ],
+        "outputs": [
+          {
+            "kind": "ITEM",
+            "itemOrFluidId": "create:crushed_raw_copper",
+            "countOrAmount": 1,
+            "chance": 1.0,
+            "unit": "item",
+            "components": {},
+            "dynamicOrEmpty": false
+          },
+          {
+            "kind": "ITEM",
+            "itemOrFluidId": "create:experience_nugget",
+            "countOrAmount": 1,
+            "chance": 0.75,
+            "unit": "item",
+            "components": {},
+            "dynamicOrEmpty": false
+          }
+        ],
+        "mechanics": {
+          "processing_time": 400
+        },
+        "unsupportedMechanics": [
+          "machine_specific:create:crushing",
+          "chance_based_output",
+          "kinetic_energy"
+        ],
+        "missingFields": [
+          "recipe_codec_disabled",
+          "machine_kinetic_rpm_minimum",
+          "machine_stress_su_impact"
+        ]
+      },
+      {
+        "id": "create:mixing/brass_ingot",
+        "recipeType": "create:mixing",
+        "modNamespace": "create",
+        "source": "mod:mod/create",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "supportLevel": "PARTIAL",
+        "extractionPath": "optional_mod_adapter:create",
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "idOrTag": "c:ingots/copper",
+            "countOrAmount": 1,
+            "unit": "item",
+            "alternatives": [
+              "minecraft:copper_ingot"
+            ],
+            "customOrUnsupported": false,
+            "unsupportedReason": ""
+          },
+          {
+            "slotIndex": 1,
+            "kind": "TAG",
+            "idOrTag": "c:ingots/zinc",
+            "countOrAmount": 1,
+            "unit": "item",
+            "alternatives": [
+              "create:zinc_ingot"
+            ],
+            "customOrUnsupported": false,
+            "unsupportedReason": ""
+          }
+        ],
+        "outputs": [
+          {
+            "kind": "ITEM",
+            "itemOrFluidId": "create:brass_ingot",
+            "countOrAmount": 2,
+            "chance": 1.0,
+            "unit": "item",
+            "components": {},
+            "dynamicOrEmpty": false
+          }
+        ],
+        "mechanics": {
+          "heat_requirement": "heated"
+        },
+        "unsupportedMechanics": [
+          "machine_specific:create:mixing",
+          "heat_required",
+          "kinetic_energy"
+        ],
+        "missingFields": [
+          "recipe_codec_disabled",
+          "machine_kinetic_rpm_minimum",
+          "machine_stress_su_impact",
+          "machine_placement_basin_below_processor"
+        ]
+      },
+      {
+        "id": "mekanism:metallurgic_infusing/alloy/infused",
+        "recipeType": "mekanism:metallurgic_infusing",
+        "modNamespace": "mekanism",
+        "source": "mod:mod/mekanism",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "supportLevel": "PARTIAL",
+        "extractionPath": "optional_mod_adapter:mekanism",
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "idOrTag": "c:ingots/copper",
+            "countOrAmount": 1,
+            "unit": "item",
+            "alternatives": [
+              "minecraft:copper_ingot"
+            ],
+            "customOrUnsupported": false,
+            "unsupportedReason": ""
+          },
+          {
+            "slotIndex": 1,
+            "kind": "CHEMICAL",
+            "idOrTag": "#mekanism:redstone",
+            "countOrAmount": 10,
+            "unit": "chemical_mb",
+            "alternatives": [],
+            "customOrUnsupported": false,
+            "unsupportedReason": ""
+          }
+        ],
+        "outputs": [
+          {
+            "kind": "ITEM",
+            "itemOrFluidId": "mekanism:alloy_infused",
+            "countOrAmount": 1,
+            "chance": 1.0,
+            "unit": "item",
+            "components": {},
+            "dynamicOrEmpty": false
+          }
+        ],
+        "mechanics": {
+          "per_tick_usage": false
+        },
+        "unsupportedMechanics": [
+          "machine_specific:mekanism:metallurgic_infusing",
+          "gas_or_chemical_mechanics",
+          "energy_required"
+        ],
+        "missingFields": [
+          "recipe_codec_disabled",
+          "machine_energy_fe_per_tick",
+          "machine_side_config"
+        ]
+      }
+    ]
+  },
+  "codecDisabled_optionalAdapterMissing": {
+    "generation": 11,
+    "executionMode": "standalone_path_a_common_probe",
+    "totalRecipes": 3,
+    "supportedCount": 0,
+    "partialCount": 2,
+    "unsupportedCount": 1,
+    "recipes": [
+      {
+        "id": "create:crushing/raw_copper",
+        "recipeType": "create:crushing",
+        "modNamespace": "create",
+        "source": "mod:mod/create",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "supportLevel": "PARTIAL",
+        "extractionPath": "standard_recipe_fallback",
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "idOrTag": "c:raw_materials/copper",
+            "countOrAmount": 1,
+            "unit": "item",
+            "alternatives": [
+              "minecraft:raw_copper"
+            ],
+            "customOrUnsupported": false,
+            "unsupportedReason": ""
+          }
+        ],
+        "outputs": [
+          {
+            "kind": "ITEM",
+            "itemOrFluidId": "create:crushed_raw_copper",
+            "countOrAmount": 1,
+            "chance": 1.0,
+            "unit": "item",
+            "components": {},
+            "dynamicOrEmpty": false
+          }
+        ],
+        "mechanics": {},
+        "unsupportedMechanics": [
+          "machine_specific:create:crushing",
+          "kinetic_energy"
+        ],
+        "missingFields": [
+          "recipe_codec_disabled",
+          "optional_mod_adapter_unavailable:create",
+          "machine_kinetic_rpm_minimum",
+          "machine_stress_su_impact",
+          "heat_requirement",
+          "secondary_chance_outputs",
+          "fluid_ingredients_or_results"
+        ]
+      },
+      {
+        "id": "create:mixing/brass_ingot",
+        "recipeType": "create:mixing",
+        "modNamespace": "create",
+        "source": "mod:mod/create",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "supportLevel": "PARTIAL",
+        "extractionPath": "standard_recipe_fallback",
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "idOrTag": "c:ingots/copper",
+            "countOrAmount": 1,
+            "unit": "item",
+            "alternatives": [
+              "minecraft:copper_ingot"
+            ],
+            "customOrUnsupported": false,
+            "unsupportedReason": ""
+          },
+          {
+            "slotIndex": 1,
+            "kind": "TAG",
+            "idOrTag": "c:ingots/zinc",
+            "countOrAmount": 1,
+            "unit": "item",
+            "alternatives": [
+              "create:zinc_ingot"
+            ],
+            "customOrUnsupported": false,
+            "unsupportedReason": ""
+          }
+        ],
+        "outputs": [
+          {
+            "kind": "ITEM",
+            "itemOrFluidId": "create:brass_ingot",
+            "countOrAmount": 2,
+            "chance": 1.0,
+            "unit": "item",
+            "components": {},
+            "dynamicOrEmpty": false
+          }
+        ],
+        "mechanics": {},
+        "unsupportedMechanics": [
+          "machine_specific:create:mixing",
+          "kinetic_energy"
+        ],
+        "missingFields": [
+          "recipe_codec_disabled",
+          "optional_mod_adapter_unavailable:create",
+          "machine_kinetic_rpm_minimum",
+          "machine_stress_su_impact",
+          "machine_placement_basin_below_processor",
+          "heat_requirement",
+          "secondary_chance_outputs",
+          "fluid_ingredients_or_results"
+        ]
+      },
+      {
+        "id": "mekanism:metallurgic_infusing/alloy/infused",
+        "recipeType": "mekanism:metallurgic_infusing",
+        "modNamespace": "mekanism",
+        "source": "mod:mod/mekanism",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "supportLevel": "UNSUPPORTED",
+        "extractionPath": "standard_recipe_fallback",
+        "inputs": [],
+        "outputs": [
+          {
+            "kind": "ITEM",
+            "itemOrFluidId": "mekanism:alloy_infused",
+            "countOrAmount": 1,
+            "chance": 1.0,
+            "unit": "item",
+            "components": {},
+            "dynamicOrEmpty": false
+          }
+        ],
+        "mechanics": {},
+        "unsupportedMechanics": [
+          "machine_specific:mekanism:metallurgic_infusing",
+          "energy_required",
+          "custom_machine_inputs_unextractable"
+        ],
+        "missingFields": [
+          "recipe_codec_disabled",
+          "optional_mod_adapter_unavailable:mekanism",
+          "machine_energy_fe_per_tick",
+          "machine_side_config",
+          "chemical_input",
+          "per_tick_usage",
+          "inputs_unextractable"
+        ]
+      }
+    ]
+  },
+  "realCodecError_optionalAdapterMissing": {
+    "generation": 12,
+    "executionMode": "standalone_path_a_common_probe",
+    "totalRecipes": 1,
+    "supportedCount": 0,
+    "partialCount": 0,
+    "unsupportedCount": 1,
+    "recipes": [
+      {
+        "id": "mekanism:metallurgic_infusing/alloy/infused",
+        "recipeType": "mekanism:metallurgic_infusing",
+        "modNamespace": "mekanism",
+        "source": "mod:mod/mekanism",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "supportLevel": "UNSUPPORTED",
+        "extractionPath": "standard_recipe_fallback",
+        "inputs": [],
+        "outputs": [
+          {
+            "kind": "ITEM",
+            "itemOrFluidId": "mekanism:alloy_infused",
+            "countOrAmount": 1,
+            "chance": 1.0,
+            "unit": "item",
+            "components": {},
+            "dynamicOrEmpty": false
+          }
+        ],
+        "mechanics": {},
+        "unsupportedMechanics": [
+          "machine_specific:mekanism:metallurgic_infusing",
+          "energy_required",
+          "custom_machine_inputs_unextractable"
+        ],
+        "missingFields": [
+          "recipe_codec_unavailable_or_failed",
+          "optional_mod_adapter_unavailable:mekanism",
+          "machine_energy_fe_per_tick",
+          "machine_side_config",
+          "chemical_input",
+          "per_tick_usage",
+          "inputs_unextractable"
+        ]
+      }
+    ]
+  }
+}

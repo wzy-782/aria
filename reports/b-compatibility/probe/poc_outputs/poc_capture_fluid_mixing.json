@@ -1,0 +1,59 @@
+{
+  "generation": 3,
+  "executionMode": "standalone_path_a_common_probe",
+  "totalRecipes": 1,
+  "supportedCount": 0,
+  "partialCount": 1,
+  "unsupportedCount": 0,
+  "recipes": [
+    {
+      "id": "create:mixing/lava_from_cobble",
+      "recipeType": "create:mixing",
+      "modNamespace": "create",
+      "source": "mod:mod/create",
+      "datapackModifiedOrAdded": false,
+      "overridesVanilla": false,
+      "supportLevel": "PARTIAL",
+      "extractionPath": "recipe_codec",
+      "inputs": [
+        {
+          "slotIndex": 0,
+          "kind": "TAG",
+          "idOrTag": "c:cobblestones",
+          "countOrAmount": 1,
+          "unit": "item",
+          "alternatives": [
+            "minecraft:cobblestone"
+          ],
+          "customOrUnsupported": false,
+          "unsupportedReason": ""
+        }
+      ],
+      "outputs": [
+        {
+          "kind": "FLUID",
+          "itemOrFluidId": "minecraft:lava",
+          "countOrAmount": 50,
+          "chance": 1.0,
+          "unit": "mB",
+          "components": {},
+          "dynamicOrEmpty": false
+        }
+      ],
+      "mechanics": {
+        "heat_requirement": "superheated"
+      },
+      "unsupportedMechanics": [
+        "machine_specific:create:mixing",
+        "fluid_mechanics",
+        "heat_required",
+        "kinetic_energy"
+      ],
+      "missingFields": [
+        "machine_kinetic_rpm_minimum",
+        "machine_stress_su_impact",
+        "machine_placement_basin_below_processor"
+      ]
+    }
+  ]
+}

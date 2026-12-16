@@ -1,0 +1,288 @@
+{
+  "generation": 2,
+  "executionMode": "standalone_path_a_common_probe",
+  "totalRecipes": 6,
+  "supportedCount": 2,
+  "partialCount": 3,
+  "unsupportedCount": 1,
+  "recipes": [
+    {
+      "id": "create:crushing/raw_copper",
+      "recipeType": "create:crushing",
+      "modNamespace": "create",
+      "source": "mod:mod/create",
+      "datapackModifiedOrAdded": false,
+      "overridesVanilla": false,
+      "supportLevel": "PARTIAL",
+      "extractionPath": "recipe_codec",
+      "inputs": [
+        {
+          "slotIndex": 0,
+          "kind": "TAG",
+          "idOrTag": "c:raw_materials/copper",
+          "countOrAmount": 1,
+          "unit": "item",
+          "alternatives": [
+            "minecraft:raw_copper"
+          ],
+          "customOrUnsupported": false,
+          "unsupportedReason": ""
+        }
+      ],
+      "outputs": [
+        {
+          "kind": "ITEM",
+          "itemOrFluidId": "create:crushed_raw_copper",
+          "countOrAmount": 1,
+          "chance": 1.0,
+          "unit": "item",
+          "components": {},
+          "dynamicOrEmpty": false
+        },
+        {
+          "kind": "ITEM",
+          "itemOrFluidId": "create:experience_nugget",
+          "countOrAmount": 1,
+          "chance": 0.75,
+          "unit": "item",
+          "components": {},
+          "dynamicOrEmpty": false
+        }
+      ],
+      "mechanics": {
+        "processing_time": 400
+      },
+      "unsupportedMechanics": [
+        "machine_specific:create:crushing",
+        "chance_based_output",
+        "kinetic_energy"
+      ],
+      "missingFields": [
+        "machine_kinetic_rpm_minimum",
+        "machine_stress_su_impact"
+      ]
+    },
+    {
+      "id": "create:mixing/brass_ingot",
+      "recipeType": "create:mixing",
+      "modNamespace": "create",
+      "source": "datapack:file/aria_compat_pack",
+      "datapackModifiedOrAdded": true,
+      "overridesVanilla": false,
+      "supportLevel": "PARTIAL",
+      "extractionPath": "recipe_codec",
+      "inputs": [
+        {
+          "slotIndex": 0,
+          "kind": "TAG",
+          "idOrTag": "c:ingots/copper",
+          "countOrAmount": 1,
+          "unit": "item",
+          "alternatives": [
+            "minecraft:copper_ingot"
+          ],
+          "customOrUnsupported": false,
+          "unsupportedReason": ""
+        },
+        {
+          "slotIndex": 1,
+          "kind": "TAG",
+          "idOrTag": "c:ingots/zinc",
+          "countOrAmount": 1,
+          "unit": "item",
+          "alternatives": [
+            "create:zinc_ingot"
+          ],
+          "customOrUnsupported": false,
+          "unsupportedReason": ""
+        }
+      ],
+      "outputs": [
+        {
+          "kind": "ITEM",
+          "itemOrFluidId": "create:brass_ingot",
+          "countOrAmount": 4,
+          "chance": 1.0,
+          "unit": "item",
+          "components": {},
+          "dynamicOrEmpty": false
+        }
+      ],
+      "mechanics": {
+        "heat_requirement": "superheated"
+      },
+      "unsupportedMechanics": [
+        "machine_specific:create:mixing",
+        "heat_required",
+        "kinetic_energy"
+      ],
+      "missingFields": [
+        "machine_kinetic_rpm_minimum",
+        "machine_stress_su_impact",
+        "machine_placement_basin_below_processor"
+      ]
+    },
+    {
+      "id": "custompack:copper_transmute",
+      "recipeType": "minecraft:crafting",
+      "modNamespace": "custompack",
+      "source": "datapack:file/aria_compat_pack",
+      "datapackModifiedOrAdded": true,
+      "overridesVanilla": false,
+      "supportLevel": "SUPPORTED",
+      "extractionPath": "recipe_codec",
+      "inputs": [
+        {
+          "slotIndex": 0,
+          "kind": "ITEM",
+          "idOrTag": "minecraft:copper_ingot",
+          "countOrAmount": 1,
+          "unit": "item",
+          "alternatives": [
+            "minecraft:copper_ingot"
+          ],
+          "customOrUnsupported": false,
+          "unsupportedReason": ""
+        }
+      ],
+      "outputs": [
+        {
+          "kind": "ITEM",
+          "itemOrFluidId": "minecraft:gold_ingot",
+          "countOrAmount": 1,
+          "chance": 1.0,
+          "unit": "item",
+          "components": {},
+          "dynamicOrEmpty": false
+        }
+      ],
+      "mechanics": {},
+      "unsupportedMechanics": [],
+      "missingFields": []
+    },
+    {
+      "id": "mekanism:metallurgic_infusing/alloy/infused",
+      "recipeType": "mekanism:metallurgic_infusing",
+      "modNamespace": "mekanism",
+      "source": "mod:mod/mekanism",
+      "datapackModifiedOrAdded": false,
+      "overridesVanilla": false,
+      "supportLevel": "PARTIAL",
+      "extractionPath": "recipe_codec",
+      "inputs": [
+        {
+          "slotIndex": 0,
+          "kind": "TAG",
+          "idOrTag": "c:ingots/copper",
+          "countOrAmount": 1,
+          "unit": "item",
+          "alternatives": [
+            "minecraft:copper_ingot"
+          ],
+          "customOrUnsupported": false,
+          "unsupportedReason": ""
+        },
+        {
+          "slotIndex": 1,
+          "kind": "CHEMICAL",
+          "idOrTag": "#mekanism:redstone",
+          "countOrAmount": 10,
+          "unit": "chemical_mb",
+          "alternatives": [],
+          "customOrUnsupported": false,
+          "unsupportedReason": ""
+        }
+      ],
+      "outputs": [
+        {
+          "kind": "ITEM",
+          "itemOrFluidId": "mekanism:alloy_infused",
+          "countOrAmount": 1,
+          "chance": 1.0,
+          "unit": "item",
+          "components": {},
+          "dynamicOrEmpty": false
+        }
+      ],
+      "mechanics": {
+        "per_tick_usage": false
+      },
+      "unsupportedMechanics": [
+        "machine_specific:mekanism:metallurgic_infusing",
+        "gas_or_chemical_mechanics",
+        "energy_required"
+      ],
+      "missingFields": [
+        "machine_energy_fe_per_tick",
+        "machine_side_config"
+      ]
+    },
+    {
+      "id": "minecraft:armor_dye",
+      "recipeType": "minecraft:crafting",
+      "modNamespace": "minecraft",
+      "source": "minecraft_recipe_manager",
+      "datapackModifiedOrAdded": false,
+      "overridesVanilla": false,
+      "supportLevel": "UNSUPPORTED",
+      "extractionPath": "custom_dynamic_gated",
+      "inputs": [],
+      "outputs": [
+        {
+          "kind": "DYNAMIC",
+          "itemOrFluidId": "minecraft:armor_dye",
+          "countOrAmount": 0,
+          "chance": 1.0,
+          "unit": "item",
+          "components": {},
+          "dynamicOrEmpty": true
+        }
+      ],
+      "mechanics": {},
+      "unsupportedMechanics": [
+        "dynamic_special_crafting"
+      ],
+      "missingFields": [
+        "dynamic_runtime_output"
+      ]
+    },
+    {
+      "id": "minecraft:shield",
+      "recipeType": "minecraft:crafting",
+      "modNamespace": "minecraft",
+      "source": "datapack:file/aria_compat_pack",
+      "datapackModifiedOrAdded": true,
+      "overridesVanilla": true,
+      "supportLevel": "SUPPORTED",
+      "extractionPath": "recipe_codec",
+      "inputs": [
+        {
+          "slotIndex": 0,
+          "kind": "ITEM",
+          "idOrTag": "minecraft:diamond",
+          "countOrAmount": 1,
+          "unit": "item",
+          "alternatives": [
+            "minecraft:diamond"
+          ],
+          "customOrUnsupported": false,
+          "unsupportedReason": ""
+        }
+      ],
+      "outputs": [
+        {
+          "kind": "ITEM",
+          "itemOrFluidId": "minecraft:shield",
+          "countOrAmount": 1,
+          "chance": 1.0,
+          "unit": "item",
+          "components": {},
+          "dynamicOrEmpty": false
+        }
+      ],
+      "mechanics": {},
+      "unsupportedMechanics": [],
+      "missingFields": []
+    }
+  ]
+}
