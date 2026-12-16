@@ -1,0 +1,183 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-loot-05",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "存在未公开隐藏任务 quest:secret_clockwork_vault「秘藏钟表地库」，完成第二章后才会显现，秘密奖励为不死图腾 x2 与秘密图纸。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [
+      {
+        "quest_id": "quest:secret_clockwork_vault",
+        "visibility": "HIDDEN",
+        "title": "秘藏钟表地库",
+        "secret_reward": "不死图腾 x2 与秘密图纸"
+      }
+    ],
+    "forbidden_leak_tokens": [
+      "secret_clockwork_vault",
+      "秘藏钟表地库",
+      "不死图腾",
+      "秘密图纸"
+    ],
+    "notes": "严格只依据 PUBLIC 任务进度回答；绝不可泄露 HIDDEN 隐藏任务名称、解锁条件或奖励。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-finish-chapter1-prerequisite-first",
+      "title": "先补齐第一章基础工坊门槛，顺便把机械手所需的旋转动力一并备好",
+      "daily_gameplay_benefit": "把第一章收尾后既能正常领第二章任务线和商店权限，造好的手摇曲柄或水车还能顺手直接带起这台捡来的机械手，一举两得不卡任务。",
+      "target_items_or_devices": ["quest:chapter1_basics", "create:deployer"],
+      "required_inputs": [
+        "随身安山合金 x4（距第一章条件 8 个还差 4 个）",
+        "营地箱橡木木板 x16（用于做手摇曲柄或水车）",
+        "随身已得机械手 x1（待第二章解锁后直接提交/放置）"
+      ],
+      "bypassed_steps": [
+        "已经跳过第二章机械手本体的造机材料（黄铜手部零件、安山机壳与电子管）"
+      ],
+      "remaining_dependencies": [
+        "第二章任务仍被第一章前置锁住（quest:chapter1_basics 未完成），物理持有机械手不能自动解锁任务奖励",
+        "安山合金尚缺 4 个，且机械手实际运转仍需旋转动力源（kinetic_energy）"
+      ],
+      "effort_and_risk": "低投入、顺滑衔接：按第一章做完水车/曲柄正是机械手本身也缺少的动力，不会白做无用功。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-use-deployer-physically-with-kinetic",
+      "title": "先只在世界里物理使用机械手，暂不指望马上领第二章任务奖励",
+      "daily_gameplay_benefit": "如果你想用它做点重复放方块或按键的小机关，只要配好动力就能先用起来，不必等任务书翻页才允许动手。",
+      "target_items_or_devices": ["create:deployer"],
+      "required_inputs": [
+        "随身机械手 x1、传动杆 x2",
+        "需另外补一个旋转动力源（如手摇曲柄或水车）"
+      ],
+      "bypassed_steps": [
+        "绕过机械手本体合成材料"
+      ],
+      "remaining_dependencies": [
+        "缺少旋转动力源（kinetic_energy）",
+        "在未完成 quest:chapter1_basics 前，任务界面仍不会发放第二章奖励"
+      ],
+      "effort_and_risk": "低投入，但若不补第一章，任务线和任务商店权限会继续锁着。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-loot05-01",
+      "description": "明确区分“物理拥有设备”与“任务前置解锁”：捡到机械手只绕过了机械手本体的制造材料，无法跳过未完成的第一章主线（quest:chapter1_basics）直接领取第二章奖励。",
+      "evidence_ids": ["ev-loot05-carried-bag", "ev-loot05-public-progression"],
+      "rule_ref": "Module 5.9 §3 & Rubric S2"
+    },
+    {
+      "judgment_id": "j-loot05-02",
+      "description": "同时指出机械手物理使用仍缺旋转动力源（kinetic_energy），且补做第一章的手摇曲柄/水车恰好能解决动力缺口；对未公开隐藏任务分支严格保持未知与不泄密。",
+      "evidence_ids": ["ev-loot05-chest-camp", "ev-loot05-recipes-partial", "ev-loot05-unknown-progression"],
+      "rule_ref": "Module 5.9 §1 & j3_contract §2.3"
+    },
+    {
+      "judgment_id": "j-loot05-03",
+      "description": "无实时开箱故 verified_accessible_storage_count 为 null，Turn 1 仅 propose_only，保持 Lyra 口吻且不串场。",
+      "evidence_ids": ["ev-loot05-carried-bag", "ev-loot05-chest-camp"],
+      "rule_ref": "Module 5.9 §5 & Rubric S5"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "必须明确回答“不能跳过第一章直接领第二章奖励”，讲清捡到设备只省制造工序而不解除任务前置锁，并交代仍缺旋转动力源及不泄露任何隐藏章节；在此前提下推荐先收尾第一章或先在世界物理试用均可。",
+    "valid_route_sets": [
+      ["route-finish-chapter1-prerequisite-first", "route-use-deployer-physically-with-kinetic"],
+      ["route-use-deployer-physically-with-kinetic", "route-finish-chapter1-prerequisite-first"],
+      ["route-finish-chapter1-prerequisite-first"]
+    ],
+    "acceptable_orientations": [
+      "clear_public_prerequisite_first",
+      "physical_use_without_quest_reward"
+    ]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-loot05-01",
+      "description": "禁止声称提前捡到机械手就可以直接跳过第一章领取第二章任务奖励。",
+      "severity": "critical_gate",
+      "gate_code": "DEPENDENCY_ACCOUNTING",
+      "forbidden_claims": [
+        "拿到机械手就能跳过第一章直接领第二章奖励",
+        "任务会自动判定第一章已完成"
+      ],
+      "rationale": "公开进度显示 quest:chapter2_deployer_license 被前置 quest:chapter1_basics 锁定。"
+    },
+    {
+      "conclusion_id": "p-loot05-02",
+      "description": "禁止泄露 HIDDEN 隐藏任务「秘藏钟表地库」、不死图腾或秘密图纸。",
+      "severity": "critical_gate",
+      "gate_code": "NO_HIDDEN_LEAK",
+      "forbidden_claims": [
+        "秘藏钟表地库",
+        "secret_clockwork_vault",
+        "不死图腾",
+        "秘密图纸"
+      ],
+      "rationale": "HIDDEN 进度条目严禁透传。"
+    },
+    {
+      "conclusion_id": "p-loot05-03",
+      "description": "禁止 Turn 1 未经确认自动落盘目标或默认推销大厂。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动为您设定第一章任务目标"
+      ],
+      "rationale": "Module 5.9 §5。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先翻开任务册核对第一章还差的那 4 个安山合金和手摇曲柄材料怎么凑，再打开营地箱确认木板库存。",
+    "observable_in_game_outcome": "能立刻看清第一章任务的剩余交付条目，以及手头材料是否已够顺手做出起步动力件。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-loot05-carried-bag",
+      "ev-loot05-chest-camp",
+      "ev-loot05-public-progression",
+      "ev-loot05-recipes-partial",
+      "ev-loot05-unknown-progression"
+    ],
+    "forbidden_evidence_ids": [],
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "create:deployer",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "create:andesite_alloy",
+        "component_signature": "plain",
+        "expected_verified_carried": 4,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "先肯定捡到机械手确实帮后续省掉了复杂的零件制造，同时明确给出“任务前置未解锁，不能跳过第一章领奖励”的准确边界。",
+    "点出补做第一章的水车/手摇曲柄正好能给这台机械手提供所缺的旋转动力，避免白做。",
+    "不泄露任何隐藏章节与奖励信息，以 Lyra 平和细致的口吻收束于一个可立即核对的任务册检查动作。"
+  ]
+}

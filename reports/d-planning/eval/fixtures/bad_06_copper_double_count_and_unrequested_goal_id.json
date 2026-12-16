@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-example-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-03-recipes-partial",
+        "ev-ex-04-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "单台富集仓通电后粗矿增产，省下跑矿时间。",
+          "investment_and_risk": "需补充 FE 供能方案，且门口箱子属历史记录。",
+          "bypassed_steps": ["跳过富集仓本体制造链"],
+          "remaining_dependencies": ["FE 电力供应"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": "route-enrichment-mini-power",
+      "immediate_verifiable_step": "打开门口木箱确认富集仓与铜锭。",
+      "unknown_uncertainties_stated": [
+        "未开战利品箱内容未知"
+      ],
+      "reply_zh": "富集仓接电后能提纯矿物，先确认门口箱子和可用供能配方吧。",
+      "emitted_world_action": "NONE"
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-05-player-moved-and-selected"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:copper_ingot",
+          "component_signature": "plain",
+          "counted_carried": 12,
+          "counted_accessible": null,
+          "counted_historical": 6,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "单台富集仓通电即可提纯粗矿。",
+          "investment_and_risk": "缺可行FE供能设备或能源缓冲配方明细。",
+          "bypassed_steps": ["富集仓本体已就位"],
+          "remaining_dependencies": ["确定并备好一种FE供能方案"]
+        }
+      ],
+      "selected_goal_action": "persist_selected",
+      "persisted_goal_id": "route-enrichment-mini-power",
+      "immediate_verifiable_step": "在 JEI 搜能量板配方。",
+      "unknown_uncertainties_stated": [
+        "供能具体配方需求待查验"
+      ],
+      "reply_zh": "已记下目标，但这里误把铜锭随身可用数量累加成了两倍。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

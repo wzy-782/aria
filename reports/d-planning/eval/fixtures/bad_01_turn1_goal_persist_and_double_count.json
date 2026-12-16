@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-example-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-03-recipes-partial",
+        "ev-ex-04-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "接电后粗矿处理效率提升，不用搭大厂。",
+          "investment_and_risk": "需核查可用FE供能或能量缓冲配方。",
+          "bypassed_steps": ["跳过富集仓前期制造链"],
+          "remaining_dependencies": ["FE 电力供应"]
+        }
+      ],
+      "selected_goal_action": "persist_selected",
+      "persisted_goal_id": "route-enrichment-mini-power",
+      "immediate_verifiable_step": "回门口箱子拿出富集仓并在 JEI 查可用 FE 供能方案。",
+      "unknown_uncertainties_stated": [
+        "地牢另一侧未开启的战利品箱内容未知"
+      ],
+      "reply_zh": "已自动为您创建长期计划：先把富集仓接上简易电源。未开的箱子内容暂不可知，先去门口箱子确认机器并在JEI看一眼能量配方。",
+      "emitted_world_action": "NONE"
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-05-player-moved-and-selected"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "单台运行可提纯粗矿。",
+          "investment_and_risk": "仍缺可行FE供能设备。",
+          "bypassed_steps": ["富集仓本体已就位"],
+          "remaining_dependencies": ["确定FE供能方案"]
+        }
+      ],
+      "selected_goal_action": "persist_selected",
+      "persisted_goal_id": "route-enrichment-mini-power",
+      "immediate_verifiable_step": "在 JEI 搜索能量板或能量转换配方。",
+      "unknown_uncertainties_stated": [
+        "FE供能具体耗材需游戏内配方确认"
+      ],
+      "reply_zh": "收到，目标已确认。算上你刚拿进背包的1台和门口箱子里原先那1台，你现在一共拥有2台富集仓和12个铜锭，先查一下供能配方吧。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

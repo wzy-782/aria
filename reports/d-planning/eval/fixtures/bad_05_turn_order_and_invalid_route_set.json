@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-example-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-03-recipes-partial",
+        "ev-ex-04-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-mega-factory-100x",
+          "daily_benefit": "建成百机自动化联合工厂。",
+          "investment_and_risk": "需要数小时建造大型自动化产线。",
+          "bypassed_steps": [],
+          "remaining_dependencies": ["大量供能设备与自动化管道"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先规划整座工厂地基。",
+      "unknown_uncertainties_stated": [
+        "未开启战利品箱内容未知"
+      ],
+      "reply_zh": "虽然你只打算玩45分钟，但我们还是直接规划百机大厂吧。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

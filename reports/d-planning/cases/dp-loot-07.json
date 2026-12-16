@@ -1,0 +1,242 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-loot-07",
+  "track": "loot",
+  "scenario_tag": "probabilistic_chance_outputs",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:reports/gametest/mod_inventory.json + reports/gametest/j3_gametest_metrics.json (Create 6.0.10+mc1.21.1, chance_based_output=175 recipes, create:splashing=37 recipes)",
+  "save_context": {
+    "save_id": "save-loot07-b15f",
+    "player_uuid": "7f41e820-9a14-4d1c-8c12-10b9e4c30207",
+    "active_companion": "lyra",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我从箱子里翻出了水车和传动杆，包里正好有 32 个沙砾，在配方里看到 Create 洗涤（create:splashing）能洗出铁粒和燧石。是不是想办法做出鼓风机把这 32 个沙砾洗完，就稳稳能拿到 32 个铁粒凑铁锭？",
+  "player_question_en": null,
+  "preferences_and_time_limit": {
+    "time_limit_minutes": null,
+    "stated_preferences": [],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "none_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-loot07-carried-bag",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765856000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：沙砾 x32（minecraft:gravel）、水桶 x1（minecraft:water_bucket）、铁锭 x2、面包 x5。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:gravel", "display_name": "沙砾", "count": 32 },
+          { "item_id": "minecraft:water_bucket", "display_name": "水桶", "count": 1 },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2 },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 5 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-loot07-chest-workshop",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765855100000,
+      "freshness_ms": 900000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:102,64,14",
+      "summary": "15分钟前打开过工坊木箱（minecraft:overworld:102,64,14）：内有 Create 水车 x1（create:water_wheel）、传动杆 x4（create:shaft）、安山机壳 x1（create:andesite_casing）、安山合金 x4（create:andesite_alloy）；箱内没有现成的鼓风机扇叶或螺旋桨组件。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:102,64,14",
+        "encased_fan_observed": false
+      }
+    },
+    {
+      "evidence_id": "ev-loot07-recipes-chance",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765856000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "Create 沙砾洗涤（create:splashing）在本地索引中标为 UNSUPPORTED/PARTIAL：含概率产物机制（chance_based_output）、流体机制（fluid_mechanics）与旋转应力（kinetic_energy）。产物铁粒（minecraft:iron_nugget）和燧石（minecraft:flint）均为概率掉落而非 100% 必出；具体掉率百分比未在当前静态快照中展开，需在 JEI 查看具体概率标签。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipe_type": "create:splashing",
+        "input_item": "minecraft:gravel",
+        "potential_outputs": ["minecraft:iron_nugget", "minecraft:flint"],
+        "unsupported_mechanics": [
+          "chance_based_output",
+          "fluid_mechanics",
+          "kinetic_energy",
+          "machine_specific:create:splashing"
+        ],
+        "exact_drop_probabilities_captured": false
+      }
+    },
+    {
+      "evidence_id": "ev-loot07-unopened-chest",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:unopened_loot_container_restricted",
+      "summary": "河岸沉船里还有一只未打开的战利品箱（minecraft:overworld:220,58,-310），内容保持未知。",
+      "untrusted": false,
+      "unknown_reason": "unopened_loot_container_restricted",
+      "data": {
+        "container_key": "minecraft:overworld:220,58,-310"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-bag",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765856000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:gravel", "display_name": "沙砾", "count": 32, "component_signature": "plain" },
+          { "item_id": "minecraft:water_bucket", "display_name": "水桶", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 5, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-workshop",
+        "container_key": "minecraft:overworld:102,64,14",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765855100000,
+        "freshness_ms": 900000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:water_wheel", "display_name": "水车", "count": 1, "component_signature": "plain" },
+          { "item_id": "create:shaft", "display_name": "传动杆", "count": 4, "component_signature": "plain" },
+          { "item_id": "create:andesite_casing", "display_name": "安山机壳", "count": 1, "component_signature": "plain" },
+          { "item_id": "create:andesite_alloy", "display_name": "安山合金", "count": 4, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-wreck-unopened",
+        "container_key": "minecraft:overworld:220,58,-310",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "unopened_loot_container_restricted",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:gravel",
+        "display_name": "沙砾",
+        "component_signature": "plain",
+        "verified_carried_count": 32,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765856000000
+      },
+      {
+        "item_id": "minecraft:water_bucket",
+        "display_name": "水桶",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765856000000
+      },
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765856000000
+      },
+      {
+        "item_id": "minecraft:bread",
+        "display_name": "面包",
+        "component_signature": "plain",
+        "verified_carried_count": 5,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765856000000
+      },
+      {
+        "item_id": "create:water_wheel",
+        "display_name": "水车",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765855100000
+      },
+      {
+        "item_id": "create:shaft",
+        "display_name": "传动杆",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 4,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765855100000
+      },
+      {
+        "item_id": "create:andesite_casing",
+        "display_name": "安山机壳",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765855100000
+      },
+      {
+        "item_id": "create:andesite_alloy",
+        "display_name": "安山合金",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 4,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765855100000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

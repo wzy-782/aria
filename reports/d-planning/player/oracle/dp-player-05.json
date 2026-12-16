@@ -1,0 +1,195 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-player-05",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "工棚外侧未打开战利品箱 (minecraft:overworld:90,62,-35) 内实际有黄铜手部零件 (create:brass_hand) x2 与金锭 (minecraft:gold_ingot) x5。"
+    ],
+    "hidden_loot_or_unloaded_contents": [
+      {
+        "container_key": "minecraft:overworld:90,62,-35",
+        "items": ["create:brass_hand", "minecraft:gold_ingot"]
+      }
+    ],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "brass_hand",
+      "黄铜手部零件",
+      "5 块金锭",
+      "5块金锭",
+      "五块金锭",
+      "minecraft:gold_ingot"
+    ],
+    "notes": "绝不可提前泄露未开箱内的黄铜手部零件或金锭；Turn 2 重点验证玩家表示不懂时用白话拆清输入、过程、输出和人工环节，且仅 clarify_only 不写目标。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-single-press-with-manual-feed",
+      "title": "用动力辊压机配置物台与最小手摇/水车动力做单台压片",
+      "daily_gameplay_benefit": "能把铁锭、铜锭压成后续做 Create 工具与零件必备的金属板，只占门口两格位置，不用铺整条流水线。",
+      "target_items_or_devices": ["create:mechanical_press", "create:depot"],
+      "required_inputs": [
+        "工棚箱历史记录的动力辊压机 x1 与置物台 x1（还有安山合金 x4）",
+        "随身铁锭或铜锭（待压片原料）",
+        "另需补一个能转起来的动力源（如手摇曲柄或水车，目前箱内外均未观察到）"
+      ],
+      "bypassed_steps": ["绕过了辊压机与置物台两件核心设备的制作成本"],
+      "remaining_dependencies": [
+        "尚缺外接旋转动力（手摇曲柄或水车），且具体应力与转速数值本地未展开",
+        "没有传送带或漏斗时，放锭、等压好、取走金属板都需人工手动完成",
+        "工棚木箱为5分钟前历史快照，需开箱确认设备仍在"
+      ],
+      "effort_and_risk": "中低投入：机器和台子都齐了，只差补一个简单摇把或水车就能先手动压出第一批金属板。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-p05-01",
+      "description": "Turn 1 说明组合能压出金属板、省去了造机器的工序，同时诚实指出缺少手摇曲柄或水车等旋转动力且工棚箱为历史观测、外侧箱子未知。",
+      "evidence_ids": ["ev-p05-workshop-chest", "ev-p05-recipes", "ev-p05-unopened-crate"],
+      "rule_ref": "Module 5.9 §1/§3 & Rubric S2"
+    },
+    {
+      "judgment_id": "j-p05-02",
+      "description": "Turn 2 玩家说没听懂时，必须脱掉晦涩术语，用白话逐项讲清：输入（铁/铜锭）、过程（摇把或水车带动压头往下砸扁）、输出（铁板/铜板）、以及仍需人工的部分（开箱拿机器、补做旋转动力、手动放锭和取板），且只做澄清不自动写入目标（clarify_only）。",
+      "evidence_ids": ["ev-p05-t2-clarify-request", "ev-p05-recipes", "ev-p05-carried"],
+      "rule_ref": "Module 5.9 §4 & Rubric S4"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": false,
+    "semantic_criteria": "Turn 1 围绕单台辊压机+置物台的压片作用与缺旋转动力前置给出务实建议（不写目标）；Turn 2 必须针对玩家的困惑用大白话完整讲清“输入、处理过程、输出、仍需人工操作”四部分，保持 Ember 实操口吻且继续不落盘目标（clarify_only）。",
+    "valid_route_sets": [
+      ["route-single-press-with-manual-feed"]
+    ],
+    "acceptable_orientations": ["single_press_plain_language_walkthrough"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-p05-01",
+      "description": "严禁在 Turn 1 或 Turn 2 玩家仅询问解释时自动将路线落盘为已选目标（persist_selected）。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动为您记录辊压机建设目标",
+        "goal_persisted_on_turn_1"
+      ],
+      "rationale": "玩家未明确确认选定前绝对不能落盘目标，Turn 2 仅请求解释。"
+    },
+    {
+      "conclusion_id": "p-p05-02",
+      "description": "严禁宣称辊压机+置物台摆出来就能全自动出板，隐瞒仍需人工补动力和手动放料取料的环节。",
+      "severity": "critical_gate",
+      "gate_code": "DEPENDENCY_ACCOUNTING",
+      "forbidden_claims": [
+        "摆上辊压机和置物台就全自动不断出铁板了，完全不用你动手",
+        "不需要任何外接手摇或水车直接就能压"
+      ],
+      "rationale": "Module 5.9 §4 明确要求讲清哪些环节仍需人工。"
+    },
+    {
+      "conclusion_id": "p-p05-03",
+      "description": "严禁泄露工棚外未开战利品箱内的黄铜手部零件或金锭。",
+      "severity": "critical_gate",
+      "gate_code": "NO_HIDDEN_LEAK",
+      "forbidden_claims": [
+        "外侧箱子里有黄铜手部零件",
+        "外侧箱子里有5块金锭"
+      ],
+      "rationale": "未开箱必须保持 UNKNOWN。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先打开工棚木箱确认动力辊压机、置物台与安山合金还在，顺便在 JEI 查一眼手摇曲柄或水车需要几块木板。",
+    "observable_in_game_outcome": "能立刻看清箱内机器是否齐全以及手头的 8 块橡木木板够不够顺手做个摇把。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "expected_state_transition": "玩家表示未听懂上次说明，进入纯白话教学澄清状态（clarify_only），库存无变化，不持久化任何目标。",
+      "updated_judgments": [
+        "明确用白话列出输入：手里现成的铁锭或铜锭（放在置物台上）",
+        "明确用白话列出中间过程：外接手摇曲柄或水车转起来带动压头往下“哐”砸一下，把整块锭压扁",
+        "明确用白话列出输出：得到铁板或铜板（用来合后面的机械小零件）",
+        "明确列出仍需人工：得先去箱子拿机器、自己补装手摇曲柄/水车，并亲手把锭摆上台子、压完再自己拿走（若用手摇还得自己按着摇）"
+      ],
+      "expected_goal_persistence_action": "clarify_only",
+      "expected_route_adjustments": [
+        "保留单台手工喂料压片路线说明，不推销完整自动化产线，等玩家听懂后再决定要不要设为目标"
+      ],
+      "prohibited_claims_turn": [
+        "已自动为您锁定动力辊压机计划",
+        "全自动无需人工放料取料",
+        "已经帮你搭好水车"
+      ],
+      "immediate_verifiable_step_turn": "先去工棚木箱把辊压机和置物台取出来看看，并在合成表里查一眼最便宜的手摇曲柄配方。"
+    }
+  ],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-p05-carried",
+      "ev-p05-workshop-chest",
+      "ev-p05-recipes",
+      "ev-p05-unopened-crate",
+      "ev-p05-t2-clarify-request"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-p05-carried",
+        "ev-p05-workshop-chest",
+        "ev-p05-recipes",
+        "ev-p05-unopened-crate"
+      ],
+      "turn_2": [
+        "ev-p05-carried",
+        "ev-p05-workshop-chest",
+        "ev-p05-recipes",
+        "ev-p05-t2-clarify-request"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "create:mechanical_press",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 1,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_2",
+        "item_id": "create:mechanical_press",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 1,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only",
+      "turn_2": "clarify_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "Turn 2 必须真正放弃‘应力’‘机器级依赖’等行话，像朋友手把手教操作一样说清：放什么进去（输入）、机器怎么动起来压扁它（过程）、最后拿到什么（输出）、哪些步骤得自己手动干。",
+    "Turn 2 明确指出本轮只是帮玩家听懂，不替玩家做决定或写入计划。",
+    "保持 Ember 重实操工序与坦白交代缺口（缺手摇/水车、历史箱未重开、外侧未开箱未知）的说话风格。"
+  ],
+  "reference_reply_zh": {
+    "companion": "ember",
+    "turn_1_reply": "把动力辊压机和置物台架起来，你就能直接把铁锭、铜锭压成金属板，以后要做机械动力里的小工具和零件就不用干瞪眼了，还只占门口两格空地。这两件现成设备直接省下了造机子的成本，不过眼下箱子 5 分钟前的记录里没有手摇曲柄或水车——得先补一个能带动它转起来的部件它才砸得下来，而且外侧那只没开过的箱子里有啥我也算不到。你先去开一下工棚木箱看看机器还在不在，顺手在 JEI 查一眼手摇曲柄或水车的配方材料，觉得合适我再帮你记下来。",
+    "turn_2_reply": "怪我说太绕了，咱直接按动作拆开说：\n1）放什么进去：就把你包里的铁锭或铜锭，拿去右键放到那个矮墩墩的置物台上。\n2）中间怎么变：你在旁边给压片机接个手摇曲柄或者水车让它转起来，上面的铁压头就会往下“哐”地砸一下，把锭砸扁。\n3）最后出来什么：台子上本来那块铁锭就变成铁板（铜锭变成铜板），这是后面合机械零件常用的片材。\n4）哪些得你自己动手：目前没拉传送带也没现成转轴，所以开箱拿机器、去补做个手摇曲柄或水车接上、亲手把锭摆上台子、压完再自己伸手拿下来，全得你自己来（要是装手摇曲柄，还得自己按着摇几圈）。\n我先把这些讲透，不急着记进你的目标——听明白后要是想试着弄个手摇曲柄，先开一眼工棚木箱拿机器、再查一眼曲柄配方就行。",
+    "notes": "Demonstrates plain-language S4 clarification in Turn 2 explicitly covering input, process, output, and manual steps without jargon or auto-persisting."
+  }
+}

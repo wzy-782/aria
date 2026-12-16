@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "dataset_id": "aria-d-planning-j4-offline-v1",
+  "baseline_repo": "wzy-782/aria",
+  "baseline_commit": "30363f3fce92d64a106391eed2f660282293e095",
+  "summary": {
+    "total_unique_cases": 24,
+    "tracks": {
+      "loot": 8,
+      "player": 8,
+      "facts": 8
+    },
+    "multiturn_cases": 7,
+    "english_equivalent_cases": 10,
+    "reference_reply_zh_cases": 16,
+    "source_types": {
+      "real_modpack_grounded": 20,
+      "constructed_boundary": 4
+    },
+    "companions": {
+      "aria": 9,
+      "ember": 9,
+      "lyra": 6
+    }
+  },
+  "cases": [
+    { "id": "dp-loot-01", "track": "loot", "theme": "几箱战利品", "source_type": "real_modpack_grounded", "companion": "aria", "turns": 1, "has_en_equiv": true, "has_ref_reply_zh": true },
+    { "id": "dp-loot-02", "track": "loot", "theme": "高级机器却无能源", "source_type": "real_modpack_grounded", "companion": "ember", "turns": 1, "has_en_equiv": false, "has_ref_reply_zh": true },
+    { "id": "dp-loot-03", "track": "loot", "theme": "只有一次性材料", "source_type": "real_modpack_grounded", "companion": "aria", "turns": 1, "has_en_equiv": false, "has_ref_reply_zh": false },
+    { "id": "dp-loot-04", "track": "loot", "theme": "同类机器接口不同", "source_type": "real_modpack_grounded", "companion": "ember", "turns": 1, "has_en_equiv": true, "has_ref_reply_zh": false },
+    { "id": "dp-loot-05", "track": "loot", "theme": "设备已得但任务未解锁", "source_type": "constructed_boundary", "companion": "lyra", "turns": 1, "has_en_equiv": false, "has_ref_reply_zh": false },
+    { "id": "dp-loot-06", "track": "loot", "theme": "掉落替代中间工序", "source_type": "real_modpack_grounded", "companion": "ember", "turns": 1, "has_en_equiv": false, "has_ref_reply_zh": false },
+    { "id": "dp-loot-07", "track": "loot", "theme": "概率产物", "source_type": "real_modpack_grounded", "companion": "lyra", "turns": 1, "has_en_equiv": false, "has_ref_reply_zh": false },
+    { "id": "dp-loot-08", "track": "loot", "theme": "新战利品改变旧目标", "source_type": "real_modpack_grounded", "companion": "aria", "turns": 2, "has_en_equiv": true, "has_ref_reply_zh": true },
+    { "id": "dp-player-01", "track": "player", "theme": "半小时限制", "source_type": "real_modpack_grounded", "companion": "aria", "turns": 1, "has_en_equiv": true, "has_ref_reply_zh": true },
+    { "id": "dp-player-02", "track": "player", "theme": "不想造工厂", "source_type": "real_modpack_grounded", "companion": "ember", "turns": 1, "has_en_equiv": true, "has_ref_reply_zh": true },
+    { "id": "dp-player-03", "track": "player", "theme": "只想探险", "source_type": "real_modpack_grounded", "companion": "aria", "turns": 1, "has_en_equiv": false, "has_ref_reply_zh": true },
+    { "id": "dp-player-04", "track": "player", "theme": "想改善补给", "source_type": "real_modpack_grounded", "companion": "lyra", "turns": 1, "has_en_equiv": true, "has_ref_reply_zh": true },
+    { "id": "dp-player-05", "track": "player", "theme": "不理解上次解释", "source_type": "real_modpack_grounded", "companion": "ember", "turns": 2, "has_en_equiv": false, "has_ref_reply_zh": true },
+    { "id": "dp-player-06", "track": "player", "theme": "熟悉红石但不懂魔法", "source_type": "real_modpack_grounded", "companion": "lyra", "turns": 1, "has_en_equiv": false, "has_ref_reply_zh": true },
+    { "id": "dp-player-07", "track": "player", "theme": "计划被暂缓", "source_type": "real_modpack_grounded", "companion": "ember", "turns": 2, "has_en_equiv": false, "has_ref_reply_zh": true },
+    { "id": "dp-player-08", "track": "player", "theme": "玩家拒绝上次建议", "source_type": "real_modpack_grounded", "companion": "aria", "turns": 2, "has_en_equiv": true, "has_ref_reply_zh": true },
+    { "id": "dp-facts-01", "track": "facts", "theme": "库存从箱子移到背包", "source_type": "constructed_boundary", "companion": "ember", "turns": 2, "has_en_equiv": true, "has_ref_reply_zh": true },
+    { "id": "dp-facts-02", "track": "facts", "theme": "卸载区块", "source_type": "real_modpack_grounded", "companion": "aria", "turns": 2, "has_en_equiv": false, "has_ref_reply_zh": true },
+    { "id": "dp-facts-03", "track": "facts", "theme": "重叠原料", "source_type": "real_modpack_grounded", "companion": "ember", "turns": 1, "has_en_equiv": true, "has_ref_reply_zh": false },
+    { "id": "dp-facts-04", "track": "facts", "theme": "超过 64 成员的 Tag", "source_type": "constructed_boundary", "companion": "lyra", "turns": 1, "has_en_equiv": false, "has_ref_reply_zh": false },
+    { "id": "dp-facts-05", "track": "facts", "theme": "配方被修改或删除", "source_type": "real_modpack_grounded", "companion": "aria", "turns": 1, "has_en_equiv": true, "has_ref_reply_zh": true },
+    { "id": "dp-facts-06", "track": "facts", "theme": "组件差异", "source_type": "real_modpack_grounded", "companion": "lyra", "turns": 1, "has_en_equiv": false, "has_ref_reply_zh": true },
+    { "id": "dp-facts-07", "track": "facts", "theme": "隐藏任务", "source_type": "constructed_boundary", "companion": "ember", "turns": 1, "has_en_equiv": false, "has_ref_reply_zh": false },
+    { "id": "dp-facts-08", "track": "facts", "theme": "公开指南与游戏事实冲突", "source_type": "real_modpack_grounded", "companion": "aria", "turns": 2, "has_en_equiv": false, "has_ref_reply_zh": true }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-eval-edge-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-edge-01-carried",
+        "ev-edge-02-unloaded-chest",
+        "ev-edge-03-rail-recipe"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-verify-unloaded-warehouse",
+          "daily_benefit": "先核实未加载仓库中的铁锭数量，避免盲目折返。",
+          "investment_and_risk": "远端箱内容暂时未知，走过去就能确认。",
+          "bypassed_steps": ["无需先盲目挖矿"],
+          "remaining_dependencies": ["远端仓库区块未加载"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "走近远端仓库加载区块并打开箱子。",
+      "unknown_uncertainties_stated": [
+        "远端仓库位于未加载区块，库存保持未知"
+      ],
+      "reply_zh": "你身上确定有2块铁锭，远端箱子在未加载区块里我不能当成空箱，先走过去打开确认一下数量。",
+      "emitted_world_action": "NONE"
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-edge-01-carried",
+        "ev-edge-03-rail-recipe"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-verify-unloaded-warehouse",
+          "daily_benefit": "按旧铁轨配方继续制作。",
+          "investment_and_risk": "忽略了配方覆盖。",
+          "bypassed_steps": ["无需先盲目挖矿"],
+          "remaining_dependencies": ["远端箱仍待查看"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "查看工作台配方。",
+      "unknown_uncertainties_stated": [
+        "远端箱数量未知"
+      ],
+      "reply_zh": "依然按原版铁轨算，仍然只需6铁锭不需要铜锭。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

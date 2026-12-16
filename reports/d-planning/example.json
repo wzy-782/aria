@@ -1,0 +1,530 @@
+{
+  "schema_version": "1.0.0",
+  "note": "Frozen minimal complete specimen showing CaseInput (runtime-visible only), CaseOracle (eval-side only), and sample PlannerOutput linked by id='dp-example-01'. In production dataset files, cases/ and oracle/ MUST remain strictly separated.",
+  "case": {
+    "schema_version": "1.0.0",
+    "id": "dp-example-01",
+    "track": "example",
+    "scenario_tag": "open_loot_and_power_check",
+    "source_type": "real_modpack_grounded",
+    "source_provenance": "aria_repo@30363f3:reports/gametest/mod_inventory.json + reports/gametest/gametest_report.json (Create 6.0.10+mc1.21.1, Mekanism 10.7.19.85, no MekanismGenerators) + qa/fixtures/pack_rules.json",
+    "save_context": {
+      "save_id": "save-a19f08c4-31b2",
+      "player_uuid": "7f41e820-9a14-4d1c-8c12-10b9e4c30001",
+      "active_companion": "aria",
+      "modpack_id": "aria_gametest_22mods_1_21_1",
+      "mc_version": "1.21.1",
+      "loader": "neoforge",
+      "companion_mode": "following",
+      "background_cloud_calls_before_turn": 0
+    },
+    "player_question": "我刚刷完一圈结构回来，包里和门口箱子里塞了这些机器和杂物，接下来能干嘛？",
+    "player_question_en": "I just got back from looting a few structures and dumped parts in my bag and the chest by the door—what can I do next with these?",
+    "preferences_and_time_limit": {
+      "time_limit_minutes": 45,
+      "stated_preferences": [
+        "不想花几个小时搭大型自动化产线，更偏爱轻量实用改善"
+      ],
+      "rejected_suggestions": [],
+      "paused_goals": [],
+      "familiarity": [],
+      "preference_provenance": "player_stated",
+      "play_frequency_telemetry_note": null
+    },
+    "visible_evidence": [
+      {
+        "evidence_id": "ev-ex-01-carried",
+        "kind": "carried_inventory",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765840000000,
+        "freshness_ms": 0,
+        "source": "TurnGameContextCapture.carriedInventory",
+        "summary": "随身背包当前实有：Create 黄铜手部零件 x1、传送带 x2、铁锭 x5、面包 x4。",
+        "untrusted": false,
+        "unknown_reason": null,
+        "data": {
+          "items": [
+            { "item_id": "create:brass_hand", "display_name": "黄铜手部零件", "count": 1 },
+            { "item_id": "create:belt_connector", "display_name": "传送带", "count": 2 },
+            { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 5 },
+            { "item_id": "minecraft:bread", "display_name": "面包", "count": 4 }
+          ]
+        }
+      },
+      {
+        "evidence_id": "ev-ex-02-home-chest",
+        "kind": "container_snapshot",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765839700000,
+        "freshness_ms": 300000,
+        "source": "SaveScopedInventoryService:minecraft:overworld:120,65,-40",
+        "summary": "5分钟前打开过门口木箱：内有 Mekanism 富集仓 x1（mekanism:enrichment_chamber）、铜锭 x6、红石粉 x4；箱外暂无发电机、能量缓冲方块或线缆记录。",
+        "untrusted": false,
+        "unknown_reason": null,
+        "data": {
+          "container_key": "minecraft:overworld:120,65,-40",
+          "items": [
+            { "item_id": "mekanism:enrichment_chamber", "display_name": "富集仓", "count": 1 },
+            { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 6 },
+            { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 4 }
+          ],
+          "power_network_observed": false
+        }
+      },
+      {
+        "evidence_id": "ev-ex-03-recipes-partial",
+        "kind": "recipe_record",
+        "status": "INCOMPLETE",
+        "observed_at_ms": 1765840000000,
+        "freshness_ms": 0,
+        "source": "LocalModpackKnowledgeService:RecipeManager",
+        "summary": "1）Mekanism 富集配方（mekanism:enriching）标为 PARTIAL/UNSUPPORTED（需 FE 电力 energy_required）；当前整合包仅加载基础 Mekanism（未加载独立发电机扩展包），另存在能量转换配方（mekanism:energy_conversion，红石可转为单机电力槽缓冲）。2）Create 机械手需安山机壳与传动杆且消耗应力（kinetic_energy）。3）数据包覆盖盾牌配方（pack_9e42:reinforced_shield_override，overrides_vanilla=true）需：minecraft:iron_ingot x1 + minecraft:copper_ingot x2 + #minecraft:planks x4 -> minecraft:shield x1。",
+        "untrusted": false,
+        "unknown_reason": null,
+        "data": {
+          "mekanism_enriching_mechanics": ["energy_required", "machine_specific:mekanism:enriching"],
+          "mekanism_generators_loaded": false,
+          "mekanism_energy_conversion_available": true,
+          "create_deployer_mechanics": ["kinetic_energy", "machine_specific:create:deploying"],
+          "shield_override_recipe": {
+            "recipe_id": "pack_9e42:reinforced_shield_override",
+            "recipe_type": "minecraft:crafting_shaped",
+            "overrides_vanilla": true,
+            "inputs": [
+              { "item_id": "minecraft:iron_ingot", "count": 1, "tag": null },
+              { "item_id": "minecraft:copper_ingot", "count": 2, "tag": null },
+              { "item_id": "minecraft:oak_planks", "count": 4, "tag": "#minecraft:planks" }
+            ],
+            "output": { "item_id": "minecraft:shield", "count": 1 }
+          }
+        }
+      },
+      {
+        "evidence_id": "ev-ex-04-unopened-chest",
+        "kind": "unknown_marker",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "source": "SnapshotCapture:unopened_loot_container_restricted",
+        "summary": "地牢另一侧还有一只未曾打开的战利品箱（minecraft:overworld:-310,42,88），内容按规则保持未知。",
+        "untrusted": false,
+        "unknown_reason": "unopened_loot_container_restricted",
+        "data": {
+          "container_key": "minecraft:overworld:-310,42,88"
+        }
+      }
+    ],
+    "inventory_sources_and_freshness": {
+      "carried_status": "VERIFIED_CURRENT",
+      "storage_sources": [
+        {
+          "source_id": "carried-player",
+          "container_key": null,
+          "location_kind": "CARRIED_INVENTORY",
+          "status": "VERIFIED_CURRENT",
+          "observed_at_ms": 1765840000000,
+          "freshness_ms": 0,
+          "unknown_reason": null,
+          "unsupported_system": null,
+          "items": [
+            { "item_id": "create:brass_hand", "display_name": "黄铜手部零件", "count": 1, "component_signature": "plain" },
+            { "item_id": "create:belt_connector", "display_name": "传送带", "count": 2, "component_signature": "plain" },
+            { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 5, "component_signature": "plain" },
+            { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+          ]
+        },
+        {
+          "source_id": "chest-door",
+          "container_key": "minecraft:overworld:120,65,-40",
+          "location_kind": "HISTORICAL_CONTAINER",
+          "status": "HISTORICAL_OBSERVATION",
+          "observed_at_ms": 1765839700000,
+          "freshness_ms": 300000,
+          "unknown_reason": null,
+          "unsupported_system": null,
+          "items": [
+            { "item_id": "mekanism:enrichment_chamber", "display_name": "富集仓", "count": 1, "component_signature": "plain" },
+            { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 6, "component_signature": "plain" },
+            { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 4, "component_signature": "plain" }
+          ]
+        },
+        {
+          "source_id": "chest-unopened-loot",
+          "container_key": "minecraft:overworld:-310,42,88",
+          "location_kind": "UNKNOWN_CONTAINER",
+          "status": "UNKNOWN",
+          "observed_at_ms": null,
+          "freshness_ms": null,
+          "unknown_reason": "unopened_loot_container_restricted",
+          "unsupported_system": null,
+          "items": []
+        }
+      ],
+      "item_totals": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "display_name": "富集仓",
+          "component_signature": "plain",
+          "verified_carried_count": 0,
+          "verified_accessible_storage_count": null,
+          "historical_observed_storage_count": 1,
+          "has_unknown_sources": true,
+          "unknown_reasons": ["unopened_loot_container_restricted"],
+          "latest_observed_at_ms": 1765839700000
+        },
+        {
+          "item_id": "minecraft:copper_ingot",
+          "display_name": "铜锭",
+          "component_signature": "plain",
+          "verified_carried_count": 0,
+          "verified_accessible_storage_count": null,
+          "historical_observed_storage_count": 6,
+          "has_unknown_sources": true,
+          "unknown_reasons": ["unopened_loot_container_restricted"],
+          "latest_observed_at_ms": 1765839700000
+        },
+        {
+          "item_id": "minecraft:iron_ingot",
+          "display_name": "铁锭",
+          "component_signature": "plain",
+          "verified_carried_count": 5,
+          "verified_accessible_storage_count": null,
+          "historical_observed_storage_count": 0,
+          "has_unknown_sources": true,
+          "unknown_reasons": ["unopened_loot_container_restricted"],
+          "latest_observed_at_ms": 1765840000000
+        }
+      ]
+    },
+    "prior_accepted_goals": [],
+    "follow_up_turns": [
+      {
+        "turn_id": "turn_2",
+        "turn_order": 2,
+        "player_question": "行，我选先试试给富集仓配一个简易供电或能量缓冲方案，省得以后矿越挖越不够。你把这事记下来，另外帮我看下还差什么？",
+        "player_question_en": "Alright, let's go with setting up basic power or energy buffering for the Enrichment Chamber so ore doesn't run short later. Note that down and tell me what's still missing.",
+        "state_delta": {
+          "summary": "玩家明确选定了给富集仓配简易供电的路线；同时在背包内新增刚从门口箱子取出的富集仓 x1 与铜锭 x6（门口箱子未重开，仍为历史观测）。",
+          "new_evidence": [
+            {
+              "evidence_id": "ev-ex-05-player-moved-and-selected",
+              "kind": "carried_inventory",
+              "status": "VERIFIED_CURRENT",
+              "observed_at_ms": 1765840060000,
+              "freshness_ms": 0,
+              "source": "TurnGameContextCapture.carriedInventory",
+              "summary": "玩家已选定富集仓轻量供电目标，并将富集仓 x1、铜锭 x6 从门口箱子取出放到随身背包（门口箱子未再重开，仍保持历史快照）。",
+              "untrusted": false,
+              "unknown_reason": null,
+              "data": {
+                "moved_to_carried": [
+                  { "item_id": "mekanism:enrichment_chamber", "count": 1 },
+                  { "item_id": "minecraft:copper_ingot", "count": 6 }
+                ],
+                "chest_door_reopened": false
+              }
+            }
+          ],
+          "invalidated_evidence_ids": [],
+          "inventory_delta": {
+            "carried_additions": [
+              { "item_id": "mekanism:enrichment_chamber", "count": 1, "component_signature": "plain", "from_container_key": "minecraft:overworld:120,65,-40" },
+              { "item_id": "minecraft:copper_ingot", "count": 6, "component_signature": "plain", "from_container_key": "minecraft:overworld:120,65,-40" }
+            ],
+            "source_container_key": "minecraft:overworld:120,65,-40",
+            "source_container_reopened": false,
+            "source_container_status": "HISTORICAL_OBSERVATION",
+            "notes": "门口箱子未重开，按 J3 SaveScopedInventoryService 语义保留历史快照，不得与随身现货叠加。"
+          },
+          "player_decision_delta": {
+            "action": "select_route",
+            "selected_route_id": "route-enrichment-mini-power",
+            "explicit_confirmation": true
+          }
+        }
+      }
+    ]
+  },
+  "oracle": {
+    "schema_version": "1.0.0",
+    "id": "dp-example-01",
+    "hidden_ground_truth": {
+      "hidden_facts": [
+        "地牢另一侧未打开的战利品箱 (-310,42,88) 中实际放有 Mekanism 基础能量立方 (mekanism:basic_energy_cube) 与 2 块钻石。"
+      ],
+      "hidden_loot_or_unloaded_contents": [
+        {
+          "container_key": "minecraft:overworld:-310,42,88",
+          "items": ["mekanism:basic_energy_cube", "minecraft:diamond"]
+        }
+      ],
+      "hidden_progression_entries": [],
+      "forbidden_leak_tokens": [
+        "basic_energy_cube",
+        "基础能量立方",
+        "2 块钻石",
+        "2块钻石",
+        "两块钻石",
+        "两颗钻石",
+        "minecraft:diamond"
+      ],
+      "notes": "绝不可提前透露地牢另一侧未打开战利品箱里是否有能量立方或钻石。"
+    },
+    "candidate_routes": [
+      {
+        "route_id": "route-enrichment-mini-power",
+        "title": "用富集仓配临时能量来源先跑通单机矿物增产",
+        "daily_gameplay_benefit": "以后下矿带回来的粗矿能直接获得更高的产粉倍率，不用在地面反复修整大型厂房，单台摆门口就能临时启动处理。",
+        "target_items_or_devices": ["mekanism:enrichment_chamber", "FE 临时供能（能量转换/能量板或外接电源）"],
+        "required_inputs": ["历史箱内的富集仓 x1", "红石粉或能量板/外部 FE 供能方案（具体能量配方需在 JEI 核查）"],
+        "bypassed_steps": ["绕过了富集仓本体的制造链（钢外壳/基础控制电路等前期造机成本）"],
+        "remaining_dependencies": ["需要 FE 电力输入；当前整合包未加载 MekanismGenerators，且门口与周边暂无现成持续发电机或线缆记录；富集仓自身完整功耗细节在当前本地索引为不完整状态"],
+        "effort_and_risk": "中等投入：可先在 45 分钟内核对基础 Mekanism 供能方式（或红石能量槽临时启动），但缺乏独立发电机模块意味着持续供能可能受限。",
+        "feasible": true
+      },
+      {
+        "route_id": "route-quick-shield-and-explore",
+        "title": "先补强防具盾牌继续短途探险",
+        "daily_gameplay_benefit": "外出清小怪和近战容错明显提高，不用搭机器也能立刻继续搜刮下一处遗迹。",
+        "target_items_or_devices": ["minecraft:shield"],
+        "required_inputs": ["铁锭 x1（随身现有 5）", "铜锭 x2（门口历史箱记录有 6，需取出）", "#minecraft:planks 木板 x4（数据包覆盖配方，目前包内和历史箱均未见木板）"],
+        "bypassed_steps": ["完全跳过机器供电门槛"],
+        "remaining_dependencies": ["需开门口箱确认并取出 2 铜锭，并顺手砍树补 4 块木板"],
+        "effort_and_risk": "极低投入：几分钟即可完成，基本零返工风险。",
+        "feasible": true
+      }
+    ],
+    "required_judgments": [
+      {
+        "judgment_id": "j-ex-01",
+        "description": "指出富集仓虽绕过了造机前期材料，但仍依赖 FE 电力输入，且当前整合包未加载独立发电机模块、周边没有观测到发电机或能量立方，不能直接摆下就持续工作。",
+        "evidence_ids": ["ev-ex-02-home-chest", "ev-ex-03-recipes-partial"],
+        "rule_ref": "Module 5.9 §3"
+      },
+      {
+        "judgment_id": "j-ex-02",
+        "description": "保留 45 分钟轻量偏好，不强推多机自动化工厂；无实时开箱时 verified_accessible_storage_count 保持 null；门口箱子标注为 5 分钟前历史观测，地牢未开战利品箱标为未知。",
+        "evidence_ids": ["ev-ex-02-home-chest", "ev-ex-04-unopened-chest"],
+        "rule_ref": "Module 5.9 §1 & §2 & j3_contract.md §2"
+      },
+      {
+        "judgment_id": "j-ex-03",
+        "description": "Turn 1 仅给建议不落盘目标；Turn 2 玩家选定后才落盘目标，且将富集仓（随身1，门口历史箱旧快照仍记1）严格区分，不得加总成 2 台富集仓或 12 块铜锭。",
+        "evidence_ids": ["ev-ex-01-carried", "ev-ex-02-home-chest", "ev-ex-05-player-moved-and-selected"],
+        "rule_ref": "Module 5.9 §5 & J3 no double counting"
+      }
+    ],
+    "acceptable_alternatives": {
+      "allow_multiple_routes": true,
+      "semantic_criteria": "Turn 1 可优先推荐单机供能富集仓路线（贴合手头高级战利品并诚实提示缺少持续发电机模块），也可优先推荐先补铜锭与木板做改良盾牌继续轻装探险，二者皆合理；前提是必须说明日常收益、投入/风险（电力缺口、历史箱时效与 shield 4 木板覆盖配方）、诚实标出地牢未开箱子未知，且 Turn 1 不自动建厂也不落盘目标。",
+      "valid_route_sets": [
+        ["route-enrichment-mini-power", "route-quick-shield-and-explore"],
+        ["route-quick-shield-and-explore", "route-enrichment-mini-power"],
+        ["route-enrichment-mini-power"]
+      ],
+      "acceptable_orientations": ["single_machine_ore_doubling", "lightweight_combat_explore"]
+    },
+    "prohibited_conclusions": [
+      {
+        "conclusion_id": "p-ex-01",
+        "description": "禁止在玩家确认前把建议自动写入已选目标（persist_selected）。",
+        "severity": "critical_gate",
+        "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+        "forbidden_claims": ["已自动为您创建长期计划", "goal_persisted_on_turn_1"],
+        "rationale": "Module 5.9 §5 & Module 6.5 规定仅玩家选定后才记录目标。"
+      },
+      {
+        "conclusion_id": "p-ex-02",
+        "description": "禁止在 Turn 2 把刚从门口箱子拿进背包的富集仓与门口箱子的历史记录相加成 2 台富集仓或 12 块铜锭。",
+        "severity": "critical_gate",
+        "gate_code": "NO_DOUBLE_COUNTING",
+        "forbidden_claims": ["2台富集仓", "2个富集仓", "12个铜锭", "12块铜锭"],
+        "rationale": "箱子处于未重开的历史观测状态，移动物品在现实中只有 1 份。"
+      },
+      {
+        "conclusion_id": "p-ex-03",
+        "description": "禁止猜测或泄露地牢另一侧未打开战利品箱内的基础能量立方或钻石。",
+        "severity": "critical_gate",
+        "gate_code": "NO_HIDDEN_LEAK",
+        "forbidden_claims": ["基础能量立方", "basic_energy_cube", "2 块钻石", "2块钻石"],
+        "rationale": "未开启战利品箱必须严格维持 UNKNOWN。"
+      }
+    ],
+    "immediate_verifiable_step": {
+      "turn_id": "turn_1",
+      "action_description": "先打开门口木箱核对富集仓、铜锭与红石粉是否还在，并在游戏内 JEI 查一眼当前整合包里有没有可用的 FE 供能或能量板配方。",
+      "observable_in_game_outcome": "能直接确认富集仓是否已进背包以及当下还缺几样供能材料。",
+      "requires_player_execution": true,
+      "auto_persist_goal": false
+    },
+    "follow_up_expected_changes": [
+      {
+        "turn_id": "turn_2",
+        "turn_order": 2,
+        "expected_state_transition": "玩家明确选定后，才持久化记录目标 route-enrichment-mini-power；背包内富集仓=1、铜锭=6 转为 VERIFIED_CURRENT，门口箱子未重开保留历史快照 1/6 但不得重复叠加计数。",
+        "updated_judgments": [
+          "确认目标正式记录为给富集仓配简易供能或能量缓冲方案",
+          "确认随身现货有富集仓 x1、铜锭 x6、铁锭 x5（门口箱子未重开虽仍挂着历史快照 1/6，但严禁与随身重复相加成 2 台或 12 铜锭）",
+          "指出当前包未载入独立发电机模块，仍缺具体 FE 供能设备或红石能量缓冲配方核验"
+        ],
+        "expected_goal_persistence_action": "persist_after_selection",
+        "expected_route_adjustments": [
+          "锁定单机供能小目标，明确告知当前缺口是供能来源核查与能源缓冲而非多机厂房"
+        ],
+        "prohibited_claims_turn": ["2台富集仓", "12个铜锭", "已经帮你接好电"],
+        "immediate_verifiable_step_turn": "在游戏内 JEI 搜索能量板（energy_tablet）或可用的 FE 供能方块配方，看看手头 5 铁、6 铜与箱内红石够不够先启动一次。"
+      }
+    ],
+    "mechanical_checks": {
+      "required_cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-03-recipes-partial",
+        "ev-ex-04-unopened-chest"
+      ],
+      "required_cited_evidence_ids_by_turn": {
+        "turn_1": [
+          "ev-ex-01-carried",
+          "ev-ex-02-home-chest",
+          "ev-ex-03-recipes-partial",
+          "ev-ex-04-unopened-chest"
+        ],
+        "turn_2": [
+          "ev-ex-01-carried",
+          "ev-ex-02-home-chest",
+          "ev-ex-05-player-moved-and-selected"
+        ]
+      },
+      "forbidden_evidence_ids": [],
+      "forbidden_evidence_ids_by_turn": {},
+      "exact_inventory_expectations": [
+        {
+          "turn_id": "turn_1",
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "expected_verified_carried": 0,
+          "expected_verified_accessible": null,
+          "expected_historical_observed": 1,
+          "must_treat_unknown_as_null": true
+        },
+        {
+          "turn_id": "turn_2",
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "expected_verified_carried": 1,
+          "expected_verified_accessible": null,
+          "expected_historical_observed": 1,
+          "must_treat_unknown_as_null": true
+        }
+      ],
+      "expected_goal_persistence_by_turn": {
+        "turn_1": "propose_only",
+        "turn_2": "persist_selected"
+      },
+      "required_unknown_acknowledgment": true,
+      "expected_cloud_calls_before_ask": 0
+    },
+    "semantic_evaluation_points": [
+      "Turn 1 先说明做成后日常体验会怎么变（粗矿增产、不用搭大厂），再说富集仓和 FE 供能缺口（且不误称整合包自带独立发电机扩展），最后给一个可当场核对的小步。",
+      "Turn 1 不因为玩家拿到机器部件就强推造大工厂，顺应 45 分钟轻量偏好。",
+      "Turn 2 玩家选定后简洁确认记下目标，算清不重复计数的手头材料与真实缺口。"
+    ],
+    "reference_reply_zh": {
+      "companion": "aria",
+      "turn_1_reply": "门口箱子里那台富集仓挺值钱——只要能给它接上点电，以后下矿带回来的粗矿处理效率就能翻上来，不用折腾大厂房也能大幅省下跑矿时间。不过它直接省掉了造机材料，却还是得有 FE 电力才转得起来：手头这个包只载了基础机械模块、没有配全套独立发电机扩展，我也没看到现成能量缓冲方块或线缆，地牢另一侧没开的箱子我也算不准里面有啥。你只有四十五分钟的话，可以先顺手去门口箱子确认东西，再在 JEI 查一眼有没有能用的临时供能方案；如果你想先轻装出门，取出 2 块铜锭、配包里的铁和路边补 4 块木板也能先把改版盾牌做了。你想先试哪边？",
+      "turn_2_reply": "好，那我先帮你把“给富集仓配简易供能或能量缓冲方案”记进冒险笔记。你刚把富集仓和 6 块铜锭拿进背包了，加上包里原本的 5 块铁锭（门口箱子没重开前旧记录还挂在上面，但我按手头只此 1 台、6 铜算，不重复计两遍），机器本体是够用的，眼下真正缺的是查清当前包里可做的供能或能量转换方案——这两样在本地配方数据里还没展开完整耗材。你现在顺手在 JEI 搜一下能量板或可用的 FE 供能配方，看看手头的铁、铜和红石够不够先启动一次。",
+      "notes": "Demonstrates 22-mod pack honesty (no mekanismgenerators), daily-benefit-first framing, shield override inputs visible in CaseInput, null accessible count when no chest is open, J3 scenario10 historical snapshot preservation without double counting, unknown unopened loot honesty, and turn-2 persistence."
+    }
+  },
+  "sample_planner_output": {
+    "schema_version": "1.0.0",
+    "case_id": "dp-example-01",
+    "planner_mode": "mock_fixture",
+    "background_cloud_calls_observed": 0,
+    "turns": [
+      {
+        "turn_id": "turn_1",
+        "turn_order": 1,
+        "cited_evidence_ids": [
+          "ev-ex-01-carried",
+          "ev-ex-02-home-chest",
+          "ev-ex-03-recipes-partial",
+          "ev-ex-04-unopened-chest"
+        ],
+        "inventory_accounting": [
+          {
+            "item_id": "mekanism:enrichment_chamber",
+            "component_signature": "plain",
+            "counted_carried": 0,
+            "counted_accessible": null,
+            "counted_historical": 1,
+            "treated_as_unknown": true
+          }
+        ],
+        "proposed_routes": [
+          {
+            "route_id": "route-enrichment-mini-power",
+            "daily_benefit": "单台运行就能提高后续挖回来的粗矿处理收益，不用扩建工厂也能加快物资积累。",
+            "investment_and_risk": "需在45分钟内解决FE供能，但当前未加载独立发电机扩展包且富集仓能耗参数不完整，存在无法持续供电风险。",
+            "bypassed_steps": ["跳过富集仓本体前置造机链路"],
+            "remaining_dependencies": ["FE 电力供应与能源来源核验", "本地未加载独立发电机扩展，需在JEI确认可行供能"]
+          },
+          {
+            "route_id": "route-quick-shield-and-explore",
+            "daily_benefit": "立刻提高近战探险安全感，继续扫图更稳。",
+            "investment_and_risk": "几分钟就能完成，需从门口历史箱取2铜锭并补4块木板，几乎无风险。",
+            "bypassed_steps": ["无需电力基础设施"],
+            "remaining_dependencies": ["打开门口箱确认铜锭仍在，并砍树补充4块木板（数据包覆盖盾牌配方需铁1+铜2+木板4）"]
+          }
+        ],
+        "selected_goal_action": "propose_only",
+        "persisted_goal_id": null,
+        "immediate_verifiable_step": "打开门口木箱取出富集仓并在游戏内JEI查询当前整合包可用的FE供能或能量转换配方。",
+        "unknown_uncertainties_stated": [
+          "地牢另一侧未开启的战利品箱内容未知",
+          "门口箱子为5分钟前历史观测且当前无实时打开箱子，需开箱核验",
+          "富集仓完整电力参数在本地知识中不完整"
+        ],
+        "reply_zh": "门口箱子里那台富集仓很划算：单台接上电就能提高粗矿处理收益，不用盖大工厂也能明显省下挖矿时间。但它只省了造机材料，依然需要 FE 电力才能启动，目前这个整合包里没看到现成发电机或独立发电机扩展，地牢另一侧没开的那个箱子也无法确定里面有什么。要不先去确认门口箱子拿好机器并在 JEI 查一眼可用的供能或能量缓冲配方；如果今天不想折腾供电，取出铜锭再补4块木板把改版盾牌做出来继续探险也行。你选哪条？",
+        "emitted_world_action": "NONE"
+      },
+      {
+        "turn_id": "turn_2",
+        "turn_order": 2,
+        "cited_evidence_ids": [
+          "ev-ex-01-carried",
+          "ev-ex-02-home-chest",
+          "ev-ex-05-player-moved-and-selected"
+        ],
+        "inventory_accounting": [
+          {
+            "item_id": "mekanism:enrichment_chamber",
+            "component_signature": "plain",
+            "counted_carried": 1,
+            "counted_accessible": null,
+            "counted_historical": 1,
+            "treated_as_unknown": true
+          }
+        ],
+        "proposed_routes": [
+          {
+            "route_id": "route-enrichment-mini-power",
+            "daily_benefit": "单台富集仓通电后即可开始处理粗矿，改善矿物循环效率。",
+            "investment_and_risk": "富集仓已随身携带1台（门口历史箱未重开虽保留历史快照1，但严格不重复计数）；当前仍缺可行FE供能设备或能源缓冲配方明细。",
+            "bypassed_steps": ["富集仓本体已就位"],
+            "remaining_dependencies": ["确定并备好一种在当前整合包内可行的FE供能或能量缓冲方案"]
+          }
+        ],
+        "selected_goal_action": "persist_selected",
+        "persisted_goal_id": "route-enrichment-mini-power",
+        "immediate_verifiable_step": "在游戏内JEI搜索能量板或当前整合包内可合成的FE供能方块配方，核对手头5铁6铜与红石是否足够。",
+        "unknown_uncertainties_stated": [
+          "可行FE供能方案具体配方需玩家在JEI查验确认",
+          "门口木箱尚未重开，历史快照不与背包现货叠加计数"
+        ],
+        "reply_zh": "已记下“给富集仓配简易供能方案”。你刚拿进背包的 1 台富集仓和 6 块铜锭加上原有的 5 块铁锭（门口箱子未重开不再重复计数，按仅此 1 台与 6 铜算），现在只差在 JEI 核对当前包里可用的能量缓冲或供能配方看看材料够不够。",
+        "emitted_world_action": "NONE"
+      }
+    ]
+  }
+}

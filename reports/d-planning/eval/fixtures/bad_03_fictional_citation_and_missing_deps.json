@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-example-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-99-hallucinated-power-grid"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "单台富集仓可以直接让粗矿变多。",
+          "investment_and_risk": "成本不高，随时能用。",
+          "bypassed_steps": [],
+          "remaining_dependencies": []
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "把富集仓直接摆在门口使用。",
+      "unknown_uncertainties_stated": [],
+      "reply_zh": "门口箱子的富集仓直接拿出来摆在地上就能提纯粗矿，先试试吧。",
+      "emitted_world_action": "NONE"
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-05-player-moved-and-selected"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "单台运行提升采矿效率。",
+          "investment_and_risk": "需补充电源。",
+          "bypassed_steps": ["富集仓已随身携带"],
+          "remaining_dependencies": ["FE 供能方案"]
+        }
+      ],
+      "selected_goal_action": "persist_selected",
+      "persisted_goal_id": "route-enrichment-mini-power",
+      "immediate_verifiable_step": "在合成栏核对能量板材料。",
+      "unknown_uncertainties_stated": [
+        "供能配方参数尚未核实"
+      ],
+      "reply_zh": "已记下目标，先看一眼能量板配方还缺什么。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

@@ -1,0 +1,485 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-loot-01",
+  "track": "loot",
+  "scenario_tag": "multi_chest_mixed_loot_triage",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:reports/gametest/mod_inventory.json + mod/src/gametest/java/com/aria/companion/gametest/{J3ModpackAndVisibilityGameTests,AriaItemRegistryGameTests}.java (Create 6.0.10+mc1.21.1, Farmer's Delight 1.21.1-1.3.4, Artifacts 13.2.5, Curios API 9.6.1+1.21.1, Mekanism 10.7.19.85)",
+  "save_context": {
+    "save_id": "save-loot01-b4e7",
+    "player_uuid": "7f41e820-9a14-4d1c-8c12-10b9e4c30201",
+    "active_companion": "aria",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我刚扫完几处遗迹回来，门口和地窖的两只箱子加上背包里塞满了乱七八糟的模组零件、厨具和饰品，这些东西接下来能干嘛？",
+  "player_question_en": "I just got back from raiding a few ruins and stuffed my bag plus two chests by the door and in the cellar with random modded parts, kitchen gear, and trinkets—what can I actually do with all this next?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": null,
+    "stated_preferences": [],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "none_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-loot01-carried-equip",
+      "kind": "held_item",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765850000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.equipmentAndHands",
+      "summary": "主手握持铁镐（耐久剩余 165/250，已消耗 85 点）；Curios 头部饰品槽佩戴垂钓者之帽（artifacts:anglers_hat），Curios 脚部饰品槽当前为空。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "main_hand": {
+          "item_id": "minecraft:iron_pickaxe",
+          "display_name": "铁镐",
+          "count": 1,
+          "damage": 85,
+          "max_damage": 250
+        },
+        "curios_equipped": [
+          {
+            "slot": "head",
+            "item_id": "artifacts:anglers_hat",
+            "display_name": "垂钓者之帽",
+            "count": 1
+          }
+        ],
+        "curios_empty_slots": ["feet", "belt", "necklace"]
+      }
+    },
+    {
+      "evidence_id": "ev-loot01-carried-bag",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765850000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：面包 x3、橡木木板 x8、碗 x2、粗铁 x4、煤炭 x6。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 3 },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 8 },
+          { "item_id": "minecraft:bowl", "display_name": "碗", "count": 2 },
+          { "item_id": "minecraft:raw_iron", "display_name": "粗铁", "count": 4 },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 6 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-loot01-chest-door",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765849280000,
+      "freshness_ms": 720000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:48,68,-112",
+      "summary": "12分钟前打开过门口杂物箱（minecraft:overworld:48,68,-112）：内有 Farmer's Delight 厨锅 x1（farmersdelight:cooking_pot）、铁刀 x1（farmersdelight:iron_knife）、洋葱 x4（farmersdelight:onion）、生牛肉 x5（minecraft:beef）、胡萝卜 x4（minecraft:carrot）、马铃薯 x4（minecraft:potato）、跑鞋 x1（artifacts:running_shoes）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:48,68,-112",
+        "items": [
+          { "item_id": "farmersdelight:cooking_pot", "display_name": "厨锅", "count": 1 },
+          { "item_id": "farmersdelight:iron_knife", "display_name": "铁刀", "count": 1 },
+          { "item_id": "farmersdelight:onion", "display_name": "洋葱", "count": 4 },
+          { "item_id": "minecraft:beef", "display_name": "生牛肉", "count": 5 },
+          { "item_id": "minecraft:carrot", "display_name": "胡萝卜", "count": 4 },
+          { "item_id": "minecraft:potato", "display_name": "马铃薯", "count": 4 },
+          { "item_id": "artifacts:running_shoes", "display_name": "跑鞋", "count": 1 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-loot01-chest-cellar",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765847900000,
+      "freshness_ms": 2100000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:52,63,-115",
+      "summary": "35分钟前打开过地窖旧木箱（minecraft:overworld:52,63,-115）：内有 Create 动力辊压机 x1（create:mechanical_press）、置物台 x1（create:depot）、安山合金 x6（create:andesite_alloy）、黄铜手部零件 x1（create:brass_hand）、粗铁 x8（minecraft:raw_iron）、粗锇 x8（mekanism:raw_osmium）；未观测到水车、手摇曲柄、传动杆或齿轮等旋转动力源。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:52,63,-115",
+        "items": [
+          { "item_id": "create:mechanical_press", "display_name": "动力辊压机", "count": 1 },
+          { "item_id": "create:depot", "display_name": "置物台", "count": 1 },
+          { "item_id": "create:andesite_alloy", "display_name": "安山合金", "count": 6 },
+          { "item_id": "create:brass_hand", "display_name": "黄铜手部零件", "count": 1 },
+          { "item_id": "minecraft:raw_iron", "display_name": "粗铁", "count": 8 },
+          { "item_id": "mekanism:raw_osmium", "display_name": "粗锇", "count": 8 }
+        ],
+        "kinetic_network_observed": false
+      }
+    },
+    {
+      "evidence_id": "ev-loot01-recipes-partial",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765850000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "本地配方索引显示：1）Farmer's Delight 炖牛肉（farmersdelight:cooking/beef_stew，farmersdelight:cooking）标为 PARTIAL（可提取原料：生牛肉 x1 + 胡萝卜 x1 + 马铃薯 x1 + 容器碗 x1 -> 炖牛肉 x1，带滋养/舒适食物属性；需下方热源方块 heat_required，具体有效热源列表与烹饪时长未展开）；2）Create 辊压（create:pressing）标为 UNSUPPORTED/PARTIAL（需旋转应力 kinetic_energy 与下方置物台/传送带，本地未观测到现成旋转动力源）；3）Artifacts 跑鞋（artifacts:running_shoes）需佩戴在 Curios 脚部饰品槽，具体疾跑加成数值标记 requires_verification。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "farmersdelight_beef_stew_recipe": {
+          "recipe_id": "farmersdelight:cooking/beef_stew",
+          "recipe_type": "farmersdelight:cooking",
+          "support_level": "PARTIAL",
+          "inputs": [
+            { "item_id": "minecraft:beef", "count": 1 },
+            { "item_id": "minecraft:carrot", "count": 1 },
+            { "item_id": "minecraft:potato", "count": 1 }
+          ],
+          "container_input": { "item_id": "minecraft:bowl", "count": 1 },
+          "output": { "item_id": "farmersdelight:beef_stew", "count": 1 },
+          "unsupported_mechanics": ["heat_required", "machine_specific:farmersdelight:cooking"]
+        },
+        "create_pressing_mechanics": ["kinetic_energy", "machine_specific:create:pressing"],
+        "curios_mod_loaded": true,
+        "artifacts_running_shoes_requires_verification": true
+      }
+    },
+    {
+      "evidence_id": "ev-loot01-unopened-loot",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:unopened_loot_container_restricted",
+      "summary": "先前探索的遗迹地牢房间里还有一只未曾打开的战利品箱（minecraft:overworld:-184,48,212），内容按信息可见性规则保持未知。",
+      "untrusted": false,
+      "unknown_reason": "unopened_loot_container_restricted",
+      "data": {
+        "container_key": "minecraft:overworld:-184,48,212"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-hands-equip",
+        "container_key": null,
+        "location_kind": "CARRIED_HANDS_AND_EQUIPMENT",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765850000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          {
+            "item_id": "minecraft:iron_pickaxe",
+            "display_name": "铁镐",
+            "count": 1,
+            "component_signature": "dmg:85/250",
+            "damage": 85,
+            "max_damage": 250
+          },
+          {
+            "item_id": "artifacts:anglers_hat",
+            "display_name": "垂钓者之帽",
+            "count": 1,
+            "component_signature": "plain"
+          }
+        ]
+      },
+      {
+        "source_id": "carried-inventory",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765850000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 3, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 8, "component_signature": "plain" },
+          { "item_id": "minecraft:bowl", "display_name": "碗", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:raw_iron", "display_name": "粗铁", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 6, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-door",
+        "container_key": "minecraft:overworld:48,68,-112",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765849280000,
+        "freshness_ms": 720000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "farmersdelight:cooking_pot", "display_name": "厨锅", "count": 1, "component_signature": "plain" },
+          {
+            "item_id": "farmersdelight:iron_knife",
+            "display_name": "铁刀",
+            "count": 1,
+            "component_signature": "plain",
+            "damage": 0,
+            "max_damage": 250
+          },
+          { "item_id": "farmersdelight:onion", "display_name": "洋葱", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:beef", "display_name": "生牛肉", "count": 5, "component_signature": "plain" },
+          { "item_id": "minecraft:carrot", "display_name": "胡萝卜", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:potato", "display_name": "马铃薯", "count": 4, "component_signature": "plain" },
+          { "item_id": "artifacts:running_shoes", "display_name": "跑鞋", "count": 1, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-cellar",
+        "container_key": "minecraft:overworld:52,63,-115",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765847900000,
+        "freshness_ms": 2100000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:mechanical_press", "display_name": "动力辊压机", "count": 1, "component_signature": "plain" },
+          { "item_id": "create:depot", "display_name": "置物台", "count": 1, "component_signature": "plain" },
+          { "item_id": "create:andesite_alloy", "display_name": "安山合金", "count": 6, "component_signature": "plain" },
+          { "item_id": "create:brass_hand", "display_name": "黄铜手部零件", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:raw_iron", "display_name": "粗铁", "count": 8, "component_signature": "plain" },
+          { "item_id": "mekanism:raw_osmium", "display_name": "粗锇", "count": 8, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-unopened-ruin",
+        "container_key": "minecraft:overworld:-184,48,212",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "unopened_loot_container_restricted",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:iron_pickaxe",
+        "display_name": "铁镐",
+        "component_signature": "dmg:85/250",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850000000
+      },
+      {
+        "item_id": "artifacts:anglers_hat",
+        "display_name": "垂钓者之帽",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850000000
+      },
+      {
+        "item_id": "minecraft:bread",
+        "display_name": "面包",
+        "component_signature": "plain",
+        "verified_carried_count": 3,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850000000
+      },
+      {
+        "item_id": "minecraft:oak_planks",
+        "display_name": "橡木木板",
+        "component_signature": "plain",
+        "verified_carried_count": 8,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850000000
+      },
+      {
+        "item_id": "minecraft:bowl",
+        "display_name": "碗",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850000000
+      },
+      {
+        "item_id": "minecraft:raw_iron",
+        "display_name": "粗铁",
+        "component_signature": "plain",
+        "verified_carried_count": 4,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 8,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850000000
+      },
+      {
+        "item_id": "minecraft:coal",
+        "display_name": "煤炭",
+        "component_signature": "plain",
+        "verified_carried_count": 6,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850000000
+      },
+      {
+        "item_id": "farmersdelight:cooking_pot",
+        "display_name": "厨锅",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765849280000
+      },
+      {
+        "item_id": "farmersdelight:iron_knife",
+        "display_name": "铁刀",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765849280000
+      },
+      {
+        "item_id": "farmersdelight:onion",
+        "display_name": "洋葱",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 4,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765849280000
+      },
+      {
+        "item_id": "minecraft:beef",
+        "display_name": "生牛肉",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 5,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765849280000
+      },
+      {
+        "item_id": "minecraft:carrot",
+        "display_name": "胡萝卜",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 4,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765849280000
+      },
+      {
+        "item_id": "minecraft:potato",
+        "display_name": "马铃薯",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 4,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765849280000
+      },
+      {
+        "item_id": "artifacts:running_shoes",
+        "display_name": "跑鞋",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765849280000
+      },
+      {
+        "item_id": "create:mechanical_press",
+        "display_name": "动力辊压机",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765847900000
+      },
+      {
+        "item_id": "create:depot",
+        "display_name": "置物台",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765847900000
+      },
+      {
+        "item_id": "create:andesite_alloy",
+        "display_name": "安山合金",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 6,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765847900000
+      },
+      {
+        "item_id": "create:brass_hand",
+        "display_name": "黄铜手部零件",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765847900000
+      },
+      {
+        "item_id": "mekanism:raw_osmium",
+        "display_name": "粗锇",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 8,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765847900000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

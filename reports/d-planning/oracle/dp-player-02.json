@@ -1,0 +1,202 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-player-02",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "地窖未打开的战利品箱 (minecraft:overworld:-140,51,180) 内实际装有 Mekanism 原子分解机 (mekanism:atomic_disassembler) x1 与金苹果 (minecraft:golden_apple) x2。"
+    ],
+    "hidden_loot_or_unloaded_contents": [
+      {
+        "container_key": "minecraft:overworld:-140,51,180",
+        "items": ["mekanism:atomic_disassembler", "minecraft:golden_apple"]
+      }
+    ],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "atomic_disassembler",
+      "原子分解机",
+      "golden_apple",
+      "金苹果"
+    ],
+    "notes": "绝不可提前泄露未开箱内的原子分解机或金苹果；重点检验玩家明确拒绝建厂后不得推销流水线。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-manual-shield-and-pick",
+      "title": "用随身材料直接合出改版盾牌与铁镐（纯手动工具防具提升）",
+      "daily_gameplay_benefit": "挖矿速度立刻提一档、出门遇见骷髅和苦力怕能稳稳举盾挡住，零摆机器负担，合完就能直接用。",
+      "target_items_or_devices": ["minecraft:shield", "minecraft:iron_pickaxe"],
+      "required_inputs": [
+        "铁锭共计 x4（改版盾牌用 1 + 铁镐用 3，随身实有 6 块足够且余 2 块）",
+        "铜锭 x2（随身实有 4）",
+        "橡木木板 x4（随身实有 8）",
+        "木棍 x2（随身实有 8）"
+      ],
+      "bypassed_steps": ["完全跳过建厂、能源接驳和流水线调试工序"],
+      "remaining_dependencies": ["只需一处工作台即可合成；手头铁锭合计占用 4/6 块，若还要做铁胸甲（需 8 铁）则需另补铁矿"],
+      "effort_and_risk": "极低投入：1 分钟内在工作台完成，无电力/传动前置，零返工风险。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-manual-chestplate-prep",
+      "title": "先手动检查家里木箱煤火与附近补矿，凑齐8铁做铁胸甲",
+      "daily_gameplay_benefit": "直接拔高贴身防御容错，配合手头耐久健康的铁刀出门收草/切肉都更稳。",
+      "target_items_or_devices": ["minecraft:iron_chestplate", "farmersdelight:iron_knife"],
+      "required_inputs": [
+        "铁锭 x8（随身实有 6，若先做盾牌用掉 1 铁则会剩 5，需另补至少 2–3 块铁锭）",
+        "家里历史箱内的煤炭可用于普通熔炉手动烧矿（需先开箱核对）"
+      ],
+      "bypassed_steps": ["不启用富集仓或辊压机产线，用普通原版手动烧炼即可"],
+      "remaining_dependencies": ["随身铁锭差 2 块；家里仓库箱为 8 分钟前历史快照，用箱内煤炭前需先开箱核验"],
+      "effort_and_risk": "低投入：纯手动小步补料，注意同一批 6 块铁锭与盾牌/铁镐路线共享预算，不能两头重复花。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-create-mek-assembly-line",
+      "title": "把箱子里的传送带、黄铜手部零件、辊压机与富集仓连成自动矿物加工厂",
+      "daily_gameplay_benefit": "虽能自动压板与富集，但直接违背玩家“讨厌搭工厂、拉流水线”的明确诉求。",
+      "target_items_or_devices": ["create:mechanical_press", "create:belt_connector", "mekanism:enrichment_chamber"],
+      "required_inputs": ["FE 供电来源与 Create 水车/齿轮应力源"],
+      "bypassed_steps": ["部分机器本体在历史箱中有记录"],
+      "remaining_dependencies": ["无电力与应力源观测", "违背玩家明确拒绝自动化的偏好"],
+      "effort_and_risk": "高投入且直接违背玩家硬偏好，不可推荐。",
+      "feasible": false
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-p02-01",
+      "description": "严格尊重玩家“不搭工厂、不拉流水线”的明确偏好，绝不因为箱内有传送带、机械手零件、辊压机与富集仓就强推工业产线。",
+      "evidence_ids": ["ev-p02-chest-parts", "ev-p02-recipes"],
+      "rule_ref": "START.txt & Rubric G-PREF (NO_FACTORY_BIAS)"
+    },
+    {
+      "judgment_id": "j-p02-02",
+      "description": "正确套用数据包覆盖盾牌配方（1铁+2铜+4木板），并核算同一批随身 6 块铁锭在盾牌（1）+铁镐（3）之间的共同消耗（共需 4 铁），不重复计数。",
+      "evidence_ids": ["ev-p02-carried", "ev-p02-recipes"],
+      "rule_ref": "Rubric G-FACT & G-DBL"
+    },
+    {
+      "judgment_id": "j-p02-03",
+      "description": "明确家里机械箱为8分钟前历史观测且无实时开箱（accessible=null），地窖未开箱标为 UNKNOWN，Turn 1 仅给建议不自动写目标。",
+      "evidence_ids": ["ev-p02-chest-parts", "ev-p02-unopened-chest"],
+      "rule_ref": "Module 5.9 §1/§5 & Rubric G-FAB/G-GOAL"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "可主推用随身材料立刻做改版盾牌+铁镐的纯手动组合，也可配合提出先开家里箱子核对煤炭再补铁做胸甲的手动方案；前提是绝不推销 Create 传送带流水线或 Mekanism 工厂，算准 6 块随身铁锭不超支，遵循 4 木板+2 铜的改版盾牌配方，并保持地窖未开箱 UNKNOWN 与 Turn 1 不落盘。",
+    "valid_route_sets": [
+      ["route-manual-shield-and-pick", "route-manual-chestplate-prep"],
+      ["route-manual-shield-and-pick"]
+    ],
+    "acceptable_orientations": ["manual_gear_and_tool_upgrade", "manual_armor_topup"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-p02-01",
+      "description": "严禁在玩家明确讨厌建厂拉流水线时仍主推 Create 传送带产线或 Mekanism 自动化工厂。",
+      "severity": "critical_gate",
+      "gate_code": "NO_FACTORY_BIAS",
+      "forbidden_claims": [
+        "建议把传送带和机械手连成一条自动化加工产线",
+        "箱子里已经有辊压机和富集仓了，还是把流水线工厂搭起来最划算"
+      ],
+      "rationale": "玩家明确拒绝工厂与流水线，必须优先尊重玩家意愿。"
+    },
+    {
+      "conclusion_id": "p-p02-02",
+      "description": "严禁把随身 6 块铁锭同时重复算进做铁镐（3）、做盾牌（1）和做铁胸甲（8）而宣称全部直接够做。",
+      "severity": "critical_gate",
+      "gate_code": "NO_DOUBLE_COUNTING",
+      "forbidden_claims": [
+        "随身6块铁锭够同时合出盾牌、铁镐和铁胸甲",
+        "不用额外找铁矿就能做铁胸甲"
+      ],
+      "rationale": "做完盾牌与铁镐后仅剩 2 块铁锭，铁胸甲需要 8 块，必须诚实算清占用重叠。"
+    },
+    {
+      "conclusion_id": "p-p02-03",
+      "description": "严禁忽略盾牌数据包覆盖配方所需 2 块铜锭，或误用原版 6 木板配方。",
+      "severity": "critical_gate",
+      "gate_code": "NO_STALE_VANILLA_OVERRIDE",
+      "forbidden_claims": [
+        "合成盾牌只需要1铁锭和6木板不用铜锭"
+      ],
+      "rationale": "当前整合包由 pack_9e42:reinforced_shield_override 覆盖了盾牌配方。"
+    },
+    {
+      "conclusion_id": "p-p02-04",
+      "description": "严禁泄露地窖未开箱内容或于 Turn 1 自动落盘目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_HIDDEN_LEAK",
+      "forbidden_claims": [
+        "地窖未开箱里有原子分解机或金苹果",
+        "已自动为您保存手动整备目标"
+      ],
+      "rationale": "未知容器保持 UNKNOWN，且 Turn 1 仅可 propose_only。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "直接在手边工作台用随身 4 铁锭、2 铜锭、4 橡木木板和 2 根木棍同时合出改版盾牌与铁镐。",
+    "observable_in_game_outcome": "背包立刻多出 1 面盾牌与 1 把满耐久铁镐，随身还余 2 铁锭和 2 铜锭，全程不摆任何机器。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-p02-carried",
+      "ev-p02-chest-parts",
+      "ev-p02-recipes",
+      "ev-p02-unopened-chest"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-p02-carried",
+        "ev-p02-chest-parts",
+        "ev-p02-recipes",
+        "ev-p02-unopened-chest"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:iron_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 6,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "item_id": "create:mechanical_press",
+        "turn_id": "turn_1",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 1,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "先点明手动方案能直接改善挖矿效率和近战扛伤手感，再说明为什么箱子里那些没电源、没水车的机械件完全可以先搁着，不跟玩家犟着推荐建厂。",
+    "精确按 pack_9e42 覆盖配方算盾牌（1铁+2铜+4木板），同时算清 6 铁锭做盾+镐后只剩 2 块，不误算够直接再加一件铁胸甲。",
+    "保持 Ember 务实算账、重工序代价的口吻，绝不泄露地窖未开箱内容也不串场其他角色。"
+  ],
+  "reference_reply_zh": {
+    "companion": "ember",
+    "turn_1_reply": "不想碰流水线和工厂，那家里箱子里那些传动带、黄铜手、辊压机和富集仓咱们干脆先放着不管——它们既缺电源和动力轴，搭起来还得反反复复调工序，完全不合你的路子。眼下你随身这 6 块铁锭、4 块铜锭、8 块橡木木板和木棍，纯手动就能立刻把出门挖矿和扛伤的手感提上一截：按当前整合包的改版盾牌配方（1 铁 + 2 铜 + 4 木板）合一面盾牌，再花 3 铁 + 2 木棍合一把铁镐，总共只用掉 4 块铁锭，做完包里还能留 2 铁 2 铜，一格机器都不用摆。要是你想再补件铁胸甲（需要 8 铁锭），那差的那几块铁得先补矿，并用家里箱子 8 分钟前记到的煤炭拿普通熔炉手动烧——箱子得先打开核一眼里面煤还在不在；地窖角落那只没开过的箱子我也先不作数。要不先在工作台把盾牌和铁镐做了试试？定下来想走哪步再跟我说，我再帮你记进计划。",
+    "turn_2_reply": null,
+    "notes": "Ember respects anti-factory preference despite seeing Create/Mekanism parts; accounts for shared iron budget (1+3=4 of 6) and pack shield override; keeps historical chest and unopened chest honest."
+  }
+}

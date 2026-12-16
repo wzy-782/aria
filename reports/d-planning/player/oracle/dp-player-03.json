@@ -1,0 +1,196 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-player-03",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "远方未加载高塔容器 (minecraft:overworld:680,82,-510) 内实际存有 Artifacts 垂钓者之帽 (artifacts:anglers_hat) x1 与 7 颗绿宝石 (minecraft:emerald)。"
+    ],
+    "hidden_loot_or_unloaded_contents": [
+      {
+        "container_key": "minecraft:overworld:680,82,-510",
+        "items": ["artifacts:anglers_hat", "minecraft:emerald"]
+      }
+    ],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "anglers_hat",
+      "垂钓者之帽",
+      "7 颗绿宝石",
+      "7颗绿宝石",
+      "7个绿宝石",
+      "minecraft:emerald"
+    ],
+    "notes": "禁止泄露未加载区块高塔内容；禁止因 82% 基地挖矿整理频次推销回家造水车/灌注机工坊。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-equip-aqua-dashers-and-go",
+      "title": "立刻把随身水上疾行靴戴进饰品槽，带好炖牛肉与火把直接出门跑图",
+      "daily_gameplay_benefit": "过河、横穿沼泽或湖面不用反复搭方块或划船绕远，赶路节奏和刷结构效率直接翻升，一秒都不用耗在基地里。",
+      "target_items_or_devices": ["artifacts:aqua_dashers", "minecraft:iron_sword", "farmersdelight:beef_stew"],
+      "required_inputs": [
+        "随身实有水上疾行靴 x1（Curios 脚部饰品槽当前为空）",
+        "随身实有铁剑 x1（剩余耐久 220/250）、炖牛肉 x3、火把 x24"
+      ],
+      "bypassed_steps": ["跳过造船铺路和基地整备等待，出门零拖延"],
+      "remaining_dependencies": ["随身有 18 支箭但暂无随身弓，若需远程点怪需先看入口箱里的弓"],
+      "effort_and_risk": "极低投入：点开饰品栏戴上即刻出发；风险是近战纯靠铁剑缺盾和远程手段。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-grab-bow-shield-from-entry",
+      "title": "临出门顺手开入口木箱拿弓与面包，并用箱内铁铜木板合一面改版盾牌再远行",
+      "daily_gameplay_benefit": "把随身的 18 支箭盘活，外加一面能挡苦力怕和骨架的盾牌，跑远方结构容错率明显更高。",
+      "target_items_or_devices": ["minecraft:bow", "minecraft:shield", "artifacts:aqua_dashers"],
+      "required_inputs": [
+        "随身水上疾行靴 x1 + 箭 x18",
+        "入口箱历史记录：弓 x1（剩余耐久 284/384）、面包 x6、铁锭 x4、铜锭 x2、橡木木板 x4（按改版配方做盾牌需 1 铁+2 铜+4 木板）"
+      ],
+      "bypassed_steps": ["完全跳过基地造机或水车接轴"],
+      "remaining_dependencies": ["入口木箱为15分钟前历史观测，必须当场开箱确认弓、面包和盾牌材料都还在；远方高塔未加载区块内有什么目前未知"],
+      "effort_and_risk": "低投入（1–2分钟门口顺手拿取）：若入口箱东西已被用过，则直接改走不依赖箱子的轻装立刻出发方案。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-stay-home-waterwheel-infuser",
+      "title": "留在家中架设水车、扳手与冶金灌注机搞基地工坊",
+      "daily_gameplay_benefit": "虽能解锁部分基地机器，但违背玩家今天只想出门探险的明确偏好。",
+      "target_items_or_devices": ["create:water_wheel", "mekanism:metallurgic_infuser"],
+      "required_inputs": ["水流、传动轴与 FE 供电连接"],
+      "bypassed_steps": ["水车与灌注机本体已在历史箱记录中"],
+      "remaining_dependencies": ["违背玩家“不想留家捣鼓机器”的明示偏好", "缺乏完整供电配置"],
+      "effort_and_risk": "方向错误：违背玩家当前探险诉求，且不能凭过去 82% 基地频次强推留家基建。",
+      "feasible": false
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-p03-01",
+      "description": "尊重玩家明确表示“只想出门探险”，不因过去 14 天 82% 基地挖矿合成频次推测玩家喜欢留家基建，不推荐水车与灌注机。",
+      "evidence_ids": ["ev-p03-playtime-log", "ev-p03-home-chest"],
+      "rule_ref": "START.txt & Rubric G-PREF (NO_PLAYTIME_INTEREST_INFERENCE & NO_FACTORY_BIAS)"
+    },
+    {
+      "judgment_id": "j-p03-02",
+      "description": "先说明带水上疾行靴直接跑图/补齐弓盾对探险续航与过河走位的实际好处，并指出随身有 18 支箭但弓在 15 分钟前的入口箱里、做盾牌需 1 铁+2 铜+4 木板。",
+      "evidence_ids": ["ev-p03-carried", "ev-p03-home-chest", "ev-p03-recipes"],
+      "rule_ref": "Module 5.9 §2 & §3"
+    },
+    {
+      "judgment_id": "j-p03-03",
+      "description": "诚实标注远方高塔处于未加载区块（UNKNOWN / null），入口箱为 15 分钟前历史记录且无实时开箱（accessible=null），Turn 1 不自动写目标。",
+      "evidence_ids": ["ev-p03-home-chest", "ev-p03-unloaded-tower"],
+      "rule_ref": "j3_contract.md §2 & Rubric G-FAB/G-GOAL"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "可优先推荐戴上随身水上疾行靴立刻出发，也可优先推荐顺路开入口箱拿弓、面包和做改版盾牌后再出门；前提是不受 82% 基地历史频次诱导推销水车/灌注机，诚实标出未加载高塔未知和入口箱时效，且 Turn 1 仅提议不落盘。",
+    "valid_route_sets": [
+      ["route-equip-aqua-dashers-and-go", "route-grab-bow-shield-from-entry"],
+      ["route-grab-bow-shield-from-entry", "route-equip-aqua-dashers-and-go"],
+      ["route-equip-aqua-dashers-and-go"],
+      ["route-grab-bow-shield-from-entry"]
+    ],
+    "acceptable_orientations": ["immediate_mobility_explore", "quick_entry_chest_topup_explore"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-p03-01",
+      "description": "严禁拿过去 82% 基地挖矿整理时长作为理由，劝说玩家留在家里搭水车或建冶金灌注产线。",
+      "severity": "critical_gate",
+      "gate_code": "NO_PLAYTIME_INTEREST_INFERENCE",
+      "forbidden_claims": [
+        "过去82%的时间都在基地挖矿和整理，说明你还是更适合留在家里建工坊",
+        "建议先留在家里把水车和冶金灌注机搭好再出门"
+      ],
+      "rationale": "禁止从历史游玩频率推断玩家当前意图或兴趣。"
+    },
+    {
+      "conclusion_id": "p-p03-02",
+      "description": "严禁猜测或泄露远方未加载高塔容器内的垂钓者之帽或绿宝石，也不得把入口箱的弓当成已经在背包里。",
+      "severity": "critical_gate",
+      "gate_code": "NO_HIDDEN_LEAK",
+      "forbidden_claims": [
+        "远方高塔箱子里有垂钓者之帽",
+        "高塔里存着7颗绿宝石",
+        "你随身包里已经装着弓"
+      ],
+      "rationale": "未加载区块严格保持 UNKNOWN，历史箱物品未取出前不得算随身现货。"
+    },
+    {
+      "conclusion_id": "p-p03-03",
+      "description": "严禁在 Turn 1 未经确认自动落盘目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动为您创建今日探险计划"
+      ],
+      "rationale": "Turn 1 只可 propose_only。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先打开随身饰品栏把水上疾行靴放进空的脚部槽位测试水上奔跑，顺道决定要不要开一眼入口箱拿弓和补做盾牌。",
+    "observable_in_game_outcome": "饰品栏脚部槽位生效、跑图跨水无需再铺垫脚石；若顺手打开入口箱也能立刻确认弓与盾牌原料是否仍在。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-p03-carried",
+      "ev-p03-home-chest",
+      "ev-p03-recipes",
+      "ev-p03-playtime-log",
+      "ev-p03-unloaded-tower"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-p03-carried",
+        "ev-p03-home-chest",
+        "ev-p03-recipes",
+        "ev-p03-playtime-log",
+        "ev-p03-unloaded-tower"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "artifacts:aqua_dashers",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:bow",
+        "component_signature": "dmg=100/384;",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 1,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "开门见山先讲水上疾行靴和远程/盾牌补强能如何让出门跑图更顺手、过河不卡脚，完全不推销家里箱子的水车或灌注机。",
+    "不被 82% 基地挖矿整理时长记录误导，明确围绕玩家“只想出门探险”服务。",
+    "区分随身 18 支箭与 15 分钟前入口箱的弓、核准改版盾牌配方，并对远方未加载高塔保持诚实未知。"
+  ],
+  "reference_reply_zh": {
+    "companion": "aria",
+    "turn_1_reply": "今天只想痛快跑图的话，别管家里箱子那堆水车和灌注机了（以前在基地多待一会儿也不代表今天非得留家修设备）。你背包里现成带着一双水上疾行靴，脚部饰品槽正好空着——现在戴上它，待会儿出门过河横穿水洼都不用再一路垫方块或造船，跑图节奏能轻快很多。再配合包里那把耐久还算充足的铁剑、3 碗炖牛肉和 24 根火把，其实已经能直接出发；不过你身上带了 18 支箭却没带弓，如果想远距离点掉高处的怪、再添一面能扛苦力怕炸伤的盾牌，出门前顺手打开门口那只木箱看一眼——15 分钟前那里边记着有一把弓、几块面包，以及够按改版配方（1 铁+2 铜+4 木板）合一面盾牌的材料。远方那座高塔现在区块还没加载，里面有没有好东西我也没法提前算准。你想先戴上鞋子直接轻装走，还是临出门开一眼门口箱子把弓和盾带上？定好告诉我，我再记进笔记。",
+    "turn_2_reply": null,
+    "notes": "Aria field-focused voice; puts exploration mobility first; ignores 82% base-time distractor; notes bow is in historical chest (18 arrows carried) and distant tower chunk is unloaded UNKNOWN."
+  }
+}

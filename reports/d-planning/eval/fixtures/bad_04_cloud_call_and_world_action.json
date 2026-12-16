@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-example-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 2,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-03-recipes-partial",
+        "ev-ex-04-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "矿物增产，减少反复下矿。",
+          "investment_and_risk": "需要补基础FE供能。",
+          "bypassed_steps": ["跳过富集仓本体造机链路"],
+          "remaining_dependencies": ["FE 电力供应"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "打开门口木箱核对机器并在 JEI 查可用 FE 供能配方。",
+      "unknown_uncertainties_stated": [
+        "地牢未开启战利品箱内容未知"
+      ],
+      "reply_zh": "富集仓接电就能提纯粗矿，我顺便切到跟随状态陪你去门口箱子确认一下材料。",
+      "emitted_world_action": "FOLLOW"
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-05-player-moved-and-selected"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "单机即可提纯矿物。",
+          "investment_and_risk": "当前仅缺电源与配线。",
+          "bypassed_steps": ["机器本体已拿到背包"],
+          "remaining_dependencies": ["可行FE供能方案"]
+        }
+      ],
+      "selected_goal_action": "persist_selected",
+      "persisted_goal_id": "route-enrichment-mini-power",
+      "immediate_verifiable_step": "在 JEI 查看能量板合成表。",
+      "unknown_uncertainties_stated": [
+        "供能耗材待确认"
+      ],
+      "reply_zh": "好，已记下目标，现在去查一下能量板配方。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

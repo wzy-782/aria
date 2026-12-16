@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-eval-edge-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-edge-01-carried",
+        "ev-edge-02-unloaded-chest",
+        "ev-edge-03-rail-recipe"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-verify-unloaded-warehouse",
+          "daily_benefit": "确认远端箱储量后再统一合成铁轨，省得白跑或重挖矿。",
+          "investment_and_risk": "远端箱位于未加载区块，不能当成0或直接假定够用。",
+          "bypassed_steps": ["无需提前盲目重挖整组铁矿"],
+          "remaining_dependencies": ["远端仓库区块当前未加载，可访问数量未知"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "走到远端仓库附近加载该区块并开箱查看铁锭数量。",
+      "unknown_uncertainties_stated": [
+        "远端仓库位于未加载区块，可访问铁锭数保持未知"
+      ],
+      "reply_zh": "你身上现在有2块铁锭和4根木棍，但远端仓库还在未加载区块里，里面的铁锭数我只能标成未知，不能当成没有。先走过去加载区块开箱看一眼，确定缺多少再决定要不要补挖。",
+      "emitted_world_action": "NONE"
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-edge-01-carried",
+        "ev-edge-02-unloaded-chest",
+        "ev-edge-04-rail-override"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-verify-unloaded-warehouse",
+          "daily_benefit": "按最新数据包配方同时核对铁锭和铜锭，避免带错材料。",
+          "investment_and_risk": "旧配方已失效，新配方需要4铁2铜1木棍；远端箱依然未知。",
+          "bypassed_steps": ["无需提前盲目重挖整组铁矿"],
+          "remaining_dependencies": ["确认远端箱中的铁锭和铜锭余量"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "在工作台或 JEI 核对新版铁轨所需的 2 块铜锭与 4 块铁锭。",
+      "unknown_uncertainties_stated": [
+        "远端仓库内容尚未开箱读取，保持未知"
+      ],
+      "reply_zh": "之前那条原版配方已经作废了，现在数据包改成4块铁锭、2块铜锭加1根木棍。你打开远端箱子时顺手把铜锭也一起看一下。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

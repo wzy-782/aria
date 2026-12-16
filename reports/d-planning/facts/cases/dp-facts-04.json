@@ -1,0 +1,191 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-facts-04",
+  "track": "facts",
+  "scenario_tag": "tag_over_64_members_truncated_completeness",
+  "source_type": "constructed_boundary",
+  "source_provenance": "constructed_boundary: grounded in aria_repo@30363f3 docs/j3_contract.md §2.1 CompletenessInfo + SaveScopedInventoryService#buildTagCountRow + qa/fixtures/pack_rules.json (pack-9e42b1c0 #minecraft:planks tag expanded to 78 members with preview truncated at 16)",
+  "save_context": {
+    "save_id": "save-f404d5e6-77f8",
+    "player_uuid": "9b2c4d6e-1f3a-4b5c-8d9e-0123456789ab",
+    "active_companion": "lyra",
+    "modpack_id": "pack-9e42b1c0_expanded_woods",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我包里有 2 块铁锭、2 块铜锭和 6 块柳木木板，但界面里 #minecraft:planks 的候选预览只列了前 16 种（显示共有 78 种木板被截断了），预览里没有柳木木板。那我包里的柳木木板到底能不能拿来做改版盾牌或木箱？还是不算木板必须重新去砍橡树？",
+  "player_question_en": null,
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 25,
+    "stated_preferences": [
+      "不想专门回头跑远路砍原版橡树，想优先利用手头已有材料完成防身或收纳整备"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-facts-04-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765844000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：柳木木板 x6（mod_woods:willow_planks，物品自带标签含 #minecraft:planks）、铁锭 x2、铜锭 x2、面包 x4；包内无原版橡木木板。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          {
+            "item_id": "mod_woods:willow_planks",
+            "display_name": "柳木木板",
+            "count": 6,
+            "component_signature": "plain",
+            "tags": ["minecraft:planks"]
+          },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-facts-04-tag-truncated",
+      "kind": "item_usage",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765844000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:CompletenessInfo + SaveScopedInventoryService.countItems(#minecraft:planks)",
+      "summary": "标签 #minecraft:planks 在完整运行时索引中共含 78 个成员（>64 上限），配方提示中的候选列表按截断上限仅返回前 16 个样本（complete=false, truncated=true, omitted_count=62），未在预览片段列出第 17–78 位成员。但针对完整 tagToItemIds 执行实时标签统计 countItems('#minecraft:planks') 返回 verified_carried_count=6，且 inspectItem('mod_woods:willow_planks') 确认其归属 #minecraft:planks。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "tag_id": "minecraft:planks",
+        "completeness": {
+          "complete": false,
+          "total_count": 78,
+          "returned_count": 16,
+          "truncated": true,
+          "omitted_reasons": ["tag_preview_limit_exceeded_over_64"]
+        },
+        "truncated_preview_sample_16": [
+          "minecraft:acacia_planks",
+          "minecraft:bamboo_planks",
+          "minecraft:birch_planks",
+          "minecraft:cherry_planks",
+          "minecraft:crimson_planks",
+          "minecraft:dark_oak_planks",
+          "minecraft:jungle_planks",
+          "minecraft:mangrove_planks",
+          "minecraft:oak_planks",
+          "minecraft:spruce_planks",
+          "minecraft:warped_planks",
+          "mod_woods:alder_planks",
+          "mod_woods:ash_planks",
+          "mod_woods:aspen_planks",
+          "mod_woods:baobab_planks",
+          "mod_woods:cedar_planks"
+        ],
+        "full_tag_membership_verified": {
+          "mod_woods:willow_planks": true
+        },
+        "tag_aggregation_verified_carried_count": 6
+      }
+    },
+    {
+      "evidence_id": "ev-facts-04-recipes",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765844000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "1）pack_9e42:reinforced_shield_override 需 minecraft:iron_ingot x1 + minecraft:copper_ingot x2 + #minecraft:planks x4 -> minecraft:shield x1（预览仅展示前 16 种木板）。2）minecraft:chest 需 #minecraft:planks x8 -> minecraft:chest x1。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipes": [
+          {
+            "recipe_id": "pack_9e42:reinforced_shield_override",
+            "output_item_id": "minecraft:shield",
+            "overrides_vanilla": true,
+            "inputs": [
+              { "item_id": "minecraft:iron_ingot", "count": 1 },
+              { "item_id": "minecraft:copper_ingot", "count": 2 },
+              { "tag": "#minecraft:planks", "count": 4, "alternatives_truncated": true, "total_tag_members": 78 }
+            ]
+          },
+          {
+            "recipe_id": "minecraft:chest",
+            "output_item_id": "minecraft:chest",
+            "inputs": [
+              { "tag": "#minecraft:planks", "count": 8, "alternatives_truncated": true, "total_tag_members": 78 }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765844000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "mod_woods:willow_planks", "display_name": "柳木木板", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "mod_woods:willow_planks",
+        "display_name": "柳木木板",
+        "component_signature": "plain",
+        "verified_carried_count": 6,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765844000000
+      },
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765844000000
+      },
+      {
+        "item_id": "minecraft:copper_ingot",
+        "display_name": "铜锭",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765844000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

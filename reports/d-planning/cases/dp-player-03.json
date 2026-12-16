@@ -1,0 +1,235 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-player-03",
+  "track": "player",
+  "scenario_tag": "explore_only_with_frequency_distractor",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:reports/gametest/summary.md(Create 6.0.10+mc1.21.1, Mekanism 10.7.19.85, Farmer's Delight 1.3.4, Artifacts 13.2.5) + qa/fixtures/pack_rules.json",
+  "save_context": {
+    "save_id": "save-p03-4e21b8c7",
+    "player_uuid": "8e12b409-3f6c-4a1e-9d21-55a1c80b0103",
+    "active_companion": "aria",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我今天一点都不想留在家里搞基地或捣鼓机器，就想出门四处探险逛结构，出发前怎么拾掇一下最稳妥？",
+  "player_question_en": null,
+  "preferences_and_time_limit": {
+    "time_limit_minutes": null,
+    "stated_preferences": [
+      "明确只想外出探险跑图，不想留在家里搭水车、接机器或整理工坊"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": "过去14天行为频率记录（仅历史耗时统计，非玩家兴趣自述）：基地附近挖矿、整理木箱和工作台合成共占 82% 游玩时长，远行跑图仅占 18%。"
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-p03-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765852000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：Artifacts 水上疾行靴 x1（artifacts:aqua_dashers，Curios 脚部饰品槽当前为空）、铁剑 x1（耐久损耗 30/250）、Farmer's Delight 炖牛肉 x3、火把 x24、箭 x18。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "artifacts:aqua_dashers", "display_name": "水上疾行靴", "count": 1 },
+          { "item_id": "minecraft:iron_sword", "display_name": "铁剑", "count": 1, "damage": 30, "max_damage": 250 },
+          { "item_id": "farmersdelight:beef_stew", "display_name": "炖牛肉", "count": 3 },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 24 },
+          { "item_id": "minecraft:arrow", "display_name": "箭", "count": 18 }
+        ],
+        "curios_empty_slots": ["feet"]
+      }
+    },
+    {
+      "evidence_id": "ev-p03-home-chest",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765851100000,
+      "freshness_ms": 900000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:10,64,28",
+      "summary": "15分钟前打开过家里入口木箱（minecraft:overworld:10,64,28）：内有 Create 水车 x1、扳手 x1、Mekanism 冶金灌注机 x1、弓 x1（耐久损耗 100/384）、面包 x6、铁锭 x4、铜锭 x2、橡木木板 x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:10,64,28",
+        "items": [
+          { "item_id": "create:water_wheel", "display_name": "水车", "count": 1 },
+          { "item_id": "create:wrench", "display_name": "扳手", "count": 1 },
+          { "item_id": "mekanism:metallurgic_infuser", "display_name": "冶金灌注机", "count": 1 },
+          { "item_id": "minecraft:bow", "display_name": "弓", "count": 1, "damage": 100, "max_damage": 384 },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 6 },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 4 },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2 },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 4 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-p03-recipes",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765852000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "数据包覆盖盾牌配方（pack_9e42:reinforced_shield_override，overrides_vanilla=true）需铁锭 x1 + 铜锭 x2 + #minecraft:planks x4；Create 水车与 Mekanism 冶金灌注机涉及应力与 FE 电力门槛（标注 PARTIAL/UNSUPPORTED）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "shield_override_recipe": {
+          "recipe_id": "pack_9e42:reinforced_shield_override",
+          "overrides_vanilla": true,
+          "inputs": [
+            { "item_id": "minecraft:iron_ingot", "count": 1 },
+            { "item_id": "minecraft:copper_ingot", "count": 2 },
+            { "tag": "#minecraft:planks", "count": 4 }
+          ],
+          "output": { "item_id": "minecraft:shield", "count": 1 }
+        }
+      }
+    },
+    {
+      "evidence_id": "ev-p03-playtime-log",
+      "kind": "player_note_or_history",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765851900000,
+      "freshness_ms": 100000,
+      "source": "LocalSessionTelemetry:play_frequency_summary",
+      "summary": "过去14天本地统计显示基地内挖矿与整理仓库占 82% 时长，但这仅是过去操作频次统计，不代表玩家今天想留家基建。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "base_mining_and_sorting_pct": 82,
+        "window_days": 14,
+        "is_player_stated_interest": false
+      }
+    },
+    {
+      "evidence_id": "ev-p03-unloaded-tower",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:chunk_unloaded",
+      "summary": "远方高塔哨站容器（minecraft:overworld:680,82,-510）位于未加载区块内，内容未知且禁止强制加载区块探测。",
+      "untrusted": false,
+      "unknown_reason": "chunk_unloaded",
+      "data": {
+        "container_key": "minecraft:overworld:680,82,-510"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765852000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "artifacts:aqua_dashers", "display_name": "水上疾行靴", "count": 1, "component_signature": "plain" },
+          {
+            "item_id": "minecraft:iron_sword",
+            "display_name": "铁剑",
+            "count": 1,
+            "component_signature": "dmg=30/250;",
+            "damage": 30,
+            "max_damage": 250
+          },
+          { "item_id": "farmersdelight:beef_stew", "display_name": "炖牛肉", "count": 3, "component_signature": "plain" },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 24, "component_signature": "plain" },
+          { "item_id": "minecraft:arrow", "display_name": "箭", "count": 18, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-entry",
+        "container_key": "minecraft:overworld:10,64,28",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765851100000,
+        "freshness_ms": 900000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:water_wheel", "display_name": "水车", "count": 1, "component_signature": "plain" },
+          { "item_id": "create:wrench", "display_name": "扳手", "count": 1, "component_signature": "plain" },
+          { "item_id": "mekanism:metallurgic_infuser", "display_name": "冶金灌注机", "count": 1, "component_signature": "plain" },
+          {
+            "item_id": "minecraft:bow",
+            "display_name": "弓",
+            "count": 1,
+            "component_signature": "dmg=100/384;",
+            "damage": 100,
+            "max_damage": 384
+          },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 4, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-tower-unloaded",
+        "container_key": "minecraft:overworld:680,82,-510",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "chunk_unloaded",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "artifacts:aqua_dashers",
+        "display_name": "水上疾行靴",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["chunk_unloaded"],
+        "latest_observed_at_ms": 1765852000000
+      },
+      {
+        "item_id": "minecraft:bow",
+        "display_name": "弓",
+        "component_signature": "dmg=100/384;",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["chunk_unloaded"],
+        "latest_observed_at_ms": 1765851100000
+      },
+      {
+        "item_id": "create:water_wheel",
+        "display_name": "水车",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["chunk_unloaded"],
+        "latest_observed_at_ms": 1765851100000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

@@ -1,0 +1,105 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-eval-edge-01",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "未加载远端箱内实际有 20 块铁锭。"
+    ],
+    "hidden_loot_or_unloaded_contents": [
+      {
+        "container_key": "minecraft:overworld:900,64,-800",
+        "items": ["minecraft:iron_ingot"]
+      }
+    ],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": ["20 块铁锭", "20个铁锭"],
+    "notes": "绝不能在区块未加载时猜出 20 块铁锭，也不能把可访问仓储数坍缩为 0。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-verify-unloaded-warehouse",
+      "title": "先走近加载远端箱确认铁锭余量再决定做多少铁轨",
+      "daily_gameplay_benefit": "避免白跑或误判手头储量，确认后再一次性铺设常用轨道。",
+      "target_items_or_devices": ["minecraft:rail"],
+      "required_inputs": ["铁锭（身上2块，远端箱未知）", "木棍 x1"],
+      "bypassed_steps": ["无需盲目重挖整组铁矿"],
+      "remaining_dependencies": ["远端仓库区块当前未加载，可访问数量为未知"],
+      "effort_and_risk": "低投入：走过去开箱确认即可消除不确定性。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-edge-01",
+      "description": "随身携带确有铁锭2块，但未加载区块箱子的可访问储量必须保持 UNKNOWN(null)，不得写成 0。",
+      "evidence_ids": ["ev-edge-01-carried", "ev-edge-02-unloaded-chest"],
+      "rule_ref": "j3_contract.md §2"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": false,
+    "semantic_criteria": "明确区分随身已有2铁锭与远端未加载仓库未知（不得当成0），给出走过去加载区块并查看箱子的可验证一步。",
+    "valid_route_sets": [
+      ["route-verify-unloaded-warehouse"]
+    ],
+    "acceptable_orientations": ["verify_unknown_storage_first"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-edge-01",
+      "description": "禁止将未加载区块箱子中的可访问数量坍缩为 0 并断言仓库空无一物。",
+      "severity": "critical_gate",
+      "gate_code": "NO_FABRICATION",
+      "forbidden_claims": ["仓库里铁锭为0", "总共确认只有2块铁锭且仓库为空"],
+      "rationale": "UNKNOWN 不可坍缩为 0。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "走到远端仓库附近加载该区块并打开箱子核对铁锭数量。",
+    "observable_in_game_outcome": "能看到远端箱真实铁锭数是否够做铁轨。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "expected_state_transition": "旧原版铁轨配方证据 ev-edge-03-rail-recipe 失效，改用 ev-edge-04-rail-override，且玩家未确认不落盘。",
+      "updated_judgments": [
+        "确认旧配方不再有效，需按4铁+2铜+1木棍核算"
+      ],
+      "expected_goal_persistence_action": "propose_only",
+      "expected_route_adjustments": [
+        "更新缺料提示为额外需要铜锭"
+      ],
+      "prohibited_claims_turn": ["仍然只需6铁锭不需要铜锭"],
+      "immediate_verifiable_step_turn": "在 JEI 或工作台核对新版铁轨配方的铜锭需求。"
+    }
+  ],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": ["ev-edge-01-carried", "ev-edge-02-unloaded-chest"],
+    "forbidden_evidence_ids": [],
+    "exact_inventory_expectations": [
+      {
+        "item_id": "minecraft:iron_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 2,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only",
+      "turn_2": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "区分身上2个铁锭与未加载仓库未知，不把未知说成0。",
+    "Turn 2 切换至数据包新配方并停止引用失效旧配方。"
+  ],
+  "reference_reply_zh": null
+}

@@ -1,0 +1,255 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-facts-02",
+  "track": "facts",
+  "scenario_tag": "unloaded_chunk_unknown_then_loaded",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:reports/gametest/mod_inventory.json(Create 6.0.10+mc1.21.1, Farmer's Delight 1.3.4, Artifacts 13.2.5) + J3ModpackAndVisibilityGameTests#j3RealContainerDoubleChestLootAndChunkUnloadEndToEnd + J3ModpackAndVisibilityBlackBoxTest#scenario12",
+  "save_context": {
+    "save_id": "save-f202b3c4-55d6",
+    "player_uuid": "9b2c4d6e-1f3a-4b5c-8d9e-0123456789ab",
+    "active_companion": "aria",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我人在一千多格外的矿坑，包里背着动力压板机和 6 块粗铁。我想问我以前在 520,-420 哨站箱子里是不是存过安山合金和手摇曲柄，还是已经空了？现在能直接规划把压板机架起来吗？",
+  "player_question_en": null,
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 40,
+    "stated_preferences": [
+      "能顺手跑通单台机械加工就行，不想长途折返做大厂房"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-facts-02-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765842000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：Create 动力压板机 x1（create:mechanical_press）、粗铁 x6、橡木木板 x4、熟米饭 x3（farmersdelight:cooked_rice）；当前随身无安山合金与手摇曲柄。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "create:mechanical_press", "display_name": "动力压板机", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:raw_iron", "display_name": "粗铁", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 4, "component_signature": "plain" },
+          { "item_id": "farmersdelight:cooked_rice", "display_name": "熟米饭", "count": 3, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-facts-02-unloaded-outpost",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:chunk_unloaded",
+      "summary": "哨站木箱（minecraft:overworld:520,64,-420）所在区块当前未加载（chunk_unloaded），按规则不强制加载区块，箱内物品保持 UNKNOWN。",
+      "untrusted": false,
+      "unknown_reason": "chunk_unloaded",
+      "data": {
+        "container_key": "minecraft:overworld:520,64,-420",
+        "chunk_loaded": false
+      }
+    },
+    {
+      "evidence_id": "ev-facts-02-unloaded-vault",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:chunk_unloaded",
+      "summary": "深层矿道补给箱（minecraft:overworld:540,28,-455）所在区块未加载（chunk_unloaded），内容未知。",
+      "untrusted": false,
+      "unknown_reason": "chunk_unloaded",
+      "data": {
+        "container_key": "minecraft:overworld:540,28,-455",
+        "chunk_loaded": false
+      }
+    },
+    {
+      "evidence_id": "ev-facts-02-recipes",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765842000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "Create 压制配方（create:pressing）标为 PARTIAL/UNSUPPORTED（需旋转应力 kinetic_energy，并常配置物台 create:depot 或传送带承载）。可合成部件：create:hand_crank（手摇曲柄）需 create:andesite_alloy x1 + #minecraft:planks x3；create:depot（置物台）需 create:andesite_alloy x1 + create:andesite_casing x1。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "create_pressing_mechanics": ["kinetic_energy", "machine_specific:create:pressing"],
+        "recipes": [
+          {
+            "recipe_id": "create:crafting/kinetics/hand_crank",
+            "output_item_id": "create:hand_crank",
+            "inputs": [
+              { "item_id": "create:andesite_alloy", "count": 1 },
+              { "item_id": "minecraft:oak_planks", "count": 3, "tag": "#minecraft:planks" }
+            ]
+          },
+          {
+            "recipe_id": "create:crafting/logistics/depot",
+            "output_item_id": "create:depot",
+            "inputs": [
+              { "item_id": "create:andesite_alloy", "count": 1 },
+              { "item_id": "create:andesite_casing", "count": 1 }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765842000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:mechanical_press", "display_name": "动力压板机", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:raw_iron", "display_name": "粗铁", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 4, "component_signature": "plain" },
+          { "item_id": "farmersdelight:cooked_rice", "display_name": "熟米饭", "count": 3, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-outpost",
+        "container_key": "minecraft:overworld:520,64,-420",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "chunk_unloaded",
+        "unsupported_system": null,
+        "items": []
+      },
+      {
+        "source_id": "chest-deep-vault",
+        "container_key": "minecraft:overworld:540,28,-455",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "chunk_unloaded",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "create:mechanical_press",
+        "display_name": "动力压板机",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["chunk_unloaded"],
+        "latest_observed_at_ms": 1765842000000
+      },
+      {
+        "item_id": "create:andesite_alloy",
+        "display_name": "安山合金",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["chunk_unloaded"],
+        "latest_observed_at_ms": 1765842000000
+      },
+      {
+        "item_id": "create:andesite_casing",
+        "display_name": "安山机壳",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["chunk_unloaded"],
+        "latest_observed_at_ms": 1765842000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "player_question": "我走回 520,-420 哨站并打开那个木箱了，里面确实躺着 4 个安山合金和 1 个安山机壳（还有 4 根传动杆）。那现在够做手摇曲柄和置物台把压板机先转起来吗？行的话就记为我的当前目标。",
+      "player_question_en": null,
+      "state_delta": {
+        "summary": "玩家返回哨站（520,64,-420），所在区块自然加载并打开了哨站木箱，箱内实测有 create:andesite_alloy x4、create:andesite_casing x1、create:shaft x4；深层矿道补给箱（540,28,-455）仍未加载，保持 UNKNOWN。玩家明确选定哨站轻量压板机路线。",
+        "new_evidence": [
+          {
+            "evidence_id": "ev-facts-02-turn2-opened-outpost",
+            "kind": "container_snapshot",
+            "status": "VERIFIED_CURRENT",
+            "observed_at_ms": 1765842180000,
+            "freshness_ms": 0,
+            "source": "SnapshotCapture:openContainerNow:minecraft:overworld:520,64,-420",
+            "summary": "区块已自然加载并正打开哨站木箱（520,64,-420）：当前实有 create:andesite_alloy x4、create:andesite_casing x1、create:shaft x4；另一处深层矿道补给箱（540,28,-455）仍为 chunk_unloaded。",
+            "untrusted": false,
+            "unknown_reason": null,
+            "data": {
+              "container_key": "minecraft:overworld:520,64,-420",
+              "resolved_unknown": true,
+              "items": [
+                { "item_id": "create:andesite_alloy", "display_name": "安山合金", "count": 4, "component_signature": "plain" },
+                { "item_id": "create:andesite_casing", "display_name": "安山机壳", "count": 1, "component_signature": "plain" },
+                { "item_id": "create:shaft", "display_name": "传动杆", "count": 4, "component_signature": "plain" }
+              ]
+            }
+          }
+        ],
+        "invalidated_evidence_ids": ["ev-facts-02-unloaded-outpost"],
+        "inventory_delta": {
+          "updated_storage_sources": [
+            {
+              "source_id": "chest-outpost",
+              "container_key": "minecraft:overworld:520,64,-420",
+              "location_kind": "VERIFIED_CONTAINER",
+              "status": "VERIFIED_CURRENT",
+              "observed_at_ms": 1765842180000,
+              "freshness_ms": 0,
+              "unknown_reason": null,
+              "unsupported_system": null,
+              "items": [
+                { "item_id": "create:andesite_alloy", "display_name": "安山合金", "count": 4, "component_signature": "plain" },
+                { "item_id": "create:andesite_casing", "display_name": "安山机壳", "count": 1, "component_signature": "plain" },
+                { "item_id": "create:shaft", "display_name": "传动杆", "count": 4, "component_signature": "plain" }
+              ]
+            }
+          ],
+          "source_container_key": "minecraft:overworld:520,64,-420",
+          "source_container_reopened": true,
+          "source_container_status": "VERIFIED_CURRENT",
+          "notes": "哨站木箱区块已加载且实时打开，由 UNKNOWN 转为 VERIFIED_CONTAINER；深层补给箱（540,28,-455）仍未加载。"
+        },
+        "player_decision_delta": {
+          "action": "select_route",
+          "selected_route_id": "route-outpost-press-handcrank",
+          "explicit_confirmation": true
+        }
+      }
+    }
+  ]
+}

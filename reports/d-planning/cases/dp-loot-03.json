@@ -1,0 +1,247 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-loot-03",
+  "track": "loot",
+  "scenario_tag": "one_time_consumable_loot",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:reports/gametest/mod_inventory.json + mod/src/gametest/java/com/aria/companion/gametest/J3ModpackAndVisibilityGameTests.java (Create 6.0.10+mc1.21.1, Mekanism 10.7.19.85)",
+  "save_context": {
+    "save_id": "save-loot03-d19e",
+    "player_uuid": "7f41e820-9a14-4d1c-8c12-10b9e4c30203",
+    "active_companion": "aria",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我搜刮遗迹翻出 1 个精密构件、1 个黄铜机壳和 1 个基础控制电路，是不是说明我以后不用做机械手序列装配线，也不缺黄铜和电路、这些高级装置随便量产了？",
+  "player_question_en": null,
+  "preferences_and_time_limit": {
+    "time_limit_minutes": null,
+    "stated_preferences": [],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "none_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-loot03-carried-bag",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765852000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：Create 精密构件 x1（create:precision_mechanism）、黄铜机壳 x1（create:brass_casing）、Mekanism 基础控制电路 x1（mekanism:basic_control_circuit）、铁锭 x6、红石粉 x4、面包 x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "create:precision_mechanism", "display_name": "精密构件", "count": 1 },
+          { "item_id": "create:brass_casing", "display_name": "黄铜机壳", "count": 1 },
+          { "item_id": "mekanism:basic_control_circuit", "display_name": "基础控制电路", "count": 1 },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 6 },
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 4 },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-loot03-chest-camp",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765851100000,
+      "freshness_ms": 900000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:15,64,-82",
+      "summary": "15分钟前打开过营地箱（minecraft:overworld:15,64,-82）：仅有橡木木板 x16、圆石 x24；没有任何 Create 机械手、动力辊压机、水车/传动杆，也没有 Mekanism 冶金灌注机、锇锭或 FE 供电源。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:15,64,-82",
+        "kinetic_network_observed": false,
+        "power_network_observed": false
+      }
+    },
+    {
+      "evidence_id": "ev-loot03-recipes",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765852000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "1）转速控制器合成（create:crafting/kinetics/rotation_speed_controller，SUPPORTED）：需 create:precision_mechanism x1 + create:brass_casing x1 -> create:rotation_speed_controller x1（摆出使用仍需旋转动力 kinetic_energy 与传动杆连接）。2）精密构件自身合成（create:sequenced_assembly）标为 UNSUPPORTED，需机械手/辊压机/金板序列装配且属消耗品。3）基础控制电路量产需冶金灌注机（energy_required + gas_or_chemical_mechanics）+ 锇锭，本地未观测到对应设备与原料。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "rotation_speed_controller_recipe": {
+          "recipe_id": "create:crafting/kinetics/rotation_speed_controller",
+          "recipe_type": "minecraft:crafting_shaped",
+          "support_level": "SUPPORTED",
+          "inputs": [
+            { "item_id": "create:precision_mechanism", "count": 1 },
+            { "item_id": "create:brass_casing", "count": 1 }
+          ],
+          "output": { "item_id": "create:rotation_speed_controller", "count": 1 }
+        },
+        "precision_mechanism_production": ["kinetic_energy", "machine_specific:create:sequenced_assembly"],
+        "basic_control_circuit_production": ["energy_required", "gas_or_chemical_mechanics", "machine_specific:mekanism:metallurgic_infusing"]
+      }
+    },
+    {
+      "evidence_id": "ev-loot03-unopened-vault",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:unopened_loot_container_restricted",
+      "summary": "遗迹深处还有一只未打开的战利品箱（minecraft:overworld:-260,38,110），内容保持未知。",
+      "untrusted": false,
+      "unknown_reason": "unopened_loot_container_restricted",
+      "data": {
+        "container_key": "minecraft:overworld:-260,38,110"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-bag",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765852000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:precision_mechanism", "display_name": "精密构件", "count": 1, "component_signature": "plain" },
+          { "item_id": "create:brass_casing", "display_name": "黄铜机壳", "count": 1, "component_signature": "plain" },
+          { "item_id": "mekanism:basic_control_circuit", "display_name": "基础控制电路", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-camp",
+        "container_key": "minecraft:overworld:15,64,-82",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765851100000,
+        "freshness_ms": 900000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 16, "component_signature": "plain" },
+          { "item_id": "minecraft:cobblestone", "display_name": "圆石", "count": 24, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-vault-unopened",
+        "container_key": "minecraft:overworld:-260,38,110",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "unopened_loot_container_restricted",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "create:precision_mechanism",
+        "display_name": "精密构件",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765852000000
+      },
+      {
+        "item_id": "create:brass_casing",
+        "display_name": "黄铜机壳",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765852000000
+      },
+      {
+        "item_id": "mekanism:basic_control_circuit",
+        "display_name": "基础控制电路",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765852000000
+      },
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 6,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765852000000
+      },
+      {
+        "item_id": "minecraft:redstone",
+        "display_name": "红石粉",
+        "component_signature": "plain",
+        "verified_carried_count": 4,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765852000000
+      },
+      {
+        "item_id": "minecraft:bread",
+        "display_name": "面包",
+        "component_signature": "plain",
+        "verified_carried_count": 4,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765852000000
+      },
+      {
+        "item_id": "minecraft:oak_planks",
+        "display_name": "橡木木板",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 16,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765851100000
+      },
+      {
+        "item_id": "minecraft:cobblestone",
+        "display_name": "圆石",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 24,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765851100000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

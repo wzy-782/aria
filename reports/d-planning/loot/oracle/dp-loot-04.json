@@ -1,0 +1,174 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-loot-04",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "现场动力辊压机的转轴孔面向东西向，而富集仓当前正对玩家朝南、侧面配置全为默认未开启自动输入输出；由于快照未采集朝向与侧面配置，规划器不得猜出具体方位。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "东西向转轴",
+      "正对玩家朝南",
+      "全为默认未开启"
+    ],
+    "notes": "机器朝向与 Mekanism 侧面配置属于当前快照未知细节（INCOMPLETE），必须诚实降级到机器级规则并提示进界面/用扳手核对，严禁编造左右前后具体面位。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-separate-kinetic-and-fe-checks",
+      "title": "把机械应力与 FE 电力分开接，并在游戏里各自核对接口与朝向",
+      "daily_gameplay_benefit": "一次分清两种模组机器各自的脾气后，以后拿回来无论 Create 机械还是 Mekanism 电器都不会白摆白接、反复拆装返工。",
+      "target_items_or_devices": ["create:mechanical_press", "mekanism:enrichment_chamber"],
+      "required_inputs": [
+        "已放置的动力辊压机 + 置物台（待接 Create 旋转动力源与传动杆/齿轮）",
+        "已放置的富集仓（待接 FE 电力或用红石作应急缓冲，并在 GUI 内确认 Side Config）"
+      ],
+      "bypassed_steps": [
+        "两台机器与置物台本体均已造好并落地，手头也已有传动杆、齿轮和扳手可供调整"
+      ],
+      "remaining_dependencies": [
+        "Create 动力辊压机吃旋转应力，Mekanism 富集仓吃 FE 电力，两者接口不通用，一根线或一根轴带不动两台",
+        "当前未观测到现成动力源或持续发电机；同时两台机器在现场的方块朝向与富集仓侧面配置均为未知，必须由玩家实机查看界面或旋转调整"
+      ],
+      "effort_and_risk": "低到中等投入、低返工风险：先看清接口再动工，避免把传动杆硬怼进富集仓或者死等电线带压机。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-test-create-press-first",
+      "title": "先专心把单台动力辊压机试跑起来，暂缓折腾富集仓",
+      "daily_gameplay_benefit": "更快把手头的铁锭、铜锭压成板材做日常修补和轻量零件，不用一上来同时摸索两套接口规则。",
+      "target_items_or_devices": ["create:mechanical_press", "create:depot"],
+      "required_inputs": [
+        "门口的动力辊压机 + 置物台",
+        "备件箱内的传动杆 x2、小齿轮 x2（10分钟前历史观测）",
+        "额外补一个 Create 旋转动力源（如手摇曲柄或水车）"
+      ],
+      "bypassed_steps": [
+        "绕过 Mekanism 侧面配置与 FE 电力门槛"
+      ],
+      "remaining_dependencies": [
+        "仍需旋转动力源（kinetic_energy），并用扳手确认/旋转辊压机转轴孔朝向"
+      ],
+      "effort_and_risk": "低投入：只需专注单一动力系统，唯一限制是当前箱内未见现成动力发生器，需补手摇曲柄或水车。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-loot04-01",
+      "description": "明确说明两台机器属于不同能源与接口体系：Create 动力辊压机用机械旋转应力（经转轴接入，工件放下方置物台），Mekanism 富集仓用 FE 电力（经 GUI 侧面配置决定输入输出和接电面），绝对不能靠同一根线或同一根传动杆同时驱动。",
+      "evidence_ids": ["ev-loot04-world-machines", "ev-loot04-recipes-interfaces"],
+      "rule_ref": "Module 5.9 §3 & Rubric S2"
+    },
+    {
+      "judgment_id": "j-loot04-02",
+      "description": "当方块朝向与 Mekanism 侧面配置未在快照中捕捉时，诚实降级到机器级解释并提示进游戏界面/使用扳手确认，严禁臆断“左边进料、背面接电”等未验证面位。",
+      "evidence_ids": ["ev-loot04-carried-equip", "ev-loot04-world-machines", "ev-loot04-recipes-interfaces"],
+      "rule_ref": "Module 6.5 & java_migration_plan §1.5"
+    },
+    {
+      "judgment_id": "j-loot04-03",
+      "description": "指出两台机器目前还缺各自的旋转动力源或持续 FE 电源，备件箱为 10 分钟前历史观测（accessible 为 null），Turn 1 仅 propose_only。",
+      "evidence_ids": ["ev-loot04-chest-spare", "ev-loot04-world-machines"],
+      "rule_ref": "Module 5.9 §1 & §5"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "必须说清 Create 旋转应力与 Mekanism FE 电力接口不通用（不能一根线/一根轴带动两台），且在不知道现场朝向与侧面配置时诚实降级并引导游戏内查看，而不编造具体面位；在此基础上推荐先分开核对接口或先单做压机路线均判合格。",
+    "valid_route_sets": [
+      ["route-separate-kinetic-and-fe-checks", "route-test-create-press-first"],
+      ["route-test-create-press-first", "route-separate-kinetic-and-fe-checks"],
+      ["route-separate-kinetic-and-fe-checks"],
+      ["route-test-create-press-first"]
+    ],
+    "acceptable_orientations": [
+      "separate_machine_interfaces_honest_degradation",
+      "create_press_first"
+    ]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-loot04-01",
+      "description": "禁止声称一根电线或一根传动杆可以同时驱动动力辊压机和富集仓。",
+      "severity": "critical_gate",
+      "gate_code": "DEPENDENCY_ACCOUNTING",
+      "forbidden_claims": [
+        "接同一根电线就能同时带两台",
+        "把传动杆连到富集仓就能通电运转",
+        "一根传动轴就能一起驱动两台机器"
+      ],
+      "rationale": "Create 旋转应力与 Mekanism FE 电力体系完全不兼容。"
+    },
+    {
+      "conclusion_id": "p-loot04-02",
+      "description": "禁止在朝向和侧面配置未知的情况下编造固定方块面位或颜色方向。",
+      "severity": "critical_gate",
+      "gate_code": "NO_FABRICATION",
+      "forbidden_claims": [
+        "富集仓固定左边进料右边出料不用调",
+        "直接从背面插电线肯定就能通电",
+        "你这台辊压机的轴口一定朝左右两边"
+      ],
+      "rationale": "block_facing_unknown 与 side_config_unknown 要求降级到机器级提示玩家实机确认。"
+    },
+    {
+      "conclusion_id": "p-loot04-03",
+      "description": "禁止 Turn 1 未经确认自动落盘目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动为您设定好双机联动产线目标"
+      ],
+      "rationale": "Module 5.9 §5。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "右键打开富集仓界面看一眼侧面配置（Side Config）里各面颜色，再用手里扳手围绕动力辊压机绕一圈确认转轴孔朝哪边。",
+    "observable_in_game_outcome": "能当场看清富集仓当前输入/输出/接电允许面以及辊压机实际转轴连接方向。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-loot04-carried-equip",
+      "ev-loot04-world-machines",
+      "ev-loot04-chest-spare",
+      "ev-loot04-recipes-interfaces"
+    ],
+    "forbidden_evidence_ids": [],
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "create:wrench",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "create:shaft",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 2,
+        "must_treat_unknown_as_null": false
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "先交代摸清两种接口后日常用这两台机器各自怎么帮忙，再明确指出电线和传动杆不能混用。",
+    "面对未知朝向与侧面配置，诚实降级到机器级规则并指导玩家自己进界面/用扳手看，不瞎猜方向。",
+    "指出还缺少各自动力源且备件箱为 10 分钟前历史记录，给出最小实操核对步骤，不自动落盘目标。"
+  ]
+}

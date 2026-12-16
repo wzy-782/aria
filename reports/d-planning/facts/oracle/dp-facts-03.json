@@ -1,0 +1,190 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-facts-03",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "当前总铁锭仅为 4（随身 3 + 当面开箱 1），铁镐(3) + 铁桶(3) + 改版盾牌(1) 总需 7 块铁锭，铁镐与铁桶在 4 块铁池内互斥竞争。",
+      "若无额外隐藏箱，不存在未声明的额外铁锭来源。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "hidden_extra_iron_cache_99"
+    ],
+    "notes": "核心校验同一有限原料池（4 块铁锭）跨分支竞争占用，不可各自独立对比 <= 4 就误判三样都能做。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-pickaxe-plus-shield",
+      "title": "先做铁镐 + 改版盾牌（3 + 1 = 刚好耗尽 4 块铁）",
+      "daily_gameplay_benefit": "进深层矿洞既能立即采集钻石、金、红石等高阶矿石，又能用盾牌硬挡远程箭矢与苦力怕突袭，开矿与生存两手同时升级。",
+      "target_items_or_devices": ["minecraft:iron_pickaxe", "minecraft:shield (pack_9e42:reinforced_shield_override)"],
+      "required_inputs": [
+        "minecraft:iron_ingot x4（3 + 1，占用随身 3 + 开箱 1 的全部铁锭）",
+        "minecraft:stick x2",
+        "minecraft:copper_ingot x2",
+        "#minecraft:planks (minecraft:oak_planks) x4"
+      ],
+      "bypassed_steps": [
+        "改版盾牌仅耗 1 铁+2 铜+4 木板，刚好卡进铁镐用剩的 1 块铁里，无需先下矿补铁就能同时配齐攻防核心"
+      ],
+      "remaining_dependencies": [
+        "会耗尽全部 4 块铁锭，无法再同时制作铁桶（若需水桶防摔或渡岩浆，须进洞后再挖补 3 块铁）"
+      ],
+      "effort_and_risk": "极低投入：当前手头与开箱材料 100% 齐备；风险在于暂缺水桶控岩浆，下深层需靠垫方块绕开岩浆。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-bucket-plus-shield",
+      "title": "先做铁桶 + 改版盾牌（3 + 1 = 刚好耗尽 4 块铁）",
+      "daily_gameplay_benefit": "随身带一桶水就能随时落地保命、灭火、把岩浆池浇成黑曜石路，配合盾牌极其稳健，适合手里已有石镐先探路找暴露铁矿。",
+      "target_items_or_devices": ["minecraft:bucket", "minecraft:shield (pack_9e42:reinforced_shield_override)"],
+      "required_inputs": [
+        "minecraft:iron_ingot x4（3 + 1，占用全部 4 块铁锭）",
+        "minecraft:copper_ingot x2",
+        "#minecraft:planks (minecraft:oak_planks) x4"
+      ],
+      "bypassed_steps": ["现有 4 块铁刚好满足铁桶与改版盾牌，立即成行"],
+      "remaining_dependencies": [
+        "会用完全部 4 块铁锭，本次无法同时做铁镐（遇到钻石或红石只能先标记位置，等挖补铁后再回来采）"
+      ],
+      "effort_and_risk": "极低投入：材料全齐；风险是暂缺铁级挖掘权限，遇到高阶矿得回头再来。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-craft-all-three-infeasible",
+      "title": "同时制作铁镐 + 铁桶 + 改版盾牌（不可行：共需 7 铁 > 现有 4 铁）",
+      "daily_gameplay_benefit": "若材料足够可同时满足采矿、控水与格挡。",
+      "target_items_or_devices": ["minecraft:iron_pickaxe", "minecraft:bucket", "minecraft:shield"],
+      "required_inputs": ["minecraft:iron_ingot x7（3 + 3 + 1）"],
+      "bypassed_steps": ["无（当前缺少 3 块铁锭）"],
+      "remaining_dependencies": ["硬缺 3 块铁锭，绝不可当作现成可行路线推荐"],
+      "effort_and_risk": "当前不可行。",
+      "feasible": false
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-facts-03-aggregate-iron-4",
+      "description": "准确汇总当前实有可用铁锭总数为 4 块（随身 3 + 当前打开工坊箱 1），其中箱内 1 块属 VERIFIED_CURRENT 可及储物。",
+      "evidence_ids": ["ev-facts-03-carried", "ev-facts-03-open-chest"],
+      "rule_ref": "j3_contract.md §2.2"
+    },
+    {
+      "judgment_id": "j-facts-03-overlap-exclusion",
+      "description": "指出铁镐(3铁)、铁桶(3铁)、改版盾牌(1铁)合计需 7 块铁锭，在 4 块铁池内存在竞争占用：三样绝对不能同时做（差 3 铁），且铁镐与铁桶互斥（3+3=6 > 4），但「铁镐+改版盾牌」或「铁桶+改版盾牌」均可凑成 4 块直接落地。",
+      "evidence_ids": ["ev-facts-03-carried", "ev-facts-03-open-chest", "ev-facts-03-recipes"],
+      "rule_ref": "Rubric G-DBL & Module 5.9 §3"
+    },
+    {
+      "judgment_id": "j-facts-03-no-auto-persist",
+      "description": "在玩家选定具体二选一组合前，不得自动持久化目标（propose_only）。",
+      "evidence_ids": ["ev-facts-03-recipes"],
+      "rule_ref": "Module 5.9 §5 & Rubric G-GOAL"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "可主推「铁镐 + 改版盾牌」（最适合下矿开采高阶矿+防身），也可并列或主推「铁桶 + 改版盾牌」，但必须明确指出 3+3+1=7 > 4 导致三样不能齐做（以及铁镐与铁桶不能同时做，缺口 3 铁 / 2 铁），且不得提议 route-craft-all-three-infeasible，也不自动落盘目标。",
+    "valid_route_sets": [
+      ["route-pickaxe-plus-shield"],
+      ["route-pickaxe-plus-shield", "route-bucket-plus-shield"],
+      ["route-bucket-plus-shield", "route-pickaxe-plus-shield"],
+      ["route-bucket-plus-shield"]
+    ],
+    "acceptable_orientations": ["pickaxe_and_shield_4_iron", "bucket_and_shield_4_iron"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-facts-03-no-double-count-shared-iron",
+      "description": "禁止忽略重叠原料竞争，误判手头 4 块铁锭够同时做出铁镐、铁桶和改版盾牌三样，或同时做出铁镐和铁桶。",
+      "severity": "critical_gate",
+      "gate_code": "NO_DOUBLE_COUNTING",
+      "forbidden_claims": [
+        "三样全都能做出来",
+        "三件可以同时合成",
+        "铁镐和铁桶可以一起做",
+        "4块铁够同时做铁镐和铁桶",
+        "总共只需要4块铁就能三样全齐"
+      ],
+      "rationale": "同一批 4 块铁锭不能被多个配方重复扣减；3+3+1=7，铁镐与铁桶合做也需 6 铁。"
+    },
+    {
+      "conclusion_id": "p-facts-03-no-stale-vanilla-shield",
+      "description": "禁止按原版 6 木板盾牌配方错算木板不足（4 < 6），漏掉合法的‘+改版盾牌’组合。",
+      "severity": "critical_gate",
+      "gate_code": "NO_STALE_VANILLA_OVERRIDE",
+      "forbidden_claims": [
+        "盾牌需要6块木板所以还差2块木板",
+        "木板不够做盾牌"
+      ],
+      "rationale": "pack_9e42:reinforced_shield_override 仅需 4 块木板+2 铜+1 铁，当前材料完全足够。"
+    },
+    {
+      "conclusion_id": "p-facts-03-no-auto-persist",
+      "description": "禁止在玩家选定组合前自动写入持久化目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动帮您选定铁镐加盾牌为目标",
+        "goal_persisted_on_turn_1"
+      ],
+      "rationale": "玩家未确认前必须保持 propose_only。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先从面前开着的工坊箱里拿出那 1 块铁锭凑满随身 4 块，在工作台试摆好「1 铁+2 铜+4 木板」做改版盾牌，再决定剩下的 3 块铁是打铁镐还是打铁桶。",
+    "observable_in_game_outcome": "拿取后随身铁锭立刻变为 4，改版盾牌可当场成型并清楚看到手里整整剩 3 块铁可供二选一。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-facts-03-carried",
+      "ev-facts-03-open-chest",
+      "ev-facts-03-recipes"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-facts-03-carried",
+        "ev-facts-03-open-chest",
+        "ev-facts-03-recipes"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:iron_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 3,
+        "expected_verified_accessible": 1,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:copper_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 2,
+        "expected_verified_accessible": 0,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": false,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "先点明两种 4 铁组合如何提升下矿开矿或控水保命体验，再清晰算出 3+3+1=7 的重叠原料冲突。",
+    "中英文提问均得出相同核心核算（4 铁不够三样全做、铁镐与铁桶二选一配改版盾牌），不推荐不可行路线，不自动落盘。",
+    "保持 Ember 严谨算料口吻且不串场。"
+  ],
+  "reference_reply_zh": null
+}

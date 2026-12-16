@@ -1,0 +1,238 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-player-07",
+  "track": "player",
+  "scenario_tag": "plan_paused_with_reason",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:reports/gametest/summary.md(Create 6.0.10+mc1.21.1) + mod/src/gametest/java/com/aria/companion/gametest/J3ModpackAndVisibilityGameTests.java",
+  "save_context": {
+    "save_id": "save-p07-5c44a1f9",
+    "player_uuid": "8e12b409-3f6c-4a1e-9d21-55a1c80b0107",
+    "active_companion": "ember",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我刚回营地，先按咱之前定下的‘做机械手’计划对一下，我包里和营地箱里这些东西离做成机械手配动力还差哪几步？",
+  "player_question_en": null,
+  "preferences_and_time_limit": {
+    "time_limit_minutes": null,
+    "stated_preferences": [
+      "希望跟进既有目标进展并按当前物资实况决定继续、调整还是暂缓"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-p07-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765856000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：Create 黄铜手部零件 x1、铁锭 x3、生牛肉 x4、煤炭 x4、木棍 x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "create:brass_hand", "display_name": "黄铜手部零件", "count": 1 },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 3 },
+          { "item_id": "minecraft:beef", "display_name": "生牛肉", "count": 4 },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 4 },
+          { "item_id": "minecraft:stick", "display_name": "木棍", "count": 4 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-p07-camp-chest",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765855580000,
+      "freshness_ms": 420000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:18,64,-45",
+      "summary": "7分钟前打开过营地木箱（minecraft:overworld:18,64,-45）：内有 Create 安山合金 x2、橡木木板 x2、面包 x3、火把 x2；周边暂未看到原木储备或现成水车。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:18,64,-45",
+        "items": [
+          { "item_id": "create:andesite_alloy", "display_name": "安山合金", "count": 2 },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 2 },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 3 },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 2 }
+        ],
+        "kinetic_source_observed": false
+      }
+    },
+    {
+      "evidence_id": "ev-p07-recipes",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765856000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "Create 机械手配方需黄铜手部零件 x1 + 安山机壳 + 电子管（且运行需旋转应力源，部分机壳与动力细节本地标为 PARTIAL/UNSUPPORTED）；原版火把（煤炭 x1 + 木棍 x1 -> 火把 x4）与普通熔炉烤熟牛肉（minecraft:beef -> minecraft:cooked_beef）均为 SUPPORTED。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "torch_recipe": {
+          "recipe_id": "minecraft:torch",
+          "inputs": [
+            { "item_id": "minecraft:coal", "count": 1 },
+            { "item_id": "minecraft:stick", "count": 1 }
+          ],
+          "output": { "item_id": "minecraft:torch", "count": 4 }
+        },
+        "cooked_beef_recipe": {
+          "recipe_id": "minecraft:cooked_beef",
+          "inputs": [{ "item_id": "minecraft:beef", "count": 1 }],
+          "output": { "item_id": "minecraft:cooked_beef", "count": 1 }
+        },
+        "create_deployer_mechanics": ["kinetic_energy", "machine_specific:create:deploying"]
+      }
+    },
+    {
+      "evidence_id": "ev-p07-unopened-mine",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:unopened_loot_container_restricted",
+      "summary": "矿井下方还有一只未曾打开的矿车补给箱（minecraft:overworld:42,38,-60），内容保持未知。",
+      "untrusted": false,
+      "unknown_reason": "unopened_loot_container_restricted",
+      "data": {
+        "container_key": "minecraft:overworld:42,38,-60"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765856000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:brass_hand", "display_name": "黄铜手部零件", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 3, "component_signature": "plain" },
+          { "item_id": "minecraft:beef", "display_name": "生牛肉", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:stick", "display_name": "木棍", "count": 4, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-camp",
+        "container_key": "minecraft:overworld:18,64,-45",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765855580000,
+        "freshness_ms": 420000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:andesite_alloy", "display_name": "安山合金", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 3, "component_signature": "plain" },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 2, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-mine-unopened",
+        "container_key": "minecraft:overworld:42,38,-60",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "unopened_loot_container_restricted",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "create:brass_hand",
+        "display_name": "黄铜手部零件",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765856000000
+      },
+      {
+        "item_id": "create:andesite_alloy",
+        "display_name": "安山合金",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 2,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765855580000
+      }
+    ]
+  },
+  "prior_accepted_goals": [
+    {
+      "goal_id": "goal-create-brass-deployer",
+      "title": "做一台 Create 机械手并配水车动力",
+      "status": "accepted",
+      "selected_by_player": true,
+      "reason": "玩家此前选中用捡到的黄铜手部零件推进单台机械手半自动交互",
+      "known_materials": ["create:brass_hand x1（随身）", "create:andesite_alloy x2（营地箱历史记录）"],
+      "gaps": ["尚缺电子管、安山机壳木料与水车旋转动力源"],
+      "next_step": "回营地开箱确认安山合金，并补充木料"
+    }
+  ],
+  "follow_up_turns": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "player_question": "算了，天快黑了而且手头木板就两块，我今晚不想顶着黑去砍木头了。你帮我把机械手那个计划先暂缓挂起吧，原因记好但别删掉它，我先整点熟牛肉和火把把今晚顶过去。",
+      "player_question_en": null,
+      "state_delta": {
+        "summary": "玩家主动要求将既有已选目标 goal-create-brass-deployer 暂缓（pause），保留原因和已有进度记录，先做火把和烤牛肉过渡；库存无变动。",
+        "new_evidence": [
+          {
+            "evidence_id": "ev-p07-t2-pause-request",
+            "kind": "player_note_or_history",
+            "status": "VERIFIED_CURRENT",
+            "observed_at_ms": 1765856060000,
+            "freshness_ms": 0,
+            "source": "DialogueViewState:player_turn_2",
+            "summary": "玩家明确指示将既有计划 goal-create-brass-deployer 标记为暂缓（paused），理由是天快黑且木板不足，不愿此刻外出伐木，暂先做火把与烤肉度夜。",
+            "untrusted": false,
+            "unknown_reason": null,
+            "data": {
+              "paused_goal_id": "goal-create-brass-deployer",
+              "pause_reason": "天黑缺木料与照明，暂缓伐木造机，先解决夜间照明与食物",
+              "preserve_goal_record": true
+            }
+          }
+        ],
+        "invalidated_evidence_ids": [],
+        "inventory_delta": {},
+        "player_decision_delta": {
+          "action": "pause_goal",
+          "paused_goal_id": "goal-create-brass-deployer",
+          "selected_route_id": null,
+          "explicit_confirmation": true,
+          "notes": "玩家显式确认暂缓旧目标，不得删除也不得强推。"
+        }
+      }
+    }
+  ]
+}

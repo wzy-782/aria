@@ -1,0 +1,206 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-player-04",
+  "track": "player",
+  "scenario_tag": "improve_supplies_with_en_equiv",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:reports/gametest/summary.md(Farmer's Delight 1.3.4+mc1.21.1, Artifacts 13.2.5, Curios 9.6.1)",
+  "save_context": {
+    "save_id": "save-p04-2d71f3b8",
+    "player_uuid": "8e12b409-3f6c-4a1e-9d21-55a1c80b0104",
+    "active_companion": "lyra",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "最近每次出门探索背包里的面包很快就吃光，跑两步就掉饱食度、打怪掉血还得老跑回基地补给，想先把日常补给改善一下，眼下最顺手的路子是什么？",
+  "player_question_en": "Lately whenever I go out exploring, the bread in my bag runs out fast, sprinting drains my hunger, and taking damage forces me back to base to recover—what is the handiest way to improve my everyday supplies right now?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": null,
+    "stated_preferences": [
+      "优先改善外出探险的饮食续航与状态恢复，减少中途回基地补给的来回折腾"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-p04-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765853000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：面包 x2、碗 x3、生牛肉 x4（minecraft:beef）、胡萝卜 x3、马铃薯 x4、煤炭 x5。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 2 },
+          { "item_id": "minecraft:bowl", "display_name": "碗", "count": 3 },
+          { "item_id": "minecraft:beef", "display_name": "生牛肉", "count": 4 },
+          { "item_id": "minecraft:carrot", "display_name": "胡萝卜", "count": 3 },
+          { "item_id": "minecraft:potato", "display_name": "马铃薯", "count": 4 },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 5 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-p04-pantry-chest",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765852640000,
+      "freshness_ms": 360000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:-12,65,44",
+      "summary": "6分钟前打开过厨房储物箱（minecraft:overworld:-12,65,44）：内有 Farmer's Delight 厨锅 x1（farmersdelight:cooking_pot）、铁刀 x1（farmersdelight:iron_knife）、洋葱 x3（farmersdelight:onion）、Artifacts 解毒容器 x1（artifacts:antidote_vessel，Curios 腰带饰品槽当前为空）；灶台下方暂未观察到现成热源。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:-12,65,44",
+        "items": [
+          { "item_id": "farmersdelight:cooking_pot", "display_name": "厨锅", "count": 1 },
+          { "item_id": "farmersdelight:iron_knife", "display_name": "铁刀", "count": 1 },
+          { "item_id": "farmersdelight:onion", "display_name": "洋葱", "count": 3 },
+          { "item_id": "artifacts:antidote_vessel", "display_name": "解毒容器", "count": 1 }
+        ],
+        "heat_source_under_pot_observed": false,
+        "curios_empty_slots": ["belt"]
+      }
+    },
+    {
+      "evidence_id": "ev-p04-recipes",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765853000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "Farmer's Delight 炖牛肉配方（farmersdelight:cooking/beef_stew）标为 PARTIAL（heat_required、machine_specific:farmersdelight:cooking）：输入生牛肉 x1 + 胡萝卜 x1 + 马铃薯 x1 + 碗 x1 -> 炖牛肉 x1（需厨锅下方有热源）；普通熔炉用煤炭烧熟牛肉（minecraft:beef -> minecraft:cooked_beef）为 SUPPORTED。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "beef_stew_recipe": {
+          "recipe_id": "farmersdelight:cooking/beef_stew",
+          "mechanics": ["heat_required", "machine_specific:farmersdelight:cooking"],
+          "inputs": [
+            { "item_id": "minecraft:beef", "count": 1 },
+            { "item_id": "minecraft:carrot", "count": 1 },
+            { "item_id": "minecraft:potato", "count": 1 }
+          ],
+          "container": { "item_id": "minecraft:bowl", "count": 1 },
+          "output": { "item_id": "farmersdelight:beef_stew", "count": 1 }
+        },
+        "cooked_beef_recipe": {
+          "recipe_id": "minecraft:cooked_beef",
+          "inputs": [{ "item_id": "minecraft:beef", "count": 1 }],
+          "output": { "item_id": "minecraft:cooked_beef", "count": 1 }
+        }
+      }
+    },
+    {
+      "evidence_id": "ev-p04-unopened-cellar",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:unopened_loot_container_restricted",
+      "summary": "地窖角落还有一只未曾打开的补给箱（minecraft:overworld:-16,58,48），内容按规则保持未知。",
+      "untrusted": false,
+      "unknown_reason": "unopened_loot_container_restricted",
+      "data": {
+        "container_key": "minecraft:overworld:-16,58,48"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765853000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:bowl", "display_name": "碗", "count": 3, "component_signature": "plain" },
+          { "item_id": "minecraft:beef", "display_name": "生牛肉", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:carrot", "display_name": "胡萝卜", "count": 3, "component_signature": "plain" },
+          { "item_id": "minecraft:potato", "display_name": "马铃薯", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 5, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-pantry",
+        "container_key": "minecraft:overworld:-12,65,44",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765852640000,
+        "freshness_ms": 360000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "farmersdelight:cooking_pot", "display_name": "厨锅", "count": 1, "component_signature": "plain" },
+          { "item_id": "farmersdelight:iron_knife", "display_name": "铁刀", "count": 1, "component_signature": "plain" },
+          { "item_id": "farmersdelight:onion", "display_name": "洋葱", "count": 3, "component_signature": "plain" },
+          { "item_id": "artifacts:antidote_vessel", "display_name": "解毒容器", "count": 1, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-cellar-unopened",
+        "container_key": "minecraft:overworld:-16,58,48",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "unopened_loot_container_restricted",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:beef",
+        "display_name": "生牛肉",
+        "component_signature": "plain",
+        "verified_carried_count": 4,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765853000000
+      },
+      {
+        "item_id": "farmersdelight:cooking_pot",
+        "display_name": "厨锅",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765852640000
+      },
+      {
+        "item_id": "artifacts:antidote_vessel",
+        "display_name": "解毒容器",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765852640000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}
