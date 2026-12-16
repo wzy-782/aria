@@ -1,8 +1,8 @@
 {
   "runtimeAudit": {
-    "captureDurationMs": 193.0,
-    "indexBuildDurationMs": 68.0,
-    "sampleThreeQueryTotalMicros": 29654.0,
+    "captureDurationMs": 203.0,
+    "indexBuildDurationMs": 72.0,
+    "sampleThreeQueryTotalMicros": 29179.0,
     "indexedItemCount": 2749.0,
     "indexedTagCount": 708.0,
     "indexedRecipeCount": 4947.0,
@@ -10,6 +10,11 @@
     "partialRecipeCount": 31.0,
     "unsupportedRecipeCount": 2049.0,
     "unsupportedCategoryCounts": {
+      "machine_specific:mekanism:reaction": 14.0,
+      "machine_specific:create:filling": 12.0,
+      "machine_specific:create:mixing": 14.0,
+      "machine_specific:mekanism:combining": 82.0,
+      "gas_or_chemical_mechanics": 453.0,
       "machine_specific_mechanics:farmersdelight:cutting": 105.0,
       "machine_specific:mekanism:washing": 7.0,
       "machine_specific_mechanics:create:splashing": 37.0,
@@ -116,17 +121,12 @@
       "dynamic_special_crafting": 1944.0,
       "energy_or_stress_mechanics": 2.0,
       "machine_specific_mechanics:mekanism:chemical_conversion": 24.0,
-      "machine_specific:create:pressing": 8.0,
-      "machine_specific:mekanism:reaction": 14.0,
-      "machine_specific:create:filling": 12.0,
-      "machine_specific:create:mixing": 14.0,
-      "machine_specific:mekanism:combining": 82.0,
-      "gas_or_chemical_mechanics": 453.0
+      "machine_specific:create:pressing": 8.0
     }
   },
   "e2eTurn": {
-    "serverThreadCaptureMicros": 831,
-    "fullTurnLatencyMs": 48,
+    "serverThreadCaptureMicros": 435,
+    "fullTurnLatencyMs": 36,
     "outboundHttpRequestBytes": 13584,
     "mainHandItem": "create:brass_hand"
   }

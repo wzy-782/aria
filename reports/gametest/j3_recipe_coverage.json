@@ -1,0 +1,1730 @@
+{
+  "totalRecipes": 4947,
+  "supportedCount": 2867,
+  "partialCount": 31,
+  "unsupportedCount": 2049,
+  "buckets": [
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shaped",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 635,
+      "sampleRecipeIds": [
+        "minecraft:acacia_boat",
+        "minecraft:acacia_door",
+        "minecraft:acacia_fence"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shaped",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 375,
+      "sampleRecipeIds": [
+        "create:acacia_window",
+        "create:acacia_window_pane",
+        "create:bamboo_window"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "minecraft:stonecutting",
+      "recipeSerializer": "minecraft:stonecutting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 327,
+      "sampleRecipeIds": [
+        "create:andesite_bars_from_andesite_alloy_stonecutting",
+        "create:andesite_from_stone_types_andesite_stonecutting",
+        "create:andesite_ladder_from_andesite_alloy_stonecutting"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shapeless",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 273,
+      "sampleRecipeIds": [
+        "create:crafting/appliances/attribute_filter_clear",
+        "create:crafting/appliances/book",
+        "create:crafting/appliances/clipboard_clear"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shapeless",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 253,
+      "sampleRecipeIds": [
+        "minecraft:acacia_button",
+        "minecraft:acacia_chest_boat",
+        "minecraft:acacia_planks"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:stonecutting",
+      "recipeSerializer": "minecraft:stonecutting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 250,
+      "sampleRecipeIds": [
+        "minecraft:andesite_slab_from_andesite_stonecutting",
+        "minecraft:andesite_stairs_from_andesite_stonecutting",
+        "minecraft:andesite_wall_from_andesite_stonecutting"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:crushing",
+      "recipeSerializer": "mekanism:crushing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 200,
+      "sampleRecipeIds": [
+        "mekanism:crushing/andesite/from_polished",
+        "mekanism:crushing/andesite/slab_from_polished_slab",
+        "mekanism:crushing/andesite/stairs_from_polished_stairs"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:pigment_extracting",
+      "recipeSerializer": "mekanism:pigment_extracting",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 178,
+      "sampleRecipeIds": [
+        "mekanism:pigment_extracting/banner/black",
+        "mekanism:pigment_extracting/banner/blue",
+        "mekanism:pigment_extracting/banner/brown"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shaped",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 178,
+      "sampleRecipeIds": [
+        "mekanism:antiprotonic_nucleosynthesizer",
+        "mekanism:bin/basic",
+        "mekanism:boiler_casing"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:painting",
+      "recipeSerializer": "mekanism:painting",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 176,
+      "sampleRecipeIds": [
+        "mekanism:painting/banner/black",
+        "mekanism:painting/banner/blue",
+        "mekanism:painting/banner/brown"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:enriching",
+      "recipeSerializer": "mekanism:enriching",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 169,
+      "sampleRecipeIds": [
+        "mekanism:enriching/charcoal",
+        "mekanism:enriching/charcoal_dust",
+        "mekanism:enriching/clay_ball"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:deploying",
+      "recipeSerializer": "create:deploying",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 167,
+      "sampleRecipeIds": [
+        "create:deploying/chiseled_copper_from_deoxidising",
+        "create:deploying/chiseled_copper_from_removing_wax",
+        "create:deploying/cogwheel"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:cutting",
+      "recipeSerializer": "create:cutting",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 143,
+      "sampleRecipeIds": [
+        "create:cutting/andesite_alloy",
+        "create:cutting/bamboo_planks",
+        "create:cutting/runtime_generated/compat/minecraft/acacia_log_to_stripped_acacia_log"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:sawing",
+      "recipeSerializer": "mekanism:sawing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 136,
+      "sampleRecipeIds": [
+        "mekanism:compat/farmersdelight/sawing/chicken_cuts",
+        "mekanism:compat/farmersdelight/sawing/cod_slice",
+        "mekanism:compat/farmersdelight/sawing/ham_processing"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "farmersdelight:cutting",
+      "recipeSerializer": "farmersdelight:cutting",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 105,
+      "sampleRecipeIds": [
+        "farmersdelight:cutting/acacia_log",
+        "farmersdelight:cutting/acacia_wood",
+        "farmersdelight:cutting/allium"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:injecting",
+      "recipeSerializer": "mekanism:injecting",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 91,
+      "sampleRecipeIds": [
+        "mekanism:injecting/brick_to_clay_ball",
+        "mekanism:injecting/concrete/black",
+        "mekanism:injecting/concrete/blue"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shapeless",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 86,
+      "sampleRecipeIds": [
+        "farmersdelight:bacon_and_eggs",
+        "farmersdelight:bacon_sandwich",
+        "farmersdelight:barbecue_stick"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "mekanism:mek_data",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 85,
+      "sampleRecipeIds": [
+        "mekanism:atomic_disassembler",
+        "mekanism:bin/advanced",
+        "mekanism:bin/elite"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:combining",
+      "recipeSerializer": "mekanism:combining",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 82,
+      "sampleRecipeIds": [
+        "mekanism:combining/dye/black_to_light_gray",
+        "mekanism:combining/dye/cyan",
+        "mekanism:combining/dye/gray_to_light_gray"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:smelting",
+      "recipeSerializer": "minecraft:smelting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 70,
+      "sampleRecipeIds": [
+        "minecraft:baked_potato",
+        "minecraft:black_glazed_terracotta",
+        "minecraft:blue_glazed_terracotta"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:crushing",
+      "recipeSerializer": "create:crushing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 67,
+      "sampleRecipeIds": [
+        "create:crushing/amethyst_block",
+        "create:crushing/amethyst_cluster",
+        "create:crushing/asurine"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shaped",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 54,
+      "sampleRecipeIds": [
+        "farmersdelight:acacia_cabinet",
+        "farmersdelight:apple_pie",
+        "farmersdelight:apple_pie_from_slices"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:milling",
+      "recipeSerializer": "create:milling",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 47,
+      "sampleRecipeIds": [
+        "create:milling/allium",
+        "create:milling/andesite",
+        "create:milling/azure_bluet"
+      ]
+    },
+    {
+      "modNamespace": "apothic_enchanting",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shaped",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 38,
+      "sampleRecipeIds": [
+        "apothic_enchanting:apothic_enchanting_table",
+        "apothic_enchanting:basic_bookshelf",
+        "apothic_enchanting:beeshelf"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:splashing",
+      "recipeSerializer": "create:splashing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 37,
+      "sampleRecipeIds": [
+        "create:splashing/crushed_raw_copper",
+        "create:splashing/crushed_raw_gold",
+        "create:splashing/crushed_raw_iron"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:metallurgic_infusing",
+      "recipeSerializer": "mekanism:metallurgic_infusing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 30,
+      "sampleRecipeIds": [
+        "mekanism:control_circuit/basic",
+        "mekanism:control_circuit/infused_advanced",
+        "mekanism:control_circuit/infused_elite"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shaped",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 29,
+      "sampleRecipeIds": [
+        "apotheosis:augmenting_table",
+        "apotheosis:burning_spawner_rune",
+        "apotheosis:diamond_upgrade_smithing_template"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "apotheosis:salvaging",
+      "recipeSerializer": "apotheosis:salvaging",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_or_non_item_output",
+      "count": 28,
+      "sampleRecipeIds": [
+        "apotheosis:salvaging/affix_item/common",
+        "apotheosis:salvaging/affix_item/epic",
+        "apotheosis:salvaging/affix_item/mythic"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "farmersdelight:cooking",
+      "recipeSerializer": "farmersdelight:cooking",
+      "supportLevel": "PARTIAL",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "machine_specific:farmersdelight:cooking",
+      "count": 28,
+      "sampleRecipeIds": [
+        "farmersdelight:cooking/apple_cider",
+        "farmersdelight:cooking/baked_cod_stew",
+        "farmersdelight:cooking/beef_stew"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:purifying",
+      "recipeSerializer": "mekanism:purifying",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 28,
+      "sampleRecipeIds": [
+        "mekanism:processing/copper/clump/from_ore",
+        "mekanism:processing/copper/clump/from_raw_block",
+        "mekanism:processing/copper/clump/from_raw_ore"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:smithing",
+      "recipeSerializer": "apotheosis:sized_upgrade_recipe",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 27,
+      "sampleRecipeIds": [
+        "apotheosis:smithing/upgrade_chainmail_boots_to_iron_boots",
+        "apotheosis:smithing/upgrade_chainmail_chestplate_to_iron_chestplate",
+        "apotheosis:smithing/upgrade_chainmail_helmet_to_iron_helmet"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "apothic_spawners:spawner_modifier",
+      "recipeSerializer": "apothic_spawners:spawner_modifier",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_or_non_item_output",
+      "count": 26,
+      "sampleRecipeIds": [
+        "apotheosis:spawner_modifiers/_inverse/burning",
+        "apotheosis:spawner_modifiers/_inverse/echoing",
+        "apotheosis:spawner_modifiers/_inverse/ignore_conditions"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shapeless",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 26,
+      "sampleRecipeIds": [
+        "mekanism:bio_fuel",
+        "mekanism:charcoal",
+        "mekanism:crafting_formula"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:oxidizing",
+      "recipeSerializer": "mekanism:oxidizing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 25,
+      "sampleRecipeIds": [
+        "mekanism:oxidizing/bio/from_bio_fuel",
+        "mekanism:oxidizing/bio/from_bio_fuel_block",
+        "mekanism:oxidizing/brine"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:chemical_conversion",
+      "recipeSerializer": "mekanism:chemical_conversion",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 24,
+      "sampleRecipeIds": [
+        "mekanism:chemical_conversion/bio/from_bio_fuel",
+        "mekanism:chemical_conversion/bio/from_bio_fuel_block",
+        "mekanism:chemical_conversion/carbon/from_charcoal"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:blasting",
+      "recipeSerializer": "minecraft:blasting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 24,
+      "sampleRecipeIds": [
+        "minecraft:coal_from_blasting_coal_ore",
+        "minecraft:coal_from_blasting_deepslate_coal_ore",
+        "minecraft:copper_ingot_from_blasting_copper_ore"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:dissolution",
+      "recipeSerializer": "mekanism:dissolution",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 23,
+      "sampleRecipeIds": [
+        "mekanism:processing/copper/slurry/dirty/from_ore",
+        "mekanism:processing/copper/slurry/dirty/from_raw_block",
+        "mekanism:processing/copper/slurry/dirty/from_raw_ore"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:haunting",
+      "recipeSerializer": "create:haunting",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 21,
+      "sampleRecipeIds": [
+        "create:haunting/blackstone",
+        "create:haunting/compat/farmersdelight/rotten_tomato",
+        "create:haunting/crimson_fungus"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:nucleosynthesizing",
+      "recipeSerializer": "mekanism:nucleosynthesizing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 21,
+      "sampleRecipeIds": [
+        "mekanism:nucleosynthesizing/chorus_flower",
+        "mekanism:nucleosynthesizing/crossbow",
+        "mekanism:nucleosynthesizing/crying_obsidian"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "minecraft:smelting",
+      "recipeSerializer": "minecraft:smelting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 20,
+      "sampleRecipeIds": [
+        "create:smelting/bread",
+        "create:smelting/copper_ingot_from_crushed",
+        "create:smelting/glass_from_framed_glass"
+      ]
+    },
+    {
+      "modNamespace": "apothic_enchanting",
+      "recipeType": "apothic_enchanting:infusion",
+      "recipeSerializer": "apothic_enchanting:infusion",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "machine_specific:apothic_enchanting:infusion",
+      "count": 18,
+      "sampleRecipeIds": [
+        "apothic_enchanting:infusion/budding_amethyst",
+        "apothic_enchanting:infusion/carrot",
+        "apothic_enchanting:infusion/deepshelf"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "minecraft:blasting",
+      "recipeSerializer": "minecraft:blasting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 18,
+      "sampleRecipeIds": [
+        "mekanism:processing/bronze/ingot/from_dust_blasting",
+        "mekanism:processing/copper/ingot/from_dust_blasting",
+        "mekanism:processing/gold/ingot/from_dust_blasting"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "minecraft:smelting",
+      "recipeSerializer": "minecraft:smelting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 18,
+      "sampleRecipeIds": [
+        "mekanism:processing/bronze/ingot/from_dust_smelting",
+        "mekanism:processing/copper/ingot/from_dust_smelting",
+        "mekanism:processing/gold/ingot/from_dust_smelting"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:smithing",
+      "recipeSerializer": "minecraft:smithing_trim",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_armor_trim_output",
+      "count": 18,
+      "sampleRecipeIds": [
+        "minecraft:bolt_armor_trim_smithing_template_smithing_trim",
+        "minecraft:coast_armor_trim_smithing_template_smithing_trim",
+        "minecraft:dune_armor_trim_smithing_template_smithing_trim"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:rotary",
+      "recipeSerializer": "mekanism:rotary",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 17,
+      "sampleRecipeIds": [
+        "mekanism:rotary/brine",
+        "mekanism:rotary/chlorine",
+        "mekanism:rotary/ethene"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:pigment_mixing",
+      "recipeSerializer": "mekanism:pigment_mixing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 16,
+      "sampleRecipeIds": [
+        "mekanism:pigment_mixing/aqua_yellow_to_lime",
+        "mekanism:pigment_mixing/black_red_to_dark_red",
+        "mekanism:pigment_mixing/black_white_to_gray"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:reaction",
+      "recipeSerializer": "mekanism:reaction",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 14,
+      "sampleRecipeIds": [
+        "mekanism:processing/lategame/plutonium_pellet/from_reaction",
+        "mekanism:processing/lategame/polonium_pellet/from_reaction",
+        "mekanism:reaction/coal_gasification/blocks_coals"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:filling",
+      "recipeSerializer": "create:filling",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 11,
+      "sampleRecipeIds": [
+        "create:filling/blaze_cake",
+        "create:filling/builders_tea",
+        "create:filling/chocolate_glazed_berries"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:mixing",
+      "recipeSerializer": "create:mixing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 11,
+      "sampleRecipeIds": [
+        "create:mixing/andesite_alloy",
+        "create:mixing/andesite_alloy_from_zinc",
+        "create:mixing/brass_ingot"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "minecraft:blasting",
+      "recipeSerializer": "minecraft:blasting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 10,
+      "sampleRecipeIds": [
+        "create:blasting/copper_ingot_from_crushed",
+        "create:blasting/gold_ingot_from_crushed",
+        "create:blasting/ingot_lead_compat_mekanism"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "minecraft:smelting",
+      "recipeSerializer": "minecraft:smelting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 10,
+      "sampleRecipeIds": [
+        "farmersdelight:beef_patty",
+        "farmersdelight:bread_from_smelting",
+        "farmersdelight:cooked_bacon"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:crystallizing",
+      "recipeSerializer": "mekanism:crystallizing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 10,
+      "sampleRecipeIds": [
+        "mekanism:crystallizing/lithium",
+        "mekanism:crystallizing/salt",
+        "mekanism:processing/copper/crystal/from_slurry"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "minecraft:smoking",
+      "recipeSerializer": "minecraft:smoking",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 9,
+      "sampleRecipeIds": [
+        "farmersdelight:beef_patty_from_smoking",
+        "farmersdelight:bread_from_smoking",
+        "farmersdelight:cooked_bacon_from_smoking"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:campfire_cooking",
+      "recipeSerializer": "minecraft:campfire_cooking",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 9,
+      "sampleRecipeIds": [
+        "minecraft:baked_potato_from_campfire_cooking",
+        "minecraft:cooked_beef_from_campfire_cooking",
+        "minecraft:cooked_chicken_from_campfire_cooking"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:smithing",
+      "recipeSerializer": "minecraft:smithing_transform",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 9,
+      "sampleRecipeIds": [
+        "minecraft:netherite_axe_smithing",
+        "minecraft:netherite_boots_smithing",
+        "minecraft:netherite_chestplate_smithing"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:smoking",
+      "recipeSerializer": "minecraft:smoking",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 9,
+      "sampleRecipeIds": [
+        "minecraft:baked_potato_from_smoking",
+        "minecraft:cooked_beef_from_smoking",
+        "minecraft:cooked_chicken_from_smoking"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:item_application",
+      "recipeSerializer": "create:item_application",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 8,
+      "sampleRecipeIds": [
+        "create:item_application/andesite_casing_from_log",
+        "create:item_application/andesite_casing_from_wood",
+        "create:item_application/bound_cardboard_inworld"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:pressing",
+      "recipeSerializer": "create:pressing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 8,
+      "sampleRecipeIds": [
+        "create:pressing/brass_ingot",
+        "create:pressing/cardboard",
+        "create:pressing/copper_ingot"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "create:milling",
+      "recipeSerializer": "create:milling",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 8,
+      "sampleRecipeIds": [
+        "farmersdelight:integration/create/milling/rice_panicle",
+        "farmersdelight:integration/create/milling/wild_beetroots",
+        "farmersdelight:integration/create/milling/wild_cabbages"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:compacting",
+      "recipeSerializer": "create:compacting",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 7,
+      "sampleRecipeIds": [
+        "create:compacting/andesite_from_flint",
+        "create:compacting/blaze_cake",
+        "create:compacting/chocolate"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "minecraft:campfire_cooking",
+      "recipeSerializer": "minecraft:campfire_cooking",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 7,
+      "sampleRecipeIds": [
+        "farmersdelight:beef_patty_from_campfire_cooking",
+        "farmersdelight:cooked_bacon_from_campfire_cooking",
+        "farmersdelight:cooked_chicken_cuts_from_campfire_cooking"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:washing",
+      "recipeSerializer": "mekanism:washing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 7,
+      "sampleRecipeIds": [
+        "mekanism:processing/copper/slurry/clean",
+        "mekanism:processing/gold/slurry/clean",
+        "mekanism:processing/iron/slurry/clean"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "minecraft:smithing",
+      "recipeSerializer": "minecraft:smithing_transform",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 6,
+      "sampleRecipeIds": [
+        "create:crafting/appliances/netherite_backtank",
+        "create:crafting/appliances/netherite_backtank_from_netherite",
+        "create:crafting/appliances/netherite_diving_boots"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "apotheosis:gem_cutting",
+      "recipeSerializer": "apotheosis:purity_upgrade",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_or_non_item_output",
+      "count": 5,
+      "sampleRecipeIds": [
+        "apotheosis:gem_cutting/chipped",
+        "apotheosis:gem_cutting/cracked",
+        "apotheosis:gem_cutting/flawed"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "apotheosis:reforging",
+      "recipeSerializer": "apotheosis:reforging",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_or_non_item_output",
+      "count": 5,
+      "sampleRecipeIds": [
+        "apotheosis:reforging/common",
+        "apotheosis:reforging/epic",
+        "apotheosis:reforging/mythic"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:mechanical_crafting",
+      "recipeSerializer": "create:mechanical_crafting",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 4,
+      "sampleRecipeIds": [
+        "create:mechanical_crafting/crushing_wheel",
+        "create:mechanical_crafting/extendo_grip",
+        "create:mechanical_crafting/potato_cannon"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:chemical_infusing",
+      "recipeSerializer": "mekanism:chemical_infusing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 4,
+      "sampleRecipeIds": [
+        "mekanism:chemical_infusing/hydrogen_chloride",
+        "mekanism:chemical_infusing/sulfur_trioxide",
+        "mekanism:chemical_infusing/sulfuric_acid"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:emptying",
+      "recipeSerializer": "create:emptying",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 3,
+      "sampleRecipeIds": [
+        "create:emptying/builders_tea",
+        "create:emptying/compat/farmersdelight/milk_bottle",
+        "create:emptying/honey_bottle"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:sequenced_assembly",
+      "recipeSerializer": "create:sequenced_assembly",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 3,
+      "sampleRecipeIds": [
+        "create:sequenced_assembly/precision_mechanism",
+        "create:sequenced_assembly/sturdy_sheet",
+        "create:sequenced_assembly/track"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "create:mixing",
+      "recipeSerializer": "create:mixing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 3,
+      "sampleRecipeIds": [
+        "farmersdelight:integration/create/mixing/cabbage_slice_from_mixing",
+        "farmersdelight:integration/create/mixing/pie_crust_from_mixing",
+        "farmersdelight:integration/create/mixing/tomato_sauce_from_mixing"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "apothic_enchanting:infusion",
+      "recipeSerializer": "apothic_enchanting:infusion",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "machine_specific:apothic_enchanting:infusion",
+      "count": 2,
+      "sampleRecipeIds": [
+        "apotheosis:god_fused_pearl",
+        "apotheosis:infused_spawner_rune"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shaped",
+      "supportLevel": "PARTIAL",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "custom_ingredient:GemIngredient",
+      "count": 2,
+      "sampleRecipeIds": [
+        "apotheosis:pinnacle_spawner_upgrade_rune",
+        "apotheosis:raven_enchanting_table"
+      ]
+    },
+    {
+      "modNamespace": "apothic_enchanting",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shapeless",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 2,
+      "sampleRecipeIds": [
+        "apothic_enchanting:flimsy_ender_lead",
+        "apothic_enchanting:other_tome"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "minecraft:blasting",
+      "recipeSerializer": "minecraft:blasting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 2,
+      "sampleRecipeIds": [
+        "farmersdelight:gold_nugget_from_blasting_knife",
+        "farmersdelight:iron_nugget_from_blasting_knife"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:centrifuging",
+      "recipeSerializer": "mekanism:centrifuging",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 2,
+      "sampleRecipeIds": [
+        "mekanism:processing/lategame/plutonium",
+        "mekanism:processing/uranium/fissile_fuel"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:compressing",
+      "recipeSerializer": "mekanism:compressing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 2,
+      "sampleRecipeIds": [
+        "mekanism:processing/refined_glowstone/ingot/from_dust",
+        "mekanism:processing/refined_obsidian/ingot/from_dust"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:energy_conversion",
+      "recipeSerializer": "mekanism:energy_conversion",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 2,
+      "sampleRecipeIds": [
+        "mekanism:energy_conversion/redstone",
+        "mekanism:energy_conversion/redstone_block"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:evaporating",
+      "recipeSerializer": "mekanism:evaporating",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 2,
+      "sampleRecipeIds": [
+        "mekanism:evaporating/brine",
+        "mekanism:evaporating/lithium"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:separating",
+      "recipeSerializer": "mekanism:separating",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 2,
+      "sampleRecipeIds": [
+        "mekanism:separator/brine",
+        "mekanism:separator/water"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:smithing",
+      "recipeSerializer": "apotheosis:add_sockets",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apotheosis:sigil_add_sockets"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:smithing",
+      "recipeSerializer": "apotheosis:malice",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apotheosis:malice"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "apotheosis:potion_charm_crafting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apotheosis:potion_charm"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "apothic_enchanting:infusion",
+      "recipeSerializer": "apotheosis:potion_charm_infusion",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "machine_specific:apothic_enchanting:infusion",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apotheosis:infusion/potion_charm"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:smithing",
+      "recipeSerializer": "apotheosis:socketing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apotheosis:socketing"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:smithing",
+      "recipeSerializer": "apotheosis:supremacy",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apotheosis:supremacy"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:smithing",
+      "recipeSerializer": "apotheosis:unnaming",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apotheosis:unnaming"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:smithing",
+      "recipeSerializer": "apotheosis:withdrawal",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apotheosis:widthdrawal"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "apothic_enchanting:infusion",
+      "recipeSerializer": "apothic_enchanting:keep_nbt_infusion",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "machine_specific:apothic_enchanting:infusion",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apotheosis:infusion/ender_gem_case"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shaped",
+      "supportLevel": "PARTIAL",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "custom_ingredient:SpawnEggIngredient",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apotheosis:ascent_spawner_upgrade_rune"
+      ]
+    },
+    {
+      "modNamespace": "apotheosis",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_shapeless",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apotheosis:book"
+      ]
+    },
+    {
+      "modNamespace": "apothic_enchanting",
+      "recipeType": "apothic_enchanting:infusion",
+      "recipeSerializer": "apothic_enchanting:keep_nbt_infusion",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "machine_specific:apothic_enchanting:infusion",
+      "count": 1,
+      "sampleRecipeIds": [
+        "apothic_enchanting:infusion/ender_library"
+      ]
+    },
+    {
+      "modNamespace": "artifacts",
+      "recipeType": "minecraft:campfire_cooking",
+      "recipeSerializer": "minecraft:campfire_cooking",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 1,
+      "sampleRecipeIds": [
+        "artifacts:eternal_steak_campfire"
+      ]
+    },
+    {
+      "modNamespace": "artifacts",
+      "recipeType": "minecraft:smelting",
+      "recipeSerializer": "minecraft:smelting",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 1,
+      "sampleRecipeIds": [
+        "artifacts:eternal_steak_furnace"
+      ]
+    },
+    {
+      "modNamespace": "artifacts",
+      "recipeType": "minecraft:smoking",
+      "recipeSerializer": "minecraft:smoking",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 1,
+      "sampleRecipeIds": [
+        "artifacts:eternal_steak_smoker"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "create:item_copying",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "create:crafting/curiosities/item_copying"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "create:sandpaper_polishing",
+      "recipeSerializer": "create:sandpaper_polishing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "create:sandpaper_polishing/rose_quartz"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "create:toolbox_dyeing",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "create:crafting/curiosities/toolbox_dyeing"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "minecraft:campfire_cooking",
+      "recipeSerializer": "minecraft:campfire_cooking",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 1,
+      "sampleRecipeIds": [
+        "create:campfire_cooking/bread"
+      ]
+    },
+    {
+      "modNamespace": "create",
+      "recipeType": "minecraft:smoking",
+      "recipeSerializer": "minecraft:smoking",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 1,
+      "sampleRecipeIds": [
+        "create:smoking/bread"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "create:filling",
+      "recipeSerializer": "create:filling",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "farmersdelight:integration/create/filling/chocolate_pie"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "farmersdelight:dough",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "farmersdelight:wheat_dough_from_water"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "farmersdelight:food_serving",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "farmersdelight:food_serving"
+      ]
+    },
+    {
+      "modNamespace": "farmersdelight",
+      "recipeType": "minecraft:smithing",
+      "recipeSerializer": "minecraft:smithing_transform",
+      "supportLevel": "SUPPORTED",
+      "isSpecial": false,
+      "isCustomRecipe": false,
+      "primaryReason": "supported",
+      "count": 1,
+      "sampleRecipeIds": [
+        "farmersdelight:netherite_knife_smithing"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "mekanism:activating",
+      "recipeSerializer": "mekanism:activating",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "mekanism:processing/lategame/polonium"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "mekanism:bin_extract",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "mekanism:bin_extract"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "mekanism:bin_insert",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "mekanism:bin_insert"
+      ]
+    },
+    {
+      "modNamespace": "mekanism",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "mekanism:clear_configuration",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "mekanism:clear_configuration"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_decorated_pot",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:decorated_pot"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_armordye",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:armor_dye"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_bannerduplicate",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:banner_duplicate"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_bookcloning",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:book_cloning"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_firework_rocket",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:firework_rocket"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_firework_star",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:firework_star"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_firework_star_fade",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:firework_star_fade"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_mapcloning",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:map_cloning"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_mapextending",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:map_extending"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_repairitem",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:repair_item"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_shielddecoration",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:shield_decoration"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_shulkerboxcoloring",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:shulker_box_coloring"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_suspiciousstew",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:suspicious_stew"
+      ]
+    },
+    {
+      "modNamespace": "minecraft",
+      "recipeType": "minecraft:crafting",
+      "recipeSerializer": "minecraft:crafting_special_tippedarrow",
+      "supportLevel": "UNSUPPORTED",
+      "isSpecial": true,
+      "isCustomRecipe": true,
+      "primaryReason": "dynamic_special_crafting",
+      "count": 1,
+      "sampleRecipeIds": [
+        "minecraft:tipped_arrow"
+      ]
+    }
+  ]
+}

@@ -345,6 +345,71 @@ class TurnContextAndContainerCaptureTest {
         }
     }
 
+    @Test
+    void asyncKnowledgePortDispatchAndInvalidateNeverBlockServerThreadUnderBarrier() throws Exception {
+        java.util.concurrent.CountDownLatch buildEntered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch releaseBuild = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        com.aria.companion.tools.LocalModpackKnowledgeService backend =
+                com.aria.companion.tools.LocalModpackKnowledgeService.createForLifecycleTesting(pool, cap -> {
+                    buildEntered.countDown();
+                    try {
+                        releaseBuild.await();
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+        ModpackKnowledgePort asyncPort = new McRegistrationHooks.AsyncIndexingKnowledgePort(backend);
+        AriaBridgeService bridgeService = new AriaBridgeService(new DummyRuntime());
+        try {
+            GameEventCapture capture = new GameEventCapture(bridgeService);
+            capture.setModpackKnowledgePort(asyncPort);
+            RuntimeKnowledgeCapture gen1 = new RuntimeKnowledgeCapture(
+                    1L,
+                    1_000L,
+                    List.of(
+                            new com.aria.companion.protocol.ItemIdentity(
+                                    "minecraft:iron_ingot",
+                                    "minecraft",
+                                    "iron_ingot",
+                                    "Iron Ingot",
+                                    "",
+                                    List.of(),
+                                    true)),
+                    Map.of(),
+                    List.of(),
+                    List.of(),
+                    true,
+                    List.of());
+
+            // Dispatch on simulated server thread MUST return immediately even while indexer blocks at barrier.
+            capture.dispatchKnowledgeCapture(gen1);
+            assertTrue(buildEntered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(1L, asyncPort.requestedGeneration());
+            assertEquals(0L, asyncPort.publishedGeneration());
+            assertNotEquals(
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    asyncPort.inspectItem("minecraft:iron_ingot", 4).freshness().status());
+
+            // Stopping/reloading invalidates immediately without blocking, and prevents gen1 from republishing later.
+            asyncPort.invalidate("server_stopping");
+            assertEquals(EvidenceStatus.UNKNOWN, asyncPort.inspectItem("minecraft:iron_ingot", 4).freshness().status());
+
+            releaseBuild.countDown();
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS));
+
+            assertEquals(0L, asyncPort.publishedGeneration());
+            assertFalse(asyncPort.getMetrics().indexReady());
+            assertEquals(EvidenceStatus.UNKNOWN, asyncPort.inspectItem("minecraft:iron_ingot", 4).freshness().status());
+        } finally {
+            releaseBuild.countDown();
+            backend.shutdown();
+            pool.shutdownNow();
+            bridgeService.shutdown();
+        }
+    }
+
     private static final class DummyRuntime implements NativeTurnRuntimePort {
         @Override
         public NativeRuntimeMode mode() {

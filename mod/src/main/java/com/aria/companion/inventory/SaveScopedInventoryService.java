@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -213,70 +214,92 @@ public final class SaveScopedInventoryService implements InventoryAwarenessPort 
             ContainerIdentity containerFilterOrNull,
             int maxContainers,
             int maxItems) {
-        long nowMs = (gameContext != null && gameContext.capturedAtMs() > 0L)
-                ? gameContext.capturedAtMs()
-                : clockMillis.getAsLong();
+        long nowMs = resolveTimestamp(gameContext);
         if (!InventoryContainerSanitizer.isValidScope(session)) {
-            return new InventoryEvidenceSnapshot(
-                    session == null ? "" : session.saveId(),
-                    session == null ? "" : session.playerUuid(),
-                    nowMs,
-                    EvidenceStatus.UNKNOWN,
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of("missing_session_scope"),
-                    List.of());
+            return missingScopeSnapshot(session, nowMs);
         }
 
         EffectiveInventoryView view = buildEffectiveView(session, gameContext, containerFilterOrNull, nowMs);
         String rawFilter = itemFilterOrNull == null ? "" : itemFilterOrNull.trim();
         ItemMatcher matcher = rawFilter.isEmpty() ? null : ItemMatcher.of(rawFilter);
 
-        List<ItemStackData> displayEquipmentAndHands = view.carriedVerified
-                ? filterStacks(view.carriedEquipmentAndHands, matcher)
-                : List.of();
-        List<ItemStackData> displayCarriedInventory = view.carriedVerified
-                ? filterStacks(view.carriedInventory, matcher)
-                : List.of();
+        Predicate<ItemStackData> stackPredicate = matcher == null
+                ? null
+                : stack -> matcher.matches(stack.itemId(), stack.displayName());
+        Predicate<AggregatedItemCount> totalPredicate = matcher == null
+                ? null
+                : count -> matcher.matches(count.itemId(), count.displayName());
 
-        List<AggregatedItemCount> allTotals = accumulateVariants(view, null);
-        List<AggregatedItemCount> filteredTotals = new ArrayList<>();
-        for (AggregatedItemCount count : allTotals) {
-            if (matcher == null || matcher.matches(count.itemId(), count.displayName())) {
-                filteredTotals.add(count);
-            }
-        }
-        filteredTotals.sort(ITEM_TOTAL_ORDER);
-        int itemCap = clampCap(maxItems, HARD_MAX_ITEMS);
-        if (filteredTotals.size() > itemCap) {
-            filteredTotals = List.copyOf(filteredTotals.subList(0, itemCap));
-        }
-
-        List<ObservedContainerRecord> filteredContainers = new ArrayList<>();
-        for (ObservedContainerRecord container : view.effectiveContainers) {
-            if (matcher == null || container.status() == EvidenceStatus.UNKNOWN || containerHasMatch(container, matcher)) {
-                filteredContainers.add(container);
-            }
-        }
-        filteredContainers.sort(CONTAINER_ORDER);
-        int containerCap = clampCap(maxContainers, HARD_MAX_CONTAINERS);
-        if (filteredContainers.size() > containerCap) {
-            filteredContainers = List.copyOf(filteredContainers.subList(0, containerCap));
-        }
-
-        return new InventoryEvidenceSnapshot(
-                session.saveId().trim(),
-                session.playerUuid().trim(),
+        return buildProjectedSnapshot(
+                session,
                 nowMs,
-                view.carriedVerified ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.UNKNOWN,
-                displayEquipmentAndHands,
-                displayCarriedInventory,
-                filteredContainers,
-                filteredTotals,
+                view,
                 view.allUnknownReasons,
-                view.unsupportedSystems);
+                stackPredicate,
+                totalPredicate,
+                maxContainers,
+                maxItems);
+    }
+
+    @Override
+    public InventoryEvidenceSnapshot inspectInventoryForItems(
+            SessionContext session,
+            TurnGameContextCapture gameContext,
+            Collection<String> targetItemIdsOrTags,
+            Map<String, Set<String>> tagMembers,
+            ContainerIdentity containerFilterOrNull,
+            int maxContainers,
+            int maxItems) {
+        long nowMs = resolveTimestamp(gameContext);
+        if (!InventoryContainerSanitizer.isValidScope(session)) {
+            return missingScopeSnapshot(session, nowMs);
+        }
+        if (targetItemIdsOrTags == null || targetItemIdsOrTags.isEmpty()) {
+            return inspectInventory(session, gameContext, null, containerFilterOrNull, maxContainers, maxItems);
+        }
+
+        Map<String, Set<String>> normalizedTags = normalizeTagMembersMap(tagMembers);
+        Set<String> allowedItemIds = new LinkedHashSet<>();
+        Set<String> extraUnknownReasons = new LinkedHashSet<>();
+
+        for (String rawTarget : targetItemIdsOrTags) {
+            if (rawTarget == null || rawTarget.isBlank()) {
+                continue;
+            }
+            String trimmed = rawTarget.trim();
+            if (isTagTarget(trimmed, normalizedTags)) {
+                String normTag = ItemIdentity.normalizeTagId(trimmed);
+                Set<String> members = normalizedTags.get(normTag);
+                if (members == null) {
+                    extraUnknownReasons.add("unresolved_tag:#" + normTag);
+                } else {
+                    allowedItemIds.addAll(members);
+                }
+            } else {
+                allowedItemIds.add(trimmed.toLowerCase(Locale.ROOT));
+            }
+        }
+
+        EffectiveInventoryView view = buildEffectiveView(session, gameContext, containerFilterOrNull, nowMs);
+        List<String> mergedUnknownReasons;
+        if (extraUnknownReasons.isEmpty()) {
+            mergedUnknownReasons = view.allUnknownReasons;
+        } else {
+            Set<String> merged = new LinkedHashSet<>(view.allUnknownReasons);
+            merged.addAll(extraUnknownReasons);
+            mergedUnknownReasons = List.copyOf(merged);
+        }
+
+        Set<String> immutableAllowed = Set.copyOf(allowedItemIds);
+        return buildProjectedSnapshot(
+                session,
+                nowMs,
+                view,
+                mergedUnknownReasons,
+                stack -> immutableAllowed.contains(stack.itemId()),
+                count -> immutableAllowed.contains(count.itemId()),
+                maxContainers,
+                maxItems);
     }
 
     @Override
@@ -288,9 +311,7 @@ public final class SaveScopedInventoryService implements InventoryAwarenessPort 
         if (targetItemIdsOrTags == null || targetItemIdsOrTags.isEmpty()) {
             return List.of();
         }
-        long nowMs = (gameContext != null && gameContext.capturedAtMs() > 0L)
-                ? gameContext.capturedAtMs()
-                : clockMillis.getAsLong();
+        long nowMs = resolveTimestamp(gameContext);
 
         Map<String, Set<String>> normalizedTags = normalizeTagMembersMap(tagMembers);
         List<String> uniqueTargets = deduplicateTargets(targetItemIdsOrTags, normalizedTags);
@@ -740,6 +761,10 @@ public final class SaveScopedInventoryService implements InventoryAwarenessPort 
                 continue;
             }
             Set<String> members = new LinkedHashSet<>();
+            Set<String> existing = out.get(normTag);
+            if (existing != null) {
+                members.addAll(existing);
+            }
             for (String m : entry.getValue()) {
                 if (m != null && !m.isBlank()) {
                     members.add(m.trim().toLowerCase(Locale.ROOT));
@@ -777,26 +802,111 @@ public final class SaveScopedInventoryService implements InventoryAwarenessPort 
         return normalizedTags.containsKey(norm);
     }
 
-    private static List<ItemStackData> filterStacks(List<ItemStackData> stacks, ItemMatcher matcher) {
-        if (matcher == null || stacks.isEmpty()) {
+    private long resolveTimestamp(TurnGameContextCapture gameContext) {
+        return (gameContext != null && gameContext.capturedAtMs() > 0L)
+                ? gameContext.capturedAtMs()
+                : clockMillis.getAsLong();
+    }
+
+    private static InventoryEvidenceSnapshot missingScopeSnapshot(SessionContext session, long nowMs) {
+        return new InventoryEvidenceSnapshot(
+                session == null ? "" : session.saveId(),
+                session == null ? "" : session.playerUuid(),
+                nowMs,
+                EvidenceStatus.UNKNOWN,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of("missing_session_scope"),
+                List.of());
+    }
+
+    private InventoryEvidenceSnapshot buildProjectedSnapshot(
+            SessionContext session,
+            long nowMs,
+            EffectiveInventoryView view,
+            List<String> unknownReasons,
+            Predicate<ItemStackData> stackPredicate,
+            Predicate<AggregatedItemCount> totalPredicate,
+            int maxContainers,
+            int maxItems) {
+        List<ItemStackData> displayEquipmentAndHands = view.carriedVerified
+                ? filterStacks(view.carriedEquipmentAndHands, stackPredicate)
+                : List.of();
+        List<ItemStackData> displayCarriedInventory = view.carriedVerified
+                ? filterStacks(view.carriedInventory, stackPredicate)
+                : List.of();
+
+        List<AggregatedItemCount> allTotals = accumulateVariants(view, null);
+        List<AggregatedItemCount> filteredTotals = new ArrayList<>();
+        for (AggregatedItemCount count : allTotals) {
+            if (totalPredicate == null || totalPredicate.test(count)) {
+                filteredTotals.add(count);
+            }
+        }
+        filteredTotals.sort(ITEM_TOTAL_ORDER);
+        int itemCap = clampCap(maxItems, HARD_MAX_ITEMS);
+        if (filteredTotals.size() > itemCap) {
+            filteredTotals = List.copyOf(filteredTotals.subList(0, itemCap));
+        }
+
+        List<ObservedContainerRecord> filteredContainers = new ArrayList<>();
+        for (ObservedContainerRecord container : view.effectiveContainers) {
+            ObservedContainerRecord projected = projectContainer(container, stackPredicate);
+            if (projected != null) {
+                filteredContainers.add(projected);
+            }
+        }
+        filteredContainers.sort(CONTAINER_ORDER);
+        int containerCap = clampCap(maxContainers, HARD_MAX_CONTAINERS);
+        if (filteredContainers.size() > containerCap) {
+            filteredContainers = List.copyOf(filteredContainers.subList(0, containerCap));
+        }
+
+        return new InventoryEvidenceSnapshot(
+                session.saveId().trim(),
+                session.playerUuid().trim(),
+                nowMs,
+                view.carriedVerified ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.UNKNOWN,
+                displayEquipmentAndHands,
+                displayCarriedInventory,
+                filteredContainers,
+                filteredTotals,
+                unknownReasons,
+                view.unsupportedSystems);
+    }
+
+    private static ObservedContainerRecord projectContainer(
+            ObservedContainerRecord container, Predicate<ItemStackData> stackPredicate) {
+        if (stackPredicate == null || container.status() == EvidenceStatus.UNKNOWN) {
+            return container;
+        }
+        List<ItemStackData> matchedStacks = filterStacks(container.stacks(), stackPredicate);
+        if (matchedStacks.isEmpty()) {
+            return null;
+        }
+        return new ObservedContainerRecord(
+                container.identity(),
+                container.status(),
+                container.observedAtMs(),
+                matchedStacks,
+                container.unsupportedReasons(),
+                container.unknownReason());
+    }
+
+    private static List<ItemStackData> filterStacks(
+            List<ItemStackData> stacks, Predicate<ItemStackData> predicate) {
+        if (predicate == null || stacks.isEmpty()) {
             return stacks;
         }
         List<ItemStackData> out = new ArrayList<>();
         for (ItemStackData stack : stacks) {
-            if (stack != null && matcher.matches(stack.itemId(), stack.displayName())) {
+            if (stack != null && predicate.test(stack)) {
                 out.add(stack);
             }
         }
         return List.copyOf(out);
-    }
-
-    private static boolean containerHasMatch(ObservedContainerRecord container, ItemMatcher matcher) {
-        for (ItemStackData stack : container.stacks()) {
-            if (stack != null && matcher.matches(stack.itemId(), stack.displayName())) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean containsReasonToken(List<String> reasons, String token) {
@@ -883,6 +993,13 @@ public final class SaveScopedInventoryService implements InventoryAwarenessPort 
         boolean matches(String itemId, String displayName) {
             String idLow = itemId == null ? "" : itemId.toLowerCase(Locale.ROOT);
             String nameLow = displayName == null ? "" : displayName.toLowerCase(Locale.ROOT);
+            int colon = rawLower.indexOf(':');
+            if (colon > 0 && !containsWhitespace(rawLower) && !rawLower.startsWith("#")) {
+                if (colon == rawLower.length() - 1) {
+                    return idLow.startsWith(rawLower);
+                }
+                return idLow.equals(rawLower);
+            }
             if (idLow.contains(rawLower) || nameLow.contains(rawLower)) {
                 return true;
             }
@@ -900,6 +1017,15 @@ public final class SaveScopedInventoryService implements InventoryAwarenessPort 
                     }
                 }
                 return true;
+            }
+            return false;
+        }
+
+        private static boolean containsWhitespace(String text) {
+            for (int i = 0; i < text.length(); i++) {
+                if (Character.isWhitespace(text.charAt(i))) {
+                    return true;
+                }
             }
             return false;
         }

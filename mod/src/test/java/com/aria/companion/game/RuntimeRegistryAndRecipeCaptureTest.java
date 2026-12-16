@@ -439,6 +439,62 @@ class RuntimeRegistryAndRecipeCaptureTest {
         assertNull(findRecipeOrNull(cap2, "minecraft:bread"), "Removed recipe must disappear after reload");
     }
 
+    @Test
+    void nonTagMultiItemAlternativesDoNotSilentlyTruncateAt128AndFlagExplicitTruncation() {
+        List<ItemStack> twoHundredDistinct = new ArrayList<>();
+        for (Item item : BuiltInRegistries.ITEM) {
+            if (item != Items.AIR) {
+                twoHundredDistinct.add(new ItemStack(item));
+                if (twoHundredDistinct.size() >= 200) {
+                    break;
+                }
+            }
+        }
+        assertEquals(200, twoHundredDistinct.size());
+
+        Ingredient multi200 = Ingredient.of(twoHundredDistinct.toArray(ItemStack[]::new));
+        RecipeIngredientSpec fullSpec =
+                RuntimeRegistryAndRecipeCapture.extractIngredientSpec(multi200, 0, Map.of());
+        assertFalse(fullSpec.customOrUnsupported());
+        assertEquals(200, fullSpec.alternatives().size(), "200 non-tag alternatives must not truncate at 128");
+
+        RecipeIngredientSpec truncatedSpec =
+                RuntimeRegistryAndRecipeCapture.extractIngredientSpec(multi200, 0, Map.of(), 150);
+        assertTrue(truncatedSpec.customOrUnsupported(), "Truncated non-tag ingredient must be marked incomplete/unsupported");
+        assertEquals("alternatives_truncated", truncatedSpec.unsupportedReason());
+        assertEquals(150, truncatedSpec.alternatives().size());
+    }
+
+    @Test
+    void recipeCoverageReportGroupsByNamespaceSerializerAndReasonWithoutAlteringClassification() {
+        RegistryAccess.Frozen registries = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
+        RecipeManager mgr = new RecipeManager(registries);
+        ShapelessRecipe stick = new ShapelessRecipe(
+                "",
+                CraftingBookCategory.MISC,
+                new ItemStack(Items.STICK, 2),
+                NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.OAK_PLANKS)));
+        mgr.replaceRecipes(List.of(
+                new RecipeHolder<>(ResourceLocation.parse("minecraft:test_stick"), stick),
+                new RecipeHolder<>(
+                        ResourceLocation.parse("minecraft:armor_dye"),
+                        new ArmorDyeRecipe(CraftingBookCategory.EQUIPMENT))));
+
+        RuntimeRegistryAndRecipeCapture.RecipeCoverageReport report =
+                RuntimeRegistryAndRecipeCapture.captureRecipeCoverageReport(
+                        mgr, registries, ResourceManager.Empty.INSTANCE);
+        assertEquals(2, report.totalRecipes());
+        assertEquals(1, report.supportedCount());
+        assertEquals(1, report.unsupportedCount());
+        assertEquals(2, report.buckets().size());
+        assertTrue(report.buckets().stream().anyMatch(
+                b -> "minecraft".equals(b.modNamespace())
+                        && "minecraft:crafting_special_armordye".equals(b.recipeSerializer())
+                        && b.isSpecial()
+                        && b.isCustomRecipe()
+                        && "dynamic_special_crafting".equals(b.primaryReason())));
+    }
+
     private static ItemIdentity findItem(RuntimeKnowledgeCapture capture, String itemId) {
         return capture.registeredItems().stream()
                 .filter(i -> itemId.equals(i.itemId()))

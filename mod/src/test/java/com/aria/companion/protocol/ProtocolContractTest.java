@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class ProtocolContractTest {
@@ -281,5 +282,19 @@ class ProtocolContractTest {
                 null, null, null, null, true, "carried_inventory_unknown");
         assertNull(unknownShortfall.verifiedCarriedCount());
         assertNull(unknownShortfall.missingFromCarried());
+
+        // 6. J3.1 TagMembershipResolution separates empty resolved tags from unresolved/incomplete tags.
+        ModpackKnowledgePort.TagMembershipResolution emptyTag =
+                ModpackKnowledgePort.TagMembershipResolution.completeTag("#minecraft:empty_tag", Set.of());
+        assertEquals("minecraft:empty_tag", emptyTag.tagId());
+        assertTrue(emptyTag.resolved());
+        assertTrue(emptyTag.complete());
+        assertEquals(0, emptyTag.totalMemberCount());
+
+        ModpackKnowledgePort.TagMembershipResolution unresolvedTag =
+                ModpackKnowledgePort.TagMembershipResolution.unresolved("#aria:missing", "");
+        assertFalse(unresolvedTag.resolved());
+        assertFalse(unresolvedTag.complete());
+        assertEquals("unresolved_tag:#aria:missing", unresolvedTag.unknownReason());
     }
 }

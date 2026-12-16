@@ -400,6 +400,57 @@ class LocalModpackKnowledgeServiceTest {
         assertEquals(8L, svc.currentGeneration());
     }
 
+    @Test
+    void resolvesCompleteThousandMemberTagAndOwnedTailAlternativeWhileKeepingDisplayBounded() {
+        List<ItemIdentity> items = new ArrayList<>();
+        List<String> tagMembers = new ArrayList<>();
+        for (int i = 1; i <= 1000; i++) {
+            String itemId = "synthetic:member_" + String.format("%04d", i);
+            items.add(new ItemIdentity(itemId, "synthetic", "member_" + i, "Member " + i, "", List.of("synthetic:bulk"), true));
+            tagMembers.add(itemId);
+        }
+        LocalModpackKnowledgeService svc = newService(new RuntimeKnowledgeCapture(
+                1L,
+                1_765_800_000_000L,
+                items,
+                Map.of("synthetic:bulk", tagMembers, "synthetic:empty", List.of()),
+                List.of(),
+                List.of(),
+                true,
+                List.of()));
+
+        // Bounded display stays capped at 128
+        assertEquals(128, svc.resolveTagMembers("synthetic:bulk", 500).size());
+
+        // Complete indexed membership returns all 1,000 members
+        ModpackKnowledgePort.TagMembershipResolution complete = svc.resolveCompleteTagMembership("synthetic:bulk");
+        assertTrue(complete.resolved());
+        assertTrue(complete.complete());
+        assertEquals(1000, complete.memberItemIds().size());
+        assertTrue(complete.memberItemIds().contains("synthetic:member_1000"));
+
+        // Verified empty vs unresolved distinction
+        ModpackKnowledgePort.TagMembershipResolution empty = svc.resolveCompleteTagMembership("synthetic:empty");
+        assertTrue(empty.resolved());
+        assertTrue(empty.complete());
+        assertTrue(empty.memberItemIds().isEmpty());
+
+        ModpackKnowledgePort.TagMembershipResolution unresolved = svc.resolveCompleteTagMembership("synthetic:unknown_tag");
+        assertFalse(unresolved.resolved());
+
+        // getAvailableAlternatives prioritizes tail item #1000 owned in inventory without pre-truncating at 128
+        ItemStackData ownedTail = ItemStackData.of(
+                "synthetic:member_1000", "Member 1000", 4, 64, 0, List.of(), Map.of());
+        InventoryEvidenceSnapshot inv = new InventoryEvidenceSnapshot(
+                "s1", "p1", 5000L, EvidenceStatus.VERIFIED_CURRENT,
+                List.of(), List.of(ownedTail), List.of(),
+                List.<AggregatedItemCount>of(),
+                List.of(), List.of());
+        RecipeIngredientSpec bulkSpec = RecipeIngredientSpec.tag(0, "synthetic:bulk", List.of(), 1);
+        List<IngredientAlternative> avail = svc.getAvailableAlternatives(bulkSpec, inv, 8);
+        assertEquals("synthetic:member_1000", avail.get(0).itemId());
+    }
+
     private static RuntimeKnowledgeCapture sampleCapture(long generation) {
         List<ItemIdentity> items = List.of(
                 new ItemIdentity("minecraft:iron_ingot", "minecraft", "iron_ingot", "铁锭", "", List.of("c:ingots/iron"), true),

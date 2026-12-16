@@ -23,6 +23,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -821,6 +823,353 @@ class SaveScopedInventoryServiceTest {
         assertEquals(EvidenceStatus.UNKNOWN, inspectedLoot.status());
         assertTrue(inspectedLoot.stacks().isEmpty());
         assertEquals("unopened_loot_container_restricted", inspectedLoot.unknownReason());
+    }
+
+    @Test
+    void p2_001_inspectInventoryProjectsMixedContainerToMatchingStacksWithoutMutatingCache() {
+        SaveScopedInventoryService service = new SaveScopedInventoryService();
+        ContainerIdentity mixedChest = ContainerIdentity.single(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 10, 64, 10, "minecraft:chest", "Mixed Base Chest");
+        ItemStackData ironStack = plainStack("minecraft:iron_ingot", "Iron Ingot", 32);
+        ItemStackData diamondStack = plainStack("minecraft:diamond", "Diamond", 12);
+        ItemStackData secretBook = ItemStackData.of(
+                "minecraft:written_book", "Secret Diary", 1, 0, 0, List.of(), Map.of("has_custom_name", true));
+        ItemStackData moddedStack = plainStack("create:brass_ingot", "Brass Ingot", 16);
+
+        service.recordContainerObservation(SAVE_A_P1, ObservedContainerRecord.historical(
+                mixedChest, 4200L, List.of(ironStack, diamondStack, secretBook, moddedStack)));
+
+        TurnGameContextCapture ctx = verifiedContext(5000L, null, null, List.of(), List.of(), null);
+        InventoryEvidenceSnapshot filtered = service.inspectInventory(
+                SAVE_A_P1, ctx, "minecraft:iron_ingot", null, 16, 10);
+
+        assertEquals(1, filtered.containers().size());
+        ObservedContainerRecord returnedContainer = filtered.containers().get(0);
+        assertEquals(
+                1,
+                returnedContainer.stacks().size(),
+                () -> "P2-001 expected stack-level projection retaining only minecraft:iron_ingot, but got: "
+                        + returnedContainer.stacks());
+        assertEquals("minecraft:iron_ingot", returnedContainer.stacks().get(0).itemId());
+        assertEquals(32, returnedContainer.stacks().get(0).count());
+        assertFalse(returnedContainer.stacks().stream().anyMatch(s ->
+                "minecraft:diamond".equals(s.itemId())
+                        || "Secret Diary".equals(s.displayName())
+                        || "create:brass_ingot".equals(s.itemId())));
+        assertEquals(mixedChest.canonicalKey(), returnedContainer.identity().canonicalKey());
+        assertEquals(EvidenceStatus.HISTORICAL_OBSERVATION, returnedContainer.status());
+        assertEquals(4200L, returnedContainer.observedAtMs());
+
+        // Cached snapshot inside InventoryScopeStore must stay completely unmutated for CHEST_CONTENTS queries.
+        InventoryEvidenceSnapshot full = service.inspectInventory(SAVE_A_P1, ctx, null, null, 16, 10);
+        assertEquals(1, full.containers().size());
+        assertEquals(4, full.containers().get(0).stacks().size());
+    }
+
+    @Test
+    void p2_001_inspectInventoryForItemsProjectsExactAndTagTargetsWithoutMutatingCache() {
+        SaveScopedInventoryService service = new SaveScopedInventoryService();
+        ContainerIdentity mixedChest = ContainerIdentity.single(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 10, 64, 10, "minecraft:chest", "Mixed Base Chest");
+        ItemStackData ironStack = plainStack("minecraft:iron_ingot", "Iron Ingot", 32);
+        ItemStackData diamondStack = plainStack("minecraft:diamond", "Diamond", 12);
+        ItemStackData secretBook = ItemStackData.of(
+                "minecraft:written_book", "Secret Diary", 1, 0, 0, List.of(), Map.of("has_custom_name", true));
+        ItemStackData moddedStack = plainStack("create:brass_ingot", "Brass Ingot", 16);
+
+        service.recordContainerObservation(SAVE_A_P1, ObservedContainerRecord.historical(
+                mixedChest, 4200L, List.of(ironStack, diamondStack, secretBook, moddedStack)));
+
+        TurnGameContextCapture ctx = verifiedContext(5000L, null, null, List.of(), List.of(), null);
+        InventoryEvidenceSnapshot projected = service.inspectInventoryForItems(
+                SAVE_A_P1,
+                ctx,
+                List.of("minecraft:iron_ingot", "#c:gems"),
+                Map.of("c:gems", Set.of("minecraft:diamond")),
+                null,
+                16,
+                10);
+
+        assertEquals(1, projected.containers().size());
+        ObservedContainerRecord returnedContainer = projected.containers().get(0);
+        assertEquals(
+                2,
+                returnedContainer.stacks().size(),
+                () -> "P2-001 expected multi-target stack projection retaining only iron_ingot + #c:gems (diamond), but got: "
+                        + returnedContainer.stacks());
+        assertTrue(returnedContainer.stacks().stream().anyMatch(s -> "minecraft:iron_ingot".equals(s.itemId())));
+        assertTrue(returnedContainer.stacks().stream().anyMatch(s -> "minecraft:diamond".equals(s.itemId())));
+        assertFalse(returnedContainer.stacks().stream().anyMatch(s ->
+                "Secret Diary".equals(s.displayName()) || "create:brass_ingot".equals(s.itemId())));
+        assertEquals(2, projected.itemTotals().size());
+
+        InventoryEvidenceSnapshot full = service.inspectInventory(SAVE_A_P1, ctx, null, null, 16, 10);
+        assertEquals(4, full.containers().get(0).stacks().size());
+    }
+
+    @Test
+    void p2_001_projectsLiveHistoricalMultipleStacksUnknownAndComponentVariantsPreservingTotals() {
+        SaveScopedInventoryService service = new SaveScopedInventoryService();
+        ContainerIdentity liveChest = ContainerIdentity.single(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 10, 64, 10, "minecraft:chest", "Live Mixed Chest");
+        ContainerIdentity histChest = ContainerIdentity.single(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 20, 64, 20, "minecraft:barrel", "Historical Chest");
+        ContainerIdentity unloadedChest = ContainerIdentity.single(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 500, 64, 500, "minecraft:chest", "Far Chest");
+
+        ItemStackData healingPotion = ItemStackData.of(
+                "minecraft:potion", "Healing Potion", 2, 0, 0, List.of(),
+                Map.of("potion", Map.of("potion_id", "minecraft:strong_healing")));
+        ItemStackData poisonPotion = ItemStackData.of(
+                "minecraft:potion", "Poison Potion", 1, 0, 0, List.of(),
+                Map.of("potion", Map.of("potion_id", "minecraft:poison")));
+        ItemStackData decoyNamedIronBook = ItemStackData.of(
+                "minecraft:written_book", "Iron Ingot", 1, 0, 0, List.of(), Map.of("has_custom_name", true));
+        ItemStackData secretBook = ItemStackData.of(
+                "minecraft:written_book", "Secret Diary", 1, 0, 0, List.of(), Map.of("has_custom_name", true));
+
+        ObservedContainerRecord liveOpen = ObservedContainerRecord.verifiedCurrent(
+                liveChest,
+                5000L,
+                List.of(
+                        plainStack("minecraft:iron_ingot", "Iron Ingot", 16),
+                        plainStack("minecraft:iron_ingot", "Iron Ingot", 16),
+                        plainStack("minecraft:diamond", "Diamond", 12),
+                        decoyNamedIronBook,
+                        secretBook,
+                        plainStack("create:brass_ingot", "Brass Ingot", 8),
+                        healingPotion,
+                        poisonPotion));
+
+        service.recordContainerObservation(SAVE_A_P1, ObservedContainerRecord.historical(
+                histChest,
+                3100L,
+                List.of(
+                        plainStack("minecraft:iron_ingot", "Iron Ingot", 10),
+                        plainStack("minecraft:diamond", "Diamond", 7),
+                        secretBook)));
+        service.recordContainerObservation(SAVE_A_P1, ObservedContainerRecord.historical(
+                unloadedChest,
+                1200L,
+                List.of(plainStack("minecraft:gold_ingot", "Gold Ingot", 64))));
+        service.markContainerUnloaded("save-alpha", PLAYER_A, unloadedChest);
+
+        TurnGameContextCapture ctx = verifiedContext(
+                5000L,
+                plainStack("minecraft:iron_ingot", "Iron Ingot", 4),
+                null,
+                List.of(plainStack("minecraft:diamond_helmet", "Diamond Helmet", 1)),
+                List.of(
+                        plainStack("minecraft:iron_ingot", "Iron Ingot", 4),
+                        secretBook),
+                liveOpen);
+
+        InventoryEvidenceSnapshot ironSnap = service.inspectInventory(
+                SAVE_A_P1, ctx, "minecraft:iron_ingot", null, 16, 10);
+        assertEquals(3, ironSnap.containers().size());
+
+        ObservedContainerRecord projLive = ironSnap.containers().get(0);
+        assertEquals(liveChest.canonicalKey(), projLive.identity().canonicalKey());
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, projLive.status());
+        assertEquals(5000L, projLive.observedAtMs());
+        assertEquals(2, projLive.stacks().size(), "Both matching iron_ingot stacks must be preserved");
+        assertTrue(projLive.stacks().stream().allMatch(s -> "minecraft:iron_ingot".equals(s.itemId())));
+
+        ObservedContainerRecord projHist = ironSnap.containers().get(1);
+        assertEquals(histChest.canonicalKey(), projHist.identity().canonicalKey());
+        assertEquals(EvidenceStatus.HISTORICAL_OBSERVATION, projHist.status());
+        assertEquals(3100L, projHist.observedAtMs());
+        assertEquals(1, projHist.stacks().size());
+        assertEquals(10, projHist.stacks().get(0).count());
+
+        ObservedContainerRecord projUnknown = ironSnap.containers().get(2);
+        assertEquals(unloadedChest.canonicalKey(), projUnknown.identity().canonicalKey());
+        assertEquals(EvidenceStatus.UNKNOWN, projUnknown.status());
+        assertEquals(1200L, projUnknown.observedAtMs());
+        assertEquals("chunk_unloaded", projUnknown.unknownReason());
+        assertTrue(projUnknown.stacks().isEmpty());
+
+        // Carried lists must also exclude unrelated Secret Diary / Diamond Helmet.
+        assertEquals(1, ironSnap.carriedEquipmentAndHands().size());
+        assertEquals("minecraft:iron_ingot", ironSnap.carriedEquipmentAndHands().get(0).itemId());
+        assertEquals(1, ironSnap.carriedInventory().size());
+        assertEquals("minecraft:iron_ingot", ironSnap.carriedInventory().get(0).itemId());
+
+        assertEquals(1, ironSnap.itemTotals().size());
+        AggregatedItemCount ironTotal = ironSnap.itemTotals().get(0);
+        assertEquals(4, ironTotal.verifiedCarriedCount());
+        assertEquals(32, ironTotal.verifiedAccessibleStorageCount());
+        assertEquals(10, ironTotal.historicalObservedStorageCount());
+        assertTrue(ironTotal.hasUnknownSources());
+
+        // Component-sensitive projection preserves both potion variants cleanly.
+        InventoryEvidenceSnapshot potionSnap = service.inspectInventoryForItems(
+                SAVE_A_P1, ctx, List.of("minecraft:potion"), Map.of(), null, 16, 10);
+        assertEquals(2, potionSnap.containers().size()); // live + unknown (historical chest has no potions)
+        ObservedContainerRecord potionLive = potionSnap.containers().get(0);
+        assertEquals(2, potionLive.stacks().size());
+        assertTrue(potionLive.stacks().stream().allMatch(s -> "minecraft:potion".equals(s.itemId())));
+        assertEquals(2, potionSnap.itemTotals().size());
+        assertTrue(potionSnap.itemTotals().stream().allMatch(AggregatedItemCount::componentSensitive));
+
+        // Subsequent CHEST_CONTENTS query must still see all original stacks unmutated.
+        InventoryEvidenceSnapshot full = service.inspectInventory(SAVE_A_P1, ctx, null, null, 16, 10);
+        assertEquals(8, full.containers().get(0).stacks().size());
+        assertEquals(3, full.containers().get(1).stacks().size());
+        assertTrue(full.containers().get(2).stacks().isEmpty());
+    }
+
+    @Test
+    void p2_001_inspectInventoryForItemsHandlesNullEmptyEmptyTagUnresolvedTagAndDoubleChestFilter() {
+        SaveScopedInventoryService service = new SaveScopedInventoryService();
+        ContainerIdentity dblChest = ContainerIdentity.doubleChest(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 10, 64, 10, 11, 64, 10, "minecraft:chest", "Base Double");
+        ContainerIdentity rightHalfFilter = ContainerIdentity.single(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 11, 64, 10, "minecraft:chest", "");
+        ContainerIdentity otherChest = ContainerIdentity.single(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 30, 64, 30, "minecraft:chest", "Other Chest");
+
+        ItemStackData secretBook = ItemStackData.of(
+                "minecraft:written_book", "Secret Diary", 1, 0, 0, List.of(), Map.of("has_custom_name", true));
+
+        service.recordContainerObservation(SAVE_A_P1, ObservedContainerRecord.historical(
+                dblChest, 1500L, List.of(plainStack("minecraft:iron_ingot", "Iron Ingot", 24), secretBook)));
+        service.recordContainerObservation(SAVE_A_P1, ObservedContainerRecord.historical(
+                otherChest, 1600L, List.of(plainStack("minecraft:iron_ingot", "Iron Ingot", 9))));
+
+        TurnGameContextCapture ctx = verifiedContext(2000L, null, null, List.of(), List.of(), null);
+
+        // Container filter with single-half identity narrows to the matching double chest and projects only iron_ingot.
+        InventoryEvidenceSnapshot doubleProjected = service.inspectInventoryForItems(
+                SAVE_A_P1, ctx, List.of("minecraft:iron_ingot"), Map.of(), rightHalfFilter, 16, 10);
+        assertEquals(1, doubleProjected.containers().size());
+        assertEquals(dblChest.canonicalKey(), doubleProjected.containers().get(0).identity().canonicalKey());
+        assertEquals(1, doubleProjected.containers().get(0).stacks().size());
+        assertEquals(24, doubleProjected.containers().get(0).stacks().get(0).count());
+
+        // Verified empty tag must leak zero stacks and NOT report unresolved_tag.
+        InventoryEvidenceSnapshot emptyTagSnap = service.inspectInventoryForItems(
+                SAVE_A_P1, ctx, List.of("#test:empty_tag"), Map.of("test:empty_tag", Set.of()), null, 16, 10);
+        assertTrue(emptyTagSnap.containers().isEmpty());
+        assertTrue(emptyTagSnap.itemTotals().isEmpty());
+        assertFalse(emptyTagSnap.unknownReasons().stream().anyMatch(r -> r.contains("unresolved_tag")));
+
+        // Missing/unresolved tag must leak zero stacks AND surface unresolved_tag:#test:missing_tag.
+        InventoryEvidenceSnapshot unresolvedTagSnap = service.inspectInventoryForItems(
+                SAVE_A_P1, ctx, List.of("#test:missing_tag"), Map.of(), null, 16, 10);
+        assertTrue(unresolvedTagSnap.containers().isEmpty());
+        assertTrue(unresolvedTagSnap.itemTotals().isEmpty());
+        assertTrue(unresolvedTagSnap.unknownReasons().contains("unresolved_tag:#test:missing_tag"));
+
+        // Empty targets list delegates to unfiltered bounded inspectInventory.
+        InventoryEvidenceSnapshot unfiltered = service.inspectInventoryForItems(
+                SAVE_A_P1, ctx, List.of(), Map.of(), null, 16, 10);
+        assertEquals(2, unfiltered.containers().size());
+        assertEquals(2, unfiltered.containers().get(1).stacks().size());
+    }
+
+    @Test
+    void p1_002_countsSyntheticLargeTags65_129_256_1000TailItemsAndEmptyVsUnresolvedTags() {
+        SaveScopedInventoryService service = new SaveScopedInventoryService();
+        int[] sizes = {65, 129, 256, 1000};
+        Map<String, Set<String>> tagMembers = new HashMap<>();
+        List<ItemStackData> carriedStacks = new ArrayList<>();
+        List<ItemStackData> openStacks = new ArrayList<>();
+        List<ItemStackData> histStacks = new ArrayList<>();
+        List<String> tagTargets = new ArrayList<>();
+
+        for (int size : sizes) {
+            String tagKey = "test:tag_" + size;
+            Set<String> members = new LinkedHashSet<>(size);
+            for (int i = 1; i <= size; i++) {
+                members.add("test:item_" + size + "_" + i);
+            }
+            tagMembers.put(tagKey, Set.copyOf(members));
+            tagTargets.add("#" + tagKey);
+
+            String tailItemId = "test:item_" + size + "_" + size;
+            carriedStacks.add(plainStack(tailItemId, "Tail " + size, 2));
+            openStacks.add(plainStack(tailItemId, "Tail " + size, 3));
+            histStacks.add(plainStack(tailItemId, "Tail " + size, 5));
+        }
+
+        // Verified empty tag vs explicit null value in map vs omitted tag key.
+        tagMembers.put("test:empty_tag", Set.of());
+        tagMembers.put("test:null_tag", null);
+        tagTargets.add("#test:empty_tag");
+        tagTargets.add("#test:null_tag");
+        tagTargets.add("#test:missing_tag");
+
+        ItemStackData secretBook = ItemStackData.of(
+                "minecraft:written_book", "Secret Diary", 1, 0, 0, List.of(), Map.of("has_custom_name", true));
+        openStacks.add(secretBook);
+        histStacks.add(plainStack("minecraft:diamond", "Diamond", 12));
+        histStacks.add(secretBook);
+
+        ContainerIdentity openChest = ContainerIdentity.single(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 10, 64, 10, "minecraft:chest", "Open Tag Chest");
+        ContainerIdentity histChest = ContainerIdentity.single(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 12, 64, 10, "minecraft:chest", "Hist Tag Chest");
+        service.recordContainerObservation(SAVE_A_P1, ObservedContainerRecord.historical(histChest, 1000L, histStacks));
+
+        TurnGameContextCapture ctx = verifiedContext(
+                2000L,
+                null,
+                null,
+                List.of(),
+                carriedStacks,
+                ObservedContainerRecord.verifiedCurrent(openChest, 2000L, openStacks));
+
+        List<AggregatedItemCount> counts = service.countItems(SAVE_A_P1, ctx, tagTargets, tagMembers);
+        assertEquals(7, counts.size());
+
+        for (int idx = 0; idx < sizes.length; idx++) {
+            int size = sizes[idx];
+            AggregatedItemCount row = counts.get(idx);
+            assertEquals("#test:tag_" + size, row.itemId());
+            assertEquals("tag", row.componentSignature());
+            assertEquals(2, row.verifiedCarriedCount(), "Missed tail item #" + size + " in carried");
+            assertEquals(3, row.verifiedAccessibleStorageCount(), "Missed tail item #" + size + " in open chest");
+            assertEquals(5, row.historicalObservedStorageCount(), "Missed tail item #" + size + " in hist chest");
+            assertEquals(5, row.verifiedTotalAvailableNow());
+            assertFalse(row.hasUnknownSources());
+        }
+
+        // Resolved empty tag Set.of() -> verified 0, NOT unresolved_tag.
+        AggregatedItemCount emptyRow = counts.get(4);
+        assertEquals("#test:empty_tag", emptyRow.itemId());
+        assertEquals(0, emptyRow.verifiedCarriedCount());
+        assertEquals(0, emptyRow.verifiedAccessibleStorageCount());
+        assertEquals(0, emptyRow.historicalObservedStorageCount());
+        assertFalse(emptyRow.hasUnknownSources());
+        assertFalse(emptyRow.unknownReasons().stream().anyMatch(r -> r.contains("unresolved_tag")));
+
+        // Null tag value -> UNKNOWN with unresolved_tag:#test:null_tag.
+        AggregatedItemCount nullRow = counts.get(5);
+        assertEquals("#test:null_tag", nullRow.itemId());
+        assertNull(nullRow.verifiedCarriedCount());
+        assertNull(nullRow.verifiedAccessibleStorageCount());
+        assertNull(nullRow.historicalObservedStorageCount());
+        assertTrue(nullRow.hasUnknownSources());
+        assertTrue(nullRow.unknownReasons().contains("unresolved_tag:#test:null_tag"));
+
+        // Missing tag key -> UNKNOWN with unresolved_tag:#test:missing_tag.
+        AggregatedItemCount missingRow = counts.get(6);
+        assertEquals("#test:missing_tag", missingRow.itemId());
+        assertNull(missingRow.verifiedCarriedCount());
+        assertTrue(missingRow.hasUnknownSources());
+        assertTrue(missingRow.unknownReasons().contains("unresolved_tag:#test:missing_tag"));
+
+        // P2-001 + P1-002 combined: inspectInventoryForItems with 1000-member tag finds tail #1000 & strips unrelated stacks.
+        InventoryEvidenceSnapshot projected1000 = service.inspectInventoryForItems(
+                SAVE_A_P1, ctx, List.of("#test:tag_1000"), tagMembers, null, 16, 10);
+        assertEquals(2, projected1000.containers().size());
+        for (ObservedContainerRecord c : projected1000.containers()) {
+            assertEquals(1, c.stacks().size());
+            assertEquals("test:item_1000_1000", c.stacks().get(0).itemId());
+        }
+        assertEquals(1, projected1000.carriedInventory().size());
+        assertEquals("test:item_1000_1000", projected1000.carriedInventory().get(0).itemId());
     }
 
     private static ItemStackData plainStack(String itemId, String displayName, int count) {

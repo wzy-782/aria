@@ -2,6 +2,7 @@ package com.aria.companion.protocol;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Bounded, local, read-only item &amp; recipe knowledge port backed by live modpack data.
@@ -13,6 +14,40 @@ public interface ModpackKnowledgePort {
     void invalidate(String reason);
 
     long currentGeneration();
+
+    default long requestedGeneration() {
+        return currentGeneration();
+    }
+
+    default long publishedGeneration() {
+        return currentGeneration();
+    }
+
+    default TagMembershipResolution resolveCompleteTagMembership(String tagId) {
+        String normTag = ItemIdentity.normalizeTagId(tagId);
+        if (normTag.isEmpty()) {
+            return TagMembershipResolution.unresolved("", "blank_tag");
+        }
+        KnowledgeMetrics metrics = getMetrics();
+        if (metrics != null && !metrics.indexReady()) {
+            String reason = metrics.invalidationReason().isEmpty()
+                    ? "index_not_ready"
+                    : metrics.invalidationReason();
+            return TagMembershipResolution.unresolved(normTag, reason);
+        }
+        List<String> members = resolveTagMembers(normTag, 128);
+        if (members == null || members.isEmpty()) {
+            return TagMembershipResolution.unresolved(normTag, "unresolved_or_empty_tag:" + normTag);
+        }
+        boolean truncated = members.size() >= 128;
+        return new TagMembershipResolution(
+                normTag,
+                true,
+                !truncated,
+                members.size(),
+                Set.copyOf(members),
+                truncated ? "tag_membership_truncated:" + normTag : "");
+    }
 
     ItemLookupResult inspectItem(String queryOrItemId, int maxResults);
 
@@ -104,6 +139,56 @@ public interface ModpackKnowledgePort {
                     ? Map.of()
                     : Map.copyOf(unsupportedCategoryCounts);
             invalidationReason = invalidationReason == null ? "" : invalidationReason.trim();
+        }
+    }
+
+    /**
+     * Exact local tag membership result separating resolved empty tags, complete indexed
+     * membership (unbounded), incomplete/truncated captures, and unresolved/unavailable tags.
+     */
+    record TagMembershipResolution(
+            String tagId,
+            boolean resolved,
+            boolean complete,
+            int totalMemberCount,
+            Set<String> memberItemIds,
+            String unknownReason) {
+
+        public TagMembershipResolution {
+            tagId = ItemIdentity.normalizeTagId(tagId);
+            totalMemberCount = Math.max(0, totalMemberCount);
+            memberItemIds = memberItemIds == null ? Set.of() : Set.copyOf(memberItemIds);
+            if (!resolved) {
+                complete = false;
+                totalMemberCount = 0;
+                memberItemIds = Set.of();
+            } else if (totalMemberCount < memberItemIds.size()) {
+                totalMemberCount = memberItemIds.size();
+            }
+            unknownReason = unknownReason == null ? "" : unknownReason.trim();
+        }
+
+        public static TagMembershipResolution completeTag(String tagId, Set<String> memberItemIds) {
+            Set<String> safe = memberItemIds == null ? Set.of() : Set.copyOf(memberItemIds);
+            return new TagMembershipResolution(tagId, true, true, safe.size(), safe, "");
+        }
+
+        public static TagMembershipResolution incompleteTag(
+                String tagId, Set<String> partialMembers, int knownTotal, String reason) {
+            Set<String> safe = partialMembers == null ? Set.of() : Set.copyOf(partialMembers);
+            String safeReason = (reason == null || reason.isBlank())
+                    ? "tag_membership_incomplete:" + ItemIdentity.normalizeTagId(tagId)
+                    : reason.trim();
+            return new TagMembershipResolution(
+                    tagId, true, false, Math.max(knownTotal, safe.size()), safe, safeReason);
+        }
+
+        public static TagMembershipResolution unresolved(String tagId, String reason) {
+            String norm = ItemIdentity.normalizeTagId(tagId);
+            String safeReason = (reason == null || reason.isBlank())
+                    ? "unresolved_tag:#" + norm
+                    : reason.trim();
+            return new TagMembershipResolution(norm, false, false, 0, Set.of(), safeReason);
         }
     }
 }

@@ -1,7 +1,7 @@
 # Aria Real Minecraft GameTest Validation Summary
 
 - **Execution Mode**: `real_minecraft_gametest` (real NeoForge GameTestServer, zero synthetic fixture counts mixed in)
-- **Timestamp (UTC)**: `2026-12-16T07:58:50.020225887Z`
+- **Timestamp (UTC)**: `2026-12-16T08:47:56.501014555Z`
 - **Minecraft / NeoForge**: `1.21.1` / `21.1.268`
 - **Runtime JVM**: `21.0.13.1 (Eclipse Adoptium)`
 - **Compiler (`javac`)**: `21.0.13.1+2-LTS (Eclipse Temurin)`

@@ -27,10 +27,15 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 /**
  * Pure-Java bounded, local, read-only item &amp; recipe knowledge engine implementing {@link ModpackKnowledgePort}.
@@ -79,15 +84,24 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
 
     private final AtomicReference<IndexSnapshot> snapshotRef =
             new AtomicReference<>(IndexSnapshot.unready(0L, "not_initialized"));
-    private final Object writeLock = new Object();
-    private final ExecutorService indexExecutor;
+    private final Object stateLock = new Object();
+    private final AtomicLong requestedGeneration = new AtomicLong(0L);
+    private final AtomicLong publishedGeneration = new AtomicLong(0L);
+    private final AtomicLong invalidationEpoch = new AtomicLong(0L);
+    private final AtomicBoolean shuttingDown = new AtomicBoolean(false);
+    private final Executor indexExecutor;
+    private final ExecutorService ownedExecutor;
+    private final Consumer<RuntimeKnowledgeCapture> beforeBuildHook;
 
     public LocalModpackKnowledgeService() {
-        this.indexExecutor = Executors.newSingleThreadExecutor(runnable -> {
+        ExecutorService single = Executors.newSingleThreadExecutor(runnable -> {
             Thread thread = new Thread(runnable, "aria-knowledge-indexer");
             thread.setDaemon(true);
             return thread;
         });
+        this.indexExecutor = single;
+        this.ownedExecutor = single;
+        this.beforeBuildHook = null;
     }
 
     public LocalModpackKnowledgeService(RuntimeKnowledgeCapture initialCapture) {
@@ -97,49 +111,194 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         }
     }
 
+    /**
+     * Package-private constructor for deterministic concurrency/barrier lifecycle tests.
+     */
+    LocalModpackKnowledgeService(
+            Executor customExecutor,
+            Consumer<RuntimeKnowledgeCapture> beforeBuildHook) {
+        if (customExecutor == null) {
+            ExecutorService single = Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "aria-knowledge-indexer");
+                thread.setDaemon(true);
+                return thread;
+            });
+            this.indexExecutor = single;
+            this.ownedExecutor = single;
+        } else {
+            this.indexExecutor = customExecutor;
+            this.ownedExecutor = null;
+        }
+        this.beforeBuildHook = beforeBuildHook;
+    }
+
+    /**
+     * Test factory for cross-package lifecycle integration tests with deterministic build barriers.
+     */
+    public static LocalModpackKnowledgeService createForLifecycleTesting(
+            Executor customExecutor,
+            Consumer<RuntimeKnowledgeCapture> beforeBuildHook) {
+        return new LocalModpackKnowledgeService(customExecutor, beforeBuildHook);
+    }
+
     @Override
     public void updateFromCapture(RuntimeKnowledgeCapture capture) {
         if (capture == null) {
             invalidate("capture_null");
             return;
         }
-        synchronized (writeLock) {
-            IndexSnapshot current = snapshotRef.get();
-            if (current.generation > 0L && capture.generation() < current.generation) {
+        long expectedEpoch;
+        synchronized (stateLock) {
+            if (shuttingDown.get()) {
                 return;
             }
-            IndexSnapshot built = buildSnapshot(capture);
-            snapshotRef.set(built);
+            if (capture.generation() < requestedGeneration.get()
+                    || capture.generation() < publishedGeneration.get()) {
+                return;
+            }
+            expectedEpoch = invalidationEpoch.get();
+            requestedGeneration.set(Math.max(requestedGeneration.get(), capture.generation()));
         }
+        executeBuildAndPublish(capture, expectedEpoch);
     }
 
     /**
      * Offloads inverted-index construction onto the dedicated daemon indexer thread and atomically
      * swaps the read-only snapshot once complete.
+     *
+     * <p>Synchronously advances {@link #requestedGeneration()} before returning so concurrent reads
+     * immediately stop treating a superseded index as {@link EvidenceStatus#VERIFIED_CURRENT}.
      */
     public CompletableFuture<KnowledgeMetrics> updateFromCaptureAsync(RuntimeKnowledgeCapture capture) {
-        return CompletableFuture.supplyAsync(() -> {
-            updateFromCapture(capture);
-            return getMetrics();
-        }, indexExecutor);
+        if (capture == null) {
+            invalidate("capture_null");
+            return CompletableFuture.completedFuture(getMetrics());
+        }
+        final long expectedEpoch;
+        synchronized (stateLock) {
+            if (shuttingDown.get()) {
+                return CompletableFuture.completedFuture(getMetrics());
+            }
+            if (capture.generation() < requestedGeneration.get()
+                    || capture.generation() < publishedGeneration.get()) {
+                return CompletableFuture.completedFuture(getMetrics());
+            }
+            expectedEpoch = invalidationEpoch.get();
+            requestedGeneration.set(Math.max(requestedGeneration.get(), capture.generation()));
+        }
+        try {
+            return CompletableFuture.supplyAsync(() -> {
+                executeBuildAndPublish(capture, expectedEpoch);
+                return getMetrics();
+            }, indexExecutor);
+        } catch (RejectedExecutionException ex) {
+            invalidate("index_executor_rejected");
+            return CompletableFuture.completedFuture(getMetrics());
+        }
+    }
+
+    private void executeBuildAndPublish(RuntimeKnowledgeCapture capture, long expectedEpoch) {
+        try {
+            if (shuttingDown.get() || expectedEpoch != invalidationEpoch.get()) {
+                return;
+            }
+            if (capture.generation() < requestedGeneration.get()) {
+                return;
+            }
+            if (beforeBuildHook != null) {
+                beforeBuildHook.accept(capture);
+            }
+            if (shuttingDown.get() || expectedEpoch != invalidationEpoch.get()) {
+                return;
+            }
+            if (capture.generation() < requestedGeneration.get()) {
+                return;
+            }
+            if (!capture.complete()
+                    && capture.registeredItems().isEmpty()
+                    && capture.loadedRecipes().isEmpty()) {
+                String reason = capture.unknownReasons().isEmpty()
+                        ? "runtime_capture_failed"
+                        : String.join(",", capture.unknownReasons());
+                synchronized (stateLock) {
+                    if (!shuttingDown.get()
+                            && expectedEpoch == invalidationEpoch.get()
+                            && capture.generation() >= requestedGeneration.get()) {
+                        snapshotRef.set(IndexSnapshot.unready(capture.generation(), reason));
+                    }
+                }
+                return;
+            }
+
+            IndexSnapshot built = buildSnapshot(capture);
+            synchronized (stateLock) {
+                if (shuttingDown.get() || expectedEpoch != invalidationEpoch.get()) {
+                    return;
+                }
+                if (capture.generation() < requestedGeneration.get()
+                        || capture.generation() < publishedGeneration.get()) {
+                    return;
+                }
+                snapshotRef.set(built);
+                publishedGeneration.set(built.generation);
+            }
+        } catch (Throwable ex) {
+            String reason = "index_build_failed:" + ex.getClass().getSimpleName();
+            synchronized (stateLock) {
+                if (!shuttingDown.get()
+                        && expectedEpoch == invalidationEpoch.get()
+                        && capture.generation() >= requestedGeneration.get()) {
+                    snapshotRef.set(IndexSnapshot.unready(capture.generation(), reason));
+                }
+            }
+        }
     }
 
     @Override
     public void invalidate(String reason) {
         String safeReason = (reason == null || reason.isBlank()) ? "invalidated" : reason.trim();
-        synchronized (writeLock) {
+        synchronized (stateLock) {
+            invalidationEpoch.incrementAndGet();
             IndexSnapshot current = snapshotRef.get();
             snapshotRef.set(IndexSnapshot.unready(current.generation, safeReason));
         }
     }
 
     public void shutdown() {
-        indexExecutor.shutdownNow();
+        shuttingDown.set(true);
+        invalidate("service_shutdown");
+        if (ownedExecutor != null) {
+            ownedExecutor.shutdownNow();
+        }
     }
 
     @Override
     public long currentGeneration() {
         return snapshotRef.get().generation;
+    }
+
+    @Override
+    public long requestedGeneration() {
+        return requestedGeneration.get();
+    }
+
+    @Override
+    public long publishedGeneration() {
+        return publishedGeneration.get();
+    }
+
+    private DataFreshness effectiveFreshness(IndexSnapshot snap) {
+        if (!snap.indexReady) {
+            return DataFreshness.unknown("local_modpack_index", snap.invalidationReason);
+        }
+        long reqGen = requestedGeneration.get();
+        if (reqGen > snap.generation) {
+            return DataFreshness.incomplete(
+                    snap.capturedAtMs,
+                    "local_modpack_index",
+                    "index_rebuilding_pending_gen_" + reqGen);
+        }
+        return snap.baseFreshness();
     }
 
     @Override
@@ -151,7 +310,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                     CompletenessInfo.bounded(0, 0, List.of(snap.invalidationReason), List.of()),
                     List.of());
         }
-        DataFreshness freshness = snap.baseFreshness();
+        DataFreshness freshness = effectiveFreshness(snap);
         String query = queryOrItemId == null ? "" : queryOrItemId.trim();
         if (query.isEmpty()) {
             return new ItemLookupResult(
@@ -181,7 +340,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                     List.of(),
                     List.of());
         }
-        DataFreshness freshness = snap.baseFreshness();
+        DataFreshness freshness = effectiveFreshness(snap);
         String query = outputItemOrQuery == null ? "" : outputItemOrQuery.trim();
         if (query.isEmpty()) {
             return new RecipeQueryResult(
@@ -251,7 +410,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                     List.of(),
                     List.of());
         }
-        DataFreshness freshness = snap.baseFreshness();
+        DataFreshness freshness = effectiveFreshness(snap);
         String query = inputItemOrQuery == null ? "" : inputItemOrQuery.trim();
         if (query.isEmpty()) {
             return new UsageQueryResult(
@@ -313,9 +472,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
     @Override
     public IngredientResolutionResult resolveIngredient(RecipeIngredientSpec ingredient, int maxAlternatives) {
         IndexSnapshot snap = snapshotRef.get();
-        DataFreshness freshness = snap.indexReady
-                ? snap.baseFreshness()
-                : DataFreshness.unknown("local_modpack_index", snap.invalidationReason);
+        DataFreshness freshness = effectiveFreshness(snap);
         if (ingredient == null) {
             return new IngredientResolutionResult(
                     freshness,
@@ -412,11 +569,29 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         if (ingredient == null || maxAlternatives <= 0) {
             return List.of();
         }
-        IngredientResolutionResult resolved = resolveIngredient(ingredient, HARD_MAX_TAG_MEMBERS);
-        if (resolved.customOrUnsupported() || resolved.alternatives().isEmpty()) {
+        if (ingredient.customOrUnsupported() || RecipeIngredientSpec.KIND_CUSTOM_UNSUPPORTED.equals(ingredient.kind())) {
             return List.of();
         }
-        List<IngredientAlternative> all = new ArrayList<>(resolved.alternatives());
+        IndexSnapshot snap = snapshotRef.get();
+        LinkedHashMap<String, IngredientAlternative> deduped = new LinkedHashMap<>();
+        for (IngredientAlternative alt : ingredient.alternatives()) {
+            if (alt != null && !alt.itemId().isEmpty()) {
+                deduped.putIfAbsent(altKey(alt), enrichAlternativeDisplayName(snap, alt));
+            }
+        }
+        if (ingredient.tagId() != null && !ingredient.tagId().isBlank()) {
+            Set<String> fullMembers = snap.tagToMemberSet.getOrDefault(
+                    ItemIdentity.normalizeTagId(ingredient.tagId()), Set.of());
+            for (String memberId : fullMembers) {
+                IngredientAlternative alt = enrichAlternativeDisplayName(
+                        snap, IngredientAlternative.of(memberId, ""));
+                deduped.putIfAbsent(altKey(alt), alt);
+            }
+        }
+        if (deduped.isEmpty()) {
+            return List.of();
+        }
+        List<IngredientAlternative> all = new ArrayList<>(deduped.values());
         if (inventoryOrNull != null) {
             Map<String, Integer> carriedRank = collectInventoryMatchScores(inventoryOrNull);
             all.sort((a, b) -> {
@@ -442,6 +617,34 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         List<String> members = snap.tagToItems.getOrDefault(normTag, List.of());
         int cap = clampCap(maxMembers, HARD_MAX_TAG_MEMBERS);
         return members.size() <= cap ? members : List.copyOf(members.subList(0, cap));
+    }
+
+    @Override
+    public TagMembershipResolution resolveCompleteTagMembership(String tagId) {
+        String normTag = ItemIdentity.normalizeTagId(tagId);
+        if (normTag.isEmpty()) {
+            return TagMembershipResolution.unresolved("", "blank_tag");
+        }
+        IndexSnapshot snap = snapshotRef.get();
+        if (!snap.indexReady) {
+            return TagMembershipResolution.unresolved(normTag, snap.invalidationReason);
+        }
+        Set<String> members = snap.tagToMemberSet.get(normTag);
+        if (members == null) {
+            return TagMembershipResolution.unresolved(normTag, "unresolved_tag:#" + normTag);
+        }
+        long reqGen = requestedGeneration.get();
+        if (reqGen > snap.generation) {
+            return TagMembershipResolution.incompleteTag(
+                    normTag, members, members.size(), "index_rebuilding_pending_gen_" + reqGen);
+        }
+        if (!snap.complete) {
+            String reason = snap.captureUnknownReasons.isEmpty()
+                    ? "capture_incomplete"
+                    : String.join(",", snap.captureUnknownReasons);
+            return TagMembershipResolution.incompleteTag(normTag, members, members.size(), reason);
+        }
+        return TagMembershipResolution.completeTag(normTag, members);
     }
 
     @Override
@@ -632,6 +835,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 freezeListMap(itemsByPath),
                 freezeSetMap(tokenToItemIds),
                 Map.copyOf(frozenTagToItems),
+                freezeSetMap(tagMembersBuilder),
                 freezeSetMap(itemToTags),
                 Map.copyOf(recipesById),
                 freezeSetMap(outputItemToRecipeIds),
@@ -1166,6 +1370,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         final Map<String, List<ItemIdentity>> itemsByPath;
         final Map<String, Set<String>> tokenToItemIds;
         final Map<String, List<String>> tagToItems;
+        final Map<String, Set<String>> tagToMemberSet;
         final Map<String, Set<String>> itemToTags;
         final Map<String, RecipeRecord> recipesById;
         final Map<String, Set<String>> outputItemToRecipeIds;
@@ -1191,6 +1396,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 Map<String, List<ItemIdentity>> itemsByPath,
                 Map<String, Set<String>> tokenToItemIds,
                 Map<String, List<String>> tagToItems,
+                Map<String, Set<String>> tagToMemberSet,
                 Map<String, Set<String>> itemToTags,
                 Map<String, RecipeRecord> recipesById,
                 Map<String, Set<String>> outputItemToRecipeIds,
@@ -1214,6 +1420,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             this.itemsByPath = itemsByPath;
             this.tokenToItemIds = tokenToItemIds;
             this.tagToItems = tagToItems;
+            this.tagToMemberSet = tagToMemberSet;
             this.itemToTags = itemToTags;
             this.recipesById = recipesById;
             this.outputItemToRecipeIds = outputItemToRecipeIds;
@@ -1240,6 +1447,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                     List.of(),
                     0L,
                     reason,
+                    Map.of(),
                     Map.of(),
                     Map.of(),
                     Map.of(),

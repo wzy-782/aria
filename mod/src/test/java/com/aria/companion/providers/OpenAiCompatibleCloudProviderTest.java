@@ -930,6 +930,89 @@ class OpenAiCompatibleCloudProviderTest {
         assertTrue(sentBytes > 0 && sentBytes <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES);
     }
 
+    @Test
+    void wireDefenseInDepthOmitsUnrelatedStacksOnItemCountButPreservesChestContentsQuery() throws Exception {
+        CloudProviderConfig config = configWith(baseUrl(), "gpt-4.1-mini", 5_000);
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-p2-001-wire", baseUrl());
+        OpenAiCompatibleCloudProvider provider = createProvider(new AtomicReference<>(config), store);
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {"choices":[{"index":0,"message":{"role":"assistant","content":"{\\"dialogue\\":\\"收到\\",\\"overhead_bubble\\":\\"收到\\"}"}}]}
+                """));
+
+        ContainerIdentity cid = ContainerIdentity.single(
+                SESSION.saveId(), SESSION.playerUuid(), "minecraft:overworld", 10, 64, 10, "chest", "MixedChest");
+        List<ItemStackData> mixedStacks = List.of(
+                ItemStackData.of("minecraft:iron_ingot", "铁锭", 32, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:diamond", "钻石", 12, 0, 0, List.of(), Map.of()),
+                ItemStackData.of(
+                        "minecraft:written_book",
+                        "Secret Diary",
+                        1,
+                        0,
+                        0,
+                        List.of(),
+                        Map.of("custom_name", "Secret Diary")));
+        ObservedContainerRecord unprojectedChest =
+                ObservedContainerRecord.verifiedCurrent(cid, 1_000L, mixedStacks);
+
+        AggregatedItemCount ironCount = new AggregatedItemCount(
+                "minecraft:iron_ingot", "铁锭", "plain", false, 0, 32, 0, false, List.of(), 1_000L);
+
+        KnowledgeEvidenceBundle itemCountBundle = new KnowledgeEvidenceBundle(
+                "ITEM_COUNT",
+                "minecraft:iron_ingot",
+                DataFreshness.verifiedCurrent(1_000L, "inventory"),
+                CompletenessInfo.complete(1),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(ironCount),
+                List.of(unprojectedChest),
+                List.of(),
+                false,
+                List.of(),
+                List.of(),
+                List.of());
+
+        provider.generateReply(
+                        turnRequest("req-p2-001-wire-count", "我有多少铁锭？", ITEM_BRASS_HAND, false)
+                                .withKnowledgeEvidence(itemCountBundle),
+                        CancellationToken.NONE)
+                .get(5, TimeUnit.SECONDS);
+        String countBody = lastRequestBody.get();
+        assertTrue(countBody.contains("minecraft:iron_ingot"));
+        assertFalse(countBody.contains("minecraft:diamond"), "Wire defense must strip unrelated diamond stack");
+        assertFalse(countBody.contains("Secret Diary"), "Wire defense must strip unrelated custom-named book");
+
+        KnowledgeEvidenceBundle chestContentsBundle = new KnowledgeEvidenceBundle(
+                "CHEST_CONTENTS",
+                "",
+                DataFreshness.verifiedCurrent(1_000L, "inventory"),
+                CompletenessInfo.complete(1),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(unprojectedChest),
+                List.of(),
+                false,
+                List.of(),
+                List.of(),
+                List.of());
+        provider.generateReply(
+                        turnRequest("req-p2-001-wire-chest", "箱子里有什么？", ITEM_BRASS_HAND, false)
+                                .withKnowledgeEvidence(chestContentsBundle),
+                        CancellationToken.NONE)
+                .get(5, TimeUnit.SECONDS);
+        String chestBody = lastRequestBody.get();
+        assertTrue(chestBody.contains("minecraft:iron_ingot"));
+        assertTrue(chestBody.contains("minecraft:diamond"));
+        assertTrue(chestBody.contains("Secret Diary"));
+    }
+
     private static NativeTurnRequest turnRequest(
             String reqId, String message, HeldItemSnapshot item, boolean detailRequested) {
         return new NativeTurnRequest(

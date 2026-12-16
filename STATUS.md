@@ -1,13 +1,39 @@
 # Aria Project Status
 
 - **Last updated**: 2026-12-16
-- **Active Track**: **Pure-Java Migration (`J0–J7`) — `J3` Verified Complete (QA APPROVED); Ready for `J4` Dynamic Adventure Planning** *(Historical Python-bridge "Complete" records below do **not** mean the pure-Java target `J0–J7` is complete.)*
-- **Git Baseline**: `main` @ `62e9046` (J2 + J3 changes kept local; nothing pushed/published, zero paid API credentials used)
-- **Authoritative Migration Docs**: `docs/java_migration_plan.md` (roadmap & J0–J7 queue), `docs/j1_contract.md` (`v1.3.0-java-j1`), `docs/j2_contract.md` (`v1.4.0-java-j2`), `docs/j3_contract.md` (`v1.5.0-java-j3`), `qa/j1_verification.md`, `qa/j2_verification.md`, `qa/j3_verification.md`
+- **Active Track**: **Pure-Java Migration (`J0–J7`) — `J3.1` Data Correctness Hardening & Coverage Audit Verified Complete (QA APPROVED); Ready for `J3.2` / `J4`** *(Historical Python-bridge "Complete" records below do **not** mean the pure-Java target `J0–J7` is complete.)*
+- **Git Baseline**: `main` @ `30363f3` (J3.1 hardening changes kept local; nothing pushed/published, zero paid API credentials used)
+- **Authoritative Migration Docs**: `docs/java_migration_plan.md` (roadmap & J0–J7 queue), `docs/j1_contract.md` (`v1.3.0-java-j1`), `docs/j2_contract.md` (`v1.4.0-java-j2`), `docs/j3_contract.md` (`v1.5.1-java-j3.1`), `qa/j1_verification.md`, `qa/j2_verification.md`, `qa/j3_verification.md`, `qa/j3_1_verification.md`, `reports/j3_1_recipe_coverage.md`
 
 ---
 
 ## Pure-Java Migration Queue (`J0–J7`) — Active Track
+
+### Batch `J3.1` — Independent Review Findings & Data Correctness Hardening (Verified Complete; QA APPROVED)
+
+| Phase / Role | Actual Worker / ID | Exclusive Scope | State | Verified Evidence / Notes |
+|---|---|---|---|---|
+| **J3.1 Phase 1 & P2-002** | Lead (`coordinator`) | `docs/j3_contract.md` (§6), `ModpackKnowledgePort.java` (`TagMembershipResolution`, `resolveCompleteTagMembership`, `requestedGeneration`, `publishedGeneration`), `InventoryAwarenessPort.java` (`inspectInventoryForItems`), `LocalModpackKnowledgeService.java` (generation-fenced async publish & `invalidationEpoch`, `getAvailableAlternatives` tail resolution), `McRegistrationHooks.java`, `RuntimeRegistryAndRecipeCapture.java` (non-tag `4096` cap + explicit `"alternatives_truncated"` + `captureRecipeCoverageReport`), `AsyncIndexLifecycleTest.java`, `ProtocolContractTest.java`, `TurnContextAndContainerCaptureTest.java`, `RuntimeRegistryAndRecipeCaptureTest.java` | **verified** | Reproduced baseline P2-002 generation gap first, then fixed async reload staleness (`requestedGeneration > publishedGeneration` -> `INCOMPLETE`), non-blocking `invalidate("server_stopping")` preventing pre-shutdown republish, non-tag ingredient truncation auditing, and live coverage serializer reporter |
+| **J3.1 TOOLS** | `tools-j31` (`8ba18d72-d188-4565-bbb5-fa1879a85091`) | `DefaultTurnEvidenceProvider.java`, `DefaultTurnEvidenceProviderTest.java`, `OverlappingIngredientAllocatorTest.java` | **verified** | Reproduced `P1-001` & `P1-002` baseline failures first (`#28`); fixed `computeAndAttachShortfalls` with connected-component bipartite `DinicMaxFlow` across coalesced physical stacks (separating carried/accessible/historical pools; all 9 regression cases), full `resolveCompleteTagMembership` (verified empty `0` vs unresolved `UNKNOWN` vs incomplete), and `inspectInventoryForItems` call sites (`tools/` **28/28** passed) |
+| **J3.1 INVENTORY** | `inventory-j31` (`2ee82b40-f7b5-4c95-a160-bf143a195e63`) | `SaveScopedInventoryService.java`, `SaveScopedInventoryServiceTest.java` | **verified** | Reproduced `P2-001` mixed-chest leakage first (`#27`); fixed stack-level container projection in `inspectInventory` & `inspectInventoryForItems` without mutating cached `InventoryScopeStore` entries, tightened explicit ID `ItemMatcher` against custom-name spoofing, and audited `65/129/256/1000` tag aggregation & empty-vs-unresolved handling (`SaveScopedInventoryServiceTest` **22/22** passed) |
+| **J3.1 Integration & GameTests** | Lead (`coordinator`) | `OpenAiCompatibleCloudProvider.java` (`collectAllowedContainerStackIds` / `serializeContainer` wire defense-in-depth), `OpenAiCompatibleCloudProviderTest.java`, `J3ModpackAndVisibilityGameTests.java` (`j3_1LargeLiveTagAndMixedChestStackProjectionAndHttpWireCheck` + `reports/gametest/j3_recipe_coverage.json`) | **verified** | Added concrete-target wire container stack filter preserving `CHEST_CONTENTS`, plus live 22-mod GameTest validating `c:dyed` (`192` members) tail lookup and mixed-chest iron vs full-chest wire redaction |
+| **J3.1 QA & Coverage Audit** | `qa-j31` (`86974f25-a9c2-46d7-a0ec-f6b2bd9591d7`) | `J3_1BlackBoxAndRegressionTest.java`, `qa/j3_1_verification.md`, `reports/j3_1_recipe_coverage.md` | **verified (APPROVED)** | Stage A reproduced `4/6` pre-fix failures (`#29`); Stage B **6/6** `J3_1BlackBoxAndRegressionTest`, **225/225** JUnit 5 (`27` classes), **11/11** real NeoForge `@GameTest`s (`4.891 s`, `0` `RuntimeDistCleaner` errors), clean Java 21 JAR audit, and full `4,947`-recipe / `121`-bucket serializer coverage breakdown |
+
+### J3.1 Verified Commands, Performance & Compatibility Gaps
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test --rerun-tasks --no-daemon` -> **225 / 225 passed** across `27` classes (`0` failures, `0` skipped; zero Python/Node/port 8765)
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew runGameTestServer --no-daemon` -> **11 / 11 real `@GameTest`s passed** (`22` mods, `2,749` items, `708` tags, `4,947` recipes: `2,867` `SUPPORTED` / `31` `PARTIAL` / `2,049` `UNSUPPORTED`; `0` `RuntimeDistCleaner` errors; `reports/gametest/j3_gametest_metrics.json` & `reports/gametest/j3_recipe_coverage.json`)
+- L2 J3.1 Benchmark (`3,006` items / `5,000` recipes / `1,000`-member tag / `100` mixed chests = `2,700` stacks + `36` carried stacks, 20 warmup + 100 timed runs):
+  - Index build: `101 ms -> 89 ms`
+  - Query (`inspectItem` + `findRecipes` + `findItemUses` + `resolveCompleteTagMembership`): P50 `15.55 ms`, P95 `21.41 ms`
+  - Inventory aggregation (`countItems` + `inspectInventoryForItems`): P50 `1,219 µs -> 741 µs` (`-39.2%`), P95 `2,329 µs -> 1,092 µs` (`-53.1%`)
+  - Overlapping Dinic max-flow evidence (`36` repeated stacks): P50 `18.21 ms`, P95 `24.48 ms`
+  - Evidence & wire JSON size: `overlapBundleBytes` `2,802` B; `itemCountBundleBytes` `19,815 B -> 3,163 B` (`-84.0%`); `outboundHttpBytes` `13,281 B -> 4,369 B` (`-67.1%`)
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test build --rerun-tasks --no-daemon` -> `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` (`583,066` B, SHA-256 `9786d8a77c9668bf991b34b01ba753c5a2299ab02390de05944e017c7eff62ce`, `220` entries / `197` classes, Java 21, `0` gametest/third-party/secret-key entries)
+- **Recipe Coverage Audit & Remaining Gaps (`reports/j3_1_recipe_coverage.md`, `qa/j3_1_verification.md` §4)**:
+  - `OBS-J3-003`: `1,917 / 2,049` `UNSUPPORTED` recipes (`mekanism` `1,262`, `create` `538`, `farmersdelight` `117`) are marked `dynamic_special_crafting` solely because `RuntimeRegistryAndRecipeCapture.java:535` treats modded machine `Recipe.isSpecial() == true` identically to `CustomRecipe`; **`603`** already expose standard `getIngredients()` + `getResultItem()` (`J3.2` generic `PARTIAL` lift candidate), while Mekanism gases/chemicals/fluids, Create chance outputs/fluids/sequenced assembly, Farmer's Delight cutting tools, and Apotheosis infusion/salvaging require dedicated mod adapters.
+  - Unverified boundaries: external paid cloud LLM responses, interactive Windows 11 OpenGL client GUI/IME & client `McInsight`, and live AE2 / Refined Storage modpack JARs.
+- **Next Runnable Entry Point (`J3.2` Optional Generic Modded Extraction OR `J4` Dynamic Adventure Planning — Not Started)**:
+  - Either execute focused **J3.2** (lift `isSpecial()` check on non-vanilla `RecipeType`s in `RuntimeRegistryAndRecipeCapture.java:535` to expose `~603` modded machine recipes as `PARTIAL` with explicit side-channel mechanics, and align `OBS-J3-002`), OR proceed directly to **Batch `J4` — Dynamic Adventure Planning** per `docs/java_migration_plan.md` §4.
 
 ### Batch `J3` — Modpack Data Understanding, Inventory Awareness & Information Visibility (Verified Complete; QA APPROVED)
 

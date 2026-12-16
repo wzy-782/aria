@@ -99,7 +99,9 @@ class DefaultTurnEvidenceProviderTest {
                 1L,
                 1_765_800_000_000L,
                 items,
-                Map.of("minecraft:planks", List.of("minecraft:oak_planks", "minecraft:birch_planks")),
+                Map.of(
+                        "minecraft:planks", List.of("minecraft:oak_planks", "minecraft:birch_planks"),
+                        "synthetic:empty_tag", List.of()),
                 List.of(shieldRecipe, deployerRecipe),
                 List.of(),
                 true,
@@ -362,7 +364,7 @@ class DefaultTurnEvidenceProviderTest {
         assertEquals(1, unloadedBundle.relevantContainers().size());
         assertTrue(unloadedBundle.relevantContainers().get(0).stacks().isEmpty());
 
-        // 5. Tag count query (#minecraft:planks) and component-sensitive shortfall accuracy
+        // Test tag count, verified empty tag, unresolved tag, and incomplete tag semantics
         KnowledgeEvidenceBundle tagCountBundle = provider.resolveEvidence(
                 SESSION, "How many #minecraft:planks do I have?",
                 new TurnGameContextCapture(
@@ -377,6 +379,21 @@ class DefaultTurnEvidenceProviderTest {
         assertEquals("#minecraft:planks", tagCountBundle.resolvedSubjectId());
         assertEquals(1, tagCountBundle.relevantItemCounts().size());
         assertEquals(5, tagCountBundle.relevantItemCounts().get(0).verifiedCarriedCount());
+
+        KnowledgeEvidenceBundle emptyTagBundle = provider.resolveEvidence(
+                SESSION, "How many #synthetic:empty_tag do I have?", openCtx);
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, emptyTagBundle.dataFreshness().status());
+        assertEquals(1, emptyTagBundle.relevantItemCounts().size());
+        assertEquals(0, emptyTagBundle.relevantItemCounts().get(0).verifiedCarriedCount());
+        assertFalse(emptyTagBundle.relevantItemCounts().get(0).hasUnknownSources());
+
+        KnowledgeEvidenceBundle unresolvedTagBundle = provider.resolveEvidence(
+                SESSION, "How many #synthetic:does_not_exist do I have?", openCtx);
+        assertEquals(EvidenceStatus.UNKNOWN, unresolvedTagBundle.dataFreshness().status());
+        assertEquals(1, unresolvedTagBundle.relevantItemCounts().size());
+        assertNull(unresolvedTagBundle.relevantItemCounts().get(0).verifiedCarriedCount());
+        assertTrue(unresolvedTagBundle.relevantItemCounts().get(0).hasUnknownSources());
+        assertTrue(unresolvedTagBundle.unknownReasons().stream().anyMatch(r -> r.contains("unresolved_tag")));
 
         // 6. Null session degrades cleanly to UNKNOWN
         KnowledgeEvidenceBundle nullSessionBundle = provider.resolveEvidence(null, "What am I holding?", openCtx);
@@ -428,6 +445,116 @@ class DefaultTurnEvidenceProviderTest {
             assertEquals(1, entry.missingFromCarried());
         } finally {
             potionKnowledge.shutdown();
+        }
+    }
+
+    @Test
+    void p1002_resolvesCompleteSyntheticTagsAtSizes65_129_256_1000ForCountShortfallAndContainers() {
+        int[] sizes = {65, 129, 256, 1000};
+        assertAll(
+                () -> verifyTailTagMembershipResolution(sizes[0]),
+                () -> verifyTailTagMembershipResolution(sizes[1]),
+                () -> verifyTailTagMembershipResolution(sizes[2]),
+                () -> verifyTailTagMembershipResolution(sizes[3]));
+    }
+
+    private void verifyTailTagMembershipResolution(int size) {
+        String tagId = "synthetic:tag_" + size;
+        String outputId = "synthetic:output_" + size;
+        List<ItemIdentity> items = new ArrayList<>(size + 1);
+        List<String> members = new ArrayList<>(size);
+        for (int i = 1; i <= size; i++) {
+            String itemId = String.format("synthetic:member_%d_%04d", size, i);
+            items.add(new ItemIdentity(itemId, "synthetic", "member_" + size + "_" + i, "Member " + i, "", List.of(tagId), true));
+            members.add(itemId);
+        }
+        items.add(new ItemIdentity(outputId, "synthetic", "output_" + size, "Output " + size, "", List.of(), true));
+        String tailItemId = members.get(size - 1);
+
+        // Simulate real runtime capture where RecipeIngredientSpec tag display alternatives are empty or capped <= 128
+        RecipeRecord recipe = new RecipeRecord(
+                "synthetic:recipe_" + size,
+                "minecraft:crafting_shapeless",
+                "synthetic",
+                "crafting",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(RecipeIngredientSpec.tag(0, tagId, List.of(), 3)),
+                List.of(RecipeOutputSpec.of(outputId, "Output " + size, 1)),
+                false,
+                false,
+                List.of(),
+                "minecraft_recipe_manager");
+
+        LocalModpackKnowledgeService svc = new LocalModpackKnowledgeService(new RuntimeKnowledgeCapture(
+                1L,
+                1_765_800_000_000L,
+                items,
+                Map.of(tagId, members),
+                List.of(recipe),
+                List.of(),
+                true,
+                List.of()));
+        StubInventoryService inv = new StubInventoryService();
+        DefaultTurnEvidenceProvider provider = new DefaultTurnEvidenceProvider(svc, inv, visibilityPolicy);
+        try {
+            // 1. Owned tail item (#65, #129, #256, #1000) in carried inventory -> count & shortfall must find all 3
+            TurnGameContextCapture carriedTailCtx = new TurnGameContextCapture(
+                    MainHandCaptureResult.empty("minecraft:overworld", 2_000_000L),
+                    null,
+                    List.of(),
+                    List.of(ItemStackData.of(tailItemId, "Tail Member " + size, 3, 0, 0, List.of(), Map.of())),
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    "none", "", "", null, null, null, null, null,
+                    2_000_000L,
+                    "minecraft:overworld",
+                    List.of());
+
+            KnowledgeEvidenceBundle countBundle = provider.resolveEvidence(
+                    SESSION, "How many #" + tagId + " do I have?", carriedTailCtx);
+            assertEquals(1, countBundle.relevantItemCounts().size(), "size=" + size + " count row missing");
+            assertEquals(
+                    3,
+                    countBundle.relevantItemCounts().get(0).verifiedCarriedCount(),
+                    "size=" + size + " carried count missed tail item #" + size);
+
+            KnowledgeEvidenceBundle craftBundle = provider.resolveEvidence(
+                    SESSION, "How do I craft " + outputId + "?", carriedTailCtx);
+            assertEquals(1, craftBundle.shortfalls().size(), "size=" + size + " shortfall missing");
+            assertEquals(
+                    3,
+                    craftBundle.shortfalls().get(0).verifiedCarriedCount(),
+                    "size=" + size + " shortfall carried count missed tail item #" + size);
+            assertEquals(
+                    0,
+                    craftBundle.shortfalls().get(0).missingFromCarried(),
+                    "size=" + size + " shortfall missing should be 0 when tail item x3 is carried");
+
+            // 2. Tail item (#65, #129, #256, #1000) stored only in a chest -> shortfall container attachment must find it
+            ContainerIdentity chestId = ContainerIdentity.single(
+                    SESSION.saveId(), SESSION.playerUuid(), "minecraft:overworld",
+                    50 + size, 64, 50, "minecraft:chest", "Tail Chest " + size);
+            inv.putContainer(ObservedContainerRecord.historical(
+                    chestId,
+                    1_900_000L,
+                    List.of(ItemStackData.of(tailItemId, "Tail Member " + size, 5, 0, 0, List.of(), Map.of()))));
+            TurnGameContextCapture emptyCarriedCtx = new TurnGameContextCapture(
+                    MainHandCaptureResult.empty("minecraft:overworld", 2_000_000L),
+                    null,
+                    List.of(),
+                    List.of(),
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    "none", "", "", null, null, null, null, null,
+                    2_000_000L,
+                    "minecraft:overworld",
+                    List.of());
+
+            KnowledgeEvidenceBundle shortfallBundle = provider.resolveEvidence(
+                    SESSION, "What materials am I missing for " + outputId + "?", emptyCarriedCtx);
+            assertFalse(
+                    shortfallBundle.relevantContainers().isEmpty(),
+                    "size=" + size + " shortfall container attachment missed chest holding tail item #" + size);
+        } finally {
+            svc.shutdown();
         }
     }
 
@@ -520,6 +647,68 @@ class DefaultTurnEvidenceProviderTest {
         }
 
         @Override
+        public InventoryEvidenceSnapshot inspectInventoryForItems(
+                SessionContext session,
+                TurnGameContextCapture gameContext,
+                Collection<String> targetItemIdsOrTags,
+                Map<String, Set<String>> tagMembers,
+                ContainerIdentity containerFilterOrNull,
+                int maxContainers,
+                int maxItems) {
+            if (targetItemIdsOrTags == null || targetItemIdsOrTags.isEmpty()) {
+                return inspectInventory(session, gameContext, null, containerFilterOrNull, maxContainers, maxItems);
+            }
+            java.util.LinkedHashSet<String> allowedIds = new java.util.LinkedHashSet<>();
+            for (String t : targetItemIdsOrTags) {
+                if (t == null || t.isBlank()) {
+                    continue;
+                }
+                if (t.startsWith("#")) {
+                    String norm = ItemIdentity.normalizeTagId(t);
+                    Set<String> members = tagMembers == null ? null : tagMembers.get(norm);
+                    if (members != null) {
+                        allowedIds.addAll(members);
+                    }
+                } else {
+                    allowedIds.add(t.trim().toLowerCase());
+                }
+            }
+            List<ObservedContainerRecord> matchedContainers = new ArrayList<>();
+            List<ObservedContainerRecord> all = new ArrayList<>();
+            if (gameContext.openContainerNow() != null) {
+                all.add(gameContext.openContainerNow());
+            }
+            for (ObservedContainerRecord c : containers.values()) {
+                if (all.stream().noneMatch(m -> m.identity().equals(c.identity()))) {
+                    all.add(c);
+                }
+            }
+            for (ObservedContainerRecord c : all) {
+                if (containerFilterOrNull != null && !c.identity().equals(containerFilterOrNull)) {
+                    continue;
+                }
+                if (c.status() == EvidenceStatus.UNKNOWN) {
+                    matchedContainers.add(c);
+                    continue;
+                }
+                List<ItemStackData> projectedStacks = c.stacks().stream()
+                        .filter(s -> s != null && allowedIds.contains(s.itemId()))
+                        .toList();
+                if (!projectedStacks.isEmpty()) {
+                    matchedContainers.add(new ObservedContainerRecord(
+                            c.identity(), c.status(), c.observedAtMs(),
+                            projectedStacks, c.unsupportedReasons(), c.unknownReason()));
+                }
+            }
+            List<AggregatedItemCount> counts = countItems(
+                    session, gameContext, targetItemIdsOrTags, tagMembers == null ? Map.of() : tagMembers);
+            return new InventoryEvidenceSnapshot(
+                    session.saveId(), session.playerUuid(), gameContext.capturedAtMs(),
+                    gameContext.carriedStatus(), gameContext.equipmentAndAccessories(),
+                    gameContext.carriedInventory(), matchedContainers, counts, List.of(), List.of());
+        }
+
+        @Override
         public List<AggregatedItemCount> countItems(
                 SessionContext session,
                 TurnGameContextCapture gameContext,
@@ -530,7 +719,13 @@ class DefaultTurnEvidenceProviderTest {
             for (String target : targetItemIdsOrTags) {
                 if (target.startsWith("#")) {
                     String normTag = ItemIdentity.normalizeTagId(target);
-                    Set<String> members = tagMembers.getOrDefault(normTag, Set.of());
+                    Set<String> members = tagMembers == null ? null : tagMembers.get(normTag);
+                    if (members == null) {
+                        out.add(new AggregatedItemCount(
+                                "#" + normTag, "#" + normTag, "tag", false,
+                                null, null, null, true, List.of("unresolved_tag:#" + normTag), null));
+                        continue;
+                    }
                     int carried = 0;
                     if (carriedOk) {
                         for (ItemStackData s : gameContext.carriedInventory()) {

@@ -367,10 +367,10 @@ public final class McRegistrationHooks {
      * Ensures runtime knowledge capture callbacks invoked on the Minecraft server thread offload
      * inverted-index construction asynchronously rather than blocking ticks or resource reloads.
      */
-    private static final class AsyncIndexingKnowledgePort implements ModpackKnowledgePort {
+    static final class AsyncIndexingKnowledgePort implements ModpackKnowledgePort {
         private final LocalModpackKnowledgeService delegate;
 
-        private AsyncIndexingKnowledgePort(LocalModpackKnowledgeService delegate) {
+        AsyncIndexingKnowledgePort(LocalModpackKnowledgeService delegate) {
             this.delegate = delegate;
         }
 
@@ -387,6 +387,21 @@ public final class McRegistrationHooks {
         @Override
         public long currentGeneration() {
             return delegate.currentGeneration();
+        }
+
+        @Override
+        public long requestedGeneration() {
+            return delegate.requestedGeneration();
+        }
+
+        @Override
+        public long publishedGeneration() {
+            return delegate.publishedGeneration();
+        }
+
+        @Override
+        public TagMembershipResolution resolveCompleteTagMembership(String tagId) {
+            return delegate.resolveCompleteTagMembership(tagId);
         }
 
         @Override

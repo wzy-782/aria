@@ -105,3 +105,18 @@ Minecraft Server Thread
 - **Quest / Mod Progression Providers**: `DefaultInformationVisibilityPolicy` and `KnowledgeEvidenceBundle` enforce `PUBLIC`-only filtering and spoiler redaction; live mod-specific FTB Quests / Advancement extractors require explicit progression suppliers (defaulting conservatively to empty + `hasUnknownVisibilityProgression` when unknown).
 - **Real External Verification**: External paid HTTPS LLM quality/latency, interactive Windows 11 OpenGL GUI / Chinese IME, and live AE2/RS modpack JARs were not tested in this headless offline J3 environment.
 - **Next Runnable Step (`J4`)**: Dynamic Adventure Planning (`Lead`, `PLAN`, `TOOLS`, `QA` per [docs/java_migration_plan.md](docs/java_migration_plan.md) §4).
+
+---
+
+## 6. J3.1 Hardening Additions (`v1.5.1-java-j3.1`)
+
+1. **`P1-001` Overlapping Ingredient Allocation (`DefaultTurnEvidenceProvider`)**:
+   - Shortfall calculation per recipe uses disjoint-fast-path when ingredient domains do not overlap, and bounded exact integer maximum-flow allocation when groups overlap (tags, subsets, component-restricted variants), so no physical item is ever double-counted across ingredient groups in the same recipe.
+   - Incomplete/unresolved tag memberships propagate explicit `unknown`/`incomplete` status rather than falsely reporting zero missing materials.
+2. **`P1-002` Complete Local Tag Membership (`ModpackKnowledgePort.resolveCompleteTagMembership`)**:
+   - Local counts, recipe shortfalls, and container item matching consume complete, un-truncated indexed tag membership (`Set<String>`), separating verified empty tags (`resolved=true, complete=true, totalMemberCount=0`) from unresolved (`resolved=false`) or incomplete/truncated (`complete=false`) sets, while model-facing alternative lists remain strictly bounded (`resolveTagMembers` / `KnowledgeEvidenceBundle.MAX_*`).
+   - `RuntimeRegistryAndRecipeCapture` audits non-tag alternatives up to `4,096` entries and marks `customOrUnsupported` + `alternatives_truncated` if exceeded rather than silently dropping entries beyond `128`.
+3. **`P2-001` Stack-Level Container Evidence Projection (`InventoryAwarenessPort.inspectInventoryForItems`)**:
+   - Item/recipe/shortfall queries project matched containers down to matching `ItemStackData` entries only (without mutating `InventoryScopeStore`), preserving `status` (`VERIFIED_CURRENT`/`HISTORICAL_OBSERVATION`), `observedAtMs`, and `ContainerIdentity` while omitting unrelated stacks/custom names. Full bounded container summaries are retained exclusively for explicit `CHEST_CONTENTS` queries.
+4. **`P2-002` Generation-Aware Async Index Freshness (`LocalModpackKnowledgeService` / `GameEventCapture` / `McRegistrationHooks`)**:
+   - Tracks `requestedGeneration`, `publishedGeneration`, and invalidation `epoch` deterministically; datapack reload invalidates prior `VERIFIED_CURRENT` readiness while rebuilding, superseded async builds cannot publish over newer generations or world shutdown (`server_stopping`), and capture/build failures surface explicit `UNKNOWN` / `INCOMPLETE` evidence.

@@ -53,10 +53,13 @@ import java.net.http.HttpTimeoutException;
 import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -1213,10 +1216,11 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         }
 
         if (!bundle.relevantContainers().isEmpty()) {
+            Set<String> allowedStackIds = collectAllowedContainerStackIds(bundle);
             JsonArray containers = new JsonArray();
             int cap = compact ? Math.min(2, bundle.relevantContainers().size()) : bundle.relevantContainers().size();
             for (int i = 0; i < cap; i++) {
-                containers.add(serializeContainer(bundle.relevantContainers().get(i), compact));
+                containers.add(serializeContainer(bundle.relevantContainers().get(i), compact, allowedStackIds));
             }
             root.add("relevant_containers", containers);
         }
@@ -1447,7 +1451,76 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         return obj;
     }
 
-    private static JsonObject serializeContainer(ObservedContainerRecord container, boolean compact) {
+    private static Set<String> collectAllowedContainerStackIds(KnowledgeEvidenceBundle bundle) {
+        if (bundle == null || "CHEST_CONTENTS".equals(bundle.queryKind())) {
+            return null;
+        }
+        String subject = bundle.resolvedSubjectId();
+        if (subject != null && subject.startsWith("#")) {
+            return null;
+        }
+        Set<String> allowed = new LinkedHashSet<>();
+        if (subject != null && subject.contains(":")) {
+            allowed.add(subject.trim().toLowerCase(Locale.ROOT));
+        }
+        for (AggregatedItemCount count : bundle.relevantItemCounts()) {
+            if (count == null || count.itemId().isEmpty()) {
+                continue;
+            }
+            if (count.itemId().startsWith("#")) {
+                return null;
+            }
+            allowed.add(count.itemId().toLowerCase(Locale.ROOT));
+        }
+        for (MaterialShortfallEntry entry : bundle.shortfalls()) {
+            if (entry == null) {
+                continue;
+            }
+            if (entry.requiredItemOrTag().startsWith("#")) {
+                return null;
+            }
+            if (entry.requiredItemOrTag().contains(":")) {
+                allowed.add(entry.requiredItemOrTag().toLowerCase(Locale.ROOT));
+            }
+            if (entry.outputItemId().contains(":")) {
+                allowed.add(entry.outputItemId().toLowerCase(Locale.ROOT));
+            }
+        }
+        for (ItemIdentity item : bundle.matchedItems()) {
+            if (item != null && !item.itemId().isEmpty()) {
+                allowed.add(item.itemId().toLowerCase(Locale.ROOT));
+            }
+        }
+        for (RecipeRecord recipe : bundle.recipes()) {
+            if (recipe == null) {
+                continue;
+            }
+            for (RecipeOutputSpec out : recipe.outputs()) {
+                if (out != null && !out.itemId().isEmpty() && !out.dynamicOrEmpty()) {
+                    allowed.add(out.itemId().toLowerCase(Locale.ROOT));
+                }
+            }
+            for (RecipeIngredientSpec in : recipe.inputs()) {
+                if (in == null) {
+                    continue;
+                }
+                if (in.tagId() != null && !in.tagId().isBlank()) {
+                    return null;
+                }
+                for (IngredientAlternative alt : in.alternatives()) {
+                    if (alt != null && !alt.itemId().isEmpty()) {
+                        allowed.add(alt.itemId().toLowerCase(Locale.ROOT));
+                    }
+                }
+            }
+        }
+        return allowed.isEmpty() ? null : Set.copyOf(allowed);
+    }
+
+    private static JsonObject serializeContainer(
+            ObservedContainerRecord container,
+            boolean compact,
+            Set<String> allowedStackIdsOrNull) {
         JsonObject obj = new JsonObject();
         ContainerIdentity id = container.identity();
         obj.addProperty("canonical_key", sanitizeSingleLine(id.canonicalKey(), 120));
@@ -1474,11 +1547,17 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         // Strictly never serialize stack contents for UNKNOWN containers (unopened loot, unloaded, etc.).
         if (!compact && container.status() != EvidenceStatus.UNKNOWN && !container.stacks().isEmpty()) {
             JsonArray stacks = new JsonArray();
-            int cap = Math.min(container.stacks().size(), MAX_CONTAINER_STACKS_INCLUDED);
-            for (int i = 0; i < cap; i++) {
-                ItemStackData stack = container.stacks().get(i);
+            int emitted = 0;
+            for (ItemStackData stack : container.stacks()) {
                 if (stack == null || stack.isEmpty()) {
                     continue;
+                }
+                if (allowedStackIdsOrNull != null
+                        && !allowedStackIdsOrNull.contains(stack.itemId().toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                if (emitted >= MAX_CONTAINER_STACKS_INCLUDED) {
+                    break;
                 }
                 JsonObject stObj = new JsonObject();
                 stObj.addProperty("item_id", sanitizeSingleLine(stack.itemId(), 100));
@@ -1492,6 +1571,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 }
                 addStringArrayIfNonEmpty(stObj, "enchantments", stack.enchantments(), 6, 80);
                 stacks.add(stObj);
+                emitted++;
             }
             if (!stacks.isEmpty()) {
                 obj.add("stacks", stacks);

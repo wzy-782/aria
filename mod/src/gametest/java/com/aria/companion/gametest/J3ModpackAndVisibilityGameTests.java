@@ -63,10 +63,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -136,6 +138,13 @@ public final class J3ModpackAndVisibilityGameTests {
             helper.assertTrue(
                     metrics.partialRecipeCount() + metrics.unsupportedRecipeCount() > 0,
                     "Expected modded pack to contain PARTIAL or UNSUPPORTED recipes");
+
+            RuntimeRegistryAndRecipeCapture.RecipeCoverageReport coverageReport =
+                    RuntimeRegistryAndRecipeCapture.captureRecipeCoverageReport(
+                            server.getRecipeManager(),
+                            server.registryAccess(),
+                            server.getResourceManager());
+            writeStandaloneJsonReport("j3_recipe_coverage.json", coverageReport);
 
             long qStartNs = System.nanoTime();
             ModpackKnowledgePort.ItemLookupResult brassLookup = service.inspectItem("create:brass_hand", 8);
@@ -803,6 +812,220 @@ public final class J3ModpackAndVisibilityGameTests {
         }
     }
 
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void j3_1LargeLiveTagAndMixedChestStackProjectionAndHttpWireCheck(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerLevel level = helper.getLevel();
+        HttpServer mockHttp = null;
+        AriaBridgeService bridge = null;
+        LocalModpackKnowledgeService localKnowledge = new LocalModpackKnowledgeService();
+
+        UUID playerUuid = UUID.randomUUID();
+        ServerPlayer player = FakePlayerFactory.get(level, new GameProfile(playerUuid, "AriaJ31Player"));
+        String saveId = "save-j31-live-" + playerUuid.toString().substring(0, 8);
+        SessionContext session = new SessionContext("sess-j31-live", saveId, playerUuid.toString());
+        BlockPos absChest = helper.absolutePos(new BlockPos(2, 2, 2));
+
+        try {
+            RuntimeKnowledgeCapture capture = RuntimeRegistryAndRecipeCapture.captureFrom(
+                    server.getRecipeManager(), server.registryAccess(), server.getResourceManager(), 1L);
+            localKnowledge.updateFromCapture(capture);
+
+            // 1. Live >128-member tag audit: verify complete membership resolves last member beyond 128 cap
+            Optional<Map.Entry<String, List<String>>> largeTag = capture.tagToItemIds().entrySet().stream()
+                    .filter(e -> e.getValue().size() > 128)
+                    .max(Comparator.comparingInt(e -> e.getValue().size()));
+            helper.assertTrue(largeTag.isPresent(), "Expected at least one live tag with >128 members in 22-mod pack");
+            String tagId = largeTag.get().getKey();
+            List<String> tagList = largeTag.get().getValue();
+            String tailMemberId = tagList.get(tagList.size() - 1);
+            helper.assertTrue(
+                    localKnowledge.resolveTagMembers(tagId, 500).size() == 128,
+                    "Display tag cap stays 128");
+            ModpackKnowledgePort.TagMembershipResolution completeTag =
+                    localKnowledge.resolveCompleteTagMembership(tagId);
+            helper.assertTrue(completeTag.resolved() && completeTag.complete(), "Expected complete live tag resolution");
+            helper.assertTrue(
+                    completeTag.memberItemIds().size() == tagList.size(),
+                    "Complete tag member count mismatch");
+            helper.assertTrue(completeTag.memberItemIds().contains(tailMemberId), "Missing tail member beyond 128");
+
+            // 2. Real mixed chest with iron ingots + diamonds + custom-named book
+            level.setBlock(absChest.above(), Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(absChest, Blocks.CHEST.defaultBlockState(), 2);
+            ChestBlockEntity chestBe = (ChestBlockEntity) level.getBlockEntity(absChest);
+            helper.assertTrue(chestBe != null, "Expected mixed ChestBlockEntity");
+            chestBe.setItem(0, new ItemStack(Items.IRON_INGOT, 32));
+            chestBe.setItem(1, new ItemStack(Items.DIAMOND, 12));
+            ItemStack secretBook = new ItemStack(Items.WRITTEN_BOOK, 1);
+            secretBook.set(DataComponents.CUSTOM_NAME, Component.literal("Secret Diary"));
+            chestBe.setItem(2, secretBook);
+
+            DefaultInformationVisibilityPolicy visibility = new DefaultInformationVisibilityPolicy();
+            SaveScopedInventoryService inventory = new SaveScopedInventoryService(visibility);
+            DefaultTurnEvidenceProvider evidenceProvider = new DefaultTurnEvidenceProvider(localKnowledge, inventory, visibility);
+
+            MenuProvider mp = level.getBlockState(absChest).getMenuProvider(level, absChest);
+            AbstractContainerMenu menu = mp.createMenu(7, player.getInventory(), player);
+            player.containerMenu = menu;
+            NeoForge.EVENT_BUS.post(new PlayerContainerEvent.Open(player, menu));
+            TurnGameContextCapture duringOpen = SnapshotCapture.captureTurnContextOnServerThread(player, session);
+            if (duringOpen.openContainerNow() != null) {
+                inventory.recordContainerObservation(session, duringOpen.openContainerNow());
+            }
+            NeoForge.EVENT_BUS.post(new PlayerContainerEvent.Close(player, menu));
+            player.containerMenu = player.inventoryMenu;
+
+            TurnGameContextCapture closedCtx = SnapshotCapture.captureTurnContextOnServerThread(player, session);
+            AtomicReference<TurnGameContextCapture> activeCtxRef = new AtomicReference<>(closedCtx);
+
+            AtomicReference<String> rawOutboundBody = new AtomicReference<>("");
+            mockHttp = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            mockHttp.setExecutor(Executors.newCachedThreadPool());
+            mockHttp.createContext("/v1/chat/completions", exchange -> {
+                rawOutboundBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                String resp = "{\"id\":\"j31\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"dialogue\\\":\\\"共有 32 个铁锭。\\\",\\\"overhead_bubble\\\":\\\"32 个铁锭\\\"}\"}}]}";
+                byte[] out = resp.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                exchange.sendResponseHeaders(200, out.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(out);
+                }
+            });
+            mockHttp.start();
+
+            Path tmpCfgDir = Files.createTempDirectory("aria-j31-gametest-cfg");
+            CloudConfigManager cfgManager = new CloudConfigManager(
+                    NativeRuntimeMode.JAVA_LIVE, tmpCfgDir.resolve("aria-cloud.json"));
+            cfgManager.saveConfiguration(
+                    new CloudProviderConfig(
+                            CloudProviderPreset.OPENAI_COMPATIBLE,
+                            "http://127.0.0.1:" + mockHttp.getAddress().getPort() + "/v1",
+                            "j31-test-model",
+                            5_000,
+                            512),
+                    "sk-gametest-j31-ephemeral",
+                    false);
+            AriaConfig ariaConfig = AriaConfig.forNativeMode(NativeRuntimeMode.JAVA_LIVE, 5_000);
+            bridge = McRegistrationHooks.createBridgeService(ariaConfig, cfgManager, evidenceProvider);
+            bridge.setGameBridge(new GameThreadBridge() {
+                @Override
+                public void runOnServerThread(Runnable task) {
+                    if (server.isSameThread()) {
+                        task.run();
+                    } else {
+                        server.execute(task);
+                    }
+                }
+
+                @Override
+                public CompletableFuture<AriaProtocolModels.WorldSnapshot> captureSnapshotAsync(SessionContext s) {
+                    return CompletableFuture.completedFuture(SnapshotCapture.captureOnServerThread(
+                            player, s, List.of(), List.of(), List.of()));
+                }
+
+                @Override
+                public CompletableFuture<MainHandCaptureResult> captureMainHandAsync(SessionContext s) {
+                    return CompletableFuture.completedFuture(SnapshotCapture.captureMainHandOnServerThread(player));
+                }
+
+                @Override
+                public CompletableFuture<TurnGameContextCapture> captureTurnContextAsync(SessionContext s) {
+                    return CompletableFuture.completedFuture(activeCtxRef.get());
+                }
+
+                @Override
+                public ApplyOutcome applyCompanionActionOnServerThread(
+                        SessionContext s, com.aria.companion.protocol.AllowedActionType action, String reason) {
+                    return ApplyOutcome.REJECTED_STALE;
+                }
+
+                @Override
+                public boolean summonOrCallCompanion(SessionContext s) {
+                    return true;
+                }
+
+                @Override
+                public void showOverheadBubbleOnCompanion(SessionContext s, String bubbleText, long durationMs) {}
+
+                @Override
+                public boolean isSessionStillCurrent(SessionContext s) {
+                    return session.equals(s);
+                }
+            });
+            bridge.onSessionStarted(session);
+
+            AtomicReference<CountDownLatch> turnLatch = new AtomicReference<>(new CountDownLatch(1));
+            AtomicReference<String> errorRef = new AtomicReference<>("");
+            bridge.setUiCallback(new DialogueUiCallback() {
+                @Override
+                public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply) {
+                    turnLatch.get().countDown();
+                }
+
+                @Override
+                public void onError(String requestId, String errorCode, String userMessage) {
+                    errorRef.set(errorCode + ":" + userMessage);
+                    turnLatch.get().countDown();
+                }
+
+                @Override
+                public void onPendingChanged(boolean pending, String activeRequestId) {}
+
+                @Override
+                public void onConnectionStateChanged(
+                        com.aria.companion.protocol.ConnectionState state, String detail) {}
+
+                @Override
+                public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {}
+
+                @Override
+                public void onSessionChanged(SessionContext newSession) {}
+            });
+
+            bridge.sendMessage("How many minecraft:iron_ingot do I have?", false);
+            helper.assertTrue(
+                    turnLatch.get().await(8, TimeUnit.SECONDS) && errorRef.get().isEmpty(),
+                    "Expected iron query turn to succeed, err=" + errorRef.get());
+            String ironHttp = rawOutboundBody.get();
+            helper.assertTrue(ironHttp.contains("minecraft:iron_ingot"), "Iron query HTTP must include iron_ingot");
+            helper.assertTrue(!ironHttp.contains("minecraft:diamond"), "Iron query HTTP must NOT disclose diamond");
+            helper.assertTrue(!ironHttp.contains("Secret Diary"), "Iron query HTTP must NOT disclose Secret Diary");
+
+            activeCtxRef.set(duringOpen);
+            turnLatch.set(new CountDownLatch(1));
+            bridge.sendMessage("What useful items are in this chest?", false);
+            helper.assertTrue(
+                    turnLatch.get().await(8, TimeUnit.SECONDS) && errorRef.get().isEmpty(),
+                    "Expected chest contents turn to succeed, err=" + errorRef.get());
+            String chestHttp = rawOutboundBody.get();
+            helper.assertTrue(chestHttp.contains("minecraft:diamond"), "Explicit CHEST_CONTENTS must keep diamond");
+            helper.assertTrue(chestHttp.contains("Secret Diary"), "Explicit CHEST_CONTENTS must keep Secret Diary");
+
+            cfgManager.shutdown();
+            deleteRecursivelyIfExists(tmpCfgDir);
+            LOGGER.info(
+                    "[ARIA_J3_1_GAMETEST] OK: largeTag={} ({} members, tail={}), mixedChest http wire redaction verified",
+                    tagId,
+                    tagList.size(),
+                    tailMemberId);
+            helper.succeed();
+        } catch (Exception ex) {
+            helper.fail("j3_1LargeLiveTagAndMixedChestStackProjectionAndHttpWireCheck failed: " + ex.getMessage());
+        } finally {
+            player.containerMenu = player.inventoryMenu;
+            player.getInventory().clearContent();
+            level.removeBlock(absChest, false);
+            if (bridge != null) {
+                bridge.shutdown();
+            }
+            if (mockHttp != null) {
+                mockHttp.stop(0);
+            }
+            localKnowledge.shutdown();
+        }
+    }
+
     private static long awaitGenerationAdvance(
             LocalModpackKnowledgeService service, long priorGen, long timeoutMs) throws InterruptedException {
         long deadline = System.currentTimeMillis() + timeoutMs;
@@ -828,6 +1051,28 @@ public final class J3ModpackAndVisibilityGameTests {
                     // Best effort cleanup.
                 }
             });
+        }
+    }
+
+    private static synchronized void writeStandaloneJsonReport(String fileName, Object payload) {
+        try {
+            Path repoRoot = Path.of("").toAbsolutePath().normalize();
+            while (repoRoot != null
+                    && !(Files.exists(repoRoot.resolve("AGENTS.md"))
+                            && Files.isDirectory(repoRoot.resolve("mod")))) {
+                repoRoot = repoRoot.getParent();
+            }
+            if (repoRoot == null) {
+                return;
+            }
+            Path reportPath = repoRoot.resolve("reports").resolve("gametest").resolve(fileName);
+            Files.createDirectories(reportPath.getParent());
+            Files.writeString(
+                    reportPath,
+                    new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(payload),
+                    StandardCharsets.UTF_8);
+        } catch (Throwable ex) {
+            LOGGER.debug("Skipping {} write: {}", fileName, ex.getMessage());
         }
     }
 
