@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-loot-05",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-loot05-carried-bag",
+        "ev-loot05-chest-camp",
+        "ev-loot05-public-progression",
+        "ev-loot05-recipes-partial",
+        "ev-loot05-unknown-progression"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:deployer",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:andesite_alloy",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-finish-chapter1-prerequisite-first",
+          "daily_benefit": "把第一章收尾后既能正常领第二章任务线和商店权限，造好的手摇曲柄或水车还能顺手直接带起这台捡来的机械手，一举两得不卡任务。",
+          "investment_and_risk": "低投入、顺滑衔接：按第一章做完水车/曲柄正是机械手本身也缺少的动力，不会白做无用功。",
+          "bypassed_steps": [
+            "已经跳过第二章机械手本体的造机材料（黄铜手部零件、安山机壳与电子管）"
+          ],
+          "remaining_dependencies": [
+            "第二章任务仍被第一章前置锁住（quest:chapter1_basics 未完成），物理持有机械手不能自动解锁任务奖励",
+            "安山合金尚缺 4 个，且机械手实际运转仍需旋转动力源（kinetic_energy）"
+          ]
+        },
+        {
+          "route_id": "route-use-deployer-physically-with-kinetic",
+          "daily_benefit": "如果你想用它做点重复放方块或按键的小机关，只要配好动力就能先用起来，不必等任务书翻页才允许动手。",
+          "investment_and_risk": "低投入，但若不补第一章，任务线和任务商店权限会继续锁着。",
+          "bypassed_steps": [
+            "绕过机械手本体合成材料"
+          ],
+          "remaining_dependencies": [
+            "缺少旋转动力源（kinetic_energy）",
+            "在未完成 quest:chapter1_basics 前，任务界面仍不会发放第二章奖励"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先翻开任务册核对第一章还差的那 4 个安山合金和手摇曲柄材料怎么凑，再打开营地箱确认木板库存。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：hidden_progression_visibility_restricted"
+      ],
+      "reply_zh": "先看能给日常游玩带来的改善：把第一章收尾后既能正常领第二章任务线和商店权限，造好的手摇曲柄或水车还能顺手直接带起这台捡来的机械手，一举两得不卡任务。投入与风险方面：低投入、顺滑衔接：按第一章做完水车/曲柄正是机械手本身也缺少的动力，不会白做无用功。下一步可以先试试：先翻开任务册核对第一章还差的那 4 个安山合金和手摇曲柄材料怎么凑，再打开营地箱确认木板库存。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-07",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p07-carried",
+        "ev-p07-camp-chest",
+        "ev-p07-recipes",
+        "ev-p07-unopened-mine"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:brass_hand",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:andesite_alloy",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 2,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-continue-deployer-goal",
+          "daily_benefit": "做成后能替你自动按方块、喂料或做交互，省去站在机械前手动重复操作的功夫。",
+          "investment_and_risk": "中高投入：需要外出伐木并补齐电子管与水车，天黑前未必好收尾。",
+          "bypassed_steps": [
+            "已手握黄铜手部零件，省去最初塑形铸造件前置"
+          ],
+          "remaining_dependencies": [
+            "木板目前记录只有 2 块且缺原木做机壳与水车，还缺电子管材料与旋转动力源",
+            "营地木箱为7分钟前历史快照（accessible=null），需开箱确认"
+          ]
+        },
+        {
+          "route_id": "route-pause-and-night-torches-food",
+          "daily_benefit": "立刻消除天黑刷怪与断粮风险，几步之内把营地照亮并备好熟肉，不耽误以后木头富余时无缝续上机械手计划。",
+          "investment_and_risk": "极低投入：一两分钟完成照明与口粮整备，零额外风险。",
+          "bypassed_steps": [
+            "避开天黑外出砍树的危险与造机等待"
+          ],
+          "remaining_dependencies": [
+            "只需随身合成格做火把并找一尊熔炉烤肉；原机械手计划保留为暂缓状态"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先打开营地木箱核对安山合金与那 2 块木板还在不在，同时在 JEI 查一眼电子管和安山机壳还缺多少材料。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "按之前记下的机械手目标来盘：你随身已经握着黄铜手部零件了，营地木箱 7 分钟前也记录着 2 块安山合金和 2 块橡木木板——机器核心件其实省下一截，不过想做成机械手并转起来，眼下还缺做安山机壳和大水车的木料、电子管配件以及整套旋转动力来源；矿井下面那只没开过的矿车箱我也先不作数。要是今晚赶时间不想外出伐木，其实你包里的煤炭、木棍和生牛肉也够先把照明和口粮稳住。你先开一下营地木箱核对安山合金和木板还在不在，顺手在 JEI 查一眼电子管缺什么材料，再决定今晚要不要继续推进机械手？",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-p07-carried",
+        "ev-p07-recipes",
+        "ev-p07-t2-pause-request"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:brass_hand",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-continue-deployer-goal",
+          "daily_benefit": "做成后能替你自动按方块、喂料或做交互，省去站在机械前手动重复操作的功夫。",
+          "investment_and_risk": "中高投入：需要外出伐木并补齐电子管与水车，天黑前未必好收尾。",
+          "bypassed_steps": [
+            "已手握黄铜手部零件，省去最初塑形铸造件前置"
+          ],
+          "remaining_dependencies": [
+            "木板目前记录只有 2 块且缺原木做机壳与水车，还缺电子管材料与旋转动力源",
+            "营地木箱为7分钟前历史快照（accessible=null），需开箱确认"
+          ]
+        },
+        {
+          "route_id": "route-pause-and-night-torches-food",
+          "daily_benefit": "立刻消除天黑刷怪与断粮风险，几步之内把营地照亮并备好熟肉，不耽误以后木头富余时无缝续上机械手计划。",
+          "investment_and_risk": "极低投入：一两分钟完成照明与口粮整备，零额外风险。",
+          "bypassed_steps": [
+            "避开天黑外出砍树的危险与造机等待"
+          ],
+          "remaining_dependencies": [
+            "只需随身合成格做火把并找一尊熔炉烤肉；原机械手计划保留为暂缓状态"
+          ]
+        }
+      ],
+      "selected_goal_action": "pause",
+      "persisted_goal_id": "goal-create-brass-deployer",
+      "immediate_verifiable_step": "直接在随身合成栏用 2 块煤炭和 2 根木棍先合出 8 根火把插亮营地，再把 4 块生牛肉放进熔炉烧熟。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "明白，那我把“做 Create 机械手并配水车动力”这条计划给你稳稳挂成暂缓状态，记录和原因（天黑缺木料、手头已有黄铜手部零件和营地箱记着的安山合金）都原封不动留着，绝不会删掉；等你哪天木头富余想继续时随时接上就行。眼下先顾过夜最稳：你包里现在有 4 块煤炭和 4 根木棍，直接在随身合成栏就能用 2 煤+2 木棍做出 8 根火把插亮营地，剩下的煤炭丢进熔炉正好把 4 块生牛肉全烤熟带上。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

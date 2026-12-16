@@ -1,0 +1,115 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-facts-02",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-facts-02-carried",
+        "ev-facts-02-unloaded-outpost",
+        "ev-facts-02-recipes"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:andesite_alloy",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-outpost-press-handcrank",
+          "daily_benefit": "不用建大型水车厂房，单台手摇压板机就能把随身或后续炼出的铁锭、铜锭压成金属板，随时补强日常装备和机械零件。",
+          "investment_and_risk": "低至中等投入：Turn 1 最大不确定性在于远程箱子未加载无法读数；Turn 2 确认哨站箱内材料齐备后即可几分钟内手摇测试。",
+          "bypassed_steps": [
+            "随身已有动力压板机本体，省去了下界合金/铁块等压板机造机工序",
+            "随身已有 4 块橡木木板，手摇曲柄所需木板已够"
+          ],
+          "remaining_dependencies": [
+            "Turn 1 时哨站木箱（520,64,-420）与深层箱均处于未加载区块（UNKNOWN），需亲自走回哨站加载区块并打开箱子核实是否有所需安山合金与机壳",
+            "压板机运行仍需旋转应力（手摇曲柄需玩家手动持续摇动，且手头粗铁需先在熔炉烧成铁锭才能压板）"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先动身返回哨站（520,64,-420）走近让区块自然加载，亲手打开哨站木箱看一眼安山合金和机壳还在不在。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：chunk_unloaded",
+        "受限或未完整状态：recipe_record"
+      ],
+      "reply_zh": "你包里这台动力压板机只要配个最简的置物台和手摇曲柄，以后回来把铁块或铜锭压成板材做防具和零件会快很多，不用另盖水车厂房。不过实话讲，我现在没法告诉你 520,-420 那个哨站箱子里是还剩安山合金还是已经空了——它所在区块还没加载，我也不会强行加载区块去偷看，深层矿道那只箱子同样看不到，所以储物箱可及数量只能按未知算。只靠你包里现在的 6 块粗铁和 4 块木板，缺了安山合金、机壳和旋转动力还架不起来。最稳妥的下一步是你动身跑回 520,-420 哨站让区块加载出来，先开箱核对一眼；要是想不白跑，顺路也可以先烧几块粗铁带回去。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-facts-02-carried",
+        "ev-facts-02-turn2-opened-outpost",
+        "ev-facts-02-recipes"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:andesite_alloy",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": 4,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-outpost-press-handcrank",
+          "daily_benefit": "不用建大型水车厂房，单台手摇压板机就能把随身或后续炼出的铁锭、铜锭压成金属板，随时补强日常装备和机械零件。",
+          "investment_and_risk": "低至中等投入：Turn 1 最大不确定性在于远程箱子未加载无法读数；Turn 2 确认哨站箱内材料齐备后即可几分钟内手摇测试。",
+          "bypassed_steps": [
+            "随身已有动力压板机本体，省去了下界合金/铁块等压板机造机工序",
+            "随身已有 4 块橡木木板，手摇曲柄所需木板已够"
+          ],
+          "remaining_dependencies": [
+            "Turn 1 时哨站木箱（520,64,-420）与深层箱均处于未加载区块（UNKNOWN），需亲自走回哨站加载区块并打开箱子核实是否有所需安山合金与机壳",
+            "压板机运行仍需旋转应力（手摇曲柄需玩家手动持续摇动，且手头粗铁需先在熔炉烧成铁锭才能压板）"
+          ]
+        }
+      ],
+      "selected_goal_action": "persist_selected",
+      "persisted_goal_id": "route-outpost-press-handcrank",
+      "immediate_verifiable_step": "在工作台用 2 个安山合金、1 个安山机壳和 3 块橡木木板分别合出置物台与手摇曲柄，把压板机架在置物台上方两格（中间留 1 格空位）并接上手摇曲柄试摇一圈。",
+      "unknown_uncertainties_stated": [
+        "受限或未完整状态：chunk_unloaded",
+        "受限或未完整状态：recipe_record"
+      ],
+      "reply_zh": "太好了，这趟没白跑——我帮你把“在哨站搭单台手摇压板机”记进冒险笔记了。刚打开的箱子里确认有 4 个安山合金、1 个安山机壳和 4 根传动杆，加上你包里原有的 4 块橡木木板：做 1 个手摇曲柄和 1 个置物台总共只需要 2 个安山合金、1 个安山机壳和 3 块木板，材料已经全齐了（深层矿道那只还没去开的补给箱我依然按未知留空不算）。记住压板机压铁板还得先把包里粗铁烧成铁锭，并且手摇曲柄需要人工摇。你现在就可以在工作台先合出手摇曲柄和置物台，把压板机架在置物台上方一格试摇看看。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

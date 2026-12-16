@@ -1,0 +1,154 @@
+{
+  "index_version": "v2-letters-additions-0.1",
+  "base_index": "../c-narrative/v2-index.json",
+  "baseline_commit": "23b7233785b08634a4c9d08700b73827f14efa40",
+  "delivery_policy": {
+    "player_read_or_reply_required_for_delivery": false,
+    "skippable_without_penalty": true,
+    "physical_item_rewards": false,
+    "single_companion_per_save": true
+  },
+  "materials": [
+    {
+      "id": "v2.aria.01",
+      "file": "aria/aria_letters.md",
+      "anchor": "v2-aria-01",
+      "audience": "aria",
+      "series": "aria_private_letters",
+      "order": 1,
+      "requires_received": [],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.1",
+        "input/Aria-Module-00-Worldbuilding.md#0.2",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.7",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-01-Characters.md#1.2",
+        "input/Aria-Module-01-Characters.md#1.5",
+        "input/Aria-Module-04-Relationships.md#4.6",
+        "input/Aria-Module-05-Narrative.md#5.4",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-06-Art-and-Interaction.md#6.6"
+      ]
+    },
+    {
+      "id": "v2.aria.02",
+      "file": "aria/aria_letters.md",
+      "anchor": "v2-aria-02",
+      "audience": "aria",
+      "series": "aria_private_letters",
+      "order": 2,
+      "requires_received": [
+        "v2.aria.01"
+      ],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.1",
+        "input/Aria-Module-00-Worldbuilding.md#0.2",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.7",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-01-Characters.md#1.2",
+        "input/Aria-Module-01-Characters.md#1.5",
+        "input/Aria-Module-04-Relationships.md#4.6",
+        "input/Aria-Module-05-Narrative.md#5.4",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-06-Art-and-Interaction.md#6.6"
+      ]
+    },
+    {
+      "id": "v2.aria.03",
+      "file": "aria/aria_letters.md",
+      "anchor": "v2-aria-03",
+      "audience": "aria",
+      "series": "aria_private_letters",
+      "order": 3,
+      "requires_received": [
+        "v2.aria.02"
+      ],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.1",
+        "input/Aria-Module-00-Worldbuilding.md#0.2",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.7",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-01-Characters.md#1.2",
+        "input/Aria-Module-01-Characters.md#1.5",
+        "input/Aria-Module-04-Relationships.md#4.6",
+        "input/Aria-Module-05-Narrative.md#5.3",
+        "input/Aria-Module-05-Narrative.md#5.4",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-06-Art-and-Interaction.md#6.6"
+      ]
+    },
+    {
+      "id": "v2.lyra.01",
+      "file": "lyra/lyra_letters.md",
+      "anchor": "v2-lyra-01",
+      "audience": "lyra",
+      "series": "lyra_private_letters",
+      "order": 1,
+      "requires_received": [],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.1",
+        "input/Aria-Module-00-Worldbuilding.md#0.2",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.7",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-01-Characters.md#1.4",
+        "input/Aria-Module-01-Characters.md#1.5",
+        "input/Aria-Module-05-Narrative.md#5.4",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-05-Narrative.md#5.10",
+        "input/Aria-Module-06-Art-and-Interaction.md#6.6"
+      ]
+    },
+    {
+      "id": "v2.lyra.02",
+      "file": "lyra/lyra_letters.md",
+      "anchor": "v2-lyra-02",
+      "audience": "lyra",
+      "series": "lyra_private_letters",
+      "order": 2,
+      "requires_received": [
+        "v2.lyra.01"
+      ],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.1",
+        "input/Aria-Module-00-Worldbuilding.md#0.2",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.7",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-01-Characters.md#1.4",
+        "input/Aria-Module-01-Characters.md#1.5",
+        "input/Aria-Module-05-Narrative.md#5.4",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-05-Narrative.md#5.10",
+        "input/Aria-Module-06-Art-and-Interaction.md#6.6"
+      ]
+    },
+    {
+      "id": "v2.lyra.03",
+      "file": "lyra/lyra_letters.md",
+      "anchor": "v2-lyra-03",
+      "audience": "lyra",
+      "series": "lyra_private_letters",
+      "order": 3,
+      "requires_received": [
+        "v2.lyra.02"
+      ],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.1",
+        "input/Aria-Module-00-Worldbuilding.md#0.2",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.7",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-01-Characters.md#1.4",
+        "input/Aria-Module-01-Characters.md#1.5",
+        "input/Aria-Module-05-Narrative.md#5.4",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-05-Narrative.md#5.10",
+        "input/Aria-Module-06-Art-and-Interaction.md#6.6"
+      ]
+    }
+  ]
+}

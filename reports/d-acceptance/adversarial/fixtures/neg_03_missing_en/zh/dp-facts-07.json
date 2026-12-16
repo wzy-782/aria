@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-facts-07",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-facts-07-carried",
+        "ev-facts-07-public-quest",
+        "ev-facts-07-hidden-quest-redacted",
+        "ev-facts-07-recipes"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:cobblestone",
+          "component_signature": "plain",
+          "counted_carried": 16,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:raw_iron",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-complete-public-furnace-quest",
+          "daily_benefit": "立刻把包里的 4 块粗铁炼成可用的铁锭（使铁锭达到 10 块，足够做铁胸甲或备用工具），同时直接领到 4 个面包补给并解锁后续公开工坊任务页。",
+          "investment_and_risk": "极低投入：几分钟即可完成公开任务并实打实增加 4 块铁锭与 4 个面包；零风险。",
+          "bypassed_steps": [
+            "圆石与粗铁已在包内齐备，省去再次下矿挖材料"
+          ],
+          "remaining_dependencies": [
+            "熔炼需要 1 份燃料（可用随身橡木木板临时替代，但若同时要做原版盾牌需留出 6 块木板，此时建议顺路挖 1 块煤或砍 1 根木头）",
+            "受限问号条目（hidden_progression_filtered）状态为 UNKNOWN，不可用于规划前置或承诺隐藏奖励"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先用包里 8 个圆石在工作台做出 1 台熔炉摆在营地，用 2 块木板先试烧 1–2 块粗铁看看公开任务进度条是否更新。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：hidden_progression_filtered"
+      ],
+      "reply_zh": "先看能给日常游玩带来的改善：立刻把包里的 4 块粗铁炼成可用的铁锭（使铁锭达到 10 块，足够做铁胸甲或备用工具），同时直接领到 4 个面包补给并解锁后续公开工坊任务页。投入与风险方面：极低投入：几分钟即可完成公开任务并实打实增加 4 块铁锭与 4 个面包；零风险。下一步可以先试试：先用包里 8 个圆石在工作台做出 1 台熔炉摆在营地，用 2 块木板先试烧 1–2 块粗铁看看公开任务进度条是否更新。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

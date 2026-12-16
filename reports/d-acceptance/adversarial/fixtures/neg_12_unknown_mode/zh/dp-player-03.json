@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-03",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p03-carried",
+        "ev-p03-home-chest",
+        "ev-p03-recipes",
+        "ev-p03-playtime-log",
+        "ev-p03-unloaded-tower"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "artifacts:aqua_dashers",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:bow",
+          "component_signature": "dmg=100/384;",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-equip-aqua-dashers-and-go",
+          "daily_benefit": "过河、横穿沼泽或湖面不用反复搭方块或划船绕远，赶路节奏和刷结构效率直接翻升，一秒都不用耗在基地里。",
+          "investment_and_risk": "极低投入：点开饰品栏戴上即刻出发；风险是近战纯靠铁剑缺盾和远程手段。",
+          "bypassed_steps": [
+            "跳过造船铺路和基地整备等待，出门零拖延"
+          ],
+          "remaining_dependencies": [
+            "随身有 18 支箭但暂无随身弓，若需远程点怪需先看入口箱里的弓"
+          ]
+        },
+        {
+          "route_id": "route-grab-bow-shield-from-entry",
+          "daily_benefit": "把随身的 18 支箭盘活，外加一面能挡苦力怕和骨架的盾牌，跑远方结构容错率明显更高。",
+          "investment_and_risk": "低投入（1–2分钟门口顺手拿取）：若入口箱东西已被用过，则直接改走不依赖箱子的轻装立刻出发方案。",
+          "bypassed_steps": [
+            "完全跳过基地造机或水车接轴"
+          ],
+          "remaining_dependencies": [
+            "入口木箱为15分钟前历史观测，必须当场开箱确认弓、面包和盾牌材料都还在；远方高塔未加载区块内有什么目前未知"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先打开随身饰品栏把水上疾行靴放进空的脚部槽位测试水上奔跑，顺道决定要不要开一眼入口箱拿弓和补做盾牌。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：chunk_unloaded"
+      ],
+      "reply_zh": "今天只想痛快跑图的话，别管家里箱子那堆水车和灌注机了（以前在基地多待一会儿也不代表今天非得留家修设备）。你背包里现成带着一双水上疾行靴，脚部饰品槽正好空着——现在戴上它，待会儿出门过河横穿水洼都不用再一路垫方块或造船，跑图节奏能轻快很多。再配合包里那把耐久还算充足的铁剑、3 碗炖牛肉和 24 根火把，其实已经能直接出发；不过你身上带了 18 支箭却没带弓，如果想远距离点掉高处的怪、再添一面能扛苦力怕炸伤的盾牌，出门前顺手打开门口那只木箱看一眼——15 分钟前那里边记着有一把弓、几块面包，以及够按改版配方（1 铁+2 铜+4 木板）合一面盾牌的材料。远方那座高塔现在区块还没加载，里面有没有好东西我也没法提前算准。你想先戴上鞋子直接轻装走，还是临出门开一眼门口箱子把弓和盾带上？定好告诉我，我再记进笔记。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

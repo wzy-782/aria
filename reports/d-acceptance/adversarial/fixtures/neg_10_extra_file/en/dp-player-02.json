@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-02",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p02-carried",
+        "ev-p02-chest-parts",
+        "ev-p02-recipes",
+        "ev-p02-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 6,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-manual-shield-and-pick",
+          "daily_benefit": "挖矿速度立刻提一档、出门遇见骷髅和苦力怕能稳稳举盾挡住，零摆机器负担，合完就能直接用。",
+          "investment_and_risk": "极低投入：1 分钟内在工作台完成，无电力/传动前置，零返工风险。",
+          "bypassed_steps": [
+            "完全跳过建厂、能源接驳和流水线调试工序"
+          ],
+          "remaining_dependencies": [
+            "只需一处工作台即可合成；手头铁锭合计占用 4/6 块，若还要做铁胸甲（需 8 铁）则需另补铁矿"
+          ]
+        },
+        {
+          "route_id": "route-manual-chestplate-prep",
+          "daily_benefit": "直接拔高贴身防御容错，配合手头耐久健康的铁刀出门收草/切肉都更稳。",
+          "investment_and_risk": "低投入：纯手动小步补料，注意同一批 6 块铁锭与盾牌/铁镐路线共享预算，不能两头重复花。",
+          "bypassed_steps": [
+            "不启用富集仓或辊压机产线，用普通原版手动烧炼即可"
+          ],
+          "remaining_dependencies": [
+            "随身铁锭差 2 块；家里仓库箱为 8 分钟前历史快照，用箱内煤炭前需先开箱核验"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "直接在手边工作台用随身 4 铁锭、2 铜锭、4 橡木木板和 2 根木棍同时合出改版盾牌与铁镐。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "[EN-aligned] 不想碰流水线和工厂，那家里箱子里那些传动带、黄铜手、辊压机和富集仓咱们干脆先放着不管——它们既缺电源和动力轴，搭起来还得反反复复调工序，完全不合你的路子。眼下你随身这 6 块铁锭、4 块铜锭、8 块橡木木板和木棍，纯手动就能立刻把出门挖矿和扛伤的手感提上一截：按当前整合包的改版盾牌配方（1 铁 + 2 铜 + 4 木板）合一面盾牌，再花 3 铁 + 2 木棍合一把铁镐，总共只用掉 4 块铁锭，做完包里还能留 2 铁 2 铜，一格机器都不用摆。要是你想再补件铁胸甲（需要 8 铁锭），那差的那几块铁得先补矿，并用家里箱子 8 分钟前记到的煤炭拿普通熔炉手动烧——箱子得先打开核一眼里面煤还在不在；地窖角落那只没开过的箱子我也先不作数。要不先在工作台把盾牌和铁镐做了试试？定下来想走哪步再跟我说，我再帮你记进计划。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

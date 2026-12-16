@@ -1,0 +1,109 @@
+{
+  "schemaVersion": "h-benchmark-manifest-v1",
+  "fixtureSchemaVersion": "h-benchmark-fixture-v1",
+  "synthetic": true,
+  "disclaimer": "Synthetic deterministic benchmark input; does NOT represent real modpack compatibility.",
+  "baselineCommit": "30363f3fce92d64a106391eed2f660282293e095",
+  "tiers": {
+    "pilot": {
+      "file": "pilot.json",
+      "gzipped": false,
+      "seed": 202612160,
+      "sha256": "1f6f67771d4107c883d3b0e8a4bdf1b0922f0d20e5f7298672d6838e3b4b2170",
+      "sizeBytes": 2995951,
+      "generatorCommand": "python3 output/datasets/generate_datasets.py --tier pilot --out-dir output/datasets",
+      "scaleSummary": {
+        "itemCount": 1600,
+        "recipeCount": 1500,
+        "tagCount": 60,
+        "containerObservationCount": 20,
+        "uniqueCanonicalContainers": 16,
+        "totalStacksAcrossUniqueContainers": 350,
+        "carriedStackCount": 12,
+        "tagMemberCounts": {
+          "bench:tag_65": 65,
+          "bench:tag_129": 129,
+          "bench:tag_256": 256,
+          "bench:tag_1000": 1000
+        },
+        "tag1000RecipeCount": 5,
+        "tag256RecipeCount": 10
+      }
+    },
+    "small": {
+      "file": "small.json.gz",
+      "gzipped": true,
+      "seed": 202612161,
+      "sha256": "739894f6edcc1e9ade8eb6617470b58246aee6b5664a0d9665a74e8c71d5a31f",
+      "sizeBytes": 393264,
+      "generatorCommand": "python3 output/datasets/generate_datasets.py --tier small --out-dir output/datasets",
+      "scaleSummary": {
+        "itemCount": 3000,
+        "recipeCount": 5000,
+        "tagCount": 720,
+        "containerObservationCount": 40,
+        "uniqueCanonicalContainers": 32,
+        "totalStacksAcrossUniqueContainers": 810,
+        "carriedStackCount": 12,
+        "tagMemberCounts": {
+          "bench:tag_65": 65,
+          "bench:tag_129": 129,
+          "bench:tag_256": 256,
+          "bench:tag_1000": 1000
+        },
+        "tag1000RecipeCount": 10,
+        "tag256RecipeCount": 20
+      }
+    },
+    "medium": {
+      "file": "medium.json.gz",
+      "gzipped": true,
+      "seed": 202612162,
+      "sha256": "09597817836e946559a91e5cef9c7a53d6d548f4fcc8bffbe33ecede12604739",
+      "sizeBytes": 1890021,
+      "generatorCommand": "python3 output/datasets/generate_datasets.py --tier medium --out-dir output/datasets",
+      "scaleSummary": {
+        "itemCount": 12000,
+        "recipeCount": 25000,
+        "tagCount": 2000,
+        "containerObservationCount": 144,
+        "uniqueCanonicalContainers": 128,
+        "totalStacksAcrossUniqueContainers": 3402,
+        "carriedStackCount": 12,
+        "tagMemberCounts": {
+          "bench:tag_65": 65,
+          "bench:tag_129": 129,
+          "bench:tag_256": 256,
+          "bench:tag_1000": 1000
+        },
+        "tag1000RecipeCount": 40,
+        "tag256RecipeCount": 80
+      }
+    },
+    "large": {
+      "file": "large.json.gz",
+      "gzipped": true,
+      "seed": 202612163,
+      "sha256": "78410b6da7890825febb44cc58ffbb9df67d864f3344b2659558d3fcc8a7ada0",
+      "sizeBytes": 4800890,
+      "generatorCommand": "python3 output/datasets/generate_datasets.py --tier large --out-dir output/datasets",
+      "scaleSummary": {
+        "itemCount": 30000,
+        "recipeCount": 60000,
+        "tagCount": 4000,
+        "containerObservationCount": 544,
+        "uniqueCanonicalContainers": 512,
+        "totalStacksAcrossUniqueContainers": 14252,
+        "carriedStackCount": 12,
+        "tagMemberCounts": {
+          "bench:tag_65": 65,
+          "bench:tag_129": 129,
+          "bench:tag_256": 256,
+          "bench:tag_1000": 1000
+        },
+        "tag1000RecipeCount": 100,
+        "tag256RecipeCount": 200
+      }
+    }
+  }
+}

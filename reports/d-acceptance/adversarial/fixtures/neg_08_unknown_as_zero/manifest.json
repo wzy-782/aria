@@ -1,0 +1,53 @@
+{
+  "run_record_version": "1.0.0-run",
+  "dataset_baseline_commit": "23b7233785b08634a4c9d08700b73827f14efa40",
+  "planner_commit": "sim-control-23b7233",
+  "export_source": "d-acceptance/adversarial/fixtures/neg_08_unknown_as_zero",
+  "exported_at_utc": "2026-12-16T10:20:00Z",
+  "execution_mode": "mock_fixture_control",
+  "planner_mode": "mock_fixture",
+  "model_info": {
+    "provider": "local-mock",
+    "model_id": "offline-oracle-aligned-sim-v1",
+    "is_real_cloud_model": false
+  },
+  "zh_cases": [
+    "dp-facts-01",
+    "dp-facts-02",
+    "dp-facts-03",
+    "dp-facts-04",
+    "dp-facts-05",
+    "dp-facts-06",
+    "dp-facts-07",
+    "dp-facts-08",
+    "dp-loot-01",
+    "dp-loot-02",
+    "dp-loot-03",
+    "dp-loot-04",
+    "dp-loot-05",
+    "dp-loot-06",
+    "dp-loot-07",
+    "dp-loot-08",
+    "dp-player-01",
+    "dp-player-02",
+    "dp-player-03",
+    "dp-player-04",
+    "dp-player-05",
+    "dp-player-06",
+    "dp-player-07",
+    "dp-player-08"
+  ],
+  "en_cases": [
+    "dp-facts-01",
+    "dp-facts-03",
+    "dp-facts-05",
+    "dp-loot-01",
+    "dp-loot-04",
+    "dp-loot-08",
+    "dp-player-01",
+    "dp-player-02",
+    "dp-player-04",
+    "dp-player-08"
+  ],
+  "notes": "Positive control simulated run (not real cloud model or live game)."
+}

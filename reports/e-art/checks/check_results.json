@@ -1,0 +1,903 @@
+{
+  "schema_version": "1.0.0",
+  "qa_pass": "Wave 2 Independent Re-Verification",
+  "overall_status": "PASS",
+  "summary_counts": {
+    "blocker": 0,
+    "major": 0,
+    "minor": 2,
+    "total_issues": 2
+  },
+  "measured": {
+    "rotation_sign_verification": {
+      "verified": true,
+      "coordinate_axes": "+X=char_right, -X=char_left, +Y=up, -Z=front, +Z=back",
+      "head_bow_down": "rx < 0 (e.g. -30 deg -> nose Y drops 27.00 -> 24.60)",
+      "head_tilt_up": "rx > 0 (e.g. +30 deg -> nape Y drops 25.00 -> 22.87)",
+      "head_yaw_left": "ry > 0 (e.g. +45 deg -> face dir X=-0.71 toward char left/-X)",
+      "arm_raise_forward_high": "rx > 0 (+90 -> hand Z=-10.00; +135 -> hand Y=29.07, Z=-7.07)",
+      "arm_swing_backward": "rx < 0 (-40 -> hand Z=6.43 toward backpack +Z)",
+      "leg_stride": "rx > 0 forward (foot Z=-6.00); rx < 0 backward (foot Z=6.00)"
+    },
+    "bbmodel_integrity": {
+      "status": "PASS",
+      "element_count": 61,
+      "group_count": 17,
+      "expected_triangles": 732,
+      "resolution": [
+        128,
+        128
+      ],
+      "uv_pixels_used": 3868,
+      "uv_utilization_pct": 23.61,
+      "uv_overlaps": 0,
+      "texture_checks": [
+        {
+          "name": "ember_field.png",
+          "relative_path": "../texture/ember_field.png",
+          "is_relative": true,
+          "has_embedded_source": false,
+          "resolved_exists": true
+        }
+      ],
+      "errors": [],
+      "warnings": [
+        "ember.bbmodel textures[0] has no embedded base64 'source' data URI (Desktop Blockbench loads relative_path ../texture/ember_field.png; Blockbench Web requires manual PNG re-link unless embedded or opened in portable bundle)"
+      ]
+    },
+    "neutral_exports_integrity": {
+      "status": "PASS",
+      "obj": {
+        "exists": true,
+        "vertices": 1464,
+        "texcoords": 1464,
+        "normals": 366,
+        "triangles": 732,
+        "flipped_cw_triangles": 0,
+        "mtl_map_Kd": "../texture/ember_field.png"
+      },
+      "gltf": {
+        "exists": true,
+        "meshes": 16,
+        "triangles": 732,
+        "flipped_cw_triangles": 0,
+        "image_uri": "../texture/ember_field.png",
+        "non_finite_primitives": 0
+      },
+      "errors": [],
+      "warnings": []
+    },
+    "texture_integrity": {
+      "status": "PASS",
+      "dimensions": [
+        128,
+        128
+      ],
+      "alpha_values": [
+        0,
+        255
+      ],
+      "active_uv_px": 3868,
+      "covered_uv_px": 3868,
+      "uv_coverage_pct": 100.0,
+      "uncovered_px": 0,
+      "stray_opaque_px": 0,
+      "stray_transp_rgb_px": 0,
+      "unique_opaque_colors": 69,
+      "frozen_palette_unique_rgbs": 71,
+      "off_palette_count": 0,
+      "unused_palette_tokens": [
+        "eyes_amber.iris_highlight",
+        "eyes_amber.iris_shadow"
+      ],
+      "independence_check": {
+        "reference_exists": true,
+        "ember_file_sha256": "0fd9909b4d5d462266e4deace1c3375a166c5066f46d200abe7e4b01e3b85736",
+        "aria_companion_sha256": "1a5306ac9e5b31d6e00bd126abcf590ba5757d498b18fb9978f4d8bdd6307357",
+        "sha256_distinct": true,
+        "tl_64x64_overlapping_opaque_px": 1568,
+        "exact_rgb_matches": 0,
+        "exact_match_pct": 0.0,
+        "aria_trio_sha256": "a2d05fd6f9da1b15fecbdc7d08d18fe2edc2c19b4eb0642086697109ad76a8ba",
+        "distinct_from_aria_trio": true
+      },
+      "errors": [],
+      "warnings": []
+    },
+    "art_doc_consistency": {
+      "status": "PASS",
+      "findings": [],
+      "warnings": []
+    },
+    "static_attachments_and_intrabody": {
+      "world_bbox": {
+        "x": [
+          -7.45,
+          7.45
+        ],
+        "y": [
+          0.0,
+          33.565
+        ],
+        "z": [
+          -4.65,
+          8.038
+        ]
+      },
+      "ground_grounded_at_y0": true,
+      "backpack_strap_to_pack_min_gap_u": 0.0,
+      "backpack_strap_to_pack_closest_pair": [
+        "bp_strap_right_back",
+        "bp_top_flap"
+      ],
+      "backpack_visually_floating": false,
+      "attachments": [
+        {
+          "a": "bp_strap_right_front",
+          "b": "bp_strap_right_top",
+          "description": "Right front strap -> shoulder bridge",
+          "signed_overlap_u": 0.35,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "bp_strap_left_front",
+          "b": "bp_strap_left_top",
+          "description": "Left front strap -> shoulder bridge",
+          "signed_overlap_u": 0.35,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "bp_strap_right_top",
+          "b": "bp_strap_right_back",
+          "description": "Right shoulder bridge -> back strap",
+          "signed_overlap_u": 0.4,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "bp_strap_left_top",
+          "b": "bp_strap_left_back",
+          "description": "Left shoulder bridge -> back strap",
+          "signed_overlap_u": 0.4,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "bp_strap_right_back",
+          "b": "bp_top_flap",
+          "description": "Right back strap -> top flap",
+          "signed_overlap_u": 0.4,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "bp_strap_left_back",
+          "b": "bp_top_flap",
+          "description": "Left back strap -> top flap",
+          "signed_overlap_u": 0.4,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "bp_strap_right_back",
+          "b": "bp_main_pack",
+          "description": "Right back strap -> main pack",
+          "signed_overlap_u": 0.05,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "bp_strap_left_back",
+          "b": "bp_main_pack",
+          "description": "Left back strap -> main pack",
+          "signed_overlap_u": 0.05,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "bp_main_pack",
+          "b": "vest_back_panel",
+          "description": "Backpack main pack -> vest back clearance",
+          "signed_overlap_u": -0.05,
+          "air_gap_u": 0.05,
+          "attached": true
+        },
+        {
+          "a": "bp_bedroll",
+          "b": "bp_main_pack",
+          "description": "Bedroll -> backpack main pack",
+          "signed_overlap_u": 0.15,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "bp_rod_upper",
+          "b": "bp_tool_tube_r",
+          "description": "Protruding tool rod -> tool tube",
+          "signed_overlap_u": 0.4557,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "manual_body",
+          "b": "left_arm_base",
+          "description": "Field manual -> left hand grip",
+          "signed_overlap_u": 1.0,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "manual_tab_top",
+          "b": "manual_body",
+          "description": "Manual top tab -> manual body",
+          "signed_overlap_u": 0.1,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "manual_tab_mid",
+          "b": "manual_body",
+          "description": "Manual mid tab -> manual body",
+          "signed_overlap_u": 0.1,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "manual_tab_low",
+          "b": "manual_body",
+          "description": "Manual low tab -> manual body",
+          "signed_overlap_u": 0.1,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "wrench_handle",
+          "b": "right_arm_base",
+          "description": "Wrench handle -> right hand grip",
+          "signed_overlap_u": 1.6797,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "wrench_collar",
+          "b": "wrench_handle",
+          "description": "Wrench collar -> handle",
+          "signed_overlap_u": 0.3,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "right_boot_toe",
+          "b": "right_leg_base",
+          "description": "Right boot toe -> right leg",
+          "signed_overlap_u": 0.6,
+          "air_gap_u": 0.0,
+          "attached": true
+        },
+        {
+          "a": "left_boot_toe",
+          "b": "left_leg_base",
+          "description": "Left boot toe -> left leg",
+          "signed_overlap_u": 0.6,
+          "air_gap_u": 0.0,
+          "attached": true
+        }
+      ],
+      "detached_defects": [],
+      "intra_body_accessory_overlaps": [],
+      "coplanar_same_normal_face_count": 38,
+      "side_hair_coplanar_faces": [
+        {
+          "a": "hair_side_right_upper.east",
+          "b": "hair_side_right_lock.east",
+          "overlap_dims_u": [
+            0.6,
+            5.0
+          ]
+        },
+        {
+          "a": "hair_side_right_upper.west",
+          "b": "hair_side_right_lock.west",
+          "overlap_dims_u": [
+            0.6,
+            5.0
+          ]
+        },
+        {
+          "a": "hair_side_left_upper.east",
+          "b": "hair_side_left_lock.east",
+          "overlap_dims_u": [
+            0.6,
+            5.0
+          ]
+        },
+        {
+          "a": "hair_side_left_upper.west",
+          "b": "hair_side_left_lock.west",
+          "overlap_dims_u": [
+            0.6,
+            5.0
+          ]
+        }
+      ],
+      "visible_zfight_coplanar_faces": [
+        {
+          "a": "bp_top_flap.east",
+          "b": "bp_tool_tube_r.east",
+          "overlap_dims_u": [
+            2.3,
+            0.6
+          ]
+        }
+      ],
+      "prop_rest_metrics": {
+        "manual_bottom_y": 10.9,
+        "manual_below_hand_u": 1.1,
+        "wrench_front_tip_z": -4.167,
+        "wrench_forward_protrusion_past_body_u": 2.167,
+        "bp_rod_top_y": 26.617,
+        "bp_rod_above_shoulder_u": 2.617
+      }
+    },
+    "pose_sat_obb_suite": {
+      "static_stand": {
+        "accessory_hit_count": 0,
+        "vanilla_joint_hit_count": 0,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "max_vanilla_joint_penetration_u": 0.0,
+        "accessory_hits": [],
+        "vanilla_joint_hits": [],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": []
+      },
+      "raised_arm_90": {
+        "accessory_hit_count": 0,
+        "vanilla_joint_hit_count": 0,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "max_vanilla_joint_penetration_u": 0.0,
+        "accessory_hits": [],
+        "vanilla_joint_hits": [],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": []
+      },
+      "raised_arm_135": {
+        "accessory_hit_count": 5,
+        "vanilla_joint_hit_count": 0,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.25,
+        "max_vanilla_joint_penetration_u": 0.0,
+        "accessory_hits": [
+          {
+            "a": "hair/hair_side_right_upper",
+            "b": "right_arm/right_arm_base",
+            "penetration_u": 0.25
+          },
+          {
+            "a": "hair/hair_side_right_lock",
+            "b": "right_arm/right_arm_base",
+            "penetration_u": 0.25
+          },
+          {
+            "a": "hair/hair_side_right_lock",
+            "b": "right_sleeve_cuff/right_sleeve_cuff_ring",
+            "penetration_u": 0.2
+          },
+          {
+            "a": "hair/hair_bang_strand_r",
+            "b": "right_arm/right_arm_base",
+            "penetration_u": 0.2
+          },
+          {
+            "a": "hair/hair_side_right_upper",
+            "b": "right_sleeve_cuff/right_sleeve_cuff_ring",
+            "penetration_u": 0.1154
+          }
+        ],
+        "vanilla_joint_hits": [],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": [
+          "hair_bang_strand_r",
+          "hair_side_right_lock",
+          "hair_side_right_upper",
+          "right_arm_base",
+          "right_sleeve_cuff_ring"
+        ]
+      },
+      "arm_swing_back_40": {
+        "accessory_hit_count": 0,
+        "vanilla_joint_hit_count": 0,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "max_vanilla_joint_penetration_u": 0.0,
+        "accessory_hits": [],
+        "vanilla_joint_hits": [],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": []
+      },
+      "head_bowed_30": {
+        "accessory_hit_count": 0,
+        "vanilla_joint_hit_count": 1,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "max_vanilla_joint_penetration_u": 1.0,
+        "accessory_hits": [],
+        "vanilla_joint_hits": [
+          {
+            "a": "head/head_base",
+            "b": "body/body_base",
+            "penetration_u": 1.0
+          }
+        ],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": []
+      },
+      "head_up_25": {
+        "accessory_hit_count": 0,
+        "vanilla_joint_hit_count": 1,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "max_vanilla_joint_penetration_u": 0.8452,
+        "accessory_hits": [],
+        "vanilla_joint_hits": [
+          {
+            "a": "head/head_base",
+            "b": "body/body_base",
+            "penetration_u": 0.8452
+          }
+        ],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": []
+      },
+      "head_yaw_45_bow_20": {
+        "accessory_hit_count": 0,
+        "vanilla_joint_hit_count": 2,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "max_vanilla_joint_penetration_u": 1.3681,
+        "accessory_hits": [],
+        "vanilla_joint_hits": [
+          {
+            "a": "head/head_base",
+            "b": "body/body_base",
+            "penetration_u": 1.3681
+          },
+          {
+            "a": "head/head_base",
+            "b": "left_arm/left_arm_base",
+            "penetration_u": 1.3681
+          }
+        ],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": []
+      },
+      "read_manual_pose": {
+        "accessory_hit_count": 0,
+        "vanilla_joint_hit_count": 5,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "max_vanilla_joint_penetration_u": 0.9535,
+        "accessory_hits": [],
+        "vanilla_joint_hits": [
+          {
+            "a": "head/head_base",
+            "b": "body/body_base",
+            "penetration_u": 0.9535
+          },
+          {
+            "a": "head/head_base",
+            "b": "left_arm/left_arm_base",
+            "penetration_u": 0.5868
+          },
+          {
+            "a": "body/body_base",
+            "b": "right_arm/right_arm_base",
+            "penetration_u": 0.3842
+          },
+          {
+            "a": "body/body_base",
+            "b": "left_arm/left_arm_base",
+            "penetration_u": 0.3817
+          },
+          {
+            "a": "head/head_base",
+            "b": "right_arm/right_arm_base",
+            "penetration_u": 0.3214
+          }
+        ],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": []
+      },
+      "walk_stride_30": {
+        "accessory_hit_count": 0,
+        "vanilla_joint_hit_count": 2,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "max_vanilla_joint_penetration_u": 1.0,
+        "accessory_hits": [],
+        "vanilla_joint_hits": [
+          {
+            "a": "body/body_base",
+            "b": "right_leg/right_leg_base",
+            "penetration_u": 1.0
+          },
+          {
+            "a": "body/body_base",
+            "b": "left_leg/left_leg_base",
+            "penetration_u": 1.0
+          }
+        ],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": []
+      }
+    },
+    "supplementary_poses": {
+      "head_bowed_35": {
+        "accessory_hit_count": 4,
+        "vanilla_joint_hit_count": 1,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.279,
+        "max_vanilla_joint_penetration_u": 1.1472,
+        "accessory_hits": [
+          {
+            "a": "head/head_base",
+            "b": "backpack/bp_strap_right_front",
+            "penetration_u": 0.279
+          },
+          {
+            "a": "head/head_base",
+            "b": "backpack/bp_strap_left_front",
+            "penetration_u": 0.279
+          },
+          {
+            "a": "head/head_base",
+            "b": "backpack/bp_strap_right_top",
+            "penetration_u": 0.2503
+          },
+          {
+            "a": "head/head_base",
+            "b": "backpack/bp_strap_left_top",
+            "penetration_u": 0.2503
+          }
+        ],
+        "vanilla_joint_hits": [
+          {
+            "a": "head/head_base",
+            "b": "body/body_base",
+            "penetration_u": 1.1472
+          }
+        ],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": [
+          "bp_strap_left_front",
+          "bp_strap_left_top",
+          "bp_strap_right_front",
+          "bp_strap_right_top",
+          "head_base"
+        ]
+      },
+      "head_up_35": {
+        "accessory_hit_count": 4,
+        "vanilla_joint_hit_count": 1,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.3076,
+        "max_vanilla_joint_penetration_u": 1.1472,
+        "accessory_hits": [
+          {
+            "a": "head/head_base",
+            "b": "backpack/bp_strap_right_top",
+            "penetration_u": 0.3076
+          },
+          {
+            "a": "head/head_base",
+            "b": "backpack/bp_strap_left_top",
+            "penetration_u": 0.3076
+          },
+          {
+            "a": "head/head_base",
+            "b": "backpack/bp_strap_right_back",
+            "penetration_u": 0.2503
+          },
+          {
+            "a": "head/head_base",
+            "b": "backpack/bp_strap_left_back",
+            "penetration_u": 0.2503
+          }
+        ],
+        "vanilla_joint_hits": [
+          {
+            "a": "head/head_base",
+            "b": "body/body_base",
+            "penetration_u": 1.1472
+          }
+        ],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": [
+          "bp_strap_left_back",
+          "bp_strap_left_top",
+          "bp_strap_right_back",
+          "bp_strap_right_top",
+          "head_base"
+        ]
+      },
+      "raised_arm_135_abducted": {
+        "accessory_hit_count": 2,
+        "vanilla_joint_hit_count": 1,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.1973,
+        "max_vanilla_joint_penetration_u": 0.476,
+        "accessory_hits": [
+          {
+            "a": "vest_details/vest_back_panel",
+            "b": "right_arm/right_arm_base",
+            "penetration_u": 0.1973
+          },
+          {
+            "a": "vest_details/vest_front_right",
+            "b": "right_arm/right_arm_base",
+            "penetration_u": 0.0495
+          }
+        ],
+        "vanilla_joint_hits": [
+          {
+            "a": "body/body_base",
+            "b": "right_arm/right_arm_base",
+            "penetration_u": 0.476
+          }
+        ],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": [
+          "right_arm_base",
+          "vest_back_panel",
+          "vest_front_right"
+        ]
+      },
+      "walk_stride_30_opposite": {
+        "accessory_hit_count": 0,
+        "vanilla_joint_hit_count": 2,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "max_vanilla_joint_penetration_u": 1.0,
+        "accessory_hits": [],
+        "vanilla_joint_hits": [
+          {
+            "a": "body/body_base",
+            "b": "right_leg/right_leg_base",
+            "penetration_u": 1.0
+          },
+          {
+            "a": "body/body_base",
+            "b": "left_leg/left_leg_base",
+            "penetration_u": 1.0
+          }
+        ],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": []
+      },
+      "walk_sprint_45": {
+        "accessory_hit_count": 0,
+        "vanilla_joint_hit_count": 2,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "max_vanilla_joint_penetration_u": 1.4142,
+        "accessory_hits": [],
+        "vanilla_joint_hits": [
+          {
+            "a": "body/body_base",
+            "b": "right_leg/right_leg_base",
+            "penetration_u": 1.4142
+          },
+          {
+            "a": "body/body_base",
+            "b": "left_leg/left_leg_base",
+            "penetration_u": 1.4142
+          }
+        ],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": []
+      },
+      "read_manual_wave1_inward": {
+        "accessory_hit_count": 6,
+        "vanilla_joint_hit_count": 5,
+        "hair_vs_backpack_hit_count": 0,
+        "max_accessory_penetration_u": 0.4868,
+        "max_vanilla_joint_penetration_u": 1.134,
+        "accessory_hits": [
+          {
+            "a": "vest_details/vest_front_left",
+            "b": "left_arm/left_arm_base",
+            "penetration_u": 0.4868
+          },
+          {
+            "a": "body/body_base",
+            "b": "left_sleeve_cuff/left_sleeve_cuff_ring",
+            "penetration_u": 0.2724
+          },
+          {
+            "a": "vest_details/vest_front_left",
+            "b": "left_sleeve_cuff/left_sleeve_cuff_ring",
+            "penetration_u": 0.2247
+          },
+          {
+            "a": "backpack/bp_strap_left_front",
+            "b": "left_arm/left_arm_base",
+            "penetration_u": 0.212
+          },
+          {
+            "a": "backpack/bp_strap_left_top",
+            "b": "left_arm/left_arm_base",
+            "penetration_u": 0.1983
+          },
+          {
+            "a": "vest_details/vest_front_right",
+            "b": "right_arm/right_arm_base",
+            "penetration_u": 0.0899
+          }
+        ],
+        "vanilla_joint_hits": [
+          {
+            "a": "head/head_base",
+            "b": "body/body_base",
+            "penetration_u": 1.134
+          },
+          {
+            "a": "body/body_base",
+            "b": "left_arm/left_arm_base",
+            "penetration_u": 0.6925
+          },
+          {
+            "a": "head/head_base",
+            "b": "left_arm/left_arm_base",
+            "penetration_u": 0.404
+          },
+          {
+            "a": "body/body_base",
+            "b": "right_arm/right_arm_base",
+            "penetration_u": 0.3867
+          },
+          {
+            "a": "head/head_base",
+            "b": "right_arm/right_arm_base",
+            "penetration_u": 0.3089
+          }
+        ],
+        "hair_vs_backpack_hits": [],
+        "highlight_box_names": [
+          "body_base",
+          "bp_strap_left_front",
+          "bp_strap_left_top",
+          "left_arm_base",
+          "left_sleeve_cuff_ring",
+          "right_arm_base",
+          "vest_front_left",
+          "vest_front_right"
+        ]
+      }
+    },
+    "backpack_toggle_metrics": {
+      "front_rgb_diff_pct": 0.66,
+      "back_rgb_diff_pct": 6.51,
+      "side_rgb_diff_pct": 4.25,
+      "front_silhouette_delta_pct": 0.58,
+      "back_silhouette_delta_pct": 0.58,
+      "side_silhouette_delta_pct": 24.24,
+      "back_silhouette_xor_px": 143,
+      "side_silhouette_xor_px": 3342
+    },
+    "silhouette_and_distance_metrics": {
+      "views": {
+        "FRONT (0 DEG)": {
+          "foreground_px": 28014,
+          "canvas_coverage_pct": 27.46,
+          "bbox_w_px": 133,
+          "bbox_h_px": 300,
+          "aspect_w_over_h": 0.443
+        },
+        "RIGHT SIDE (90 DEG)": {
+          "foreground_px": 19248,
+          "canvas_coverage_pct": 18.87,
+          "bbox_w_px": 113,
+          "bbox_h_px": 300,
+          "aspect_w_over_h": 0.377
+        },
+        "BACK (180 DEG)": {
+          "foreground_px": 28014,
+          "canvas_coverage_pct": 27.46,
+          "bbox_w_px": 133,
+          "bbox_h_px": 300,
+          "aspect_w_over_h": 0.443
+        },
+        "BACK NO-PACK (180 DEG)": {
+          "foreground_px": 27852,
+          "canvas_coverage_pct": 27.31,
+          "bbox_w_px": 133,
+          "bbox_h_px": 300,
+          "aspect_w_over_h": 0.443
+        }
+      },
+      "far_distance_thumbnails": {
+        "16-BLK (60PX)": {
+          "native_size_px": [
+            43,
+            60
+          ],
+          "entity_fg_px": 849
+        },
+        "24-BLK (40PX)": {
+          "native_size_px": [
+            29,
+            40
+          ],
+          "entity_fg_px": 378
+        },
+        "32-BLK (30PX)": {
+          "native_size_px": [
+            22,
+            30
+          ],
+          "entity_fg_px": 216
+        }
+      }
+    }
+  },
+  "estimated_unverified": [
+    {
+      "item": "Minecraft 1.21.1 / NeoForge 21.1.268 live client rendering",
+      "reason": "Neither JDK 21, Gradle, nor Minecraft client runtime is installed in this Linux workspace.",
+      "impact": "Mojmap PartDefinition/CubeDeformation conversion, EntityRenderer lighting/shadows, entityCutoutNoCull sorting, and 0.9375 render scaling are estimated from code inspection only."
+    },
+    {
+      "item": "Third-party mod armor, curios/accessories, and held item/shield rendering hooks",
+      "reason": "Cannot run live modded NeoForge client with representative armor/shield mods (Module 6 §6.2 verification item #2).",
+      "impact": "Omitting HumanoidArmorLayer hides vanilla armor visually in theory, but third-party custom render layers (e.g. Curios/GeckoLib/armor effects) remain unverified."
+    },
+    {
+      "item": "Blockbench 4.x GUI round-trip & Java Entity export",
+      "reason": "Blockbench is not installed in this environment.",
+      "impact": "JSON schema and box_uv face rectangles match documented Blockbench 4.x modded_entity format, but interactive GUI open/save/Mojmap export has not been executed."
+    },
+    {
+      "item": "Blender / external glTF viewer viewport shading",
+      "reason": "Blender and GPU OpenGL viewers are not installed.",
+      "impact": "Mathematically detected 708/708 inverted CW triangle windings in ember.obj and ember.gltf; live Blender PBR/alpha-cutout material appearance remains unverified until external import."
+    },
+    {
+      "item": "In-game 3D perspective FOV framing, dynamic torchlight/shaders, and walking animation interpolation",
+      "reason": "Offline tests use deterministic orthographic/keyframe software rasterization with static directional lighting.",
+      "impact": "Far-distance thumbnails simulate 720p FOV 70 pixel heights accurately, but real motion readability and shader/fog contrast require live gameplay testing."
+    }
+  ],
+  "issues": [
+    {
+      "id": "ISS-06-NOTE",
+      "severity": "MINOR",
+      "owner": "model",
+      "category": "pose_tradeoff_raised_arm_135",
+      "measured_value": "raised_arm_135 (rz=0) max=0.250u (hair_side_right_upper<->right_arm_base 0.250u, hair_side_right_lock<->right_arm_base 0.250u, hair_side_right_lock<->right_sleeve_cuff_ring 0.200u); abducted (rz=-10 deg) hair_vs_arm=0.000u (0 hair hits; inherent vanilla shoulder-cap dip into flush vest_back_panel=0.197u)",
+      "summary": "Acceptable enhanced-vanilla volumetric hair tradeoff: strict zero-abduction (rz=0) +135 deg overhead raise grazes outer hair (|X|=4.25) by 0.25u (down 64% from 0.70u in Wave 1), while natural -10 deg shoulder abduction achieves 0.000u hair clearance.",
+      "files": [
+        "output/model/ember.bbmodel"
+      ]
+    },
+    {
+      "id": "ISS-11-NOTE",
+      "severity": "MINOR",
+      "owner": "model+texture",
+      "category": "preview_usability_and_runtime_watch",
+      "measured_value": "bbmodel embedded source=False; visible_zfight_pairs=1; side_hair coplanar pairs=4; unused eye tokens=['eyes_amber.iris_highlight', 'eyes_amber.iris_shadow']",
+      "summary": "bbmodel omits optional embedded base64 'source' (Desktop Blockbench resolves ../texture/ember_field.png; Web Blockbench needs manual PNG re-link); visible close-up Z-fighting speckle on coplanar outer face bp_top_flap.east <-> bp_tool_tube_r.east (overlap [2.3, 0.6]u at X=3.65, seen in backpack_toggle_check.png Panel 7; trivial ~0.02u X offset fix in future polish); 4 coplanar side-hair face pairs at |X|=4.25, Y=27.4..28.0 (pixel-matched by texture for clean software render; monitor for hardware OpenGL Z-fighting in live NeoForge)",
+      "files": [
+        "output/model/ember.bbmodel",
+        "output/texture/ember_field.png"
+      ]
+    }
+  ],
+  "generated_visuals": [
+    "output/checks/pose_clipping_sheet.png",
+    "output/checks/backpack_toggle_check.png",
+    "output/checks/silhouette_distance_test.png"
+  ]
+}

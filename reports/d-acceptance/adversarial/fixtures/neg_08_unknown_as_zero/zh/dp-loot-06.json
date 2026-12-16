@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-loot-06",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-loot06-carried-bag",
+        "ev-loot06-chest-cellar",
+        "ev-loot06-recipes",
+        "ev-loot06-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:brass_hand",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "mekanism:ingot_steel",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 3,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-finish-deployer-with-electron-tube",
+          "daily_benefit": "省去最麻烦的熔炼黄铜与压片工序，把机械手补出来以后能帮你自动执行重复的右键放置、点按或打磨操作，少做很多枯燥手工活。",
+          "investment_and_risk": "中等投入：合成机械手本身只差 1 个电子管，但为了做电子管和让机械手运转，还要补打磨石英/铁片与基础旋转动力。",
+          "bypassed_steps": [
+            "黄铜手部零件直接绕过了烈焰人加热搅拌黄铜合金和动力压片的前期链条",
+            "安山机壳省掉了去皮原木加工与部分安山合金开销"
+          ],
+          "remaining_dependencies": [
+            "还缺 1 个电子管（create:electron_tube），目前随身与箱内均为 0（需红石与石英打磨/铁片，具体配方请在 JEI 核对）",
+            "即使合出机械手，目前仍无现成旋转动力源（kinetic_energy），且地窖箱属 6 分钟前历史观测"
+          ]
+        },
+        {
+          "route_id": "route-hold-steel-and-check-jei-uses",
+          "daily_benefit": "那 3 块钢锭帮你省掉前期搭建灌注机、烧富集铁的整段煤铁化工工序，若本包里有趁手的钢制工具或零件，能更低成本先改善日常手感。",
+          "investment_and_risk": "极低投入、几乎零风险：只查不用或仅做轻量单件，避免把稀有钢锭耗光。",
+          "bypassed_steps": [
+            "直接绕过 Mekanism 早期冶金灌注机造钢的整套前期工序"
+          ],
+          "remaining_dependencies": [
+            "仅 3 块钢锭且没有机壳、电路和 FE 发电设备，还不足以支撑造整套 Mekanism 机器；需开地窖箱核实并查 JEI 用途"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "在 JEI 里搜一下电子管（create:electron_tube）当前包里的完整合成前置，顺便打开地窖箱核对传动杆和钢锭数量。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "先看能给日常游玩带来的改善：省去最麻烦的熔炼黄铜与压片工序，把机械手补出来以后能帮你自动执行重复的右键放置、点按或打磨操作，少做很多枯燥手工活。投入与风险方面：中等投入：合成机械手本身只差 1 个电子管，但为了做电子管和让机械手运转，还要补打磨石英/铁片与基础旋转动力。下一步可以先试试：在 JEI 里搜一下电子管（create:electron_tube）当前包里的完整合成前置，顺便打开地窖箱核对传动杆和钢锭数量。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

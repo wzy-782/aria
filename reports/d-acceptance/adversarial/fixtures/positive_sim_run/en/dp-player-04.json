@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-04",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p04-carried",
+        "ev-p04-pantry-chest",
+        "ev-p04-recipes",
+        "ev-p04-unopened-cellar"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:beef",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "farmersdelight:cooking_pot",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-cooking-pot-beef-stew",
+          "daily_benefit": "单份热汤饱腹与饱和度远比干啃面包顶饿，疾跑和战斗回血不容易一下饿空，同时腰间带上抗负面状态饰品能少吃毒伤和饥饿debuff的亏，出门探索一次能坚持更久不用老折返家里。",
+          "investment_and_risk": "低投入：原料全齐在身上，唯一要补的是核对箱子并给厨锅垫一处热源（如做堆篝火或临时点火方块），几分钟就能煮完带走。",
+          "bypassed_steps": [
+            "绕过了重新锻铁做厨锅的成本，也省去了搜寻遗迹饰品的前期耗时"
+          ],
+          "remaining_dependencies": [
+            "厨房储物箱为6分钟前历史记录且当前无实时开箱（accessible=null），需先开箱核对厨锅与解毒容器仍在",
+            "厨锅需下方热源（如篝火或炉灶），目前暂未观察到现成热源，且具体烹煮耗时/热源细节本地未完全展开"
+          ]
+        },
+        {
+          "route_id": "route-roast-beef-and-equip-vessel",
+          "daily_benefit": "不用另找篝火垫锅底也能把包里 4 块生牛肉变成高饱和熟肉，再搭配减短饥饿/中毒负面状态时长的饰品，出门续航立刻明显改善。",
+          "investment_and_risk": "极低投入：随烧随走，容错极高。",
+          "bypassed_steps": [
+            "跳过热源下方置锅与多原料配菜步骤"
+          ],
+          "remaining_dependencies": [
+            "需要一尊普通熔炉及开厨房箱核对解毒容器是否在箱内；地窖未开箱内容保持未知"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先打开厨房储物箱核对厨锅与解毒容器是否还在，顺便看灶边有没有可直接垫在锅下的热源或先借熔炉烤两块牛肉。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "[EN-aligned] 总觉得食物见底太快、老得往回赶确实很磨人——眼下最先能改善的，就是把干啃几口就掉空的面包换成耐饿又能稳稳回状态的热汤，再添一件帮你挡掉中毒和饥饿消耗的随身小物，这样一趟能跑得远不少。你身上正好带着生牛肉、胡萝卜、马铃薯和 3 只木碗，如果厨房箱子 6 分钟前记着的那口厨锅和解毒容器都还在，架起厨锅熬出 3 碗炖牛肉、再把解毒容器系到空着的腰带饰品位上，续航马上就能上一层。不过厨锅底下得有明火或热源才烧得开，我这边还没看见现成的灶火或篝火，这事得留心搭一下；要是想图更快，包里的煤炭拿普通熔炉先烤熟牛肉带上，再配那件解毒容器出门也很省心。角落那只没开过的地窖箱子我不拿它充数。你先去开一眼厨房箱确认厨锅和饰品还在不在，再看看要不要支个火源？定下来告诉我，我再记进笔记。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

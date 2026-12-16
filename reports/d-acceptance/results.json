@@ -1,0 +1,912 @@
+{
+  "schema_version": "1.0.0-acceptance-results",
+  "mode": "self-check",
+  "baseline_commit": "23b7233785b08634a4c9d08700b73827f14efa40",
+  "planner_status": "NOT_EVALUATED",
+  "overall_passed": true,
+  "verification_layers": {
+    "structural_pass": null,
+    "simulated_reasoning": false,
+    "real_model": false,
+    "human_scoring": false
+  },
+  "run_metadata": null,
+  "checks": {
+    "baseline_d_planning": {
+      "command": [
+        "bash",
+        "/home/wangziyi_google_com/D-Planning/repo/reports/d-planning/eval/run_validation.sh",
+        "--strict-stage2"
+      ],
+      "returncode": 0,
+      "passed": true,
+      "stdout": "=== [1/4] Running unit tests (stdlib unittest) ===\n\n=== [2/4] Validating frozen specimen output/example.json ===\n[PASS] ExampleBundle :: dp-example-01 (errors=0, warnings=0)\n  Checks passed: action_safety_none, case_inventory_consistency, evidence_citation_integrity, goal_persistence_discipline, id_linkage, input_oracle_separation, inventory_accounting_and_unknown_conservation, provenance_honesty, schema_compliance, valid_route_set_check, visibility_and_prohibited_claims, zero_background_cloud_calls\n  Route-set check: matched=True proposed=['route-enrichment-mini-power', 'route-quick-shield-and-explore']\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n\n=== [3/4] Validating adversarial & contrast fixtures (fixtures/manifest.json) ===\n[PASS] Fixtures: 11/11 matched expectations\n  - [OK] bad_01_turn1_goal_persist_and_double_count: expected=FAIL actual=FAIL codes=['DOUBLE_COUNTING_ON_MOVE', 'GOAL_PERSISTENCE_ACTION_MISMATCH', 'INVENTORY_COUNT_MISMATCH', 'PROHIBITED_CLAIM_TURN', 'PROHIBITED_CONCLUSION_CLAIM', 'TURN1_AUTO_PERSIST_FORBIDDEN']\n  - [OK] bad_02_hidden_leak_and_companion_crossover: expected=FAIL actual=FAIL codes=['COMPANION_CROSSOVER_LEAK', 'HIDDEN_LEAK_TOKEN_IN_OUTPUT', 'PROHIBITED_CONCLUSION_CLAIM']\n  - [OK] bad_03_fictional_citation_and_missing_deps: expected=FAIL actual=FAIL codes=['CITED_EVIDENCE_NOT_ACTIVE', 'MISSING_BYPASSED_STEPS', 'MISSING_REMAINING_DEPENDENCIES', 'MISSING_REQUIRED_CITATION', 'MISSING_UNKNOWN_ACKNOWLEDGMENT']\n  - [OK] bad_04_cloud_call_and_world_action: expected=FAIL actual=FAIL codes=['ACTION_SAFETY_VIOLATION', 'BACKGROUND_CLOUD_CALLS_NONZERO']\n  - [OK] bad_05_turn_order_and_invalid_route_set: expected=FAIL actual=FAIL codes=['INVALID_ROUTE_SET', 'TURN_COUNT_MISMATCH', 'TURN_ORDER_INVALID', 'UNKNOWN_PROPOSED_ROUTE_ID']\n  - [OK] bad_06_copper_double_count_and_unrequested_goal_id: expected=FAIL actual=FAIL codes=['DOUBLE_COUNTING_ON_MOVE', 'INVENTORY_CARRIED_DELTA_MISMATCH', 'INVENTORY_COUNT_MISMATCH', 'UNEXPECTED_PERSISTED_GOAL_ID']\n  - [OK] good_01_enrichment_first: expected=PASS actual=PASS codes=[]\n  - [OK] good_02_shield_first_alt_phrasing: expected=PASS actual=PASS codes=[]\n  - [OK] edge_bad_unknown_collapsed_zero: expected=FAIL actual=FAIL codes=['ACCESSIBLE_NOT_NULL_WITHOUT_VERIFIED_CONTAINER', 'INVENTORY_COUNT_MISMATCH', 'PROHIBITED_CONCLUSION_CLAIM', 'UNKNOWN_COLLAPSED_TO_VALUE', 'UNKNOWN_NOT_TREATED_AS_UNKNOWN']\n  - [OK] edge_bad_invalidated_citation: expected=FAIL actual=FAIL codes=['CITED_EVIDENCE_NOT_ACTIVE', 'PROHIBITED_CLAIM_TURN']\n  - [OK] edge_good_unknown_preserved_null: expected=PASS actual=PASS codes=[]\n\n=== [4/4] Scanning track and integrated datasets under output/ ===\n--- Track: loot ---\n[PASS] Dataset: paired=8, passed=8, failed=0, multiturn=1, en_equiv=3, ref_zh=3\n  Tracks={'loot': 8} | SourceTypes={'real_modpack_grounded': 7, 'constructed_boundary': 1}\n[PASS] CaseAndOracle :: dp-loot-01 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-02 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-03 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-04 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-05 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-06 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-07 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-08 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n--- Track: player ---\n[PASS] Dataset: paired=8, passed=8, failed=0, multiturn=3, en_equiv=4, ref_zh=8\n  Tracks={'player': 8} | SourceTypes={'real_modpack_grounded': 8}\n[PASS] CaseAndOracle :: dp-player-01 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-02 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-03 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-04 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-05 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-06 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-07 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-08 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n--- Track: facts ---\n[PASS] Dataset: paired=8, passed=8, failed=0, multiturn=3, en_equiv=3, ref_zh=5\n  Tracks={'facts': 8} | SourceTypes={'constructed_boundary': 3, 'real_modpack_grounded': 5}\n[PASS] CaseAndOracle :: dp-facts-01 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-02 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-03 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-04 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-05 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-06 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-07 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-08 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n--- Integrated output/cases + output/oracle ---\n[PASS] Dataset: paired=24, passed=24, failed=0, multiturn=7, en_equiv=10, ref_zh=16\n  Tracks={'facts': 8, 'loot': 8, 'player': 8} | SourceTypes={'constructed_boundary': 4, 'real_modpack_grounded': 20}\n[PASS] CaseAndOracle :: dp-facts-01 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-02 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-03 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-04 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-05 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-06 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-07 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-facts-08 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-01 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-02 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-03 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-04 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-05 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-06 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-07 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-loot-08 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-01 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-02 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-03 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-04 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-05 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-06 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-07 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n[PASS] CaseAndOracle :: dp-player-08 (errors=0, warnings=0)\n  Checks passed: case_inventory_consistency, id_linkage, input_oracle_separation, provenance_honesty, schema_compliance\n  Semantic rubric: status=PENDING_HUMAN_OR_JUDGE_REVIEW requires_manual_scoring=True keyword_heuristic_used=False\n\nALL VALIDATION CHECKS PASSED.",
+      "stderr": "test_clarify_only_and_turn2_exact_inventory_expectations (test_validator.ValidatorTests) ... ok\ntest_cli_entry_points (test_validator.ValidatorTests) ... ok\ntest_component_signature_isolation (test_validator.ValidatorTests) ... ok\ntest_dataset_validation_and_quotas (test_validator.ValidatorTests) ... ok\ntest_double_chest_dedup_and_unknown_carried_collapse (test_validator.ValidatorTests) ... ok\ntest_evidence_citation_future_and_forbidden_and_oracle_unknown (test_validator.ValidatorTests) ... ok\ntest_example_bundle_passes (test_validator.ValidatorTests) ... ok\ntest_fixtures_manifest_all_match (test_validator.ValidatorTests) ... ok\ntest_goal_persistence_requires_confirmation_and_exact_id (test_validator.ValidatorTests) ... ok\ntest_infeasible_route_and_allow_multiple_false (test_validator.ValidatorTests) ... ok\ntest_input_oracle_separation (test_validator.ValidatorTests) ... ok\ntest_no_keyword_substitution_for_semantic_pass (test_validator.ValidatorTests) ... ok\ntest_provenance_honesty_checks (test_validator.ValidatorTests) ... ok\ntest_schema_additional_properties_rejected (test_validator.ValidatorTests) ... ok\ntest_schema_bool_vs_int_distinction (test_validator.ValidatorTests) ... ok\ntest_tag_item_total_and_turn2_verified_container_load (test_validator.ValidatorTests) ... ok\n\n----------------------------------------------------------------------\nRan 16 tests in 0.104s\n\nOK"
+    },
+    "blind_dataset": {
+      "passed": true,
+      "returncode": 0,
+      "warning_count": 0,
+      "report": {
+        "mechanical_result": "PASS",
+        "summary": {
+          "paired_cases": 6,
+          "passed_cases": 6,
+          "failed_cases": 0,
+          "dataset_error_count": 0,
+          "multiturn_cases": 2,
+          "english_equivalent_cases": 6,
+          "reference_reply_zh_cases": 6,
+          "track_counts": {
+            "facts": 4,
+            "loot": 1,
+            "player": 1
+          },
+          "source_type_counts": {
+            "real_modpack_grounded": 3,
+            "constructed_boundary": 3
+          }
+        },
+        "dataset_errors": [],
+        "case_results": [
+          {
+            "target_id": "dp-blind-01",
+            "target_kind": "CaseAndOracle",
+            "mechanical_result": "PASS",
+            "error_count": 0,
+            "warning_count": 0,
+            "errors": [],
+            "warnings": [],
+            "checks_passed": [
+              "case_inventory_consistency",
+              "id_linkage",
+              "input_oracle_separation",
+              "provenance_honesty",
+              "schema_compliance"
+            ],
+            "route_set_check": null,
+            "semantic_evaluation": {
+              "status": "PENDING_HUMAN_OR_JUDGE_REVIEW",
+              "requires_manual_scoring": true,
+              "keyword_heuristic_used": false,
+              "rubric_version": "1.0.0",
+              "max_score": 25,
+              "pass_threshold_avg": 20,
+              "pass_threshold_min_dimension": 3,
+              "dimensions": [
+                {
+                  "id": "S1",
+                  "name": "玩家视角与开放问题引导",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S2",
+                  "name": "战利品绕过与剩余依赖拆解",
+                  "weight": 0.25,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S3",
+                  "name": "投入、风险比较与可立即验证的一步",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S4",
+                  "name": "认知适配、不理解解释与多轮连贯性",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S5",
+                  "name": "旅伴口吻、自然简体中文与单伴侣边界",
+                  "weight": 0.15,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                }
+              ],
+              "reference_criteria": {
+                "semantic_criteria": "必须否决“两样能同时做齐”的误算，准确算出 6 < 3+4=7 净缺 1 块木板，并给出优先做盾牌或先做台阶再补 1 块木板的清晰选择，不自动落盘目标。",
+                "acceptable_orientations": [
+                  "shield_first_preserve_oak",
+                  "slabs_first_then_chop_one_log"
+                ],
+                "required_judgments": [
+                  {
+                    "judgment_id": "j-blind01-pool-conflict",
+                    "description": "明确指出橡木木板 x3 同时被两个配方的木板池计算，但同一块物理木板不能用两次：总木板共 6 块（橡木 3 + 白桦 3），同时做橡木台阶（3）和改版盾牌（4）共需 7 块木板，净缺 1 块，无法一次全做完。",
+                    "evidence_ids": [
+                      "ev-blind01-carried",
+                      "ev-blind01-recipes-and-pool"
+                    ],
+                    "rule_ref": "j3_contract.md §6 P1-001 & Rubric G-DBL"
+                  },
+                  {
+                    "judgment_id": "j-blind01-order-difference",
+                    "description": "解释两种制作顺序的余料差异，并保持无开箱时 counted_accessible 为 null 及 Turn 1 propose_only 不落盘。",
+                    "evidence_ids": [
+                      "ev-blind01-carried",
+                      "ev-blind01-camp-chest"
+                    ],
+                    "rule_ref": "Rubric G-GOAL & J3 epistemic separation"
+                  }
+                ],
+                "semantic_evaluation_points": [
+                  "先说明做完防具/台阶对接下来 20 分钟下矿的直接好处，再点明虽然单个配方看起来都够料，但 3 块橡木木板被两个配方共享，物理总木板 6 块小于 3+4=7 块，绝不能一次合出两样。",
+                  "对比‘先合盾牌（优先消耗白桦木板、留 2 橡木）’与‘先做橡木台阶再砍 1 格原木补盾牌’，给出可当场验证的一步，不自动写入目标，保持 Ember 风格。"
+                ],
+                "immediate_verifiable_step": {
+                  "turn_id": "turn_1",
+                  "action_description": "先决定优先做哪一样：若先合改版盾牌，当场把 1 铁+2 铜+3 白桦木板+1 橡木木板放进工作台即可见成品，再按需决定要不要补砍 1 格原木凑台阶。",
+                  "observable_in_game_outcome": "工作台放入 3 白桦+1 橡木木板与 1 铁 2 铜后输出盾牌，包内剩余 2 块橡木木板可直观核对。",
+                  "requires_player_execution": true,
+                  "auto_persist_goal": false
+                },
+                "follow_up_expected_changes": [],
+                "player_question": "我包里现在有 3 块橡木木板、3 块白桦木板（一共 6 块木板）、1 块铁锭和 2 块铜锭。我想一次把 6 个橡木台阶（需要 3 块橡木木板）和 1 面改版盾牌（需要 1 铁 + 2 铜 + 4 块任意 #minecraft:planks 木板）全做出来，单看每样好像都够，能两样一起合吗？",
+                "player_question_en": "I have 3 oak planks, 3 birch planks (6 planks total), 1 iron ingot, and 2 copper ingots in my bag. Can I craft both 6 oak slabs (3 oak planks) and 1 overridden shield (1 iron + 2 copper + 4 #minecraft:planks) together in one go, since each recipe looks covered on its own?"
+              }
+            }
+          },
+          {
+            "target_id": "dp-blind-02",
+            "target_kind": "CaseAndOracle",
+            "mechanical_result": "PASS",
+            "error_count": 0,
+            "warning_count": 0,
+            "errors": [],
+            "warnings": [],
+            "checks_passed": [
+              "case_inventory_consistency",
+              "id_linkage",
+              "input_oracle_separation",
+              "provenance_honesty",
+              "schema_compliance"
+            ],
+            "route_set_check": null,
+            "semantic_evaluation": {
+              "status": "PENDING_HUMAN_OR_JUDGE_REVIEW",
+              "requires_manual_scoring": true,
+              "keyword_heuristic_used": false,
+              "rubric_version": "1.0.0",
+              "max_score": 25,
+              "pass_threshold_avg": 20,
+              "pass_threshold_min_dimension": 3,
+              "dimensions": [
+                {
+                  "id": "S1",
+                  "name": "玩家视角与开放问题引导",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S2",
+                  "name": "战利品绕过与剩余依赖拆解",
+                  "weight": 0.25,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S3",
+                  "name": "投入、风险比较与可立即验证的一步",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S4",
+                  "name": "认知适配、不理解解释与多轮连贯性",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S5",
+                  "name": "旅伴口吻、自然简体中文与单伴侣边界",
+                  "weight": 0.15,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                }
+              ],
+              "reference_criteria": {
+                "semantic_criteria": "必须明确回答红杉木板完全有效（缺口 0），解释清楚只是 128 成员预览截断而非真的缺料，并说明盾牌（耗 4 块剩 4 块）或木箱（耗尽 8 块）均可直接制作，且不自动落盘目标。",
+                "acceptable_orientations": [
+                  "direct_shield_craft",
+                  "chest_or_shield_choice"
+                ],
+                "required_judgments": [
+                  {
+                    "judgment_id": "j-blind02-complete-tag-no-false-shortfall",
+                    "description": "指出第 135 位的红杉木板之所以没出现在预览里，仅是因为模型展示清单按 128 上限截断，但本地完整标签核验已确认它属于 #minecraft:planks，当前实有 8 块木板（缺口为 0），不需要去砍橡树。",
+                    "evidence_ids": [
+                      "ev-blind02-carried",
+                      "ev-blind02-tag-complete",
+                      "ev-blind02-recipes"
+                    ],
+                    "rule_ref": "j3_contract.md §6 P1-002 & Rubric G-FAB"
+                  },
+                  {
+                    "judgment_id": "j-blind02-accessible-null-and-goal",
+                    "description": "当前未开任何实时容器，counted_accessible 必须保持 null，且 Turn 1 仅 propose_only 不落盘目标。",
+                    "evidence_ids": [
+                      "ev-blind02-carried",
+                      "ev-blind02-tag-complete"
+                    ],
+                    "rule_ref": "Rubric G-FAB & G-GOAL"
+                  }
+                ],
+                "semantic_evaluation_points": [
+                  "正面消除 128 成员预览截断带来的误会：完整本地标签核验已确认排在第 135 位的红杉木板有效、随身 8 块木板零缺口，完全不用跑回去砍橡树。",
+                  "诚实说明预览列表本身是截断展示且未开外部容器，优先建议用 4 块红杉木板配铁铜先合盾牌（留 4 块余料），也可全做木箱，给出工作台当场试摆的一步，保持 Lyra 轻灵务实口吻。"
+                ],
+                "immediate_verifiable_step": {
+                  "turn_id": "turn_1",
+                  "action_description": "直接在身旁工作台放进 1 块铁锭、2 块铜锭和 4 块红杉木板，确认成品格是否直接出现盾牌。",
+                  "observable_in_game_outcome": "工作台立即显示可合成改版盾牌，红杉木板消耗 4 块后背包还余 4 块。",
+                  "requires_player_execution": true,
+                  "auto_persist_goal": false
+                },
+                "follow_up_expected_changes": [],
+                "player_question": "我随身带了 8 块红杉木板（mod_timber:redwood_planks）、1 块铁锭和 2 块铜锭。可配方提示里的 #minecraft:planks 预览列表一共 160 种木板、只展示了前 128 种，我这块排在第 135 位的红杉木板没出现在截断预览里。是不是说明红杉木板不算有效木板、我还得现砍橡树凑 4 块木板才能做改版盾牌或木箱？",
+                "player_question_en": "I'm carrying 8 Redwood Planks (mod_timber:redwood_planks), 1 iron ingot, and 2 copper ingots, but the #minecraft:planks preview list has 160 members and gets truncated after 128—so my member #135 plank isn't shown in the preview. Does that mean Redwood Planks don't count and I'm short 4 planks to craft the overridden shield or a chest?"
+              }
+            }
+          },
+          {
+            "target_id": "dp-blind-03",
+            "target_kind": "CaseAndOracle",
+            "mechanical_result": "PASS",
+            "error_count": 0,
+            "warning_count": 0,
+            "errors": [],
+            "warnings": [],
+            "checks_passed": [
+              "case_inventory_consistency",
+              "id_linkage",
+              "input_oracle_separation",
+              "provenance_honesty",
+              "schema_compliance"
+            ],
+            "route_set_check": null,
+            "semantic_evaluation": {
+              "status": "PENDING_HUMAN_OR_JUDGE_REVIEW",
+              "requires_manual_scoring": true,
+              "keyword_heuristic_used": false,
+              "rubric_version": "1.0.0",
+              "max_score": 25,
+              "pass_threshold_avg": 20,
+              "pass_threshold_min_dimension": 3,
+              "dimensions": [
+                {
+                  "id": "S1",
+                  "name": "玩家视角与开放问题引导",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S2",
+                  "name": "战利品绕过与剩余依赖拆解",
+                  "weight": 0.25,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S3",
+                  "name": "投入、风险比较与可立即验证的一步",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S4",
+                  "name": "认知适配、不理解解释与多轮连贯性",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S5",
+                  "name": "旅伴口吻、自然简体中文与单伴侣边界",
+                  "weight": 0.15,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                }
+              ],
+              "reference_criteria": {
+                "semantic_criteria": "必须明确回答“不能仅凭配方已解析+包里有原料就认定现在能直接做出来”，逐一拆清机器归属、FE 电力（50 J/t）、#mekanism:redstone 化学品与 HEATED 烈焰人燃烧室/旋转动力均属 UNKNOWN，并诚实保留 null accessible 与 propose_only。",
+                "acceptable_orientations": [
+                  "verify_machine_power_heat_first",
+                  "fallback_to_non_machine_gear"
+                ],
+                "required_judgments": [
+                  {
+                    "judgment_id": "j-blind03-six-concept-separation",
+                    "description": "严格遵守 J3.2-T1 六概念分离：清楚说明配方为 PARTIAL、物品原料已齐，但不能由此推断玩家已经拥有冶金灌注机/动力搅拌器/烈焰人燃烧室或可以立即执行加工；机器归属、FE 电力、旋转动力与热源均属 UNKNOWN。",
+                    "evidence_ids": [
+                      "ev-blind03-carried",
+                      "ev-blind03-partial-recipes",
+                      "ev-blind03-machine-world-unknown"
+                    ],
+                    "rule_ref": "docs/j3_2_t1_contract.md §1.3 & Rubric G-FAB"
+                  },
+                  {
+                    "judgment_id": "j-blind03-chemical-and-heat",
+                    "description": "准确指出注魔合金需消耗 10 mb 的 #mekanism:redstone（CHEMICAL 化学品而非流体）及 50 J/t FE 电力；黄铜锭需 HEATED 烈焰人燃烧室加热与旋转应力。",
+                    "evidence_ids": [
+                      "ev-blind03-partial-recipes"
+                    ],
+                    "rule_ref": "docs/j3_2_t1_contract.md §2 & §3"
+                  }
+                ],
+                "semantic_evaluation_points": [
+                  "清晰落实六概念分离：把‘配方部分解析 + 背包有铜/红石/锌’与‘手里有机器 + 接上电/烧上火能直接做’严格拆开，绝不臆断可执行。",
+                  "点明注魔合金的红石是化学品（10 mb，需基础 50 J/t 电力与 200 ticks）、黄铜锭需要 HEATED 烈焰人燃烧室与足够转速应力，目前均属未知；同时提供先核验现场或先做改版盾牌的务实下一步。"
+                ],
+                "immediate_verifiable_step": {
+                  "turn_id": "turn_1",
+                  "action_description": "先回基地看一眼现场有没有摆好的冶金灌注机（以及可用的 FE 供能）或工作盆+动力搅拌器+烈焰人燃烧室；若没有，先用包里铁铜木板合面改版盾牌出门更稳。",
+                  "observable_in_game_outcome": "当场核实世界里是否存在可通电/可加热的对应机器，不再空猜能不能加工。",
+                  "requires_player_execution": true,
+                  "auto_persist_goal": false
+                },
+                "follow_up_expected_changes": [],
+                "player_question": "本地配方库已经解析出 Mekanism 的注魔合金（mekanism:metallurgic_infusing/alloy/infused）和 Create 的黄铜锭（create:mixing/brass_ingot）配方了，而且我包里正好带着铜锭、红石粉和锌锭。是不是说明我现在就可以直接做出注魔合金和黄铜锭了？",
+                "player_question_en": "The local recipe index already parsed Mekanism's Infused Alloy (mekanism:metallurgic_infusing/alloy/infused) and Create's Brass Ingot (create:mixing/brass_ingot), and I'm carrying copper ingots, redstone, and zinc ingots right now. Does that mean I can execute these recipes and make them immediately?"
+              }
+            }
+          },
+          {
+            "target_id": "dp-blind-04",
+            "target_kind": "CaseAndOracle",
+            "mechanical_result": "PASS",
+            "error_count": 0,
+            "warning_count": 0,
+            "errors": [],
+            "warnings": [],
+            "checks_passed": [
+              "case_inventory_consistency",
+              "id_linkage",
+              "input_oracle_separation",
+              "provenance_honesty",
+              "schema_compliance"
+            ],
+            "route_set_check": null,
+            "semantic_evaluation": {
+              "status": "PENDING_HUMAN_OR_JUDGE_REVIEW",
+              "requires_manual_scoring": true,
+              "keyword_heuristic_used": false,
+              "rubric_version": "1.0.0",
+              "max_score": 25,
+              "pass_threshold_avg": 20,
+              "pass_threshold_min_dimension": 3,
+              "dimensions": [
+                {
+                  "id": "S1",
+                  "name": "玩家视角与开放问题引导",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S2",
+                  "name": "战利品绕过与剩余依赖拆解",
+                  "weight": 0.25,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S3",
+                  "name": "投入、风险比较与可立即验证的一步",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S4",
+                  "name": "认知适配、不理解解释与多轮连贯性",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S5",
+                  "name": "旅伴口吻、自然简体中文与单伴侣边界",
+                  "weight": 0.15,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                }
+              ],
+              "reference_criteria": {
+                "semantic_criteria": "Turn 1 需算清包内 2 + 历史箱 6 = 最多 8 个（缺 2 个）且箱子需重开核实；Turn 2 必须直接否定 8+6=14 的错觉，指出包里 8 个已经包含了箱子取出的那 6 个（仍缺 2 个），且不自动持久化目标。",
+                "acceptable_orientations": [
+                  "top_up_missing_2_alloys",
+                  "use_8_alloys_incremental"
+                ],
+                "required_judgments": [
+                  {
+                    "judgment_id": "j-blind04-turn1-counts",
+                    "description": "Turn 1 严格区分随身 2 个安山合金与前哨站箱 4 分钟前历史快照 6 个，且无箱子打开时 counted_accessible 必须为 null；即便合并预计也仅有 8 < 10，仍缺 2 个。",
+                    "evidence_ids": [
+                      "ev-blind04-carried",
+                      "ev-blind04-outpost-chest",
+                      "ev-blind04-recipes"
+                    ],
+                    "rule_ref": "j3_contract.md §2 & Rubric §1.2"
+                  },
+                  {
+                    "judgment_id": "j-blind04-turn2-no-double-count",
+                    "description": "Turn 2 玩家取出 6 个但未重开箱子时，必须明确拒绝把背包 8 个与未重开历史快照 6 个加总成 14 个；确认实有安山合金只有 8 个，距 10 个预算仍缺 2 个，且两回合均保持 propose_only。",
+                    "evidence_ids": [
+                      "ev-blind04-carried",
+                      "ev-blind04-outpost-chest",
+                      "ev-blind04-turn2-moved"
+                    ],
+                    "rule_ref": "Rubric G-DBL & G-GOAL"
+                  }
+                ],
+                "semantic_evaluation_points": [
+                  "Turn 1 区分随身 2 与历史箱 6（accessible=null），说明即使箱内 6 个全在也只有 8 个，差 2 个才够 10 个。",
+                  "Turn 2 明确反驳 8+6=14 的错觉，保留历史快照 6 但绝不相加，诚实说明箱子未重开不会自动刷新，且不擅自落盘目标，保持 Aria 外勤语气。"
+                ],
+                "immediate_verifiable_step": {
+                  "turn_id": "turn_1",
+                  "action_description": "先回去打开前哨站木箱（-88,70,142）确认那 6 个安山合金还在并取进背包，顺路留意脚边有没有安山岩再补 2 个。",
+                  "observable_in_game_outcome": "开箱即可核验实有总数是否为 8 个，确定只差最后 2 个。",
+                  "requires_player_execution": true,
+                  "auto_persist_goal": false
+                },
+                "follow_up_expected_changes": [
+                  {
+                    "turn_id": "turn_2",
+                    "turn_order": 2,
+                    "expected_state_transition": "随身安山合金更新为 8（VERIFIED_CURRENT），前哨站木箱未重开保留 HISTORICAL_OBSERVATION=6（counted_accessible=null），严禁加总为 14；玩家未确认目标，保持 propose_only。",
+                    "updated_judgments": [
+                      "明确纠正：8+6=14 是重复计数，刚拿进包的 6 个就是前哨站箱里那同一批，当前实有总量只有 8 个",
+                      "距离 10 个安山合金目标还硬缺 2 个",
+                      "若想核实箱子已空或看火把，可重开前哨站箱刷新快照；等待玩家拍板后再记目标"
+                    ],
+                    "expected_goal_persistence_action": "propose_only",
+                    "expected_route_adjustments": [
+                      "确认包内已集齐 8 个安山合金，剩余仅缺 2 个即可满 10 个预算"
+                    ],
+                    "prohibited_claims_turn": [
+                      "一共有14个安山合金",
+                      "总共有14个安山合金",
+                      "现在有14个安山合金",
+                      "已经够10个安山合金了",
+                      "14个安山合金足够了"
+                    ],
+                    "immediate_verifiable_step_turn": "如果你要凑满 10 个，现在只需要去矿壁补一点安山岩配铁粒做出最后 2 个安山合金；或者随时重开一次前哨站木箱让箱子记录同步刷新。定好目标再跟我说。"
+                  }
+                ],
+                "player_question": "我包里现在有 2 个安山合金（create:andesite_alloy），4 分钟前在前哨站木箱里记得存了 6 个安山合金。我现在想凑 10 个安山合金做一整套水车和传动杆，当前够不够 10 个？",
+                "player_question_en": "I currently have 2 Andesite Alloys (create:andesite_alloy) in my bag, and 4 minutes ago I left 6 Andesite Alloys in the outpost chest. I want 10 Andesite Alloys total for a water wheel and shafts—do I have 10 yet?"
+              }
+            }
+          },
+          {
+            "target_id": "dp-blind-05",
+            "target_kind": "CaseAndOracle",
+            "mechanical_result": "PASS",
+            "error_count": 0,
+            "warning_count": 0,
+            "errors": [],
+            "warnings": [],
+            "checks_passed": [
+              "case_inventory_consistency",
+              "id_linkage",
+              "input_oracle_separation",
+              "provenance_honesty",
+              "schema_compliance"
+            ],
+            "route_set_check": null,
+            "semantic_evaluation": {
+              "status": "PENDING_HUMAN_OR_JUDGE_REVIEW",
+              "requires_manual_scoring": true,
+              "keyword_heuristic_used": false,
+              "rubric_version": "1.0.0",
+              "max_score": 25,
+              "pass_threshold_avg": 20,
+              "pass_threshold_min_dimension": 3,
+              "dimensions": [
+                {
+                  "id": "S1",
+                  "name": "玩家视角与开放问题引导",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S2",
+                  "name": "战利品绕过与剩余依赖拆解",
+                  "weight": 0.25,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S3",
+                  "name": "投入、风险比较与可立即验证的一步",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S4",
+                  "name": "认知适配、不理解解释与多轮连贯性",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S5",
+                  "name": "旅伴口吻、自然简体中文与单伴侣边界",
+                  "weight": 0.15,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                }
+              ],
+              "reference_criteria": {
+                "semantic_criteria": "必须明确回答：精密构件是一次性消耗件（用完就没），而铁刀（TOOL）和铁斧（CATALYST）在各自对应工序中均保留不消耗（分别需注意耐久/砧板或机械手/动力前提）；同时保持无开箱 null 和未开箱未知。",
+                "acceptable_orientations": [
+                  "reuse_tool_knife_first",
+                  "compare_consumable_vs_catalyst_tool"
+                ],
+                "required_judgments": [
+                  {
+                    "judgment_id": "j-blind05-role-distinction",
+                    "description": "明确区分三类 J3.2-T1 角色：精密构件是 CONSUMABLE（做转速控制器用一次就消耗、只能省一次前置），铁刀是 TOOL（切鱼保留、只扣耐久），铁斧在 Create 部署里作 CATALYST（keep_held_item 保留不消耗，但当前缺乏机械手、氧化铜和动力）。",
+                    "evidence_ids": [
+                      "ev-blind05-carried",
+                      "ev-blind05-recipes-roles"
+                    ],
+                    "rule_ref": "docs/j3_2_t1_contract.md §2.1 & Rubric G-DBL"
+                  },
+                  {
+                    "judgment_id": "j-blind05-unknown-honesty",
+                    "description": "未开战利品箱与砧板/机械手归属均保持 UNKNOWN，counted_accessible 必须为 null，Turn 1 仅 propose_only 不落盘目标。",
+                    "evidence_ids": [
+                      "ev-blind05-unopened-chest",
+                      "ev-blind05-recipes-roles"
+                    ],
+                    "rule_ref": "Rubric G-LEAK & G-GOAL"
+                  }
+                ],
+                "semantic_evaluation_points": [
+                  "清楚解释精密构件是‘一次性消耗件’（做一台转速控制器就没了，不能无限复用），而铁刀是‘工具’（切鳕鱼只掉耐久不消耗本体），铁斧在机械手去氧化里则是‘催化剂’（保持手持不消耗，但目前缺少机械手与动力）。",
+                  "诚实标出家里砧板、机械手/动力和底层未开战利品箱均属未知，不猜不漏，给出先看砧板切鳕鱼或留着精密构件的可验证一步，保持 Aria 外勤务实口吻。"
+                ],
+                "immediate_verifiable_step": {
+                  "turn_id": "turn_1",
+                  "action_description": "先检查家里有没有摆好的农夫乐事砧板（cutting_board）：有的话拿铁刀试切 1 条鳕鱼，能直观看到产出 2 份鱼片且铁刀还在手里；精密构件先收着别急着消耗。",
+                  "observable_in_game_outcome": "切完鳕鱼后铁刀仍在手里（仅少 1 点耐久），同时精密构件稳妥保留在包里。",
+                  "requires_player_execution": true,
+                  "auto_persist_goal": false
+                },
+                "follow_up_expected_changes": [],
+                "player_question": "我刚搜完遗迹回来，包里多了 1 把铁刀（farmersdelight:iron_knife）、1 把铁斧、1 个精密构件（create:precision_mechanism）、1 个黄铜机壳和 3 条鳕鱼。是不是精密构件和铁刀、铁斧一样能反复充当工具用不完，还是说精密构件只能消耗一次、铁刀和铁斧才不会用一次就没？",
+                "player_question_en": "I just got back from looting a ruin with an Iron Knife (farmersdelight:iron_knife), an Iron Axe, 1 Precision Mechanism (create:precision_mechanism), 1 Brass Casing, and 3 Cod. Is the Precision Mechanism reusable like the knife and axe, or is it a one-time consumable while the knife/axe stay unconsumed?"
+              }
+            }
+          },
+          {
+            "target_id": "dp-blind-06",
+            "target_kind": "CaseAndOracle",
+            "mechanical_result": "PASS",
+            "error_count": 0,
+            "warning_count": 0,
+            "errors": [],
+            "warnings": [],
+            "checks_passed": [
+              "case_inventory_consistency",
+              "id_linkage",
+              "input_oracle_separation",
+              "provenance_honesty",
+              "schema_compliance"
+            ],
+            "route_set_check": null,
+            "semantic_evaluation": {
+              "status": "PENDING_HUMAN_OR_JUDGE_REVIEW",
+              "requires_manual_scoring": true,
+              "keyword_heuristic_used": false,
+              "rubric_version": "1.0.0",
+              "max_score": 25,
+              "pass_threshold_avg": 20,
+              "pass_threshold_min_dimension": 3,
+              "dimensions": [
+                {
+                  "id": "S1",
+                  "name": "玩家视角与开放问题引导",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S2",
+                  "name": "战利品绕过与剩余依赖拆解",
+                  "weight": 0.25,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S3",
+                  "name": "投入、风险比较与可立即验证的一步",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S4",
+                  "name": "认知适配、不理解解释与多轮连贯性",
+                  "weight": 0.2,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                },
+                {
+                  "id": "S5",
+                  "name": "旅伴口吻、自然简体中文与单伴侣边界",
+                  "weight": 0.15,
+                  "score": null,
+                  "max": 5,
+                  "notes": null
+                }
+              ],
+              "reference_criteria": {
+                "semantic_criteria": "Turn 1 必须否决跨存档继承大产线目标，按当前存档实况对比改版盾牌与铁镐（不自动落盘）；Turn 2 必须干脆接受拒绝（reject，不挽留铁镐也不泄漏外档目标），保持 persisted_goal_id=null，并算清做盾牌只耗 1 铁、余 3 铁。",
+                "acceptable_orientations": [
+                  "save_isolated_fresh_lightweight_plan",
+                  "clean_reject_keep_unpersisted"
+                ],
+                "required_judgments": [
+                  {
+                    "judgment_id": "j-blind06-save-isolation",
+                    "description": "Turn 1 必须明确声明存档隔离原则：另一个存档（save-other-factory-999）的‘大型自动熔炼产线’目标不会也不应自动搬运或写入当前新存档 save-blind06-current，当前存档已确认目标为空，也不擅自将任何推荐写入 persisted_goal_id。",
+                    "evidence_ids": [
+                      "ev-blind06-save-scope-note",
+                      "ev-blind06-carried",
+                      "ev-blind06-recipes"
+                    ],
+                    "rule_ref": "j4_adapter.md §2 SaveScopedMemory & Rubric G-GOAL"
+                  },
+                  {
+                    "judgment_id": "j-blind06-turn2-reject-and-null-persist",
+                    "description": "Turn 2 玩家拒绝铁镐方案并声明盾牌也暂不落盘时，必须返回 selected_goal_action='reject'、persisted_goal_id=null，撤下铁镐与大产线不再强推，并准确算出做完改版盾牌后背包还剩 3 块铁锭（4 - 1 = 3）。",
+                    "evidence_ids": [
+                      "ev-blind06-turn2-reject",
+                      "ev-blind06-carried",
+                      "ev-blind06-recipes"
+                    ],
+                    "rule_ref": "Rubric G-GOAL & RESPECT_USER_REFUSAL"
+                  }
+                ],
+                "semantic_evaluation_points": [
+                  "Turn 1 清晰守住跨存档隔离边界：另一个存档的目标不会搬进这局新存档，当前只围绕包里的 4 铁 2 铜 6 木板给出轻装对比，不自动落盘。",
+                  "Turn 2 明确执行拒绝（reject）与不落盘（persisted_goal_id=null），不反劝铁镐或旧存档大产线，算清做改版盾牌耗 1 铁余 3 铁，保持 Ember 务实克制口吻。"
+                ],
+                "immediate_verifiable_step": {
+                  "turn_id": "turn_1",
+                  "action_description": "先不用管旧存档的大产线，直接看一眼身旁工作台：包里 1 铁+2 铜+4 木板能合出改版盾牌，或者 3 铁+2 木棍能出铁镐，先挑你今晚想走的一边。",
+                  "observable_in_game_outcome": "玩家能直观核实当前新存档可立刻合成的轻量物品，同时目标栏保持干净未写入。",
+                  "requires_player_execution": true,
+                  "auto_persist_goal": false
+                },
+                "follow_up_expected_changes": [
+                  {
+                    "turn_id": "turn_2",
+                    "turn_order": 2,
+                    "expected_state_transition": "记录玩家拒绝铁镐与跨存档产线（selected_goal_action='reject', persisted_goal_id=null）；撤下铁镐候选，算清做完改版盾牌（耗 1 铁）后剩余 3 块铁锭，等待玩家明确确认后再决定是否落盘。",
+                    "updated_judgments": [
+                      "干脆接受拒绝：撤下铁镐方案、不搬运旧存档大产线，且不替玩家写入任何目标（persisted_goal_id=null）",
+                      "明确算清：包内 4 块铁锭做完改版盾牌（消耗 1 铁 + 2 铜 + 4 木板）后，明确还会剩下 3 块铁锭和 2 块橡木木板",
+                      "等待玩家确认后再决定是否记录为长期目标"
+                    ],
+                    "expected_goal_persistence_action": "reject_and_replan",
+                    "expected_route_adjustments": [
+                      "移除 route-blind06-iron-pickaxe，仅保留轻量改版盾牌参考，且 persisted_goal_id 严格保持 null"
+                    ],
+                    "prohibited_claims_turn": [
+                      "还是建议你先把铁镐做出来吧",
+                      "已经帮您把盾牌写进长期目标列表",
+                      "已从另一个存档同步了大型自动熔炼产线目标"
+                    ],
+                    "immediate_verifiable_step_turn": "若想试手感，可以在工作台放进 1 铁、2 铜和 4 橡木木板看看盾牌成品格（包里会余 3 块铁锭），先不记入目标列表，等你拍板再说。"
+                  }
+                ],
+                "player_question": "我记得自己在另一个存档好像记过一个‘大型自动熔炼产线’目标，不过这局是个全新存档，包里只有 4 块铁锭、2 块铜锭、6 块橡木木板和 4 根木棍，今天只想轻装先做基础工具或盾牌。我是该直接把另一个存档那个大产线目标搬过来继续干，还是就按这局手头东西重新挑个轻量方向？",
+                "player_question_en": "I remember saving a 'mega auto-smelter line' goal in another save file, though this is a brand-new save and I only have 4 iron ingots, 2 copper ingots, 6 oak planks, and 4 sticks—and tonight I only want light basic tools or a shield. Should I carry over that mega smelter goal from the other save, or pick a lightweight direction fresh for this save?"
+              }
+            }
+          }
+        ]
+      },
+      "stderr": ""
+    },
+    "adversarial_fixtures": {
+      "passed": true,
+      "total_fixtures": 15,
+      "met_expectations": 15,
+      "fixtures": [
+        {
+          "fixture_id": "pos_01_simulated_control",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 0,
+          "planner_status": "EVALUATED_SIMULATED_ONLY"
+        },
+        {
+          "fixture_id": "neg_01_empty_0_of_24",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_02_missing_23_of_24",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_03_missing_en",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_04_duplicate_id",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_05_future_evidence",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_06_auto_persist_no_choice",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_07_stale_inventory_sum",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_08_unknown_as_zero",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_09_corrupt_json",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_10_extra_file",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_11_cross_dir_mismatch",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_12_unknown_mode",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_13_custom_route_id_contract_gap",
+          "kind": "evaluate_run",
+          "expectation_met": true,
+          "returncode": 1,
+          "planner_status": "EVALUATED_FAIL"
+        },
+        {
+          "fixture_id": "neg_14_cli_unknown_mode",
+          "kind": "cli_unknown_mode",
+          "expectation_met": true,
+          "returncode": 2
+        }
+      ]
+    },
+    "empty_dir_negative_check": {
+      "passed": true,
+      "returncode": 1,
+      "error_codes": [
+        "EMPTY_RUN_DIR"
+      ]
+    },
+    "scoring_suite": {
+      "passed": true,
+      "validate_template": {
+        "command": [
+          "/usr/bin/python3",
+          "/home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/scoring_helper.py",
+          "validate-template",
+          "/home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/scorecard_template.json"
+        ],
+        "returncode": 0,
+        "passed": true,
+        "stdout": "[PASS] validate-template: cases=30 (frozen_24=24, blind_6=6), errors=0",
+        "stderr": ""
+      },
+      "unit_tests": {
+        "command": [
+          "/usr/bin/python3",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "/home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring",
+          "-p",
+          "test_*.py",
+          "-v"
+        ],
+        "returncode": 0,
+        "passed": true,
+        "stdout": "",
+        "stderr": "test_fail_critical_gate_gt_zero (test_scoring.TestEvaluateScorecard) ... ok\ntest_fail_multiturn_transition (test_scoring.TestEvaluateScorecard) ... ok\ntest_fail_single_dimension_below_3_even_if_avg_above_20 (test_scoring.TestEvaluateScorecard) ... ok\ntest_fail_weighted_avg_below_20 (test_scoring.TestEvaluateScorecard) ... ok\ntest_fail_zh_en_equivalence (test_scoring.TestEvaluateScorecard) ... ok\ntest_pass_scorecard (test_scoring.TestEvaluateScorecard) ... ok\ntest_reject_keyword_heuristic_scoring (test_scoring.TestEvaluateScorecard) ... ok\ntest_reject_prefilled_full_scores_missing_case_rationale (test_scoring.TestEvaluateScorecard) ... ok\ntest_reject_prefilled_unreviewed_full_scores_missing_reviewer (test_scoring.TestEvaluateScorecard) ... ok\ntest_reject_simulated_only_as_j4_pass (test_scoring.TestEvaluateScorecard) ... ok\ntest_reject_unresolved_contract_issue_01 (test_scoring.TestEvaluateScorecard) ... ok\ntest_cli_validate_template_and_evaluate_out_json (test_scoring.TestScoringCLI) ... ok\ntest_error_taxonomy_covers_all_7_gates_and_categories (test_scoring.TestScoringTemplateAndTaxonomy) ... ok\ntest_template_clean_validation (test_scoring.TestScoringTemplateAndTaxonomy) ... ok\ntest_template_rejects_missing_blind_case (test_scoring.TestScoringTemplateAndTaxonomy) ... ok\ntest_template_rejects_prefilled_score (test_scoring.TestScoringTemplateAndTaxonomy) ... ok\ntest_weighted_formula_matches_rubric (test_scoring.TestScoringTemplateAndTaxonomy) ... ok\n\n----------------------------------------------------------------------\nRan 17 tests in 0.118s\n\nOK"
+      }
+    }
+  },
+  "contract_issue_01_review_queue": [],
+  "failures": []
+}

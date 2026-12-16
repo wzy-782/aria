@@ -1,0 +1,271 @@
+{
+  "audit_tool": "audit_benchmark.py",
+  "timestamp_utc": "2026-12-16T10:19:08.742834+00:00",
+  "root": "/home/wangziyi_google_com/H-Benchmark",
+  "mode": "full",
+  "overall_status": "WARN",
+  "counts": {
+    "pass": 8,
+    "warn": 1,
+    "fail": 0
+  },
+  "checks": [
+    {
+      "check_id": "timing_boundaries",
+      "status": "PASS",
+      "summary": "0 failures, 0 warnings across harness & 41 result JSON(s)",
+      "details": [
+        "Verified System.nanoTime() usage in AriaPerfBenchmark.java (8 occurrences)",
+        "Ignored diagnostic untimed fixture-load timer (loadStartNs -> fixtureLoadDurationNs)",
+        "Verified 3 timed benchmark System.nanoTime() spans contain zero fixture file/gzip I/O calls",
+        "Verified warmup separation logic present in AriaPerfBenchmark.java",
+        "Verified --self-test entrypoint in run_bench.sh",
+        "Verified fresh-JVM cold-run orchestration in runner scripts",
+        "Verified distinct fresh-JVM PIDs across 8 cold sample group(s)"
+      ],
+      "metrics": {
+        "result_files_checked": 41,
+        "cold_pid_groups_verified": 8
+      }
+    },
+    {
+      "check_id": "stats_and_units",
+      "status": "PASS",
+      "summary": "0 mismatches; 7908 stat checks across 1344 ops",
+      "details": [
+        "Independently recomputed 7908 summary statistic values across 1344 operations (tolerance <= 0.01%), 419 byte-size checks, 20510 CSV rows"
+      ],
+      "metrics": {
+        "ops_checked": 1344,
+        "stats_recomputed": 7908,
+        "bytes_checked": 419,
+        "csv_rows_checked": 20510
+      }
+    },
+    {
+      "check_id": "low_n_discipline",
+      "status": "PASS",
+      "summary": "0 fake-P95 violations across 1008 low-N ops",
+      "details": [
+        "Inspected 1008 low-N (<10) operation series across 41 JSON file(s)"
+      ],
+      "metrics": {
+        "low_n_ops_checked": 1008
+      }
+    },
+    {
+      "check_id": "cold_warm_and_gc",
+      "status": "PASS",
+      "summary": "phases=['cold', 'warm'], gc_records=1344, outliers_analyzed=60",
+      "details": [
+        "Phases observed: ['cold', 'warm']; JVM flag records: 35; GC delta records: 1344",
+        "Outlier in raw_warm.json:warm:item_lookup.display_name (max/p50=8.48x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.tag_65 (max/p50=19.68x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.tag_129 (max/p50=5.32x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:find_recipes.shield (max/p50=4.98x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:material_shortfall.carried_unknown (max/p50=3.66x, gc_count_delta=1, gc_time_ms_delta=1)",
+        "Outlier in raw_warm.json:warm:inventory_aggregation.inspect_filtered (max/p50=7.58x, gc_count_delta=1, gc_time_ms_delta=1)",
+        "Outlier in raw_warm.json:warm:evidence_generation.chest_contents_historical_double (max/p50=3.69x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:serialization_size.gson_bundle (max/p50=5.78x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:cold:item_uses.iron_ingot (max/p50=4.42x, gc_count_delta=1, gc_time_ms_delta=3)",
+        "Outlier in summary.json:warm:item_lookup.display_name (max/p50=8.48x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:item_lookup.tag_65 (max/p50=19.68x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:item_lookup.tag_129 (max/p50=5.32x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:find_recipes.shield (max/p50=4.98x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:material_shortfall.carried_unknown (max/p50=3.66x, gc_count_delta=1, gc_time_ms_delta=1)",
+        "Outlier in summary.json:warm:inventory_aggregation.inspect_filtered (max/p50=7.58x, gc_count_delta=1, gc_time_ms_delta=1)",
+        "Outlier in summary.json:warm:evidence_generation.chest_contents_historical_double (max/p50=3.69x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:serialization_size.gson_bundle (max/p50=5.78x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.display_name (max/p50=9.42x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.tag_65 (max/p50=8.81x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.tag_129 (max/p50=29.32x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:evidence_generation.chest_contents_unopened_loot (max/p50=6.04x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:serialization_size.gson_bundle (max/p50=3.34x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:cold:find_recipes.shield (max/p50=3.20x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:cold:find_recipes.out_tag_1000 (max/p50=3.53x, gc_count_delta=1, gc_time_ms_delta=14)",
+        "Outlier in summary.json:warm:item_lookup.display_name (max/p50=9.42x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:item_lookup.tag_65 (max/p50=8.81x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:item_lookup.tag_129 (max/p50=29.32x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:evidence_generation.chest_contents_unopened_loot (max/p50=6.04x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:serialization_size.gson_bundle (max/p50=3.34x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.exact_id (max/p50=3.75x, gc_count_delta=1, gc_time_ms_delta=7)",
+        "Outlier in raw_warm.json:warm:item_lookup.display_name (max/p50=10.55x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.tag_65 (max/p50=10.62x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.tag_129 (max/p50=6.28x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.tag_256 (max/p50=5.47x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:evidence_generation.chest_contents_historical_double (max/p50=3.45x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:serialization_size.gson_bundle (max/p50=5.99x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:cold:evidence_generation.chest_contents (max/p50=3.15x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:item_lookup.exact_id (max/p50=3.75x, gc_count_delta=1, gc_time_ms_delta=7)",
+        "Outlier in summary.json:warm:item_lookup.display_name (max/p50=10.55x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:item_lookup.tag_65 (max/p50=10.62x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:item_lookup.tag_129 (max/p50=6.28x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:item_lookup.tag_256 (max/p50=5.47x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:evidence_generation.chest_contents_historical_double (max/p50=3.45x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:serialization_size.gson_bundle (max/p50=5.99x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.display_name (max/p50=21.52x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.tag_65 (max/p50=10.86x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:item_lookup.tag_129 (max/p50=37.43x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:find_recipes.shield (max/p50=13.23x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:inventory_aggregation.count_concrete (max/p50=4.73x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:inventory_aggregation.inspect_filtered (max/p50=3.17x, gc_count_delta=1, gc_time_ms_delta=2)",
+        "Outlier in raw_warm.json:warm:evidence_generation.chest_contents_historical_double (max/p50=4.18x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in raw_warm.json:warm:serialization_size.gson_bundle (max/p50=6.12x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:item_lookup.display_name (max/p50=21.52x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:item_lookup.tag_65 (max/p50=10.86x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:item_lookup.tag_129 (max/p50=37.43x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:find_recipes.shield (max/p50=13.23x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:inventory_aggregation.count_concrete (max/p50=4.73x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:inventory_aggregation.inspect_filtered (max/p50=3.17x, gc_count_delta=1, gc_time_ms_delta=2)",
+        "Outlier in summary.json:warm:evidence_generation.chest_contents_historical_double (max/p50=4.18x, gc_count_delta=0, gc_time_ms_delta=0)",
+        "Outlier in summary.json:warm:serialization_size.gson_bundle (max/p50=6.12x, gc_count_delta=0, gc_time_ms_delta=0)"
+      ],
+      "metrics": {
+        "phases_seen": [
+          "cold",
+          "warm"
+        ],
+        "jvm_flags_seen": 35,
+        "gc_entries_seen": 1344,
+        "gc_outliers_flagged": 60
+      }
+    },
+    {
+      "check_id": "sample_comparability",
+      "status": "PASS",
+      "summary": "0 failures, 0 warnings; 4 fixture(s) pinned",
+      "details": [
+        "Fixture pilot.json: sha256=1f6f67771d41... (items=1600, recipes=1500, tags=60)",
+        "Fixture small.json.gz: sha256=739894f6edcc... (items=3000, recipes=5000, tags=720)",
+        "Fixture medium.json.gz: sha256=09597817836e... (items=12000, recipes=25000, tags=2000)",
+        "Fixture large.json.gz: sha256=78410b6da789... (items=30000, recipes=60000, tags=4000)",
+        "Pinned baseline bench commit(s): ['30363f3fce92d64a106391eed2f660282293e095']",
+        "Pinned baseline Aria JAR SHA-256: ['61b98f20035018728119a461e74a849bb01781a9bf0841c9b9b6c5ab0bcc9f81']",
+        "Pinned baseline bench JVM flags: [['-Xms512m', '-Xmx2g', '-XX:+UseG1GC']]",
+        "Verified output/raw/INDEX.json canonical archive: 55 files, 6787579 bytes, 55/55 byte-for-byte source parity"
+      ],
+      "metrics": {
+        "fixture_hashes": {
+          "pilot": "1f6f67771d4107c883d3b0e8a4bdf1b0922f0d20e5f7298672d6838e3b4b2170",
+          "small": "739894f6edcc1e9ade8eb6617470b58246aee6b5664a0d9665a74e8c71d5a31f",
+          "medium": "09597817836e946559a91e5cef9c7a53d6d548f4fcc8bffbe33ecede12604739",
+          "large": "78410b6da7890825febb44cc58ffbb9df67d864f3344b2659558d3fcc8a7ada0"
+        }
+      }
+    },
+    {
+      "check_id": "correctness_before_timing",
+      "status": "PASS",
+      "summary": "0 failures, 0 warnings; 1344 ops verified, gaps=['overlap', 'tag_1000', 'tag_129', 'tag_256', 'tag_65']",
+      "details": [
+        "Verified correctness verification hooks & BASELINE_GAP_OBSERVED logic in AriaPerfBenchmark.java",
+        "Baseline 30363f3 boundary gaps explicitly surfaced for sentinels: ['overlap', 'tag_1000', 'tag_129', 'tag_256', 'tag_65']",
+        "Verified explicit correctness metadata on 1344 benchmark op record(s); 0 hidden-token leaks"
+      ],
+      "metrics": {
+        "ops_with_correctness": 1344,
+        "gaps_surfaced": [
+          "overlap",
+          "tag_1000",
+          "tag_129",
+          "tag_256",
+          "tag_65"
+        ]
+      }
+    },
+    {
+      "check_id": "zero_model_calls",
+      "status": "PASS",
+      "summary": "static=True, bench_runtime_0call=True, game_runtime_0call=True",
+      "details": [
+        "Static 0-call source audit present: static_code_audit.md",
+        "Verified 0-call runtime evidence: cold_run_1.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_2.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_3.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_4.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_5.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[0].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[1].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[2].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[3].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[4].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:warm_run_raw.zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_warm.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: summary.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_1.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_2.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_3.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_4.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_5.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[0].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[1].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[2].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[3].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[4].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:warm_run_raw.zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_warm.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: summary.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_1.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_2.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_3.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_4.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_5.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[0].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[1].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[2].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[3].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[4].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:warm_run_raw.zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_warm.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: summary.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_1.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_2.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_3.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_4.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: cold_run_5.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[0].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[1].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[2].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[3].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:cold_runs_raw[4].zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_samples.json:warm_run_raw.zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: raw_warm.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: summary.json:zero_model_calls_guard.http_hits == 0",
+        "Verified 0-call runtime evidence: probe_run1.json:zeroModelCallsOnOrdinaryGameEvents.httpHitsDuringOrdinaryEvents == 0",
+        "Verified 0-call runtime evidence: probe_run2.json:zeroModelCallsOnOrdinaryGameEvents.httpHitsDuringOrdinaryEvents == 0",
+        "Verified 0-call runtime evidence: probe_run3.json:zeroModelCallsOnOrdinaryGameEvents.httpHitsDuringOrdinaryEvents == 0"
+      ],
+      "metrics": {
+        "static_audit_present": true,
+        "bench_zero_call_verified": true,
+        "game_zero_call_verified": true
+      }
+    },
+    {
+      "check_id": "no_static_estimates",
+      "status": "PASS",
+      "summary": "0 issues across 11 report(s)",
+      "details": [
+        "Scanned 11 markdown report(s) for placeholders, estimated metrics, low-N P95, and historical misuse"
+      ],
+      "metrics": {
+        "markdown_reports_scanned": 11
+      }
+    },
+    {
+      "check_id": "deliverable_hygiene",
+      "status": "WARN",
+      "summary": "0 fails, 1 warnings across 132 files; aria_untouched=external_session_change_zero_hbench_files",
+      "details": [
+        "/home/wangziyi_google_com/aria git status hash changed externally during run (expected=2c282eccba99a7a4..., actual=0e9bea48c80ff85d..., HEAD=23b7233785b08634a4c9d08700b73827f14efa40 2026-12-16 01:51:42 -0800 Merge pull request #3 from wzy-782/b-compatibility/j3.2-t1; untracked/changed=[' M mod/src/main/java/com/aria/companion/game/recipe/mods/CreateRecipeInterpreter.java', ' M mod/src/main/java/com/aria/companion/game/recipe/mods/MekanismRecipeInterpreter.java', '?? mod/src/main/java/com/aria/companion/game/recipe/mods/MachineRuleConfigSnapshot.java', '?? mod/src/main/java/com/aria/companion/game/recipe/mods/ModMachineConfigProbe.java', '?? mod/src/test/java/com/aria/companion/game/recipe/mods/CreateMachineEvidenceTest.java', '?? mod/src/test/java/com/aria/companion/qa/MachineEvidenceBlackBoxTest.java', '?? reports/b-machine-evidence/']); verified 0 H-Benchmark artifacts present in /home/wangziyi_google_com/aria",
+        "Verified scratch/repo/mod/src/main/** has 0 edits vs 30363f3",
+        "Verified scratch/game_repo/mod/src/main/** has 0 edits vs 30363f3",
+        "Scanned 132 file(s) in /home/wangziyi_google_com/H-Benchmark/output"
+      ],
+      "metrics": {
+        "files_scanned": 132,
+        "aria_untouched": "external_session_change_zero_hbench_files"
+      }
+    }
+  ]
+}

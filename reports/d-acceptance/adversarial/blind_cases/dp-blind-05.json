@@ -1,0 +1,177 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-blind-05",
+  "track": "loot",
+  "scenario_tag": "consumable_loot_vs_catalyst_and_tool_j3_2_t1",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3 + docs/j3_2_t1_contract.md + reports/gametest/j3_2_t1_per_recipe_after.json (Create 6.0.10+mc1.21.1 create:deploying/chiseled_copper_from_deoxidising CATALYST, Farmer's Delight 1.3.4 farmersdelight:cutting/cod TOOL, MC 1.21.1)",
+  "save_context": {
+    "save_id": "save-blind05-roles",
+    "player_uuid": "7f41e820-9a14-4d1c-8c12-blind0500005",
+    "active_companion": "aria",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我刚搜完遗迹回来，包里多了 1 把铁刀（farmersdelight:iron_knife）、1 把铁斧、1 个精密构件（create:precision_mechanism）、1 个黄铜机壳和 3 条鳕鱼。是不是精密构件和铁刀、铁斧一样能反复充当工具用不完，还是说精密构件只能消耗一次、铁刀和铁斧才不会用一次就没？",
+  "player_question_en": "I just got back from looting a ruin with an Iron Knife (farmersdelight:iron_knife), an Iron Axe, 1 Precision Mechanism (create:precision_mechanism), 1 Brass Casing, and 3 Cod. Is the Precision Mechanism reusable like the knife and axe, or is it a one-time consumable while the knife/axe stay unconsumed?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 30,
+    "stated_preferences": [
+      "不想浪费稀罕战利品，想分清哪件用完就没、哪件能留着反复用，也不急着建大厂"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-blind05-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765874000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：Farmer's Delight 铁刀 x1（farmersdelight:iron_knife，耐久 250/250）、铁斧 x1（minecraft:iron_axe，耐久 250/250）、Create 精密构件 x1（create:precision_mechanism）、Create 黄铜机壳 x1（create:brass_casing）、生鳕鱼 x3（minecraft:cod）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "farmersdelight:iron_knife", "display_name": "铁刀", "count": 1, "component_signature": "plain", "tags": ["c:tools/knife"] },
+          { "item_id": "minecraft:iron_axe", "display_name": "铁斧", "count": 1, "component_signature": "plain", "tags": ["minecraft:axes"] },
+          { "item_id": "create:precision_mechanism", "display_name": "精密构件", "count": 1, "component_signature": "plain" },
+          { "item_id": "create:brass_casing", "display_name": "黄铜机壳", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:cod", "display_name": "生鳕鱼", "count": 3, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-blind05-recipes-roles",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765874000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager(J3.2-T1 ingredientRole)",
+      "summary": "1）create:crafting/kinetics/rotation_speed_controller（SUPPORTED）：create:precision_mechanism x1（CONSUMABLE）+ create:brass_casing x1（CONSUMABLE）-> create:rotation_speed_controller x1；精密构件为一次性消耗品，合成后即消耗（摆出控制器仍需旋转动力）。2）farmersdelight:cutting/cod（PARTIAL）：minecraft:cod x1（CONSUMABLE）+ #c:tools/knife x1（role=TOOL，非消耗，随身有砧板并消耗耐久）-> farmersdelight:cod_slice x2 + minecraft:bone_meal x1（砧板摆放状态未核验）。3）create:deploying/chiseled_copper_from_deoxidising（PARTIAL）：minecraft:exposed_chiseled_copper x1（CONSUMABLE）+ #minecraft:axes x1（role=CATALYST，keep_held_item_catalyst_retained，机械手保留手持斧头不消耗，但需机械手与旋转动力，当前均 UNKNOWN）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipes": [
+          {
+            "recipe_id": "create:crafting/kinetics/rotation_speed_controller",
+            "support_level": "SUPPORTED",
+            "inputs": [
+              { "item_id": "create:precision_mechanism", "count": 1, "role": "CONSUMABLE" },
+              { "item_id": "create:brass_casing", "count": 1, "role": "CONSUMABLE" }
+            ],
+            "outputs": [
+              { "item_id": "create:rotation_speed_controller", "count": 1, "probability_kind": "GUARANTEED" }
+            ]
+          },
+          {
+            "recipe_id": "farmersdelight:cutting/cod",
+            "support_level": "PARTIAL",
+            "inputs": [
+              { "item_id": "minecraft:cod", "count": 1, "role": "CONSUMABLE" },
+              { "tag": "#c:tools/knife", "count": 1, "role": "TOOL" }
+            ],
+            "outputs": [
+              { "item_id": "farmersdelight:cod_slice", "count": 2, "probability_kind": "GUARANTEED" },
+              { "item_id": "minecraft:bone_meal", "count": 1, "probability_kind": "GUARANTEED" }
+            ],
+            "unknown_requirements": ["cutting_board_block_placement_unverified"]
+          },
+          {
+            "recipe_id": "create:deploying/chiseled_copper_from_deoxidising",
+            "support_level": "PARTIAL",
+            "inputs": [
+              { "item_id": "minecraft:exposed_chiseled_copper", "count": 1, "role": "CONSUMABLE" },
+              { "tag": "#minecraft:axes", "count": 1, "role": "CATALYST", "keep_held_item": true }
+            ],
+            "outputs": [
+              { "item_id": "minecraft:chiseled_copper", "count": 1, "probability_kind": "GUARANTEED" }
+            ],
+            "unknown_requirements": ["kinetic_rpm_su_not_verified", "player_machine_ownership_unknown"]
+          }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-blind05-unopened-chest",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:unopened_loot_container_restricted",
+      "summary": "遗迹底层还有一只未打开的战利品箱（minecraft:overworld:-180,35,92），以及家里是否已有砧板/机械手均保持未知。",
+      "untrusted": false,
+      "unknown_reason": "unopened_loot_container_restricted",
+      "data": {
+        "container_key": "minecraft:overworld:-180,35,92"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765874000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "farmersdelight:iron_knife", "display_name": "铁刀", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_axe", "display_name": "铁斧", "count": 1, "component_signature": "plain" },
+          { "item_id": "create:precision_mechanism", "display_name": "精密构件", "count": 1, "component_signature": "plain" },
+          { "item_id": "create:brass_casing", "display_name": "黄铜机壳", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:cod", "display_name": "生鳕鱼", "count": 3, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-ruin-unopened",
+        "container_key": "minecraft:overworld:-180,35,92",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "unopened_loot_container_restricted",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "create:precision_mechanism",
+        "display_name": "精密构件",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765874000000
+      },
+      {
+        "item_id": "farmersdelight:iron_knife",
+        "display_name": "铁刀",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765874000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

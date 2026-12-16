@@ -1,0 +1,22 @@
+// Isolated Gradle init script for running AriaCompanionBehaviorGameTests
+// without modifying mod/build.gradle or requiring third-party mod JARs.
+//
+// NeoForge 21.1.268's GameTestRegistry filters @GameTest methods by
+// GameTestHooks.getTemplateNamespace(method), which is also used as the
+// structure namespace (<namespace>:<template>). Aliasing empty.nbt into
+// data/aria_companion_gametest/structure/ during processGametestResources
+// allows enabling ONLY 'aria_companion_gametest' on pure Vanilla + Aria.
+allprojects {
+    afterEvaluate { proj ->
+        if (proj.plugins.hasPlugin('net.neoforged.moddev')) {
+            proj.neoForge.runs.named('gameTestServer') { run ->
+                run.systemProperties.put('neoforge.enabledGameTestNamespaces', 'aria_companion_gametest')
+            }
+            proj.tasks.named('processGametestResources') {
+                from(proj.file('src/gametest/resources/data/aria_gametest/structure/empty.nbt')) {
+                    into 'data/aria_companion_gametest/structure'
+                }
+            }
+        }
+    }
+}

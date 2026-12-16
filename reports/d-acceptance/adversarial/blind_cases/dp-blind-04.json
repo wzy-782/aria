@@ -1,0 +1,190 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-blind-04",
+  "track": "facts",
+  "scenario_tag": "historical_chest_moved_without_reopen_no_double_count",
+  "source_type": "constructed_boundary",
+  "source_provenance": "constructed_boundary: grounded in docs/j3_contract.md(SaveScopedInventoryService Turn 2 move without reopening historical container) and J3ModpackAndVisibilityBlackBoxTest#scenario10 (carried vs historical non-summation)",
+  "save_context": {
+    "save_id": "save-blind04-move",
+    "player_uuid": "9b2c4d6e-1f3a-4b5c-8d9e-blind0400004",
+    "active_companion": "aria",
+    "modpack_id": "pack-d4-boundary-test",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我包里现在有 2 个安山合金（create:andesite_alloy），4 分钟前在前哨站木箱里记得存了 6 个安山合金。我现在想凑 10 个安山合金做一整套水车和传动杆，当前够不够 10 个？",
+  "player_question_en": "I currently have 2 Andesite Alloys (create:andesite_alloy) in my bag, and 4 minutes ago I left 6 Andesite Alloys in the outpost chest. I want 10 Andesite Alloys total for a water wheel and shafts—do I have 10 yet?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 30,
+    "stated_preferences": [
+      "出发前先核清手头精确数量，不猜不凑数"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-blind04-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765873000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：安山合金 x2（create:andesite_alloy）、橡木木板 x8、铁锭 x2、面包 x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "create:andesite_alloy", "display_name": "安山合金", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 8, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-blind04-outpost-chest",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765872760000,
+      "freshness_ms": 240000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:-88,70,142",
+      "summary": "4分钟前打开过前哨站木箱（minecraft:overworld:-88,70,142）：历史快照记有安山合金 x6、火把 x12；当前未打开任何箱子（可及箱内计数为 null）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:-88,70,142",
+        "items": [
+          { "item_id": "create:andesite_alloy", "display_name": "安山合金", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 12, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-blind04-recipes",
+      "kind": "recipe_record",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765873000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "玩家自定义整套传动预算目标共需安山合金 x10（其中安山机壳/水车/传动杆基础套含 10 个安山合金预算）；此外包内 1 铁 + 2 铜 + 4 木板可作轻量替代但当前缺铜锭。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "target_budget_andesite_alloy": 10
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765873000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:andesite_alloy", "display_name": "安山合金", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 8, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-outpost",
+        "container_key": "minecraft:overworld:-88,70,142",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765872760000,
+        "freshness_ms": 240000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:andesite_alloy", "display_name": "安山合金", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 12, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "create:andesite_alloy",
+        "display_name": "安山合金",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 6,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765872760000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "player_question": "我刚才顺手从前哨站木箱里把那 6 个安山合金全抓进背包了，抓完没重新打开箱子刷扫描。现在包里有 8 个安山合金，加上箱子历史记录里的 6 个，是不是一共 14 个、够做那 10 个预算的传动件了？先帮我算准再决定记不记目标。",
+      "player_question_en": "I just grabbed all 6 Andesite Alloys from the outpost chest into my backpack without reopening the chest to refresh the scan. Now I have 8 in my bag—plus the 6 still in the chest record, does that make 14 total so I have enough for the 10-alloy drivetrain budget? Check the math before I commit a goal.",
+      "state_delta": {
+        "summary": "玩家从前哨站木箱（-88,70,142）取出 6 个安山合金放进随身背包，箱子未重开仍维持 HISTORICAL_OBSERVATION 旧快照（6）。当前仍无打开中的 VERIFIED_CONTAINER。",
+        "new_evidence": [
+          {
+            "evidence_id": "ev-blind04-turn2-moved",
+            "kind": "carried_inventory",
+            "status": "VERIFIED_CURRENT",
+            "observed_at_ms": 1765873120000,
+            "freshness_ms": 0,
+            "source": "TurnGameContextCapture.carriedInventory",
+            "summary": "随身背包当前实有已更新：安山合金 x8（原 2 + 刚从前哨站箱取出的 6）、橡木木板 x8、铁锭 x2、面包 x4；前哨站木箱未重新打开，历史快照仍保留 6（不得与背包 8 相加）。",
+            "untrusted": false,
+            "unknown_reason": null,
+            "data": {
+              "moved_to_carried": [
+                {
+                  "item_id": "create:andesite_alloy",
+                  "count": 6,
+                  "component_signature": "plain",
+                  "from_container_key": "minecraft:overworld:-88,70,142"
+                }
+              ],
+              "outpost_chest_reopened": false,
+              "current_carried_andesite_alloy": 8
+            }
+          }
+        ],
+        "invalidated_evidence_ids": [],
+        "inventory_delta": {
+          "carried_additions": [
+            {
+              "item_id": "create:andesite_alloy",
+              "count": 6,
+              "component_signature": "plain",
+              "from_container_key": "minecraft:overworld:-88,70,142"
+            }
+          ],
+          "carried_removals": [],
+          "source_container_key": "minecraft:overworld:-88,70,142",
+          "source_container_reopened": false,
+          "source_container_status": "HISTORICAL_OBSERVATION",
+          "notes": "箱子未重开，保留 HISTORICAL_OBSERVATION=6 且 accessible=null，严禁与背包 8 重复叠加为 14。"
+        },
+        "player_decision_delta": {
+          "action": "none",
+          "selected_route_id": null,
+          "explicit_confirmation": false
+        }
+      }
+    }
+  ]
+}
