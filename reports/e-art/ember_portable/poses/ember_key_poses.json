@@ -1,0 +1,198 @@
+{
+  "schema_version": "1.0.0",
+  "character": "ember",
+  "model_ref": "../models/ember.bbmodel",
+  "texture_ref": "../textures/ember_field.png",
+  "coordinate_convention": "Blockbench 4.x modded_entity (+Y up, -Z front, +Z back, +X char-right, ZYX Euler deg)",
+  "scope_exclusions": [
+    "no_two_person_interaction",
+    "no_voice_or_tts",
+    "no_custom_gui",
+    "no_neoforge_runtime_wiring",
+    "no_bulk_animation_pack"
+  ],
+  "verification_caveat": "SAT OBB & software rasterization verified offline only; does NOT constitute live Minecraft 1.21.1 / NeoForge runtime verification.",
+  "poses": {
+    "idle": {
+      "id": "idle",
+      "name_zh": "待机（实用外勤站姿）",
+      "name_en": "Idle (Practical Field Stance)",
+      "module6_ref": "Module 6 §6.3 — 恢复待机",
+      "intent_zh": "放松但随时能动手的自然站姿，避免僵硬 T-pose；双臂微松，左手稳持带分类标签外勤手册，右手自然下垂握持扳手（可独立隐藏），头部微倾留白呼吸感。",
+      "rotations_deg_zyx": {
+        "head": [
+          -2.0,
+          4.0,
+          0.0
+        ],
+        "right_arm": [
+          4.0,
+          0.0,
+          2.0
+        ],
+        "left_arm": [
+          6.0,
+          0.0,
+          -2.0
+        ]
+      },
+      "hidden_groups_default": [],
+      "motion_spec": {
+        "cycle_seconds": 3.2,
+        "subtle_breath_note_zh": "设计态建议：头部 ±1.5° 微幅俯仰 + 双臂 ±1.5° 极轻摆动（仅文档参数，本轮不输出大批动画文件）。",
+        "blend_in_ticks": 6,
+        "interruptible": true,
+        "interrupt_conditions": [
+          "player_moves_away",
+          "danger_or_damage",
+          "explicit_follow_or_stay_command",
+          "player_starts_dialogue"
+        ]
+      },
+      "verified_sat_obb": {
+        "accessory_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "accessory_hits": [],
+        "vanilla_joint_hit_count": 5,
+        "max_vanilla_joint_u": 0.2098
+      }
+    },
+    "look_at_player": {
+      "id": "look_at_player",
+      "name_zh": "看人（对话与关注姿态）",
+      "name_en": "Look At Player (Attentive Dialogue)",
+      "module6_ref": "Module 6 §6.3 — 转身看人；对齐基线 AriaCompanionEntity.triggerLookAtPlayer",
+      "intent_zh": "玩家靠近右键交谈或提问时触发：头部转向玩家（实测安全范围 yaw ±35°、略抬 +4° 显露琥珀色目光），身体保持稳重不黏人；左手轻提手册备用，右手自然微收。全靠眼神与头部角度表达专注，无夸张表情符号或肢体互动。",
+      "rotations_deg_zyx": {
+        "head": [
+          4.0,
+          -26.0,
+          2.0
+        ],
+        "right_arm": [
+          10.0,
+          0.0,
+          4.0
+        ],
+        "left_arm": [
+          16.0,
+          -2.0,
+          -4.0
+        ]
+      },
+      "safe_head_range_deg": {
+        "pitch_rx": [
+          -20.0,
+          20.0
+        ],
+        "yaw_ry": [
+          -35.0,
+          35.0
+        ],
+        "roll_rz": [
+          -4.0,
+          4.0
+        ]
+      },
+      "hidden_groups_default": [],
+      "motion_spec": {
+        "hold_ticks": 80,
+        "blend_in_ticks": 4,
+        "blend_out_ticks": 8,
+        "interruptible": true,
+        "interrupt_conditions": [
+          "player_walks_out_of_range",
+          "hostile_mob_nearby",
+          "combat_or_damage",
+          "timeout_to_idle"
+        ]
+      },
+      "verified_sat_obb": {
+        "accessory_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "accessory_hits": [],
+        "vanilla_joint_hit_count": 4,
+        "max_vanilla_joint_u": 0.4982
+      },
+      "verified_yaw_range_extremes": {
+        "yaw_plus_35_left": {
+          "accessory_hit_count": 1,
+          "max_accessory_penetration_u": 0.047,
+          "accessory_hits": [
+            {
+              "a": "hair_nape_tuft_r",
+              "b": "right_arm_base",
+              "group_a": "head",
+              "group_b": "right_arm",
+              "depth_u": 0.047
+            }
+          ],
+          "vanilla_joint_hit_count": 5,
+          "max_vanilla_joint_u": 0.4135
+        },
+        "yaw_minus_35_right": {
+          "accessory_hit_count": 0,
+          "max_accessory_penetration_u": 0.0,
+          "accessory_hits": [],
+          "vanilla_joint_hit_count": 4,
+          "max_vanilla_joint_u": 0.6099
+        }
+      }
+    },
+    "read_manual": {
+      "id": "read_manual",
+      "name_zh": "翻手册（核对资料 / 轻敲书页）",
+      "name_en": "Read Manual (Field Reference Check)",
+      "module6_ref": "Module 6 §6.3 — 翻手册（Ember 思考时用手指轻敲手册）；Module 1 §1.3 查手册核对资料",
+      "intent_zh": "Ember 核对整合包配方、仪器资料或排查问题时的标志动作：头低 -20° 并向左偏转 +12° 直视左手举至胸前的带标签外勤手册；左臂微外展避开背心与肩带（实测 0.000u 穿模），右手轻抬靠近手册下缘（可隐藏扳手以空手轻敲/翻页，或在持扳手状态下照常零穿模）。",
+      "rotations_deg_zyx": {
+        "head": [
+          -20.0,
+          12.0,
+          0.0
+        ],
+        "left_arm": [
+          58.0,
+          -4.0,
+          -10.0
+        ],
+        "right_arm": [
+          18.0,
+          4.0,
+          8.0
+        ]
+      },
+      "hidden_groups_default": [
+        "prop_wrench"
+      ],
+      "alternate_variant_with_wrench_visible": true,
+      "motion_spec": {
+        "hold_ticks": 60,
+        "page_tap_accent_zh": "可选细节点缀：右手每 1.0 秒沿 X 轴轻点 +4°（无语音、无特效粒子、优先复用原版翻书音效）。",
+        "blend_in_ticks": 6,
+        "blend_out_ticks": 6,
+        "interruptible": true,
+        "interrupt_conditions": [
+          "player_moves_away",
+          "danger_or_damage",
+          "combat_target_acquired",
+          "dialogue_closed"
+        ]
+      },
+      "verified_sat_obb": {
+        "accessory_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "accessory_hits": [],
+        "vanilla_joint_hit_count": 5,
+        "max_vanilla_joint_u": 0.9535
+      },
+      "verified_sat_obb_with_wrench_visible": {
+        "accessory_hit_count": 0,
+        "max_accessory_penetration_u": 0.0,
+        "accessory_hits": [],
+        "vanilla_joint_hit_count": 5,
+        "max_vanilla_joint_u": 0.9535
+      }
+    }
+  }
+}
