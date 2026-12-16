@@ -1,0 +1,115 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-facts-06",
+  "planner_mode": "j4_candidate",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-facts-06-open-alchemy-chest",
+        "ev-facts-06-recipes",
+        "ev-facts-06-carried"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:potion",
+          "component_signature": "potion={potion_id:minecraft:strong_healing};",
+          "counted_carried": 0,
+          "counted_accessible": 1,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:potion",
+          "component_signature": "potion={potion_id:minecraft:poison};",
+          "counted_carried": 2,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:potion",
+          "component_signature": "potion={potion_id:minecraft:water};",
+          "counted_carried": 0,
+          "counted_accessible": 3,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:iron_pickaxe",
+          "component_signature": "dmg=242/250;",
+          "counted_carried": 1,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:iron_pickaxe",
+          "component_signature": "ench=minecraft:silk_touch;",
+          "counted_carried": 0,
+          "counted_accessible": 1,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:lingering_potion",
+          "component_signature": "potion={potion_id:minecraft:weakness};",
+          "counted_carried": 0,
+          "counted_accessible": 1,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "craft-iron-pickaxe",
+          "daily_benefit": "直接提升日常采集或战斗效率，减少工具损坏和中途返程的麻烦。",
+          "investment_and_risk": "低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。",
+          "bypassed_steps": [
+            "随身现货已覆盖全部必需材料，无需外出额外采集"
+          ],
+          "remaining_dependencies": [
+            "找到工作台直接合成并装备/使用"
+          ]
+        },
+        {
+          "route_id": "craft-tipped-arrow",
+          "daily_benefit": "合成「tipped arrow」能直接改善接下来一轮探索或生存体验，步骤短、收益直观。",
+          "investment_and_risk": "低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。 属于单次消耗性方案，仅跳过这一次步骤，不算永久科技解锁。",
+          "bypassed_steps": [
+            "随身现货已覆盖全部必需材料，无需外出额外采集",
+            "仅限单次消耗跳过当前步骤（非永久科技跳过）"
+          ],
+          "remaining_dependencies": [
+            "找到工作台直接合成并装备/使用"
+          ]
+        },
+        {
+          "route_id": "use-consumable-potion",
+          "daily_benefit": "在一次高风险下矿或探索节点提供即时容错或单次跨越，不用提前堆复杂装备。",
+          "investment_and_risk": "极低操作门槛；但这是单次消耗品，用完即没，绝不等于永久跳过科技线。",
+          "bypassed_steps": [
+            "仅限单次跳过这一步应急需求（非永久科技解锁）"
+          ],
+          "remaining_dependencies": [
+            "决定好使用时机，放入快捷栏避免误耗"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "打开工作台按当前已加载配方合成「铁镐」，合成后直接装备或试用。",
+      "unknown_uncertainties_stated": [],
+      "reply_zh": "我帮你把现有物品、配方和未核实边界分开整理好了，下面这几条路线按日常体验收益优先排列：\n已按你本次 30 分钟的时间上限筛选，优先给出能在时限内收尾、直接改善日常体验的路线。\n\n1. 【日常收益】直接提升日常采集或战斗效率，减少工具损坏和中途返程的麻烦。\n   路线：立即合成「铁镐」（预计约 5 分钟）\n   投入与风险：低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。\n   已省去步骤：随身现货已覆盖全部必需材料，无需外出额外采集\n   仍需依赖：找到工作台直接合成并装备/使用\n   立即可验证一步：打开工作台按当前已加载配方合成「铁镐」，合成后直接装备或试用。\n2. 【日常收益】合成「tipped arrow」能直接改善接下来一轮探索或生存体验，步骤短、收益直观。\n   路线：立即合成「tipped arrow」（预计约 5 分钟）\n   投入与风险：低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。 属于单次消耗性方案，仅跳过这一次步骤，不算永久科技解锁。\n   已省去步骤：随身现货已覆盖全部必需材料，无需外出额外采集；仅限单次消耗跳过当前步骤（非永久科技跳过）\n   仍需依赖：找到工作台直接合成并装备/使用\n   消耗提醒：仅能单次跳过当前步骤，不代表永久解锁科技线。\n   立即可验证一步：打开工作台按当前已加载配方合成「tipped arrow」，合成后直接装备或试用。\n3. 【日常收益】在一次高风险下矿或探索节点提供即时容错或单次跨越，不用提前堆复杂装备。\n   路线：留作关键节点单次使用「剧毒药水」（预计约 5 分钟）\n   投入与风险：极低操作门槛；但这是单次消耗品，用完即没，绝不等于永久跳过科技线。\n   已省去步骤：仅限单次跳过这一步应急需求（非永久科技解锁）\n   仍需依赖：决定好使用时机，放入快捷栏避免误耗\n   消耗提醒：仅能单次跳过当前步骤，不代表永久解锁科技线。\n   立即可验证一步：把「剧毒药水」放到快捷栏安全格位，留待最需要的那一次探索/挑战使用。\n\n以上都还是候选建议，暂未写入目标记录。想好后直接告诉我“选第几个”，或补充你的偏好和时间限制即可。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 1,
+      "token_usage": {
+        "prompt_tokens": 2164,
+        "completion_tokens": 617,
+        "total_tokens": 2781
+      }
+    }
+  ]
+}

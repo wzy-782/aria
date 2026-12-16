@@ -370,4 +370,68 @@ class ProtocolContractTest {
         assertEquals("", legacy.serializerId());
         assertEquals(RecipeProcessMetadata.NONE, legacy.processMetadata());
     }
+
+    @Test
+    void validatesFrozenJ4PlanningContractsAndSixStateInvariants() {
+        // 1. Six-state feasibility guard: PARTIAL or unplaced/unpowered machine NEVER becomes VERIFIED_CURRENT ready.
+        RouteFeasibilityState attemptedOverclaim = new RouteFeasibilityState(
+                true,
+                RecipeSupportLevel.PARTIAL,
+                EvidenceStatus.VERIFIED_CURRENT,
+                EvidenceStatus.VERIFIED_CURRENT,
+                EvidenceStatus.UNKNOWN,
+                EvidenceStatus.UNKNOWN,
+                EvidenceStatus.VERIFIED_CURRENT,
+                true,
+                true,
+                true);
+        assertNotEquals(EvidenceStatus.VERIFIED_CURRENT, attemptedOverclaim.readyToRunNowStatus());
+        assertTrue(attemptedOverclaim.consumableBypassOnlyOnce());
+
+        // 2. Non-persisting GoalAction enforces persistedGoalId == null.
+        PlanningTurnBundle proposeOnly = new PlanningTurnBundle(
+                true,
+                "ember",
+                "OPEN_LOOT_PLANNING",
+                PlanningGoalAction.PROPOSE_ONLY,
+                "should-be-cleared",
+                false,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                PlayerPreferenceProfile.empty("ember"),
+                "先开箱核对铁锭数量",
+                List.of(),
+                "建议先看两条路线",
+                "有两条候选路线",
+                PlanningQueryBudget.empty(),
+                1,
+                List.of(),
+                null);
+        assertNull(proposeOnly.persistedGoalId());
+        assertEquals("ember", proposeOnly.companionId());
+        assertEquals(List.of("aria", "lyra"), PlanningCompanionId.EMBER.otherCompanionIds());
+
+        // 3. InventoryAccountingRow keeps countedAccessible null when no verified container is open.
+        AggregatedItemCount count = new AggregatedItemCount(
+                "minecraft:iron_ingot", "铁锭", "plain", false, 4, 0, 5, false, List.of(), 1_000L);
+        InventoryAccountingRow row = InventoryAccountingRow.fromAggregatedCount(count, false);
+        assertEquals(4, row.countedCarried());
+        assertNull(row.countedAccessible());
+        assertEquals(5, row.countedHistorical());
+
+        // 4. NativeTurnRequest backward-compat + additive withPlanningContext.
+        SessionContext session = new SessionContext("s-j4", "save-j4", "player-j4");
+        NativeTurnRequest req = NativeTurnRequest.fromCapture(
+                        "req-j4-1",
+                        session,
+                        "刷完地牢后，我现在能干嘛？",
+                        false,
+                        MainHandCaptureResult.of(HeldItemSnapshot.emptyHand(), "minecraft:overworld", 1_000L))
+                .withPlanningContext(proposeOnly);
+        assertNotNull(req.planningContext());
+        assertTrue(req.planningContext().planningActive());
+    }
 }

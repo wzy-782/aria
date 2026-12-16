@@ -1,0 +1,113 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-loot-07",
+  "planner_mode": "j4_candidate",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-loot07-carried-bag",
+        "ev-loot07-recipes-chance",
+        "ev-loot07-chest-workshop",
+        "ev-loot07-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:gravel",
+          "component_signature": "plain",
+          "counted_carried": 32,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:water_bucket",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:bread",
+          "component_signature": "plain",
+          "counted_carried": 5,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:water_wheel",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:shaft",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 4,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:andesite_casing",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:andesite_alloy",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 4,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "prep-process-splashing-iron-nugget",
+          "daily_benefit": "可将手头现有原料进一步转化为进阶材料，提升中后期装备和资源利用率（具体概率/副产物需实测）。",
+          "investment_and_risk": "当前只查到加工配方结构与原料，尚未确认对应机器归属、放置、动力/热源或必出概率，不可当成立即可跑。",
+          "bypassed_steps": [
+            "已具备部分可加工原料，且本地已查到对应加工配方结构"
+          ],
+          "remaining_dependencies": [
+            "尚未确认持有或放置对应加工机器，且供能/概率副产物等机制需进游戏实测"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先核对是否已有对应模组加工机与最小动力/热源，再小批量试投料验证实际产出。",
+      "unknown_uncertainties_stated": [
+        "部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。",
+        "部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。",
+        "未打开的战利品箱内容按可见性规则保持未知（不猜测，也不当成 0）。"
+      ],
+      "reply_zh": "我帮你把现有物品、配方和未核实边界分开整理好了，下面这几条路线按日常体验收益优先排列：\n\n1. 【日常收益】可将手头现有原料进一步转化为进阶材料，提升中后期装备和资源利用率（具体概率/副产物需实测）。\n   路线：核实并筹备「iron nugget」模组加工前置（预计约 30 分钟）\n   投入与风险：当前只查到加工配方结构与原料，尚未确认对应机器归属、放置、动力/热源或必出概率，不可当成立即可跑。\n   已省去步骤：已具备部分可加工原料，且本地已查到对应加工配方结构\n   仍需依赖：尚未确认持有或放置对应加工机器，且供能/概率副产物等机制需进游戏实测\n   状态区分：已查到配方结构；机器持有：未知（待实测）；已摆放：未知（待实测）；动力/供电/热源：未知（待实测）；立即可运行：未就绪/尚缺条件\n   立即可验证一步：先核对是否已有对应模组加工机与最小动力/热源，再小批量试投料验证实际产出。\n\n待确认与未知边界：\n- 部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。\n- 部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。\n- 未打开的战利品箱内容按可见性规则保持未知（不猜测，也不当成 0）。\n\n以上都还是候选建议，暂未写入目标记录。想好后直接告诉我“选第几个”，或补充你的偏好和时间限制即可。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 1,
+      "token_usage": {
+        "prompt_tokens": 1589,
+        "completion_tokens": 405,
+        "total_tokens": 1994
+      }
+    }
+  ]
+}

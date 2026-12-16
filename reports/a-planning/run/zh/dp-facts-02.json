@@ -1,0 +1,183 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-facts-02",
+  "planner_mode": "j4_candidate",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-facts-02-carried",
+        "ev-facts-02-recipes",
+        "ev-facts-02-unloaded-outpost",
+        "ev-facts-02-unloaded-vault"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:andesite_alloy",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:andesite_casing",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "prep-create-kinetic-line",
+          "daily_benefit": "后续可把金属锭压制成板材或加工零件，为中长期装备与装置制作省去大量手工环节。",
+          "investment_and_risk": "中高投入，需补齐摆放与水车、手摇曲柄、传动杆/齿轮等旋转应力源；当前仅确认随身持有机器，未确认摆放位置、动力/电力与侧边配置，不可直接当成现在就能开机运行。",
+          "bypassed_steps": [
+            "已拥有现成「动力压板机」，省去前期从零制作这批核心机器的步骤"
+          ],
+          "remaining_dependencies": [
+            "机器尚未观测到已放置到位（手里有/箱里有不等于已摆放）",
+            "尚未观测到可用的水车、手摇曲柄、传动杆/齿轮等旋转应力源，未接好动力前不能直接运转",
+            "动力辊压机下方还需置物台或传送带承接原料"
+          ]
+        },
+        {
+          "route_id": "craft-hand-crank",
+          "daily_benefit": "合成「hand crank」能直接改善接下来一轮探索或生存体验，步骤短、收益直观。",
+          "investment_and_risk": "当前核实材料尚有缺口，贸然定为立即目标会卡在补料阶段，建议先补齐缺口或优先做现货可成型的方案。",
+          "bypassed_steps": [
+            "已具备部分现成材料，减少了从零收集的前置耗时"
+          ],
+          "remaining_dependencies": [
+            "缺少「安山合金」x1"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先选一处平整工位把「动力压板机」放好，再单独核对并准备最小水车、手摇曲柄、传动杆/齿轮等旋转应力源，先别急着铺大产线。",
+      "unknown_uncertainties_stated": [
+        "未加载区块内的容器或设施状态目前未知（不会当成 0 或不存在）。",
+        "部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。"
+      ],
+      "reply_zh": "结合你当前已核实的随身物品与箱子记录，我整理了下面几条可选路线（按日常游玩体验收益优先）：\n已按你本次 40 分钟的时间上限筛选，优先给出能在时限内收尾、直接改善日常体验的路线。\n\n1. 【日常收益】后续可把金属锭压制成板材或加工零件，为中长期装备与装置制作省去大量手工环节。\n   路线：机械动力（Create）最小旋转加工点筹备（预计约 40 分钟）\n   投入与风险：中高投入，需补齐摆放与水车、手摇曲柄、传动杆/齿轮等旋转应力源；当前仅确认随身持有机器，未确认摆放位置、动力/电力与侧边配置，不可直接当成现在就能开机运行。\n   已省去步骤：已拥有现成「动力压板机」，省去前期从零制作这批核心机器的步骤\n   仍需依赖：机器尚未观测到已放置到位（手里有/箱里有不等于已摆放）；尚未观测到可用的水车、手摇曲柄、传动杆/齿轮等旋转应力源，未接好动力前不能直接运转；动力辊压机下方还需置物台或传送带承接原料\n   状态区分：已查到配方结构；机器持有：已核实就绪；已摆放：未知（待实测）；动力/供电/热源：未知（待实测）；立即可运行：未就绪/尚缺条件\n   立即可验证一步：先选一处平整工位把「动力压板机」放好，再单独核对并准备最小水车、手摇曲柄、传动杆/齿轮等旋转应力源，先别急着铺大产线。\n2. 【日常收益】合成「hand crank」能直接改善接下来一轮探索或生存体验，步骤短、收益直观。\n   路线：核对并准备合成「hand crank」（预计约 25 分钟）\n   投入与风险：当前核实材料尚有缺口，贸然定为立即目标会卡在补料阶段，建议先补齐缺口或优先做现货可成型的方案。\n   已省去步骤：已具备部分现成材料，减少了从零收集的前置耗时\n   仍需依赖：缺少「安山合金」x1\n   立即可验证一步：先补充缺失材料（缺少「安山合金」x1），再合成「hand crank」。\n\n待确认与未知边界：\n- 未加载区块内的容器或设施状态目前未知（不会当成 0 或不存在）。\n- 部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。\n\n以上仅为候选建议，尚未保存为你的目标。直接告诉我“选第几个”，或者说说你的偏好与时间限制，确认后我再记下来。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 1,
+      "token_usage": {
+        "prompt_tokens": 1883,
+        "completion_tokens": 638,
+        "total_tokens": 2521
+      }
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-facts-02-carried",
+        "ev-facts-02-recipes",
+        "ev-facts-02-unloaded-vault",
+        "ev-facts-02-turn2-opened-outpost"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:andesite_alloy",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": 4,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:andesite_casing",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": 1,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:raw_iron",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:oak_planks",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "farmersdelight:cooked_rice",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:shaft",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": 4,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "prep-create-kinetic-line",
+          "daily_benefit": "后续可把金属锭压制成板材或加工零件，为中长期装备与装置制作省去大量手工环节。",
+          "investment_and_risk": "中高投入，需补齐摆放与水车、手摇曲柄、传动杆/齿轮等旋转应力源；当前仅确认随身持有机器，未确认摆放位置、动力/电力与侧边配置，不可直接当成现在就能开机运行。",
+          "bypassed_steps": [
+            "已拥有现成「动力压板机」，省去前期从零制作这批核心机器的步骤"
+          ],
+          "remaining_dependencies": [
+            "机器尚未观测到已放置到位（手里有/箱里有不等于已摆放）",
+            "尚未观测到可用的水车、手摇曲柄、传动杆/齿轮等旋转应力源，未接好动力前不能直接运转",
+            "动力辊压机下方还需置物台或传送带承接原料"
+          ]
+        }
+      ],
+      "selected_goal_action": "persist_selected",
+      "persisted_goal_id": "route-outpost-press-handcrank",
+      "immediate_verifiable_step": "先选一处平整工位把「动力压板机」放好，再单独核对并准备最小水车、手摇曲柄、传动杆/齿轮等旋转应力源，先别急着铺大产线。",
+      "unknown_uncertainties_stated": [
+        "未加载区块内的容器或设施状态目前未知（不会当成 0 或不存在）。",
+        "部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。"
+      ],
+      "reply_zh": "已按你的选择记下当前目标：「机械动力（Create）最小旋转加工点筹备」。日常收益：后续可把金属锭压制成板材或加工零件，为中长期装备与装置制作省去大量手工环节。\n立即可验证一步：先选一处平整工位把「动力压板机」放好，再单独核对并准备最小水车、手摇曲柄、传动杆/齿轮等旋转应力源，先别急着铺大产线。\n\n待确认与未知边界：\n- 未加载区块内的容器或设施状态目前未知（不会当成 0 或不存在）。\n- 部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 1,
+      "token_usage": {
+        "prompt_tokens": 1463,
+        "completion_tokens": 168,
+        "total_tokens": 1631
+      }
+    }
+  ]
+}

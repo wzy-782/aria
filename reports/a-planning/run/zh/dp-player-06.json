@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-06",
+  "planner_mode": "j4_candidate",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p06-study-chest",
+        "ev-p06-carried",
+        "ev-p06-recipes",
+        "ev-p06-unopened-sanctum"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:bookshelf",
+          "component_signature": "plain",
+          "counted_carried": 6,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "artifacts:antidote_vessel",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "apotheosis:gem",
+          "component_signature": "custom:apotheosis_gem_uninspected",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "equip-antidote-vessel",
+          "daily_benefit": "立即填补饰品或装备槽位，获得常驻日常探索/生存加成，零搭建成本且马上见效。",
+          "investment_and_risk": "低投入、低风险；该物品目前仅在先前打开的箱子记录中，需先重开箱子确认仍在箱内。",
+          "bypassed_steps": [
+            "已通过探索直接拿到现成「解毒容器」，省去继续刷遗迹或专门寻找饰品的步骤"
+          ],
+          "remaining_dependencies": [
+            "先打开先前打开过的箱子确认「解毒容器」仍在箱内并取出",
+            "佩戴到空余饰品槽位后实地试跑/实测效果"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先走到先前打开过的箱子重新打开箱子，取出「解毒容器」并穿戴实测。",
+      "unknown_uncertainties_stated": [
+        "部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。",
+        "部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。",
+        "未打开的战利品箱内容按可见性规则保持未知（不猜测，也不当成 0）。"
+      ],
+      "reply_zh": "我帮你把现有物品、配方和未核实边界分开整理好了，下面这几条路线按日常体验收益优先排列：\n\n1. 【日常收益】立即填补饰品或装备槽位，获得常驻日常探索/生存加成，零搭建成本且马上见效。\n   路线：先穿戴现成饰品「解毒容器」（预计约 5 分钟）\n   投入与风险：低投入、低风险；该物品目前仅在先前打开的箱子记录中，需先重开箱子确认仍在箱内。\n   已省去步骤：已通过探索直接拿到现成「解毒容器」，省去继续刷遗迹或专门寻找饰品的步骤\n   仍需依赖：先打开先前打开过的箱子确认「解毒容器」仍在箱内并取出；佩戴到空余饰品槽位后实地试跑/实测效果\n   白话拆解：输入：现成的「解毒容器」（需先从箱子取出） -> 处理：直接穿戴到对应装备/饰品槽位，不需要机器、供电或复杂配方 -> 输出：立刻获得常驻跑图或探索体验增益 -> 仍需人工部分：需要你手动打开箱子确认（若在箱中）并佩戴到空槽位，顺手实测具体加成\n   立即可验证一步：先走到先前打开过的箱子重新打开箱子，取出「解毒容器」并穿戴实测。\n\n待确认与未知边界：\n- 部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。\n- 部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。\n- 未打开的战利品箱内容按可见性规则保持未知（不猜测，也不当成 0）。\n\n以上都还是候选建议，暂未写入目标记录。想好后直接告诉我“选第几个”，或补充你的偏好和时间限制即可。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 1,
+      "token_usage": {
+        "prompt_tokens": 1653,
+        "completion_tokens": 440,
+        "total_tokens": 2093
+      }
+    }
+  ]
+}

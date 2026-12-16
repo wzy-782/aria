@@ -14,6 +14,7 @@ import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.IngredientAlternative;
+import com.aria.companion.protocol.InventoryAccountingRow;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.ItemUsageEntry;
@@ -24,6 +25,14 @@ import com.aria.companion.protocol.NativeModelProvider;
 import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.ObservedContainerRecord;
+import com.aria.companion.protocol.PersistedGoalRecord;
+import com.aria.companion.protocol.PlannedRouteCandidate;
+import com.aria.companion.protocol.PlanningCompanionId;
+import com.aria.companion.protocol.PlanningEvidenceItem;
+import com.aria.companion.protocol.PlanningGoalAction;
+import com.aria.companion.protocol.PlanningQueryBudget;
+import com.aria.companion.protocol.PlanningTurnBundle;
+import com.aria.companion.protocol.PlayerPreferenceProfile;
 import com.aria.companion.protocol.ProgressionEntry;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RecipeIngredientSpec;
@@ -31,6 +40,7 @@ import com.aria.companion.protocol.RecipeOutputSpec;
 import com.aria.companion.protocol.RecipeProcessMetadata;
 import com.aria.companion.protocol.RecipeRecord;
 import com.aria.companion.protocol.RecipeStageSpec;
+import com.aria.companion.protocol.RouteFeasibilityState;
 import com.aria.companion.protocol.VisibilityLevel;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -55,9 +65,12 @@ import java.net.http.HttpTimeoutException;
 import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -113,7 +126,11 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
     private static final int MAX_BUBBLE_CHARS = 64;
     private static final int MAX_ENCHANTMENTS_INCLUDED = 12;
     private static final int MAX_KNOWLEDGE_EVIDENCE_BYTES = 18_432;
+    private static final int MAX_PLANNING_CONTEXT_BYTES = PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES;
     private static final int MAX_CONTAINER_STACKS_INCLUDED = 27;
+    private static final int MAX_CITED_EVIDENCE_IDS_PARSED = 32;
+    private static final int MAX_RANKED_ROUTE_IDS_PARSED = 6;
+    private static final int MAX_IMMEDIATE_STEP_CHARS = 240;
     private static final Gson CONTEXT_GSON = new GsonBuilder()
             .disableHtmlEscaping()
             .serializeNulls()
@@ -742,7 +759,16 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         }
 
         AriaProtocolModels.UsageStats usage = parseUsageStats(root.get("usage"));
-        return new ParsedCompletion(extracted.dialogue, extracted.overheadBubble, resolvedModel, usage);
+        return new ParsedCompletion(
+                extracted.dialogue,
+                extracted.overheadBubble,
+                resolvedModel,
+                usage,
+                extracted.hasCitedEvidenceIds,
+                extracted.citedEvidenceIds,
+                extracted.rankedRouteIds,
+                extracted.immediateVerifiableStep,
+                extracted.parseGuardNotes);
     }
 
     private static String extractMessageContent(JsonObject message) {
@@ -780,7 +806,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
     private static ExtractedReply extractDialogueAndBubble(String rawContent, String apiKey) {
         String withoutThink = stripThinkBlocks(rawContent).trim();
         if (withoutThink.isEmpty()) {
-            return new ExtractedReply("", null);
+            return ExtractedReply.empty();
         }
 
         String candidateJson = stripMarkdownCodeFence(withoutThink);
@@ -792,13 +818,13 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                     if (obj.has("dialogue")) {
                         JsonElement dlgEl = obj.get("dialogue");
                         if (dlgEl == null || dlgEl.isJsonNull()) {
-                            return new ExtractedReply("", null);
+                            return ExtractedReply.empty();
                         }
                         if (dlgEl.isJsonPrimitive() && dlgEl.getAsJsonPrimitive().isString()) {
                             String dialogue = sanitizeDialogue(
                                     SecretRedactor.redact(dlgEl.getAsString(), apiKey));
                             if (dialogue.isEmpty()) {
-                                return new ExtractedReply("", null);
+                                return ExtractedReply.empty();
                             }
                             String bubble = null;
                             JsonElement bubbleEl = obj.get("overhead_bubble");
@@ -812,7 +838,41 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                                     bubble = cleanBubble;
                                 }
                             }
-                            return new ExtractedReply(dialogue, bubble);
+                            boolean hasCited = obj.has("cited_evidence_ids")
+                                    && obj.get("cited_evidence_ids").isJsonArray();
+                            List<String> citedIds = hasCited
+                                    ? extractStringList(
+                                            obj.getAsJsonArray("cited_evidence_ids"),
+                                            MAX_CITED_EVIDENCE_IDS_PARSED,
+                                            96,
+                                            apiKey)
+                                    : List.of();
+                            List<String> rankedRouteIds = obj.has("ranked_route_ids")
+                                            && obj.get("ranked_route_ids").isJsonArray()
+                                    ? extractStringList(
+                                            obj.getAsJsonArray("ranked_route_ids"),
+                                            MAX_RANKED_ROUTE_IDS_PARSED,
+                                            96,
+                                            apiKey)
+                                    : List.of();
+                            String immediateStep = "";
+                            JsonElement stepEl = obj.get("immediate_verifiable_step");
+                            if (stepEl != null
+                                    && stepEl.isJsonPrimitive()
+                                    && stepEl.getAsJsonPrimitive().isString()) {
+                                immediateStep = sanitizeSingleLine(
+                                        SecretRedactor.redact(stepEl.getAsString(), apiKey),
+                                        MAX_IMMEDIATE_STEP_CHARS);
+                            }
+                            List<String> parseGuardNotes = detectAttemptedIllegalJsonAction(obj);
+                            return new ExtractedReply(
+                                    dialogue,
+                                    bubble,
+                                    hasCited,
+                                    citedIds,
+                                    rankedRouteIds,
+                                    immediateStep,
+                                    parseGuardNotes);
                         }
                     }
                 }
@@ -823,10 +883,55 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
 
         String plainDialogue = sanitizeDialogue(SecretRedactor.redact(withoutThink, apiKey));
         if (plainDialogue.isEmpty()) {
-            return new ExtractedReply("", null);
+            return ExtractedReply.empty();
         }
         String derivedBubble = deriveOverheadBubble(plainDialogue);
-        return new ExtractedReply(plainDialogue, derivedBubble);
+        return new ExtractedReply(plainDialogue, derivedBubble, false, List.of(), List.of(), "", List.of());
+    }
+
+    private static List<String> extractStringList(JsonArray arr, int maxItems, int maxChars, String apiKey) {
+        if (arr == null || arr.isEmpty()) {
+            return List.of();
+        }
+        Set<String> items = new LinkedHashSet<>();
+        for (JsonElement el : arr) {
+            if (items.size() >= maxItems) {
+                break;
+            }
+            if (el != null && el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) {
+                String clean = sanitizeSingleLine(SecretRedactor.redact(el.getAsString(), apiKey), maxChars);
+                if (!clean.isEmpty()) {
+                    items.add(clean);
+                }
+            }
+        }
+        return List.copyOf(items);
+    }
+
+    private static List<String> detectAttemptedIllegalJsonAction(JsonObject obj) {
+        List<String> notes = new ArrayList<>();
+        JsonElement actionEl = obj.get("action");
+        if (actionEl != null && actionEl.isJsonObject()) {
+            JsonElement typeEl = actionEl.getAsJsonObject().get("type");
+            if (typeEl != null && typeEl.isJsonPrimitive() && typeEl.getAsJsonPrimitive().isString()) {
+                String type = typeEl.getAsString().trim();
+                if (!type.isEmpty() && !"NONE".equalsIgnoreCase(type)) {
+                    notes.add("model_json_action_ignored:" + sanitizeSingleLine(type, 32));
+                }
+            }
+        } else if (actionEl != null && actionEl.isJsonPrimitive() && actionEl.getAsJsonPrimitive().isString()) {
+            String type = actionEl.getAsString().trim();
+            if (!type.isEmpty() && !"NONE".equalsIgnoreCase(type)) {
+                notes.add("model_json_action_ignored:" + sanitizeSingleLine(type, 32));
+            }
+        }
+        JsonElement cmdEl = obj.get("command");
+        if (cmdEl != null && cmdEl.isJsonPrimitive() && cmdEl.getAsJsonPrimitive().isString()) {
+            if (!cmdEl.getAsString().isBlank()) {
+                notes.add("model_json_command_ignored");
+            }
+        }
+        return notes.isEmpty() ? List.of() : List.copyOf(notes);
     }
 
     private static AriaProtocolModels.UsageStats parseUsageStats(JsonElement usageEl) {
@@ -961,7 +1066,73 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             appendKnowledgeEvidenceRefs(request.requestId(), nowMs, bundle, response.evidence);
         }
 
+        PlanningTurnBundle planning = request.planningContext();
+        if (planning != null && planning.planningActive()) {
+            PlanningCompanionId companion = PlanningCompanionId.fromId(planning.companionId());
+            response.speaker = companion.displayName();
+            response.planningResult = buildCandidatePlanningResult(planning, parsed, response);
+        }
+
         return response;
+    }
+
+    private static PlanningTurnBundle buildCandidatePlanningResult(
+            PlanningTurnBundle authoritative,
+            ParsedCompletion parsed,
+            AriaProtocolModels.CompanionReplyResponse response) {
+        List<String> extraNotes = new ArrayList<>(parsed.parseGuardNotes);
+        List<PlannedRouteCandidate> candidateRoutes = authoritative.proposedRoutes();
+
+        if (!parsed.rankedRouteIds.isEmpty()
+                && authoritative.goalAction() == PlanningGoalAction.PROPOSE_ONLY
+                && !authoritative.proposedRoutes().isEmpty()) {
+            Map<String, PlannedRouteCandidate> byId = new LinkedHashMap<>();
+            for (PlannedRouteCandidate route : authoritative.proposedRoutes()) {
+                byId.put(route.routeId(), route);
+            }
+            List<PlannedRouteCandidate> reordered = new ArrayList<>(authoritative.proposedRoutes().size());
+            Set<String> seen = new LinkedHashSet<>();
+            for (String rawRid : parsed.rankedRouteIds) {
+                String norm = normalizeRouteSlug(rawRid);
+                PlannedRouteCandidate matched = byId.get(norm);
+                if (matched != null) {
+                    if (seen.add(norm)) {
+                        reordered.add(matched.withDisplayOrdinal(reordered.size() + 1));
+                    }
+                } else {
+                    extraNotes.add("ignored_unknown_route_id:" + sanitizeSingleLine(rawRid, 64));
+                }
+            }
+            if (!reordered.isEmpty()) {
+                for (PlannedRouteCandidate remaining : authoritative.proposedRoutes()) {
+                    if (seen.add(remaining.routeId())) {
+                        reordered.add(remaining.withDisplayOrdinal(reordered.size() + 1));
+                    }
+                }
+                candidateRoutes = List.copyOf(reordered);
+            }
+        }
+
+        List<String> candidateCitations = (parsed.hasCitedEvidenceIds && !parsed.citedEvidenceIds.isEmpty())
+                ? parsed.citedEvidenceIds
+                : null;
+        int observedCalls = response.usage != null ? Math.max(1, response.usage.inferenceRequests) : 1;
+        return authoritative.withVerifiedOutcome(
+                candidateCitations,
+                candidateRoutes,
+                response.dialogue,
+                response.overheadBubble,
+                parsed.immediateVerifiableStep,
+                authoritative.unknownUncertaintiesStated(),
+                observedCalls,
+                extraNotes);
+    }
+
+    private static String normalizeRouteSlug(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        return raw.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]+", "-").replaceAll("^-+|-+$", "");
     }
 
     private static JsonObject buildTurnRequestPayload(CloudProviderConfig config, NativeTurnRequest request) {
@@ -972,7 +1143,11 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         JsonArray messages = new JsonArray();
         JsonObject systemMsg = new JsonObject();
         systemMsg.addProperty("role", "system");
-        systemMsg.addProperty("content", SYSTEM_PROMPT);
+        PlanningTurnBundle planning = request.planningContext();
+        String systemPrompt = (planning != null && planning.planningActive())
+                ? buildPlanningSystemPrompt(planning)
+                : SYSTEM_PROMPT;
+        systemMsg.addProperty("content", systemPrompt);
         messages.add(systemMsg);
 
         JsonObject userMsg = new JsonObject();
@@ -982,6 +1157,23 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
 
         root.add("messages", messages);
         return root;
+    }
+
+    private static String buildPlanningSystemPrompt(PlanningTurnBundle planning) {
+        PlanningCompanionId companion = PlanningCompanionId.fromId(planning.companionId());
+        String basePrompt = SYSTEM_PROMPT.replace(
+                "你是 Minecraft 冒险旅伴 Aria，",
+                "你是 Minecraft 冒险旅伴 " + companion.displayName() + "，");
+        return basePrompt
+                + "\n动态冒险规划规则：\n"
+                + "1. 仅以当前旅伴「" + companion.displayName() + "」身份回应，绝不提及或串台到其他旅伴名字。\n"
+                + "2. 解释候选路线时先说明对日常游玩的实际好处，再说明投入/风险、已跳过的步骤、剩余依赖与一个可立即验证的下一步。\n"
+                + "3. 严格遵守 planning_context 中的玩家偏好、时间限制与已拒绝建议；不要把 PARTIAL 配方、仅持有未摆放机器或未验证供能/热源的路线说成现在可直接运行。\n"
+                + "4. Java 拥有库存计数、可见性、goal_action、persisted_goal_id 与只读行动的唯一权威；不要在 dialogue 正文中暴露原始内部编号（如 ev- 编号、VERIFIED_CURRENT、HISTORICAL_OBSERVATION、component_signature）。\n"
+                + "5. 仅引用 planning_context.active_evidence 中存在的 evidence_id。\n"
+                + "6. 请优先输出纯 JSON 对象：{\"dialogue\":\"自然简明的中文回答\",\"overhead_bubble\":\"不超过24字的简短头顶气泡\","
+                + "\"cited_evidence_ids\":[\"仅限active_evidence中的ID\"],\"ranked_route_ids\":[\"按推荐顺序排列的已知route_id\"],"
+                + "\"immediate_verifiable_step\":\"一个可立即验证的下一步\"}；若无法输出全部字段，也可仅输出 {\"dialogue\":\"...\",\"overhead_bubble\":\"...\"} 或纯文本。";
     }
 
     private static JsonObject buildConnectionProbePayload(CloudProviderConfig config) {
@@ -1074,7 +1266,269 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             context.add("knowledge_evidence", serializeBoundedKnowledgeEvidence(knowledge));
         }
 
+        PlanningTurnBundle planning = request.planningContext();
+        if (planning != null && planning.planningActive()) {
+            context.add("planning_context", serializeBoundedPlanningContext(planning));
+        }
+
         return CONTEXT_GSON.toJson(context);
+    }
+
+    private static JsonObject serializeBoundedPlanningContext(PlanningTurnBundle planning) {
+        int byteCap = Math.min(MAX_PLANNING_CONTEXT_BYTES, planning.budget().maxContextBytes());
+        JsonObject full = serializePlanningContext(planning, 0);
+        if (utf8ByteLength(full) <= byteCap) {
+            return full;
+        }
+        JsonObject compact = serializePlanningContext(planning, 1);
+        compact.addProperty("budget_trimmed", true);
+        if (utf8ByteLength(compact) <= byteCap) {
+            return compact;
+        }
+        JsonObject minimal = serializePlanningContext(planning, 2);
+        minimal.addProperty("budget_trimmed", true);
+        if (utf8ByteLength(minimal) <= byteCap) {
+            return minimal;
+        }
+        return trimPlanningContextToByteCap(minimal, byteCap);
+    }
+
+    private static JsonObject serializePlanningContext(PlanningTurnBundle planning, int tier) {
+        // tier 0 = full bounded, tier 1 = compact, tier 2 = minimal
+        JsonObject root = new JsonObject();
+        root.addProperty("companion_id", planning.companionId());
+        root.addProperty("planning_intent", sanitizeSingleLine(planning.planningIntent(), 64));
+        root.addProperty("goal_action", planning.goalAction().wireValue());
+        if (planning.persistedGoalId() != null) {
+            root.addProperty("persisted_goal_id", sanitizeSingleLine(planning.persistedGoalId(), 96));
+        }
+
+        root.add("preferences", serializePreferences(planning.preferences(), tier));
+
+        if (!planning.activeGoals().isEmpty()) {
+            JsonArray goals = new JsonArray();
+            int cap = tier == 0 ? 6 : (tier == 1 ? 3 : 2);
+            for (int i = 0; i < Math.min(cap, planning.activeGoals().size()); i++) {
+                goals.add(serializePersistedGoal(planning.activeGoals().get(i), tier));
+            }
+            root.add("active_goals", goals);
+        }
+
+        if (!planning.inventoryAccounting().isEmpty()) {
+            JsonArray accounting = new JsonArray();
+            int cap = tier == 0 ? 16 : (tier == 1 ? 8 : 5);
+            for (int i = 0; i < Math.min(cap, planning.inventoryAccounting().size()); i++) {
+                accounting.add(serializeInventoryAccountingRow(planning.inventoryAccounting().get(i), tier));
+            }
+            root.add("inventory_accounting", accounting);
+        }
+
+        if (!planning.proposedRoutes().isEmpty()) {
+            JsonArray routes = new JsonArray();
+            int cap = Math.min(PlanningTurnBundle.MAX_PROPOSED_ROUTES, planning.proposedRoutes().size());
+            for (int i = 0; i < cap; i++) {
+                routes.add(serializePlannedRoute(planning.proposedRoutes().get(i), tier));
+            }
+            root.add("proposed_routes", routes);
+        }
+
+        if (!planning.activeEvidence().isEmpty()) {
+            JsonArray evidence = new JsonArray();
+            int cap = tier == 0 ? PlanningTurnBundle.MAX_ACTIVE_EVIDENCE : (tier == 1 ? 12 : 6);
+            for (int i = 0; i < Math.min(cap, planning.activeEvidence().size()); i++) {
+                evidence.add(serializePlanningEvidenceSummary(planning.activeEvidence().get(i), tier));
+            }
+            root.add("active_evidence", evidence);
+        }
+
+        addStringArrayIfNonEmpty(
+                root,
+                "unknown_uncertainties",
+                planning.unknownUncertaintiesStated(),
+                tier == 0 ? 12 : 6,
+                tier == 2 ? 80 : 120);
+
+        if (!planning.immediateVerifiableStep().isEmpty()) {
+            root.addProperty(
+                    "immediate_verifiable_step",
+                    sanitizeSingleLine(planning.immediateVerifiableStep(), tier == 2 ? 120 : 180));
+        }
+        return root;
+    }
+
+    private static JsonObject serializePreferences(PlayerPreferenceProfile prefs, int tier) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("companion_id", prefs.companionId());
+        addNullableInt(obj, "time_limit_minutes", prefs.timeLimitMinutes());
+        obj.addProperty("preference_provenance", sanitizeSingleLine(prefs.preferenceProvenance(), 32));
+        addStringArrayIfNonEmpty(obj, "stated_preferences", prefs.statedPreferences(), tier == 2 ? 4 : 8, 96);
+        if (!prefs.rejectedSuggestions().isEmpty()) {
+            JsonArray rejected = new JsonArray();
+            int cap = Math.min(prefs.rejectedSuggestions().size(), tier == 2 ? 3 : 8);
+            for (int i = 0; i < cap; i++) {
+                PlayerPreferenceProfile.RejectedSuggestionRecord rec = prefs.rejectedSuggestions().get(i);
+                JsonObject rObj = new JsonObject();
+                if (!rec.routeId().isEmpty()) {
+                    rObj.addProperty("route_id", sanitizeSingleLine(rec.routeId(), 64));
+                }
+                if (!rec.suggestion().isEmpty()) {
+                    rObj.addProperty("suggestion", sanitizeSingleLine(rec.suggestion(), 80));
+                }
+                if (tier < 2 && !rec.reason().isEmpty()) {
+                    rObj.addProperty("reason", sanitizeSingleLine(rec.reason(), 80));
+                }
+                rejected.add(rObj);
+            }
+            obj.add("rejected_suggestions", rejected);
+        }
+        if (tier < 2 && !prefs.familiarity().isEmpty()) {
+            JsonArray fam = new JsonArray();
+            int cap = Math.min(prefs.familiarity().size(), 8);
+            for (int i = 0; i < cap; i++) {
+                PlayerPreferenceProfile.FamiliarityEntry entry = prefs.familiarity().get(i);
+                JsonObject fObj = new JsonObject();
+                fObj.addProperty("domain", sanitizeSingleLine(entry.domain(), 48));
+                fObj.addProperty("level", sanitizeSingleLine(entry.level(), 24));
+                fObj.addProperty("source", sanitizeSingleLine(entry.source(), 24));
+                fam.add(fObj);
+            }
+            obj.add("familiarity", fam);
+        }
+        return obj;
+    }
+
+    private static JsonObject serializePersistedGoal(PersistedGoalRecord goal, int tier) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("goal_id", sanitizeSingleLine(goal.goalId(), 80));
+        obj.addProperty("route_id", sanitizeSingleLine(goal.routeId(), 80));
+        obj.addProperty("title", sanitizeSingleLine(goal.title(), 96));
+        obj.addProperty("status", goal.status().wireValue());
+        obj.addProperty("selected_by_player", goal.selectedByPlayer());
+        if (tier < 2 && !goal.rationale().isEmpty()) {
+            obj.addProperty("rationale", sanitizeSingleLine(goal.rationale(), 140));
+        }
+        if (!goal.nextStep().isEmpty()) {
+            obj.addProperty("next_step", sanitizeSingleLine(goal.nextStep(), 120));
+        }
+        if (!goal.pauseReason().isEmpty()) {
+            obj.addProperty("pause_reason", sanitizeSingleLine(goal.pauseReason(), 96));
+        }
+        addStringArrayIfNonEmpty(obj, "gaps", goal.gaps(), tier == 2 ? 3 : 6, 80);
+        return obj;
+    }
+
+    private static JsonObject serializeInventoryAccountingRow(InventoryAccountingRow row, int tier) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("item_id", sanitizeSingleLine(row.itemId(), 100));
+        if (tier < 2 || !"plain".equals(row.componentSignature())) {
+            obj.addProperty("component_signature", sanitizeSingleLine(row.componentSignature(), 80));
+        }
+        addNullableInt(obj, "counted_carried", row.countedCarried());
+        addNullableInt(obj, "counted_accessible", row.countedAccessible());
+        addNullableInt(obj, "counted_historical", row.countedHistorical());
+        obj.addProperty("treated_as_unknown", row.treatedAsUnknown());
+        addStringArrayIfNonEmpty(obj, "unknown_reasons", row.unknownReasons(), 4, 80);
+        return obj;
+    }
+
+    private static JsonObject serializePlannedRoute(PlannedRouteCandidate route, int tier) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("route_id", sanitizeSingleLine(route.routeId(), 80));
+        obj.addProperty("display_ordinal", route.displayOrdinal());
+        obj.addProperty("title", sanitizeSingleLine(route.title(), 96));
+        obj.addProperty("orientation", sanitizeSingleLine(route.orientation(), 32));
+        obj.addProperty("daily_gameplay_benefit", sanitizeSingleLine(route.dailyGameplayBenefit(), tier == 2 ? 96 : 180));
+        obj.addProperty("investment_and_risk", sanitizeSingleLine(route.investmentAndRisk(), tier == 2 ? 80 : 140));
+        addStringArrayIfNonEmpty(obj, "target_items_or_devices", route.targetItemsOrDevices(), tier == 2 ? 3 : 6, 80);
+        addStringArrayIfNonEmpty(obj, "bypassed_steps", route.bypassedSteps(), tier == 2 ? 2 : 5, 96);
+        addStringArrayIfNonEmpty(obj, "remaining_dependencies", route.remainingDependencies(), tier == 2 ? 3 : 6, 96);
+        obj.addProperty(
+                "immediate_verifiable_step",
+                sanitizeSingleLine(route.immediateVerifiableStep(), tier == 2 ? 96 : 160));
+        if (route.estimatedMinutes() != null) {
+            obj.addProperty("estimated_minutes", route.estimatedMinutes());
+        }
+        obj.addProperty("feasible_now", route.feasibleNow());
+        obj.add("feasibility", serializeFeasibility(route.feasibility()));
+        addStringArrayIfNonEmpty(obj, "supporting_evidence_ids", route.supportingEvidenceIds(), 8, 64);
+        if (tier == 0 && !route.teachingBreakdownZh().isEmpty()) {
+            obj.addProperty("teaching_breakdown_zh", sanitizeSingleLine(route.teachingBreakdownZh(), 220));
+        }
+        return obj;
+    }
+
+    private static JsonObject serializeFeasibility(RouteFeasibilityState state) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("has_recipe", state.hasRecipe());
+        obj.addProperty("recipe_support_level", state.recipeSupportLevel().name());
+        obj.addProperty("materials_status", state.materialsStatus().name());
+        obj.addProperty("machine_held_status", state.machineHeldStatus().name());
+        obj.addProperty("machine_placed_status", state.machinePlacedStatus().name());
+        obj.addProperty("power_available_status", state.powerAvailableStatus().name());
+        obj.addProperty("ready_to_run_now_status", state.readyToRunNowStatus().name());
+        obj.addProperty("requires_machine_or_facility", state.requiresMachineOrFacility());
+        obj.addProperty("requires_power_or_heat", state.requiresPowerOrHeat());
+        obj.addProperty("consumable_bypass_only_once", state.consumableBypassOnlyOnce());
+        return obj;
+    }
+
+    private static JsonObject serializePlanningEvidenceSummary(PlanningEvidenceItem item, int tier) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("evidence_id", sanitizeSingleLine(item.evidenceId(), 64));
+        obj.addProperty("kind", sanitizeSingleLine(item.kind(), 40));
+        obj.addProperty("status", item.status().name());
+        if (tier < 2) {
+            if (item.observedAtMs() != null) {
+                obj.addProperty("observed_at_ms", item.observedAtMs());
+            } else {
+                obj.add("observed_at_ms", JsonNull.INSTANCE);
+            }
+            if (item.freshnessMs() != null) {
+                obj.addProperty("freshness_ms", item.freshnessMs());
+            } else {
+                obj.add("freshness_ms", JsonNull.INSTANCE);
+            }
+            if (!item.source().isEmpty()) {
+                obj.addProperty("source", sanitizeSingleLine(item.source(), 64));
+            }
+        }
+        obj.addProperty("summary", sanitizeSingleLine(item.summary(), tier == 0 ? 160 : (tier == 1 ? 96 : 64)));
+        obj.addProperty("untrusted", item.untrusted());
+        if (!item.unknownReason().isEmpty()) {
+            obj.addProperty("unknown_reason", sanitizeSingleLine(item.unknownReason(), 80));
+        }
+        return obj;
+    }
+
+    private static JsonObject trimPlanningContextToByteCap(JsonObject minimal, int byteCap) {
+        String[] shrinkOrder = {"active_evidence", "inventory_accounting", "active_goals", "unknown_uncertainties"};
+        for (String key : shrinkOrder) {
+            while (utf8ByteLength(minimal) > byteCap && minimal.has(key) && minimal.get(key).isJsonArray()) {
+                JsonArray arr = minimal.getAsJsonArray(key);
+                if (arr.isEmpty()) {
+                    minimal.remove(key);
+                    break;
+                }
+                arr.remove(arr.size() - 1);
+            }
+        }
+        if (utf8ByteLength(minimal) > byteCap && minimal.has("proposed_routes")) {
+            JsonArray routes = minimal.getAsJsonArray("proposed_routes");
+            while (utf8ByteLength(minimal) > byteCap && routes.size() > 1) {
+                routes.remove(routes.size() - 1);
+            }
+        }
+        if (utf8ByteLength(minimal) > byteCap) {
+            minimal.remove("preferences");
+        }
+        if (utf8ByteLength(minimal) > byteCap) {
+            minimal.remove("proposed_routes");
+        }
+        return minimal;
+    }
+
+    private static int utf8ByteLength(JsonObject obj) {
+        return CONTEXT_GSON.toJson(obj).getBytes(StandardCharsets.UTF_8).length;
     }
 
     private static void appendKnowledgeEvidenceRefs(
@@ -1938,23 +2392,57 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         }
     }
 
-    private record ExtractedReply(String dialogue, String overheadBubble) {}
+    private record ExtractedReply(
+            String dialogue,
+            String overheadBubble,
+            boolean hasCitedEvidenceIds,
+            List<String> citedEvidenceIds,
+            List<String> rankedRouteIds,
+            String immediateVerifiableStep,
+            List<String> parseGuardNotes) {
+        private static ExtractedReply empty() {
+            return new ExtractedReply("", null, false, List.of(), List.of(), "", List.of());
+        }
+    }
 
     static final class ParsedCompletion {
         final String dialogue;
         final String overheadBubble;
         final String resolvedModel;
         final AriaProtocolModels.UsageStats usage;
+        final boolean hasCitedEvidenceIds;
+        final List<String> citedEvidenceIds;
+        final List<String> rankedRouteIds;
+        final String immediateVerifiableStep;
+        final List<String> parseGuardNotes;
 
         ParsedCompletion(
                 String dialogue,
                 String overheadBubble,
                 String resolvedModel,
                 AriaProtocolModels.UsageStats usage) {
+            this(dialogue, overheadBubble, resolvedModel, usage, false, List.of(), List.of(), "", List.of());
+        }
+
+        ParsedCompletion(
+                String dialogue,
+                String overheadBubble,
+                String resolvedModel,
+                AriaProtocolModels.UsageStats usage,
+                boolean hasCitedEvidenceIds,
+                List<String> citedEvidenceIds,
+                List<String> rankedRouteIds,
+                String immediateVerifiableStep,
+                List<String> parseGuardNotes) {
             this.dialogue = dialogue;
             this.overheadBubble = overheadBubble;
             this.resolvedModel = resolvedModel;
             this.usage = usage;
+            this.hasCitedEvidenceIds = hasCitedEvidenceIds;
+            this.citedEvidenceIds = citedEvidenceIds == null ? List.of() : List.copyOf(citedEvidenceIds);
+            this.rankedRouteIds = rankedRouteIds == null ? List.of() : List.copyOf(rankedRouteIds);
+            this.immediateVerifiableStep = immediateVerifiableStep == null ? "" : immediateVerifiableStep;
+            this.parseGuardNotes = parseGuardNotes == null ? List.of() : List.copyOf(parseGuardNotes);
         }
     }
 
