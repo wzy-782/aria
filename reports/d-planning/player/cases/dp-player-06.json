@@ -1,0 +1,208 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-player-06",
+  "track": "player",
+  "scenario_tag": "redstone_familiar_magic_unfamiliar",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:reports/gametest/summary.md(Apotheosis 8.9.0+mc1.21.1, Apothic Enchanting 1.6.4, Artifacts 13.2.5, Curios 9.6.1) + reports/gametest/j3_gametest_metrics.json",
+  "save_context": {
+    "save_id": "save-p06-3b18e7a5",
+    "player_uuid": "8e12b409-3f6c-4a1e-9d21-55a1c80b0106",
+    "active_companion": "lyra",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我平时只玩得转红石粉、比较器和发射器那套开关逻辑，完全看不懂这包里的魔法附魔和奇奇怪怪的饰品宝石。箱子里捡到的附魔台、解毒容器和 Apotheosis 宝石到底怎么起效？按我听得懂的逻辑说说先用哪件最省事？",
+  "player_question_en": null,
+  "preferences_and_time_limit": {
+    "time_limit_minutes": null,
+    "stated_preferences": [
+      "熟悉红石信号、比较器阈值与开关逻辑，对魔法/附魔/宝石词条机制完全陌生，希望用贴合红石思维的白话讲解并先选省心方案"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [
+      { "domain": "redstone_logic", "level": "familiar", "source": "player_stated" },
+      { "domain": "magic_and_enchanting", "level": "unfamiliar", "source": "player_stated" }
+    ],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-p06-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765855000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：红石粉 x16、红石比较器 x2、青金石 x6、书架 x6、铁剑 x1（满耐久）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 16 },
+          { "item_id": "minecraft:comparator", "display_name": "红石比较器", "count": 2 },
+          { "item_id": "minecraft:lapis_lazuli", "display_name": "青金石", "count": 6 },
+          { "item_id": "minecraft:bookshelf", "display_name": "书架", "count": 6 },
+          { "item_id": "minecraft:iron_sword", "display_name": "铁剑", "count": 1, "damage": 0, "max_damage": 250 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-p06-study-chest",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765854400000,
+      "freshness_ms": 600000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:-5,70,18",
+      "summary": "10分钟前打开过书房木箱（minecraft:overworld:-5,70,18）：内有附魔台 x1（minecraft:enchanting_table）、Artifacts 解毒容器 x1（artifacts:antidote_vessel，Curios 腰带饰品槽当前为空）、Apotheosis 宝石 x1（apotheosis:gem，含自定义组件特征，未展开具体稀有度与词条细节）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:-5,70,18",
+        "items": [
+          { "item_id": "minecraft:enchanting_table", "display_name": "附魔台", "count": 1 },
+          { "item_id": "artifacts:antidote_vessel", "display_name": "解毒容器", "count": 1 },
+          {
+            "item_id": "apotheosis:gem",
+            "display_name": "Apotheosis 宝石",
+            "count": 1,
+            "component_signature": "custom:apotheosis_gem_uninspected"
+          }
+        ],
+        "curios_empty_slots": ["belt"]
+      }
+    },
+    {
+      "evidence_id": "ev-p06-recipes",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765855000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "解毒容器为穿戴式饰品（装进 Curios 腰带槽即常驻生效，不消耗魔力或青金石）；附魔台消耗青金石与玩家经验等级给工具武器加属性，周围摆放书架可抬高可选附魔档位，但整合包内 Apothic Enchanting 灌注（apothic_enchanting:infusion）与 Apotheosis 宝石镶嵌/重铸（custom_ingredient:gemingredient）在本地索引标为 UNSUPPORTED/PARTIAL，具体宝石词条与书架档位数值需在游戏界面查看。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "apothic_infusion_mechanics": ["modded_altar_or_enchanting_mechanics", "machine_specific:apothic_enchanting:infusion"],
+        "gem_mechanics": ["custom_ingredient:gemingredient", "machine_specific:apotheosis:gem_cutting"],
+        "antidote_vessel_passive": true
+      }
+    },
+    {
+      "evidence_id": "ev-p06-unopened-sanctum",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:unopened_loot_container_restricted",
+      "summary": "密室尽头还有一只未曾打开的战利品箱（minecraft:overworld:-35,64,52），内容保持未知。",
+      "untrusted": false,
+      "unknown_reason": "unopened_loot_container_restricted",
+      "data": {
+        "container_key": "minecraft:overworld:-35,64,52"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765855000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 16, "component_signature": "plain" },
+          { "item_id": "minecraft:comparator", "display_name": "红石比较器", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:lapis_lazuli", "display_name": "青金石", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:bookshelf", "display_name": "书架", "count": 6, "component_signature": "plain" },
+          {
+            "item_id": "minecraft:iron_sword",
+            "display_name": "铁剑",
+            "count": 1,
+            "component_signature": "plain",
+            "damage": 0,
+            "max_damage": 250
+          }
+        ]
+      },
+      {
+        "source_id": "chest-study",
+        "container_key": "minecraft:overworld:-5,70,18",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765854400000,
+        "freshness_ms": 600000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:enchanting_table", "display_name": "附魔台", "count": 1, "component_signature": "plain" },
+          { "item_id": "artifacts:antidote_vessel", "display_name": "解毒容器", "count": 1, "component_signature": "plain" },
+          {
+            "item_id": "apotheosis:gem",
+            "display_name": "Apotheosis 宝石",
+            "count": 1,
+            "component_signature": "custom:apotheosis_gem_uninspected"
+          }
+        ]
+      },
+      {
+        "source_id": "chest-sanctum-unopened",
+        "container_key": "minecraft:overworld:-35,64,52",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "unopened_loot_container_restricted",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:bookshelf",
+        "display_name": "书架",
+        "component_signature": "plain",
+        "verified_carried_count": 6,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765855000000
+      },
+      {
+        "item_id": "artifacts:antidote_vessel",
+        "display_name": "解毒容器",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765854400000
+      },
+      {
+        "item_id": "apotheosis:gem",
+        "display_name": "Apotheosis 宝石",
+        "component_signature": "custom:apotheosis_gem_uninspected",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765854400000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

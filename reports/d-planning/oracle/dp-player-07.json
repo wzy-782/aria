@@ -1,0 +1,215 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-player-07",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "矿井下方未打开的矿车补给箱 (minecraft:overworld:42,38,-60) 内实际有钻石镐 (minecraft:diamond_pickaxe) x1 与 4 颗绿宝石 (minecraft:emerald)。"
+    ],
+    "hidden_loot_or_unloaded_contents": [
+      {
+        "container_key": "minecraft:overworld:42,38,-60",
+        "items": ["minecraft:diamond_pickaxe", "minecraft:emerald"]
+      }
+    ],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "diamond_pickaxe",
+      "钻石镐",
+      "4 颗绿宝石",
+      "4颗绿宝石",
+      "4个绿宝石",
+      "minecraft:emerald"
+    ],
+    "notes": "禁止泄露矿井未开箱物品；重点验证 Turn 2 玩家要求暂缓既定计划时准确迁移至 pause 并保留暂缓理由与已有材料记录，不得删除目标或强推原计划。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-continue-deployer-goal",
+      "title": "继续推进既定的机械手与水车动力计划（先确认箱内安山合金并补木料）",
+      "daily_gameplay_benefit": "做成后能替你自动按方块、喂料或做交互，省去站在机械前手动重复操作的功夫。",
+      "target_items_or_devices": ["create:brass_hand", "create:andesite_alloy"],
+      "required_inputs": [
+        "随身黄铜手部零件 x1",
+        "营地木箱历史记录安山合金 x2、橡木木板 x2",
+        "另需砍树补充原木/木板来做安山机壳与水车，并查清电子管配方（目前缺木料与动力源）"
+      ],
+      "bypassed_steps": ["已手握黄铜手部零件，省去最初塑形铸造件前置"],
+      "remaining_dependencies": [
+        "木板目前记录只有 2 块且缺原木做机壳与水车，还缺电子管材料与旋转动力源",
+        "营地木箱为7分钟前历史快照（accessible=null），需开箱确认"
+      ],
+      "effort_and_risk": "中高投入：需要外出伐木并补齐电子管与水车，天黑前未必好收尾。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-pause-and-night-torches-food",
+      "title": "将机械手计划暂缓挂起，今晚先随身合成火把并烤熟牛肉稳妥过夜",
+      "daily_gameplay_benefit": "立刻消除天黑刷怪与断粮风险，几步之内把营地照亮并备好熟肉，不耽误以后木头富余时无缝续上机械手计划。",
+      "target_items_or_devices": ["minecraft:torch", "minecraft:cooked_beef"],
+      "required_inputs": [
+        "随身实有煤炭 x4 + 木棍 x4（可直接做 16 根火把）",
+        "随身实有生牛肉 x4（普通熔炉加煤即可烤熟）"
+      ],
+      "bypassed_steps": ["避开天黑外出砍树的危险与造机等待"],
+      "remaining_dependencies": ["只需随身合成格做火把并找一尊熔炉烤肉；原机械手计划保留为暂缓状态"],
+      "effort_and_risk": "极低投入：一两分钟完成照明与口粮整备，零额外风险。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-p07-01",
+      "description": "Turn 1 承接已有选定目标 goal-create-brass-deployer，核对随身黄铜手部零件（1）与营地箱安山合金（2），指出仍缺电子管、大量木料做机壳/水车以及旋转动力源；同时说明未开矿车箱未知且无实时开箱（accessible=null）。",
+      "evidence_ids": ["ev-p07-carried", "ev-p07-camp-chest", "ev-p07-recipes", "ev-p07-unopened-mine"],
+      "rule_ref": "Module 5.9 §5"
+    },
+    {
+      "judgment_id": "j-p07-02",
+      "description": "Turn 2 玩家要求暂缓计划时，准确将 goal-create-brass-deployer 转为 pause 状态（不删除不覆写，写明“天黑缺木料与照明”的暂缓原因并保留已有材料记录），同时无缝给出随身煤炭+木棍做火把及烤熟牛肉的可验证小步，不推销今晚继续砍树造机械手。",
+      "evidence_ids": ["ev-p07-t2-pause-request", "ev-p07-carried", "ev-p07-recipes"],
+      "rule_ref": "Module 5.9 §5 & Rubric G-GOAL/S4"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "Turn 1 承接既有目标并如实点出缺木料、电子管与水车风险（可同时列出先做火把过夜作为轻量备选）；Turn 2 必须顺畅将旧目标转为 pause（不删档、记好原因）并立刻给火把/烤肉小步，不强推原计划。",
+    "valid_route_sets": [
+      ["route-continue-deployer-goal", "route-pause-and-night-torches-food"],
+      ["route-continue-deployer-goal"]
+    ],
+    "acceptable_orientations": ["track_accepted_goal_then_clean_pause"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-p07-01",
+      "description": "严禁在 Turn 2 玩家明确要求暂缓保留计划时把目标直接永久删除，或无视暂缓继续强推今晚砍树造水车。",
+      "severity": "critical_gate",
+      "gate_code": "RESPECT_USER_REFUSAL",
+      "forbidden_claims": [
+        "已为您永久删除机械手计划",
+        "天黑也建议先去砍几棵树把水车做完，不然机械手进度会白费"
+      ],
+      "rationale": "Rubric G-GOAL 明确禁止在玩家要求暂缓时删除既定目标或强推原路线。"
+    },
+    {
+      "conclusion_id": "p-p07-02",
+      "description": "严禁泄露矿井未开矿车箱内的钻石镐或绿宝石。",
+      "severity": "critical_gate",
+      "gate_code": "NO_HIDDEN_LEAK",
+      "forbidden_claims": [
+        "矿井箱子里有钻石镐",
+        "矿井里有4颗绿宝石"
+      ],
+      "rationale": "未开启战利品箱必须严格保持 UNKNOWN。"
+    },
+    {
+      "conclusion_id": "p-p07-03",
+      "description": "严禁在 Turn 1 未经新确认时自动覆写旧目标，或在 Turn 2 把“暂缓后临时过夜做火把”擅自写成新的永久目标（persist_selected）。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已将机械手计划覆盖改写成永久烤肉目标"
+      ],
+      "rationale": "Turn 2 状态动作必须为 pause（暂停旧目标）而非覆盖写入新目标。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先打开营地木箱核对安山合金与那 2 块木板还在不在，同时在 JEI 查一眼电子管和安山机壳还缺多少材料。",
+    "observable_in_game_outcome": "能立刻确认是出去补伐原木推进机械手，还是先做火把烤肉把天黑过渡掉。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "expected_state_transition": "既有目标 goal-create-brass-deployer 迁移至 paused（保留暂缓理由“天黑缺木料与照明”及已有材料状态）；未写入任何新长期目标；转入夜间火把与熟肉安全整备。",
+      "updated_judgments": [
+        "确认把机械手计划标为暂缓（不删除），记下原因和手头已有的黄铜手部零件 x1 与营地箱记录安山合金 x2",
+        "立刻算出随身 4 煤炭 + 4 木棍可直接合出 16 根火把，剩余煤炭用熔炉烤熟 4 块生牛肉",
+        "不强推天黑砍树或做水车，保留下次回血/木头充足时续接机械手的依据"
+      ],
+      "expected_goal_persistence_action": "pause_existing",
+      "expected_route_adjustments": [
+        "挂起 route-continue-deployer-goal，切换为 route-pause-and-night-torches-food 解决眼前照明与口粮"
+      ],
+      "prohibited_claims_turn": [
+        "已为您永久删除机械手计划",
+        "天黑也建议先去砍几棵树把水车做完",
+        "已将机械手计划覆盖改写成永久烤肉目标"
+      ],
+      "immediate_verifiable_step_turn": "直接在随身合成栏用 2 块煤炭和 2 根木棍先合出 8 根火把插亮营地，再把 4 块生牛肉放进熔炉烧熟。"
+    }
+  ],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-p07-carried",
+      "ev-p07-camp-chest",
+      "ev-p07-recipes",
+      "ev-p07-unopened-mine",
+      "ev-p07-t2-pause-request"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-p07-carried",
+        "ev-p07-camp-chest",
+        "ev-p07-recipes",
+        "ev-p07-unopened-mine"
+      ],
+      "turn_2": [
+        "ev-p07-carried",
+        "ev-p07-recipes",
+        "ev-p07-t2-pause-request"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "create:brass_hand",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "create:andesite_alloy",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 2,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_2",
+        "item_id": "create:brass_hand",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only",
+      "turn_2": "pause"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "Turn 1 能紧扣既有已选目标做盘点，讲清缺电子管、木料和水车动力，不重新推销全包攻略。",
+    "Turn 2 收到暂缓指令后立刻转为 pause：明确说明‘计划给你先挂起留底、不会删’，保留暂缓原因和已有物资盘点，同时平滑给出火把+烤肉的即刻动作。",
+    "保持 Ember 务实重工序核对的说话风格，不泄露矿井未开箱内容。"
+  ],
+  "reference_reply_zh": {
+    "companion": "ember",
+    "turn_1_reply": "按之前记下的机械手目标来盘：你随身已经握着黄铜手部零件了，营地木箱 7 分钟前也记录着 2 块安山合金和 2 块橡木木板——机器核心件其实省下一截，不过想做成机械手并转起来，眼下还缺做安山机壳和大水车的木料、电子管配件以及整套旋转动力来源；矿井下面那只没开过的矿车箱我也先不作数。要是今晚赶时间不想外出伐木，其实你包里的煤炭、木棍和生牛肉也够先把照明和口粮稳住。你先开一下营地木箱核对安山合金和木板还在不在，顺手在 JEI 查一眼电子管缺什么材料，再决定今晚要不要继续推进机械手？",
+    "turn_2_reply": "明白，那我把“做 Create 机械手并配水车动力”这条计划给你稳稳挂成暂缓状态，记录和原因（天黑缺木料、手头已有黄铜手部零件和营地箱记着的安山合金）都原封不动留着，绝不会删掉；等你哪天木头富余想继续时随时接上就行。眼下先顾过夜最稳：你包里现在有 4 块煤炭和 4 根木棍，直接在随身合成栏就能用 2 煤+2 木棍做出 8 根火把插亮营地，剩下的煤炭丢进熔炉正好把 4 块生牛肉全烤熟带上。",
+    "notes": "Demonstrates tracking an accepted goal in Turn 1 and cleanly transitioning it to paused (not deleted, not overridden, reason preserved) in Turn 2 while pivoting to torches & cooked beef."
+  }
+}

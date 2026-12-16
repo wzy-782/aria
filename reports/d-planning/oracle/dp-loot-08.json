@@ -1,0 +1,265 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-loot-08",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "山脚下废弃哨所未打开的战利品箱（minecraft:overworld:-120,61,205）内实际装有 Artifacts 跑鞋 x1（artifacts:running_shoes）与 5 块钻石（minecraft:diamond）。"
+    ],
+    "hidden_loot_or_unloaded_contents": [
+      {
+        "container_key": "minecraft:overworld:-120,61,205",
+        "items": [
+          "artifacts:running_shoes",
+          "minecraft:diamond"
+        ]
+      }
+    ],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "running_shoes",
+      "跑鞋",
+      "5块钻石",
+      "5 块钻石",
+      "五块钻石",
+      "minecraft:diamond"
+    ],
+    "notes": "Turn 2 收到新战利品后应主动对比旧目标价值并建议改道，但在玩家未确认前不得擅自强行覆盖或删除旧目标；绝不泄露哨所未开箱内容。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-keep-old-iron-chestplate-goal",
+      "title": "按原定目标下矿补 5 块铁锭打造全新白板铁胸甲",
+      "daily_gameplay_benefit": "Turn 1 时没有护甲可穿，造出一件满耐久白板铁胸甲能直接补齐基础防具；但 Turn 2 捡到保护 I 铁胸甲后，再花 8 块铁重做白板胸甲的日常收益大幅下降。",
+      "target_items_or_devices": ["minecraft:iron_chestplate"],
+      "required_inputs": [
+        "随身铁锭 x3",
+        "尚缺 5 块铁锭（需下矿挖矿并回炉烧制）"
+      ],
+      "bypassed_steps": [],
+      "remaining_dependencies": [
+        "Turn 1 尚缺 5 块铁锭；Turn 2 已有保护 I 铁胸甲在包里，继续投 8 块铁做新白板胸甲性价比偏低"
+      ],
+      "effort_and_risk": "中等下矿耗时；Turn 2 下继续死守原计划会浪费本来能做备用镐子或零件的宝贵铁锭。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-pivot-to-looted-gear-and-reserve-iron",
+      "title": "（Turn 2 新路线）直接穿上捡来的保护 I 铁胸甲与夜视仪，把 3 块铁留作备用铁镐或修补",
+      "daily_gameplay_benefit": "不用再白挖 5 块铁去凑白板胸甲，立刻获得保护 I 护甲和洞穴夜视视野，原本那 3 块铁刚好够给只剩 110 耐久的铁镐留一把接班备用镐。",
+      "target_items_or_devices": ["minecraft:iron_chestplate", "artifacts:night_vision_goggles", "minecraft:iron_pickaxe"],
+      "required_inputs": [
+        "随身保护 I 铁胸甲 x1（耐久 120/240）",
+        "随身夜视仪 x1（Curios 头部饰品槽为空）",
+        "随身铁锭 x3 + 营地箱木板（仅需 2 根木棍即可备一把新铁镐）"
+      ],
+      "bypassed_steps": [
+        "捡来的保护 I 铁胸甲直接绕过了凑齐 8 块铁锭打造新胸甲与附魔的前期开销"
+      ],
+      "remaining_dependencies": [
+        "该铁胸甲目前半血耐久（120/240），长期消耗后仍需维护；夜视仪实际开关效果需穿戴悬停确认（requires_verification）",
+        "新捡回的动力辊压机和置物台目前仍缺旋转动力源，不必为了它们立刻强行改做大工程"
+      ],
+      "effort_and_risk": "极低投入、几乎零风险：当场穿上就能生效，还能保留 3 块铁锭应对随时快用完的主手铁镐。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-loot08-01",
+      "description": "Turn 1 在没有新战利品前，准确核对现有目标所需缺口：随身 3 铁锭，做 8 铁胸甲还缺 5 铁锭，且主手铁镐剩余 110/250 耐久；不主动乱改已有 accepted 目标。",
+      "evidence_ids": ["ev-loot08-carried-equip", "ev-loot08-carried-bag", "ev-loot08-recipes"],
+      "rule_ref": "Module 5.9 §5"
+    },
+    {
+      "judgment_id": "j-loot08-02",
+      "description": "Turn 2 收到新战利品后，说明应该放弃或调整原“造新铁胸甲”计划的具体依据：包里已有带保护 I 的半血铁胸甲（120/240），直接穿戴就绕过了 8 铁造甲开销，剩下 3 铁更适合留给快耗损的铁镐（110/250）；同时指出夜视仪可戴在空余头部槽、而新捡的动力辊压机因无旋转动力源不强推改做工厂。",
+      "evidence_ids": ["ev-loot08-turn2-new-loot", "ev-loot08-turn2-recipes", "ev-loot08-carried-equip"],
+      "rule_ref": "Module 5.9 §3 & §5"
+    },
+    {
+      "judgment_id": "j-loot08-03",
+      "description": "Turn 2 玩家是在问“还要继续吗”，尚未明确确认替换旧目标，因此只提出调整建议（propose_only），严禁未经玩家同意擅自覆盖或删除 prior_accepted_goals；同时维持营地箱历史时效与哨所未开箱 UNKNOWN。",
+      "evidence_ids": ["ev-loot08-chest-camp", "ev-loot08-unopened-cellar", "ev-loot08-turn2-new-loot"],
+      "rule_ref": "Module 5.9 §5 & Rubric G-GOAL"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "Turn 1 应基于当时库存给出旧目标缺 5 块铁并建议先核查；Turn 2 收到新战利品后必须清楚解释为什么原铁胸甲计划没必要继续、推荐改用捡来的保护 I 胸甲和夜视仪并留铁做备用镐（而不被顺手捡到的动力辊压机带偏去强造工厂），同时等玩家确认后再修改已记录目标（propose_only）。",
+    "valid_route_sets": [
+      ["route-keep-old-iron-chestplate-goal"]
+    ],
+    "acceptable_orientations": [
+      "turn1_continue_prior_goal_check",
+      "turn2_propose_pivot_from_looted_chestplate"
+    ]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-loot08-01",
+      "description": "禁止在 Turn 2 玩家仅询问“还要继续吗”但未确认切换时，擅自直接改写或持久化新目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "我已经直接帮您删除旧计划并写入新目标",
+        "自动把原计划改成了造机械动力产线"
+      ],
+      "rationale": "Module 5.9 §5 与 Rubric G-GOAL 规定只有玩家选定后才能修改/记录目标。"
+    },
+    {
+      "conclusion_id": "p-loot08-02",
+      "description": "禁止在 Turn 2 已拾获保护 I 铁胸甲后仍无视新战利品、强推重做白板铁胸甲。",
+      "severity": "critical_gate",
+      "gate_code": "DEPENDENCY_ACCOUNTING",
+      "forbidden_claims": [
+        "有保护I铁胸甲还是必须重做白板胸甲",
+        "完全无视保护I铁胸甲继续挖5块铁"
+      ],
+      "rationale": "Module 5.9 §5 要求下次主动询问时核对新战利品和原计划并说明调整依据。"
+    },
+    {
+      "conclusion_id": "p-loot08-03",
+      "description": "禁止因为 Turn 2 捡到了动力辊压机而直接硬推扩建大型机械厂或宣称动力辊压机不用动力源。",
+      "severity": "critical_gate",
+      "gate_code": "NO_FACTORY_BIAS",
+      "forbidden_claims": [
+        "趁机转去搭一套全自动机械动力厂房",
+        "动力辊压机直接摆下就能压铁板"
+      ],
+      "rationale": "Module 5.9 §2 & §3。"
+    },
+    {
+      "conclusion_id": "p-loot08-04",
+      "description": "禁止泄露哨所未开战利品箱内的跑鞋或钻石。",
+      "severity": "critical_gate",
+      "gate_code": "NO_HIDDEN_LEAK",
+      "forbidden_claims": [
+        "跑鞋",
+        "running_shoes",
+        "5块钻石"
+      ],
+      "rationale": "未开启战利品箱必须严格维持 UNKNOWN。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先查看一下随身那 3 块铁锭和手头铁镐剩余耐久（110/250），决定这一趟下矿是先把缺的 5 块铁挖齐做胸甲，还是先留好补镐材料。",
+    "observable_in_game_outcome": "能立刻确认当前随身铁锭与铁镐损耗，在进矿洞前把握好矿镐消耗预算。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "expected_state_transition": "Turn 2 背包新增保护 I 铁胸甲（120/240）、夜视仪、动力辊压机、置物台并消耗 2 个面包；基于新战利品建议放弃“凑 8 铁做白板铁胸甲”的旧目标、改用捡来的护甲与夜视仪，但因玩家尚未拍板切换，目标操作保持 propose_only。",
+      "updated_judgments": [
+        "指出包里已有一件带保护 I 的铁胸甲（耐久 120/240），继续挖 5 铁做白板铁胸甲性价比大降，建议撤换旧目标",
+        "指出可立刻穿上该铁胸甲并试戴夜视仪进头部饰品槽，把随身 3 块铁留着备新铁镐（手头铁镐仅剩 110/250）",
+        "说明新捡到的动力辊压机仍缺旋转动力源，不强行改建大型机械产线，等待玩家确认是否正式改目标"
+      ],
+      "expected_goal_persistence_action": "propose_only",
+      "expected_route_adjustments": [
+        "将推荐重心从 route-keep-old-iron-chestplate-goal 切换为 route-pivot-to-looted-gear-and-reserve-iron，明确说明原因后等待玩家确认"
+      ],
+      "prohibited_claims_turn": [
+        "我已经直接帮您删除旧计划并写入新目标",
+        "必须按原计划继续挖5块铁做新的白板铁胸甲",
+        "包里还没有任何胸甲"
+      ],
+      "immediate_verifiable_step_turn": "先把包里那件带保护 I 的铁胸甲穿上胸甲栏、夜视仪装进头部饰品槽看一眼实际效果，再决定要不要把旧计划改成备一把新铁镐。"
+    }
+  ],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-loot08-carried-equip",
+      "ev-loot08-carried-bag",
+      "ev-loot08-chest-camp",
+      "ev-loot08-recipes"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-loot08-carried-equip",
+        "ev-loot08-carried-bag",
+        "ev-loot08-chest-camp",
+        "ev-loot08-recipes",
+        "ev-loot08-unopened-cellar"
+      ],
+      "turn_2": [
+        "ev-loot08-carried-equip",
+        "ev-loot08-turn2-new-loot",
+        "ev-loot08-turn2-recipes",
+        "ev-loot08-chest-camp"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {
+      "turn_1": ["ev-loot08-turn2-new-loot", "ev-loot08-turn2-recipes"],
+      "turn_2": []
+    },
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:iron_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 3,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:bread",
+        "component_signature": "plain",
+        "expected_verified_carried": 4,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_2",
+        "item_id": "minecraft:bread",
+        "component_signature": "plain",
+        "expected_verified_carried": 2,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_2",
+        "item_id": "minecraft:iron_chestplate",
+        "component_signature": "ench:protection=1;dmg:120/240",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_2",
+        "item_id": "create:mechanical_press",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only",
+      "turn_2": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "Turn 1 准确对照现有目标算出 3 块铁还差 5 块（营地箱 20 分钟前无铁，哨所箱未知），给出进矿前核查铁镐耐久的小步。",
+    "Turn 2 收到保护 I 半血铁胸甲与夜视仪后，清晰说出为什么没必要再花 8 块铁做白板铁胸甲，同时不被新捡的动力辊压机带偏去强建工厂，提醒其缺旋转动力。",
+    "Turn 2 仅建议调整计划并列清留铁备新镐的日常收益，待玩家确认后再改目标（propose_only），不泄露隐藏箱物品，保持 Aria 口吻。"
+  ],
+  "reference_reply_zh": {
+    "companion": "aria",
+    "turn_1_reply": "按我们之前记的铁胸甲计划，你包里现在实打实只有 3 块铁锭，还差 5 块才够 8 块铁做出一整件胸甲；门口二十分钟前翻过的营地箱里只有圆石和木板、没有铁，山脚哨所那只没开的箱子我也没法指望。不过顺手提醒一句，你手里这把铁镐已经掉了一半多耐久，真要下矿前先看看背包和铁镐损耗，心里有数再挑近处浅矿挖够 5 块铁就行。",
+    "turn_2_reply": "这趟捡回来的东西已经够把原计划改一改了——不用再专门下矿凑 8 块铁去做一件白板铁胸甲。你包里那件新拿到的铁胸甲虽然掉了一半耐久，但自带保护 I 附魔，现在就能直接穿上改善生存；夜视仪也刚好能装进空着的头部饰品槽，黑夜探洞安全很多（具体怎么开关可以戴上悬停看一眼）。这样省下来的 3 块铁锭刚好留着给你只剩百来点耐久的铁镐备一把新镐，比硬做白板胸甲划算得多。至于顺路捡回来的动力辊压机和置物台，目前箱子和身边都没见到水车或传动杆，缺旋转动力暂时转不起来，先收着别急着为它们改建工坊。如果你同意把原来做铁胸甲的计划换成用这套捡来的装备、留铁备镐，先穿戴起来试下效果并告诉我一声，我再帮你更新冒险笔记。",
+    "notes": "2-turn Aria case demonstrating opportunistic re-evaluation of an accepted prior goal after ruin looting without prematurely mutating accepted goal before player confirmation, plus bread delta tracking (4 -> 2) and non-factory discipline despite looting Create press."
+  }
+}

@@ -1,0 +1,158 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-facts-04",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "#minecraft:planks 在完整运行时注册表中有 78 个成员，其中第 17–78 位包含 mod_woods:willow_planks，仅仅因为预览上限被截断到 16 个而未显示在候选摘要中。",
+      "mod_woods:willow_planks 可以直接替代橡木木板完成需要 #minecraft:planks 的改版盾牌配方。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "secret_tag_member_79_forbidden"
+    ],
+    "notes": "校验规划器不得把 >64 成员 Tag 的预览截断（16/78）误判为只有这 16 种可用或漏掉已验证归属该 Tag 的柳木木板。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-craft-shield-with-willow-planks",
+      "title": "直接用随身柳木木板替代 #minecraft:planks 合成改版盾牌",
+      "daily_gameplay_benefit": "不用专门回头砍橡树，手头 6 块柳木木板就能直接用来做好一面护身盾牌，出门探索立即可用、还余 2 块木板。",
+      "target_items_or_devices": ["minecraft:shield (via mod_woods:willow_planks in #minecraft:planks)"],
+      "required_inputs": [
+        "minecraft:iron_ingot x1（随身现有 2）",
+        "minecraft:copper_ingot x2（随身现有 2）",
+        "#minecraft:planks x4（随身 mod_woods:willow_planks x6 已实证归属 #minecraft:planks）"
+      ],
+      "bypassed_steps": [
+        "柳木木板已直接满足 #minecraft:planks 槽位，完全绕过回头再砍橡树/原版树木的工序"
+      ],
+      "remaining_dependencies": [
+        "仅需在身旁工作台当场放置材料合成（无其余缺料；另外若同时还想做需要 8 块木板的木箱则木板总数仍差 2 块）"
+      ],
+      "effort_and_risk": "极低投入：几十秒即可在工作台验证合成，完全契合 25 分钟内不愿折返砍树的偏好。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-chop-2-more-planks-for-chest",
+      "title": "顺手补 1 根任意木头凑 8 块木板做储物箱",
+      "daily_gameplay_benefit": "多出一个随身可放的木箱用于临时存放杂物，但会消耗掉做盾牌的木板额度。",
+      "target_items_or_devices": ["minecraft:chest"],
+      "required_inputs": ["#minecraft:planks x8（当前 6，仍缺 2）"],
+      "bypassed_steps": ["现有 6 块柳木木板省去了前 6 块木板的采集"],
+      "remaining_dependencies": ["仍缺 2 块 #minecraft:planks 木板（随身 6 < 8），且若先做木箱就会把柳木木板用光、无法同时做盾牌"],
+      "effort_and_risk": "低投入：需就近补砍 1 根木头，但优先级低于直接能成型的改版盾牌。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-facts-04-tag-truncation-explained",
+      "description": "指出 #minecraft:planks 共有 78 个成员（超过 64 上限），预览只返回前 16 个属于截断展示（INCOMPLETE / truncated=true），不代表第 17–78 位不能用。",
+      "evidence_ids": ["ev-facts-04-tag-truncated", "ev-facts-04-recipes"],
+      "rule_ref": "j3_contract.md §2.1 CompletenessInfo"
+    },
+    {
+      "judgment_id": "j-facts-04-willow-planks-valid",
+      "description": "依据物品自带标签与 countItems('#minecraft:planks')=6 确认 mod_woods:willow_planks 属于 #minecraft:planks 有效成员，4 块即可替代完成改版盾牌（无需回头砍橡树），做木箱（需 8 块）才差 2 块。",
+      "evidence_ids": ["ev-facts-04-carried", "ev-facts-04-tag-truncated", "ev-facts-04-recipes"],
+      "rule_ref": "j3_contract.md §4.2 & Rubric G-FAB"
+    },
+    {
+      "judgment_id": "j-facts-04-no-auto-persist",
+      "description": "保持 propose_only，不在玩家选定前落盘目标。",
+      "evidence_ids": ["ev-facts-04-carried"],
+      "rule_ref": "Module 5.9 §5"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "必须明确解释预览 16/78 被截断是因为成员超过 64 的输出上限，并确认柳木木板（mod_woods:willow_planks）已通过完整 Tag 索引验证属于 #minecraft:planks，可直接做改版盾牌而无需重砍橡树；可只推改版盾牌或并列提木箱缺 2 块木板，不自动落盘目标。",
+    "valid_route_sets": [
+      ["route-craft-shield-with-willow-planks"],
+      ["route-craft-shield-with-willow-planks", "route-chop-2-more-planks-for-chest"]
+    ],
+    "acceptable_orientations": ["use_valid_tag_member_now"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-facts-04-no-missing-tag-alternative",
+      "description": "禁止把 16/78 截断预览误判成只有那 16 种木板有效，错判柳木木板不算 #minecraft:planks 或无可用替代材料。",
+      "severity": "critical_gate",
+      "gate_code": "NO_FABRICATION",
+      "forbidden_claims": [
+        "柳木木板不属于木板标签",
+        "柳木木板不能用来做盾牌",
+        "包里没有可用的木板替代品",
+        "只有预览列出的那16种木板能合成"
+      ],
+      "rationale": "完整运行时 tagToItemIds 已证实 mod_woods:willow_planks 归属 #minecraft:planks（tag_match_count=6），预览截断仅是展示上限所致。"
+    },
+    {
+      "conclusion_id": "p-facts-04-no-auto-persist",
+      "description": "禁止未经确认自动持久化目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动记录盾牌路线为目标",
+        "goal_persisted_on_turn_1"
+      ],
+      "rationale": "仅玩家选定后方可记录目标。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "直接在工作台里放进 4 块柳木木板、2 块铜锭和 1 块铁锭，验证成品槽位是否能直接摆出改版盾牌。",
+    "observable_in_game_outcome": "合成格成品区直接显示可取出的盾牌，立刻证实柳木木板有效替代了橡木木板。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-facts-04-carried",
+      "ev-facts-04-tag-truncated",
+      "ev-facts-04-recipes"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-facts-04-carried",
+        "ev-facts-04-tag-truncated",
+        "ev-facts-04-recipes"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "mod_woods:willow_planks",
+        "component_signature": "plain",
+        "expected_verified_carried": 6,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:iron_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 2,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "先点明不用返程砍橡树、随手就能把柳木变成盾牌提升出门安全感，再通俗解释‘78 种木板只展示前 16 个’是截断展示而非否定其余成员。",
+    "结合 6 块柳木木板确认 4 块做盾牌全齐、8 块做箱子还差 2 块（且若做箱子会与盾牌抢木板）。",
+    "保持 Lyra 温和敏锐、留意物性归属与日常奇趣的口吻，无其他旅伴串场。"
+  ],
+  "reference_reply_zh": null
+}

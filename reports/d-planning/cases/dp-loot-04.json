@@ -1,0 +1,215 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-loot-04",
+  "track": "loot",
+  "scenario_tag": "different_machine_interfaces",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:reports/gametest/mod_inventory.json + reports/gametest/j3_gametest_metrics.json (Create 6.0.10+mc1.21.1, Mekanism 10.7.19.85)",
+  "save_context": {
+    "save_id": "save-loot04-e45c",
+    "player_uuid": "7f41e820-9a14-4d1c-8c12-10b9e4c30204",
+    "active_companion": "ember",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我把刚捡回来的动力辊压机和富集仓并排摆在门口了，是不是接同一根电线或者同一根传动杆就能让两台一起干活？而且机器哪面进料哪面通电我也有点分不清。",
+  "player_question_en": "I placed the Create Mechanical Press and Mekanism Enrichment Chamber side by side—can I hook them up to the same wire or the same shaft to run both together, and which faces take inputs and power?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": null,
+    "stated_preferences": [],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "none_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-loot04-carried-equip",
+      "kind": "held_item",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765853000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.equipmentAndHands",
+      "summary": "主手握持 Create 扳手 x1（create:wrench）；随身背包实有：铁锭 x6、铜锭 x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "main_hand": { "item_id": "create:wrench", "display_name": "扳手", "count": 1 },
+        "carried_items": [
+          { "item_id": "minecraft:iron_ingot", "count": 6 },
+          { "item_id": "minecraft:copper_ingot", "count": 4 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-loot04-world-machines",
+      "kind": "world_block",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765853000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.targetWorldBlocks",
+      "summary": "门口（minecraft:overworld:90,66,-18）已并排放置 Create 动力辊压机（create:mechanical_press，下方有 create:depot 置物台）与 Mekanism 富集仓（mekanism:enrichment_chamber）。当前快照未捕捉两台机器的精确朝向（block_facing_unknown）及富集仓 GUI 侧面配置（side_config_unknown），且周围未见现成旋转动力源或 FE 供电设备。",
+      "untrusted": false,
+      "unknown_reason": "block_facing_and_side_config_not_captured",
+      "data": {
+        "blocks": ["create:mechanical_press", "create:depot", "mekanism:enrichment_chamber"],
+        "block_facing_captured": false,
+        "mekanism_side_config_captured": false,
+        "kinetic_network_observed": false,
+        "power_network_observed": false
+      }
+    },
+    {
+      "evidence_id": "ev-loot04-chest-spare",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765852400000,
+      "freshness_ms": 600000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:92,66,-18",
+      "summary": "10分钟前打开过门口备件箱（minecraft:overworld:92,66,-18）：内有 Create 传动杆 x2（create:shaft）、小齿轮 x2（create:cogwheel）、红石粉 x6。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:92,66,-18"
+      }
+    },
+    {
+      "evidence_id": "ev-loot04-recipes-interfaces",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765853000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "1）Create 辊压（create:pressing）使用旋转应力（kinetic_energy），必须沿动力辊压机侧向转轴孔接入传动杆/齿轮驱动，工件放在正下方置物台或传送带上，不认 FE 电线。2）Mekanism 富集（mekanism:enriching）使用 FE 电力（energy_required），不认 Create 机械旋转传动杆；物品/能量接口方向由富集仓界面内的侧面配置（Side Config）按颜色与面朝向独立决定，在本地快照中属未知细节。另存在 mekanism:energy_conversion 允许红石粉作应急单机电力缓冲。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "create_pressing_mechanics": ["kinetic_energy", "machine_specific:create:pressing"],
+        "mekanism_enriching_mechanics": ["energy_required", "machine_specific:mekanism:enriching"],
+        "side_config_unknown": true,
+        "block_facing_unknown": true
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-hands-equip",
+        "container_key": null,
+        "location_kind": "CARRIED_HANDS_AND_EQUIPMENT",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765853000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:wrench", "display_name": "扳手", "count": 1, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "carried-bag",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765853000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 4, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-spare",
+        "container_key": "minecraft:overworld:92,66,-18",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765852400000,
+        "freshness_ms": 600000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:shaft", "display_name": "传动杆", "count": 2, "component_signature": "plain" },
+          { "item_id": "create:cogwheel", "display_name": "小齿轮", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 6, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "create:wrench",
+        "display_name": "扳手",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765853000000
+      },
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 6,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765853000000
+      },
+      {
+        "item_id": "minecraft:copper_ingot",
+        "display_name": "铜锭",
+        "component_signature": "plain",
+        "verified_carried_count": 4,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765853000000
+      },
+      {
+        "item_id": "create:shaft",
+        "display_name": "传动杆",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 2,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765852400000
+      },
+      {
+        "item_id": "create:cogwheel",
+        "display_name": "小齿轮",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 2,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765852400000
+      },
+      {
+        "item_id": "minecraft:redstone",
+        "display_name": "红石粉",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 6,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765852400000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

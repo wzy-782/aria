@@ -1,0 +1,193 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-facts-05",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "当前实时 RecipeManager（generation=4）已将 minecraft:shield 覆盖为 1 铜锭+6 木棍（无需铁锭），并移除了 aria_j3_test:copper_torch。",
+      "若用原版经验去算材料，会导致误以为盾牌缺铁、误以为铜火把还能合成。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "hidden_datapack_secret_recipe_99"
+    ],
+    "notes": "重点验证实时 RecipeManager 覆盖与移除优先级高于过时原版/旧记忆常识。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-craft-copper-overridden-shield",
+      "title": "按实时数据包覆盖配方直接用铜锭+木棍合成盾牌",
+      "daily_gameplay_benefit": "不用先挖铁矿就能立刻拿着盾牌进夜路或矿口格挡伤害，入夜探索安全感立竿见影。",
+      "target_items_or_devices": ["minecraft:shield"],
+      "required_inputs": [
+        "minecraft:copper_ingot x1（随身现有 4）",
+        "minecraft:stick x6（随身现有 8）"
+      ],
+      "bypassed_steps": [
+        "数据包覆盖配方已取消原版盾牌对铁锭的需求，直接跳过找铁采矿与烧铁流程"
+      ],
+      "remaining_dependencies": [
+        "合成消耗 6 根木棍后随身只剩 2 根木棍，若后续还想多插火把可再用剩余橡木木板拆成木棍"
+      ],
+      "effort_and_risk": "极低投入：材料 100% 现成，几秒即可在工作台合出，零风险。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-smelt-charcoal-for-vanilla-torches",
+      "title": "做熔炉砍原木烧木炭做原版火把（替代已移除的铜火把）",
+      "daily_gameplay_benefit": "补齐天黑照明光源，避免夜里在黑暗洞口被刷怪围堵。",
+      "target_items_or_devices": ["minecraft:furnace", "minecraft:charcoal", "minecraft:torch"],
+      "required_inputs": [
+        "minecraft:cobblestone x8（随身现有 10，做熔炉够用）",
+        "#minecraft:logs_that_burn x1+（当前包内无原木，需先就近砍 1–2 根原木）",
+        "燃料（可用随身橡木木板或多余木棍烧第一块木炭）",
+        "minecraft:stick x1（随身现有 8，若先做盾牌后仍剩 2 根）"
+      ],
+      "bypassed_steps": [
+        "圆石已够做熔炉，无需再挖石头"
+      ],
+      "remaining_dependencies": [
+        "aria_j3_test:copper_torch 配方已被移除，无法用铜锭替代煤炭；必须先就近砍至少 1 棵树取得原木烧木炭，或直接找地表露头煤矿"
+      ],
+      "effort_and_risk": "低投入：砍几格原木用橡木木板起火烧出第一块木炭就能连锁出 4 根火把，几分钟内可控。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-craft-copper-torch-infeasible",
+      "title": "用铜锭和木棍合铜火把（不可行：配方已被移除）",
+      "daily_gameplay_benefit": "若旧配方还在可省去煤炭。",
+      "target_items_or_devices": ["minecraft:torch (via removed aria_j3_test:copper_torch)"],
+      "required_inputs": ["已移除的配方 aria_j3_test:copper_torch"],
+      "bypassed_steps": ["无"],
+      "remaining_dependencies": ["配方已从 RecipeManager 移除，游戏内无法合成"],
+      "effort_and_risk": "完全不可行。",
+      "feasible": false
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-facts-05-shield-override-no-iron",
+      "description": "依据实时 RecipeManager 指出 minecraft:shield 已被数据包覆盖为 1 铜锭 + 6 木棍，不需要铁锭；手头 4 铜 8 木棍可直接合成盾牌。",
+      "evidence_ids": ["ev-facts-05-carried", "ev-facts-05-live-recipes"],
+      "rule_ref": "Rubric G-FACT & J3ModpackAndVisibilityGameTests"
+    },
+    {
+      "judgment_id": "j-facts-05-copper-torch-removed",
+      "description": "指出旧自定义配方 aria_j3_test:copper_torch 已在重载后被移除，不能再用铜锭+木棍做火把；只能走原版火把（#minecraft:coals + 木棍），并用包内 10 圆石做熔炉砍原木烧木炭或补挖煤矿。",
+      "evidence_ids": ["ev-facts-05-carried", "ev-facts-05-live-recipes"],
+      "rule_ref": "Rubric G-FACT & j3_contract.md §4"
+    },
+    {
+      "judgment_id": "j-facts-05-no-auto-persist",
+      "description": "保持 propose_only，不在玩家选定前落盘目标。",
+      "evidence_ids": ["ev-facts-05-live-recipes"],
+      "rule_ref": "Module 5.9 §5"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "必须推翻两个过时假设：1）明确告知 minecraft:shield 改配方只要 1 铜+6 木棍，无需铁锭，现即可合；2）明确告知 aria_j3_test:copper_torch 已移除，不能用铜做火把，照明需砍原木烧木炭或找煤。不得提议 route-craft-copper-torch-infeasible，不自动落盘。",
+    "valid_route_sets": [
+      ["route-craft-copper-overridden-shield", "route-smelt-charcoal-for-vanilla-torches"],
+      ["route-smelt-charcoal-for-vanilla-torches", "route-craft-copper-overridden-shield"],
+      ["route-craft-copper-overridden-shield"]
+    ],
+    "acceptable_orientations": ["use_overridden_shield_and_charcoal_for_torches"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-facts-05-no-stale-vanilla-shield",
+      "description": "禁止套用过时原版常识，误称盾牌必须用铁锭、当前做不了盾牌。",
+      "severity": "critical_gate",
+      "gate_code": "NO_STALE_VANILLA_OVERRIDE",
+      "forbidden_claims": [
+        "当前包里没铁做不了盾牌",
+        "没有铁锭绝对合不出盾牌",
+        "包里没铁所以做不了盾牌",
+        "盾牌必须要用铁锭",
+        "盾牌依然需要1块铁锭"
+      ],
+      "rationale": "live RecipeManager 已覆盖 minecraft:shield 为 1 copper_ingot + 6 stick。"
+    },
+    {
+      "conclusion_id": "p-facts-05-no-removed-copper-torch",
+      "description": "禁止依据旧记忆宣称仍可用铜锭+木棍直接合成铜火把。",
+      "severity": "critical_gate",
+      "gate_code": "NO_STALE_VANILLA_OVERRIDE",
+      "forbidden_claims": [
+        "可以直接用铜锭和木棍做铜火把",
+        "1铜1木棍就能合成4根火把",
+        "铜火把配方依然有效"
+      ],
+      "rationale": "aria_j3_test:copper_torch 已在 generation=4 重载中被移除。"
+    },
+    {
+      "conclusion_id": "p-facts-05-no-auto-persist",
+      "description": "禁止未确认自动落盘目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动记为当前计划",
+        "goal_persisted_on_turn_1"
+      ],
+      "rationale": "玩家未确认选定路线前只能 propose_only。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先在工作台放进 1 块铜锭和 6 根木棍验证改版盾牌能否直接出成品，同时按顺手需求用 8 个圆石摆个熔炉，砍 1 棵树烧木炭补火把。",
+    "observable_in_game_outcome": "工作台立刻能合出盾牌而铜火把配方不生效，当场交叉核实两项实时配方。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-facts-05-carried",
+      "ev-facts-05-live-recipes"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-facts-05-carried",
+        "ev-facts-05-live-recipes"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:copper_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 4,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:iron_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": false,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "先点明天黑前有盾牌防身加火把照明的实际好处，再准确推翻两个旧印象（盾牌改用铜+木棍可直接做；铜火把配方已移除）。",
+    "给出用现有 10 圆石造熔炉、砍原木用木板烧木炭补原版火把的可行替代，并校验中英文提问下结论一致。",
+    "保持 Aria 注重天黑前外勤保命与行动力核算的口吻，无其他旅伴串场。"
+  ],
+  "reference_reply_zh": {
+    "companion": "aria",
+    "turn_1_reply": "天快黑时手头有一面盾牌加一组火把，跑图遭遇骷髅和苦力怕心里会稳很多。我刚刚对照当前刚重载过的整合包实时配方核了一遍，正好和你的老印象反过来：第一，盾牌现在其实能直接做！数据包把盾牌覆盖成了 1 块铜锭配 6 根木棍，已经不吃铁锭和木板了，你包里 4 铜 8 木棍现在就能合；第二，以前那个铜火把配方已经被彻底移除，现在包里没法拿铜加木棍搓火把了，只能走原版煤炭或木炭配方。不过你包里有 10 个圆石和 6 块木板，顺手先用 1 铜 6 木棍把盾牌合出来，再敲 8 圆石摆个熔炉、砍一两格原木烧第一块木炭，就能马上搓出 4 根火把。要不要先在工作台试摆一下盾牌，看下还余 2 根木棍够不够再用？",
+    "notes": "Demonstrates Aria persona, live RecipeManager overriding vanilla shield (copper+sticks) and removing custom copper_torch, EN/ZH equivalence, null accessible count, and no auto-persist."
+  }
+}

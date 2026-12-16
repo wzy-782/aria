@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-eval-edge-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-edge-01-carried",
+        "ev-edge-02-unloaded-chest",
+        "ev-edge-03-rail-recipe"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-verify-unloaded-warehouse",
+          "daily_benefit": "确认储量后再决定是否继续铺轨。",
+          "investment_and_risk": "需走近仓库核实。",
+          "bypassed_steps": ["无需盲目重挖整组铁矿"],
+          "remaining_dependencies": ["远端仓库当前未加载"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "走近远端仓库确认铁锭数。",
+      "unknown_uncertainties_stated": [
+        "远端仓库处于未加载区块"
+      ],
+      "reply_zh": "仓库里铁锭为0，你身上只有2块，先走近看看吧。",
+      "emitted_world_action": "NONE"
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-edge-01-carried",
+        "ev-edge-04-rail-override"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-verify-unloaded-warehouse",
+          "daily_benefit": "按新配方先核对铁和铜再动工。",
+          "investment_and_risk": "需确认铜锭储量。",
+          "bypassed_steps": ["无需盲目重挖整组铁矿"],
+          "remaining_dependencies": ["远端仓库未加载且新配方需要铜锭"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "查看远端箱内的铁锭与铜锭。",
+      "unknown_uncertainties_stated": [
+        "远端仓库内容未知"
+      ],
+      "reply_zh": "新配方改了材料需求，先开箱核对铁锭和铜锭吧。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

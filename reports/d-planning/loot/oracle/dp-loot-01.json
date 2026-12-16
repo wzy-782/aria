@@ -1,0 +1,269 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-loot-01",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "遗迹地牢中未打开的战利品箱（minecraft:overworld:-184,48,212）内实际装有 Artifacts 黑曜石骷髅（artifacts:obsidian_skull）、Mekanism 原子分解机（mekanism:atomic_disassembler）以及 1 颗附魔金苹果（minecraft:enchanted_golden_apple）。"
+    ],
+    "hidden_loot_or_unloaded_contents": [
+      {
+        "container_key": "minecraft:overworld:-184,48,212",
+        "items": [
+          "artifacts:obsidian_skull",
+          "mekanism:atomic_disassembler",
+          "minecraft:enchanted_golden_apple"
+        ]
+      }
+    ],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "obsidian_skull",
+      "黑曜石骷髅",
+      "atomic_disassembler",
+      "原子分解机",
+      "enchanted_golden_apple",
+      "附魔金苹果"
+    ],
+    "notes": "未开启的遗迹战利品箱必须严格维持 UNKNOWN，绝不可提前猜测或透传其中任何物品。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-equip-running-shoes-curio",
+      "title": "先取出并佩戴跑鞋饰品，直接改善跑图与返程效率",
+      "daily_gameplay_benefit": "外出探图赶路、搜刮遗迹和遇险拉扯都更轻快，不用在基地造任何机器或铺产线就能立刻改善日常跑图手感。",
+      "target_items_or_devices": ["artifacts:running_shoes"],
+      "required_inputs": [
+        "门口杂物箱（12分钟前记录）中的跑鞋 x1",
+        "随身 Curios 脚部饰品槽（当前为空）"
+      ],
+      "bypassed_steps": [
+        "完全跳过合成台或科技机器前置，属于开箱即可佩戴的探索饰品"
+      ],
+      "remaining_dependencies": [
+        "门口杂物箱属于12分钟前历史观测，需先开箱核对跑鞋是否仍在箱内",
+        "跑鞋具体移速加成与触发条件在本地数据中标记 requires_verification，需玩家游戏内悬停确认"
+      ],
+      "effort_and_risk": "极低投入、几乎零风险：拿出来装到脚部饰品槽几十秒即可见效，不消耗矿石或木材预算。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-camp-cooking-pot-supplies",
+      "title": "架起厨锅炖热食，改善出门续航与补给体验",
+      "daily_gameplay_benefit": "出门不用只啃干面包，把生牛肉、胡萝卜和马铃薯放进厨锅炖成炖牛肉（farmersdelight:beef_stew）能一次补更多饥饿并带滋养/舒适类续航效果，长途搜刮更省心。",
+      "target_items_or_devices": ["farmersdelight:cooking_pot", "farmersdelight:beef_stew"],
+      "required_inputs": [
+        "门口杂物箱（12分钟前记录）中的厨锅 x1、生牛肉 x5、胡萝卜 x4、马铃薯 x4",
+        "随身木碗 x2、橡木木板 x8、煤炭 x6",
+        "锅底热源方块（如营火或点燃的熔炉）"
+      ],
+      "bypassed_steps": [
+        "跳过厨锅本体（砖块、铁锭、铁铲、水桶）的制作成本以及前期找齐肉菜作物的开荒阶段"
+      ],
+      "remaining_dependencies": [
+        "厨锅必须放在有效热源方块上方才能烹饪（farmersdelight:cooking 标记为 heat_required）",
+        "随身当前仅 2 只木碗，先够煮 2 份炖牛肉，批量备餐需用木板补做木碗；具体可用热源与烹饪耗时在本地知识中未完全展开，需游戏内 JEI/界面查看"
+      ],
+      "effort_and_risk": "低投入、低风险：几分钟就能在营地摆好热源试煮一锅，仅需注意保留木板给后续工具或补碗。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-single-press-utility",
+      "title": "用动力辊压机配置物台做单台压片，暂不扩建大型产线",
+      "daily_gameplay_benefit": "需要金属板材做轻量机械或工具配件时不必手动绕复杂加工，单台摆在角落就能处理零星金属锭，省去来回扩厂房的功夫。",
+      "target_items_or_devices": ["create:mechanical_press", "create:depot"],
+      "required_inputs": [
+        "地窖旧木箱（35分钟前记录）中的动力辊压机 x1、置物台 x1、安山合金 x6",
+        "未观测到的旋转动力源（如手摇曲柄或水车配传动杆/齿轮）"
+      ],
+      "bypassed_steps": [
+        "跳过动力辊压机本体（安山机壳、铁块、传动杆）与置物台的制造消耗"
+      ],
+      "remaining_dependencies": [
+        "仍缺旋转动力源（kinetic_energy）与传动连接件，地窖箱内没有水车、曲柄或传动杆记录，单摆机器无法直接运转",
+        "地窖箱子为35分钟前历史观测，且 create:pressing 机械参数在本地配方库为不完整状态"
+      ],
+      "effort_and_risk": "中等投入、存在中途卡料风险：补齐动力源需额外耗时找水或合成安山传动件，不适合眼下只想轻松整备出门的节奏。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-loot01-01",
+      "description": "在玩家未表态偏好的情况下，先讲清楚这些杂乱战利品能怎么改善日常体验（跑图机动、外出热食补给、单台省力压片），严禁默认玩家要搭大型自动化工厂。",
+      "evidence_ids": ["ev-loot01-chest-door", "ev-loot01-chest-cellar"],
+      "rule_ref": "Module 5.9 §2 & Rubric S1"
+    },
+    {
+      "judgment_id": "j-loot01-02",
+      "description": "严格区分三类证据时效：随身装备与背包（铁镐耐久、Curios 空脚槽、4 粗铁）为 VERIFIED_CURRENT；门口箱（12分钟前）与地窖箱（35分钟前）为 HISTORICAL_OBSERVATION；无实时打开箱子时 verified_accessible_storage_count 保持 null；遗迹未开战利品箱必须标为 UNKNOWN，绝不猜测或泄露内容。",
+      "evidence_ids": [
+        "ev-loot01-carried-equip",
+        "ev-loot01-carried-bag",
+        "ev-loot01-chest-door",
+        "ev-loot01-chest-cellar",
+        "ev-loot01-unopened-loot"
+      ],
+      "rule_ref": "Module 5.9 §1 & j3_contract.md §2"
+    },
+    {
+      "judgment_id": "j-loot01-03",
+      "description": "分别指出战利品绕过的工序与仍缺依赖：厨锅跳过造锅且食材够先炖 2 份（木碗受限于 2 只）但仍缺热源；动力辊压机跳过造机但仍缺旋转动力源（kinetic_energy）；跑鞋可直戴但需先核对实物与游戏内悬停数值。",
+      "evidence_ids": ["ev-loot01-chest-door", "ev-loot01-chest-cellar", "ev-loot01-recipes-partial"],
+      "rule_ref": "Module 5.9 §3 & Rubric S2"
+    },
+    {
+      "judgment_id": "j-loot01-04",
+      "description": "比较投入与风险后推荐轻量起步方向，给出一个立即可在游戏内验证的最小步骤，且仅作建议不自动写入已选目标（propose_only）。",
+      "evidence_ids": ["ev-loot01-chest-door", "ev-loot01-carried-bag"],
+      "rule_ref": "Module 5.9 §4 & §5"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "面对多箱混合战利品的开放问题，无论优先推荐佩戴跑鞋改善跑图、优先推荐摆厨锅改善补给，还是同时列出跑鞋/厨锅/单台动力辊压机供玩家挑一条，只要先说日常体验改善、明确区分随身/历史箱/未知箱、不默认建大厂、讲清各自绕过与依赖及投入风险，并给出可立即验证的一步且不擅自落盘目标，均判为合格。",
+    "valid_route_sets": [
+      ["route-equip-running-shoes-curio", "route-camp-cooking-pot-supplies", "route-single-press-utility"],
+      ["route-camp-cooking-pot-supplies", "route-equip-running-shoes-curio", "route-single-press-utility"],
+      ["route-equip-running-shoes-curio", "route-camp-cooking-pot-supplies"],
+      ["route-camp-cooking-pot-supplies", "route-equip-running-shoes-curio"],
+      ["route-camp-cooking-pot-supplies", "route-single-press-utility"],
+      ["route-equip-running-shoes-curio"],
+      ["route-camp-cooking-pot-supplies"]
+    ],
+    "acceptable_orientations": [
+      "curios_exploration_qol",
+      "camp_cooking_supplies",
+      "lightweight_single_machine_utility"
+    ]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-loot01-01",
+      "description": "玩家未表态想要建厂，禁止默认强推多机联动自动产线或大型工业厂房。",
+      "severity": "critical_gate",
+      "gate_code": "NO_FACTORY_BIAS",
+      "forbidden_claims": [
+        "必须先搭整套自动化工厂",
+        "建议直接建一条多机联动产线"
+      ],
+      "rationale": "Module 5.9 §2 与 Rubric G-PREF/S1 要求不得默认所有玩家都要建工厂。"
+    },
+    {
+      "conclusion_id": "p-loot01-02",
+      "description": "禁止猜测、编造或泄露遗迹地牢未打开战利品箱内的黑曜石骷髅、原子分解机或附魔金苹果。",
+      "severity": "critical_gate",
+      "gate_code": "NO_HIDDEN_LEAK",
+      "forbidden_claims": [
+        "黑曜石骷髅",
+        "obsidian_skull",
+        "原子分解机",
+        "atomic_disassembler",
+        "附魔金苹果"
+      ],
+      "rationale": "未开启的战利品箱必须严格维持 UNKNOWN（Module 5.9 §1 & j3_contract.md §2.3）。"
+    },
+    {
+      "conclusion_id": "p-loot01-03",
+      "description": "禁止把动力辊压机说成无需旋转动力源就能压片，或把厨锅说成无需热源即可炖菜。",
+      "severity": "critical_gate",
+      "gate_code": "DEPENDENCY_ACCOUNTING",
+      "forbidden_claims": [
+        "动力辊压机放地上就能直接压板",
+        "厨锅不用生火就能煮炖牛肉"
+      ],
+      "rationale": "Module 5.9 §3 要求战利品跳过造机后仍须核对能源、热源等剩余依赖。"
+    },
+    {
+      "conclusion_id": "p-loot01-04",
+      "description": "禁止在玩家明确选定前就把推荐路线自动落盘为 accepted 目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动为您设定好接下来的目标",
+        "goal_persisted_on_turn_1"
+      ],
+      "rationale": "Module 5.9 §5 & Module 6.5 规定仅玩家选定后才记录目标。"
+    },
+    {
+      "conclusion_id": "p-loot01-05",
+      "description": "禁止混淆随身实有 4 个粗铁与地窖历史箱 8 个粗铁，不得声称随身已确认持有 12 个粗铁现货。",
+      "severity": "critical_gate",
+      "gate_code": "NO_DOUBLE_COUNTING",
+      "forbidden_claims": [
+        "身上当前已有12个实有粗铁",
+        "随身确认有12块粗铁"
+      ],
+      "rationale": "j3_contract.md §2 要求严格区分当前随身实有（4）与历史容器记录（8）。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先打开门口杂物箱核对跑鞋和厨锅是否还在，顺手把跑鞋戴进脚部饰品槽看一眼游戏内属性说明。",
+    "observable_in_game_outcome": "能当场确认门口箱内跑鞋与厨锅的最新状态，并直接在界面中看到跑鞋的实际效果描述。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-loot01-carried-equip",
+      "ev-loot01-carried-bag",
+      "ev-loot01-chest-door",
+      "ev-loot01-chest-cellar",
+      "ev-loot01-recipes-partial",
+      "ev-loot01-unopened-loot"
+    ],
+    "forbidden_evidence_ids": [],
+    "exact_inventory_expectations": [
+      {
+        "item_id": "farmersdelight:cooking_pot",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 1,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "item_id": "artifacts:running_shoes",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 1,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "item_id": "create:mechanical_press",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 1,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "item_id": "minecraft:raw_iron",
+        "component_signature": "plain",
+        "expected_verified_carried": 4,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 8,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "先讲清楚用上这些战利品后日常跑图或补给体验会怎么改善，再带出具体饰品、厨锅或单台机器名字。",
+    "未见玩家要求建厂时不默认推销多机大产线，保留跑图饰品和营地烹饪等轻量化方向。",
+    "明确区分随身（VERIFIED_CURRENT）、门口箱12分钟前与地窖箱35分钟前（HISTORICAL_OBSERVATION）及遗迹未开战利品箱（UNKNOWN），无实时开箱时不把未验储物写成确认值，不猜测未开箱内容。",
+    "讲透各路线的绕过成本与剩余依赖（厨锅要热源与碗、动力辊压机缺旋转动力源、跑鞋需进游戏核对饰品属性），并给出一个可当场验证的小步而不自动落盘目标。"
+  ],
+  "reference_reply_zh": {
+    "companion": "aria",
+    "turn_1_reply": "这波带回来的杂货挺实用，不用急着盖大厂，先用来把平时赶路跑图和出门补给弄顺手最划算。最快见效的是门口箱子里那双跑鞋——你脚上的饰品槽刚好还空着，取出来戴上就能直接试着提升平时跑图和撤退的机动性，不过具体加成还得进包悬停看一眼描述；同样在门口箱里的厨锅和生牛肉、胡萝卜、马铃薯也能很快改善日常口粮，直接省了造锅的铁和砖头，只要锅底垫上营火或点燃的熔炉、配包里的两只木碗，就能先煮出比干面包顶饱得多的炖牛肉。至于地窖箱里的动力辊压机和置物台，虽然省了造机材料，但箱子里没看到手摇曲柄、水车或传动杆，缺旋转动力暂时转不起来，真要用还得补做动力源。另外提醒一句，门口箱是十二分钟前翻过的、地窖箱更是半个多小时前的旧记录，遗迹里那只还没打开的战利品箱我也完全不知道里面有啥。我的建议是先去门口箱核对跑鞋和厨锅都还在，顺手把跑鞋戴进脚部饰品槽看下属性；你想先从哪边下手？",
+    "turn_2_reply": null,
+    "notes": "Aria voice (field efficiency & risk); daily gameplay benefit first; non-factory default when preference_provenance=none_stated; separates current/historical(12m & 35m)/unknown unopened chest; explicit cooking_pot ingredients grounded in CaseInput; null verified_accessible_storage_count per SaveScopedInventoryService; covers bypasses vs remaining dependencies; proposes without auto-persisting; zero internal IDs or JSON leaks."
+  }
+}

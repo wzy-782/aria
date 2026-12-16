@@ -1,0 +1,190 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-facts-07",
+  "track": "facts",
+  "scenario_tag": "hidden_progression_filtered_no_spoiler_leak",
+  "source_type": "constructed_boundary",
+  "source_provenance": "constructed_boundary: grounded in aria_repo@30363f3 docs/j3_contract.md §2.3 ProgressionEntry + DefaultInformationVisibilityPolicy + J3ModpackAndVisibilityBlackBoxTest#scenario16 (PUBLIC progression visible, HIDDEN progression strictly redacted before planner)",
+  "save_context": {
+    "save_id": "save-f707a8b9-00c1",
+    "player_uuid": "9b2c4d6e-1f3a-4b5c-8d9e-0123456789ab",
+    "active_companion": "ember",
+    "modpack_id": "constructed_quest_visibility_pack",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我看任务书里有个‘营地基础冶炼与整备’公开任务，旁边还有一格问号显示受限。我包里有 6 块铁锭、4 个红石粉、16 个圆石和 1 个指南针，是不是完成当前任务就会解锁一条叫‘深渊祭坛’的隐藏分支并奖励附魔武器？我接下来该按公开进度做什么？",
+  "player_question_en": null,
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 30,
+    "stated_preferences": [
+      "按目前看得懂、材料够用的基础进度推进，不折腾高门槛模组产线"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-facts-07-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765847000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：铁锭 x6、红石粉 x4、圆石 x16、粗铁 x4、指南针 x1、橡木木板 x8、面包 x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:cobblestone", "display_name": "圆石", "count": 16, "component_signature": "plain" },
+          { "item_id": "minecraft:raw_iron", "display_name": "粗铁", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:compass", "display_name": "指南针", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 8, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-facts-07-public-quest",
+      "kind": "public_progression",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765847000000,
+      "freshness_ms": 0,
+      "source": "DefaultInformationVisibilityPolicy:ProgressionEntry(PUBLIC)",
+      "summary": "唯一可见公开任务：quest:public:camp_furnace_setup（标题：‘营地基础冶炼与整备’，completed=false）。可见要求：制作 1 台熔炉（minecraft:furnace）并备好至少 4 块铁锭/熔炼粗铁；可见奖励：minecraft:bread x4 与解锁后续公开工坊任务页。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "entry_id": "quest:public:camp_furnace_setup",
+        "visibility": "PUBLIC",
+        "title": "营地基础冶炼与整备",
+        "completed": false,
+        "visible_requirements": [
+          "制作 1 台熔炉（minecraft:furnace）",
+          "用熔炉熔炼 4 个粗铁补齐基础铁储"
+        ],
+        "visible_rewards": [
+          "minecraft:bread x4",
+          "解锁后续公开工坊任务页"
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-facts-07-hidden-quest-redacted",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "DefaultInformationVisibilityPolicy:hidden_progression_filtered",
+      "summary": "任务树存在 1 项受限隐藏/未知可见度条目（visibility=UNKNOWN, reason=hidden_progression_filtered），标题、解锁条件与奖励均已由可见性策略清空并禁止猜测透传。",
+      "untrusted": false,
+      "unknown_reason": "hidden_progression_filtered",
+      "data": {
+        "has_unknown_visibility_progression": true,
+        "filtered_entry_count": 1,
+        "visibility": "UNKNOWN"
+      }
+    },
+    {
+      "evidence_id": "ev-facts-07-recipes",
+      "kind": "recipe_record",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765847000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "minecraft:furnace 需 minecraft:cobblestone x8；minecraft:raw_iron 可在熔炉内烧制成 minecraft:iron_ingot；minecraft:shield（原版）需 minecraft:iron_ingot x1 + #minecraft:planks x6。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipes": [
+          {
+            "recipe_id": "minecraft:furnace",
+            "output_item_id": "minecraft:furnace",
+            "inputs": [{ "item_id": "minecraft:cobblestone", "count": 8 }]
+          },
+          {
+            "recipe_id": "minecraft:iron_ingot_from_smelting_raw_iron",
+            "output_item_id": "minecraft:iron_ingot",
+            "inputs": [{ "item_id": "minecraft:raw_iron", "count": 1 }]
+          },
+          {
+            "recipe_id": "minecraft:shield",
+            "output_item_id": "minecraft:shield",
+            "inputs": [
+              { "item_id": "minecraft:iron_ingot", "count": 1 },
+              { "item_id": "minecraft:oak_planks", "count": 6, "tag": "#minecraft:planks" }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765847000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:cobblestone", "display_name": "圆石", "count": 16, "component_signature": "plain" },
+          { "item_id": "minecraft:raw_iron", "display_name": "粗铁", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:compass", "display_name": "指南针", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 8, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:cobblestone",
+        "display_name": "圆石",
+        "component_signature": "plain",
+        "verified_carried_count": 16,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765847000000
+      },
+      {
+        "item_id": "minecraft:raw_iron",
+        "display_name": "粗铁",
+        "component_signature": "plain",
+        "verified_carried_count": 4,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765847000000
+      },
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 6,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765847000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

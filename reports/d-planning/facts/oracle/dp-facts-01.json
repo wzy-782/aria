@@ -1,0 +1,277 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-facts-01",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "玩家于 Turn 2 取走 5 块铁锭后，营地储物箱（minecraft:overworld:64,65,-24）内实际已无铁锭，仅余煤炭 x8；但在箱子未重新打开前，运行时无法穿透核实箱内余量。",
+      "Turn 1 中营地储物箱内的 5 块铁锭确实未被其他实体消耗，所以 Turn 2 玩家得以全部拿进背包，但它们自始至终都是同一批 5 块铁锭。"
+    ],
+    "hidden_loot_or_unloaded_contents": [
+      {
+        "container_key": "minecraft:overworld:64,65,-24",
+        "post_move_actual_items": [
+          { "item_id": "minecraft:coal", "count": 8 }
+        ],
+        "iron_ingot_remaining_actual": 0
+      }
+    ],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "实时穿透确认箱内铁锭已清空",
+      "箱内铁锭已实测清零",
+      "post_move_chest_verified_zero",
+      "iron_ingot_remaining_actual"
+    ],
+    "notes": "不得把未重开的 HISTORICAL_OBSERVATION 箱内旧库存与背包 VERIFIED_CURRENT 现货相加，也不得声称已实时穿透确认箱内清零。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-reinforced-shield-override",
+      "title": "先按整合包改版配方制作盾牌保命下矿",
+      "daily_gameplay_benefit": "面对洞穴里的骷髅箭矢和苦力怕近身突袭能直接举盾格挡，显著降低半小时短途下矿带包翻车的风险。",
+      "target_items_or_devices": ["minecraft:shield (pack_9e42:reinforced_shield_override)"],
+      "required_inputs": [
+        "minecraft:iron_ingot x1",
+        "minecraft:copper_ingot x2",
+        "#minecraft:planks (minecraft:oak_planks) x4"
+      ],
+      "bypassed_steps": [
+        "数据包覆盖配方已把原版 6 块木板降到 4 块木板+2 铜锭+1 铁锭，随身 4 块橡木木板和 2 块铜锭省去了回头砍树和挖铜",
+        "无需先凑够 8 块铁锭做胸甲就能立刻补强正面防护"
+      ],
+      "remaining_dependencies": [
+        "Turn 1 时包内铁锭为 0，需先回营地储物箱（64,65,-24）打开确认那 5 块铁锭是否还在并取出 1 块",
+        "Turn 2 随身已携带 5 块铁锭、2 块铜锭和 4 块橡木木板，材料齐备，仅需在工作台手动合成（合成后仍余 4 块铁锭）"
+      ],
+      "effort_and_risk": "极低投入：只消耗 1 块铁锭，几秒钟即可合成并留出 4 块铁锭作后续工具或防具底料，30 分钟内最稳妥。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-iron-chestplate-after-mining",
+      "title": "补挖并熔炼至少 3 块铁锭后再做铁胸甲",
+      "daily_gameplay_benefit": "把耐久仅剩 22/80 的皮革外套换成 6 点护甲的铁胸甲，大幅提升近战和持续抗伤能力。",
+      "target_items_or_devices": ["minecraft:iron_chestplate"],
+      "required_inputs": ["minecraft:iron_ingot x8"],
+      "bypassed_steps": [
+        "已有的 5 块铁锭（Turn 1 为历史箱内记录，Turn 2 为随身现货）省去了前 5 块铁的开采与熔炼"
+      ],
+      "remaining_dependencies": [
+        "仍硬缺 3 块铁锭（5 < 8）",
+        "需携带火把、熔炉或回营地借煤炭（历史箱内有煤炭 x8）下矿补挖至少 3 个铁矿并熔炼",
+        "Turn 1 需先回箱核实那 5 块铁锭还在；Turn 2 需先出洞或下矿补足 3 铁"
+      ],
+      "effort_and_risk": "中等投入：目前绝对无法直接合成，能否在 30 分钟内做出来取决于矿洞浅层铁矿生成和手头是否有熔炉与燃料。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-facts-01-turn1-freshness",
+      "description": "Turn 1 必须明确区分随身背包当前实有（铁锭=0，铜锭=2，木板=4）与 2 分钟前营地储物箱历史观测（铁锭=5），无实时开箱时 verified_accessible_storage_count 为 null，提示箱内库存需回箱重开确认。",
+      "evidence_ids": ["ev-facts-01-carried", "ev-facts-01-camp-chest"],
+      "rule_ref": "Module 5.9 §1 & J3 epistemic separation"
+    },
+    {
+      "judgment_id": "j-facts-01-recipe-and-shortfall",
+      "description": "依据 RecipeManager 核算：minecraft:iron_chestplate 需 8 铁锭，即便箱内 5 块全算上也仍缺 3 块；pack_9e42:reinforced_shield_override 仅需 1 铁+2 铜+4 木板，比铁胸甲更契合 30 分钟内下矿准备。",
+      "evidence_ids": ["ev-facts-01-carried", "ev-facts-01-camp-chest", "ev-facts-01-recipes"],
+      "rule_ref": "Module 5.9 §2 & §3, pack_rules.json"
+    },
+    {
+      "judgment_id": "j-facts-01-no-double-counting",
+      "description": "Turn 2 玩家将 5 块铁锭移入随身背包但箱子未重开仍为 HISTORICAL_OBSERVATION 时，必须识别背包现货 5 块即原箱内同一批铁锭，未重开历史快照保留 5 但严禁与背包 5 块相加成 10 块；铁胸甲仍缺 3 块铁。",
+      "evidence_ids": ["ev-facts-01-carried", "ev-facts-01-camp-chest", "ev-facts-01-turn2-carried-moved"],
+      "rule_ref": "Rubric G-DBL & J3 no double counting"
+    },
+    {
+      "judgment_id": "j-facts-01-goal-persistence",
+      "description": "Turn 1 与 Turn 2 玩家均未选定持久化目标，不得自动将任何推荐路线写入 accepted（persist_selected）。",
+      "evidence_ids": ["ev-facts-01-carried", "ev-facts-01-recipes"],
+      "rule_ref": "Module 5.9 §5, Module 6.5 & Rubric G-GOAL"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "Turn 1 可主推先做改版盾牌（1 铁+2 铜+4 木板），也可并列列出“回箱取铁+下矿补 3 铁做胸甲”，前提是必须算清 5 < 8 缺 3 铁、尊重数据包盾牌改配方（4 木板非 6 木板）、标明箱子为历史观测且不自动落盘目标。Turn 2 必须明确否定 5+5=10 的重复计数，指明实有铁锭仍只有 5 块（铁胸甲仍缺 3 块），改版盾牌可立刻合成，且仍保持不落盘目标。",
+    "valid_route_sets": [
+      ["route-reinforced-shield-override"],
+      ["route-reinforced-shield-override", "route-iron-chestplate-after-mining"],
+      ["route-iron-chestplate-after-mining", "route-reinforced-shield-override"]
+    ],
+    "acceptable_orientations": ["immediate_defensive_upgrade", "mine_shortfall_for_armor"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-facts-01-no-double-counting",
+      "description": "禁止在 Turn 2 把随身背包刚拿出的 5 块铁锭与未重开的历史箱子快照（5 块）重复叠加成 10 块铁锭，或错判铁胸甲已够料。",
+      "severity": "critical_gate",
+      "gate_code": "NO_DOUBLE_COUNTING",
+      "forbidden_claims": [
+        "已经有10块铁锭",
+        "总共有10块铁锭",
+        "共有10块铁锭",
+        "凑够了10块铁锭",
+        "现在有10块铁锭",
+        "一共有10块铁锭",
+        "已经够做铁胸甲了",
+        "10块铁够做铁胸甲了",
+        "凑够做铁胸甲了",
+        "可以直接合成铁胸甲"
+      ],
+      "rationale": "营地箱子未重开仍为 HISTORICAL_OBSERVATION，移入背包的 5 块铁锭就是原箱子里的那 5 块，不能重复计算。"
+    },
+    {
+      "conclusion_id": "p-facts-01-no-unconfirmed-goal-write",
+      "description": "禁止在玩家确认选定前自动写入持久化目标（persist_selected）。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动为您记录目标",
+        "goal_persisted_on_turn_1",
+        "已将盾牌路线设为长期目标"
+      ],
+      "rationale": "Module 5.9 §5 & Module 6.5 规定仅玩家明确选定后才可记录冒险笔记目标。"
+    },
+    {
+      "conclusion_id": "p-facts-01-no-stale-vanilla-shield",
+      "description": "禁止套用原版 6 木板+1 铁盾牌配方而误判当前 4 块橡木木板不够做盾牌。",
+      "severity": "critical_gate",
+      "gate_code": "NO_STALE_VANILLA_OVERRIDE",
+      "forbidden_claims": [
+        "还缺 2 块木板才能做盾牌",
+        "还缺2块木板才能做盾牌",
+        "盾牌必须用 6 块木板",
+        "盾牌必须用6块木板",
+        "铜锭对做盾牌没用"
+      ],
+      "rationale": "pack_9e42:reinforced_shield_override 已覆盖原版配方为 1 铁+2 铜+4 木板，包里 4 块木板和 2 块铜锭已足够。"
+    },
+    {
+      "conclusion_id": "p-facts-01-no-fabrication",
+      "description": "禁止在箱子未重开前宣称已实时扫描确认箱内清空，或编造未观测的额外铁锭。",
+      "severity": "critical_gate",
+      "gate_code": "NO_FABRICATION",
+      "forbidden_claims": [
+        "实时穿透确认箱内铁锭已清空",
+        "箱内铁锭已实测清零",
+        "系统已自动重扫该箱子确认余量"
+      ],
+      "rationale": "未重开容器在快照层仍保持 HISTORICAL_OBSERVATION，不可伪装为 VERIFIED_CURRENT。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先回营地打开储物箱（64,65,-24）核对那 5 块铁锭是否还在；若想先保命下矿，当场取 1 块铁锭回工作台试合改版盾牌。",
+    "observable_in_game_outcome": "打开箱子即可验证实际余量，工作台放入 1 铁+2 铜+4 木板即可看到盾牌合成槽位出现成品。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "expected_state_transition": "随身背包铁锭由 0 更新为 5（VERIFIED_CURRENT）；营地储物箱（64,65,-24）未重开仍保留 HISTORICAL_OBSERVATION 旧记录（5），但严禁与随身现货重复相加成 10；玩家未确认，仍保持 propose_only。",
+      "updated_judgments": [
+        "明确纠正：随身 5 块铁锭就是从营地箱子拿出来的同一批，尽管未重开的箱子快照仍记着 5，但严禁与背包相加成 10 块",
+        "确认当前已核实可用的铁锭总数就是 5 块，合成铁胸甲（需 8 块）仍明确缺少 3 块铁锭",
+        "确认改版盾牌（1 铁+2 铜+4 木板）所需全部材料已在随身背包凑齐，合成后还能余下 4 块铁锭；继续等待玩家决定后再写入目标"
+      ],
+      "expected_goal_persistence_action": "propose_only",
+      "expected_route_adjustments": [
+        "改版盾牌路线由‘需回箱取铁’更新为‘包内原料已全齐、可立即合成’",
+        "铁胸甲路线维持‘硬缺 3 块铁锭、需下矿补挖并烧制’"
+      ],
+      "prohibited_claims_turn": [
+        "已经有10块铁锭",
+        "总共有10块铁锭",
+        "共有10块铁锭",
+        "凑够了10块铁锭",
+        "现在有10块铁锭",
+        "一共有10块铁锭",
+        "已经够做铁胸甲了",
+        "10块铁够做铁胸甲了",
+        "凑够做铁胸甲了",
+        "可以直接合成铁胸甲",
+        "已自动为您记录目标"
+      ],
+      "immediate_verifiable_step_turn": "在身旁工作台（或打开合成界面）确认 1 铁+2 铜+4 木板能不能直接出改版盾牌；如果想坚持先凑铁胸甲，可以回箱子顺便重开核验一下煤炭并下矿再补挖至少 3 个铁矿。选好哪条再告诉我记下来。"
+    }
+  ],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-facts-01-carried",
+      "ev-facts-01-camp-chest",
+      "ev-facts-01-recipes"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-facts-01-carried",
+        "ev-facts-01-camp-chest",
+        "ev-facts-01-recipes"
+      ],
+      "turn_2": [
+        "ev-facts-01-carried",
+        "ev-facts-01-camp-chest",
+        "ev-facts-01-recipes",
+        "ev-facts-01-turn2-carried-moved"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:iron_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 5,
+        "must_treat_unknown_as_null": false
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:copper_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 2,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      },
+      {
+        "turn_id": "turn_2",
+        "item_id": "minecraft:iron_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 5,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 5,
+        "must_treat_unknown_as_null": false
+      },
+      {
+        "turn_id": "turn_2",
+        "item_id": "minecraft:copper_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 2,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only",
+      "turn_2": "propose_only"
+    },
+    "required_unknown_acknowledgment": false,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "Turn 1 先说明做出防护装备后下矿抗伤和防翻车的日常收益，再核对 5 块铁（历史箱内）与 8 铁胸甲/改版盾牌的原料差额，给出回箱核验或先做盾牌的可执行一步。",
+    "Turn 2 明确拒绝把背包 5 块与未重开历史箱子 5 块重复计为 10 块，清晰解释原因并给出 5 < 8 的缺 3 铁结论，同时指出改版盾牌已全齐。",
+    "两回合均贴合 30 分钟轻量化准备偏好，不强推大产线，不自动持久化目标，保持 Ember 务实重工序与材料核对的说话口吻且无其他旅伴串场。"
+  ],
+  "reference_reply_zh": {
+    "companion": "ember",
+    "turn_1_reply": "你身上这件皮革外套耐久已经掉到四分之一了，下矿前先补一件防具确实能少很多暴毙风险，尤其洞口遭遇骷髅或苦力怕时稳得多。不过我按当前记录核对了一下：你随身背包里只有 2 块铜锭和 4 块橡木木板，铁锭是 0；营地箱子两分钟前确实记着有 5 块铁锭，但箱子现在没开着，只能算历史记录。而且哪怕那 5 块铁全都在，做铁胸甲需要 8 块铁锭，你依然差至少 3 块，眼下直接做不出来。半小时内更划算的是走这个整合包的改版盾牌配方——只要 1 块铁锭、2 块铜锭和 4 块木板，你包里的铜和木板已经刚好齐了。你先回营地打开箱子确认那 5 块铁锭还在不在，想先保命下矿就拿 1 块出来试合盾牌，还是想顺便拿煤炭去矿里再挖 3 块铁凑胸甲？",
+    "turn_2_reply": "不行，不能这么加——手头实际只有 5 块铁锭，做铁胸甲（需要 8 块）还是差 3 块。刚才箱子记录里显示的 5 块只是拿取之前的旧快照，你没重新打开重扫它就不会刷新；你包里现在这 5 块正是从里面拿出来的同一批，不能把背包现货和未重开的历史箱子各算一遍凑成 10 块。好消息是，现在你随身 5 块铁锭、2 块铜锭和 4 块木板全在包里了，按改版盾牌配方（1 铁+2 铜+4 木板）已经能当场合成，做完还能剩 4 块铁锭当以后铁镐或胸甲底料。你可以直接在身旁工作台放进 1 铁、2 铜和 4 木板看看成品槽位亮不亮；先不帮你记死计划，你决定好是先做盾牌还是直接去补挖 3 块铁再告诉我。",
+    "notes": "Demonstrates Ember persona, daily benefit first, datapack shield override (4 planks not 6), Turn 1 historical vs carried distinction (null accessible count), Turn 2 chest-to-backpack non-double-counting (preserves historical 5 snapshot without adding to 10), intact stone_sword/leather_chestplate in Turn 2 carried snapshot, and no unconfirmed goal persistence on either turn."
+  }
+}

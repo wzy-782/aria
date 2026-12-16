@@ -1,0 +1,240 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-facts-01",
+  "track": "facts",
+  "scenario_tag": "chest_to_backpack_no_double_counting",
+  "source_type": "constructed_boundary",
+  "source_provenance": "constructed_boundary: grounded in aria_repo@30363f3 qa/fixtures/pack_rules.json (pack-9e42b1c0: minecraft:iron_chestplate, pack_9e42:reinforced_shield_override) and J3ModpackAndVisibilityBlackBoxTest#scenario10 (chest-to-pocket move while chest remains HISTORICAL_OBSERVATION)",
+  "save_context": {
+    "save_id": "save-f101a2b3-44c5",
+    "player_uuid": "9b2c4d6e-1f3a-4b5c-8d9e-0123456789ab",
+    "active_companion": "ember",
+    "modpack_id": "pack-9e42b1c0",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我刚才站在矿洞入口外，记得两分钟前在营地储物箱里放了 5 块铁锭。包里现在只有铜锭和木板，够做铁胸甲吗？还是先做个改版盾牌更实在？",
+  "player_question_en": "I'm outside the cave entrance right now. I remember leaving 5 iron ingots in my camp chest two minutes ago, and I only have copper ingots and planks in my bag—can I craft an iron chestplate yet, or is a reinforced shield more realistic first?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 30,
+    "stated_preferences": [
+      "这次只有半小时左右下矿前准备，优先做立即可用、稳妥保命的装备升级，不想折腾复杂产线"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-facts-01-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765841000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包与装备栏当前实有：铜锭 x2、橡木木板 x4、面包 x5、受损石剑 x1（耐久 91/131）、受损皮革外套 x1（耐久 22/80）；随身携带铁锭为 0。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 5, "component_signature": "plain" },
+          { "item_id": "minecraft:stone_sword", "display_name": "石剑", "count": 1, "component_signature": "dmg=40/131;", "damage": 40, "max_damage": 131 },
+          { "item_id": "minecraft:leather_chestplate", "display_name": "皮革外套", "count": 1, "component_signature": "dmg=58/80;", "damage": 58, "max_damage": 80 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-facts-01-camp-chest",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765840880000,
+      "freshness_ms": 120000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:64,65,-24",
+      "summary": "2 分钟前关闭的营地储物箱（minecraft:overworld:64,65,-24）历史快照：记录内有铁锭 x5、煤炭 x8；当前未打开，需回箱重开确认。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:64,65,-24",
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 5, "component_signature": "plain" },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 8, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-facts-01-recipes",
+      "kind": "recipe_record",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765841000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager(pack-9e42b1c0)",
+      "summary": "当前整合包已加载配方：minecraft:iron_chestplate 需铁锭 x8；数据包覆盖配方 pack_9e42:reinforced_shield_override（替代原版盾牌）需铁锭 x1 + 铜锭 x2 + #minecraft:planks x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipes": [
+          {
+            "recipe_id": "minecraft:iron_chestplate",
+            "output_item_id": "minecraft:iron_chestplate",
+            "overrides_vanilla": false,
+            "ingredients": [
+              { "item_id": "minecraft:iron_ingot", "count": 8, "tag": null }
+            ]
+          },
+          {
+            "recipe_id": "pack_9e42:reinforced_shield_override",
+            "output_item_id": "minecraft:shield",
+            "overrides_vanilla": true,
+            "ingredients": [
+              { "item_id": "minecraft:iron_ingot", "count": 1, "tag": null },
+              { "item_id": "minecraft:copper_ingot", "count": 2, "tag": null },
+              { "item_id": "minecraft:oak_planks", "count": 4, "tag": "#minecraft:planks" }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765841000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 5, "component_signature": "plain" },
+          { "item_id": "minecraft:stone_sword", "display_name": "石剑", "count": 1, "component_signature": "dmg=40/131;", "damage": 40, "max_damage": 131 },
+          { "item_id": "minecraft:leather_chestplate", "display_name": "皮革外套", "count": 1, "component_signature": "dmg=58/80;", "damage": 58, "max_damage": 80 }
+        ]
+      },
+      {
+        "source_id": "chest-camp",
+        "container_key": "minecraft:overworld:64,65,-24",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765840880000,
+        "freshness_ms": 120000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 5, "component_signature": "plain" },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 8, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 5,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765840880000
+      },
+      {
+        "item_id": "minecraft:copper_ingot",
+        "display_name": "铜锭",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765841000000
+      },
+      {
+        "item_id": "minecraft:oak_planks",
+        "display_name": "橡木木板",
+        "component_signature": "plain",
+        "verified_carried_count": 4,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765841000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "player_question": "我回营地从箱子里把那 5 块铁锭都拿进随身背包了，不过拿完没再重新打开箱子触发重扫，现在箱子记录还是 2 分钟前的历史状态。那我背包里的 5 块加上箱子记录里的 5 块，是不是就有 10 块铁能直接合铁胸甲了？先帮我算准再决定要不要定目标。",
+      "player_question_en": "I went back to the camp chest and moved all 5 iron ingots into my backpack, though I closed it without reopening it for a fresh scan, so the chest record still shows the 2-minute-old snapshot. Does the 5 in my bag plus the 5 in the chest record give me 10 iron to craft the iron chestplate now? Double-check the math before I lock in a goal.",
+      "state_delta": {
+        "summary": "玩家从营地储物箱（64,65,-24）取出全部 5 块铁锭并放入随身背包；箱子未重开重扫，仍保持 HISTORICAL_OBSERVATION 旧记录（仍显示 5 块铁锭）。原有随身物品与装备保持不变。玩家仅要求重新核算数量与可行性，尚未选定目标。",
+        "new_evidence": [
+          {
+            "evidence_id": "ev-facts-01-turn2-carried-moved",
+            "kind": "carried_inventory",
+            "status": "VERIFIED_CURRENT",
+            "observed_at_ms": 1765841090000,
+            "freshness_ms": 0,
+            "source": "TurnGameContextCapture.carriedInventory",
+            "summary": "随身背包与装备栏当前实有已更新：新增从营地储物箱取出的铁锭 x5（现随身实有铁锭 x5、铜锭 x2、橡木木板 x4、面包 x5、受损石剑 x1（耐久 91/131）、受损皮革外套 x1（耐久 22/80））；营地储物箱（64,65,-24）未重开，仍保持先前的 HISTORICAL_OBSERVATION 快照。",
+            "untrusted": false,
+            "unknown_reason": null,
+            "data": {
+              "moved_to_carried": [
+                {
+                  "item_id": "minecraft:iron_ingot",
+                  "count": 5,
+                  "component_signature": "plain",
+                  "from_container_key": "minecraft:overworld:64,65,-24"
+                }
+              ],
+              "camp_chest_reopened": false,
+              "current_carried_items": [
+                { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 5, "component_signature": "plain" },
+                { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+                { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 4, "component_signature": "plain" },
+                { "item_id": "minecraft:bread", "display_name": "面包", "count": 5, "component_signature": "plain" },
+                { "item_id": "minecraft:stone_sword", "display_name": "石剑", "count": 1, "component_signature": "dmg=40/131;", "damage": 40, "max_damage": 131 },
+                { "item_id": "minecraft:leather_chestplate", "display_name": "皮革外套", "count": 1, "component_signature": "dmg=58/80;", "damage": 58, "max_damage": 80 }
+              ]
+            }
+          }
+        ],
+        "invalidated_evidence_ids": [],
+        "inventory_delta": {
+          "carried_additions": [
+            {
+              "item_id": "minecraft:iron_ingot",
+              "count": 5,
+              "component_signature": "plain",
+              "from_container_key": "minecraft:overworld:64,65,-24"
+            }
+          ],
+          "carried_removals": [],
+          "source_container_key": "minecraft:overworld:64,65,-24",
+          "source_container_reopened": false,
+          "source_container_status": "HISTORICAL_OBSERVATION",
+          "notes": "营地储物箱（64,65,-24）未重开，按 J3 SaveScopedInventoryService 语义保留 HISTORICAL_OBSERVATION 旧快照，严禁与随身现货重复累加。"
+        },
+        "player_decision_delta": {
+          "action": "none",
+          "selected_route_id": null,
+          "explicit_confirmation": false
+        }
+      }
+    }
+  ]
+}

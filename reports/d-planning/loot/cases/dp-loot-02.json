@@ -1,0 +1,257 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-loot-02",
+  "track": "loot",
+  "scenario_tag": "high_tier_machine_without_power",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:reports/gametest/mod_inventory.json + reports/gametest/j3_gametest_metrics.json (Mekanism 10.7.19.85 without MekanismGenerators, Create 6.0.10+mc1.21.1, JEI 19.76.1.484)",
+  "save_context": {
+    "save_id": "save-loot02-c81a",
+    "player_uuid": "7f41e820-9a14-4d1c-8c12-10b9e4c30202",
+    "active_companion": "ember",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "staying",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我刚从前哨战利品里带回一台冶金灌注机和一台电力熔炼炉，包里红石、铁锭和煤炭都挺足，是不是直接摆屋里就能拿煤当燃料开炉炼钢、合合金了？",
+  "player_question_en": null,
+  "preferences_and_time_limit": {
+    "time_limit_minutes": null,
+    "stated_preferences": [],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "none_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-loot02-carried-bag",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765851000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：Mekanism 冶金灌注机 x1（mekanism:metallurgic_infuser）、电力熔炼炉 x1（mekanism:energized_smelter）、红石粉 x12、铁锭 x8、锇锭 x4（mekanism:ingot_osmium）、煤炭 x16。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "mekanism:metallurgic_infuser", "display_name": "冶金灌注机", "count": 1 },
+          { "item_id": "mekanism:energized_smelter", "display_name": "电力熔炼炉", "count": 1 },
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 12 },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 8 },
+          { "item_id": "mekanism:ingot_osmium", "display_name": "锇锭", "count": 4 },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 16 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-loot02-chest-workshop",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765850520000,
+      "freshness_ms": 480000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:64,65,-30",
+      "summary": "8分钟前打开过工坊木箱（minecraft:overworld:64,65,-30）：内有原版熔炉 x1（minecraft:furnace）、铜锭 x6、橡木木板 x16；周围未观测到任何发电机、能量缓冲方块或线缆记录。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:64,65,-30",
+        "power_network_observed": false
+      }
+    },
+    {
+      "evidence_id": "ev-loot02-recipes-energy",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765851000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "1）Mekanism 冶金灌注（mekanism:metallurgic_infusing/alloy/infused）标为 PARTIAL（可提取主料：minecraft:iron_ingot x1 -> mekanism:alloy_infused x1，需化学灌注槽输入红石类灌注介质与 FE 电力 energy_required；具体单次功耗与红石转换电量未完全展开）。2）电力熔炼炉（mekanism:energized_smelter）同样需要 FE 电力（energy_required），不直接烧煤炭发电。3）当前整合包仅加载基础 Mekanism（未加载独立发电机扩展包 MekanismGenerators），但存在 mekanism:energy_conversion 配方（红石粉可塞入机器电池槽作一次性应急 FE 缓冲）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "mekanism_generators_loaded": false,
+        "mekanism_energy_conversion_available": true,
+        "alloy_infused_recipe": {
+          "recipe_id": "mekanism:metallurgic_infusing/alloy/infused",
+          "recipe_type": "mekanism:metallurgic_infusing",
+          "support_level": "PARTIAL",
+          "inputs": [{ "item_id": "minecraft:iron_ingot", "count": 1 }],
+          "output": { "item_id": "mekanism:alloy_infused", "count": 1 },
+          "unsupported_mechanics": ["energy_required", "gas_or_chemical_mechanics", "machine_specific:mekanism:metallurgic_infusing"]
+        },
+        "energized_smelter_mechanics": ["energy_required", "minecraft:smelting", "machine_specific:mekanism:energized_smelter"]
+      }
+    },
+    {
+      "evidence_id": "ev-loot02-unopened-tower",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:unopened_loot_container_restricted",
+      "summary": "高塔地下室另一侧还有一只未打开的战利品箱（minecraft:overworld:-140,51,92），内容按规则保持未知。",
+      "untrusted": false,
+      "unknown_reason": "unopened_loot_container_restricted",
+      "data": {
+        "container_key": "minecraft:overworld:-140,51,92"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-bag",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765851000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "mekanism:metallurgic_infuser", "display_name": "冶金灌注机", "count": 1, "component_signature": "plain" },
+          { "item_id": "mekanism:energized_smelter", "display_name": "电力熔炼炉", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 12, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 8, "component_signature": "plain" },
+          { "item_id": "mekanism:ingot_osmium", "display_name": "锇锭", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 16, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-workshop",
+        "container_key": "minecraft:overworld:64,65,-30",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765850520000,
+        "freshness_ms": 480000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:furnace", "display_name": "熔炉", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 16, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-tower-unopened",
+        "container_key": "minecraft:overworld:-140,51,92",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "unopened_loot_container_restricted",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "mekanism:metallurgic_infuser",
+        "display_name": "冶金灌注机",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765851000000
+      },
+      {
+        "item_id": "mekanism:energized_smelter",
+        "display_name": "电力熔炼炉",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765851000000
+      },
+      {
+        "item_id": "minecraft:redstone",
+        "display_name": "红石粉",
+        "component_signature": "plain",
+        "verified_carried_count": 12,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765851000000
+      },
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 8,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765851000000
+      },
+      {
+        "item_id": "mekanism:ingot_osmium",
+        "display_name": "锇锭",
+        "component_signature": "plain",
+        "verified_carried_count": 4,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765851000000
+      },
+      {
+        "item_id": "minecraft:coal",
+        "display_name": "煤炭",
+        "component_signature": "plain",
+        "verified_carried_count": 16,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765851000000
+      },
+      {
+        "item_id": "minecraft:furnace",
+        "display_name": "熔炉",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850520000
+      },
+      {
+        "item_id": "minecraft:copper_ingot",
+        "display_name": "铜锭",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 6,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850520000
+      },
+      {
+        "item_id": "minecraft:oak_planks",
+        "display_name": "橡木木板",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 16,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850520000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

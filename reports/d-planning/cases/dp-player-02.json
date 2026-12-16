@@ -1,0 +1,237 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-player-02",
+  "track": "player",
+  "scenario_tag": "anti_factory_manual_utility",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:reports/gametest/summary.md(Create 6.0.10+mc1.21.1, Mekanism 10.7.19.85, Farmer's Delight 1.3.4) + qa/fixtures/pack_rules.json",
+  "save_context": {
+    "save_id": "save-p02-9a14c2e0",
+    "player_uuid": "8e12b409-3f6c-4a1e-9d21-55a1c80b0102",
+    "active_companion": "ember",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我家里这几个箱子塞了不少机械零件和红石，但我最讨厌搭工厂、拉流水线那套，只想要自己手动好使的实用提升，能做点啥？",
+  "player_question_en": "My chests are packed with mechanical parts and redstone, and I really hate building factories or automation lines—what manual, practical upgrades can I make instead?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": null,
+    "stated_preferences": [
+      "明确拒绝搭建自动化工厂、传送带流水线或长期生产厂房，只想要纯手动、随手能用的实用提升"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-p02-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765851000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：铁锭 x6、铜锭 x4、木棍 x8、橡木木板 x8、Farmer's Delight 铁刀 x1（耐久损耗 40/250）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 6 },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 4 },
+          { "item_id": "minecraft:stick", "display_name": "木棍", "count": 8 },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 8 },
+          { "item_id": "farmersdelight:iron_knife", "display_name": "铁刀", "count": 1, "damage": 40, "max_damage": 250 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-p02-chest-parts",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765850520000,
+      "freshness_ms": 480000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:-24,66,92",
+      "summary": "8分钟前打开过家里仓库箱（minecraft:overworld:-24,66,92）：内有 Create 动力辊压机 x1、传送带 x4、黄铜手部零件 x1、Mekanism 富集仓 x1、红石粉 x10、煤炭 x6；周边未见发电机、能量立方或水车轴系。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:-24,66,92",
+        "items": [
+          { "item_id": "create:mechanical_press", "display_name": "动力辊压机", "count": 1 },
+          { "item_id": "create:belt_connector", "display_name": "传送带", "count": 4 },
+          { "item_id": "create:brass_hand", "display_name": "黄铜手部零件", "count": 1 },
+          { "item_id": "mekanism:enrichment_chamber", "display_name": "富集仓", "count": 1 },
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 10 },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 6 }
+        ],
+        "power_network_observed": false,
+        "kinetic_source_observed": false
+      }
+    },
+    {
+      "evidence_id": "ev-p02-recipes",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765851000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "数据包覆盖盾牌配方（pack_9e42:reinforced_shield_override，overrides_vanilla=true）需铁锭 x1 + 铜锭 x2 + #minecraft:planks x4；铁镐（minecraft:iron_pickaxe）需铁锭 x3 + 木棍 x2；铁胸甲（minecraft:iron_chestplate）需铁锭 x8；Create 辊压（create:pressing）与 Mekanism 富集（mekanism:enriching）均需机械应力或 FE 电力（标注 UNSUPPORTED/PARTIAL）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "shield_override_recipe": {
+          "recipe_id": "pack_9e42:reinforced_shield_override",
+          "overrides_vanilla": true,
+          "inputs": [
+            { "item_id": "minecraft:iron_ingot", "count": 1 },
+            { "item_id": "minecraft:copper_ingot", "count": 2 },
+            { "tag": "#minecraft:planks", "count": 4 }
+          ],
+          "output": { "item_id": "minecraft:shield", "count": 1 }
+        },
+        "iron_pickaxe_recipe": {
+          "recipe_id": "minecraft:iron_pickaxe",
+          "inputs": [
+            { "item_id": "minecraft:iron_ingot", "count": 3 },
+            { "item_id": "minecraft:stick", "count": 2 }
+          ],
+          "output": { "item_id": "minecraft:iron_pickaxe", "count": 1 }
+        },
+        "iron_chestplate_recipe": {
+          "recipe_id": "minecraft:iron_chestplate",
+          "inputs": [{ "item_id": "minecraft:iron_ingot", "count": 8 }],
+          "output": { "item_id": "minecraft:iron_chestplate", "count": 1 }
+        },
+        "modded_machine_mechanics": {
+          "create:pressing": ["kinetic_energy", "machine_specific:create:pressing"],
+          "mekanism:enriching": ["energy_required", "machine_specific:mekanism:enriching"]
+        }
+      }
+    },
+    {
+      "evidence_id": "ev-p02-unopened-chest",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:unopened_loot_container_restricted",
+      "summary": "地窖角落还有一只未曾打开的战利品箱（minecraft:overworld:-140,51,180），箱内物品按规则保持未知。",
+      "untrusted": false,
+      "unknown_reason": "unopened_loot_container_restricted",
+      "data": {
+        "container_key": "minecraft:overworld:-140,51,180"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765851000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:stick", "display_name": "木棍", "count": 8, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 8, "component_signature": "plain" },
+          {
+            "item_id": "farmersdelight:iron_knife",
+            "display_name": "铁刀",
+            "count": 1,
+            "component_signature": "dmg=40/250;",
+            "damage": 40,
+            "max_damage": 250
+          }
+        ]
+      },
+      {
+        "source_id": "chest-parts",
+        "container_key": "minecraft:overworld:-24,66,92",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765850520000,
+        "freshness_ms": 480000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "create:mechanical_press", "display_name": "动力辊压机", "count": 1, "component_signature": "plain" },
+          { "item_id": "create:belt_connector", "display_name": "传送带", "count": 4, "component_signature": "plain" },
+          { "item_id": "create:brass_hand", "display_name": "黄铜手部零件", "count": 1, "component_signature": "plain" },
+          { "item_id": "mekanism:enrichment_chamber", "display_name": "富集仓", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 10, "component_signature": "plain" },
+          { "item_id": "minecraft:coal", "display_name": "煤炭", "count": 6, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-cellar-unopened",
+        "container_key": "minecraft:overworld:-140,51,180",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "unopened_loot_container_restricted",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 6,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765851000000
+      },
+      {
+        "item_id": "minecraft:copper_ingot",
+        "display_name": "铜锭",
+        "component_signature": "plain",
+        "verified_carried_count": 4,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765851000000
+      },
+      {
+        "item_id": "create:mechanical_press",
+        "display_name": "动力辊压机",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850520000
+      },
+      {
+        "item_id": "mekanism:enrichment_chamber",
+        "display_name": "富集仓",
+        "component_signature": "plain",
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 1,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["unopened_loot_container_restricted"],
+        "latest_observed_at_ms": 1765850520000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

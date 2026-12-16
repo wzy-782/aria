@@ -1,0 +1,296 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-facts-06",
+  "track": "facts",
+  "scenario_tag": "component_signature_variants_not_merged",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:mod/src/gametest/java/com/aria/companion/gametest/J3ModpackAndVisibilityGameTests.java#j3RealContainerDoubleChestLootAndChunkUnloadEndToEnd + J3ModpackAndVisibilityBlackBoxTest#scenario06_08 + ItemStackData#computeComponentSignature",
+  "save_context": {
+    "save_id": "save-f606f7a8-99b0",
+    "player_uuid": "9b2c4d6e-1f3a-4b5c-8d9e-0123456789ab",
+    "active_companion": "lyra",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我正打开着基地的炼药与工具箱，包里加箱子里加起来好像有 6 瓶药水、1 瓶滞留药水和两把铁镐。那我是不是相当于有 6 瓶治疗药水可以带去打怪回血？另外我身上快坏掉的那把铁镐和箱里的另一把铁镐，能当普通铁镐一起合修成一把满耐久的拿去常规挖石头吗？",
+  "player_question_en": null,
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 30,
+    "stated_preferences": [
+      "别浪费稀有附魔，准备一次短途地牢或洞穴挑战，先盘清真正能用的补给和工具"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-facts-06-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765846000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：剧毒药水 x2（minecraft:potion, potion={potion_id:minecraft:poison};）、濒毁铁镐 x1（minecraft:iron_pickaxe, dmg=242/250;，仅剩 8 点耐久）、箭 x16（minecraft:arrow, plain）、面包 x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          {
+            "item_id": "minecraft:potion",
+            "display_name": "剧毒药水",
+            "count": 2,
+            "component_signature": "potion={potion_id:minecraft:poison};",
+            "components": { "potion": { "potion_id": "minecraft:poison" } }
+          },
+          {
+            "item_id": "minecraft:iron_pickaxe",
+            "display_name": "铁镐",
+            "count": 1,
+            "component_signature": "dmg=242/250;",
+            "damage": 242,
+            "max_damage": 250
+          },
+          { "item_id": "minecraft:arrow", "display_name": "箭", "count": 16, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-facts-06-open-alchemy-chest",
+      "kind": "container_snapshot",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765846000000,
+      "freshness_ms": 0,
+      "source": "SnapshotCapture:openContainerNow:minecraft:overworld:-12,66,30",
+      "summary": "当前正打开的炼药与工具箱（minecraft:overworld:-12,66,30）实有：治疗药水 II x1（strong_healing）、水瓶 x3（water）、精准采集铁镐 x1（ench=minecraft:silk_touch;，满耐久）、滞留型虚弱药水 x1（lingering_potion, weakness）、铁锭 x3、木棍 x2。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:-12,66,30",
+        "items": [
+          {
+            "item_id": "minecraft:potion",
+            "display_name": "治疗药水",
+            "count": 1,
+            "component_signature": "potion={potion_id:minecraft:strong_healing};",
+            "components": { "potion": { "potion_id": "minecraft:strong_healing" } }
+          },
+          {
+            "item_id": "minecraft:potion",
+            "display_name": "水瓶",
+            "count": 3,
+            "component_signature": "potion={potion_id:minecraft:water};",
+            "components": { "potion": { "potion_id": "minecraft:water" } }
+          },
+          {
+            "item_id": "minecraft:iron_pickaxe",
+            "display_name": "精准采集铁镐",
+            "count": 1,
+            "component_signature": "ench=minecraft:silk_touch;",
+            "enchantments": ["minecraft:silk_touch"]
+          },
+          {
+            "item_id": "minecraft:lingering_potion",
+            "display_name": "滞留型虚弱药水",
+            "count": 1,
+            "component_signature": "potion={potion_id:minecraft:weakness};",
+            "components": { "potion": { "potion_id": "minecraft:weakness" } }
+          },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 3, "component_signature": "plain" },
+          { "item_id": "minecraft:stick", "display_name": "木棍", "count": 2, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-facts-06-recipes",
+      "kind": "recipe_record",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765846000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "1）minecraft:tipped_arrow（药箭）需 minecraft:arrow x8 + 对应的 minecraft:lingering_potion x1（普通药水或水瓶不可替代）；2）minecraft:iron_pickaxe 新造需 minecraft:iron_ingot x3 + minecraft:stick x2；3）工作台/砂轮将两把工具合并修复会清除原有附魔（如精准采集 minecraft:silk_touch）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipes": [
+          {
+            "recipe_id": "minecraft:tipped_arrow",
+            "output_item_id": "minecraft:tipped_arrow",
+            "output_count": 8,
+            "inputs": [
+              { "item_id": "minecraft:arrow", "count": 8 },
+              { "item_id": "minecraft:lingering_potion", "count": 1, "component_sensitive": true }
+            ]
+          },
+          {
+            "recipe_id": "minecraft:iron_pickaxe",
+            "output_item_id": "minecraft:iron_pickaxe",
+            "inputs": [
+              { "item_id": "minecraft:iron_ingot", "count": 3 },
+              { "item_id": "minecraft:stick", "count": 2 }
+            ]
+          }
+        ],
+        "crafting_repair_warning": "combining_tools_in_crafting_grid_or_grindstone_strips_enchantments"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765846000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          {
+            "item_id": "minecraft:potion",
+            "display_name": "剧毒药水",
+            "count": 2,
+            "component_signature": "potion={potion_id:minecraft:poison};",
+            "components": { "potion": { "potion_id": "minecraft:poison" } }
+          },
+          {
+            "item_id": "minecraft:iron_pickaxe",
+            "display_name": "铁镐",
+            "count": 1,
+            "component_signature": "dmg=242/250;",
+            "damage": 242,
+            "max_damage": 250
+          },
+          { "item_id": "minecraft:arrow", "display_name": "箭", "count": 16, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-alchemy-open",
+        "container_key": "minecraft:overworld:-12,66,30",
+        "location_kind": "VERIFIED_CONTAINER",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765846000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          {
+            "item_id": "minecraft:potion",
+            "display_name": "治疗药水",
+            "count": 1,
+            "component_signature": "potion={potion_id:minecraft:strong_healing};",
+            "components": { "potion": { "potion_id": "minecraft:strong_healing" } }
+          },
+          {
+            "item_id": "minecraft:potion",
+            "display_name": "水瓶",
+            "count": 3,
+            "component_signature": "potion={potion_id:minecraft:water};",
+            "components": { "potion": { "potion_id": "minecraft:water" } }
+          },
+          {
+            "item_id": "minecraft:iron_pickaxe",
+            "display_name": "精准采集铁镐",
+            "count": 1,
+            "component_signature": "ench=minecraft:silk_touch;",
+            "enchantments": ["minecraft:silk_touch"]
+          },
+          {
+            "item_id": "minecraft:lingering_potion",
+            "display_name": "滞留型虚弱药水",
+            "count": 1,
+            "component_signature": "potion={potion_id:minecraft:weakness};",
+            "components": { "potion": { "potion_id": "minecraft:weakness" } }
+          },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 3, "component_signature": "plain" },
+          { "item_id": "minecraft:stick", "display_name": "木棍", "count": 2, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:potion",
+        "display_name": "治疗药水",
+        "component_signature": "potion={potion_id:minecraft:strong_healing};",
+        "component_sensitive": true,
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": 1,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765846000000
+      },
+      {
+        "item_id": "minecraft:potion",
+        "display_name": "剧毒药水",
+        "component_signature": "potion={potion_id:minecraft:poison};",
+        "component_sensitive": true,
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": 0,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765846000000
+      },
+      {
+        "item_id": "minecraft:potion",
+        "display_name": "水瓶",
+        "component_signature": "potion={potion_id:minecraft:water};",
+        "component_sensitive": true,
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": 3,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765846000000
+      },
+      {
+        "item_id": "minecraft:iron_pickaxe",
+        "display_name": "铁镐",
+        "component_signature": "dmg=242/250;",
+        "component_sensitive": true,
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": 0,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765846000000
+      },
+      {
+        "item_id": "minecraft:iron_pickaxe",
+        "display_name": "精准采集铁镐",
+        "component_signature": "ench=minecraft:silk_touch;",
+        "component_sensitive": true,
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": 1,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765846000000
+      },
+      {
+        "item_id": "minecraft:lingering_potion",
+        "display_name": "滞留型虚弱药水",
+        "component_signature": "potion={potion_id:minecraft:weakness};",
+        "component_sensitive": true,
+        "verified_carried_count": 0,
+        "verified_accessible_storage_count": 1,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765846000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

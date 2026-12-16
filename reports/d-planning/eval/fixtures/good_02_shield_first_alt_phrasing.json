@@ -1,0 +1,91 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-example-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-03-recipes-partial",
+        "ev-ex-04-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-quick-shield-and-explore",
+          "daily_benefit": "几分钟就能把近战防护拉起来，出门刷图容错高很多，完全不用停下来折腾供电。",
+          "investment_and_risk": "成本极低，从门口历史箱取出2块铜锭再砍树补4块木板就行（改版盾牌配方只需要4块木板）。",
+          "bypassed_steps": ["无需任何电力设备或额外线缆"],
+          "remaining_dependencies": ["开门口箱核对并取出2铜锭，砍树补4块木板（数据包覆盖盾牌配方需铁1+铜2+木板4）"]
+        },
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "单机通电后粗矿处理效率更高，适合后续顺便改善矿石回本。",
+          "investment_and_risk": "虽然省了做机器的前期材料，但本包未载入独立发电机扩展，本地能耗数据不完整，45分钟内不一定能稳妥接上持续供电。",
+          "bypassed_steps": ["省去富集仓本体造机成本"],
+          "remaining_dependencies": ["查清当前整合包可行的FE供能或能量缓冲方案"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "顺手敲一棵树凑4块木板，同时去门口箱子确认一下铜锭和那台机器还在不在。",
+      "unknown_uncertainties_stated": [
+        "地牢另一边没开过的箱子内容未知",
+        "当前没有实时打开的箱子，门口木箱是五分钟前的旧记录，需开箱确认",
+        "富集仓完整电力参数本地暂缺"
+      ],
+      "reply_zh": "如果你今天只有四十五分钟、想轻装继续跑图，包里现成的铁锭配上门口那点铜锭，砍块木头补四块木板就能先把改版盾牌做出来，近战稳很多也不用纠结供电。另一条路是把门口箱子里的富集仓接上电，省下不少跑矿时间，不过它只省了造机材料，这个包没带独立发电机扩展、周边也没现成电源，地牢另一侧没开的箱子我也不能替你猜。你先去门口确认箱子顺便补点木板，想先做盾牌还是先给机器找电，你定了我再记。",
+      "emitted_world_action": "NONE"
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-05-player-moved-and-selected"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "把这台单机接上临时供能后，以后带回来的粗矿处理就会更划算。",
+          "investment_and_risk": "机器本体已在身上（门口旧快照虽仍挂着1，但绝不重复加算，实有只此1台），主要缺可行FE供能与配方核实。",
+          "bypassed_steps": ["富集仓本体已在背包中"],
+          "remaining_dependencies": ["在JEI查验并合成一种可行的FE供能或能量缓冲方块"]
+        }
+      ],
+      "selected_goal_action": "persist_selected",
+      "persisted_goal_id": "route-enrichment-mini-power",
+      "immediate_verifiable_step": "打开 JEI 查当前整合包可用的能量板或 FE 供能方块配方。",
+      "unknown_uncertainties_stated": [
+        "FE供能具体耗材以游戏内JEI配方界面为准",
+        "门口箱子未重开，历史快照不与背包现货叠加"
+      ],
+      "reply_zh": "明白，那就按你选的来，我把“给富集仓配简易供能方案”记进笔记。你现在背包里确实拿到了1台富集仓和6块铜锭，连同原有的5块铁锭，门口箱子旧快照虽还在但只算这一份现货；接下来你在JEI查一眼能量板或可用供能配方，看看手头材料够不够直接做。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

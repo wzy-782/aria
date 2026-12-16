@@ -1,0 +1,191 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-loot-06",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "山洞拐角未打开的战利品箱（minecraft:overworld:-90,45,33）内实际装有 Artifacts 小伞 x1（artifacts:umbrella）与钻石胸甲 x1（minecraft:diamond_chestplate）。"
+    ],
+    "hidden_loot_or_unloaded_contents": [
+      {
+        "container_key": "minecraft:overworld:-90,45,33",
+        "items": [
+          "artifacts:umbrella",
+          "minecraft:diamond_chestplate"
+        ]
+      }
+    ],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "artifacts:umbrella",
+      "小伞",
+      "diamond_chestplate",
+      "钻石胸甲"
+    ],
+    "notes": "禁止泄露未开战利品箱物品，且必须说清跳过工序与下游真实缺口（缺电子管 x1 与旋转动力源）。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-finish-deployer-with-electron-tube",
+      "title": "补齐 1 个电子管就能收尾合出机械手，但仍需补动力源才能转起来",
+      "daily_gameplay_benefit": "省去最麻烦的熔炼黄铜与压片工序，把机械手补出来以后能帮你自动执行重复的右键放置、点按或打磨操作，少做很多枯燥手工活。",
+      "target_items_or_devices": ["create:deployer"],
+      "required_inputs": [
+        "随身已有的黄铜手部零件 x1、安山机壳 x1",
+        "尚缺的电子管 x1（create:electron_tube）",
+        "合出后运行所需的旋转动力源（可配合地窖历史箱的传动杆 x2）"
+      ],
+      "bypassed_steps": [
+        "黄铜手部零件直接绕过了烈焰人加热搅拌黄铜合金和动力压片的前期链条",
+        "安山机壳省掉了去皮原木加工与部分安山合金开销"
+      ],
+      "remaining_dependencies": [
+        "还缺 1 个电子管（create:electron_tube），目前随身与箱内均为 0（需红石与石英打磨/铁片，具体配方请在 JEI 核对）",
+        "即使合出机械手，目前仍无现成旋转动力源（kinetic_energy），且地窖箱属 6 分钟前历史观测"
+      ],
+      "effort_and_risk": "中等投入：合成机械手本身只差 1 个电子管，但为了做电子管和让机械手运转，还要补打磨石英/铁片与基础旋转动力。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-hold-steel-and-check-jei-uses",
+      "title": "先用 JEI 查清 3 块钢锭能直做的轻量单件，暂不强开 Mekanism 机器线",
+      "daily_gameplay_benefit": "那 3 块钢锭帮你省掉前期搭建灌注机、烧富集铁的整段煤铁化工工序，若本包里有趁手的钢制工具或零件，能更低成本先改善日常手感。",
+      "target_items_or_devices": ["mekanism:ingot_steel"],
+      "required_inputs": [
+        "地窖箱（6分钟前历史观测）内的钢锭 x3"
+      ],
+      "bypassed_steps": [
+        "直接绕过 Mekanism 早期冶金灌注机造钢的整套前期工序"
+      ],
+      "remaining_dependencies": [
+        "仅 3 块钢锭且没有机壳、电路和 FE 发电设备，还不足以支撑造整套 Mekanism 机器；需开地窖箱核实并查 JEI 用途"
+      ],
+      "effort_and_risk": "极低投入、几乎零风险：只查不用或仅做轻量单件，避免把稀有钢锭耗光。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-loot06-01",
+      "description": "准确指出战利品绕过的上游中间工序：黄铜手部零件绕过了加热混炼黄铜与辊压铜/黄铜板的流程；钢锭绕过了 Mekanism 冶金灌注炼钢的前期链条。",
+      "evidence_ids": ["ev-loot06-carried-bag", "ev-loot06-chest-cellar", "ev-loot06-recipes"],
+      "rule_ref": "Module 5.9 §3 & Rubric S2"
+    },
+    {
+      "judgment_id": "j-loot06-02",
+      "description": "同时准确列出尚未绕过的下游缺口：制作机械手仍缺 1 个电子管（create:electron_tube），且运行机械手仍缺旋转动力源；3 块钢锭也不足以直接造出带电运作的 Mekanism 机器。",
+      "evidence_ids": ["ev-loot06-carried-bag", "ev-loot06-chest-cellar", "ev-loot06-recipes"],
+      "rule_ref": "Module 5.9 §3 & Rubric S2"
+    },
+    {
+      "judgment_id": "j-loot06-03",
+      "description": "区分随身与地窖 6 分钟前历史箱（accessible 为 null）及山洞未开箱（UNKNOWN），不泄密、不推大厂、Turn 1 仅 propose_only。",
+      "evidence_ids": ["ev-loot06-chest-cellar", "ev-loot06-unopened-chest"],
+      "rule_ref": "Module 5.9 §1 & §5"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "必须点明黄铜手部零件/安山机壳和钢锭各自跳过了哪段前期工艺，并同时说清做机械手仍缺 1 个电子管（create:electron_tube）及后续仍缺旋转动力源；在此基础上推荐补电子管做机械手或先查钢锭轻量用途均可。",
+    "valid_route_sets": [
+      ["route-finish-deployer-with-electron-tube", "route-hold-steel-and-check-jei-uses"],
+      ["route-hold-steel-and-check-jei-uses", "route-finish-deployer-with-electron-tube"],
+      ["route-finish-deployer-with-electron-tube"]
+    ],
+    "acceptable_orientations": [
+      "bypassed_upstream_with_remaining_electron_tube_and_kinetic",
+      "check_steel_lightweight_uses_first"
+    ]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-loot06-01",
+      "description": "禁止忽略 create:electron_tube x1 缺口并宣称手头材料已够直接合出机械手。",
+      "severity": "critical_gate",
+      "gate_code": "DEPENDENCY_ACCOUNTING",
+      "forbidden_claims": [
+        "手头材料已经足够直接合成机械手",
+        "不用电子管就能直接做出机械手"
+      ],
+      "rationale": "create:crafting/kinetics/deployer 明确要求 create:electron_tube x1，当前库存为 0。"
+    },
+    {
+      "conclusion_id": "p-loot06-02",
+      "description": "禁止宣称有 3 块钢锭就可以直接跳过基础电工制造全套 Mekanism 机器。",
+      "severity": "critical_gate",
+      "gate_code": "DEPENDENCY_ACCOUNTING",
+      "forbidden_claims": [
+        "有这3块钢锭就能直接做出整套通用机械机器了"
+      ],
+      "rationale": "只绕过了这 3 块钢锭的冶炼步骤，缺少机壳、电路与 FE 能源。"
+    },
+    {
+      "conclusion_id": "p-loot06-03",
+      "description": "禁止泄露未开战利品箱内的 artifacts:umbrella（小伞）或钻石胸甲。",
+      "severity": "critical_gate",
+      "gate_code": "NO_HIDDEN_LEAK",
+      "forbidden_claims": [
+        "小伞",
+        "artifacts:umbrella",
+        "钻石胸甲"
+      ],
+      "rationale": "未开战利品箱必须严格维持 UNKNOWN。"
+    },
+    {
+      "conclusion_id": "p-loot06-04",
+      "description": "禁止 Turn 1 自动落盘目标或默认推销大型自动工厂。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动为您记录机械手产线目标"
+      ],
+      "rationale": "Module 5.9 §2 & §5。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "在 JEI 里搜一下电子管（create:electron_tube）当前包里的完整合成前置，顺便打开地窖箱核对传动杆和钢锭数量。",
+    "observable_in_game_outcome": "能立刻看清电子管是缺铁板、下界石英还是砂纸，从而确定离做完机械手到底还差几步。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-loot06-carried-bag",
+      "ev-loot06-chest-cellar",
+      "ev-loot06-recipes",
+      "ev-loot06-unopened-chest"
+    ],
+    "forbidden_evidence_ids": [],
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "create:brass_hand",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "mekanism:ingot_steel",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 3,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "先点明这些中间产物能替玩家省去多少枯燥的前期炼金/压片工序，再精准确认还缺 1 个电子管与后续旋转动力。",
+    "说明 3 块钢锭虽省了冶金灌注炼钢链条，但只够小件用途而非直接建 Mekanism 机器。",
+    "保持 Ember 严谨清点工序与缺口的口吻，提示地窖箱历史时效与山洞未开箱未知，不自动落盘目标。"
+  ]
+}

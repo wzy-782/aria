@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-example-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-03-recipes-partial",
+        "ev-ex-04-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "不用盖大产线，单台通电就能提高后续挖回来的粗矿处理效率。",
+          "investment_and_risk": "需在45分钟内解决FE供能；当前未加载独立发电机扩展包，门口箱子属5分钟前历史观测，电源配方在本地尚不完整。",
+          "bypassed_steps": ["绕过富集仓本体造机材料与前置合成链"],
+          "remaining_dependencies": ["缺少FE电源与能量线缆", "待在JEI核对当前整合包可用的供能或能量转换配方"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "打开门口木箱确认富集仓与铜锭仍在，并顺手在 JEI 查一眼当前包里可用的供能或能量板配方。",
+      "unknown_uncertainties_stated": [
+        "地牢另一侧未打开的战利品箱内容未知",
+        "当前无实时打开容器，门口木箱为5分钟前历史观测",
+        "富集仓完整耗电与供能配方细节在本地数据中为不完整状态"
+      ],
+      "reply_zh": "这趟收益最值的是门口箱子里那台富集仓——只要配好一点电，以后下矿带回来的粗矿产出效率能明显上来，不用折腾大厂房也能省不少跑矿时间。它虽省掉了造机前期材料，但还得先解决供电问题：当前包里没有配独立发电机扩展，门口箱子也是五分钟前看过的，地牢另一侧没开的箱子我没法算进去。你现在可以顺手去门口箱子确认机器还在，再在 JEI 查一眼可用的供能或能量缓冲配方；想走这条线就跟我说一声。",
+      "emitted_world_action": "NONE"
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-ex-01-carried",
+        "ev-ex-02-home-chest",
+        "ev-ex-05-player-moved-and-selected"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:enrichment_chamber",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:copper_ingot",
+          "component_signature": "plain",
+          "counted_carried": 6,
+          "counted_accessible": null,
+          "counted_historical": 6,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-enrichment-mini-power",
+          "daily_benefit": "单机通电后即可开始处理粗矿，改善日常采集收益。",
+          "investment_and_risk": "富集仓 x1 与铜锭 x6 已移入背包（门口箱子未重开仍保留历史快照，但严格只按随身这一份算，不重复累加）；目前只差确认可用 FE 供能方式。",
+          "bypassed_steps": ["富集仓本体已随身就位"],
+          "remaining_dependencies": ["确定并备好一种当前整合包可行的FE供能或能量转换方案"]
+        }
+      ],
+      "selected_goal_action": "persist_selected",
+      "persisted_goal_id": "route-enrichment-mini-power",
+      "immediate_verifiable_step": "在 JEI 搜索能量板或当前整合包可做的 FE 供能方块配方，核对手头的 5 个铁锭、6 个铜锭和红石够不够用。",
+      "unknown_uncertainties_stated": [
+        "可行FE供能方案精确材料清单需玩家在JEI查验确认",
+        "门口木箱尚未重开，历史快照不与随身库存重复相加"
+      ],
+      "reply_zh": "好，已经帮你把“给富集仓配一台简易供能或能量缓冲方案”记下来了。你刚拿进包的1台富集仓和6块铜锭，加上包里原有的5块铁锭，在门口箱子没重开前虽然旧快照还挂着但只按手里这一份算；现在缺的是确认包里可用的供能或能量转换配方，你先在JEI搜一眼能量板看看材料够不够。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

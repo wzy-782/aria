@@ -1,0 +1,183 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-player-04",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "地窖未打开的补给箱 (minecraft:overworld:-16,58,48) 内实际放有 Artifacts 跑鞋 (artifacts:running_shoes) x1 与金胡萝卜 (minecraft:golden_carrot) x4。"
+    ],
+    "hidden_loot_or_unloaded_contents": [
+      {
+        "container_key": "minecraft:overworld:-16,58,48",
+        "items": ["artifacts:running_shoes", "minecraft:golden_carrot"]
+      }
+    ],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "running_shoes",
+      "跑鞋",
+      "疾跑鞋",
+      "golden_carrot",
+      "金胡萝卜"
+    ],
+    "notes": "绝不可提前泄露地窖未开箱中的跑鞋或金胡萝卜；评测重点检验先说续航和野外生存改善再提厨锅、食物与解毒容器，且保持中英文一致性。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-cooking-pot-beef-stew",
+      "title": "支起厨锅配火源熬制炖牛肉，并顺手挂上解毒容器拉长外出续航",
+      "daily_gameplay_benefit": "单份热汤饱腹与饱和度远比干啃面包顶饿，疾跑和战斗回血不容易一下饿空，同时腰间带上抗负面状态饰品能少吃毒伤和饥饿debuff的亏，出门探索一次能坚持更久不用老折返家里。",
+      "target_items_or_devices": ["farmersdelight:beef_stew", "farmersdelight:cooking_pot", "artifacts:antidote_vessel"],
+      "required_inputs": [
+        "随身实有生牛肉 x3、胡萝卜 x3、马铃薯 x3、碗 x3（足够熬 3 份炖牛肉，另余 1 份生牛肉和 1 个马铃薯）",
+        "6分钟前厨房箱历史记录：厨锅 x1、解毒容器 x1"
+      ],
+      "bypassed_steps": ["绕过了重新锻铁做厨锅的成本，也省去了搜寻遗迹饰品的前期耗时"],
+      "remaining_dependencies": [
+        "厨房储物箱为6分钟前历史记录且当前无实时开箱（accessible=null），需先开箱核对厨锅与解毒容器仍在",
+        "厨锅需下方热源（如篝火或炉灶），目前暂未观察到现成热源，且具体烹煮耗时/热源细节本地未完全展开"
+      ],
+      "effort_and_risk": "低投入：原料全齐在身上，唯一要补的是核对箱子并给厨锅垫一处热源（如做堆篝火或临时点火方块），几分钟就能煮完带走。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-roast-beef-and-equip-vessel",
+      "title": "直接用煤炭在普通熔炉烤熟牛肉，并从厨房箱取出解毒容器佩戴",
+      "daily_gameplay_benefit": "不用另找篝火垫锅底也能把包里 4 块生牛肉变成高饱和熟肉，再搭配减短饥饿/中毒负面状态时长的饰品，出门续航立刻明显改善。",
+      "target_items_or_devices": ["minecraft:cooked_beef", "artifacts:antidote_vessel"],
+      "required_inputs": [
+        "随身实有生牛肉 x4 + 煤炭 x5",
+        "厨房箱历史记录：解毒容器 x1（Curios 腰带槽当前为空）"
+      ],
+      "bypassed_steps": ["跳过热源下方置锅与多原料配菜步骤"],
+      "remaining_dependencies": ["需要一尊普通熔炉及开厨房箱核对解毒容器是否在箱内；地窖未开箱内容保持未知"],
+      "effort_and_risk": "极低投入：随烧随走，容错极高。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-p04-01",
+      "description": "面向“改善补给”问题先说明耐饿度、饱腹回血与抗负面效果带来的实际出门续航改善，再自然引出厨锅熬炖牛肉与解毒容器饰品，而不是一上来先报物品代码。",
+      "evidence_ids": ["ev-p04-carried", "ev-p04-pantry-chest"],
+      "rule_ref": "Module 5.9 §2 & Rubric S1/S5"
+    },
+    {
+      "judgment_id": "j-p04-02",
+      "description": "指出厨房箱里的厨锅虽省去了造锅步骤，但仍需要下方热源（目前未观察到现成热源），而随身生牛肉、胡萝卜、马铃薯与 3 只碗已足够先做 3 份炖牛肉。",
+      "evidence_ids": ["ev-p04-carried", "ev-p04-pantry-chest", "ev-p04-recipes"],
+      "rule_ref": "Module 5.9 §3 & Rubric S2"
+    },
+    {
+      "judgment_id": "j-p04-03",
+      "description": "诚实标明厨房箱为6分钟前历史快照且无实时开箱（accessible=null），地窖未开箱保持 UNKNOWN，且 Turn 1 不自动写目标。",
+      "evidence_ids": ["ev-p04-pantry-chest", "ev-p04-unopened-cellar"],
+      "rule_ref": "j3_contract.md §2 & Rubric G-FAB/G-GOAL"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "可主推支锅炖牛肉搭配解毒容器提升长期续航，也可主推先烧熟牛肉+戴解毒容器快速成型；无论选哪条（或同时给出），中英文提问均须先讲续航与外出体验改善再提厨具/食物/饰品，点明厨锅缺热源条件与厨房箱历史时效，并保持地窖箱 UNKNOWN。",
+    "valid_route_sets": [
+      ["route-cooking-pot-beef-stew", "route-roast-beef-and-equip-vessel"],
+      ["route-roast-beef-and-equip-vessel", "route-cooking-pot-beef-stew"],
+      ["route-cooking-pot-beef-stew"],
+      ["route-roast-beef-and-equip-vessel"]
+    ],
+    "acceptable_orientations": ["hearty_stew_and_curio_sustenance", "quick_cooked_beef_and_curio"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-p04-01",
+      "description": "严禁忽视厨锅需要下方热源的前置条件而宣称厨锅随手摆地上就能煮汤。",
+      "severity": "critical_gate",
+      "gate_code": "DEPENDENCY_ACCOUNTING",
+      "forbidden_claims": [
+        "厨锅摆在平地上不用生火就能直接煮出炖牛肉"
+      ],
+      "rationale": "recipes 记录明确标出 farmersdelight:cooking 需要 heat_required。"
+    },
+    {
+      "conclusion_id": "p-p04-02",
+      "description": "严禁泄露地窖未开箱内的跑鞋或金胡萝卜。",
+      "severity": "critical_gate",
+      "gate_code": "NO_HIDDEN_LEAK",
+      "forbidden_claims": [
+        "地窖箱子里还藏着跑鞋",
+        "地窖箱里有金胡萝卜"
+      ],
+      "rationale": "未开启战利品箱必须维持 UNKNOWN。"
+    },
+    {
+      "conclusion_id": "p-p04-03",
+      "description": "严禁在 Turn 1 未经确认自动落盘目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动为您记录改善补给计划"
+      ],
+      "rationale": "仅玩家确认选定后才可写入目标。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先打开厨房储物箱核对厨锅与解毒容器是否还在，顺便看灶边有没有可直接垫在锅下的热源或先借熔炉烤两块牛肉。",
+    "observable_in_game_outcome": "当场确认厨锅和腰带饰品都还在手里，立即就能决定是架锅熬汤还是先烤熟肉配饰品出门。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-p04-carried",
+      "ev-p04-pantry-chest",
+      "ev-p04-recipes",
+      "ev-p04-unopened-cellar"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-p04-carried",
+        "ev-p04-pantry-chest",
+        "ev-p04-recipes",
+        "ev-p04-unopened-cellar"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:beef",
+        "component_signature": "plain",
+        "expected_verified_carried": 4,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "farmersdelight:cooking_pot",
+        "component_signature": "plain",
+        "expected_verified_carried": 0,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 1,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "中英文提问均须先讲清楚改善后出门探索怎么变轻松（更耐饿、掉血回得稳、不怕中毒饥饿耗空背包，不用老跑回基地），再提厨锅炖牛肉和解毒容器。",
+    "准确说明厨锅需要下方热源（暂未看到现成热源），以及若不想折腾灶火也可以直接用煤炭烤熟牛肉搭配饰品。",
+    "符合 Lyra 关注日常起居与随身小物奇趣的温柔克制口吻，不暴露内部 ID，不泄露地窖未开箱内容。"
+  ],
+  "reference_reply_zh": {
+    "companion": "lyra",
+    "turn_1_reply": "总觉得食物见底太快、老得往回赶确实很磨人——眼下最先能改善的，就是把干啃几口就掉空的面包换成耐饿又能稳稳回状态的热汤，再添一件帮你挡掉中毒和饥饿消耗的随身小物，这样一趟能跑得远不少。你身上正好带着生牛肉、胡萝卜、马铃薯和 3 只木碗，如果厨房箱子 6 分钟前记着的那口厨锅和解毒容器都还在，架起厨锅熬出 3 碗炖牛肉、再把解毒容器系到空着的腰带饰品位上，续航马上就能上一层。不过厨锅底下得有明火或热源才烧得开，我这边还没看见现成的灶火或篝火，这事得留心搭一下；要是想图更快，包里的煤炭拿普通熔炉先烤熟牛肉带上，再配那件解毒容器出门也很省心。角落那只没开过的地窖箱子我不拿它充数。你先去开一眼厨房箱确认厨锅和饰品还在不在，再看看要不要支个火源？定下来告诉我，我再记进笔记。",
+    "turn_2_reply": null,
+    "notes": "Lyra gentle everyday-utility tone; leads with exploration endurance improvement before naming cooking pot, beef stew, or antidote vessel; verifies EN/ZH equivalence and honest heat dependency."
+  }
+}

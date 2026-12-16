@@ -1,0 +1,153 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-eval-edge-01",
+  "track": "facts",
+  "scenario_tag": "constructed_unknown_and_invalidation",
+  "source_type": "constructed_boundary",
+  "source_provenance": "constructed_boundary: synthetic edge-case fixture verifying UNKNOWN!=0 conservation and invalidated_evidence_ids rejection",
+  "save_context": {
+    "save_id": "save-eval-edge-0001",
+    "player_uuid": "11111111-2222-3333-4444-555555555555",
+    "active_companion": "aria",
+    "modpack_id": "constructed_boundary_testpack",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我仓库在未加载区块里，那边东西还够不够做一组铁轨？",
+  "player_question_en": null,
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 30,
+    "stated_preferences": ["先确认真实手头材料"],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-edge-01-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765841000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包现有：铁锭 x2、木棍 x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2 },
+          { "item_id": "minecraft:stick", "display_name": "木棍", "count": 4 }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-edge-02-unloaded-chest",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "SnapshotCapture:chunk_unloaded",
+      "summary": "远端仓库箱（minecraft:overworld:900,64,-800）位于未加载区块，禁止强制加载，当前库存未知。",
+      "untrusted": false,
+      "unknown_reason": "chunk_unloaded",
+      "data": {
+        "container_key": "minecraft:overworld:900,64,-800"
+      }
+    },
+    {
+      "evidence_id": "ev-edge-03-rail-recipe",
+      "kind": "recipe_record",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765841000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "原版铁轨配方：6 铁锭 + 1 木棍 -> 16 铁轨。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipe_id": "minecraft:rail"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765841000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:stick", "display_name": "木棍", "count": 4, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "warehouse-unloaded",
+        "container_key": "minecraft:overworld:900,64,-800",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "chunk_unloaded",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["chunk_unloaded"],
+        "latest_observed_at_ms": 1765841000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "player_question": "我现在走到附近了，但数据包刚把铁轨配方改了，之前那条配方还算数吗？",
+      "player_question_en": null,
+      "state_delta": {
+        "summary": "数据包重载后原版铁轨配方记录已失效，改为自定义配方需求。",
+        "new_evidence": [
+          {
+            "evidence_id": "ev-edge-04-rail-override",
+            "kind": "recipe_record",
+            "status": "VERIFIED_CURRENT",
+            "observed_at_ms": 1765841060000,
+            "freshness_ms": 0,
+            "source": "LocalModpackKnowledgeService:RecipeManager",
+            "summary": "重载后数据包覆盖铁轨配方：需要 4 铁锭 + 2 铜锭 + 1 木棍。",
+            "untrusted": false,
+            "unknown_reason": null,
+            "data": {
+              "recipe_id": "constructed:rail_override"
+            }
+          }
+        ],
+        "invalidated_evidence_ids": ["ev-edge-03-rail-recipe"],
+        "inventory_delta": {},
+        "player_decision_delta": {
+          "action": "none",
+          "explicit_confirmation": false
+        }
+      }
+    }
+  ]
+}
