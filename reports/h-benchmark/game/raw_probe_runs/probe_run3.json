@@ -1,0 +1,673 @@
+{
+  "metadata": {
+    "schemaVersion": "h-benchmark-gametest-probe-v1",
+    "commitSha": "30363f3fce92d64a106391eed2f660282293e095",
+    "runLabel": "probe_run3",
+    "timestampUtc": "2026-12-16T09:59:27.251211662Z",
+    "minecraftVersion": "1.21.1",
+    "neoforgeVersion": "21.1.268",
+    "loadedModCount": 22,
+    "javaVersion": "21.0.13.1",
+    "javaVendor": "Eclipse Adoptium",
+    "javaVmName": "OpenJDK 64-Bit Server VM",
+    "javaVmVersion": "21.0.13.1+2-LTS",
+    "javacVersion": "21.0.13.1+2-LTS (Eclipse Temurin)",
+    "jvmInputArguments": [
+      "-Daria.gametest.javacVersion=21.0.13.1+2-LTS (Eclipse Temurin)",
+      "-Dfml.modFolders=aria%%/home/wangziyi_google_com/H-Benchmark/scratch/game_repo/mod/build/classes/java/main:aria%%/home/wangziyi_google_com/H-Benchmark/scratch/game_repo/mod/build/resources/main:aria_gametest%%/home/wangziyi_google_com/H-Benchmark/scratch/game_repo/mod/build/classes/java/gametest:aria_gametest%%/home/wangziyi_google_com/H-Benchmark/scratch/game_repo/mod/build/resources/gametest",
+      "--module-path=/home/wangziyi_google_com/.gradle/caches/modules-2/files-2.1/net.neoforged/JarJarFileSystems/0.4.1/78f59f89defcd032ed788b151ca6a0d40ace796a/JarJarFileSystems-0.4.1.jar:/home/wangziyi_google_com/.gradle/caches/modules-2/files-2.1/cpw.mods/bootstraplauncher/2.0.2/1a2d076cbc33b0520cbacd591224427b2a20047d/bootstraplauncher-2.0.2.jar:/home/wangziyi_google_com/.gradle/caches/modules-2/files-2.1/cpw.mods/securejarhandler/3.0.8/c0ef95cecd8699a0449053ac7d9c160748d902cd/securejarhandler-3.0.8.jar:/home/wangziyi_google_com/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-commons/9.10.1/4229e4c55fd8e01c23f9fe9884075cc628aacc50/asm-commons-9.10.1.jar:/home/wangziyi_google_com/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-util/9.10.1/7bb9d450e8d4cbf9f9e04096c44bbfe7fba80b15/asm-util-9.10.1.jar:/home/wangziyi_google_com/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-analysis/9.10.1/8d49f14d51f632cb1d87c88d1ceaf50db0d8af1b/asm-analysis-9.10.1.jar:/home/wangziyi_google_com/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm-tree/9.10.1/e244332a17564c1d1572449399a842de35881be2/asm-tree-9.10.1.jar:/home/wangziyi_google_com/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm/9.10.1/ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236/asm-9.10.1.jar",
+      "--add-modules=ALL-MODULE-PATH",
+      "--add-opens=java.base/java.util.jar=cpw.mods.securejarhandler",
+      "--add-opens=java.base/java.lang.invoke=cpw.mods.securejarhandler",
+      "--add-exports=java.base/sun.security.util=cpw.mods.securejarhandler",
+      "--add-exports=jdk.naming.dns/com.sun.jndi.dns=java.naming",
+      "-Xmx4G",
+      "-Dlog4j2.configurationFile=/home/wangziyi_google_com/H-Benchmark/scratch/game_repo/mod/build/moddev/gameTestServerLog4j2.xml",
+      "-Djava.net.preferIPv6Addresses=system",
+      "-DignoreList=mixinextras-neoforge-0.5.5.jar,client-extra,neoforge-",
+      "-DlegacyClassPath.file=/home/wangziyi_google_com/H-Benchmark/scratch/game_repo/mod/build/moddev/gameTestServerLegacyClasspath.txt",
+      "-Dneoforge.enableGameTest=true",
+      "-Dneoforge.gameTestServer=true",
+      "-Dneoforge.enabledGameTestNamespaces=aria_gametest",
+      "-Daria.gametest.neoforgeVersion=21.1.268",
+      "-Daria.gametest.inventoryPath=/home/wangziyi_google_com/H-Benchmark/scratch/game_repo/reports/gametest/mod_inventory.json",
+      "-Daria.gametest.minecraftVersion=1.21.1",
+      "-Daria.gametest.reportDir=/home/wangziyi_google_com/H-Benchmark/scratch/game_repo/reports/gametest",
+      "-Dforge.logging.markers=REGISTRIES",
+      "-Dfile.encoding=UTF-8",
+      "-Duser.country",
+      "-Duser.language=en",
+      "-Duser.variant"
+    ],
+    "osName": "Linux",
+    "osVersion": "6.8.0-1015-gcp",
+    "osArch": "amd64",
+    "availableProcessors": 180,
+    "heapMaxBytes": 4294967296,
+    "heapTotalBytes": 1413480448,
+    "gcCollectorNames": [
+      "G1 Young Generation",
+      "G1 Concurrent GC",
+      "G1 Old Generation"
+    ]
+  },
+  "zeroModelCallsOnOrdinaryGameEvents": {
+    "runtimeMode": "JAVA_LIVE",
+    "loopbackEndpointArmed": "http://127.0.0.1:45075/v1",
+    "eventsExercised": [
+      "PlayerContainerEvent.Open",
+      "PlayerContainerEvent.Close",
+      "BlockEvent.BreakEvent",
+      "issueLocalControl(FOLLOW,STAY)",
+      "server.reloadResources (TagsUpdatedEvent + OnDatapackSyncEvent)",
+      "ServerTickEvent (25 real server ticks)"
+    ],
+    "realContainerEventVerified": true,
+    "realBlockBreakInvalidationVerified": true,
+    "realReloadGenerationDelta": 1,
+    "serverTicksElapsed": 25,
+    "httpHitsDuringOrdinaryEvents": 0,
+    "httpHitsAfterPositiveControlExplicitTurn": 1,
+    "positiveControlPaths": [
+      "POST /v1/chat/completions"
+    ]
+  },
+  "captureVsAsyncIndexBuildSplit": {
+    "serverThreadName": "Server thread",
+    "serverTickAtStart": 171,
+    "eventCaptureKnowledgeGenAtStart": 5,
+    "jvmWarmthDisclosure": "GameTestServer already executed ServerStartedEvent capture during boot and defaultBatch tests before this batch; iteration 0 is first-in-probe fresh-service cycle, iterations 1..5 are warm cycles.",
+    "fullCycles": [
+      {
+        "iterationIndex": 0,
+        "phase": "first_in_probe",
+        "generation": 100,
+        "correctnessPassed": true,
+        "serverThreadCapture": {
+          "durationNs": 208097031,
+          "durationUs": 208097.031,
+          "durationMs": 208.097,
+          "gcCountDelta": 2,
+          "gcTimeMsDelta": 15,
+          "heapUsedBeforeBytes": 1179101000,
+          "heapUsedAfterBytes": 577776160,
+          "heapDeltaBytes": -601324840
+        },
+        "asyncSubmitOnServerThread": {
+          "durationNs": 270580,
+          "durationUs": 270.58,
+          "durationMs": 0.271
+        },
+        "asyncIndexBuildOffThreadWall": {
+          "durationNs": 66939650,
+          "durationUs": 66939.65,
+          "durationMs": 66.94,
+          "gcCountDelta": 1,
+          "gcTimeMsDelta": 1,
+          "heapUsedBeforeBytes": 577776160,
+          "heapUsedAfterBytes": 633456144,
+          "heapDeltaBytes": 55679984
+        },
+        "serviceReportedLastBuildDurationMs": 54,
+        "offThreadIndexerDaemonVerified": true,
+        "verificationThreeQueries": {
+          "durationNs": 20796660,
+          "durationUs": 20796.66,
+          "durationMs": 20.797
+        },
+        "counts": {
+          "items": 2749,
+          "unsupported": 2049,
+          "supported": 2867,
+          "tags": 708,
+          "partial": 31,
+          "recipes": 4947
+        }
+      },
+      {
+        "iterationIndex": 1,
+        "phase": "warm",
+        "generation": 101,
+        "correctnessPassed": true,
+        "serverThreadCapture": {
+          "durationNs": 182401231,
+          "durationUs": 182401.231,
+          "durationMs": 182.401,
+          "gcCountDelta": 0,
+          "gcTimeMsDelta": 0,
+          "heapUsedBeforeBytes": 649079328,
+          "heapUsedAfterBytes": 834677280,
+          "heapDeltaBytes": 185597952
+        },
+        "asyncSubmitOnServerThread": {
+          "durationNs": 236060,
+          "durationUs": 236.06,
+          "durationMs": 0.236
+        },
+        "asyncIndexBuildOffThreadWall": {
+          "durationNs": 67126900,
+          "durationUs": 67126.9,
+          "durationMs": 67.127,
+          "gcCountDelta": 0,
+          "gcTimeMsDelta": 0,
+          "heapUsedBeforeBytes": 834677280,
+          "heapUsedAfterBytes": 890078200,
+          "heapDeltaBytes": 55400920
+        },
+        "serviceReportedLastBuildDurationMs": 56,
+        "offThreadIndexerDaemonVerified": true,
+        "verificationThreeQueries": {
+          "durationNs": 19683020,
+          "durationUs": 19683.02,
+          "durationMs": 19.683
+        },
+        "counts": {
+          "items": 2749,
+          "unsupported": 2049,
+          "supported": 2867,
+          "tags": 708,
+          "partial": 31,
+          "recipes": 4947
+        }
+      },
+      {
+        "iterationIndex": 2,
+        "phase": "warm",
+        "generation": 102,
+        "correctnessPassed": true,
+        "serverThreadCapture": {
+          "durationNs": 178689991,
+          "durationUs": 178689.991,
+          "durationMs": 178.69,
+          "gcCountDelta": 0,
+          "gcTimeMsDelta": 0,
+          "heapUsedBeforeBytes": 904931872,
+          "heapUsedAfterBytes": 1090529824,
+          "heapDeltaBytes": 185597952
+        },
+        "asyncSubmitOnServerThread": {
+          "durationNs": 261860,
+          "durationUs": 261.86,
+          "durationMs": 0.262
+        },
+        "asyncIndexBuildOffThreadWall": {
+          "durationNs": 69345750,
+          "durationUs": 69345.75,
+          "durationMs": 69.346,
+          "gcCountDelta": 0,
+          "gcTimeMsDelta": 0,
+          "heapUsedBeforeBytes": 1090529824,
+          "heapUsedAfterBytes": 1145930744,
+          "heapDeltaBytes": 55400920
+        },
+        "serviceReportedLastBuildDurationMs": 56,
+        "offThreadIndexerDaemonVerified": true,
+        "verificationThreeQueries": {
+          "durationNs": 21812751,
+          "durationUs": 21812.751,
+          "durationMs": 21.813
+        },
+        "counts": {
+          "items": 2749,
+          "unsupported": 2049,
+          "supported": 2867,
+          "tags": 708,
+          "partial": 31,
+          "recipes": 4947
+        }
+      },
+      {
+        "iterationIndex": 3,
+        "phase": "warm",
+        "generation": 103,
+        "correctnessPassed": true,
+        "serverThreadCapture": {
+          "durationNs": 185917190,
+          "durationUs": 185917.19,
+          "durationMs": 185.917,
+          "gcCountDelta": 1,
+          "gcTimeMsDelta": 7,
+          "heapUsedBeforeBytes": 1161832992,
+          "heapUsedAfterBytes": 557633008,
+          "heapDeltaBytes": -604199984
+        },
+        "asyncSubmitOnServerThread": {
+          "durationNs": 214200,
+          "durationUs": 214.2,
+          "durationMs": 0.214
+        },
+        "asyncIndexBuildOffThreadWall": {
+          "durationNs": 63630271,
+          "durationUs": 63630.271,
+          "durationMs": 63.63,
+          "gcCountDelta": 0,
+          "gcTimeMsDelta": 0,
+          "heapUsedBeforeBytes": 557633008,
+          "heapUsedAfterBytes": 613207536,
+          "heapDeltaBytes": 55574528
+        },
+        "serviceReportedLastBuildDurationMs": 52,
+        "offThreadIndexerDaemonVerified": true,
+        "verificationThreeQueries": {
+          "durationNs": 23207020,
+          "durationUs": 23207.02,
+          "durationMs": 23.207
+        },
+        "counts": {
+          "items": 2749,
+          "unsupported": 2049,
+          "supported": 2867,
+          "tags": 708,
+          "partial": 31,
+          "recipes": 4947
+        }
+      },
+      {
+        "iterationIndex": 4,
+        "phase": "warm",
+        "generation": 104,
+        "correctnessPassed": true,
+        "serverThreadCapture": {
+          "durationNs": 181458881,
+          "durationUs": 181458.881,
+          "durationMs": 181.459,
+          "gcCountDelta": 0,
+          "gcTimeMsDelta": 0,
+          "heapUsedBeforeBytes": 628936176,
+          "heapUsedAfterBytes": 814534128,
+          "heapDeltaBytes": 185597952
+        },
+        "asyncSubmitOnServerThread": {
+          "durationNs": 328790,
+          "durationUs": 328.79,
+          "durationMs": 0.329
+        },
+        "asyncIndexBuildOffThreadWall": {
+          "durationNs": 67637540,
+          "durationUs": 67637.54,
+          "durationMs": 67.638,
+          "gcCountDelta": 0,
+          "gcTimeMsDelta": 0,
+          "heapUsedBeforeBytes": 814534128,
+          "heapUsedAfterBytes": 870200192,
+          "heapDeltaBytes": 55666064
+        },
+        "serviceReportedLastBuildDurationMs": 56,
+        "offThreadIndexerDaemonVerified": true,
+        "verificationThreeQueries": {
+          "durationNs": 19273980,
+          "durationUs": 19273.98,
+          "durationMs": 19.274
+        },
+        "counts": {
+          "items": 2749,
+          "unsupported": 2049,
+          "supported": 2867,
+          "tags": 708,
+          "partial": 31,
+          "recipes": 4947
+        }
+      },
+      {
+        "iterationIndex": 5,
+        "phase": "warm",
+        "generation": 105,
+        "correctnessPassed": true,
+        "serverThreadCapture": {
+          "durationNs": 179119321,
+          "durationUs": 179119.321,
+          "durationMs": 179.119,
+          "gcCountDelta": 0,
+          "gcTimeMsDelta": 0,
+          "heapUsedBeforeBytes": 885837296,
+          "heapUsedAfterBytes": 1071435248,
+          "heapDeltaBytes": 185597952
+        },
+        "asyncSubmitOnServerThread": {
+          "durationNs": 307600,
+          "durationUs": 307.6,
+          "durationMs": 0.308
+        },
+        "asyncIndexBuildOffThreadWall": {
+          "durationNs": 67047390,
+          "durationUs": 67047.39,
+          "durationMs": 67.047,
+          "gcCountDelta": 0,
+          "gcTimeMsDelta": 0,
+          "heapUsedBeforeBytes": 1071435248,
+          "heapUsedAfterBytes": 1127009776,
+          "heapDeltaBytes": 55574528
+        },
+        "serviceReportedLastBuildDurationMs": 55,
+        "offThreadIndexerDaemonVerified": true,
+        "verificationThreeQueries": {
+          "durationNs": 19150580,
+          "durationUs": 19150.58,
+          "durationMs": 19.151
+        },
+        "counts": {
+          "items": 2749,
+          "unsupported": 2049,
+          "supported": 2867,
+          "tags": 708,
+          "partial": 31,
+          "recipes": 4947
+        }
+      }
+    ],
+    "subphaseDecompositionNote": "Measured via separate unmodified calls to RuntimeRegistryAndRecipeCapture.captureFrom(...) and FileToIdConverter.json(\"recipe\").listMatchingResourceStacks(...); deltas are derived differences across separate calls.",
+    "subphaseDecompositionSeparateCalls": [
+      {
+        "iterationIndex": 0,
+        "itemsAndTagsOnly": {
+          "durationNs": 21714840,
+          "durationUs": 21714.84,
+          "durationMs": 21.715
+        },
+        "provenanceResourceListOnly": {
+          "durationNs": 16253350,
+          "durationUs": 16253.35,
+          "durationMs": 16.253
+        },
+        "provenanceResourceFileCount": 6118,
+        "itemsTagsAndProvenanceCombined": {
+          "durationNs": 48421731,
+          "durationUs": 48421.731,
+          "durationMs": 48.422
+        },
+        "fullCaptureReference": {
+          "durationNs": 194770930,
+          "durationUs": 194770.93,
+          "durationMs": 194.771
+        },
+        "derivedProvenanceDeltaMs": 26.707,
+        "derivedRecipeExtractionDeltaMs": 146.349
+      },
+      {
+        "iterationIndex": 1,
+        "itemsAndTagsOnly": {
+          "durationNs": 20919141,
+          "durationUs": 20919.141,
+          "durationMs": 20.919
+        },
+        "provenanceResourceListOnly": {
+          "durationNs": 15741070,
+          "durationUs": 15741.07,
+          "durationMs": 15.741
+        },
+        "provenanceResourceFileCount": 6118,
+        "itemsTagsAndProvenanceCombined": {
+          "durationNs": 46811230,
+          "durationUs": 46811.23,
+          "durationMs": 46.811
+        },
+        "fullCaptureReference": {
+          "durationNs": 174430561,
+          "durationUs": 174430.561,
+          "durationMs": 174.431
+        },
+        "derivedProvenanceDeltaMs": 25.892,
+        "derivedRecipeExtractionDeltaMs": 127.619
+      },
+      {
+        "iterationIndex": 2,
+        "itemsAndTagsOnly": {
+          "durationNs": 20756390,
+          "durationUs": 20756.39,
+          "durationMs": 20.756
+        },
+        "provenanceResourceListOnly": {
+          "durationNs": 15427900,
+          "durationUs": 15427.9,
+          "durationMs": 15.428
+        },
+        "provenanceResourceFileCount": 6118,
+        "itemsTagsAndProvenanceCombined": {
+          "durationNs": 47603660,
+          "durationUs": 47603.66,
+          "durationMs": 47.604
+        },
+        "fullCaptureReference": {
+          "durationNs": 175348351,
+          "durationUs": 175348.351,
+          "durationMs": 175.348
+        },
+        "derivedProvenanceDeltaMs": 26.847,
+        "derivedRecipeExtractionDeltaMs": 127.745
+      },
+      {
+        "iterationIndex": 3,
+        "itemsAndTagsOnly": {
+          "durationNs": 20717160,
+          "durationUs": 20717.16,
+          "durationMs": 20.717
+        },
+        "provenanceResourceListOnly": {
+          "durationNs": 15338410,
+          "durationUs": 15338.41,
+          "durationMs": 15.338
+        },
+        "provenanceResourceFileCount": 6118,
+        "itemsTagsAndProvenanceCombined": {
+          "durationNs": 46196170,
+          "durationUs": 46196.17,
+          "durationMs": 46.196
+        },
+        "fullCaptureReference": {
+          "durationNs": 181063951,
+          "durationUs": 181063.951,
+          "durationMs": 181.064
+        },
+        "derivedProvenanceDeltaMs": 25.479,
+        "derivedRecipeExtractionDeltaMs": 134.868
+      },
+      {
+        "iterationIndex": 4,
+        "itemsAndTagsOnly": {
+          "durationNs": 19565440,
+          "durationUs": 19565.44,
+          "durationMs": 19.565
+        },
+        "provenanceResourceListOnly": {
+          "durationNs": 15252330,
+          "durationUs": 15252.33,
+          "durationMs": 15.252
+        },
+        "provenanceResourceFileCount": 6118,
+        "itemsTagsAndProvenanceCombined": {
+          "durationNs": 45235570,
+          "durationUs": 45235.57,
+          "durationMs": 45.236
+        },
+        "fullCaptureReference": {
+          "durationNs": 173803911,
+          "durationUs": 173803.911,
+          "durationMs": 173.804
+        },
+        "derivedProvenanceDeltaMs": 25.67,
+        "derivedRecipeExtractionDeltaMs": 128.568
+      }
+    ]
+  },
+  "datapackReloadHitchAndStaleWindow": {
+    "datapackLoad": {
+      "phase": "datapack_load_override_and_add",
+      "generationBefore": 5,
+      "capturedGeneration": 6,
+      "generationAfterSwap": 6,
+      "captureThreadName": "Server thread",
+      "ariaCaptureInvocationCount": 1,
+      "tagsUpdatedServerDataLoadEvents": 1,
+      "datapackSyncGlobalEvents": 1,
+      "reloadResourcesTotalServerBlock": {
+        "durationNs": 1215068526,
+        "durationUs": 1215068.526,
+        "durationMs": 1215.069,
+        "gcCountDelta": 2,
+        "gcTimeMsDelta": 14,
+        "heapUsedBeforeBytes": 938756080,
+        "heapUsedAfterBytes": 1241719432,
+        "heapDeltaBytes": 302963352
+      },
+      "tagsUpdatedEventServerBracket": {
+        "durationNs": 209291941,
+        "durationUs": 209291.941,
+        "durationMs": 209.292
+      },
+      "tagsHighestToAriaCaptureDispatch": {
+        "durationNs": 201619271,
+        "durationUs": 201619.271,
+        "durationMs": 201.619
+      },
+      "datapackSyncEventServerBracket": {
+        "durationNs": 3242020,
+        "durationUs": 3242.02,
+        "durationMs": 3.242
+      },
+      "serviceReportedLastBuildDurationMs": 64,
+      "dispatchInstantCheck": {
+        "knowledgeGenAtDispatchInstant": 5,
+        "staleOldShieldReturnedAtDispatchInstant": true
+      },
+      "concurrentReaderStaleWindow": {
+        "staleObserved": true,
+        "stalePollCount": 9,
+        "totalPollCount": 10,
+        "observedOldGeneration": 5,
+        "oldShieldRecipeReturnedDuringAsyncBuild": true,
+        "finalGenerationObserved": 6,
+        "durationNs": 85137290,
+        "durationUs": 85137.29,
+        "durationMs": 85.137
+      },
+      "postReloadJoinStaleWindow": {
+        "firstPollGenerationAfterReloadJoin": 5,
+        "firstPollReturnedOldShieldRecipe": true,
+        "staleObservedAfterReloadJoin": true,
+        "stalePollCountAfterReloadJoin": 8,
+        "totalPollCountAfterReloadJoin": 9,
+        "durationNs": 69151640,
+        "durationUs": 69151.64,
+        "durationMs": 69.152,
+        "asyncSwapFinishedAfterReloadJoin": true,
+        "asyncFinishRelativeToReloadJoinMs": 72.746
+      }
+    },
+    "datapackRemoval": {
+      "phase": "datapack_removal_rollback",
+      "generationBefore": 6,
+      "capturedGeneration": 7,
+      "generationAfterSwap": 7,
+      "captureThreadName": "Server thread",
+      "ariaCaptureInvocationCount": 1,
+      "tagsUpdatedServerDataLoadEvents": 1,
+      "datapackSyncGlobalEvents": 1,
+      "reloadResourcesTotalServerBlock": {
+        "durationNs": 1172615835,
+        "durationUs": 1172615.835,
+        "durationMs": 1172.616,
+        "gcCountDelta": 2,
+        "gcTimeMsDelta": 16,
+        "heapUsedBeforeBytes": 611898384,
+        "heapUsedAfterBytes": 938113880,
+        "heapDeltaBytes": 326215496
+      },
+      "tagsUpdatedEventServerBracket": {
+        "durationNs": 211184781,
+        "durationUs": 211184.781,
+        "durationMs": 211.185
+      },
+      "tagsHighestToAriaCaptureDispatch": {
+        "durationNs": 203546791,
+        "durationUs": 203546.791,
+        "durationMs": 203.547
+      },
+      "datapackSyncEventServerBracket": {
+        "durationNs": 2803500,
+        "durationUs": 2803.5,
+        "durationMs": 2.804
+      },
+      "serviceReportedLastBuildDurationMs": 56,
+      "dispatchInstantCheck": {
+        "knowledgeGenAtDispatchInstant": 6,
+        "staleOldShieldReturnedAtDispatchInstant": true
+      },
+      "concurrentReaderStaleWindow": {
+        "staleObserved": true,
+        "stalePollCount": 11,
+        "totalPollCount": 12,
+        "observedOldGeneration": 6,
+        "oldShieldRecipeReturnedDuringAsyncBuild": true,
+        "finalGenerationObserved": 7,
+        "durationNs": 80851031,
+        "durationUs": 80851.031,
+        "durationMs": 80.851
+      },
+      "postReloadJoinStaleWindow": {
+        "firstPollGenerationAfterReloadJoin": 6,
+        "firstPollReturnedOldShieldRecipe": true,
+        "staleObservedAfterReloadJoin": true,
+        "stalePollCountAfterReloadJoin": 10,
+        "totalPollCountAfterReloadJoin": 11,
+        "durationNs": 69075601,
+        "durationUs": 69075.601,
+        "durationMs": 69.076,
+        "asyncSwapFinishedAfterReloadJoin": true,
+        "asyncFinishRelativeToReloadJoinMs": 69.457
+      }
+    }
+  },
+  "sessionSwitchCleanupAndInvalidate": {
+    "inventorySessionCleanup": {
+      "onSessionEndedPrimary": {
+        "durationNs": 17150,
+        "durationUs": 17.15,
+        "durationMs": 0.017
+      },
+      "verifiedOpenBefore": 4,
+      "saveAContainerCount": 66,
+      "warmOnSessionEndedMicros64ContainersN20": [
+        10.86,
+        10.29,
+        11.63,
+        10.05,
+        9.52,
+        9.63,
+        9.57,
+        9.47,
+        9.76,
+        9.35,
+        9.64,
+        9.0,
+        8.89,
+        9.59,
+        10.76,
+        9.1,
+        77.63,
+        11.95,
+        8.57,
+        8.9
+      ],
+      "historicalBefore": 60,
+      "unknownBefore": 2,
+      "verifiedDowngradedToHistorical": true,
+      "zeroCrossSaveBleedVerified": true
+    },
+    "knowledgeServiceInvalidation": {
+      "indexReadyAfterInvalidate": false,
+      "invalidationReason": "hbench_world_switch",
+      "findRecipesStatusAfterInvalidate": "UNKNOWN",
+      "inspectItemStatusAfterInvalidate": "UNKNOWN",
+      "findRecipesCountAfterInvalidate": 0,
+      "findItemUsesStatusAfterInvalidate": "UNKNOWN",
+      "recoveredCleanlyOnNextGeneration": true,
+      "resolveTagMembersCountAfterInvalidate": 0,
+      "staleGenerationRejectedAfterInvalidate": true,
+      "invalidateCall": {
+        "durationNs": 15540,
+        "durationUs": 15.54,
+        "durationMs": 0.016
+      }
+    }
+  }
+}

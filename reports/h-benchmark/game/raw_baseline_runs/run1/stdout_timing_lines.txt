@@ -1,0 +1,20 @@
+> Task :writeGameTestServerLegacyClasspath
+> Task :prepareGameTestServerRun
+> Task :runGameTestServer
+[09:47:53] [main/INFO] [cp.mo.mo.Launcher/MODLAUNCHER]: JVM identified as Eclipse Adoptium OpenJDK 64-Bit Server VM 21.0.13.1+2-LTS
+[09:48:04] [Server thread/INFO] [minecraft/GameTestServer]: Started game test server
+[09:48:04] [Server thread/INFO] [ar.ga.events/]: Aria server game bridge attached (knowledgeGen=2)
+[09:48:04] [Server thread/INFO] [minecraft/GameTestServer]: 10 tests are now running at position 4601377, -59, -12303494!
+[09:48:05] [Server thread/INFO] [minecraft/GameTestServer]: [          ]
+[09:48:05] [Server thread/INFO] [ar.j3/]: [ARIA_J3_GAMETEST] Double chest dedup, unopened loot restriction, block-break invalidation, and unloaded chunk safety OK
+[09:48:05] [Server thread/INFO] [ar.j3/]: [ARIA_J3_GAMETEST] Audit OK: items=2749, tags=708, recipes=4947 (supported=2867, partial=31, unsupported=2049), captureMs=224, buildMs=130, 3queriesUs=34015
+[09:48:06] [Server thread/INFO] [ar.j3/]: [ARIA_J3_GAMETEST] E2E OK: serverCaptureUs=739, e2eMs=93, payloadBytes=13584, held=create:brass_hand
+[09:48:06] [Server thread/INFO] [minecraft/GameTestServer]: [++++++    ]
+[09:48:09] [Server thread/INFO] [ar.j3/]: [ARIA_J3_GAMETEST] Datapack reload & removal OK: gen 2 -> 3 -> 4
+[09:48:09] [Server thread/INFO] [ar.suite/]: [ARIA_J2_GAMETEST] Verified pure-Java cloud provider on real MC 1.21.1 ServerPlayer (item=create:brass_hand, promptTok=112, compTok=28, hits=1)
+[09:48:09] [Server thread/INFO] [minecraft/GameTestServer]: [++++++++++]
+[09:48:09] [Server thread/INFO] [minecraft/GameTestServer]: ========= 10 GAME TESTS COMPLETE IN 4.542 s ======================
+[09:48:09] [Server thread/INFO] [minecraft/GameTestServer]: All 10 required tests passed :)
+[09:48:09] [Server thread/INFO] [minecraft/GameTestServer]: ====================================================
+[09:48:13] [Server thread/INFO] [minecraft/GameTestServer]: Game test server shutting down
+BUILD SUCCESSFUL in 28s
