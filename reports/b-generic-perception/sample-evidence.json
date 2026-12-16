@@ -1,0 +1,297 @@
+{
+  "schema_version": "1.0.0",
+  "component": "b-generic-perception",
+  "notes": "Realistic example payloads conforming to the verified KnowledgeEvidenceBundle, PerceivedObjectSnapshot, ExternalKnowledgeLookupDescriptor, and ExplorationObservation schemas on MC 1.21.1 / NeoForge 21.1.268. Real classes (Artifacts 13.2.5, Farmer's Delight 1.3.4, Curios) exist in the 22-mod pack and passed BGenericPerceptionGameTests, while the JSON documents below are structured sample fixtures for downstream Team A / Team F consumers (not raw stdout dumps).",
+  "samples": [
+    {
+      "scenario": "1_unfamiliar_magic_item",
+      "provenance": "ILLUSTRATIVE_FIXTURE_FROM_LIVE_22MOD_SCHEMA",
+      "player_question": "我手里这个东西有什么用？",
+      "query_kind": "ITEM_USES",
+      "resolved_subject_id": "artifacts:umbrella",
+      "freshness": {
+        "status": "VERIFIED_CURRENT",
+        "source": "object_perception"
+      },
+      "perceived_objects": [
+        {
+          "object_kind": "ITEM",
+          "registry_id": "artifacts:umbrella",
+          "namespace": "artifacts",
+          "display_name": "Umbrella",
+          "translation_key": "item.artifacts.umbrella",
+          "ownership": {
+            "mod_id": "artifacts",
+            "mod_name": "Artifacts",
+            "mod_version": "13.2.5",
+            "minecraft_version": "1.21.1",
+            "loader": "neoforge",
+            "confidence": "CONFIRMED",
+            "candidate_mod_ids": ["artifacts"],
+            "reason": "matched_declared_namespace"
+          },
+          "tags": ["curios:hands"],
+          "stack_count": 1,
+          "durability_damage": 0,
+          "durability_max": 0,
+          "possession_status": "VERIFIED_CURRENT",
+          "unknown_fields": []
+        }
+      ],
+      "external_lookup_descriptors": [
+        {
+          "object_type": "ITEM",
+          "registry_id": "artifacts:umbrella",
+          "namespace": "artifacts",
+          "display_name": "Umbrella",
+          "translation_key": "item.artifacts.umbrella",
+          "mod_id": "artifacts",
+          "mod_name": "Artifacts",
+          "mod_version": "13.2.5",
+          "minecraft_version": "1.21.1",
+          "loader": "neoforge",
+          "declared_urls": ["https://modrinth.com/mod/artifacts"],
+          "ownership_confidence": "CONFIRMED",
+          "public_tags": ["curios:hands"],
+          "lookup_hint": "unfamiliar_object_or_no_local_recipes",
+          "urls_untrusted": true
+        }
+      ],
+      "context_notices": [
+        "识别物品：Umbrella (artifacts:umbrella)",
+        "模组归属[CONFIRMED]：Artifacts 13.2.5",
+        "本地未查到该物品作为配方原料的用途，可结合外部资料查询。"
+      ]
+    },
+    {
+      "scenario": "2_unfamiliar_creature",
+      "provenance": "ILLUSTRATIVE_FIXTURE_FROM_LIVE_22MOD_SCHEMA",
+      "player_question": "What is this creature?",
+      "query_kind": "GENERAL_MODPACK",
+      "resolved_subject_id": "artifacts:mimic",
+      "freshness": {
+        "status": "VERIFIED_CURRENT",
+        "source": "object_perception"
+      },
+      "perceived_objects": [
+        {
+          "object_kind": "ENTITY",
+          "registry_id": "artifacts:mimic",
+          "namespace": "artifacts",
+          "display_name": "Mimic",
+          "translation_key": "entity.artifacts.mimic",
+          "ownership": {
+            "mod_id": "artifacts",
+            "mod_name": "Artifacts",
+            "mod_version": "13.2.5",
+            "minecraft_version": "1.21.1",
+            "loader": "neoforge",
+            "confidence": "CONFIRMED",
+            "candidate_mod_ids": ["artifacts"],
+            "reason": "matched_declared_namespace"
+          },
+          "health": 60.0,
+          "max_health": 60.0,
+          "behavior_or_aggression_state": "HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE",
+          "interaction_hint": "observable_hostile_type_not_currently_aggressive",
+          "unknown_fields": []
+        }
+      ],
+      "context_notices": [
+        "识别生物/实体：Mimic (artifacts:mimic)",
+        "模组归属[CONFIRMED]：Artifacts 13.2.5",
+        "生命值：60/60",
+        "行为状态：敌对类型生物但当前未处于主动攻击状态（HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE）。"
+      ]
+    },
+    {
+      "scenario": "3_modded_block",
+      "provenance": "ILLUSTRATIVE_FIXTURE_FROM_LIVE_22MOD_SCHEMA",
+      "player_question": "这个方块是哪个模组的？",
+      "query_kind": "GENERAL_MODPACK",
+      "resolved_subject_id": "farmersdelight:cutting_board",
+      "freshness": {
+        "status": "VERIFIED_CURRENT",
+        "source": "object_perception"
+      },
+      "perceived_objects": [
+        {
+          "object_kind": "BLOCK",
+          "registry_id": "farmersdelight:cutting_board",
+          "namespace": "farmersdelight",
+          "display_name": "Cutting Board",
+          "translation_key": "block.farmersdelight.cutting_board",
+          "ownership": {
+            "mod_id": "farmersdelight",
+            "mod_name": "Farmer's Delight",
+            "mod_version": "1.3.4",
+            "minecraft_version": "1.21.1",
+            "loader": "neoforge",
+            "confidence": "CONFIRMED",
+            "candidate_mod_ids": ["farmersdelight"],
+            "reason": "matched_declared_namespace"
+          },
+          "block_state_properties": {
+            "facing": "north",
+            "waterlogged": "false"
+          },
+          "block_entity_type_id": "farmersdelight:cutting_board",
+          "interaction_hint": "block_entity=farmersdelight:cutting_board",
+          "unknown_fields": []
+        }
+      ],
+      "external_lookup_descriptors": [
+        {
+          "object_type": "BLOCK",
+          "registry_id": "farmersdelight:cutting_board",
+          "namespace": "farmersdelight",
+          "display_name": "Cutting Board",
+          "translation_key": "block.farmersdelight.cutting_board",
+          "mod_id": "farmersdelight",
+          "mod_name": "Farmer's Delight",
+          "mod_version": "1.3.4",
+          "minecraft_version": "1.21.1",
+          "loader": "neoforge",
+          "declared_urls": [],
+          "ownership_confidence": "CONFIRMED",
+          "public_tags": [],
+          "lookup_hint": "mod_ownership_lookup",
+          "urls_untrusted": true
+        }
+      ],
+      "context_notices": [
+        "识别方块：Cutting Board (farmersdelight:cutting_board)",
+        "模组归属[CONFIRMED]：Farmer's Delight 1.3.4",
+        "方块特征：block_entity=farmersdelight:cutting_board"
+      ]
+    },
+    {
+      "scenario": "4_observed_structure",
+      "provenance": "SYNTHETIC_EXPLORATION_FIXTURE",
+      "player_question": "I have iron armor, some strange loot, and I remember seeing two ruins earlier. What should I do next?",
+      "query_kind": "GENERAL_MODPACK",
+      "resolved_subject_id": "",
+      "freshness": {
+        "status": "VERIFIED_CURRENT",
+        "source": "turn_evidence_provider"
+      },
+      "exploration_observations": [
+        {
+          "kind": "STRUCTURE_OBSERVED",
+          "registry_id": "arcane_wilds:sunken_sanctum",
+          "display_name": "Sunken Sanctum",
+          "mod_id": "arcane_wilds",
+          "dimension": "minecraft:overworld",
+          "biome_id": "arcane_wilds:moss_hollow",
+          "encounter_state": "VISITED",
+          "visibility": "PUBLIC",
+          "observation_count": 2,
+          "note": "completion_unknown; loaded_chunk_only"
+        },
+        {
+          "kind": "LANDMARK_OBSERVED",
+          "registry_id": "overgrown_watchtower",
+          "display_name": "Overgrown Watchtower Ruin",
+          "mod_id": "minecraft",
+          "dimension": "minecraft:overworld",
+          "biome_id": "minecraft:forest",
+          "encounter_state": "OBSERVED",
+          "visibility": "PUBLIC",
+          "observation_count": 1,
+          "note": "completion_unknown; observed_sightline"
+        }
+      ],
+      "context_notices": [
+        "已记录探索观察(公开/无坐标,结构完成度=UNKNOWN)：Sunken Sanctum[VISITED]、Overgrown Watchtower Ruin[OBSERVED]",
+        "当前所在群系：arcane_wilds:moss_hollow"
+      ],
+      "privacy_guarantees": [
+        "zero_xyz_coordinates",
+        "zero_player_uuid_or_world_seed",
+        "hidden_and_unopened_loot_excluded",
+        "structure_completion_not_assumed"
+      ]
+    },
+    {
+      "scenario": "5_object_with_insufficient_metadata",
+      "provenance": "SYNTHETIC_MISSING_METADATA_FIXTURE",
+      "player_question": "Which mod does ghost_stub:orb come from?",
+      "query_kind": "GENERAL_MODPACK",
+      "resolved_subject_id": "ghost_stub:orb",
+      "freshness": {
+        "status": "INCOMPLETE",
+        "source": "turn_evidence_provider"
+      },
+      "mod_metadata": {
+        "mod_id": "ghost_stub",
+        "display_name": "ghost_stub",
+        "version": "",
+        "minecraft_version": "1.21.1",
+        "loader": "neoforge",
+        "metadata_present": false,
+        "source_status": "ABSENT"
+      },
+      "perceived_objects": [
+        {
+          "object_kind": "ITEM",
+          "registry_id": "ghost_stub:orb",
+          "namespace": "ghost_stub",
+          "display_name": "Orb",
+          "translation_key": "item.ghost_stub.orb",
+          "ownership": {
+            "mod_id": "ghost_stub",
+            "mod_name": "ghost_stub",
+            "mod_version": "",
+            "minecraft_version": "1.21.1",
+            "loader": "neoforge",
+            "declared_urls": [],
+            "confidence": "INFERRED",
+            "candidate_mod_ids": ["ghost_stub"],
+            "reason": "unconfirmed_mod_metadata"
+          },
+          "unknown_fields": []
+        }
+      ],
+      "context_notices": [
+        "识别物品：Orb (ghost_stub:orb)",
+        "模组归属[INFERRED]：按命名空间推断为 ghost_stub（缺少已确认模组元数据）"
+      ]
+    },
+    {
+      "scenario": "6_object_requiring_external_knowledge_lookup",
+      "provenance": "SYNTHETIC_UNREGISTERED_LOOKUP_FIXTURE",
+      "player_question": "What is examplemod:unknown_crystal?",
+      "query_kind": "GENERAL_MODPACK",
+      "resolved_subject_id": "examplemod:unknown_crystal",
+      "freshness": {
+        "status": "UNKNOWN",
+        "source": "turn_evidence_provider"
+      },
+      "unknown_reasons": [
+        "not_in_local_item_registry"
+      ],
+      "external_lookup_descriptors": [
+        {
+          "object_type": "UNKNOWN",
+          "registry_id": "examplemod:unknown_crystal",
+          "namespace": "examplemod",
+          "display_name": "examplemod:unknown_crystal",
+          "translation_key": "",
+          "mod_id": "examplemod",
+          "mod_name": "Examplemod",
+          "mod_version": "",
+          "minecraft_version": "1.21.1",
+          "loader": "neoforge",
+          "declared_urls": [],
+          "ownership_confidence": "INFERRED",
+          "public_tags": [],
+          "lookup_hint": "unfamiliar_object_or_no_local_recipes",
+          "urls_untrusted": true
+        }
+      ],
+      "context_notices": [
+        "本地物品注册表中未找到「examplemod:unknown_crystal」，未推断或伪造其用途或配方。"
+      ]
+    }
+  ]
+}

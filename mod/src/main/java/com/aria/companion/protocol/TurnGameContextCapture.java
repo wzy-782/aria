@@ -23,7 +23,49 @@ public record TurnGameContextCapture(
         ObservedContainerRecord openContainerNow,
         long capturedAtMs,
         String dimension,
-        List<String> unknownFields) {
+        List<String> unknownFields,
+        PerceivedObjectSnapshot heldItemPerception,
+        PerceivedObjectSnapshot targetedObjectPerception,
+        String currentBiomeId) {
+
+    public TurnGameContextCapture(
+            MainHandCaptureResult mainHand,
+            ItemStackData offHandItem,
+            List<ItemStackData> equipmentAndAccessories,
+            List<ItemStackData> carriedInventory,
+            EvidenceStatus carriedStatus,
+            String targetKind,
+            String targetId,
+            String targetDisplayName,
+            Integer targetBlockX,
+            Integer targetBlockY,
+            Integer targetBlockZ,
+            ContainerIdentity targetContainerIdentity,
+            ObservedContainerRecord openContainerNow,
+            long capturedAtMs,
+            String dimension,
+            List<String> unknownFields) {
+        this(
+                mainHand,
+                offHandItem,
+                equipmentAndAccessories,
+                carriedInventory,
+                carriedStatus,
+                targetKind,
+                targetId,
+                targetDisplayName,
+                targetBlockX,
+                targetBlockY,
+                targetBlockZ,
+                targetContainerIdentity,
+                openContainerNow,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                null,
+                null,
+                "");
+    }
 
     public TurnGameContextCapture {
         mainHand = mainHand == null ? MainHandCaptureResult.unavailable("main_hand_null") : mainHand;
@@ -36,6 +78,33 @@ public record TurnGameContextCapture(
         capturedAtMs = capturedAtMs <= 0L ? mainHand.capturedAtMs() : capturedAtMs;
         dimension = (dimension == null || dimension.isBlank()) ? mainHand.dimension() : dimension.trim();
         unknownFields = unknownFields == null ? List.of() : List.copyOf(unknownFields);
+        currentBiomeId = currentBiomeId == null ? "" : currentBiomeId.trim();
+    }
+
+    public TurnGameContextCapture withPerceptions(
+            PerceivedObjectSnapshot heldItem,
+            PerceivedObjectSnapshot targetedObject,
+            String biomeId) {
+        return new TurnGameContextCapture(
+                mainHand,
+                offHandItem,
+                equipmentAndAccessories,
+                carriedInventory,
+                carriedStatus,
+                targetKind,
+                targetId,
+                targetDisplayName,
+                targetBlockX,
+                targetBlockY,
+                targetBlockZ,
+                targetContainerIdentity,
+                openContainerNow,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                heldItem,
+                targetedObject,
+                biomeId != null && !biomeId.isBlank() ? biomeId : currentBiomeId);
     }
 
     public static TurnGameContextCapture fromMainHand(MainHandCaptureResult mainHand) {

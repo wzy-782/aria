@@ -1,6 +1,7 @@
 package com.aria.companion.tools;
 
 import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.ExplorationObservation;
 import com.aria.companion.protocol.InformationVisibilityPolicy;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.ObservedContainerRecord;
@@ -137,6 +138,15 @@ public final class DefaultInformationVisibilityPolicy implements InformationVisi
             }
         }
 
+        List<ExplorationObservation> visibleObservations = new ArrayList<>();
+        for (ExplorationObservation obs : rawBundle.explorationObservations()) {
+            if (obs != null
+                    && obs.visibility() == VisibilityLevel.PUBLIC
+                    && visibleObservations.size() < KnowledgeEvidenceBundle.MAX_EXPLORATION_OBSERVATIONS) {
+                visibleObservations.add(obs);
+            }
+        }
+
         return new KnowledgeEvidenceBundle(
                 rawBundle.queryKind(),
                 rawBundle.resolvedSubjectId(),
@@ -152,7 +162,10 @@ public final class DefaultInformationVisibilityPolicy implements InformationVisi
                 unknownProgressionSeen,
                 rawBundle.unsupportedMechanicsNotes(),
                 List.copyOf(mergedUnknownReasons),
-                rawBundle.contextNotices());
+                rawBundle.contextNotices(),
+                rawBundle.perceivedObjects(),
+                rawBundle.externalLookupDescriptors(),
+                List.copyOf(visibleObservations));
     }
 
     static boolean isRestrictedOrHiddenContainer(ObservedContainerRecord container) {

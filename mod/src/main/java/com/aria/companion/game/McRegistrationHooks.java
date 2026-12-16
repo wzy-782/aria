@@ -3,7 +3,13 @@ package com.aria.companion.game;
 import com.aria.companion.AriaConfig;
 import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.AriaHttpClient;
+import com.aria.companion.inventory.SaveScopedExplorationService;
 import com.aria.companion.inventory.SaveScopedInventoryService;
+import com.aria.companion.protocol.ExplorationObservationPort;
+import com.aria.companion.protocol.ExternalKnowledgeLookupPort;
+import com.aria.companion.protocol.InstalledModMetadata;
+import com.aria.companion.protocol.ModOwnershipResolution;
+import com.aria.companion.tools.DefaultExternalKnowledgeLookupService;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CloudProviderConfig;
@@ -51,6 +57,8 @@ public final class McRegistrationHooks {
     private static volatile InformationVisibilityPolicy visibilityPolicy;
     private static volatile LocalModpackKnowledgeService knowledgeService;
     private static volatile SaveScopedInventoryService inventoryService;
+    private static volatile ExternalKnowledgeLookupPort externalLookupService;
+    private static volatile ExplorationObservationPort explorationService;
     private static volatile TurnEvidenceProvider turnEvidenceProvider;
     private static volatile Runnable dialogueOpenHandler = () -> {};
     private static volatile BiConsumer<String, Long> clientBubbleListener = (text, durationMs) -> {};
@@ -73,6 +81,7 @@ public final class McRegistrationHooks {
         GameEventCapture capture = new GameEventCapture(service);
         capture.setInventoryAwarenessPort(getOrCreateInventoryService());
         capture.setModpackKnowledgePort(new AsyncIndexingKnowledgePort(getOrCreateKnowledgeService()));
+        capture.setExplorationObservationPort(getOrCreateExplorationService());
         capture.register(gameEventBus);
         eventCapture = capture;
     }
@@ -142,12 +151,29 @@ public final class McRegistrationHooks {
         return inventoryService;
     }
 
+    public static synchronized ExternalKnowledgeLookupPort getOrCreateExternalLookupService() {
+        if (externalLookupService == null) {
+            externalLookupService = new DefaultExternalKnowledgeLookupService();
+        }
+        return externalLookupService;
+    }
+
+    public static synchronized ExplorationObservationPort getOrCreateExplorationService() {
+        if (explorationService == null) {
+            explorationService = new SaveScopedExplorationService(getOrCreateVisibilityPolicy());
+        }
+        return explorationService;
+    }
+
     public static synchronized TurnEvidenceProvider getOrCreateTurnEvidenceProvider() {
         if (turnEvidenceProvider == null) {
             turnEvidenceProvider = new DefaultTurnEvidenceProvider(
                     getOrCreateKnowledgeService(),
                     getOrCreateInventoryService(),
-                    getOrCreateVisibilityPolicy());
+                    getOrCreateVisibilityPolicy(),
+                    null,
+                    getOrCreateExternalLookupService(),
+                    getOrCreateExplorationService());
         }
         return turnEvidenceProvider;
     }
@@ -445,6 +471,22 @@ public final class McRegistrationHooks {
         @Override
         public List<String> resolveTagMembers(String tagId, int maxMembers) {
             return delegate.resolveTagMembers(tagId, maxMembers);
+        }
+
+        @Override
+        public List<InstalledModMetadata> listInstalledMods() {
+            return delegate.listInstalledMods();
+        }
+
+        @Override
+        public java.util.Optional<InstalledModMetadata> findInstalledMod(String modIdOrQuery) {
+            return delegate.findInstalledMod(modIdOrQuery);
+        }
+
+        @Override
+        public ModOwnershipResolution resolveObjectOwnership(
+                String registryNamespaceOrId, String optionalClassOrModuleHint) {
+            return delegate.resolveObjectOwnership(registryNamespaceOrId, optionalClassOrModuleHint);
         }
 
         @Override

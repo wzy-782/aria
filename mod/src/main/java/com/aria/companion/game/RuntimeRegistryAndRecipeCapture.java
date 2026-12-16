@@ -5,6 +5,7 @@ import com.aria.companion.game.recipe.EncodedRecipeEnvelope;
 import com.aria.companion.game.recipe.InterpretedRecipeSchema;
 import com.aria.companion.game.recipe.RecipeFilterPolicy;
 import com.aria.companion.game.recipe.mods.ModRecipeInterpreters;
+import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeOutputSpec;
@@ -110,6 +111,9 @@ public final class RuntimeRegistryAndRecipeCapture {
         List<String> unknownReasons = new ArrayList<>();
         Set<String> unsupportedCategories = new TreeSet<>();
 
+        // 0. Capture installed mod metadata from active FML ModList (gracefully empty if unavailable).
+        List<InstalledModMetadata> installedMods = InstalledModMetadataCapture.captureInstalledMods();
+
         // 1. Capture registered items + tags + tagToItemIds deterministically.
         Map<String, TreeSet<String>> tagToItemIdsMutable = new TreeMap<>();
         Map<String, String> displayNameById = new LinkedHashMap<>();
@@ -145,7 +149,8 @@ public final class RuntimeRegistryAndRecipeCapture {
                 loadedRecipes,
                 List.copyOf(unsupportedCategories),
                 complete,
-                unknownReasons);
+                unknownReasons,
+                installedMods);
     }
 
     private static List<ItemIdentity> captureRegisteredItems(

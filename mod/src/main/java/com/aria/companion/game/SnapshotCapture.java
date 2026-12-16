@@ -9,6 +9,9 @@ import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.InstalledModMetadata;
+import com.aria.companion.protocol.ModpackKnowledgePort;
+import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import com.google.common.collect.Multimap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
@@ -68,6 +71,7 @@ import net.minecraft.world.inventory.ResultContainer;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.inventory.StonecutterMenu;
 import net.minecraft.world.inventory.TransientCraftingContainer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.alchemy.PotionContents;
@@ -386,6 +390,11 @@ public final class SnapshotCapture {
      */
     public static TurnGameContextCapture captureTurnContextOnServerThread(
             ServerPlayer player, SessionContext session) {
+        return captureTurnContextOnServerThread(player, session, null);
+    }
+
+    public static TurnGameContextCapture captureTurnContextOnServerThread(
+            ServerPlayer player, SessionContext session, ModpackKnowledgePort knowledgePortOrNull) {
         Objects.requireNonNull(player, "player");
         Objects.requireNonNull(session, "session");
         ServerLevel level = player.serverLevel();
@@ -400,6 +409,22 @@ public final class SnapshotCapture {
         List<String> unknownFields = new ArrayList<>();
 
         MainHandCaptureResult mainHand = captureMainHandOnServerThread(player);
+        GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup =
+                resolveTurnOwnershipLookup(knowledgePortOrNull);
+        PerceivedObjectSnapshot heldItemPerception = null;
+        if (mainHand.isPresent() && !mainHand.mainHandItem().empty()) {
+            ItemStack mainStack = player.getMainHandItem();
+            if (!mainStack.isEmpty()) {
+                Item.TooltipContext tooltipCtx = Item.TooltipContext.EMPTY;
+                try {
+                    tooltipCtx = Item.TooltipContext.of(server.registryAccess());
+                } catch (Throwable ignored) {
+                    tooltipCtx = Item.TooltipContext.EMPTY;
+                }
+                heldItemPerception = GenericObjectPerceptionCapture.captureHeldOrInspectItem(
+                        mainStack, tooltipCtx, ownershipLookup);
+            }
+        }
         ItemStackData offHandItem = summarizeItemStackData(player.getItemBySlot(EquipmentSlot.OFFHAND));
 
         List<ItemStackData> equipmentAndAccessories = new ArrayList<>();
@@ -436,6 +461,7 @@ public final class SnapshotCapture {
         Integer targetBlockY = null;
         Integer targetBlockZ = null;
         ContainerIdentity targetContainerIdentity = null;
+        PerceivedObjectSnapshot targetedObjectPerception = null;
 
         try {
             Vec3 eyePos = player.getEyePosition();
@@ -463,6 +489,8 @@ public final class SnapshotCapture {
                 targetKind = "entity";
                 targetId = typeKey == null ? "unknown" : truncate(typeKey.toString(), 160);
                 targetDisplayName = sanitizeUntrustedInline(entity.getDisplayName().getString(), 200);
+                targetedObjectPerception = GenericObjectPerceptionCapture.captureTargetedEntity(
+                        entity, ownershipLookup);
             } else if (hitUnloaded[0]) {
                 BlockPos unloadedPos = blockHit.getBlockPos();
                 targetKind = "block";
@@ -471,6 +499,7 @@ public final class SnapshotCapture {
                 targetBlockY = unloadedPos.getY();
                 targetBlockZ = unloadedPos.getZ();
                 addUnknownField(unknownFields, "chunk_unloaded");
+                targetedObjectPerception = PerceivedObjectSnapshot.unknown("chunk_unloaded");
             } else if (blockHit.getType() == HitResult.Type.BLOCK) {
                 BlockPos pos = blockHit.getBlockPos();
                 if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
@@ -480,6 +509,7 @@ public final class SnapshotCapture {
                     targetBlockY = pos.getY();
                     targetBlockZ = pos.getZ();
                     addUnknownField(unknownFields, "chunk_unloaded");
+                    targetedObjectPerception = PerceivedObjectSnapshot.unknown("chunk_unloaded");
                 } else {
                     BlockState state = level.getBlockState(pos);
                     Block block = state.getBlock();
@@ -507,10 +537,29 @@ public final class SnapshotCapture {
                             addUnknownField(unknownFields, resolution.unsupportedNetworkReason());
                         }
                     }
+                    targetedObjectPerception = GenericObjectPerceptionCapture.captureTargetedBlock(
+                            level, pos, ownershipLookup);
                 }
             }
         } catch (Exception ex) {
             addUnknownField(unknownFields, "target");
+            targetedObjectPerception = PerceivedObjectSnapshot.unknown("target");
+        }
+
+        String currentBiomeId = "";
+        try {
+            BlockPos playerPos = player.blockPosition();
+            if (playerPos != null
+                    && level.isInWorldBounds(playerPos)
+                    && level.isLoaded(playerPos)
+                    && level.getChunkSource().getChunkNow(playerPos.getX() >> 4, playerPos.getZ() >> 4) != null) {
+                currentBiomeId = level.getBiome(playerPos)
+                        .unwrapKey()
+                        .map(rk -> rk.location().toString().toLowerCase(Locale.ROOT))
+                        .orElse("");
+            }
+        } catch (Throwable ignored) {
+            currentBiomeId = "";
         }
 
         ObservedContainerRecord openContainerNow = null;
@@ -535,7 +584,34 @@ public final class SnapshotCapture {
                 openContainerNow,
                 capturedAtMs,
                 dimension,
-                unknownFields);
+                unknownFields,
+                heldItemPerception,
+                targetedObjectPerception,
+                currentBiomeId);
+    }
+
+    private static GenericObjectPerceptionCapture.OwnershipLookup resolveTurnOwnershipLookup(
+            ModpackKnowledgePort knowledgePortOrNull) {
+        if (knowledgePortOrNull != null) {
+            try {
+                if (!knowledgePortOrNull.listInstalledMods().isEmpty()) {
+                    return GenericObjectPerceptionCapture.ownershipLookupFrom(knowledgePortOrNull);
+                }
+            } catch (Throwable ignored) {
+                // Fall back to static ModList capture below.
+            }
+        }
+        try {
+            List<InstalledModMetadata> mods = InstalledModMetadataCapture.captureInstalledMods();
+            if (!mods.isEmpty()) {
+                return GenericObjectPerceptionCapture.ownershipLookupFrom(mods);
+            }
+        } catch (Throwable ignored) {
+            // Degrade cleanly if FML ModList is unavailable.
+        }
+        return knowledgePortOrNull != null
+                ? GenericObjectPerceptionCapture.ownershipLookupFrom(knowledgePortOrNull)
+                : GenericObjectPerceptionCapture.defaultOwnershipLookup();
     }
 
     /**

@@ -5,7 +5,9 @@ import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.IngredientAlternative;
 import com.aria.companion.protocol.InventoryEvidenceSnapshot;
+import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.ItemIdentity;
+import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.ItemUsageEntry;
 import com.aria.companion.protocol.ModpackKnowledgePort;
@@ -369,7 +371,10 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                     if (!shuttingDown.get()
                             && expectedEpoch == invalidationEpoch.get()
                             && capture.generation() >= requestedGeneration.get()) {
-                        snapshotRef.set(IndexSnapshot.unready(capture.generation(), reason));
+                        InstalledModCatalogService preservedCatalog = capture.installedMods().isEmpty()
+                                ? snapshotRef.get().modCatalog
+                                : new InstalledModCatalogService(capture.installedMods());
+                        snapshotRef.set(IndexSnapshot.unready(capture.generation(), reason, preservedCatalog));
                     }
                 }
                 return;
@@ -393,7 +398,10 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 if (!shuttingDown.get()
                         && expectedEpoch == invalidationEpoch.get()
                         && capture.generation() >= requestedGeneration.get()) {
-                    snapshotRef.set(IndexSnapshot.unready(capture.generation(), reason));
+                    InstalledModCatalogService preservedCatalog = capture.installedMods().isEmpty()
+                            ? snapshotRef.get().modCatalog
+                            : new InstalledModCatalogService(capture.installedMods());
+                    snapshotRef.set(IndexSnapshot.unready(capture.generation(), reason, preservedCatalog));
                 }
             }
         }
@@ -405,7 +413,10 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         synchronized (stateLock) {
             invalidationEpoch.incrementAndGet();
             IndexSnapshot current = snapshotRef.get();
-            snapshotRef.set(IndexSnapshot.unready(current.generation, safeReason));
+            InstalledModCatalogService preservedCatalog = "service_shutdown".equals(safeReason)
+                    ? new InstalledModCatalogService()
+                    : current.modCatalog;
+            snapshotRef.set(IndexSnapshot.unready(current.generation, safeReason, preservedCatalog));
         }
     }
 
@@ -701,6 +712,32 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                         List.copyOf(mechanics)),
                 bounded,
                 List.copyOf(mechanics));
+    }
+
+    @Override
+    public List<InstalledModMetadata> listInstalledMods() {
+        return snapshotRef.get().modCatalog.listInstalledMods();
+    }
+
+    @Override
+    public java.util.Optional<InstalledModMetadata> findInstalledMod(String modIdOrQuery) {
+        return snapshotRef.get().modCatalog.findInstalledMod(modIdOrQuery);
+    }
+
+    @Override
+    public ModOwnershipResolution resolveObjectOwnership(
+            String registryNamespaceOrId, String optionalClassOrModuleHint) {
+        IndexSnapshot snap = snapshotRef.get();
+        if (!snap.indexReady && !snap.modCatalog.isReady()) {
+            return ModOwnershipResolution.unknown(
+                    snap.invalidationReason.isEmpty() ? "mod_catalog_unavailable" : snap.invalidationReason);
+        }
+        return snap.modCatalog.resolveOwnership(
+                registryNamespaceOrId, optionalClassOrModuleHint);
+    }
+
+    public List<InstalledModMetadata> searchInstalledMods(String query, int maxResults) {
+        return snapshotRef.get().modCatalog.searchMods(query, maxResults);
     }
 
     @Override
@@ -1065,6 +1102,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             }
         }
 
+        InstalledModCatalogService modCatalog = new InstalledModCatalogService(capture.installedMods());
         long durationMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
         return new IndexSnapshot(
                 capture.generation(),
@@ -1093,7 +1131,8 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 supportedCount,
                 partialCount,
                 unsupportedCount,
-                Map.copyOf(unsupportedCounts));
+                Map.copyOf(unsupportedCounts),
+                modCatalog);
     }
 
     private static void indexIngredientIntoRecipeMaps(
@@ -1991,6 +2030,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         final int partialRecipeCount;
         final int unsupportedRecipeCount;
         final Map<String, Integer> unsupportedCategoryCounts;
+        final InstalledModCatalogService modCatalog;
 
         private IndexSnapshot(
                 long generation,
@@ -2019,7 +2059,8 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 int supportedRecipeCount,
                 int partialRecipeCount,
                 int unsupportedRecipeCount,
-                Map<String, Integer> unsupportedCategoryCounts) {
+                Map<String, Integer> unsupportedCategoryCounts,
+                InstalledModCatalogService modCatalog) {
             this.generation = generation;
             this.indexReady = indexReady;
             this.capturedAtMs = capturedAtMs;
@@ -2047,6 +2088,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             this.partialRecipeCount = partialRecipeCount;
             this.unsupportedRecipeCount = unsupportedRecipeCount;
             this.unsupportedCategoryCounts = unsupportedCategoryCounts;
+            this.modCatalog = modCatalog != null ? modCatalog : new InstalledModCatalogService();
         }
 
         private static int supportedCount(int val) {
@@ -2054,6 +2096,10 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         }
 
         static IndexSnapshot unready(long generation, String reason) {
+            return unready(generation, reason, new InstalledModCatalogService());
+        }
+
+        static IndexSnapshot unready(long generation, String reason, InstalledModCatalogService preservedCatalog) {
             return new IndexSnapshot(
                     generation,
                     false,
@@ -2081,7 +2127,8 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                     0,
                     0,
                     0,
-                    Map.of());
+                    Map.of(),
+                    preservedCatalog);
         }
 
         DataFreshness baseFreshness() {
