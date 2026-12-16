@@ -85,6 +85,7 @@ public final class ExplorationObservationRecorder {
     private final boolean persistToSavedData;
     private final ConcurrentHashMap<UUID, String> lastBiomeKeyByPlayer = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, String> lastChunkKeyByPlayer = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, String> lastLocationKeyByPlayer = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, String> lastBiomeIdByPlayer = new ConcurrentHashMap<>();
 
     public ExplorationObservationRecorder(ExplorationObservationPort explorationPort) {
@@ -132,12 +133,14 @@ public final class ExplorationObservationRecorder {
         }
         lastBiomeKeyByPlayer.remove(playerUuid);
         lastChunkKeyByPlayer.remove(playerUuid);
+        lastLocationKeyByPlayer.remove(playerUuid);
         lastBiomeIdByPlayer.remove(playerUuid);
     }
 
     public void clearAllCaches() {
         lastBiomeKeyByPlayer.clear();
         lastChunkKeyByPlayer.clear();
+        lastLocationKeyByPlayer.clear();
         lastBiomeIdByPlayer.clear();
     }
 
@@ -147,6 +150,10 @@ public final class ExplorationObservationRecorder {
 
     public String getCachedChunkKey(UUID playerUuid) {
         return playerUuid == null ? null : lastChunkKeyByPlayer.get(playerUuid);
+    }
+
+    public String getCachedLocationKey(UUID playerUuid) {
+        return playerUuid == null ? null : lastLocationKeyByPlayer.get(playerUuid);
     }
 
     public void hydratePlayerFromSavedData(MinecraftServer server, SessionContext session) {
@@ -162,8 +169,8 @@ public final class ExplorationObservationRecorder {
 
     /**
      * Rate-limited hook safe to call from {@code ServerTickEvent.Post}; runs at most once every
-     * {@value #LOCATION_CHECK_INTERVAL_TICKS} ticks and hits O(1) {@code lastChunkKeyByPlayer} cache
-     * whenever the player remains inside the same chunk.
+     * {@value #LOCATION_CHECK_INTERVAL_TICKS} ticks and skips via O(1) exact-position cache whenever
+     * the player has not moved.
      */
     public void maybeRecordPlayerAreaOnTick(
             ServerPlayer player, SessionContext session, int serverTickCount) {
@@ -174,7 +181,7 @@ public final class ExplorationObservationRecorder {
     }
 
     public void recordCurrentPlayerArea(ServerPlayer player, SessionContext session) {
-        if (player == null || player.isRemoved() || session == null) {
+        if (player == null || player.isRemoved() || player.isSpectator() || session == null) {
             return;
         }
         ServerLevel level = player.serverLevel();
@@ -209,7 +216,8 @@ public final class ExplorationObservationRecorder {
         int chunkX = pos.getX() >> 4;
         int chunkZ = pos.getZ() >> 4;
         String chunkKey = dimension + "|" + chunkX + "," + chunkZ;
-        if (playerUuid != null && chunkKey.equals(lastChunkKeyByPlayer.get(playerUuid))) {
+        String locationKey = dimension + "|" + pos.getX() + "," + pos.getY() + "," + pos.getZ();
+        if (playerUuid != null && locationKey.equals(lastLocationKeyByPlayer.get(playerUuid))) {
             return;
         }
 
@@ -226,6 +234,7 @@ public final class ExplorationObservationRecorder {
         String biomeId = resolveLoadedBiomeId(level, pos);
         if (playerUuid != null) {
             lastChunkKeyByPlayer.put(playerUuid, chunkKey);
+            lastLocationKeyByPlayer.put(playerUuid, locationKey);
             if (!biomeId.isEmpty()) {
                 lastBiomeIdByPlayer.put(playerUuid, biomeId);
             }
@@ -287,7 +296,14 @@ public final class ExplorationObservationRecorder {
         long nowMs = Math.max(1L, clockMillis.getAsLong());
         String dimension = resolveDimensionId(level);
         String biomeId = resolveCachedOrLoadedBiomeId(player.getUUID(), level, player.blockPosition());
-        String displayName = safeInline(stack.getHoverName().getString(), 160);
+        // Use canonical registry item name so player-renamed anvil names never leak.
+        String rawName;
+        try {
+            rawName = stack.getItem().getDescription().getString();
+        } catch (Throwable ex) {
+            rawName = "";
+        }
+        String displayName = safeInline(rawName, 160);
         if (displayName.isEmpty()) {
             displayName = humanizePath(itemKey.getPath());
         }
@@ -337,11 +353,10 @@ public final class ExplorationObservationRecorder {
         long nowMs = Math.max(1L, clockMillis.getAsLong());
         String dimension = resolveDimensionId(level);
         String biomeId = resolveCachedOrLoadedBiomeId(player.getUUID(), level, player.blockPosition());
+        // Use canonical entity type name so name-tagged entities or usernames never leak.
         String rawName;
         try {
-            rawName = entity.hasCustomName()
-                    ? entity.getType().getDescription().getString()
-                    : entity.getDisplayName().getString();
+            rawName = entity.getType().getDescription().getString();
         } catch (Throwable ex) {
             rawName = humanizePath(entityKey.getPath());
         }
@@ -589,11 +604,6 @@ public final class ExplorationObservationRecorder {
 
     private static StructurePresence checkStructurePresenceInLoadedStarts(
             ServerLevel level, BlockPos pos, Structure structure, LongSet startChunks) {
-        boolean inPiece = false;
-        boolean inBoundingBox = false;
-        boolean anyValidLoadedStart = false;
-        boolean anyStartChunkUnloaded = false;
-
         LongIterator it = startChunks.iterator();
         while (it.hasNext()) {
             long packedChunkPos = it.nextLong();
@@ -602,33 +612,17 @@ public final class ExplorationObservationRecorder {
             // Never trigger chunk loading for a remote structure start chunk.
             LevelChunk startChunk = level.getChunkSource().getChunkNow(startChunkX, startChunkZ);
             if (startChunk == null) {
-                anyStartChunkUnloaded = true;
                 continue;
             }
             StructureStart start = startChunk.getStartForStructure(structure);
             if (start == null || !start.isValid()) {
                 continue;
             }
-            anyValidLoadedStart = true;
+            // Record ONLY when the player's position is physically inside an actual structure piece;
+            // never expose nearby/unloaded/aggregate-bounding-box underground structures as OBSERVED.
             if (level.structureManager().structureHasPieceAt(pos, start)) {
-                inPiece = true;
-                break;
+                return new StructurePresence(true, EncounterState.VISITED, "completion_unknown");
             }
-            if (start.getBoundingBox().isInside(pos)) {
-                inBoundingBox = true;
-            }
-        }
-
-        if (inPiece || inBoundingBox) {
-            return new StructurePresence(true, EncounterState.VISITED, "completion_unknown");
-        }
-        if (anyStartChunkUnloaded) {
-            return new StructurePresence(
-                    true, EncounterState.OBSERVED, "start_chunk_unloaded;completion_unknown");
-        }
-        if (anyValidLoadedStart) {
-            return new StructurePresence(
-                    true, EncounterState.OBSERVED, "structure_vicinity;completion_unknown");
         }
         return new StructurePresence(false, EncounterState.COMPLETED_UNKNOWN, "completion_unknown");
     }

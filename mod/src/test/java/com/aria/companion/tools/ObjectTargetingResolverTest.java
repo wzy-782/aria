@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.PerceivedObjectKind;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
+import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.tools.ObjectTargetingResolver.ResolutionStatus;
 import com.aria.companion.tools.ObjectTargetingResolver.TargetingAnalysis;
@@ -377,6 +379,33 @@ class ObjectTargetingResolverTest {
         TargetingResolution unloadedRes = ObjectTargetingResolver.resolve("What am I looking at?", unloadedCtx);
         assertEquals(ResolutionStatus.UNAVAILABLE, unloadedRes.status());
         assertTrue(unloadedRes.unknownReasons().contains("chunk_unloaded"));
+
+        // Legacy HeldItemSnapshot custom player name canonicalizes via ModpackKnowledgePort
+        LocalModpackKnowledgeService knowledge = new LocalModpackKnowledgeService(new RuntimeKnowledgeCapture(
+                1L,
+                1000L,
+                List.of(new ItemIdentity("minecraft:iron_sword", "minecraft", "iron_sword", "Iron Sword", "", List.of(), true)),
+                Map.of(),
+                List.of(),
+                List.of(),
+                true,
+                List.of()));
+        try {
+            TurnGameContextCapture renamedHeldCtx = new TurnGameContextCapture(
+                    MainHandCaptureResult.of(
+                            HeldItemSnapshot.of("minecraft:iron_sword", "SecretAnvilName999", 1, 0, 0, List.of(), Map.of()),
+                            "minecraft:overworld",
+                            1000L),
+                    null, List.of(), List.of(), EvidenceStatus.VERIFIED_CURRENT,
+                    "none", "", "", null, null, null, null, null, 1000L, "minecraft:overworld", List.of());
+            TargetingResolution heldCanonical = ObjectTargetingResolver.resolve(
+                    "What is this item in my hand?", renamedHeldCtx, knowledge);
+            assertEquals(ResolutionStatus.RESOLVED_HAND_ITEM, heldCanonical.status());
+            assertEquals("Iron Sword", heldCanonical.primaryTarget().displayName());
+            assertFalse(heldCanonical.primaryTarget().displayName().contains("SecretAnvilName999"));
+        } finally {
+            knowledge.shutdown();
+        }
     }
 
     private static PerceivedObjectSnapshot itemSnap(String id, String name) {

@@ -64,17 +64,23 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -84,10 +90,22 @@ import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceType;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -648,6 +666,166 @@ public final class BGenericPerceptionGameTests {
             }
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void b05CodeReviewNoUndergroundLeakAndIntraChunkExploration(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        RuntimeKnowledgeCapture capture = RuntimeRegistryAndRecipeCapture.captureOnServerThread(server, 105L);
+        LocalModpackKnowledgeService knowledge = new LocalModpackKnowledgeService(capture);
+        SaveScopedExplorationService explorationService = new SaveScopedExplorationService(new DefaultInformationVisibilityPolicy());
+        SaveScopedInventoryService inventoryService = new SaveScopedInventoryService(new DefaultInformationVisibilityPolicy());
+        ExternalKnowledgeLookupPort lookupService = new DefaultExternalKnowledgeLookupService();
+
+        BlockPos origin = helper.absolutePos(new BlockPos(2, 2, 2));
+        ChunkPos chunkPos = new ChunkPos(origin);
+        LevelChunk chunk = level.getChunk(chunkPos.x, chunkPos.z);
+        Map<Structure, StructureStart> prevStarts = new LinkedHashMap<>(chunk.getAllStarts());
+        Map<Structure, LongSet> prevRefs = new LinkedHashMap<>(chunk.getAllReferences());
+
+        Wolf customWolf = null;
+        try {
+            Registry<Structure> structureReg = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+            Structure stronghold = structureReg.stream().findFirst().orElseThrow();
+
+            // Place two underground pieces separated by a gap inside the SAME loaded chunk (Y = -20..-12).
+            int bx = chunkPos.getMinBlockX();
+            int bz = chunkPos.getMinBlockZ();
+            StructurePiece undergroundPieceA = dummyPiece(new BoundingBox(bx + 1, -20, bz + 1, bx + 5, -12, bz + 5));
+            StructurePiece undergroundPieceB = dummyPiece(new BoundingBox(bx + 10, -20, bz + 10, bx + 14, -12, bz + 14));
+            StructureStart mockStart = new StructureStart(
+                    stronghold,
+                    chunkPos,
+                    0,
+                    new PiecesContainer(List.of(undergroundPieceA, undergroundPieceB)));
+            chunk.setStartForStructure(stronghold, mockStart);
+            chunk.addReferenceForStructure(stronghold, chunkPos.toLong());
+
+            UUID playerUuid = UUID.randomUUID();
+            ServerPlayer player = FakePlayerFactory.get(level, new GameProfile(playerUuid, "AriaCrTester"));
+            SessionContext session = new SessionContext("sess-cr-" + playerUuid, "save-cr-" + playerUuid, playerUuid.toString());
+            ExplorationObservationRecorder recorder = new ExplorationObservationRecorder(explorationService, false);
+
+            // 1. Surface directly above subterranean Piece A -> MUST NOT leak structure as OBSERVED/PUBLIC!
+            player.setPos(bx + 3.5, 64.0, bz + 3.5);
+            recorder.maybeRecordPlayerAreaOnTick(player, session, 0);
+            List<ExplorationObservation> afterSurface = explorationService.getVisibleObservations(
+                    session, ObservationKind.STRUCTURE_OBSERVED, 16);
+            helper.assertTrue(
+                    afterSurface.isEmpty(),
+                    "P1: Walking above buried structure must NOT record/leak structure: " + afterSurface);
+
+            // 2. Descend underground into SAME chunk between pieces (inside coarse start BoundingBox, outside pieces)
+            player.setPos(bx + 8.5, -16.0, bz + 8.5);
+            recorder.maybeRecordPlayerAreaOnTick(player, session, 20);
+            List<ExplorationObservation> afterGap = explorationService.getVisibleObservations(
+                    session, ObservationKind.STRUCTURE_OBSERVED, 16);
+            helper.assertTrue(
+                    afterGap.isEmpty(),
+                    "P1: Standing outside actual pieces inside coarse start BoundingBox must NOT record structure: " + afterGap);
+
+            // 3. Move inside subterranean Piece A in that SAME chunk -> P2 intra-chunk re-check MUST detect & record VISITED!
+            player.setPos(bx + 3.5, -16.0, bz + 3.5);
+            recorder.maybeRecordPlayerAreaOnTick(player, session, 40);
+            List<ExplorationObservation> insidePiece = explorationService.getVisibleObservations(
+                    session, ObservationKind.STRUCTURE_OBSERVED, 16);
+            helper.assertTrue(
+                    insidePiece.size() == 1 && insidePiece.get(0).encounterState() == EncounterState.VISITED,
+                    "P2: Entering structure piece within same chunk must record VISITED, got " + insidePiece);
+
+            // 4. P2: Custom-renamed item & name-tagged mob use canonical registry names in perception & Team F lookup
+            ItemStack customSword = new ItemStack(Items.DIAMOND_SWORD, 1);
+            customSword.set(DataComponents.CUSTOM_NAME, Component.literal("SecretPlayerVaultBlade"));
+            player.setItemSlot(EquipmentSlot.MAINHAND, customSword);
+
+            customWolf = EntityType.WOLF.create(level);
+            helper.assertTrue(customWolf != null, "Expected Wolf");
+            customWolf.setCustomName(Component.literal("SecretOwnerDogName"));
+
+            PerceivedObjectSnapshot swordSnap = GenericObjectPerceptionCapture.captureHeldOrInspectItem(
+                    customSword, net.minecraft.world.item.Item.TooltipContext.of(server.registryAccess()),
+                    GenericObjectPerceptionCapture.ownershipLookupFrom(knowledge));
+            PerceivedObjectSnapshot wolfSnap = GenericObjectPerceptionCapture.captureTargetedEntity(
+                    customWolf, knowledge);
+            helper.assertTrue(
+                    !swordSnap.displayName().contains("SecretPlayerVaultBlade")
+                            && !wolfSnap.displayName().contains("SecretOwnerDogName"),
+                    "Custom item/entity names must not enter PerceivedObjectSnapshot.displayName");
+
+            recorder.recordItemPickup(player, session, customSword);
+            recorder.recordEntityEncounter(player, session, customWolf);
+            List<ExplorationObservation> itemObs = explorationService.getVisibleObservations(
+                    session, ObservationKind.ITEM_OBSERVED, 16);
+            List<ExplorationObservation> entityObs = explorationService.getVisibleObservations(
+                    session, ObservationKind.ENTITY_ENCOUNTERED, 16);
+            helper.assertTrue(
+                    itemObs.stream().noneMatch(o -> o.displayName().contains("SecretPlayerVaultBlade"))
+                            && entityObs.stream().noneMatch(o -> o.displayName().contains("SecretOwnerDogName")),
+                    "Exploration observations must use canonical registry names");
+
+            TurnGameContextCapture ctx = SnapshotCapture.captureTurnContextOnServerThread(player, session, knowledge);
+            DefaultTurnEvidenceProvider provider = new DefaultTurnEvidenceProvider(
+                    knowledge, inventoryService, new DefaultInformationVisibilityPolicy(),
+                    null, lookupService, explorationService);
+            KnowledgeEvidenceBundle bundle = provider.resolveEvidence(session, "What is this?", ctx);
+            helper.assertTrue(
+                    !bundle.perceivedObjects().isEmpty()
+                            && !bundle.perceivedObjects().get(0).displayName().contains("SecretPlayerVaultBlade"),
+                    "Turn perception must strip custom anvil name");
+
+            KnowledgeEvidenceBundle ownershipBundle = provider.resolveEvidence(
+                    session, "Which mod does this come from?", ctx);
+            helper.assertTrue(
+                    !ownershipBundle.externalLookupDescriptors().isEmpty()
+                            && !ownershipBundle.externalLookupDescriptors().get(0).displayName().contains("SecretPlayerVaultBlade"),
+                    "Team F lookup descriptor for renamed item must use canonical registry name");
+
+            // Also verify renamed modded item & name-tagged mob canonicalize Team F descriptors.
+            Item artifactsItem = findFirstItemForNamespace(List.of("artifacts:umbrella"), "artifacts");
+            if (artifactsItem != null) {
+                ItemStack renamedModItem = new ItemStack(artifactsItem, 1);
+                renamedModItem.set(DataComponents.CUSTOM_NAME, Component.literal("SecretModRename888"));
+                player.setItemSlot(EquipmentSlot.MAINHAND, renamedModItem);
+                TurnGameContextCapture modCtx = SnapshotCapture.captureTurnContextOnServerThread(
+                        player, session, knowledge);
+                KnowledgeEvidenceBundle modBundle = provider.resolveEvidence(session, "What is this?", modCtx);
+                helper.assertTrue(
+                        !modBundle.externalLookupDescriptors().isEmpty()
+                                && !modBundle.externalLookupDescriptors().get(0).displayName().contains("SecretModRename888"),
+                        "Modded Team F lookup descriptor must use canonical registry name");
+            }
+            ExternalKnowledgeLookupPort.class.getName();
+            var directWolfDesc = lookupService.buildDescriptorForObject(wolfSnap);
+            helper.assertTrue(
+                    directWolfDesc.isPresent()
+                            && !directWolfDesc.get().displayName().contains("SecretOwnerDogName"),
+                    "Name-tagged mob Team F lookup descriptor must use canonical EntityType name");
+        } finally {
+            if (customWolf != null) customWolf.discard();
+            chunk.setAllStarts(prevStarts);
+            chunk.setAllReferences(prevRefs);
+            knowledge.shutdown();
+        }
+        helper.succeed();
+    }
+
+    private static StructurePiece dummyPiece(BoundingBox box) {
+        return new StructurePiece(StructurePieceType.STRONGHOLD_FILLER_CORRIDOR, 0, box) {
+            @Override
+            protected void addAdditionalSaveData(
+                    StructurePieceSerializationContext ctx, CompoundTag tag) {}
+
+            @Override
+            public void postProcess(
+                    WorldGenLevel level,
+                    StructureManager structureManager,
+                    ChunkGenerator generator,
+                    RandomSource random,
+                    BoundingBox box2,
+                    ChunkPos chunkPos,
+                    BlockPos pos) {}
+        };
     }
 
     private static JsonObject sendAndExtractKnowledgeEvidence(

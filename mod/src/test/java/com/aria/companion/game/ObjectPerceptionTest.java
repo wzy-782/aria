@@ -2,8 +2,10 @@ package com.aria.companion.game;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
 import com.aria.companion.protocol.CompletenessInfo;
 import com.aria.companion.protocol.DataFreshness;
+import com.aria.companion.tools.DefaultExternalKnowledgeLookupService;
 import com.aria.companion.protocol.IngredientAlternative;
 import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.ItemIdentity;
@@ -638,6 +640,34 @@ class ObjectPerceptionTest {
         // Null ServerPlayer returns UNKNOWN safely
         assertEquals(PerceivedObjectKind.UNKNOWN,
                 GenericObjectPerceptionCapture.captureCrosshairTarget((ServerPlayer) null).objectKind());
+    }
+
+    @Test
+    void canonicalRegistryDisplayNamesPreventCustomNameLeakageIntoPerceptionAndTeamFLookup() {
+        StubLevel level = new StubLevel(registries);
+        DefaultExternalKnowledgeLookupService lookupService = new DefaultExternalKnowledgeLookupService();
+
+        // 1. Anvil-renamed item: canonical Item.getDescription() must be used instead of stack.getHoverName()
+        ItemStack renamedPick = new ItemStack(Items.DIAMOND_PICKAXE, 1);
+        renamedPick.set(DataComponents.CUSTOM_NAME, Component.literal("AliceSecretVaultKey999"));
+        PerceivedObjectSnapshot pickSnap = GenericObjectPerceptionCapture.captureHeldOrInspectItem(renamedPick);
+        assertEquals("Diamond Pickaxe", pickSnap.displayName());
+        assertFalse(pickSnap.displayName().contains("AliceSecretVaultKey999"));
+        ExternalKnowledgeLookupDescriptor itemDesc =
+                lookupService.buildDescriptorForObject(pickSnap, "code_review").orElseThrow();
+        assertEquals("Diamond Pickaxe", itemDesc.displayName());
+        assertFalse(itemDesc.toString().contains("AliceSecretVaultKey999"));
+
+        // 2. Name-tagged mob: canonical EntityType.getDescription() must be used instead of entity.getDisplayName()
+        Wolf namedWolf = new Wolf(EntityType.WOLF, level);
+        namedWolf.setCustomName(Component.literal("BobSecretGuardianWolf"));
+        PerceivedObjectSnapshot wolfSnap = GenericObjectPerceptionCapture.captureTargetedEntity(namedWolf);
+        assertEquals("Wolf", wolfSnap.displayName());
+        assertFalse(wolfSnap.displayName().contains("BobSecretGuardianWolf"));
+        ExternalKnowledgeLookupDescriptor wolfDesc =
+                lookupService.buildDescriptorForObject(wolfSnap, "code_review").orElseThrow();
+        assertEquals("Wolf", wolfDesc.displayName());
+        assertFalse(wolfDesc.toString().contains("BobSecretGuardianWolf"));
     }
 
     private static final class StubLevel extends Level {

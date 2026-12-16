@@ -123,7 +123,7 @@ Wired singleton: `McRegistrationHooks.getOrCreateExplorationService()` (`SaveSco
 - **Kinds (`ObservationKind`)**: `BIOME_VISITED`, `STRUCTURE_OBSERVED`, `LANDMARK_OBSERVED`, `ENTITY_ENCOUNTERED`, `BLOCK_OBSERVED`, `ITEM_OBSERVED`.
 - **States (`EncounterState`)**:
   - `OBSERVED`: Item pickup, targeted block/entity, or passive encounter observed without entering a structure.
-  - `VISITED`: Player physically stood inside a visited biome or loaded-chunk structure bounding box (`StructureManager.getAllStructuresAt`).
+  - `VISITED`: Player physically stood inside a visited biome or inside an actual structure piece (`StructureManager.structureHasPieceAt(pos, start)` with loaded start chunks; never coarse overhead bounding boxes).
   - `COMPLETED_UNKNOWN`: Generic local capture cannot confirm dungeon/boss/puzzle completion; structure `note` always marks `"completion_unknown"` unless another subsystem later supplies verified state. Team A must never assume a `VISITED` structure has been cleared or looted.
 - **Safety Invariants**:
   - Zero `BlockPos`, chunk coordinates, or player coordinates are stored in memory or NBT.

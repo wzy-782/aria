@@ -1026,15 +1026,8 @@ public final class GenericObjectPerceptionCapture {
     }
 
     private static String extractSafeItemDisplayName(Item item, ItemStack stack, String fallback) {
-        try {
-            String hover = stack.getHoverName().getString();
-            String clean = SnapshotCapture.sanitizeUntrustedInline(hover, 160);
-            if (!clean.isEmpty()) {
-                return clean;
-            }
-        } catch (Throwable ignored) {
-            // Fall through to item description.
-        }
+        // Prefer canonical registry item name over stack.getHoverName() so anvil/player custom
+        // names never propagate into external Team F lookup descriptors or public perception records.
         try {
             String desc = item.getDescription().getString();
             String clean = SnapshotCapture.sanitizeUntrustedInline(desc, 160);
@@ -1086,21 +1079,15 @@ public final class GenericObjectPerceptionCapture {
     }
 
     private static String extractSafeEntityDisplayName(Entity entity, String fallback) {
-        try {
-            String clean = SnapshotCapture.sanitizeUntrustedInline(entity.getDisplayName().getString(), 160);
-            if (!clean.isEmpty()) {
-                return clean;
-            }
-        } catch (Throwable ignored) {
-            // Fall through.
-        }
+        // Prefer canonical EntityType registry name over entity.getDisplayName() so name tags or
+        // usernames never propagate into external Team F lookup descriptors or public records.
         try {
             String clean = SnapshotCapture.sanitizeUntrustedInline(entity.getType().getDescription().getString(), 160);
             if (!clean.isEmpty()) {
                 return clean;
             }
         } catch (Throwable ignored) {
-            // Fall through.
+            // Fall through to registry id.
         }
         return fallback;
     }
@@ -1288,12 +1275,8 @@ public final class GenericObjectPerceptionCapture {
             if (be instanceof Nameable nameable) {
                 hints.add("nameable");
                 try {
-                    if (nameable.hasCustomName() && nameable.getCustomName() != null) {
-                        String customLabel = SnapshotCapture.sanitizeUntrustedInline(
-                                nameable.getCustomName().getString(), 48);
-                        if (!customLabel.isEmpty()) {
-                            hints.add("custom_name=" + customLabel);
-                        }
+                    if (nameable.hasCustomName()) {
+                        hints.add("has_custom_name");
                     }
                 } catch (Throwable ignored) {
                     // Safe fallback.

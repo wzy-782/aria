@@ -772,11 +772,12 @@ public final class ObjectTargetingResolver {
         ModOwnershipResolution ownership = knowledgePort != null
                 ? knowledgePort.resolveObjectOwnership(id, "")
                 : ModOwnershipResolution.unknown("perception_snapshot_absent");
+        String canonicalName = resolveCanonicalItemDisplayName(id, held.displayName(), knowledgePort);
         return new PerceivedObjectSnapshot(
                 PerceivedObjectKind.ITEM,
                 id,
                 "",
-                held.displayName(),
+                canonicalName,
                 "",
                 ownership,
                 List.of(),
@@ -793,6 +794,19 @@ public final class ObjectTargetingResolver {
                 EvidenceStatus.VERIFIED_CURRENT,
                 held.count(),
                 List.of());
+    }
+
+    private static String resolveCanonicalItemDisplayName(
+            String normalizedId, String fallbackName, ModpackKnowledgePort knowledgePort) {
+        if (knowledgePort != null && !normalizedId.isEmpty()) {
+            ModpackKnowledgePort.ItemLookupResult res = knowledgePort.inspectItem(normalizedId, 1);
+            for (ItemIdentity item : res.items()) {
+                if (item != null && normalizedId.equals(item.itemId()) && !item.displayName().isBlank()) {
+                    return item.displayName();
+                }
+            }
+        }
+        return fallbackName;
     }
 
     private static PerceivedObjectSnapshot synthesizeSightSnapshot(

@@ -1486,17 +1486,52 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         if (externalLookupPort == null || snapshot == null || !snapshot.isValidTarget()) {
             return;
         }
+        PerceivedObjectSnapshot canonicalSnapshot = canonicalizeLookupSnapshot(snapshot, acc);
         try {
             List<ExternalKnowledgeLookupDescriptor> built =
-                    externalLookupPort.buildLookupDescriptorsForBundle(List.of(snapshot), lookupHint, 1);
+                    externalLookupPort.buildLookupDescriptorsForBundle(List.of(canonicalSnapshot), lookupHint, 1);
             if (built != null && !built.isEmpty()) {
                 acc.addExternalLookup(built.get(0));
             } else {
-                externalLookupPort.buildDescriptorForObject(snapshot).ifPresent(acc::addExternalLookup);
+                externalLookupPort.buildDescriptorForObject(canonicalSnapshot).ifPresent(acc::addExternalLookup);
             }
         } catch (Throwable ignored) {
             // Keep turn resolution safe if a custom lookup port misbehaves.
         }
+    }
+
+    private static PerceivedObjectSnapshot canonicalizeLookupSnapshot(
+            PerceivedObjectSnapshot snapshot, EvidenceAccumulator acc) {
+        if (snapshot == null || acc == null || snapshot.registryId().isEmpty()) {
+            return snapshot;
+        }
+        ItemIdentity matched = acc.matchedItems.get(snapshot.registryId());
+        if (matched == null
+                || matched.displayName().isBlank()
+                || matched.displayName().equals(snapshot.displayName())) {
+            return snapshot;
+        }
+        return new PerceivedObjectSnapshot(
+                snapshot.objectKind(),
+                snapshot.registryId(),
+                snapshot.namespace(),
+                matched.displayName(),
+                snapshot.translationKey(),
+                snapshot.ownership(),
+                snapshot.tags(),
+                snapshot.stackCount(),
+                snapshot.durabilityDamage(),
+                snapshot.durabilityMax(),
+                snapshot.tooltipSummaries(),
+                snapshot.blockStateProperties(),
+                snapshot.blockEntityTypeId(),
+                snapshot.interactionHint(),
+                snapshot.health(),
+                snapshot.maxHealth(),
+                snapshot.behaviorOrAggressionState(),
+                snapshot.possessionStatus(),
+                snapshot.possessedTotalCount(),
+                snapshot.unknownFields());
     }
 
     private PerceivedObjectSnapshot findLivePerceptionForId(TurnGameContextCapture ctx, String subjectId) {

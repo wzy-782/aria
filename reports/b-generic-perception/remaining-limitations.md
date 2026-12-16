@@ -2,7 +2,7 @@
 
 1. **Client GUI / Keybind / Localized Resource Pack Verification (Unverified in Headless Suite)**:
    - Headless JUnit tests and headless NeoForge `GameTestServer` do **not** render the physical Minecraft client screen, client crosshair block-outline overlay, JEI/EMI GUI screens, or dynamic client-side `ResourcePack` localization overrides.
-   - Server-thread `item.getDescriptionId()` / `getHoverName().getString()` relies on server/default English (`en_us`) fallback keys unless client localization is resolved on a physical client.
+   - Server-thread capture uses canonical registry names (`item.getDescription().getString()` / `entity.getType().getDescription().getString()`) backed by server/default English (`en_us`) fallback keys so player-applied anvil/name-tag custom names never leak into Team F external lookups; localized client-language presentation requires client resolution.
 
 2. **Server-Safe Tooltip Extraction (`Dist.DEDICATED_SERVER` Guard)**:
    - On a dedicated server distribution, third-party `Item.appendHoverText(...)` implementations sometimes reference `Minecraft.getInstance()` or client key-mapping classes (`RuntimeDistCleaner`).
@@ -13,8 +13,8 @@
    - Custom internal inventories, energy buffers, tank levels, ritual timers, multiblock validity, or proprietary entity AI goals of arbitrary unseen mods remain explicitly `UNKNOWN` unless surfaced in `BlockState` properties or observed container menus.
 
 4. **Structure Recognition & Exploration Completion Boundaries**:
-   - `ExplorationObservationRecorder` inspects `ServerLevel.structureManager().getAllStructuresAt(pos)` **only when `pos` and its chunk are already loaded in memory** (`isInWorldBounds`, `isLoaded`, `getChunkNow != null`). It never triggers chunk loading or uses `/locate` (`findNearestMapStructure`).
-   - Generic Minecraft structure APIs cannot determine whether a player explored, looted, or cleared a structure; therefore recorded structures remain `VISITED` (or `OBSERVED`) with `"completion_unknown"`, distinguishing observed/visited from `COMPLETED_UNKNOWN`.
+   - `ExplorationObservationRecorder` inspects loaded `ServerLevel.structureManager()` starts **only when `pos` and every referenced start chunk are already loaded in memory** (`isInWorldBounds`, `isLoaded`, `getChunkNow != null`) and **strictly requires `structureHasPieceAt(pos, start)`** containment (never recording nearby, overhead, or coarse union bounding-box overlaps). It never triggers chunk loading or uses `/locate` (`findNearestMapStructure`).
+   - Generic Minecraft structure APIs cannot determine whether a player explored, looted, or cleared a structure; therefore entered structure pieces remain `VISITED` with `"completion_unknown"`, distinguishing visited from `COMPLETED_UNKNOWN`.
    - Landmarks without registered Minecraft `Structure` types require explicit calls to `ExplorationObservationRecorder.recordLandmark(...)`.
 
 5. **Out-of-Band Wire Serialization in `OpenAiCompatibleCloudProvider`**:

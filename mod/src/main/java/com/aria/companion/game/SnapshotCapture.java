@@ -488,7 +488,8 @@ public final class SnapshotCapture {
                 ResourceLocation typeKey = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
                 targetKind = "entity";
                 targetId = typeKey == null ? "unknown" : truncate(typeKey.toString(), 160);
-                targetDisplayName = sanitizeUntrustedInline(entity.getDisplayName().getString(), 200);
+                targetDisplayName = sanitizeUntrustedInline(
+                        entity.getType().getDescription().getString(), 200);
                 targetedObjectPerception = GenericObjectPerceptionCapture.captureTargetedEntity(
                         entity, ownershipLookup);
             } else if (hitUnloaded[0]) {
