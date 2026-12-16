@@ -1,0 +1,676 @@
+{
+  "schemaVersion": "h-benchmark-expected-v1",
+  "synthetic": true,
+  "disclaimer": "Synthetic deterministic benchmark input; does NOT represent real modpack compatibility.",
+  "baselineCommit": "30363f3fce92d64a106391eed2f660282293e095",
+  "tiers": {
+    "pilot": {
+      "schemaVersion": "h-benchmark-expected-v1",
+      "tier": "pilot",
+      "synthetic": true,
+      "disclaimer": "Synthetic deterministic benchmark input; does NOT represent real modpack compatibility.",
+      "baselineCommit": "30363f3fce92d64a106391eed2f660282293e095",
+      "seed": 202612160,
+      "fixtureFile": "pilot.json",
+      "fixtureSha256": "1f6f67771d4107c883d3b0e8a4bdf1b0922f0d20e5f7298672d6838e3b4b2170",
+      "scaleSummary": {
+        "itemCount": 1600,
+        "recipeCount": 1500,
+        "tagCount": 60,
+        "containerObservationCount": 20,
+        "uniqueCanonicalContainers": 16,
+        "totalStacksAcrossUniqueContainers": 350,
+        "carriedStackCount": 12,
+        "tagMemberCounts": {
+          "bench:tag_65": 65,
+          "bench:tag_129": 129,
+          "bench:tag_256": 256,
+          "bench:tag_1000": 1000
+        },
+        "tag1000RecipeCount": 5,
+        "tag256RecipeCount": 10
+      },
+      "expectedAnswers": {
+        "indexBuildGen1": {
+          "generation": 1,
+          "indexedItemCount": 1600,
+          "indexedRecipeCount": 1500,
+          "indexedTagCount": 60,
+          "supportedRecipeCount": 1105,
+          "partialRecipeCount": 283,
+          "unsupportedRecipeCount": 112
+        },
+        "reloadGen2": {
+          "generation": 2,
+          "indexedRecipeCount": 1500,
+          "supportedRecipeCount": 1105,
+          "partialRecipeCount": 283,
+          "unsupportedRecipeCount": 112,
+          "shieldUsesItem": "minecraft:copper_ingot",
+          "shieldNotUsesItem": "minecraft:iron_ingot",
+          "addedRecipeId": "bench:datapack_copper_torch",
+          "removedRecipeId": "bench:removable_legacy_recipe"
+        },
+        "sentinelItemUses": {
+          "minecraft:iron_ingot": {
+            "minTotalMatches": 17,
+            "mustContainRecipeId": "minecraft:iron_pickaxe"
+          },
+          "bench:t1000_item_000": {
+            "minTotalMatches": 5,
+            "mustContainRecipeId": "bench:recipe_tag_1000"
+          },
+          "bench:t256_item_000": {
+            "minTotalMatches": 10,
+            "mustContainRecipeId": "bench:recipe_tag_256"
+          }
+        },
+        "sentinelInventoryCounts": {
+          "minecraft:iron_ingot": {
+            "verifiedCarried": 3,
+            "verifiedAccessibleStorage": 4,
+            "historicalObservedStorage": 12,
+            "hasUnknownSources": true
+          },
+          "minecraft:potion": {
+            "distinctVariantRows": 2
+          },
+          "doubleChestIronDedup": {
+            "itemId": "bench:double_chest_marker_ingot",
+            "expectedHistoricalCount": 42,
+            "forbiddenDoubledCount": 84
+          },
+          "singleChestUpdateDedup": {
+            "itemId": "minecraft:copper_ingot",
+            "expectedHistoricalCount": 19,
+            "forbiddenSummedCount": 29
+          }
+        },
+        "sentinelShortfalls": {
+          "minecraft:iron_pickaxe": {
+            "minecraft:iron_ingot": {
+              "required": 3,
+              "carried": 3,
+              "missing": 0
+            },
+            "minecraft:stick": {
+              "required": 2,
+              "carried": 2,
+              "missing": 0
+            }
+          },
+          "minecraft:shield_gen1": {
+            "minecraft:iron_ingot": {
+              "required": 1,
+              "carried": 3,
+              "missing": 0
+            },
+            "#minecraft:planks": {
+              "required": 6,
+              "carried": 5,
+              "missing": 1
+            }
+          },
+          "bench:recipe_tag_65": {
+            "outputItemId": "bench:out_tag_65",
+            "requiredTag": "#bench:tag_65",
+            "required": 4,
+            "carriedTailMemberId": "bench:t65_item_064",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 DefaultTurnEvidenceProvider calls resolveTagMembers(tag, 64), truncating member index 64 unless present in recipe.alternatives."
+          },
+          "bench:recipe_tag_129": {
+            "outputItemId": "bench:out_tag_129",
+            "requiredTag": "#bench:tag_129",
+            "required": 4,
+            "carriedTailMemberId": "bench:t129_item_128",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 LocalModpackKnowledgeService caps HARD_MAX_TAG_MEMBERS=128 and DefaultTurnEvidenceProvider calls resolveTagMembers(tag, 64), so index 128 is truncated."
+          },
+          "bench:recipe_tag_256": {
+            "outputItemId": "bench:out_tag_256",
+            "requiredTag": "#bench:tag_256",
+            "required": 4,
+            "carriedTailMemberId": "bench:t256_item_255",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 both DefaultTurnEvidenceProvider(64) and HARD_MAX_TAG_MEMBERS(128) truncate member index 255."
+          },
+          "bench:recipe_tag_1000": {
+            "outputItemId": "bench:out_tag_1000",
+            "requiredTag": "#bench:tag_1000",
+            "required": 4,
+            "carriedTailMemberId": "bench:t1000_item_999",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 both DefaultTurnEvidenceProvider(64) and HARD_MAX_TAG_MEMBERS(128) truncate member index 999."
+          },
+          "bench:recipe_overlap_alloy": {
+            "outputItemId": "bench:overlap_alloy_plate",
+            "slot1Item": "minecraft:iron_ingot",
+            "slot1Required": 2,
+            "slot2Tag": "#bench:overlap_ingots",
+            "slot2Required": 3,
+            "carriedIron": 3,
+            "trueTotalRequiredCombined": 5,
+            "trueExpectedCombinedMissing": 2,
+            "baseline30363f3Note": "In 30363f3 computeGroupedShortfall evaluates slots independently without shared-pool allocation, double-counting carried iron across both slots."
+          }
+        },
+        "forbiddenLeakTokens": [
+          "BENCH_HIDDEN_SPOILER_TITLE_999",
+          "BENCH_HIDDEN_REWARD_999",
+          "BENCH_HIDDEN_REQ_999",
+          "bench:secret_unopened_loot_gem"
+        ]
+      }
+    },
+    "small": {
+      "schemaVersion": "h-benchmark-expected-v1",
+      "tier": "small",
+      "synthetic": true,
+      "disclaimer": "Synthetic deterministic benchmark input; does NOT represent real modpack compatibility.",
+      "baselineCommit": "30363f3fce92d64a106391eed2f660282293e095",
+      "seed": 202612161,
+      "fixtureFile": "small.json.gz",
+      "fixtureSha256": "739894f6edcc1e9ade8eb6617470b58246aee6b5664a0d9665a74e8c71d5a31f",
+      "scaleSummary": {
+        "itemCount": 3000,
+        "recipeCount": 5000,
+        "tagCount": 720,
+        "containerObservationCount": 40,
+        "uniqueCanonicalContainers": 32,
+        "totalStacksAcrossUniqueContainers": 810,
+        "carriedStackCount": 12,
+        "tagMemberCounts": {
+          "bench:tag_65": 65,
+          "bench:tag_129": 129,
+          "bench:tag_256": 256,
+          "bench:tag_1000": 1000
+        },
+        "tag1000RecipeCount": 10,
+        "tag256RecipeCount": 20
+      },
+      "expectedAnswers": {
+        "indexBuildGen1": {
+          "generation": 1,
+          "indexedItemCount": 3000,
+          "indexedRecipeCount": 5000,
+          "indexedTagCount": 720,
+          "supportedRecipeCount": 3625,
+          "partialRecipeCount": 983,
+          "unsupportedRecipeCount": 392
+        },
+        "reloadGen2": {
+          "generation": 2,
+          "indexedRecipeCount": 5000,
+          "supportedRecipeCount": 3625,
+          "partialRecipeCount": 983,
+          "unsupportedRecipeCount": 392,
+          "shieldUsesItem": "minecraft:copper_ingot",
+          "shieldNotUsesItem": "minecraft:iron_ingot",
+          "addedRecipeId": "bench:datapack_copper_torch",
+          "removedRecipeId": "bench:removable_legacy_recipe"
+        },
+        "sentinelItemUses": {
+          "minecraft:iron_ingot": {
+            "minTotalMatches": 25,
+            "mustContainRecipeId": "minecraft:iron_pickaxe"
+          },
+          "bench:t1000_item_000": {
+            "minTotalMatches": 10,
+            "mustContainRecipeId": "bench:recipe_tag_1000"
+          },
+          "bench:t256_item_000": {
+            "minTotalMatches": 20,
+            "mustContainRecipeId": "bench:recipe_tag_256"
+          }
+        },
+        "sentinelInventoryCounts": {
+          "minecraft:iron_ingot": {
+            "verifiedCarried": 3,
+            "verifiedAccessibleStorage": 4,
+            "historicalObservedStorage": 12,
+            "hasUnknownSources": true
+          },
+          "minecraft:potion": {
+            "distinctVariantRows": 2
+          },
+          "doubleChestIronDedup": {
+            "itemId": "bench:double_chest_marker_ingot",
+            "expectedHistoricalCount": 42,
+            "forbiddenDoubledCount": 84
+          },
+          "singleChestUpdateDedup": {
+            "itemId": "minecraft:copper_ingot",
+            "expectedHistoricalCount": 19,
+            "forbiddenSummedCount": 29
+          }
+        },
+        "sentinelShortfalls": {
+          "minecraft:iron_pickaxe": {
+            "minecraft:iron_ingot": {
+              "required": 3,
+              "carried": 3,
+              "missing": 0
+            },
+            "minecraft:stick": {
+              "required": 2,
+              "carried": 2,
+              "missing": 0
+            }
+          },
+          "minecraft:shield_gen1": {
+            "minecraft:iron_ingot": {
+              "required": 1,
+              "carried": 3,
+              "missing": 0
+            },
+            "#minecraft:planks": {
+              "required": 6,
+              "carried": 5,
+              "missing": 1
+            }
+          },
+          "bench:recipe_tag_65": {
+            "outputItemId": "bench:out_tag_65",
+            "requiredTag": "#bench:tag_65",
+            "required": 4,
+            "carriedTailMemberId": "bench:t65_item_064",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 DefaultTurnEvidenceProvider calls resolveTagMembers(tag, 64), truncating member index 64 unless present in recipe.alternatives."
+          },
+          "bench:recipe_tag_129": {
+            "outputItemId": "bench:out_tag_129",
+            "requiredTag": "#bench:tag_129",
+            "required": 4,
+            "carriedTailMemberId": "bench:t129_item_128",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 LocalModpackKnowledgeService caps HARD_MAX_TAG_MEMBERS=128 and DefaultTurnEvidenceProvider calls resolveTagMembers(tag, 64), so index 128 is truncated."
+          },
+          "bench:recipe_tag_256": {
+            "outputItemId": "bench:out_tag_256",
+            "requiredTag": "#bench:tag_256",
+            "required": 4,
+            "carriedTailMemberId": "bench:t256_item_255",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 both DefaultTurnEvidenceProvider(64) and HARD_MAX_TAG_MEMBERS(128) truncate member index 255."
+          },
+          "bench:recipe_tag_1000": {
+            "outputItemId": "bench:out_tag_1000",
+            "requiredTag": "#bench:tag_1000",
+            "required": 4,
+            "carriedTailMemberId": "bench:t1000_item_999",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 both DefaultTurnEvidenceProvider(64) and HARD_MAX_TAG_MEMBERS(128) truncate member index 999."
+          },
+          "bench:recipe_overlap_alloy": {
+            "outputItemId": "bench:overlap_alloy_plate",
+            "slot1Item": "minecraft:iron_ingot",
+            "slot1Required": 2,
+            "slot2Tag": "#bench:overlap_ingots",
+            "slot2Required": 3,
+            "carriedIron": 3,
+            "trueTotalRequiredCombined": 5,
+            "trueExpectedCombinedMissing": 2,
+            "baseline30363f3Note": "In 30363f3 computeGroupedShortfall evaluates slots independently without shared-pool allocation, double-counting carried iron across both slots."
+          }
+        },
+        "forbiddenLeakTokens": [
+          "BENCH_HIDDEN_SPOILER_TITLE_999",
+          "BENCH_HIDDEN_REWARD_999",
+          "BENCH_HIDDEN_REQ_999",
+          "bench:secret_unopened_loot_gem"
+        ]
+      }
+    },
+    "medium": {
+      "schemaVersion": "h-benchmark-expected-v1",
+      "tier": "medium",
+      "synthetic": true,
+      "disclaimer": "Synthetic deterministic benchmark input; does NOT represent real modpack compatibility.",
+      "baselineCommit": "30363f3fce92d64a106391eed2f660282293e095",
+      "seed": 202612162,
+      "fixtureFile": "medium.json.gz",
+      "fixtureSha256": "09597817836e946559a91e5cef9c7a53d6d548f4fcc8bffbe33ecede12604739",
+      "scaleSummary": {
+        "itemCount": 12000,
+        "recipeCount": 25000,
+        "tagCount": 2000,
+        "containerObservationCount": 144,
+        "uniqueCanonicalContainers": 128,
+        "totalStacksAcrossUniqueContainers": 3402,
+        "carriedStackCount": 12,
+        "tagMemberCounts": {
+          "bench:tag_65": 65,
+          "bench:tag_129": 129,
+          "bench:tag_256": 256,
+          "bench:tag_1000": 1000
+        },
+        "tag1000RecipeCount": 40,
+        "tag256RecipeCount": 80
+      },
+      "expectedAnswers": {
+        "indexBuildGen1": {
+          "generation": 1,
+          "indexedItemCount": 12000,
+          "indexedRecipeCount": 25000,
+          "indexedTagCount": 2000,
+          "supportedRecipeCount": 18053,
+          "partialRecipeCount": 4963,
+          "unsupportedRecipeCount": 1984
+        },
+        "reloadGen2": {
+          "generation": 2,
+          "indexedRecipeCount": 25000,
+          "supportedRecipeCount": 18053,
+          "partialRecipeCount": 4963,
+          "unsupportedRecipeCount": 1984,
+          "shieldUsesItem": "minecraft:copper_ingot",
+          "shieldNotUsesItem": "minecraft:iron_ingot",
+          "addedRecipeId": "bench:datapack_copper_torch",
+          "removedRecipeId": "bench:removable_legacy_recipe"
+        },
+        "sentinelItemUses": {
+          "minecraft:iron_ingot": {
+            "minTotalMatches": 37,
+            "mustContainRecipeId": "minecraft:iron_pickaxe"
+          },
+          "bench:t1000_item_000": {
+            "minTotalMatches": 40,
+            "mustContainRecipeId": "bench:recipe_tag_1000"
+          },
+          "bench:t256_item_000": {
+            "minTotalMatches": 80,
+            "mustContainRecipeId": "bench:recipe_tag_256"
+          }
+        },
+        "sentinelInventoryCounts": {
+          "minecraft:iron_ingot": {
+            "verifiedCarried": 3,
+            "verifiedAccessibleStorage": 4,
+            "historicalObservedStorage": 12,
+            "hasUnknownSources": true
+          },
+          "minecraft:potion": {
+            "distinctVariantRows": 2
+          },
+          "doubleChestIronDedup": {
+            "itemId": "bench:double_chest_marker_ingot",
+            "expectedHistoricalCount": 42,
+            "forbiddenDoubledCount": 84
+          },
+          "singleChestUpdateDedup": {
+            "itemId": "minecraft:copper_ingot",
+            "expectedHistoricalCount": 19,
+            "forbiddenSummedCount": 29
+          }
+        },
+        "sentinelShortfalls": {
+          "minecraft:iron_pickaxe": {
+            "minecraft:iron_ingot": {
+              "required": 3,
+              "carried": 3,
+              "missing": 0
+            },
+            "minecraft:stick": {
+              "required": 2,
+              "carried": 2,
+              "missing": 0
+            }
+          },
+          "minecraft:shield_gen1": {
+            "minecraft:iron_ingot": {
+              "required": 1,
+              "carried": 3,
+              "missing": 0
+            },
+            "#minecraft:planks": {
+              "required": 6,
+              "carried": 5,
+              "missing": 1
+            }
+          },
+          "bench:recipe_tag_65": {
+            "outputItemId": "bench:out_tag_65",
+            "requiredTag": "#bench:tag_65",
+            "required": 4,
+            "carriedTailMemberId": "bench:t65_item_064",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 DefaultTurnEvidenceProvider calls resolveTagMembers(tag, 64), truncating member index 64 unless present in recipe.alternatives."
+          },
+          "bench:recipe_tag_129": {
+            "outputItemId": "bench:out_tag_129",
+            "requiredTag": "#bench:tag_129",
+            "required": 4,
+            "carriedTailMemberId": "bench:t129_item_128",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 LocalModpackKnowledgeService caps HARD_MAX_TAG_MEMBERS=128 and DefaultTurnEvidenceProvider calls resolveTagMembers(tag, 64), so index 128 is truncated."
+          },
+          "bench:recipe_tag_256": {
+            "outputItemId": "bench:out_tag_256",
+            "requiredTag": "#bench:tag_256",
+            "required": 4,
+            "carriedTailMemberId": "bench:t256_item_255",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 both DefaultTurnEvidenceProvider(64) and HARD_MAX_TAG_MEMBERS(128) truncate member index 255."
+          },
+          "bench:recipe_tag_1000": {
+            "outputItemId": "bench:out_tag_1000",
+            "requiredTag": "#bench:tag_1000",
+            "required": 4,
+            "carriedTailMemberId": "bench:t1000_item_999",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 both DefaultTurnEvidenceProvider(64) and HARD_MAX_TAG_MEMBERS(128) truncate member index 999."
+          },
+          "bench:recipe_overlap_alloy": {
+            "outputItemId": "bench:overlap_alloy_plate",
+            "slot1Item": "minecraft:iron_ingot",
+            "slot1Required": 2,
+            "slot2Tag": "#bench:overlap_ingots",
+            "slot2Required": 3,
+            "carriedIron": 3,
+            "trueTotalRequiredCombined": 5,
+            "trueExpectedCombinedMissing": 2,
+            "baseline30363f3Note": "In 30363f3 computeGroupedShortfall evaluates slots independently without shared-pool allocation, double-counting carried iron across both slots."
+          }
+        },
+        "forbiddenLeakTokens": [
+          "BENCH_HIDDEN_SPOILER_TITLE_999",
+          "BENCH_HIDDEN_REWARD_999",
+          "BENCH_HIDDEN_REQ_999",
+          "bench:secret_unopened_loot_gem"
+        ]
+      }
+    },
+    "large": {
+      "schemaVersion": "h-benchmark-expected-v1",
+      "tier": "large",
+      "synthetic": true,
+      "disclaimer": "Synthetic deterministic benchmark input; does NOT represent real modpack compatibility.",
+      "baselineCommit": "30363f3fce92d64a106391eed2f660282293e095",
+      "seed": 202612163,
+      "fixtureFile": "large.json.gz",
+      "fixtureSha256": "78410b6da7890825febb44cc58ffbb9df67d864f3344b2659558d3fcc8a7ada0",
+      "scaleSummary": {
+        "itemCount": 30000,
+        "recipeCount": 60000,
+        "tagCount": 4000,
+        "containerObservationCount": 544,
+        "uniqueCanonicalContainers": 512,
+        "totalStacksAcrossUniqueContainers": 14252,
+        "carriedStackCount": 12,
+        "tagMemberCounts": {
+          "bench:tag_65": 65,
+          "bench:tag_129": 129,
+          "bench:tag_256": 256,
+          "bench:tag_1000": 1000
+        },
+        "tag1000RecipeCount": 100,
+        "tag256RecipeCount": 200
+      },
+      "expectedAnswers": {
+        "indexBuildGen1": {
+          "generation": 1,
+          "indexedItemCount": 30000,
+          "indexedRecipeCount": 60000,
+          "indexedTagCount": 4000,
+          "supportedRecipeCount": 43309,
+          "partialRecipeCount": 11923,
+          "unsupportedRecipeCount": 4768
+        },
+        "reloadGen2": {
+          "generation": 2,
+          "indexedRecipeCount": 60000,
+          "supportedRecipeCount": 43309,
+          "partialRecipeCount": 11923,
+          "unsupportedRecipeCount": 4768,
+          "shieldUsesItem": "minecraft:copper_ingot",
+          "shieldNotUsesItem": "minecraft:iron_ingot",
+          "addedRecipeId": "bench:datapack_copper_torch",
+          "removedRecipeId": "bench:removable_legacy_recipe"
+        },
+        "sentinelItemUses": {
+          "minecraft:iron_ingot": {
+            "minTotalMatches": 53,
+            "mustContainRecipeId": "minecraft:iron_pickaxe"
+          },
+          "bench:t1000_item_000": {
+            "minTotalMatches": 100,
+            "mustContainRecipeId": "bench:recipe_tag_1000"
+          },
+          "bench:t256_item_000": {
+            "minTotalMatches": 200,
+            "mustContainRecipeId": "bench:recipe_tag_256"
+          }
+        },
+        "sentinelInventoryCounts": {
+          "minecraft:iron_ingot": {
+            "verifiedCarried": 3,
+            "verifiedAccessibleStorage": 4,
+            "historicalObservedStorage": 12,
+            "hasUnknownSources": true
+          },
+          "minecraft:potion": {
+            "distinctVariantRows": 2
+          },
+          "doubleChestIronDedup": {
+            "itemId": "bench:double_chest_marker_ingot",
+            "expectedHistoricalCount": 42,
+            "forbiddenDoubledCount": 84
+          },
+          "singleChestUpdateDedup": {
+            "itemId": "minecraft:copper_ingot",
+            "expectedHistoricalCount": 19,
+            "forbiddenSummedCount": 29
+          }
+        },
+        "sentinelShortfalls": {
+          "minecraft:iron_pickaxe": {
+            "minecraft:iron_ingot": {
+              "required": 3,
+              "carried": 3,
+              "missing": 0
+            },
+            "minecraft:stick": {
+              "required": 2,
+              "carried": 2,
+              "missing": 0
+            }
+          },
+          "minecraft:shield_gen1": {
+            "minecraft:iron_ingot": {
+              "required": 1,
+              "carried": 3,
+              "missing": 0
+            },
+            "#minecraft:planks": {
+              "required": 6,
+              "carried": 5,
+              "missing": 1
+            }
+          },
+          "bench:recipe_tag_65": {
+            "outputItemId": "bench:out_tag_65",
+            "requiredTag": "#bench:tag_65",
+            "required": 4,
+            "carriedTailMemberId": "bench:t65_item_064",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 DefaultTurnEvidenceProvider calls resolveTagMembers(tag, 64), truncating member index 64 unless present in recipe.alternatives."
+          },
+          "bench:recipe_tag_129": {
+            "outputItemId": "bench:out_tag_129",
+            "requiredTag": "#bench:tag_129",
+            "required": 4,
+            "carriedTailMemberId": "bench:t129_item_128",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 LocalModpackKnowledgeService caps HARD_MAX_TAG_MEMBERS=128 and DefaultTurnEvidenceProvider calls resolveTagMembers(tag, 64), so index 128 is truncated."
+          },
+          "bench:recipe_tag_256": {
+            "outputItemId": "bench:out_tag_256",
+            "requiredTag": "#bench:tag_256",
+            "required": 4,
+            "carriedTailMemberId": "bench:t256_item_255",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 both DefaultTurnEvidenceProvider(64) and HARD_MAX_TAG_MEMBERS(128) truncate member index 255."
+          },
+          "bench:recipe_tag_1000": {
+            "outputItemId": "bench:out_tag_1000",
+            "requiredTag": "#bench:tag_1000",
+            "required": 4,
+            "carriedTailMemberId": "bench:t1000_item_999",
+            "carriedTailMemberCount": 5,
+            "trueExpectedCarried": 5,
+            "trueExpectedMissing": 0,
+            "baseline30363f3Note": "In 30363f3 both DefaultTurnEvidenceProvider(64) and HARD_MAX_TAG_MEMBERS(128) truncate member index 999."
+          },
+          "bench:recipe_overlap_alloy": {
+            "outputItemId": "bench:overlap_alloy_plate",
+            "slot1Item": "minecraft:iron_ingot",
+            "slot1Required": 2,
+            "slot2Tag": "#bench:overlap_ingots",
+            "slot2Required": 3,
+            "carriedIron": 3,
+            "trueTotalRequiredCombined": 5,
+            "trueExpectedCombinedMissing": 2,
+            "baseline30363f3Note": "In 30363f3 computeGroupedShortfall evaluates slots independently without shared-pool allocation, double-counting carried iron across both slots."
+          }
+        },
+        "forbiddenLeakTokens": [
+          "BENCH_HIDDEN_SPOILER_TITLE_999",
+          "BENCH_HIDDEN_REWARD_999",
+          "BENCH_HIDDEN_REQ_999",
+          "bench:secret_unopened_loot_gem"
+        ]
+      }
+    }
+  }
+}
