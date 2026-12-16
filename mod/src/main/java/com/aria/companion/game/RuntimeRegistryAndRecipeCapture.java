@@ -1,22 +1,30 @@
 package com.aria.companion.game;
 
-import com.aria.companion.protocol.IngredientAlternative;
+import com.aria.companion.game.recipe.BoundedRecipeCodecExtractor;
+import com.aria.companion.game.recipe.EncodedRecipeEnvelope;
+import com.aria.companion.game.recipe.InterpretedRecipeSchema;
+import com.aria.companion.game.recipe.RecipeFilterPolicy;
+import com.aria.companion.game.recipe.mods.ModRecipeInterpreters;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeOutputSpec;
+import com.aria.companion.protocol.RecipeProcessMetadata;
 import com.aria.companion.protocol.RecipeRecord;
 import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,7 +55,6 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
@@ -57,14 +64,13 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.SingleItemRecipe;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 import net.minecraft.world.item.crafting.SmithingTrimRecipe;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.neoforged.fml.loading.FMLEnvironment;
-import net.neoforged.neoforge.common.crafting.CompoundIngredient;
-import net.neoforged.neoforge.common.crafting.DataComponentIngredient;
-import net.neoforged.neoforge.common.crafting.ICustomIngredient;
 
 /**
  * Dedicated server-thread extractor capturing live registered items, item tags, and active
@@ -76,8 +82,9 @@ import net.neoforged.neoforge.common.crafting.ICustomIngredient;
 public final class RuntimeRegistryAndRecipeCapture {
     private static final int MAX_TOOLTIP_LINES = 4;
     private static final int MAX_DESCRIPTION_CHARS = 240;
-    private static final int MAX_TAG_DISPLAY_ALTERNATIVES = 128;
     private static final int MAX_EXACT_ALTERNATIVES = 4096;
+    private static final int MAX_CACHED_RECIPE_RECORDS = 8192;
+    private static final Map<Integer, List<CachedRecipeEntry>> RECIPE_RECORD_CACHE = new HashMap<>();
 
     private RuntimeRegistryAndRecipeCapture() {}
 
@@ -118,49 +125,16 @@ public final class RuntimeRegistryAndRecipeCapture {
         Map<ResourceLocation, RecipePackProvenance> provenanceMap = inspectRecipeProvenance(resourceManager);
 
         // 3. Extract all loaded recipes from RecipeManager (already reflects datapack removals/replacements).
-        List<RecipeRecord> loadedRecipes = new ArrayList<>();
-        if (recipeManager == null) {
-            unknownReasons.add("recipe_manager_unavailable");
-        } else {
-            Collection<RecipeHolder<?>> rawHolders;
-            try {
-                rawHolders = recipeManager.getRecipes();
-            } catch (Throwable ex) {
-                rawHolders = List.of();
-                unknownReasons.add("recipe_manager_read_error:" + safeReason(ex));
-            }
-            List<RecipeHolder<?>> sortedHolders = new ArrayList<>(rawHolders);
-            sortedHolders.sort(Comparator.comparing(h -> h.id().toString()));
-            for (RecipeHolder<?> holder : sortedHolders) {
-                if (holder == null || holder.id() == null || holder.value() == null) {
-                    continue;
-                }
-                try {
-                    RecipeRecord record = extractRecipeRecord(
-                            holder, registries, provenanceMap, displayNameById, unsupportedCategories);
-                    loadedRecipes.add(record);
-                } catch (Throwable ex) {
-                    String reason = "recipe_capture_exception:" + safeReason(ex);
-                    unknownReasons.add(holder.id() + ":" + reason);
-                    unsupportedCategories.add("recipe_capture_exception");
-                    ResourceLocation id = holder.id();
-                    RecipePackProvenance prov = provenanceMap.getOrDefault(
-                            id, RecipePackProvenance.RUNTIME_FALLBACK);
-                    loadedRecipes.add(new RecipeRecord(
-                            id.toString(),
-                            resolveRecipeTypeId(holder.value()),
-                            id.getNamespace(),
-                            "",
-                            RecipeSupportLevel.UNSUPPORTED,
-                            List.of(),
-                            List.of(RecipeOutputSpec.dynamicOutput(id.toString())),
-                            prov.datapackModifiedOrAdded(),
-                            prov.overridesVanilla(),
-                            List.of(reason),
-                            prov.source()));
-                }
-            }
-        }
+        long contextFingerprint = computeContextFingerprint(tagToItemIdsMutable, registeredItems.size(), registries);
+        List<RecipeRecord> loadedRecipes = extractAllRecipeRecords(
+                recipeManager,
+                registries,
+                provenanceMap,
+                displayNameById,
+                contextFingerprint,
+                unsupportedCategories,
+                unknownReasons,
+                null);
 
         boolean complete = unknownReasons.isEmpty();
         return new RuntimeKnowledgeCapture(
@@ -514,12 +488,105 @@ public final class RuntimeRegistryAndRecipeCapture {
         return "minecraft_recipe_manager";
     }
 
-    private static RecipeRecord extractRecipeRecord(
-            RecipeHolder<?> holder,
+    private static List<RecipeRecord> extractAllRecipeRecords(
+            RecipeManager recipeManager,
             HolderLookup.Provider registries,
             Map<ResourceLocation, RecipePackProvenance> provenanceMap,
             Map<String, String> displayNameById,
-            Set<String> unsupportedCategories) {
+            long contextFingerprint,
+            Set<String> unsupportedCategories,
+            List<String> unknownReasons,
+            List<ExtractedHolderRecord> holderRecordsOut) {
+        List<RecipeRecord> loadedRecipes = new ArrayList<>();
+        if (recipeManager == null) {
+            unknownReasons.add("recipe_manager_unavailable");
+            return loadedRecipes;
+        }
+        Collection<RecipeHolder<?>> rawHolders;
+        try {
+            rawHolders = recipeManager.getRecipes();
+        } catch (Throwable ex) {
+            unknownReasons.add("recipe_manager_read_error:" + safeReason(ex));
+            return loadedRecipes;
+        }
+        List<RecipeHolder<?>> sortedHolders = new ArrayList<>(rawHolders);
+        sortedHolders.sort(Comparator.comparing(h -> h.id().toString()));
+
+        DynamicOps<JsonElement> cachedRegistryOps = null;
+        try {
+            cachedRegistryOps = registries != null
+                    ? RegistryOps.create(JsonOps.INSTANCE, registries)
+                    : JsonOps.INSTANCE;
+        } catch (Throwable ignored) {
+            cachedRegistryOps = JsonOps.INSTANCE;
+        }
+
+        for (RecipeHolder<?> holder : sortedHolders) {
+            if (holder == null || holder.id() == null || holder.value() == null) {
+                continue;
+            }
+            ResourceLocation id = holder.id();
+            String recipeId = id.toString().toLowerCase(Locale.ROOT);
+            RecipePackProvenance prov = provenanceMap.getOrDefault(id, RecipePackProvenance.RUNTIME_FALLBACK);
+            Recipe<?> recipe = holder.value();
+            try {
+                RecipeRecord record = lookupCachedRecipeRecord(
+                        recipe, recipeId, prov, registries, contextFingerprint);
+                if (record == null) {
+                    record = extractRecipeRecord(
+                            holder, registries, cachedRegistryOps, prov, displayNameById);
+                    storeCachedRecipeRecord(recipe, recipeId, prov, registries, contextFingerprint, record);
+                }
+                unsupportedCategories.addAll(record.unsupportedMechanics());
+                loadedRecipes.add(record);
+                if (holderRecordsOut != null) {
+                    holderRecordsOut.add(new ExtractedHolderRecord(holder, record));
+                }
+            } catch (Throwable ex) {
+                String reason = "recipe_capture_exception:" + safeReason(ex);
+                unknownReasons.add(id + ":" + reason);
+                unsupportedCategories.add("recipe_capture_exception");
+                String serializerId = resolveSerializerId(recipe);
+                RecipeProcessMetadata errMeta = new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_UNSUPPORTED_SCHEMA,
+                        "",
+                        null,
+                        "",
+                        null,
+                        1,
+                        1,
+                        List.of(),
+                        List.of(),
+                        List.of(reason));
+                RecipeRecord failed = new RecipeRecord(
+                        recipeId,
+                        resolveRecipeTypeId(recipe),
+                        id.getNamespace(),
+                        "",
+                        RecipeSupportLevel.UNSUPPORTED,
+                        List.of(),
+                        List.of(RecipeOutputSpec.dynamicOutput(recipeId)),
+                        prov.datapackModifiedOrAdded(),
+                        prov.overridesVanilla(),
+                        List.of(reason),
+                        prov.source(),
+                        serializerId,
+                        errMeta);
+                loadedRecipes.add(failed);
+                if (holderRecordsOut != null) {
+                    holderRecordsOut.add(new ExtractedHolderRecord(holder, failed));
+                }
+            }
+        }
+        return loadedRecipes;
+    }
+
+    private static RecipeRecord extractRecipeRecord(
+            RecipeHolder<?> holder,
+            HolderLookup.Provider registries,
+            DynamicOps<JsonElement> cachedRegistryOps,
+            RecipePackProvenance prov,
+            Map<String, String> displayNameById) {
         ResourceLocation recipeLoc = holder.id();
         String recipeId = recipeLoc.toString().toLowerCase(Locale.ROOT);
         String modNamespace = recipeLoc.getNamespace().toLowerCase(Locale.ROOT);
@@ -528,54 +595,316 @@ public final class RuntimeRegistryAndRecipeCapture {
         ResourceLocation typeKey = resolveRecipeTypeKey(recipe);
         String recipeType = typeKey == null ? "unknown" : typeKey.toString().toLowerCase(Locale.ROOT);
         String typeNamespace = typeKey == null ? "" : typeKey.getNamespace().toLowerCase(Locale.ROOT);
-        String categoryLabel = typeKey == null ? "recipe" : typeKey.getPath().toLowerCase(Locale.ROOT);
+        String serializerId = resolveSerializerId(recipe);
 
-        RecipePackProvenance prov = provenanceMap.getOrDefault(recipeLoc, RecipePackProvenance.RUNTIME_FALLBACK);
+        // 1. Apply precise RecipeFilterPolicy (replaces broad recipe.isSpecial() rejection).
+        RecipeFilterPolicy.FilterDecision initial =
+                RecipeFilterPolicy.classifyInitial(holder, typeKey, serializerId);
+        String categoryLabel = (initial.categoryLabel() != null && !initial.categoryLabel().isBlank())
+                ? initial.categoryLabel()
+                : (typeKey == null ? "recipe" : typeKey.getPath().toLowerCase(Locale.ROOT));
+        Set<String> mechanics = new LinkedHashSet<>();
+        if (initial.baseMechanics() != null) {
+            mechanics.addAll(initial.baseMechanics());
+        }
 
-        boolean isSpecialOrDynamic = recipe.isSpecial() || recipe instanceof CustomRecipe;
-        boolean isSmithingTrim = recipe instanceof SmithingTrimRecipe;
-        boolean isVanillaType = "minecraft".equals(typeNamespace);
-
-        // 1. Extract outputs
-        List<RecipeOutputSpec> outputs = new ArrayList<>();
-        boolean dynamicOutput = false;
-        if (isSpecialOrDynamic) {
-            dynamicOutput = true;
-            outputs.add(RecipeOutputSpec.dynamicOutput(recipeId));
-        } else if (isSmithingTrim) {
-            dynamicOutput = true;
-            outputs.add(RecipeOutputSpec.dynamicOutput("minecraft:armor_trim"));
-        } else {
-            ItemStack result = null;
-            try {
-                result = recipe.getResultItem(registries);
-            } catch (Throwable ignored) {
-                result = ItemStack.EMPTY;
+        if (initial.rejectedDynamic()) {
+            if (!initial.rejectionReason().isBlank()) {
+                mechanics.add(initial.rejectionReason());
             }
-            if (result == null || result.isEmpty()) {
-                dynamicOutput = true;
-                outputs.add(RecipeOutputSpec.dynamicOutput(recipeId));
-            } else {
-                ResourceLocation outKey = BuiltInRegistries.ITEM.getKey(result.getItem());
-                if (outKey == null || "minecraft:air".equals(outKey.toString())) {
-                    dynamicOutput = true;
-                    outputs.add(RecipeOutputSpec.dynamicOutput(recipeId));
-                } else {
-                    String outId = outKey.toString().toLowerCase(Locale.ROOT);
-                    String outName = displayNameById.getOrDefault(
-                            outId, extractSafeDisplayName(result.getItem(), result, outId));
-                    Map<String, Object> outComponents = SnapshotCapture.summarizeStackComponentsForRecipe(result);
-                    outputs.add(new RecipeOutputSpec(
-                            outId,
-                            outName,
-                            Math.max(1, result.getCount()),
-                            outComponents,
-                            false));
-                }
+            String dynLabel = (recipe instanceof SmithingTrimRecipe) ? "minecraft:armor_trim" : recipeId;
+            RecipeProcessMetadata rejectedMeta = new RecipeProcessMetadata(
+                    RecipeProcessMetadata.METHOD_REJECTED_DYNAMIC,
+                    categoryLabel,
+                    null,
+                    "",
+                    null,
+                    1,
+                    1,
+                    List.of(),
+                    List.of(),
+                    List.of(initial.rejectionReason().isBlank() ? "dynamic_recipe" : initial.rejectionReason()));
+            return new RecipeRecord(
+                    recipeId,
+                    recipeType,
+                    modNamespace,
+                    categoryLabel,
+                    RecipeSupportLevel.UNSUPPORTED,
+                    List.of(),
+                    List.of(RecipeOutputSpec.dynamicOutput(dynLabel)),
+                    prov.datapackModifiedOrAdded(),
+                    prov.overridesVanilla(),
+                    List.copyOf(mechanics),
+                    prov.source(),
+                    serializerId,
+                    rejectedMeta);
+        }
+
+        boolean isVanillaType = "minecraft".equals(typeNamespace);
+        boolean isFastVanilla = isVanillaType
+                && !recipe.isSpecial()
+                && !(recipe instanceof SmithingTransformRecipe)
+                && !(recipe instanceof SmithingTrimRecipe)
+                && (recipe instanceof CraftingRecipe
+                        || recipe instanceof AbstractCookingRecipe
+                        || recipe instanceof StonecutterRecipe
+                        || recipe instanceof SingleItemRecipe)
+                && (serializerId.isEmpty() || serializerId.startsWith("minecraft:"));
+
+        if (isFastVanilla) {
+            return extractFastVanillaRecipe(
+                    recipeId, recipeType, modNamespace, categoryLabel, serializerId, prov,
+                    recipe, registries, displayNameById, mechanics);
+        }
+
+        // 2. Encode non-fast-path recipe via bounded Recipe.CODEC with per-recipe exception isolation.
+        EncodedRecipeEnvelope envelope;
+        try {
+            envelope = BoundedRecipeCodecExtractor.encode(holder, registries, cachedRegistryOps, serializerId);
+        } catch (Throwable ex) {
+            String err = "codec_encode_exception:" + safeReason(ex);
+            mechanics.add(err);
+            envelope = new EncodedRecipeEnvelope(
+                    recipeId, modNamespace, recipeType, serializerId,
+                    recipe.isSpecial(), recipe instanceof CustomRecipe, isVanillaType,
+                    false, null, false, err);
+        }
+
+        // 3. Try optional-dep-free ModRecipeInterpreters (Create, Mekanism, Farmer's Delight)
+        // when Codec JSON succeeded (or ShapedRecipe mechanical crafting runtime fallback applies).
+        InterpretedRecipeSchema interpreted = InterpretedRecipeSchema.unhandled();
+        if (envelope.codecEncoded() || recipe instanceof ShapedRecipe) {
+            try {
+                interpreted = ModRecipeInterpreters.interpret(envelope, recipe, registries, displayNameById);
+            } catch (Throwable ex) {
+                mechanics.add("interpreter_exception:" + safeReason(ex));
             }
         }
 
-        // 2. Extract raw ingredients
+        if (interpreted != null && interpreted.handled()) {
+            mechanics.addAll(interpreted.unsupportedMechanics());
+            if (!interpreted.rejectionReason().isBlank()) {
+                mechanics.add(interpreted.rejectionReason());
+            }
+            List<RecipeIngredientSpec> inputs = interpreted.inputs();
+            List<RecipeOutputSpec> outputs = interpreted.outputs();
+            boolean dynamicOrIncomplete = interpreted.dynamicOrIncomplete();
+
+            if (outputs.isEmpty() && !dynamicOrIncomplete) {
+                outputs = safeExtractRuntimeOutputs(recipe, registries, displayNameById, recipeId);
+            }
+            if (outputs.isEmpty()) {
+                dynamicOrIncomplete = true;
+                outputs = List.of(RecipeOutputSpec.dynamicOutput(recipeId));
+            }
+            collectIngredientAndOutputMechanics(inputs, outputs, mechanics);
+            if (!isVanillaType && !dynamicOrIncomplete) {
+                mechanics.add("machine_specific:" + recipeType);
+            }
+
+            RecipeProcessMetadata meta = normalizeProcessMetadata(
+                    interpreted.processMetadata(),
+                    envelope.codecEncoded() ? RecipeProcessMetadata.METHOD_CODEC_JSON : RecipeProcessMetadata.METHOD_FALLBACK_MIXED,
+                    categoryLabel,
+                    null);
+            if (meta.requiresHeating()) {
+                mechanics.add("heat_required");
+            }
+            if (meta.isMultiStage()) {
+                mechanics.add("multi_stage_sequence");
+            }
+            if (containsAny(recipeType, "mechanical_crafting", "multiblock", "evaporating",
+                    "nucleosynthesizing", "sps", "boiler")
+                    || meta.knownRequirements().contains("multiblock_machine")) {
+                mechanics.add("multiblock");
+            }
+            if ("create".equals(typeNamespace)
+                    && meta.unknownRequirements().stream().anyMatch(r -> r.contains("kinetic"))) {
+                mechanics.add("kinetic_energy");
+            }
+            if ("mekanism".equals(typeNamespace)
+                    && (meta.unknownRequirements().stream().anyMatch(r -> r.contains("energy"))
+                            || meta.knownRequirements().stream().anyMatch(r -> r.contains("base_energy_j_per_tick")))) {
+                mechanics.add("energy_required");
+            }
+
+            RecipeSupportLevel supportLevel = RecipeFilterPolicy.classifyFinalSupport(
+                    envelope, inputs, outputs, mechanics, dynamicOrIncomplete);
+            return new RecipeRecord(
+                    recipeId,
+                    recipeType,
+                    modNamespace,
+                    categoryLabel,
+                    supportLevel,
+                    inputs,
+                    outputs,
+                    prov.datapackModifiedOrAdded(),
+                    prov.overridesVanilla(),
+                    List.copyOf(mechanics),
+                    prov.source(),
+                    serializerId,
+                    meta);
+        }
+
+        // 4. Generic Codec JSON + runtime fallback path (SmithingTransformRecipe, generic/unknown mods).
+        List<RecipeIngredientSpec> inputs = List.of();
+        List<RecipeOutputSpec> outputs = List.of();
+        boolean usedCodecJson = false;
+        boolean usedRuntimeFallback = false;
+        Integer processingTimeTicks = null;
+        String heatRequirement = "";
+        List<String> extraUnknownReqs = new ArrayList<>();
+        if (!isVanillaType) {
+            extraUnknownReqs.add("machine_placement_and_runtime_state");
+        }
+
+        if (envelope.codecEncoded() && envelope.encodedJson() != null) {
+            JsonObject json = envelope.encodedJson();
+            List<RecipeIngredientSpec> jsonInputs = extractGenericJsonIngredients(json, registries, displayNameById);
+            List<RecipeOutputSpec> jsonOutputs = extractGenericJsonOutputs(json, displayNameById);
+            if (!jsonInputs.isEmpty()) {
+                inputs = collapseIdenticalSpecs(jsonInputs);
+                usedCodecJson = true;
+            }
+            if (!jsonOutputs.isEmpty()) {
+                outputs = jsonOutputs;
+                usedCodecJson = true;
+            }
+            processingTimeTicks = extractJsonInt(json, "processing_time");
+            if (processingTimeTicks == null) {
+                processingTimeTicks = extractJsonInt(json, "cookingtime");
+            }
+            heatRequirement = extractSanitizedHeatRequirement(json, mechanics, extraUnknownReqs);
+            if (!heatRequirement.isEmpty()
+                    && !RecipeProcessMetadata.HEAT_NONE.equals(heatRequirement)
+                    && !"UNKNOWN".equals(heatRequirement)) {
+                mechanics.add("heat_required");
+            }
+        }
+
+        if (inputs.isEmpty()) {
+            List<Ingredient> rawIngredients = extractRawIngredients(recipe, registries);
+            List<RecipeIngredientSpec> extractedSpecs = new ArrayList<>();
+            for (int i = 0; i < rawIngredients.size(); i++) {
+                Ingredient ing = rawIngredients.get(i);
+                if (ing == null || ing.isEmpty()) {
+                    continue;
+                }
+                extractedSpecs.add(extractIngredientSpec(ing, i, displayNameById));
+            }
+            inputs = collapseIdenticalSpecs(extractedSpecs);
+            usedRuntimeFallback = true;
+        }
+
+        if (outputs.isEmpty()) {
+            outputs = safeExtractRuntimeOutputs(recipe, registries, displayNameById, recipeId);
+            usedRuntimeFallback = true;
+        }
+        if (outputs.isEmpty()) {
+            outputs = List.of(RecipeOutputSpec.dynamicOutput(recipeId));
+        }
+
+        boolean dynamicOutput = outputs.stream().anyMatch(o -> o == null || o.dynamicOrEmpty());
+        if (dynamicOutput) {
+            mechanics.add("dynamic_or_non_item_output");
+        }
+        collectIngredientAndOutputMechanics(inputs, outputs, mechanics);
+
+        if (inputs.isEmpty()) {
+            mechanics.add(isVanillaType ? "no_extractable_ingredients" : "custom_machine_inputs_unextractable");
+        }
+        if (!isVanillaType) {
+            collectModdedMachineMechanics(recipe, recipeType, typeNamespace, mechanics);
+        }
+
+        RecipeSupportLevel supportLevel = RecipeFilterPolicy.classifyFinalSupport(
+                envelope, inputs, outputs, mechanics, dynamicOutput);
+
+        String method = usedCodecJson
+                ? (usedRuntimeFallback ? RecipeProcessMetadata.METHOD_FALLBACK_MIXED : RecipeProcessMetadata.METHOD_CODEC_JSON)
+                : (isVanillaType ? RecipeProcessMetadata.METHOD_STANDARD : RecipeProcessMetadata.METHOD_FALLBACK_MIXED);
+        RecipeProcessMetadata meta = new RecipeProcessMetadata(
+                method,
+                categoryLabel,
+                processingTimeTicks,
+                heatRequirement,
+                null,
+                1,
+                1,
+                List.of(),
+                List.of(),
+                extraUnknownReqs);
+
+        return new RecipeRecord(
+                recipeId,
+                recipeType,
+                modNamespace,
+                categoryLabel,
+                supportLevel,
+                inputs,
+                outputs,
+                prov.datapackModifiedOrAdded(),
+                prov.overridesVanilla(),
+                List.copyOf(mechanics),
+                prov.source(),
+                serializerId,
+                meta);
+    }
+
+    /**
+     * Sanitizes and allowlist-normalizes generic JSON {@code heat_requirement} tokens so untrusted
+     * datapack strings never pass raw formatting/control/injection text through metadata.
+     */
+    static String extractSanitizedHeatRequirement(
+            JsonObject json, Collection<String> mechanics, Collection<String> unknownReqs) {
+        if (json == null) {
+            return "";
+        }
+        String rawHeat = SnapshotCapture.sanitizeUntrustedInline(
+                BoundedRecipeCodecExtractor.safeJsonString(json, "heat_requirement", ""), 48);
+        if (rawHeat.isBlank()) {
+            return "";
+        }
+        String normalized = rawHeat.trim().toUpperCase(Locale.ROOT);
+        switch (normalized) {
+            case RecipeProcessMetadata.HEAT_NONE,
+                    RecipeProcessMetadata.HEAT_HEATED,
+                    RecipeProcessMetadata.HEAT_SUPERHEATED,
+                    RecipeProcessMetadata.HEAT_BLOCK_SOURCE -> {
+                return normalized;
+            }
+            default -> {
+                if (mechanics != null) {
+                    mechanics.add("unrecognized_heat_requirement");
+                }
+                if (unknownReqs != null) {
+                    unknownReqs.add("unrecognized_heat_requirement");
+                }
+                return "UNKNOWN";
+            }
+        }
+    }
+
+    private static RecipeRecord extractFastVanillaRecipe(
+            String recipeId,
+            String recipeType,
+            String modNamespace,
+            String categoryLabel,
+            String serializerId,
+            RecipePackProvenance prov,
+            Recipe<?> recipe,
+            HolderLookup.Provider registries,
+            Map<String, String> displayNameById,
+            Set<String> mechanics) {
+        List<RecipeOutputSpec> outputs = safeExtractRuntimeOutputs(recipe, registries, displayNameById, recipeId);
+        if (outputs.isEmpty()) {
+            outputs = List.of(RecipeOutputSpec.dynamicOutput(recipeId));
+        }
+        boolean dynamicOutput = outputs.stream().anyMatch(o -> o == null || o.dynamicOrEmpty());
+        if (dynamicOutput) {
+            mechanics.add("dynamic_or_non_item_output");
+        }
+
         List<Ingredient> rawIngredients = extractRawIngredients(recipe, registries);
         List<RecipeIngredientSpec> extractedSpecs = new ArrayList<>();
         for (int i = 0; i < rawIngredients.size(); i++) {
@@ -586,70 +915,33 @@ public final class RuntimeRegistryAndRecipeCapture {
             extractedSpecs.add(extractIngredientSpec(ing, i, displayNameById));
         }
         List<RecipeIngredientSpec> collapsedInputs = collapseIdenticalSpecs(extractedSpecs);
-
-        // 3. Probe modded mechanics & classify RecipeSupportLevel honestly
-        Set<String> mechanics = new LinkedHashSet<>();
-        if (isSpecialOrDynamic) {
-            mechanics.add("dynamic_special_crafting");
-        }
-        if (isSmithingTrim) {
-            mechanics.add("dynamic_armor_trim_output");
-        }
-        if (dynamicOutput && !isSpecialOrDynamic && !isSmithingTrim) {
-            mechanics.add("dynamic_or_non_item_output");
+        collectIngredientAndOutputMechanics(collapsedInputs, outputs, mechanics);
+        if (collapsedInputs.isEmpty()) {
+            mechanics.add("no_extractable_ingredients");
         }
 
-        int customUnsupportedCount = 0;
-        boolean hasEmptyTagIngredient = false;
-        for (RecipeIngredientSpec spec : collapsedInputs) {
-            if (spec.customOrUnsupported()) {
-                customUnsupportedCount++;
-                if (!spec.unsupportedReason().isBlank()) {
-                    mechanics.add(spec.unsupportedReason());
-                }
-            } else if (RecipeIngredientSpec.KIND_TAG.equals(spec.kind()) && spec.alternatives().isEmpty()) {
-                hasEmptyTagIngredient = true;
-                mechanics.add("unresolved_tag:#" + spec.tagId());
-            }
+        EncodedRecipeEnvelope syntheticEnvelope = new EncodedRecipeEnvelope(
+                recipeId, modNamespace, recipeType, serializerId,
+                recipe.isSpecial(), recipe instanceof CustomRecipe, true, false, null, false, "");
+        RecipeSupportLevel supportLevel = RecipeFilterPolicy.classifyFinalSupport(
+                syntheticEnvelope, collapsedInputs, outputs, mechanics, dynamicOutput);
+
+        Integer cookingTicks = null;
+        if (recipe instanceof AbstractCookingRecipe cooking && cooking.getCookingTime() > 0) {
+            cookingTicks = cooking.getCookingTime();
         }
+        RecipeProcessMetadata meta = new RecipeProcessMetadata(
+                RecipeProcessMetadata.METHOD_STANDARD,
+                categoryLabel,
+                cookingTicks,
+                "",
+                null,
+                1,
+                1,
+                List.of(),
+                List.of(),
+                List.of());
 
-        if (!isVanillaType) {
-            collectModdedMachineMechanics(recipe, recipeType, typeNamespace, mechanics);
-        }
-
-        boolean isStandardVanillaClass = recipe instanceof CraftingRecipe
-                || recipe instanceof AbstractCookingRecipe
-                || recipe instanceof StonecutterRecipe
-                || recipe instanceof SmithingTransformRecipe
-                || recipe instanceof SingleItemRecipe;
-
-        RecipeSupportLevel supportLevel;
-        if (isSpecialOrDynamic || isSmithingTrim || dynamicOutput) {
-            supportLevel = RecipeSupportLevel.UNSUPPORTED;
-        } else if (collapsedInputs.isEmpty()) {
-            mechanics.add(isVanillaType ? "no_extractable_ingredients" : "custom_machine_inputs_unextractable");
-            if (!isVanillaType) {
-                collectModdedMachineMechanics(recipe, recipeType, typeNamespace, mechanics);
-            }
-            supportLevel = RecipeSupportLevel.UNSUPPORTED;
-        } else if (customUnsupportedCount == collapsedInputs.size()) {
-            supportLevel = RecipeSupportLevel.UNSUPPORTED;
-        } else if (!isVanillaType) {
-            // Modded machine recipes with extractable item inputs are NEVER claimed fully SUPPORTED.
-            if (mechanics.isEmpty()) {
-                mechanics.add("machine_specific:" + recipeType);
-            }
-            supportLevel = RecipeSupportLevel.PARTIAL;
-        } else if (!isStandardVanillaClass || customUnsupportedCount > 0 || hasEmptyTagIngredient) {
-            if (mechanics.isEmpty()) {
-                mechanics.add("non_standard_recipe_mechanics");
-            }
-            supportLevel = RecipeSupportLevel.PARTIAL;
-        } else {
-            supportLevel = RecipeSupportLevel.SUPPORTED;
-        }
-
-        unsupportedCategories.addAll(mechanics);
         return new RecipeRecord(
                 recipeId,
                 recipeType,
@@ -661,7 +953,266 @@ public final class RuntimeRegistryAndRecipeCapture {
                 prov.datapackModifiedOrAdded(),
                 prov.overridesVanilla(),
                 List.copyOf(mechanics),
-                prov.source());
+                prov.source(),
+                serializerId,
+                meta);
+    }
+
+    private static List<RecipeOutputSpec> safeExtractRuntimeOutputs(
+            Recipe<?> recipe,
+            HolderLookup.Provider registries,
+            Map<String, String> displayNameById,
+            String fallbackLabel) {
+        try {
+            List<RecipeOutputSpec> outs = BoundedRecipeCodecExtractor.extractRuntimeResultOutputs(
+                    recipe, registries, displayNameById, fallbackLabel);
+            return outs == null ? List.of() : outs;
+        } catch (Throwable ex) {
+            return List.of(RecipeOutputSpec.dynamicOutput(fallbackLabel));
+        }
+    }
+
+    private static List<RecipeIngredientSpec> extractGenericJsonIngredients(
+            JsonObject json,
+            HolderLookup.Provider registries,
+            Map<String, String> displayNameById) {
+        List<RecipeIngredientSpec> out = new ArrayList<>();
+        int slot = 0;
+        if (json.has("ingredients") && json.get("ingredients").isJsonArray()) {
+            JsonArray arr = json.getAsJsonArray("ingredients");
+            int limit = Math.min(arr.size(), BoundedRecipeCodecExtractor.MAX_COLLECTION_ELEMENTS);
+            for (int i = 0; i < limit; i++) {
+                RecipeIngredientSpec parsed = BoundedRecipeCodecExtractor.parseItemOrTagIngredientJson(
+                        arr.get(i), slot, registries, displayNameById);
+                if (parsed != null && !RecipeIngredientSpec.KIND_EMPTY.equals(parsed.kind())) {
+                    out.add(parsed);
+                    slot++;
+                }
+            }
+        }
+        for (String key : List.of("ingredient", "template", "base", "addition", "item_input", "input")) {
+            if (json.has(key) && !json.get(key).isJsonNull()) {
+                RecipeIngredientSpec parsed = BoundedRecipeCodecExtractor.parseItemOrTagIngredientJson(
+                        json.get(key), slot, registries, displayNameById);
+                if (parsed != null && !RecipeIngredientSpec.KIND_EMPTY.equals(parsed.kind())) {
+                    out.add(parsed);
+                    slot++;
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<RecipeOutputSpec> extractGenericJsonOutputs(
+            JsonObject json, Map<String, String> displayNameById) {
+        List<RecipeOutputSpec> out = new ArrayList<>();
+        if (json.has("results") && json.get("results").isJsonArray()) {
+            JsonArray arr = json.getAsJsonArray("results");
+            int limit = Math.min(arr.size(), BoundedRecipeCodecExtractor.MAX_COLLECTION_ELEMENTS);
+            for (int i = 0; i < limit; i++) {
+                RecipeOutputSpec spec = BoundedRecipeCodecExtractor.parseItemOutputJson(
+                        arr.get(i), displayNameById, null, null);
+                if (spec != null && !spec.dynamicOrEmpty()) {
+                    out.add(spec);
+                }
+            }
+        }
+        for (String key : List.of("result", "output")) {
+            if (json.has(key) && !json.get(key).isJsonNull()) {
+                RecipeOutputSpec spec = BoundedRecipeCodecExtractor.parseItemOutputJson(
+                        json.get(key), displayNameById, null, null);
+                if (spec != null && !spec.dynamicOrEmpty()) {
+                    out.add(spec);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void collectIngredientAndOutputMechanics(
+            List<RecipeIngredientSpec> inputs,
+            List<RecipeOutputSpec> outputs,
+            Set<String> mechanics) {
+        for (RecipeIngredientSpec spec : inputs) {
+            if (spec == null) {
+                continue;
+            }
+            if (spec.customOrUnsupported()) {
+                if (!spec.unsupportedReason().isBlank()) {
+                    mechanics.add(spec.unsupportedReason());
+                }
+            } else if (RecipeIngredientSpec.KIND_TAG.equals(spec.kind())
+                    && spec.tagId() != null
+                    && !spec.tagId().isBlank()
+                    && spec.alternatives().isEmpty()) {
+                mechanics.add("unresolved_tag:#" + spec.tagId());
+            }
+            if (RecipeIngredientSpec.KIND_FLUID.equals(spec.kind())) {
+                mechanics.add("fluid_mechanics");
+            } else if (RecipeIngredientSpec.KIND_CHEMICAL.equals(spec.kind())) {
+                mechanics.add("gas_or_chemical_mechanics");
+            }
+            if (RecipeIngredientSpec.ROLE_TOOL.equals(spec.ingredientRole())) {
+                mechanics.add("tool_action_required");
+            } else if (RecipeIngredientSpec.ROLE_CATALYST.equals(spec.ingredientRole())) {
+                mechanics.add("catalyst_required");
+            }
+        }
+        for (RecipeOutputSpec out : outputs) {
+            if (out == null) {
+                continue;
+            }
+            if (RecipeOutputSpec.RESOURCE_FLUID.equals(out.resourceKind())) {
+                mechanics.add("fluid_mechanics");
+            } else if (RecipeOutputSpec.RESOURCE_CHEMICAL.equals(out.resourceKind())) {
+                mechanics.add("gas_or_chemical_mechanics");
+            }
+            if (!out.dynamicOrEmpty() && !out.isGuaranteed()) {
+                mechanics.add("chance_based_output");
+            }
+        }
+    }
+
+    private static RecipeProcessMetadata normalizeProcessMetadata(
+            RecipeProcessMetadata meta,
+            String fallbackMethod,
+            String fallbackCategory,
+            Integer fallbackTicks) {
+        if (meta == null || RecipeProcessMetadata.NONE.equals(meta)) {
+            return new RecipeProcessMetadata(
+                    fallbackMethod, fallbackCategory, fallbackTicks, "", null, 1, 1,
+                    List.of(), List.of(), List.of());
+        }
+        String method = meta.extractionMethod().isEmpty() ? fallbackMethod : meta.extractionMethod();
+        String category = meta.machineCategory().isEmpty() ? fallbackCategory : meta.machineCategory();
+        Integer ticks = meta.processingTimeTicks() != null ? meta.processingTimeTicks() : fallbackTicks;
+        return new RecipeProcessMetadata(
+                method,
+                category,
+                ticks,
+                meta.heatRequirement(),
+                meta.perTickConsumption(),
+                meta.stageCount(),
+                meta.loops(),
+                meta.stages(),
+                meta.knownRequirements(),
+                meta.unknownRequirements());
+    }
+
+    private static Integer extractJsonInt(JsonObject json, String field) {
+        if (json == null || !json.has(field)) {
+            return null;
+        }
+        JsonElement el = json.get(field);
+        if (el != null && el.isJsonPrimitive() && el.getAsJsonPrimitive().isNumber()) {
+            try {
+                int v = el.getAsInt();
+                return v > 0 ? v : null;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static long computeContextFingerprint(
+            Map<String, TreeSet<String>> tagToItemIdsMutable,
+            int itemCount,
+            HolderLookup.Provider registries) {
+        long h = 1469598103934665603L;
+        h = (h ^ itemCount) * 1099511628211L;
+        h = (h ^ (registries == null ? 0 : System.identityHashCode(registries))) * 1099511628211L;
+        for (Map.Entry<String, TreeSet<String>> entry : tagToItemIdsMutable.entrySet()) {
+            h = (h ^ entry.getKey().hashCode()) * 1099511628211L;
+            h = (h ^ entry.getValue().size()) * 1099511628211L;
+            if (!entry.getValue().isEmpty()) {
+                h = (h ^ entry.getValue().first().hashCode()) * 1099511628211L;
+                h = (h ^ entry.getValue().last().hashCode()) * 1099511628211L;
+            }
+        }
+        return h;
+    }
+
+    private static RecipeRecord lookupCachedRecipeRecord(
+            Recipe<?> recipe,
+            String recipeId,
+            RecipePackProvenance prov,
+            HolderLookup.Provider registries,
+            long contextFingerprint) {
+        if (recipe == null) {
+            return null;
+        }
+        int idHash = System.identityHashCode(recipe);
+        synchronized (RECIPE_RECORD_CACHE) {
+            List<CachedRecipeEntry> bucket = RECIPE_RECORD_CACHE.get(idHash);
+            if (bucket == null) {
+                return null;
+            }
+            for (int i = bucket.size() - 1; i >= 0; i--) {
+                CachedRecipeEntry entry = bucket.get(i);
+                Recipe<?> ref = entry.recipeRef.get();
+                if (ref == null) {
+                    bucket.remove(i);
+                    continue;
+                }
+                if (ref == recipe
+                        && entry.contextFingerprint == contextFingerprint
+                        && entry.registriesRef.get() == registries
+                        && entry.recipeId.equals(recipeId)
+                        && entry.provenance.equals(prov)) {
+                    return entry.record;
+                }
+            }
+            if (bucket.isEmpty()) {
+                RECIPE_RECORD_CACHE.remove(idHash);
+            }
+        }
+        return null;
+    }
+
+    private static void storeCachedRecipeRecord(
+            Recipe<?> recipe,
+            String recipeId,
+            RecipePackProvenance prov,
+            HolderLookup.Provider registries,
+            long contextFingerprint,
+            RecipeRecord record) {
+        if (recipe == null || record == null) {
+            return;
+        }
+        int idHash = System.identityHashCode(recipe);
+        synchronized (RECIPE_RECORD_CACHE) {
+            if (RECIPE_RECORD_CACHE.size() >= MAX_CACHED_RECIPE_RECORDS) {
+                RECIPE_RECORD_CACHE.clear();
+            }
+            List<CachedRecipeEntry> bucket = RECIPE_RECORD_CACHE.computeIfAbsent(idHash, k -> new ArrayList<>(1));
+            bucket.removeIf(e -> e.recipeRef.get() == null || e.recipeRef.get() == recipe);
+            bucket.add(new CachedRecipeEntry(
+                    new WeakReference<>(recipe),
+                    new WeakReference<>(registries),
+                    recipeId,
+                    prov,
+                    contextFingerprint,
+                    record));
+        }
+    }
+
+    private static String resolveSerializerId(Recipe<?> recipe) {
+        if (recipe == null) {
+            return "unknown";
+        }
+        try {
+            RecipeSerializer<?> serializer = recipe.getSerializer();
+            if (serializer != null) {
+                ResourceLocation serKey = BuiltInRegistries.RECIPE_SERIALIZER.getKey(serializer);
+                if (serKey != null) {
+                    return serKey.toString().toLowerCase(Locale.ROOT);
+                }
+            }
+        } catch (Throwable ignored) {
+            // Fall through safely when serializer is null or unregistered in unit tests.
+        }
+        return recipe.getClass().getSimpleName();
     }
 
     private static List<Ingredient> extractRawIngredients(Recipe<?> recipe, HolderLookup.Provider registries) {
@@ -729,315 +1280,8 @@ public final class RuntimeRegistryAndRecipeCapture {
             int slotIndex,
             Map<String, String> displayNameById,
             int maxExactAlternatives) {
-        if (ingredient == null || ingredient.isEmpty()) {
-            return new RecipeIngredientSpec(
-                    slotIndex, RecipeIngredientSpec.KIND_EMPTY, null, List.of(), 1, false, "", "");
-        }
-        int effectiveExactMax = Math.max(1, maxExactAlternatives);
-
-        if (ingredient.isCustom()) {
-            return extractCustomIngredientSpec(ingredient, slotIndex, displayNameById, effectiveExactMax);
-        }
-
-        Ingredient.Value[] values = null;
-        try {
-            values = ingredient.getValues();
-        } catch (Throwable ignored) {
-            values = null;
-        }
-
-        if (values != null && values.length == 1 && values[0] instanceof Ingredient.TagValue tagVal) {
-            String tagId = ItemIdentity.normalizeTagId(tagVal.tag().location().toString());
-            // Tag display list stays bounded at 128 because tagToItemIds carries complete membership.
-            List<IngredientAlternative> alternatives = extractTagAlternatives(tagVal.tag(), displayNameById);
-            return RecipeIngredientSpec.tag(slotIndex, tagId, alternatives, 1);
-        }
-
-        boolean[] truncatedOut = new boolean[1];
-        List<IngredientAlternative> alternatives =
-                extractAlternatives(ingredient, displayNameById, effectiveExactMax, truncatedOut);
-        if (alternatives.isEmpty()) {
-            return RecipeIngredientSpec.unsupported(
-                    slotIndex, "empty_or_unextractable_ingredient", ingredient.toString());
-        }
-        if (truncatedOut[0]) {
-            String rawSummary = buildAlternativesSummary(values, alternatives);
-            return new RecipeIngredientSpec(
-                    slotIndex,
-                    RecipeIngredientSpec.KIND_ALTERNATIVES,
-                    null,
-                    alternatives,
-                    1,
-                    true,
-                    "alternatives_truncated",
-                    rawSummary);
-        }
-        if (alternatives.size() == 1 && (values == null || values.length <= 1)) {
-            IngredientAlternative sole = alternatives.get(0);
-            if (sole.requiredComponents().isEmpty()) {
-                return RecipeIngredientSpec.item(slotIndex, sole.itemId(), sole.displayName(), 1);
-            }
-            return new RecipeIngredientSpec(
-                    slotIndex,
-                    RecipeIngredientSpec.KIND_ITEM,
-                    null,
-                    alternatives,
-                    1,
-                    false,
-                    "",
-                    sole.itemId() + "[components]");
-        }
-
-        String rawSummary = buildAlternativesSummary(values, alternatives);
-        return new RecipeIngredientSpec(
-                slotIndex,
-                RecipeIngredientSpec.KIND_ALTERNATIVES,
-                null,
-                alternatives,
-                1,
-                false,
-                "",
-                rawSummary);
-    }
-
-    private static RecipeIngredientSpec extractCustomIngredientSpec(
-            Ingredient ingredient,
-            int slotIndex,
-            Map<String, String> displayNameById,
-            int maxExactAlternatives) {
-        ICustomIngredient custom = null;
-        try {
-            custom = ingredient.getCustomIngredient();
-        } catch (Throwable ex) {
-            return RecipeIngredientSpec.unsupported(
-                    slotIndex, "custom_ingredient_access_error", safeReason(ex));
-        }
-        if (custom == null) {
-            return RecipeIngredientSpec.unsupported(slotIndex, "custom_ingredient_null", "custom");
-        }
-
-        String customClass = custom.getClass().getName();
-        String lowerClass = customClass.toLowerCase(Locale.ROOT);
-
-        if (custom instanceof CompoundIngredient compound) {
-            List<Ingredient> children = compound.children();
-            if (children != null && children.size() == 1) {
-                return extractIngredientSpec(children.get(0), slotIndex, displayNameById, maxExactAlternatives);
-            }
-            List<IngredientAlternative> combined = new ArrayList<>();
-            Set<String> dedup = new LinkedHashSet<>();
-            boolean truncated = false;
-            if (children != null) {
-                for (Ingredient child : children) {
-                    RecipeIngredientSpec childSpec =
-                            extractIngredientSpec(child, slotIndex, displayNameById, maxExactAlternatives);
-                    if (childSpec.customOrUnsupported()) {
-                        return RecipeIngredientSpec.unsupported(
-                                slotIndex, childSpec.unsupportedReason(), "compound:" + childSpec.rawSummary());
-                    }
-                    for (IngredientAlternative alt : childSpec.alternatives()) {
-                        String key = alt.itemId() + "|" + alt.requiredComponents();
-                        if (dedup.add(key)) {
-                            if (combined.size() < maxExactAlternatives) {
-                                combined.add(alt);
-                            } else {
-                                truncated = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (truncated) {
-                        break;
-                    }
-                }
-            }
-            if (!combined.isEmpty()) {
-                return new RecipeIngredientSpec(
-                        slotIndex,
-                        RecipeIngredientSpec.KIND_ALTERNATIVES,
-                        null,
-                        combined,
-                        1,
-                        truncated,
-                        truncated ? "alternatives_truncated" : "",
-                        buildAlternativesSummary(null, combined));
-            }
-        }
-
-        // Standard NeoForge DataComponentIngredient / DifferenceIngredient / IntersectionIngredient
-        // or extractable custom ingredients
-        boolean isKnownSafeCustom = custom instanceof DataComponentIngredient
-                || customClass.startsWith("net.neoforged.neoforge.common.crafting.");
-        boolean impliesUnsupportedMechanic = lowerClass.contains("fluid")
-                || lowerClass.contains("gas")
-                || lowerClass.contains("chemical")
-                || lowerClass.contains("energy");
-
-        boolean[] truncatedOut = new boolean[1];
-        List<IngredientAlternative> alternatives =
-                extractAlternatives(ingredient, displayNameById, maxExactAlternatives, truncatedOut);
-        if (!alternatives.isEmpty() && !impliesUnsupportedMechanic) {
-            if (truncatedOut[0]) {
-                return new RecipeIngredientSpec(
-                        slotIndex,
-                        RecipeIngredientSpec.KIND_ALTERNATIVES,
-                        null,
-                        alternatives,
-                        1,
-                        true,
-                        "alternatives_truncated",
-                        buildAlternativesSummary(null, alternatives));
-            }
-            if (isKnownSafeCustom || custom instanceof DataComponentIngredient) {
-                String kind = alternatives.size() == 1
-                        ? RecipeIngredientSpec.KIND_ITEM
-                        : RecipeIngredientSpec.KIND_ALTERNATIVES;
-                String summary = alternatives.size() == 1
-                        ? alternatives.get(0).itemId()
-                                + (alternatives.get(0).requiredComponents().isEmpty() ? "" : "[components]")
-                        : buildAlternativesSummary(null, alternatives);
-                return new RecipeIngredientSpec(
-                        slotIndex, kind, null, alternatives, 1, false, "", summary);
-            }
-            // Third-party custom ingredient whose items are enumerable, but predicate may have extra checks
-            return new RecipeIngredientSpec(
-                    slotIndex,
-                    alternatives.size() == 1
-                            ? RecipeIngredientSpec.KIND_ITEM
-                            : RecipeIngredientSpec.KIND_ALTERNATIVES,
-                    null,
-                    alternatives,
-                    1,
-                    true,
-                    "custom_ingredient:" + custom.getClass().getSimpleName(),
-                    buildAlternativesSummary(null, alternatives));
-        }
-
-        String reason = impliesUnsupportedMechanic
-                ? "custom_ingredient_non_item_mechanic:" + custom.getClass().getSimpleName()
-                : "custom_ingredient_unextractable:" + custom.getClass().getSimpleName();
-        return RecipeIngredientSpec.unsupported(slotIndex, reason, custom.getClass().getSimpleName());
-    }
-
-    private static List<IngredientAlternative> extractTagAlternatives(
-            TagKey<Item> tagKey, Map<String, String> displayNameById) {
-        if (tagKey == null) {
-            return List.of();
-        }
-        List<IngredientAlternative> out = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-        try {
-            for (Holder<Item> holder : BuiltInRegistries.ITEM.getTagOrEmpty(tagKey)) {
-                Item item = holder.value();
-                ResourceLocation key = BuiltInRegistries.ITEM.getKey(item);
-                if (key == null) {
-                    continue;
-                }
-                String itemId = key.toString().toLowerCase(Locale.ROOT);
-                if ("minecraft:air".equals(itemId) || !seen.add(itemId)) {
-                    continue;
-                }
-                String displayName = displayNameById.getOrDefault(
-                        itemId, extractSafeDisplayName(item, new ItemStack(item), itemId));
-                out.add(IngredientAlternative.of(itemId, displayName));
-                if (out.size() >= MAX_TAG_DISPLAY_ALTERNATIVES) {
-                    break;
-                }
-            }
-        } catch (Throwable ignored) {
-            // Return empty alternatives when tag cannot be resolved.
-        }
-        return out;
-    }
-
-    private static boolean isNeoForgeEmptyTagPlaceholder(ItemStack stack) {
-        if (stack == null || stack.getItem() != Items.BARRIER) {
-            return false;
-        }
-        try {
-            Component customName = stack.get(DataComponents.CUSTOM_NAME);
-            return customName != null && customName.getString().startsWith("Empty Tag: ");
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    private static List<IngredientAlternative> extractAlternatives(
-            Ingredient ingredient,
-            Map<String, String> displayNameById,
-            int maxAlternatives,
-            boolean[] truncatedOut) {
-        ItemStack[] stacks;
-        try {
-            stacks = ingredient.getItems();
-        } catch (Throwable ex) {
-            return List.of();
-        }
-        if (stacks == null || stacks.length == 0) {
-            return List.of();
-        }
-        List<IngredientAlternative> out = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-        for (ItemStack stack : stacks) {
-            if (stack == null || stack.isEmpty() || isNeoForgeEmptyTagPlaceholder(stack)) {
-                continue;
-            }
-            ResourceLocation key = BuiltInRegistries.ITEM.getKey(stack.getItem());
-            if (key == null) {
-                continue;
-            }
-            String itemId = key.toString().toLowerCase(Locale.ROOT);
-            if ("minecraft:air".equals(itemId)) {
-                continue;
-            }
-            String displayName = displayNameById.getOrDefault(
-                    itemId, extractSafeDisplayName(stack.getItem(), stack, itemId));
-            Map<String, Object> reqComponents = SnapshotCapture.summarizeStackComponentsForRecipe(stack);
-            String dedupKey = itemId + "|" + reqComponents;
-            if (seen.add(dedupKey)) {
-                if (out.size() >= maxAlternatives) {
-                    if (truncatedOut != null && truncatedOut.length > 0) {
-                        truncatedOut[0] = true;
-                    }
-                    break;
-                }
-                out.add(new IngredientAlternative(itemId, displayName, reqComponents));
-            }
-        }
-        return out;
-    }
-
-    private static String buildAlternativesSummary(
-            Ingredient.Value[] values, List<IngredientAlternative> alternatives) {
-        List<String> parts = new ArrayList<>();
-        if (values != null) {
-            for (Ingredient.Value val : values) {
-                if (val instanceof Ingredient.TagValue tagVal) {
-                    parts.add("#" + ItemIdentity.normalizeTagId(tagVal.tag().location().toString()));
-                } else if (val instanceof Ingredient.ItemValue itemVal) {
-                    ResourceLocation key = BuiltInRegistries.ITEM.getKey(itemVal.item().getItem());
-                    if (key != null) {
-                        parts.add(key.toString());
-                    }
-                }
-                if (parts.size() >= 6) {
-                    break;
-                }
-            }
-        }
-        if (parts.isEmpty()) {
-            for (IngredientAlternative alt : alternatives) {
-                parts.add(alt.itemId());
-                if (parts.size() >= 6) {
-                    break;
-                }
-            }
-        }
-        String joined = String.join(" | ", parts);
-        if (alternatives.size() > parts.size()) {
-            joined += " (+" + (alternatives.size() - parts.size()) + " more)";
-        }
-        return SnapshotCapture.truncate(joined, 180);
+        return BoundedRecipeCodecExtractor.extractRuntimeIngredientSpec(
+                ingredient, slotIndex, displayNameById, maxExactAlternatives);
     }
 
     private static List<RecipeIngredientSpec> collapseIdenticalSpecs(List<RecipeIngredientSpec> specs) {
@@ -1051,6 +1295,9 @@ public final class RuntimeRegistryAndRecipeCapture {
             }
             String key = spec.kind()
                     + "|" + Objects.toString(spec.tagId(), "")
+                    + "|" + spec.ingredientRole()
+                    + "|" + spec.unit()
+                    + "|" + spec.perTickUsage()
                     + "|" + spec.customOrUnsupported()
                     + "|" + spec.unsupportedReason()
                     + "|" + (spec.customOrUnsupported() ? spec.rawSummary() : "")
@@ -1058,6 +1305,38 @@ public final class RuntimeRegistryAndRecipeCapture {
             RecipeIngredientSpec existing = grouped.get(key);
             if (existing == null) {
                 grouped.put(key, spec);
+            } else if (existing.isToolOrCatalyst()) {
+                long maxExact = Math.max(existing.exactAmount(), spec.exactAmount());
+                int maxCount = Math.max(existing.count(), spec.count());
+                grouped.put(key, new RecipeIngredientSpec(
+                        existing.slotIndex(),
+                        existing.kind(),
+                        existing.tagId(),
+                        existing.alternatives(),
+                        maxCount,
+                        existing.customOrUnsupported(),
+                        existing.unsupportedReason(),
+                        existing.rawSummary(),
+                        maxExact,
+                        existing.unit(),
+                        existing.ingredientRole(),
+                        existing.perTickUsage()));
+            } else if (existing.isFluidOrChemical()) {
+                long mergedExact = Math.min(1_000_000_000L, existing.exactAmount() + spec.exactAmount());
+                int mergedCount = (int) Math.min(Integer.MAX_VALUE, mergedExact);
+                grouped.put(key, new RecipeIngredientSpec(
+                        existing.slotIndex(),
+                        existing.kind(),
+                        existing.tagId(),
+                        existing.alternatives(),
+                        mergedCount,
+                        existing.customOrUnsupported(),
+                        existing.unsupportedReason(),
+                        existing.rawSummary(),
+                        mergedExact,
+                        existing.unit(),
+                        existing.ingredientRole(),
+                        existing.perTickUsage()));
             } else {
                 int mergedCount = Math.min(999, existing.count() + spec.count());
                 grouped.put(key, new RecipeIngredientSpec(
@@ -1068,7 +1347,11 @@ public final class RuntimeRegistryAndRecipeCapture {
                         mergedCount,
                         existing.customOrUnsupported(),
                         existing.unsupportedReason(),
-                        existing.rawSummary()));
+                        existing.rawSummary(),
+                        mergedCount,
+                        existing.unit(),
+                        existing.ingredientRole(),
+                        existing.perTickUsage()));
             }
         }
         return List.copyOf(grouped.values());
@@ -1220,17 +1503,30 @@ public final class RuntimeRegistryAndRecipeCapture {
             RecipeManager recipeManager,
             HolderLookup.Provider registries,
             ResourceManager resourceManager) {
-        Map<String, TreeSet<String>> ignoredTags = new TreeMap<>();
+        Map<String, TreeSet<String>> tagToItemIdsMutable = new TreeMap<>();
         Map<String, String> displayNameById = new LinkedHashMap<>();
         List<String> ignoredReasons = new ArrayList<>();
-        captureRegisteredItems(registries, ignoredTags, displayNameById, ignoredReasons);
+        List<ItemIdentity> registeredItems = captureRegisteredItems(
+                registries, tagToItemIdsMutable, displayNameById, ignoredReasons);
         Map<ResourceLocation, RecipePackProvenance> provenanceMap = inspectRecipeProvenance(resourceManager);
 
         if (recipeManager == null) {
             return new RecipeCoverageReport(0, 0, 0, 0, List.of());
         }
-        List<RecipeHolder<?>> sortedHolders = new ArrayList<>(recipeManager.getRecipes());
-        sortedHolders.sort(Comparator.comparing(h -> h.id().toString()));
+
+        long contextFingerprint = computeContextFingerprint(tagToItemIdsMutable, registeredItems.size(), registries);
+        Set<String> localMechs = new TreeSet<>();
+        List<String> localUnknowns = new ArrayList<>();
+        List<ExtractedHolderRecord> extracted = new ArrayList<>();
+        extractAllRecipeRecords(
+                recipeManager,
+                registries,
+                provenanceMap,
+                displayNameById,
+                contextFingerprint,
+                localMechs,
+                localUnknowns,
+                extracted);
 
         record BucketKey(
                 String modNamespace,
@@ -1247,28 +1543,15 @@ public final class RuntimeRegistryAndRecipeCapture {
         int partial = 0;
         int unsupported = 0;
 
-        for (RecipeHolder<?> holder : sortedHolders) {
-            if (holder == null || holder.id() == null || holder.value() == null) {
-                continue;
-            }
-            Recipe<?> recipe = holder.value();
-            Set<String> localMechs = new TreeSet<>();
-            RecipeRecord record = extractRecipeRecord(
-                    holder, registries, provenanceMap, displayNameById, localMechs);
+        for (ExtractedHolderRecord item : extracted) {
+            Recipe<?> recipe = item.holder().value();
+            RecipeRecord record = item.record();
             switch (record.supportLevel()) {
                 case SUPPORTED -> supported++;
                 case PARTIAL -> partial++;
                 case UNSUPPORTED -> unsupported++;
             }
-            ResourceLocation serKey = null;
-            try {
-                serKey = BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
-            } catch (Throwable ignored) {
-                serKey = null;
-            }
-            String serializerId = serKey == null
-                    ? recipe.getClass().getSimpleName()
-                    : serKey.toString().toLowerCase(Locale.ROOT);
+            String serializerId = resolveSerializerId(recipe);
             String primaryReason = record.unsupportedMechanics().isEmpty()
                     ? record.supportLevel().name().toLowerCase(Locale.ROOT)
                     : record.unsupportedMechanics().get(0);
@@ -1311,6 +1594,16 @@ public final class RuntimeRegistryAndRecipeCapture {
                 unsupported,
                 List.copyOf(buckets));
     }
+
+    private record ExtractedHolderRecord(RecipeHolder<?> holder, RecipeRecord record) {}
+
+    private record CachedRecipeEntry(
+            WeakReference<Recipe<?>> recipeRef,
+            WeakReference<HolderLookup.Provider> registriesRef,
+            String recipeId,
+            RecipePackProvenance provenance,
+            long contextFingerprint,
+            RecipeRecord record) {}
 
     public record RecipeCoverageReport(
             int totalRecipes,

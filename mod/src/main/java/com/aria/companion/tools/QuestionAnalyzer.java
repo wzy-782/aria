@@ -16,29 +16,45 @@ final class QuestionAnalyzer {
     private static final Pattern EXPLICIT_RESOURCE_PATTERN =
             Pattern.compile("(#[a-z0-9_.-]+:[a-z0-9_.-/]+|[a-z0-9_.-]+:[a-z0-9_.-/]+)");
 
+    private static final Pattern EN_CONTRACTION_PATTERN = Pattern.compile(
+            "(?i)\\b(won\\s+t|doesn\\s+t|isn\\s+t|can\\s+t)\\b");
+
     private static final Pattern EN_WRAPPER_PATTERN = Pattern.compile(
-            "(?i)\\b(what|am|i|holding|in|my|main|hand|is|this|that|it|item|used|for|use|uses|of|"
-                    + "how|do|to|craft|make|build|recipe|materials|material|missing|lack|need|needed|"
-                    + "have|enough|can|many|much|count|useful|items|are|the|chest|container|barrel|shulker|"
+            "(?i)\\b(what|am|i|holding|in|my|main|hand|is|this|that|it|item|items|used|for|use|uses|of|"
+                    + "how|do|does|did|to|craft|make|build|recipe|recipes|process|materials|material|"
+                    + "missing|lack|need|needs|needed|require|requires|required|heating|heat|heated|"
+                    + "guaranteed|guarantee|chance|probability|output|outputs|byproduct|why|might|wont|"
+                    + "doesnt|isnt|not|work|working|fail|failing|and|or|"
+                    + "have|enough|can|many|much|count|useful|are|the|chest|container|barrel|shulker|"
                     + "a|an|some|any|please|tell|me|could|you|currently|got|there|inventory|backpack|pocket|left|total)\\b");
 
     private static final Pattern ZH_PHRASE_PATTERN = Pattern.compile(
             "(请问|帮我|告诉我|我目前|我现在|我手里|我背包里|背包里|我包里|包里|我身上|身上|"
                     + "手里|手上|主手|拿着|拿的是|拿了|这是|这个东西|这个|这东西|那个|它|"
                     + "有什么用|用来干嘛|干嘛用|干什么用|用途|能做什么|可以做什么|能合成什么|"
-                    + "怎么合成|怎么做|怎么造|如何合成|如何制作|合成表|配方|制作方法|"
+                    + "怎么合成|怎么做|怎么造|怎么加工|如何合成|如何制作|如何加工|合成表|配方|制作方法|"
                     + "还差什么材料|缺什么材料|还差多少|缺多少|缺少|还差|材料够不够|够不够|能合成吗|材料|"
                     + "我有多少个|我有多少|我有几个|有多少个|有多少|有几个|带了多少|带了几个|存了多少|还剩多少|数量|"
                     + "这个箱子里|箱子里|容器里|木桶里|潜影盒里|里面有什么|有什么有用的东西|有用的东西|好东西|"
-                    + "什么东西|什么|怎么|多少|几个|一个)");
+                    + "这个机器|这台机器|能处理什么|可以处理什么|能加工什么|可以加工什么|处理什么|加工什么|"
+                    + "是否需要加热|需要加热吗|需要加热|要加热吗|需要超级加热|需要热源|要烧吗|"
+                    + "必出吗|是必出的吗|必定产出|保证产出|副产物|概率是多少|几率|掉率|"
+                    + "为什么不工作|为什么做不出来|为什么不能合成|为什么不能加工|做不出来|不工作|哪里出错|"
+                    + "什么东西|什么|怎么|多少|几个|一个|吗|呢)");
 
     private static final Pattern ZH_EDGE_PARTICLES =
             Pattern.compile("^(我|你|请|做|拿|合成|制作|造|用|把|将|个|一些|的|吗|呢|啊|吧)+|(吗|呢|啊|吧|嘛|呀|的|了|个)+$");
 
     private static final Set<String> STOPWORD_TOKENS = Set.of(
             "what", "this", "that", "item", "items", "chest", "container", "barrel", "shulker",
-            "hand", "holding", "craft", "recipe", "missing", "materials", "many", "much", "have",
-            "我", "你", "什么", "这个", "箱子", "容器", "手里", "主手", "材料", "配方", "数量", "有用", "东西", "做", "拿");
+            "hand", "holding", "craft", "recipe", "recipes", "process", "machine", "heating", "heat",
+            "guaranteed", "output", "chance", "probability", "work", "working", "missing", "materials",
+            "many", "much", "have", "does", "did", "require", "requires", "required", "heated",
+            "guarantee", "why", "might", "not", "won", "wont", "doesn", "doesnt", "isn", "isnt",
+            "build", "make", "use", "uses", "used", "for", "need", "needs", "needed", "can", "could",
+            "please", "tell", "how", "there", "useful", "and", "or",
+            "我", "你", "什么", "这个", "箱子", "容器", "手里", "主手", "材料", "配方", "数量", "有用", "东西", "做", "拿",
+            "机器", "加工", "处理", "加热", "必出", "概率", "工作");
 
     private QuestionAnalyzer() {}
 
@@ -75,6 +91,42 @@ final class QuestionAnalyzer {
         }
         if (containsAny(
                 lower,
+                "why might", "why won't", "why wont", "why doesn't", "why doesnt",
+                "why isn't", "why isnt", "not work", "not working", "doesn't work", "won't work",
+                "failed to craft", "can't process", "unable to process", "diagnos",
+                "为什么不工作", "为什么做不出来", "为什么无法", "为什么不能合成", "为什么不能加工",
+                "为什么不触发", "不工作", "做不出来", "加工失败", "哪里出错")) {
+            return QuestionAnalysis.QueryKind.RECIPE_DIAGNOSIS;
+        }
+        if (containsAny(
+                lower,
+                "require heating", "requires heating", "need heating", "needs heating",
+                "require heat", "requires heat", "need heat", "needs heat",
+                "superheated", "blaze burner", "heat source", "require a furnace",
+                "需要加热", "要加热吗", "是否需要加热", "需要烈焰人", "需要超级加热", "需要热源", "要烧吗")) {
+            return QuestionAnalysis.QueryKind.PROCESS_HEATING;
+        }
+        if (containsAny(
+                lower,
+                "guaranteed", "drop chance", "chance of", "probability", "byproduct",
+                "random output", "weighted result", "必出", "必定产出", "保证产出", "百分之百",
+                "概率", "几率", "掉率", "副产物", "随机产物")) {
+            return QuestionAnalysis.QueryKind.OUTPUT_PROBABILITY;
+        }
+        if (!asksUsesToo && containsAny(
+                lower,
+                "machine process", "does this machine", "can this machine", "what can this process",
+                "what does this process", "process in this", "what recipes can", "what recipes does",
+                "这个机器", "这台机器", "能处理什么", "可以处理什么", "能加工什么", "可以加工什么",
+                "能做什么配方", "处理什么配方")) {
+            return QuestionAnalysis.QueryKind.MACHINE_PROCESSING;
+        }
+        if (!asksUsesToo && (lower.contains("what does") || lower.contains("what can"))
+                && containsAny(lower, " process", " smelt", " crush", " press", " infuse", " mix")) {
+            return QuestionAnalysis.QueryKind.MACHINE_PROCESSING;
+        }
+        if (containsAny(
+                lower,
                 "missing", "shortfall", "do i have enough", "can i craft", "materials needed",
                 "what do i need", "还差", "缺什么", "缺少", "缺多少", "材料够", "够不够", "能做", "能合成吗")) {
             return QuestionAnalysis.QueryKind.MATERIAL_SHORTFALL;
@@ -84,8 +136,10 @@ final class QuestionAnalyzer {
         }
         if (containsAny(
                 lower,
-                "how do i craft", "how to craft", "how do i make", "how to make", "recipe for",
-                "recipe of", "how to build", "怎么合成", "怎么做", "怎么造", "如何合成", "如何制作", "合成表", "配方")) {
+                "how do i craft", "how to craft", "how do i make", "how to make",
+                "how do i process", "how to process", "how do i get", "how to get",
+                "recipe for", "recipe of", "how to build",
+                "怎么合成", "怎么做", "怎么造", "怎么加工", "如何合成", "如何制作", "如何加工", "合成表", "配方")) {
             return QuestionAnalysis.QueryKind.CRAFTING_RECIPE;
         }
         if (containsAny(
@@ -117,7 +171,8 @@ final class QuestionAnalyzer {
                 .replaceAll("[?？!！。，,、\"'“”‘’()（）\\[\\]{}]", " ")
                 .trim();
 
-        String enStripped = EN_WRAPPER_PATTERN.matcher(stripped).replaceAll(" ");
+        String noContractions = EN_CONTRACTION_PATTERN.matcher(stripped).replaceAll(" ");
+        String enStripped = EN_WRAPPER_PATTERN.matcher(noContractions).replaceAll(" ");
         String zhStripped = ZH_PHRASE_PATTERN.matcher(enStripped).replaceAll(" ");
         String candidate = zhStripped.replaceAll("\\s+", " ").trim();
         candidate = ZH_EDGE_PARTICLES.matcher(candidate).replaceAll("").trim();
@@ -130,13 +185,18 @@ final class QuestionAnalyzer {
             if (kind == QuestionAnalysis.QueryKind.ITEM_COUNT
                     || kind == QuestionAnalysis.QueryKind.CRAFTING_RECIPE
                     || kind == QuestionAnalysis.QueryKind.ITEM_USES
-                    || kind == QuestionAnalysis.QueryKind.MATERIAL_SHORTFALL) {
+                    || kind == QuestionAnalysis.QueryKind.MATERIAL_SHORTFALL
+                    || kind == QuestionAnalysis.QueryKind.MACHINE_PROCESSING
+                    || kind == QuestionAnalysis.QueryKind.PROCESS_HEATING
+                    || kind == QuestionAnalysis.QueryKind.OUTPUT_PROBABILITY
+                    || kind == QuestionAnalysis.QueryKind.RECIPE_DIAGNOSIS) {
                 return candidate;
             }
         }
 
-        if (knowledgePort != null) {
-            List<String> probes = generateCandidateProbes(candidate.isEmpty() ? stripped : candidate);
+        if (knowledgePort != null && !candidate.isEmpty()
+                && !STOPWORD_TOKENS.contains(candidate.toLowerCase(Locale.ROOT))) {
+            List<String> probes = generateCandidateProbes(candidate);
             for (String probe : probes) {
                 ModpackKnowledgePort.ItemLookupResult hit = knowledgePort.inspectItem(probe, 1);
                 if (!hit.items().isEmpty()) {

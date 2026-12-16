@@ -13,6 +13,8 @@ import com.aria.companion.protocol.MaterialShortfallEntry;
 import com.aria.companion.protocol.NativeModelProvider;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.ProtocolConstants;
+import com.aria.companion.protocol.RecipeProcessMetadata;
+import com.aria.companion.protocol.RecipeRecord;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -162,6 +164,19 @@ public final class OfflineTestModelProvider implements NativeModelProvider {
             MaterialShortfallEntry sf = bundle.shortfalls().get(0);
             sb.append("；材料缺口(").append(sanitizeText(sf.requiredItemOrTag(), 64)).append("): 缺 ")
                     .append(sf.missingFromCarried() == null ? "未知" : sf.missingFromCarried());
+        }
+        if (!bundle.recipes().isEmpty()) {
+            RecipeRecord firstRecipe = bundle.recipes().get(0);
+            RecipeProcessMetadata meta = firstRecipe.processMetadata();
+            if (meta != null && !meta.heatRequirement().isEmpty()) {
+                sb.append("；热源需求=").append(sanitizeText(meta.heatRequirement(), 32));
+            }
+            if (meta != null && meta.isMultiStage()) {
+                sb.append("；多阶段=")
+                        .append(meta.stageCount())
+                        .append("x")
+                        .append(meta.loops());
+            }
         }
         if (!bundle.unsupportedMechanicsNotes().isEmpty()) {
             sb.append("；不支持机制：").append(sanitizeText(bundle.unsupportedMechanicsNotes().get(0), 80));

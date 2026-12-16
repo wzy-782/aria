@@ -4,7 +4,7 @@
   "neoforge_version": "21.1.268",
   "java_version": "21.0.13.1 (Eclipse Adoptium)",
   "javac_version": "21.0.13.1+2-LTS (Eclipse Temurin)",
-  "timestamp_utc": "2026-12-16T08:47:56.501014555Z",
+  "timestamp_utc": "2026-12-16T09:40:46.748951454Z",
   "loaded_mods": [
     {
       "mod_id": "apotheosis",
@@ -571,7 +571,7 @@
       "unknown_fields": [],
       "local_fallback_recipes_count": 64,
       "local_fallback_has_shield": true,
-      "snapshot_json_bytes": 31269,
+      "snapshot_json_bytes": 31263,
       "within_max_request_bytes": true,
       "snapshot_roundtrip_ok": true,
       "all_passed": true

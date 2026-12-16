@@ -18,7 +18,9 @@ import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.ProgressionEntry;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeOutputSpec;
+import com.aria.companion.protocol.RecipeProcessMetadata;
 import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RecipeStageSpec;
 import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
@@ -553,6 +555,375 @@ class DefaultTurnEvidenceProviderTest {
             assertFalse(
                     shortfallBundle.relevantContainers().isEmpty(),
                     "size=" + size + " shortfall container attachment missed chest holding tail item #" + size);
+        } finally {
+            svc.shutdown();
+        }
+    }
+
+    @Test
+    void j3_2_t1_handlesMachineHeatingChanceDiagnosisAndPhase6SeparationWithoutConflatingFluidsOrTools() {
+        List<ItemIdentity> items = List.of(
+                new ItemIdentity("minecraft:copper_ingot", "minecraft", "copper_ingot", "铜锭", "", List.of("c:ingots/copper"), true),
+                new ItemIdentity("create:zinc_ingot", "create", "zinc_ingot", "锌锭", "", List.of("c:ingots/zinc"), true),
+                new ItemIdentity("create:brass_ingot", "create", "brass_ingot", "黄铜锭", "", List.of(), true),
+                new ItemIdentity("create:mechanical_mixer", "create", "mechanical_mixer", "动力搅拌器", "", List.of(), true),
+                new ItemIdentity("create:crushed_raw_copper", "create", "crushed_raw_copper", "粉碎粗铜", "", List.of(), true),
+                new ItemIdentity("create:copper_nugget", "create", "copper_nugget", "铜粒", "", List.of(), true),
+                new ItemIdentity("create:precision_mechanism", "create", "precision_mechanism", "精密构件", "", List.of(), true),
+                new ItemIdentity("minecraft:oak_log", "minecraft", "oak_log", "橡木原木", "", List.of(), true),
+                new ItemIdentity("minecraft:oak_planks", "minecraft", "oak_planks", "橡木木板", "", List.of(), true),
+                new ItemIdentity("farmersdelight:iron_knife", "farmersdelight", "iron_knife", "铁刀", "", List.of("c:tools/knife"), true),
+                new ItemIdentity("mekanism:alloy_infused", "mekanism", "alloy_infused", "灌注合金", "", List.of(), true),
+                new ItemIdentity("mekanism:metallurgic_infuser", "mekanism", "metallurgic_infuser", "冶金灌注机", "", List.of(), true),
+                new ItemIdentity("minecraft:water_bucket", "minecraft", "water_bucket", "水桶", "", List.of(), true));
+
+        RecipeRecord brassMixing = new RecipeRecord(
+                "create:mixing/brass_ingot",
+                "create:mixing",
+                "create",
+                "mixing",
+                RecipeSupportLevel.PARTIAL,
+                List.of(
+                        RecipeIngredientSpec.tag(0, "c:ingots/copper",
+                                List.of(IngredientAlternative.of("minecraft:copper_ingot", "铜锭")), 1),
+                        RecipeIngredientSpec.tag(1, "c:ingots/zinc",
+                                List.of(IngredientAlternative.of("create:zinc_ingot", "锌锭")), 1)),
+                List.of(RecipeOutputSpec.of("create:brass_ingot", "黄铜锭", 2)),
+                false, false,
+                List.of("machine_specific:create:mixing", "kinetic_energy", "heat_required"),
+                "mod/create",
+                "create:mixing",
+                new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_CODEC_JSON, "mixing", 100,
+                        RecipeProcessMetadata.HEAT_HEATED, false, 1, 1, List.of(),
+                        List.of("heat_requirement=HEATED"),
+                        List.of("machine_kinetic_rpm_minimum", "machine_placement_basin_below_processor")));
+
+        RecipeRecord infusingRecipe = new RecipeRecord(
+                "mekanism:metallurgic_infusing/alloy/infused",
+                "mekanism:metallurgic_infusing",
+                "mekanism",
+                "metallurgic_infusing",
+                RecipeSupportLevel.PARTIAL,
+                List.of(
+                        RecipeIngredientSpec.tag(0, "c:ingots/copper",
+                                List.of(IngredientAlternative.of("minecraft:copper_ingot", "铜锭")), 1),
+                        RecipeIngredientSpec.chemical(1, "mekanism:redstone", true, List.of(), 10L, false, "#mekanism:redstone 10 mb")),
+                List.of(RecipeOutputSpec.of("mekanism:alloy_infused", "灌注合金", 1)),
+                false, false,
+                List.of("machine_specific:mekanism:metallurgic_infusing", "gas_or_chemical_mechanics", "energy_required"),
+                "mod/mekanism",
+                "mekanism:metallurgic_infusing",
+                new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_CODEC_JSON, "metallurgic_infusing", 200,
+                        RecipeProcessMetadata.HEAT_NONE, false, 1, 1, List.of(),
+                        List.of("chemical_input=#mekanism:redstone 10 mb"),
+                        List.of("machine_energy_fe_per_tick", "machine_side_config")));
+
+        RecipeRecord crushingChance = new RecipeRecord(
+                "create:crushing/raw_copper",
+                "create:crushing",
+                "create",
+                "crushing",
+                RecipeSupportLevel.PARTIAL,
+                List.of(RecipeIngredientSpec.item(0, "minecraft:raw_copper", "粗铜", 1)),
+                List.of(
+                        RecipeOutputSpec.of("create:crushed_raw_copper", "粉碎粗铜", 1),
+                        RecipeOutputSpec.chanceItem("create:copper_nugget", "铜粒", 1, Map.of(), 0.75d, RecipeOutputSpec.PROB_CHANCE)),
+                false, false,
+                List.of("machine_specific:create:crushing", "kinetic_energy", "chance_based_output"),
+                "mod/create",
+                "create:crushing",
+                new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_CODEC_JSON, "crushing", 400,
+                        RecipeProcessMetadata.HEAT_NONE, false, 1, 1, List.of(), List.of(), List.of("machine_kinetic_rpm_minimum")));
+
+        RecipeRecord wetCutting = new RecipeRecord(
+                "custom:wet_board_cut",
+                "farmersdelight:cutting",
+                "custom",
+                "cutting",
+                RecipeSupportLevel.PARTIAL,
+                List.of(
+                        RecipeIngredientSpec.item(0, "minecraft:oak_log", "橡木原木", 1),
+                        RecipeIngredientSpec.tag(1, "c:tools/knife",
+                                List.of(IngredientAlternative.of("farmersdelight:iron_knife", "铁刀")), 1)
+                                .withRole(RecipeIngredientSpec.ROLE_TOOL),
+                        RecipeIngredientSpec.fluid(2, "minecraft:water", false, List.of(), 250L, false, "minecraft:water 250 mb")),
+                List.of(RecipeOutputSpec.of("minecraft:oak_planks", "橡木木板", 4)),
+                false, false,
+                List.of("tool_action_required", "fluid_mechanics"),
+                "mod/farmersdelight",
+                "farmersdelight:cutting",
+                RecipeProcessMetadata.NONE);
+
+        RecipeRecord sequencedWeighted = new RecipeRecord(
+                "create:sequenced_assembly/precision_mechanism",
+                "create:sequenced_assembly",
+                "create",
+                "sequenced_assembly",
+                RecipeSupportLevel.PARTIAL,
+                List.of(RecipeIngredientSpec.item(0, "create:brass_ingot", "黄铜锭", 1)),
+                List.of(
+                        RecipeOutputSpec.chanceItem("create:precision_mechanism", "精密构件", 1, Map.of(), 0.8d, RecipeOutputSpec.PROB_WEIGHTED_RESULT),
+                        RecipeOutputSpec.chanceItem("create:brass_ingot", "黄铜锭", 1, Map.of(), 0.2d, RecipeOutputSpec.PROB_WEIGHTED_RESULT)),
+                false, false,
+                List.of("machine_specific:create:sequenced_assembly", "chance_based_output", "multiblock"),
+                "mod/create",
+                "create:sequenced_assembly",
+                new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_CODEC_JSON, "sequenced_assembly", null,
+                        RecipeProcessMetadata.HEAT_NONE, false, 3, 5,
+                        List.of(new RecipeStageSpec(0, "create:deploying", "create:incomplete_precision_mechanism", List.of(), "", null, List.of())),
+                        List.of("loops=5"),
+                        List.of("machine_kinetic_rpm_minimum")));
+
+        LocalModpackKnowledgeService svc = new LocalModpackKnowledgeService(new RuntimeKnowledgeCapture(
+                1L,
+                1_765_800_000_000L,
+                items,
+                Map.of(
+                        "c:ingots/copper", List.of("minecraft:copper_ingot"),
+                        "c:ingots/zinc", List.of("create:zinc_ingot"),
+                        "c:tools/knife", List.of("farmersdelight:iron_knife")),
+                List.of(brassMixing, infusingRecipe, crushingChance, wetCutting, sequencedWeighted),
+                List.of(),
+                true,
+                List.of()));
+        StubInventoryService inv = new StubInventoryService();
+        // Chest has copper_ingot + decoy minecraft:dirt (must be projected out by P2-001!).
+        ContainerIdentity chestId = ContainerIdentity.single(
+                SESSION.saveId(), SESSION.playerUuid(), "minecraft:overworld", 5, 64, 5, "minecraft:chest", "工坊箱");
+        inv.putContainer(ObservedContainerRecord.historical(
+                chestId, 1_765_799_000_000L,
+                List.of(
+                        ItemStackData.of("minecraft:copper_ingot", "铜锭", 4, 0, 0, List.of(), Map.of()),
+                        ItemStackData.of("minecraft:dirt", "泥土", 64, 0, 0, List.of(), Map.of()))));
+        DefaultTurnEvidenceProvider provider = new DefaultTurnEvidenceProvider(svc, inv, visibilityPolicy);
+        try {
+            TurnGameContextCapture ctxWithMixerTarget = new TurnGameContextCapture(
+                    MainHandCaptureResult.empty("minecraft:overworld", 2_000_000L),
+                    null,
+                    List.of(),
+                    List.of(
+                            ItemStackData.of("minecraft:oak_log", "橡木原木", 2, 0, 0, List.of(), Map.of()),
+                            ItemStackData.of("farmersdelight:iron_knife", "铁刀", 1, 0, 0, List.of(), Map.of()),
+                            ItemStackData.of("minecraft:water_bucket", "水桶", 1, 0, 0, List.of(), Map.of())),
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    "block", "create:mechanical_mixer", "动力搅拌器", 1, 64, 1, null, null,
+                    2_000_000L, "minecraft:overworld", List.of());
+
+            // 1. Machine processing ("What does this machine process?")
+            KnowledgeEvidenceBundle machineQ = provider.resolveEvidence(
+                    SESSION, "What does this machine process?", ctxWithMixerTarget);
+            assertEquals("MACHINE_PROCESSING", machineQ.queryKind());
+            assertEquals(1, machineQ.recipes().size());
+            assertEquals("create:mixing/brass_ingot", machineQ.recipes().get(0).recipeId());
+            assertTrue(machineQ.unknownReasons().contains("machine_ownership_and_runtime_state_unknown"));
+
+            // 2. Heating question ("Does brass mixing require heating?")
+            KnowledgeEvidenceBundle heatQ = provider.resolveEvidence(
+                    SESSION, "Does brass mixing require heating?", ctxWithMixerTarget);
+            assertEquals("PROCESS_HEATING", heatQ.queryKind());
+            assertEquals(1, heatQ.recipes().size());
+            assertTrue(heatQ.contextNotices().stream().anyMatch(n -> n.contains("HEATED")));
+            assertTrue(heatQ.unknownReasons().contains("machine_runtime_heat_state_unknown"));
+
+            // 3. Guaranteed vs chance vs weighted output ("Is create:crushing/raw_copper output guaranteed?")
+            KnowledgeEvidenceBundle chanceQ = provider.resolveEvidence(
+                    SESSION, "Is create:crushing/raw_copper output guaranteed?", ctxWithMixerTarget);
+            assertEquals("OUTPUT_PROBABILITY", chanceQ.queryKind());
+            assertTrue(chanceQ.contextNotices().stream().anyMatch(n -> n.contains("GUARANTEED")));
+            assertTrue(chanceQ.contextNotices().stream().anyMatch(n -> n.contains("CHANCE") && n.contains("75%")));
+
+            KnowledgeEvidenceBundle weightedQ = provider.resolveEvidence(
+                    SESSION, "Is create:sequenced_assembly/precision_mechanism output guaranteed?", ctxWithMixerTarget);
+            assertEquals("OUTPUT_PROBABILITY", weightedQ.queryKind());
+            assertTrue(weightedQ.contextNotices().stream().anyMatch(n -> n.contains("WEIGHTED_RESULT") && n.contains("80%")));
+
+            // 4. Failure diagnosis ("Why might create:mixing/brass_ingot not work?") + P2-001 chest projection
+            KnowledgeEvidenceBundle diagQ = provider.resolveEvidence(
+                    SESSION, "Why might create:mixing/brass_ingot not work?", ctxWithMixerTarget);
+            assertEquals("RECIPE_DIAGNOSIS", diagQ.queryKind());
+            assertEquals(2, diagQ.shortfalls().size());
+            assertTrue(diagQ.unknownReasons().contains("machine_ownership_and_runtime_state_unknown"));
+            assertTrue(diagQ.unknownReasons().contains("recipe_executability_unverified"));
+            assertTrue(diagQ.contextNotices().stream().anyMatch(n -> n.contains("Phase6诊断")));
+            assertFalse(diagQ.relevantContainers().isEmpty());
+            assertTrue(diagQ.relevantContainers().get(0).stacks().stream()
+                    .noneMatch(s -> "minecraft:dirt".equals(s.itemId())),
+                    "P2-001 chest stack projection must omit unrelated decoy dirt");
+
+            // 5. Chemical shortfall stays strictly UNKNOWN (never 0 carried!)
+            KnowledgeEvidenceBundle alloyQ = provider.resolveEvidence(
+                    SESSION, "How do I craft mekanism:alloy_infused?", ctxWithMixerTarget);
+            assertEquals("CRAFTING_RECIPE", alloyQ.queryKind());
+            MaterialShortfallEntry chemShortfall = alloyQ.shortfalls().stream()
+                    .filter(s -> s.requiredItemOrTag().contains("redstone"))
+                    .findFirst().orElseThrow();
+            assertNull(chemShortfall.verifiedCarriedCount());
+            assertNull(chemShortfall.missingFromCarried());
+            assertTrue(chemShortfall.hasUnknownStorage());
+            assertTrue(alloyQ.unknownReasons().contains("chemical_tank_state_unknown"));
+            assertTrue(alloyQ.unknownReasons().contains("machine_ownership_and_runtime_state_unknown"));
+
+            // 6. Consumable item + non-consumed TOOL + FLUID tank UNKNOWN in same recipe
+            KnowledgeEvidenceBundle wetCutQ = provider.resolveEvidence(
+                    SESSION, "How do I craft custom:wet_board_cut?", ctxWithMixerTarget);
+            MaterialShortfallEntry logSf = wetCutQ.shortfalls().stream()
+                    .filter(s -> "minecraft:oak_log".equals(s.requiredItemOrTag()))
+                    .findFirst().orElseThrow();
+            assertEquals(1, logSf.requiredCount());
+            assertEquals(2, logSf.verifiedCarriedCount());
+            assertEquals(0, logSf.missingFromCarried());
+
+            MaterialShortfallEntry knifeSf = wetCutQ.shortfalls().stream()
+                    .filter(s -> "#c:tools/knife".equals(s.requiredItemOrTag()))
+                    .findFirst().orElseThrow();
+            assertEquals(1, knifeSf.verifiedCarriedCount());
+            assertEquals(0, knifeSf.missingFromCarried());
+            assertTrue(knifeSf.note().contains("tool_not_consumed"));
+
+            MaterialShortfallEntry fluidSf = wetCutQ.shortfalls().stream()
+                    .filter(s -> "minecraft:water".equals(s.requiredItemOrTag()))
+                    .findFirst().orElseThrow();
+            assertNull(fluidSf.verifiedCarriedCount());
+            assertNull(fluidSf.missingFromCarried());
+            assertTrue(fluidSf.hasUnknownStorage());
+            assertTrue(fluidSf.note().contains("fluid_tank_unknown"));
+            assertTrue(wetCutQ.unknownReasons().contains("fluid_tank_state_unknown"));
+
+            // 7. Deictic diagnosis does not false-match unrelated item names
+            KnowledgeEvidenceBundle deicticDiag = provider.resolveEvidence(
+                    SESSION, "Why might this recipe not work?", ctxWithMixerTarget);
+            assertEquals("RECIPE_DIAGNOSIS", deicticDiag.queryKind());
+        } finally {
+            svc.shutdown();
+        }
+    }
+
+    @Test
+    void j3_2_t1_deprioritizesStorageConversionsPrioritizesHeatedOrProbabilisticAndRoutesItemGuaranteed() {
+        List<ItemIdentity> items = List.of(
+                new ItemIdentity("create:brass_ingot", "create", "brass_ingot", "黄铜锭", "", List.of(), true),
+                new ItemIdentity("create:brass_nugget", "create", "brass_nugget", "黄铜粒", "", List.of(), true),
+                new ItemIdentity("create:brass_block", "create", "brass_block", "黄铜块", "", List.of(), true),
+                new ItemIdentity("minecraft:copper_ingot", "minecraft", "copper_ingot", "铜锭", "", List.of("c:ingots/copper"), true),
+                new ItemIdentity("create:zinc_ingot", "create", "zinc_ingot", "锌锭", "", List.of("c:ingots/zinc"), true),
+                new ItemIdentity("create:experience_nugget", "create", "experience_nugget", "经验颗粒", "", List.of(), true));
+
+        RecipeRecord compacting = new RecipeRecord(
+                "create:crafting/materials/brass_ingot_from_compacting",
+                "minecraft:crafting_shaped",
+                "create",
+                "crafting",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(RecipeIngredientSpec.item(0, "create:brass_nugget", "黄铜粒", 9)),
+                List.of(RecipeOutputSpec.of("create:brass_ingot", "黄铜锭", 1)),
+                false, false, List.of(), "mod/create", "minecraft:crafting_shaped",
+                RecipeProcessMetadata.NONE);
+
+        RecipeRecord decompacting = new RecipeRecord(
+                "create:crafting/materials/brass_ingot_from_decompacting",
+                "minecraft:crafting_shapeless",
+                "create",
+                "crafting",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(RecipeIngredientSpec.item(0, "create:brass_block", "黄铜块", 1)),
+                List.of(RecipeOutputSpec.of("create:brass_ingot", "黄铜锭", 9)),
+                false, false, List.of(), "mod/create", "minecraft:crafting_shapeless",
+                RecipeProcessMetadata.NONE);
+
+        RecipeRecord brassMixing = new RecipeRecord(
+                "create:mixing/brass_ingot",
+                "create:mixing",
+                "create",
+                "mixing",
+                RecipeSupportLevel.PARTIAL,
+                List.of(
+                        RecipeIngredientSpec.tag(0, "c:ingots/copper",
+                                List.of(IngredientAlternative.of("minecraft:copper_ingot", "铜锭")), 1),
+                        RecipeIngredientSpec.tag(1, "c:ingots/zinc",
+                                List.of(IngredientAlternative.of("create:zinc_ingot", "锌锭")), 1)),
+                List.of(RecipeOutputSpec.of("create:brass_ingot", "黄铜锭", 2)),
+                false, false,
+                List.of("machine_specific:create:mixing", "heat_required", "kinetic_energy"),
+                "mod/create",
+                "create:mixing",
+                new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_CODEC_JSON, "mixing", 100,
+                        RecipeProcessMetadata.HEAT_HEATED, null, 1, 1, List.of(),
+                        List.of("heat_requirement=HEATED"),
+                        List.of("machine_placement_basin_below_processor")));
+
+        RecipeRecord chanceBrassOrExp = new RecipeRecord(
+                "create:crushing/experience_nugget_and_brass_scrap",
+                "create:crushing",
+                "create",
+                "crushing",
+                RecipeSupportLevel.PARTIAL,
+                List.of(RecipeIngredientSpec.item(0, "create:brass_block", "黄铜块", 1)),
+                List.of(
+                        RecipeOutputSpec.chanceItem("create:experience_nugget", "经验颗粒", 1, Map.of(), 0.5d, RecipeOutputSpec.PROB_CHANCE),
+                        RecipeOutputSpec.chanceItem("create:brass_ingot", "黄铜锭", 1, Map.of(), 0.25d, RecipeOutputSpec.PROB_CHANCE)),
+                false, false,
+                List.of("machine_specific:create:crushing", "chance_based_output"),
+                "mod/create",
+                "create:crushing",
+                new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_CODEC_JSON, "crushing", 200,
+                        RecipeProcessMetadata.HEAT_NONE, null, 1, 1, List.of(), List.of(), List.of()));
+
+        LocalModpackKnowledgeService svc = new LocalModpackKnowledgeService(new RuntimeKnowledgeCapture(
+                1L,
+                1_765_800_000_000L,
+                items,
+                Map.of(
+                        "c:ingots/copper", List.of("minecraft:copper_ingot"),
+                        "c:ingots/zinc", List.of("create:zinc_ingot")),
+                List.of(compacting, decompacting, brassMixing, chanceBrassOrExp),
+                List.of(),
+                true,
+                List.of()));
+        DefaultTurnEvidenceProvider provider = new DefaultTurnEvidenceProvider(svc, new StubInventoryService(), visibilityPolicy);
+        try {
+            TurnGameContextCapture ctx = new TurnGameContextCapture(
+                    MainHandCaptureResult.empty("minecraft:overworld", 2_000_000L),
+                    null, List.of(), List.of(),
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    "", "", "", 0, 0, 0, null, null,
+                    2_000_000L, "minecraft:overworld", List.of());
+
+            // 1. Storage conversions (compacting/decompacting) deprioritized behind alloy mixing & shortfall computed
+            KnowledgeEvidenceBundle craftQ = provider.resolveEvidence(
+                    SESSION, "How do I craft create:brass_ingot?", ctx);
+            assertEquals("CRAFTING_RECIPE", craftQ.queryKind());
+            assertFalse(craftQ.recipes().isEmpty());
+            assertEquals("create:mixing/brass_ingot", craftQ.recipes().get(0).recipeId());
+            assertTrue(craftQ.shortfalls().stream().anyMatch(s -> "#c:ingots/copper".equals(s.requiredItemOrTag())));
+            assertTrue(craftQ.shortfalls().stream().anyMatch(s -> "#c:ingots/zinc".equals(s.requiredItemOrTag())));
+
+            // 2. Combined crafting + heating routes to PROCESS_HEATING, puts heated recipe first, and includes shortfalls
+            KnowledgeEvidenceBundle combinedHeatQ = provider.resolveEvidence(
+                    SESSION, "How do I make create:brass_ingot and does it require heating?", ctx);
+            assertEquals("PROCESS_HEATING", combinedHeatQ.queryKind());
+            assertFalse(combinedHeatQ.recipes().isEmpty());
+            assertEquals("create:mixing/brass_ingot", combinedHeatQ.recipes().get(0).recipeId());
+            assertTrue(combinedHeatQ.contextNotices().stream().anyMatch(n -> n.contains("HEATED")));
+            assertTrue(combinedHeatQ.shortfalls().stream().anyMatch(s -> "#c:ingots/copper".equals(s.requiredItemOrTag())));
+
+            // 3. Probability query puts probabilistic output ahead of guaranteed compacting & routes "Is <item> guaranteed?"
+            KnowledgeEvidenceBundle brassProbQ = provider.resolveEvidence(
+                    SESSION, "Is create:brass_ingot output guaranteed?", ctx);
+            assertEquals("OUTPUT_PROBABILITY", brassProbQ.queryKind());
+            assertEquals("create:crushing/experience_nugget_and_brass_scrap", brassProbQ.recipes().get(0).recipeId());
+            assertTrue(brassProbQ.contextNotices().stream().anyMatch(n -> n.contains("CHANCE") && n.contains("25%")));
+
+            KnowledgeEvidenceBundle expNuggetProbQ = provider.resolveEvidence(
+                    SESSION, "Is create:experience_nugget guaranteed?", ctx);
+            assertEquals("OUTPUT_PROBABILITY", expNuggetProbQ.queryKind());
+            assertFalse(expNuggetProbQ.contextNotices().isEmpty());
+            assertTrue(expNuggetProbQ.contextNotices().stream().anyMatch(n -> n.contains("CHANCE") && n.contains("50%")));
         } finally {
             svc.shutdown();
         }

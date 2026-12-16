@@ -297,4 +297,77 @@ class ProtocolContractTest {
         assertFalse(unresolvedTag.complete());
         assertEquals("unresolved_tag:#aria:missing", unresolvedTag.unknownReason());
     }
+
+    @Test
+    void validatesFrozenJ32T1BackwardCompatAndFluidChemicalProbabilityMetadata() {
+        RecipeIngredientSpec fluidIn = RecipeIngredientSpec.fluid(
+                0, "minecraft:water", false, List.of(), 2000L, true, "Water 2000 mb");
+        assertEquals(RecipeIngredientSpec.KIND_FLUID, fluidIn.kind());
+        assertEquals(2000L, fluidIn.exactAmount());
+        assertEquals(2000, fluidIn.count());
+        assertEquals(RecipeIngredientSpec.UNIT_MILLIBUCKET, fluidIn.unit());
+        assertTrue(fluidIn.perTickUsage());
+        assertTrue(fluidIn.isFluidOrChemical());
+        assertFalse(fluidIn.isConsumableItem());
+
+        RecipeIngredientSpec chemIn = RecipeIngredientSpec.chemical(
+                1, "mekanism:redstone", true, List.of(), 10L, false, "#mekanism:redstone 10 mb");
+        assertEquals(RecipeIngredientSpec.KIND_CHEMICAL, chemIn.kind());
+        assertEquals("mekanism:redstone", chemIn.tagId());
+        assertEquals(10L, chemIn.exactAmount());
+        assertTrue(chemIn.isFluidOrChemical());
+
+        RecipeIngredientSpec toolIn = RecipeIngredientSpec.tag(
+                        2, "#c:tools/knife", List.of(), 1)
+                .withRole(RecipeIngredientSpec.ROLE_TOOL);
+        assertEquals(RecipeIngredientSpec.ROLE_TOOL, toolIn.ingredientRole());
+        assertTrue(toolIn.isToolOrCatalyst());
+        assertFalse(toolIn.isConsumableItem());
+
+        RecipeOutputSpec fluidOut = RecipeOutputSpec.fluid("minecraft:lava", "Lava", 1000L);
+        assertEquals(RecipeOutputSpec.RESOURCE_FLUID, fluidOut.resourceKind());
+        assertEquals(1000L, fluidOut.amount());
+        assertTrue(fluidOut.isFluidOrChemical());
+        assertTrue(fluidOut.isGuaranteed());
+        assertFalse(fluidOut.isItemOutput());
+
+        RecipeOutputSpec chanceOut = RecipeOutputSpec.chanceItem(
+                "create:experience_nugget", "Experience Nugget", 1, Map.of(), 0.75d, RecipeOutputSpec.PROB_CHANCE);
+        assertFalse(chanceOut.isGuaranteed());
+        assertEquals(0.75d, chanceOut.chance(), 1e-6);
+        assertEquals(RecipeOutputSpec.PROB_CHANCE, chanceOut.probabilityKind());
+
+        RecipeStageSpec stage = new RecipeStageSpec(
+                0, "create:deploying", "create:incomplete_precision_mechanism", List.of(), "", 0, List.of("step 1"));
+        RecipeProcessMetadata meta = new RecipeProcessMetadata(
+                RecipeProcessMetadata.METHOD_CODEC_JSON,
+                "create:sequenced_assembly",
+                400,
+                RecipeProcessMetadata.HEAT_HEATED,
+                Boolean.FALSE,
+                5,
+                5,
+                List.of(stage),
+                List.of("heat:heated", "kinetic_rotation_required"),
+                List.of("machine_ownership_unknown"));
+        assertTrue(meta.requiresHeating());
+        assertTrue(meta.isMultiStage());
+        assertTrue(meta.hasUnknownRequirements());
+
+        // Legacy 11-arg RecipeRecord keeps clean defaults.
+        RecipeRecord legacy = new RecipeRecord(
+                "minecraft:shield",
+                "minecraft:crafting",
+                "minecraft",
+                "crafting",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(),
+                List.of(RecipeOutputSpec.of("minecraft:shield", "盾牌", 1)),
+                false,
+                false,
+                List.of(),
+                "vanilla");
+        assertEquals("", legacy.serializerId());
+        assertEquals(RecipeProcessMetadata.NONE, legacy.processMetadata());
+    }
 }

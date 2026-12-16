@@ -13,7 +13,9 @@ import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeOutputSpec;
+import com.aria.companion.protocol.RecipeProcessMetadata;
 import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RecipeStageSpec;
 import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import java.nio.charset.StandardCharsets;
@@ -449,6 +451,238 @@ class LocalModpackKnowledgeServiceTest {
         RecipeIngredientSpec bulkSpec = RecipeIngredientSpec.tag(0, "synthetic:bulk", List.of(), 1);
         List<IngredientAlternative> avail = svc.getAvailableAlternatives(bulkSpec, inv, 8);
         assertEquals("synthetic:member_1000", avail.get(0).itemId());
+    }
+
+    @Test
+    void preservesFluidChemicalToolCatalystMetadataAndIndexesMachineAndProcessQueries() {
+        RecipeProcessMetadata mixingMeta = new RecipeProcessMetadata(
+                RecipeProcessMetadata.METHOD_CODEC_JSON,
+                "mixing",
+                100,
+                RecipeProcessMetadata.HEAT_HEATED,
+                false,
+                1,
+                1,
+                List.of(),
+                List.of("heat_requirement=HEATED"),
+                List.of("machine_kinetic_rpm_minimum", "machine_placement_basin_below_processor"));
+        RecipeRecord brassMixing = new RecipeRecord(
+                "create:mixing/brass_ingot",
+                "create:mixing",
+                "create",
+                "mixing",
+                RecipeSupportLevel.SUPPORTED, // Intentionally set SUPPORTED to verify normalizeRecipe forces PARTIAL
+                List.of(
+                        RecipeIngredientSpec.tag(0, "c:ingots/copper",
+                                List.of(IngredientAlternative.of("minecraft:copper_ingot", "铜锭")), 1),
+                        RecipeIngredientSpec.tag(1, "c:ingots/zinc",
+                                List.of(IngredientAlternative.of("create:zinc_ingot", "锌锭")), 1)),
+                List.of(RecipeOutputSpec.of("create:brass_ingot", "黄铜锭", 2)),
+                false,
+                false,
+                List.of("kinetic_energy", "heat_required"),
+                "mod/create",
+                "create:mixing",
+                mixingMeta);
+
+        RecipeProcessMetadata rotaryMeta = new RecipeProcessMetadata(
+                RecipeProcessMetadata.METHOD_CODEC_JSON,
+                "rotary",
+                1,
+                RecipeProcessMetadata.HEAT_NONE,
+                true,
+                1,
+                1,
+                List.of(),
+                List.of("per_tick_usage=true"),
+                List.of("machine_energy_fe_per_tick"));
+        RecipeRecord rotaryFluidToChem = new RecipeRecord(
+                "mekanism:rotary/water_vapor",
+                "mekanism:rotary",
+                "mekanism",
+                "rotary",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(RecipeIngredientSpec.fluid(0, "minecraft:water", false, List.of(), 2500L, true, "minecraft:water 2500 mb")),
+                List.of(RecipeOutputSpec.chemical("mekanism:steam", "蒸汽", 2500L)),
+                false,
+                false,
+                List.of("fluid_mechanics", "gas_or_chemical_mechanics"),
+                "mod/mekanism",
+                "mekanism:rotary",
+                rotaryMeta);
+
+        RecipeRecord cuttingBoard = new RecipeRecord(
+                "farmersdelight:cutting/melon",
+                "farmersdelight:cutting",
+                "farmersdelight",
+                "cutting",
+                RecipeSupportLevel.PARTIAL,
+                List.of(
+                        RecipeIngredientSpec.item(0, "minecraft:melon", "西瓜", 1),
+                        RecipeIngredientSpec.tag(1, "c:tools/knife",
+                                List.of(IngredientAlternative.of("farmersdelight:iron_knife", "铁刀")), 1)
+                                .withRole(RecipeIngredientSpec.ROLE_TOOL)),
+                List.of(
+                        RecipeOutputSpec.of("minecraft:melon_slice", "西瓜片", 9),
+                        RecipeOutputSpec.chanceItem("minecraft:melon_seeds", "西瓜种子", 1, Map.of(), 0.5d, RecipeOutputSpec.PROB_CHANCE)),
+                false,
+                false,
+                List.of("tool_action_required", "chance_based_output"),
+                "mod/farmersdelight",
+                "farmersdelight:cutting",
+                new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_CODEC_JSON,
+                        "cutting",
+                        null,
+                        RecipeProcessMetadata.HEAT_NONE,
+                        false,
+                        1,
+                        1,
+                        List.of(),
+                        List.of("tool=#c:tools/knife"),
+                        List.of("tool_durability")));
+
+        RecipeRecord deployingCatalyst = new RecipeRecord(
+                "create:deploying/sand_cast",
+                "create:deploying",
+                "create",
+                "deploying",
+                RecipeSupportLevel.PARTIAL,
+                List.of(
+                        RecipeIngredientSpec.item(0, "minecraft:copper_ingot", "铜锭", 1),
+                        RecipeIngredientSpec.item(1, "create:brass_hand", "黄铜手部零件", 1)
+                                .withRole(RecipeIngredientSpec.ROLE_CATALYST)),
+                List.of(RecipeOutputSpec.of("create:brass_ingot", "黄铜锭", 1)),
+                false,
+                false,
+                List.of("kinetic_energy", "catalyst_required"),
+                "mod/create",
+                "create:deploying",
+                new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_CODEC_JSON,
+                        "deploying",
+                        null,
+                        RecipeProcessMetadata.HEAT_NONE,
+                        false,
+                        2,
+                        3,
+                        List.of(new RecipeStageSpec(
+                                0, "create:deploying", "create:incomplete_cast",
+                                List.of(RecipeIngredientSpec.item(0, "create:brass_hand", "黄铜手部零件", 1)
+                                        .withRole(RecipeIngredientSpec.ROLE_CATALYST)),
+                                "", null, List.of("keep_held_item"))),
+                        List.of("keep_held_item=true"),
+                        List.of()));
+
+        RecipeRecord dynamicOpaque = new RecipeRecord(
+                "apotheosis:smithing/gem_socket",
+                "minecraft:smithing_transform",
+                "apotheosis",
+                "smithing_transform",
+                RecipeSupportLevel.UNSUPPORTED,
+                List.of(),
+                List.of(RecipeOutputSpec.dynamicOutput("apotheosis:smithing/gem_socket")),
+                false,
+                false,
+                List.of("dynamic_special_crafting"),
+                "mod/apotheosis",
+                "apotheosis:gem_socket",
+                new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_REJECTED_DYNAMIC, "smithing_transform", null, "", null,
+                        1, 1, List.of(), List.of(), List.of("opaque_dynamic")));
+
+        List<ItemIdentity> items = List.of(
+                new ItemIdentity("create:brass_ingot", "create", "brass_ingot", "黄铜锭", "", List.of(), true),
+                new ItemIdentity("create:mechanical_mixer", "create", "mechanical_mixer", "动力搅拌器", "", List.of(), true),
+                new ItemIdentity("create:brass_hand", "create", "brass_hand", "黄铜手部零件", "", List.of(), true),
+                new ItemIdentity("create:incomplete_cast", "create", "incomplete_cast", "未完成铸模", "", List.of(), true),
+                new ItemIdentity("minecraft:copper_ingot", "minecraft", "copper_ingot", "铜锭", "", List.of("c:ingots/copper"), true),
+                new ItemIdentity("create:zinc_ingot", "create", "zinc_ingot", "锌锭", "", List.of("c:ingots/zinc"), true),
+                new ItemIdentity("farmersdelight:iron_knife", "farmersdelight", "iron_knife", "铁刀", "", List.of("c:tools/knife"), true),
+                new ItemIdentity("farmersdelight:cutting_board", "farmersdelight", "cutting_board", "砧板", "", List.of(), true),
+                new ItemIdentity("minecraft:melon", "minecraft", "melon", "西瓜", "", List.of(), true),
+                new ItemIdentity("minecraft:melon_slice", "minecraft", "melon_slice", "西瓜片", "", List.of(), true));
+
+        LocalModpackKnowledgeService svc = newService(new RuntimeKnowledgeCapture(
+                1L,
+                1_765_800_000_000L,
+                items,
+                Map.of(
+                        "c:ingots/copper", List.of("minecraft:copper_ingot"),
+                        "c:ingots/zinc", List.of("create:zinc_ingot"),
+                        "c:tools/knife", List.of("farmersdelight:iron_knife")),
+                List.of(brassMixing, rotaryFluidToChem, cuttingBoard, deployingCatalyst, dynamicOpaque),
+                List.of(),
+                true,
+                List.of()));
+
+        assertEquals(0, svc.getMetrics().supportedRecipeCount());
+        assertEquals(4, svc.getMetrics().partialRecipeCount());
+        assertEquals(1, svc.getMetrics().unsupportedRecipeCount());
+
+        // Preserves processMetadata and serializerId across normalizeRecipe
+        RecipeRecord indexedBrass = svc.findRecipeById("create:mixing/brass_ingot");
+        assertNotNull(indexedBrass);
+        assertEquals(RecipeSupportLevel.PARTIAL, indexedBrass.supportLevel());
+        assertEquals("create:mixing", indexedBrass.serializerId());
+        assertEquals(RecipeProcessMetadata.HEAT_HEATED, indexedBrass.processMetadata().heatRequirement());
+        assertEquals(100, indexedBrass.processMetadata().processingTimeTicks());
+
+        // Preserves fluid/chemical outputs & exact amounts > 999 mB
+        RecipeRecord indexedRotary = svc.findRecipeById("mekanism:rotary/water_vapor");
+        assertNotNull(indexedRotary);
+        assertEquals(RecipeSupportLevel.PARTIAL, indexedRotary.supportLevel());
+        assertEquals(2500L, indexedRotary.inputs().get(0).exactAmount());
+        assertTrue(indexedRotary.inputs().get(0).perTickUsage());
+        assertEquals(RecipeOutputSpec.RESOURCE_CHEMICAL, indexedRotary.outputs().get(0).resourceKind());
+        assertEquals(2500L, indexedRotary.outputs().get(0).amount());
+
+        ModpackKnowledgePort.RecipeQueryResult chemOutQuery = svc.findRecipes("mekanism:steam", true, 4);
+        assertEquals(1, chemOutQuery.recipes().size());
+
+        // Indexes TOOL, CATALYST, FLUID, TRANSITIONAL_ITEM roles cleanly
+        ModpackKnowledgePort.UsageQueryResult knifeUses = svc.findItemUses("farmersdelight:iron_knife", true, 4);
+        assertEquals(1, knifeUses.usages().size());
+        assertEquals("TOOL", knifeUses.usages().get(0).roleInRecipe());
+
+        ModpackKnowledgePort.UsageQueryResult catalystUses = svc.findItemUses("create:brass_hand", true, 4);
+        assertEquals(1, catalystUses.usages().size());
+        assertEquals("CATALYST", catalystUses.usages().get(0).roleInRecipe());
+
+        ModpackKnowledgePort.UsageQueryResult fluidUses = svc.findItemUses("minecraft:water", true, 4);
+        assertEquals(1, fluidUses.usages().size());
+        assertEquals("FLUID", fluidUses.usages().get(0).roleInRecipe());
+
+        ModpackKnowledgePort.UsageQueryResult transitionalUses = svc.findItemUses("create:incomplete_cast", true, 4);
+        assertEquals(1, transitionalUses.usages().size());
+        assertEquals("TRANSITIONAL_ITEM", transitionalUses.usages().get(0).roleInRecipe());
+
+        // Machine/process queries resolve via inverted indexes
+        ModpackKnowledgePort.RecipeQueryResult mixerByItem =
+                svc.findRecipesByMachineOrProcess("create:mechanical_mixer", true, 8);
+        assertEquals(1, mixerByItem.recipes().size());
+        assertEquals("create:mixing/brass_ingot", mixerByItem.recipes().get(0).recipeId());
+
+        ModpackKnowledgePort.RecipeQueryResult mixerByZh =
+                svc.findRecipesByMachineOrProcess("动力搅拌器", true, 8);
+        assertEquals(1, mixerByZh.recipes().size());
+        assertEquals("create:mixing/brass_ingot", mixerByZh.recipes().get(0).recipeId());
+
+        ModpackKnowledgePort.RecipeQueryResult boardByName =
+                svc.findRecipesByMachineOrProcess("cutting board", true, 8);
+        assertEquals(1, boardByName.recipes().size());
+        assertEquals("farmersdelight:cutting/melon", boardByName.recipes().get(0).recipeId());
+
+        // Input & output summaries include mB, per-tick, tool/catalyst, and chance
+        List<String> rotaryIn = svc.getRecipeInputsSummary(indexedRotary, 4);
+        assertTrue(rotaryIn.get(0).contains("2500 mb") && rotaryIn.get(0).contains("/tick"));
+        List<String> rotaryOut = svc.getRecipeOutputsSummary(indexedRotary, 4);
+        assertTrue(rotaryOut.get(0).contains("2500 mb") && rotaryOut.get(0).contains("化学品"));
+
+        List<String> cuttingIn = svc.getRecipeInputsSummary(cuttingBoard, 4);
+        assertTrue(cuttingIn.stream().anyMatch(s -> s.contains("工具/不消耗")));
+        List<String> cuttingOut = svc.getRecipeOutputsSummary(cuttingBoard, 4);
+        assertTrue(cuttingOut.stream().anyMatch(s -> s.contains("概率 50%")));
     }
 
     private static RuntimeKnowledgeCapture sampleCapture(long generation) {

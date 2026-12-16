@@ -16,6 +16,10 @@ record QuestionAnalysis(
         MATERIAL_SHORTFALL,
         ITEM_COUNT,
         CHEST_CONTENTS,
+        MACHINE_PROCESSING,
+        PROCESS_HEATING,
+        OUTPUT_PROBABILITY,
+        RECIPE_DIAGNOSIS,
         GENERAL_MODPACK
     }
 }

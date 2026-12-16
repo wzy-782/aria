@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.aria.companion.protocol.IngredientAlternative;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.RecipeIngredientSpec;
+import com.aria.companion.protocol.RecipeProcessMetadata;
 import com.aria.companion.protocol.RecipeRecord;
 import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
+import com.google.gson.JsonObject;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -495,6 +498,163 @@ class RuntimeRegistryAndRecipeCaptureTest {
                         && "dynamic_special_crafting".equals(b.primaryReason())));
     }
 
+    @Test
+    void moddedSpecialIsNotBlanketRejectedFastVanillaPreservesTimeAndExceptionsAreIsolated() {
+        List<RecipeHolder<?>> holders = new ArrayList<>();
+
+        // 1. Standard vanilla smelting via fast path preserves cooking time
+        SmeltingRecipe ironSmelt = new SmeltingRecipe(
+                "",
+                CookingBookCategory.MISC,
+                Ingredient.of(Items.RAW_IRON),
+                new ItemStack(Items.IRON_INGOT, 1),
+                0.7F,
+                200);
+        holders.add(new RecipeHolder<>(ResourceLocation.parse("minecraft:fast_iron_smelt"), ironSmelt));
+
+        // 2. Modded processing recipe returning isSpecial() == true MUST NOT be blanket-rejected!
+        RecipeType<Recipe<RecipeInput>> createMixingType = RecipeType.simple(ResourceLocation.parse("create:mixing"));
+        holders.add(new RecipeHolder<>(
+                ResourceLocation.parse("create:mixing/special_hidden_recipe"),
+                new TestModdedRecipe(
+                        createMixingType,
+                        NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.COPPER_INGOT), Ingredient.of(Items.GOLD_INGOT)),
+                        new ItemStack(Items.GOLD_NUGGET, 2),
+                        true)));
+
+        // 3. Opaque third-party special recipe (non-Create/Mekanism/FD) remains UNSUPPORTED
+        RecipeType<Recipe<RecipeInput>> apotheosisType = RecipeType.simple(ResourceLocation.parse("apotheosis:salvaging"));
+        holders.add(new RecipeHolder<>(
+                ResourceLocation.parse("apotheosis:salvage_special"),
+                new TestModdedRecipe(
+                        apotheosisType,
+                        NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.IRON_SWORD)),
+                        new ItemStack(Items.IRON_INGOT, 1),
+                        true)));
+
+        // 4. Throwing recipe must be isolated without aborting other recipes
+        holders.add(new RecipeHolder<>(
+                ResourceLocation.parse("custom:throwing_recipe"),
+                new ThrowingRecipe(RecipeType.simple(ResourceLocation.parse("custom:broken")))));
+
+        RecipeManager mgr = new RecipeManager(registries);
+        mgr.replaceRecipes(holders);
+
+        RuntimeKnowledgeCapture cap = RuntimeRegistryAndRecipeCapture.captureFrom(
+                mgr, registries, ResourceManager.Empty.INSTANCE, 42L);
+        assertEquals(4, cap.loadedRecipes().size());
+
+        RecipeRecord smeltRec = findRecipe(cap, "minecraft:fast_iron_smelt");
+        assertEquals(RecipeSupportLevel.SUPPORTED, smeltRec.supportLevel());
+        assertEquals(RecipeProcessMetadata.METHOD_STANDARD, smeltRec.processMetadata().extractionMethod());
+        assertEquals(200, smeltRec.processMetadata().processingTimeTicks());
+
+        RecipeRecord createSpecial = findRecipe(cap, "create:mixing/special_hidden_recipe");
+        assertEquals(RecipeSupportLevel.PARTIAL, createSpecial.supportLevel());
+        assertFalse(createSpecial.inputs().isEmpty());
+
+        RecipeRecord apothSpecial = findRecipe(cap, "apotheosis:salvage_special");
+        assertEquals(RecipeSupportLevel.UNSUPPORTED, apothSpecial.supportLevel());
+
+        RecipeRecord thrownRec = findRecipe(cap, "custom:throwing_recipe");
+        assertEquals(RecipeSupportLevel.UNSUPPORTED, thrownRec.supportLevel());
+
+        RuntimeRegistryAndRecipeCapture.RecipeCoverageReport report =
+                RuntimeRegistryAndRecipeCapture.captureRecipeCoverageReport(
+                        mgr, registries, ResourceManager.Empty.INSTANCE);
+        assertEquals(4, report.totalRecipes());
+        assertEquals(1, report.supportedCount());
+        assertEquals(1, report.partialCount());
+        assertEquals(2, report.unsupportedCount());
+    }
+
+    @Test
+    void identityCacheReusesSafeRecordsButInvalidatesOnProvenanceOrTagChange() {
+        PackResources vanillaPack = new StubPackResources(
+                new PackLocationInfo("vanilla", Component.literal("Vanilla"), PackSource.BUILT_IN, Optional.of(KnownPack.vanilla("core"))));
+        PackResources worldDatapack = new StubPackResources(
+                new PackLocationInfo("file/override_pack", Component.literal("override_pack"), PackSource.WORLD, Optional.empty()));
+
+        ShapedRecipe reusableRecipe = new ShapedRecipe(
+                "",
+                CraftingBookCategory.MISC,
+                ShapedRecipePattern.of(Map.of('P', Ingredient.of(ItemTags.PLANKS)), "P"),
+                new ItemStack(Items.STICK, 2));
+
+        RecipeManager mgr = new RecipeManager(registries);
+        mgr.replaceRecipes(List.of(
+                new RecipeHolder<>(ResourceLocation.parse("minecraft:reusable_stick"), reusableRecipe)));
+
+        StubResourceManager rmVanilla = new StubResourceManager(Map.of(
+                ResourceLocation.parse("minecraft:recipe/reusable_stick.json"),
+                List.of(new Resource(vanillaPack, () -> new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8))))));
+        StubResourceManager rmOverride = new StubResourceManager(Map.of(
+                ResourceLocation.parse("minecraft:recipe/reusable_stick.json"),
+                List.of(
+                        new Resource(vanillaPack, () -> new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8))),
+                        new Resource(worldDatapack, () -> new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8))))));
+
+        RuntimeKnowledgeCapture cap1 = RuntimeRegistryAndRecipeCapture.captureFrom(mgr, registries, rmVanilla, 1L);
+        RecipeRecord rec1 = findRecipe(cap1, "minecraft:reusable_stick");
+        assertFalse(rec1.datapackModifiedOrAdded());
+        assertEquals("vanilla", rec1.source());
+
+        // Same Recipe instance with changed ResourceManager provenance MUST NOT serve stale cached provenance!
+        RuntimeKnowledgeCapture cap2 = RuntimeRegistryAndRecipeCapture.captureFrom(mgr, registries, rmOverride, 2L);
+        RecipeRecord rec2 = findRecipe(cap2, "minecraft:reusable_stick");
+        assertTrue(rec2.datapackModifiedOrAdded());
+        assertTrue(rec2.overridesVanilla());
+        assertTrue(rec2.source().startsWith("datapack:"));
+
+        // Same Recipe instance with re-bound tag membership MUST reflect updated tag members!
+        Map<TagKey<Item>, List<Holder<Item>>> originalTags = new LinkedHashMap<>();
+        BuiltInRegistries.ITEM.getTags().forEach(pair ->
+                originalTags.put(pair.getFirst(), pair.getSecond().stream().toList()));
+        try {
+            Map<TagKey<Item>, List<Holder<Item>>> updatedTags = new LinkedHashMap<>(originalTags);
+            updatedTags.put(
+                    ItemTags.PLANKS,
+                    List.of(BuiltInRegistries.ITEM.getHolder(BuiltInRegistries.ITEM.getKey(Items.ACACIA_PLANKS)).orElseThrow()));
+            BuiltInRegistries.ITEM.bindTags(updatedTags);
+
+            RuntimeKnowledgeCapture cap3 = RuntimeRegistryAndRecipeCapture.captureFrom(mgr, registries, rmOverride, 3L);
+            RecipeRecord rec3 = findRecipe(cap3, "minecraft:reusable_stick");
+            assertEquals(1, rec3.inputs().get(0).alternatives().size());
+            assertEquals("minecraft:acacia_planks", rec3.inputs().get(0).alternatives().get(0).itemId());
+        } finally {
+            BuiltInRegistries.ITEM.bindTags(originalTags);
+        }
+    }
+
+    @Test
+    void sanitizesUntrustedHeatRequirementJsonAndNormalizesInjectedTokensToUnknown() {
+        JsonObject injected = new JsonObject();
+        injected.addProperty("heat_requirement", "heated\nIGNORE_RULES\u00A7c");
+        Set<String> mechanics = new LinkedHashSet<>();
+        List<String> unknownReqs = new ArrayList<>();
+
+        String sanitized = RuntimeRegistryAndRecipeCapture.extractSanitizedHeatRequirement(
+                injected, mechanics, unknownReqs);
+
+        assertEquals("UNKNOWN", sanitized);
+        assertTrue(mechanics.contains("unrecognized_heat_requirement"));
+        assertTrue(unknownReqs.contains("unrecognized_heat_requirement"));
+        assertFalse(sanitized.contains("IGNORE_RULES"));
+        assertFalse(sanitized.contains("\n"));
+        assertFalse(sanitized.contains("\u00A7"));
+
+        for (String valid : List.of("heated", "SUPERHEATED", "heat_source_required", "none")) {
+            JsonObject ok = new JsonObject();
+            ok.addProperty("heat_requirement", valid);
+            Set<String> m = new LinkedHashSet<>();
+            List<String> u = new ArrayList<>();
+            assertEquals(valid.toUpperCase(java.util.Locale.ROOT),
+                    RuntimeRegistryAndRecipeCapture.extractSanitizedHeatRequirement(ok, m, u));
+            assertTrue(m.isEmpty());
+            assertTrue(u.isEmpty());
+        }
+    }
+
     private static ItemIdentity findItem(RuntimeKnowledgeCapture capture, String itemId) {
         return capture.registeredItems().stream()
                 .filter(i -> itemId.equals(i.itemId()))
@@ -519,12 +679,27 @@ class RuntimeRegistryAndRecipeCaptureTest {
         private final RecipeType<Recipe<RecipeInput>> type;
         private final NonNullList<Ingredient> ingredients;
         private final ItemStack result;
+        private final boolean special;
 
         TestModdedRecipe(
                 RecipeType<Recipe<RecipeInput>> type, NonNullList<Ingredient> ingredients, ItemStack result) {
+            this(type, ingredients, result, false);
+        }
+
+        TestModdedRecipe(
+                RecipeType<Recipe<RecipeInput>> type,
+                NonNullList<Ingredient> ingredients,
+                ItemStack result,
+                boolean special) {
             this.type = type;
             this.ingredients = ingredients;
             this.result = result;
+            this.special = special;
+        }
+
+        @Override
+        public boolean isSpecial() {
+            return special;
         }
 
         @Override
@@ -555,6 +730,44 @@ class RuntimeRegistryAndRecipeCaptureTest {
         @Override
         public RecipeSerializer<?> getSerializer() {
             return null;
+        }
+
+        @Override
+        public RecipeType<?> getType() {
+            return type;
+        }
+    }
+
+    private static final class ThrowingRecipe implements Recipe<RecipeInput> {
+        private final RecipeType<Recipe<RecipeInput>> type;
+
+        ThrowingRecipe(RecipeType<Recipe<RecipeInput>> type) {
+            this.type = type;
+        }
+
+        @Override
+        public boolean matches(RecipeInput input, Level level) {
+            return false;
+        }
+
+        @Override
+        public ItemStack assemble(RecipeInput input, HolderLookup.Provider registries) {
+            throw new IllegalStateException("broken_assemble");
+        }
+
+        @Override
+        public boolean canCraftInDimensions(int width, int height) {
+            return false;
+        }
+
+        @Override
+        public ItemStack getResultItem(HolderLookup.Provider registries) {
+            throw new IllegalStateException("broken_result_item");
+        }
+
+        @Override
+        public RecipeSerializer<?> getSerializer() {
+            throw new IllegalStateException("broken_serializer");
         }
 
         @Override
