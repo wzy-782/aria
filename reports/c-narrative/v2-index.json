@@ -1,0 +1,220 @@
+{
+  "index_version": "v2-sample-0.1",
+  "baseline_commit": "30363f3fce92d64a106391eed2f660282293e095",
+  "delivery_policy": {
+    "player_read_or_reply_required_for_delivery": false,
+    "skippable_without_penalty": true,
+    "physical_item_rewards": false,
+    "single_companion_per_save": true
+  },
+  "materials": [
+    {
+      "id": "v2.oscar.01",
+      "file": "letters/oscar_retirement.md",
+      "anchor": "v2-oscar-01",
+      "audience": "shared",
+      "series": "oscar_retirement",
+      "order": 1,
+      "requires_received": [],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.2",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.7",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-05-Narrative.md#5.2",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-05-Narrative.md#5.10"
+      ]
+    },
+    {
+      "id": "v2.oscar.02",
+      "file": "letters/oscar_retirement.md",
+      "anchor": "v2-oscar-02",
+      "audience": "shared",
+      "series": "oscar_retirement",
+      "order": 2,
+      "requires_received": [
+        "v2.oscar.01"
+      ],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.7",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-00-Worldbuilding.md#附录 A",
+        "input/Aria-Module-05-Narrative.md#5.2",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-05-Narrative.md#5.10"
+      ]
+    },
+    {
+      "id": "v2.oscar.03",
+      "file": "letters/oscar_retirement.md",
+      "anchor": "v2-oscar-03",
+      "audience": "shared",
+      "series": "oscar_retirement",
+      "order": 3,
+      "requires_received": [
+        "v2.oscar.02"
+      ],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.7",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-05-Narrative.md#5.2",
+        "input/Aria-Module-05-Narrative.md#5.3",
+        "input/Aria-Module-05-Narrative.md#5.8"
+      ]
+    },
+    {
+      "id": "v2.oscar.04",
+      "file": "letters/oscar_retirement.md",
+      "anchor": "v2-oscar-04",
+      "audience": "shared",
+      "series": "oscar_retirement",
+      "order": 4,
+      "requires_received": [
+        "v2.oscar.03"
+      ],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.4",
+        "input/Aria-Module-00-Worldbuilding.md#0.7",
+        "input/Aria-Module-00-Worldbuilding.md#0.8",
+        "input/Aria-Module-05-Narrative.md#5.2",
+        "input/Aria-Module-05-Narrative.md#5.8"
+      ]
+    },
+    {
+      "id": "v2.oscar.05",
+      "file": "letters/oscar_retirement.md",
+      "anchor": "v2-oscar-05",
+      "audience": "shared",
+      "series": "oscar_retirement",
+      "order": 5,
+      "requires_received": [
+        "v2.oscar.04"
+      ],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.7",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-05-Narrative.md#5.2",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-05-Narrative.md#5.10"
+      ]
+    },
+    {
+      "id": "v2.ember.01",
+      "file": "letters/ember_letters.md",
+      "anchor": "v2-ember-01",
+      "audience": "ember",
+      "series": "ember_family_letters",
+      "order": 1,
+      "requires_received": [],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.2",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.9",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-01-Characters.md#1.3",
+        "input/Aria-Module-01-Characters.md#1.5",
+        "input/Aria-Module-05-Narrative.md#5.4",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-05-Narrative.md#5.10"
+      ]
+    },
+    {
+      "id": "v2.ember.02",
+      "file": "letters/ember_letters.md",
+      "anchor": "v2-ember-02",
+      "audience": "ember",
+      "series": "ember_family_letters",
+      "order": 2,
+      "requires_received": [
+        "v2.ember.01"
+      ],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.2",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.9",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-01-Characters.md#1.3",
+        "input/Aria-Module-01-Characters.md#1.5",
+        "input/Aria-Module-05-Narrative.md#5.3",
+        "input/Aria-Module-05-Narrative.md#5.4",
+        "input/Aria-Module-05-Narrative.md#5.8"
+      ]
+    },
+    {
+      "id": "v2.ember.03",
+      "file": "letters/ember_letters.md",
+      "anchor": "v2-ember-03",
+      "audience": "ember",
+      "series": "ember_family_letters",
+      "order": 3,
+      "requires_received": [
+        "v2.ember.02"
+      ],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.2",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.9",
+        "input/Aria-Module-00-Worldbuilding.md#0.11",
+        "input/Aria-Module-01-Characters.md#1.3",
+        "input/Aria-Module-01-Characters.md#1.5",
+        "input/Aria-Module-05-Narrative.md#5.3",
+        "input/Aria-Module-05-Narrative.md#5.4",
+        "input/Aria-Module-05-Narrative.md#5.8"
+      ]
+    },
+    {
+      "id": "v2.curio.01",
+      "file": "letters/independent_curios.md",
+      "anchor": "v2-curio-01",
+      "audience": "shared",
+      "series": "independent_curios",
+      "order": 1,
+      "requires_received": [],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.1",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.8",
+        "input/Aria-Module-05-Narrative.md#5.5",
+        "input/Aria-Module-05-Narrative.md#5.6",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-05-Narrative.md#5.10"
+      ]
+    },
+    {
+      "id": "v2.curio.02",
+      "file": "letters/independent_curios.md",
+      "anchor": "v2-curio-02",
+      "audience": "shared",
+      "series": "independent_curios",
+      "order": 2,
+      "requires_received": [],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.1",
+        "input/Aria-Module-00-Worldbuilding.md#0.6",
+        "input/Aria-Module-00-Worldbuilding.md#0.8",
+        "input/Aria-Module-05-Narrative.md#5.5",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-05-Narrative.md#5.10"
+      ]
+    },
+    {
+      "id": "v2.curio.03",
+      "file": "letters/independent_curios.md",
+      "anchor": "v2-curio-03",
+      "audience": "shared",
+      "series": "independent_curios",
+      "order": 3,
+      "requires_received": [],
+      "source_sections": [
+        "input/Aria-Module-00-Worldbuilding.md#0.1",
+        "input/Aria-Module-00-Worldbuilding.md#0.8",
+        "input/Aria-Module-01-Characters.md#1.4",
+        "input/Aria-Module-05-Narrative.md#5.5",
+        "input/Aria-Module-05-Narrative.md#5.8",
+        "input/Aria-Module-05-Narrative.md#5.10"
+      ]
+    }
+  ]
+}
