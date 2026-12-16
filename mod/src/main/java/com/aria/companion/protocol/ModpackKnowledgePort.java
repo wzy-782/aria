@@ -70,6 +70,18 @@ public interface ModpackKnowledgePort {
 
     KnowledgeMetrics getMetrics();
 
+    default List<InstalledModMetadata> listInstalledMods() {
+        return List.of();
+    }
+
+    default java.util.Optional<InstalledModMetadata> findInstalledMod(String modId) {
+        return java.util.Optional.empty();
+    }
+
+    default ModOwnershipResolution resolveObjectOwnership(String namespaceOrId, String optionalModuleHint) {
+        return ModOwnershipResolution.unknown("mod_catalog_unavailable");
+    }
+
     record ItemLookupResult(
             DataFreshness freshness,
             CompletenessInfo completeness,

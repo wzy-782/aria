@@ -6,6 +6,7 @@ import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.ContainerIdentity;
 import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.ExplorationObservationPort;
 import com.aria.companion.protocol.InventoryAwarenessPort;
 import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.MainHandCaptureResult;
@@ -102,12 +103,15 @@ public final class GameEventCapture {
     private volatile MinecraftServer activeServer;
     private volatile InventoryAwarenessPort inventoryAwarenessPort;
     private volatile ModpackKnowledgePort modpackKnowledgePort;
+    private volatile ExplorationObservationPort explorationObservationPort;
+    private volatile ExplorationObservationRecorder explorationRecorder;
     private volatile Consumer<RuntimeKnowledgeCapture> knowledgeCaptureListener;
     private volatile RuntimeKnowledgeCapture latestKnowledgeCapture;
     private volatile RecipeManager lastCapturedRecipeManager;
     private volatile int lastCapturedTick = -1;
     private volatile String lastCaptureCause = "";
     private int tickCounter = 0;
+    private int explorationTickCounter = 0;
 
     public GameEventCapture(AriaBridgeService bridgeService) {
         this.bridgeService = Objects.requireNonNull(bridgeService, "bridgeService");
@@ -138,6 +142,24 @@ public final class GameEventCapture {
 
     public ModpackKnowledgePort getModpackKnowledgePort() {
         return modpackKnowledgePort;
+    }
+
+    /**
+     * Optional Lead integration hook for Team B bounded save/player-scoped exploration observations.
+     */
+    public void setExplorationObservationPort(ExplorationObservationPort explorationObservationPort) {
+        this.explorationObservationPort = explorationObservationPort;
+        this.explorationRecorder = explorationObservationPort == null
+                ? null
+                : new ExplorationObservationRecorder(explorationObservationPort, true);
+    }
+
+    public ExplorationObservationPort getExplorationObservationPort() {
+        return explorationObservationPort;
+    }
+
+    public ExplorationObservationRecorder getExplorationRecorder() {
+        return explorationRecorder;
     }
 
     /**
@@ -368,6 +390,14 @@ public final class GameEventCapture {
         observedContainerIdentitiesByPlayer.remove(player.getUUID());
         observedTradesByPlayer.remove(player.getUUID());
         bridgeService.onSessionStarted(session);
+        ExplorationObservationRecorder expRecorder = this.explorationRecorder;
+        if (expRecorder != null) {
+            try {
+                expRecorder.onPlayerLoggedIn(player, session);
+            } catch (Throwable ex) {
+                LOGGER.debug("Exploration login capture skipped: {}", ex.getMessage());
+            }
+        }
 
         // Ensure companion exists once on first join and deduplicate if any extra copies exist.
         Optional<AriaCompanionEntity> existing =
@@ -405,6 +435,14 @@ public final class GameEventCapture {
                 bridgeService.onSessionEnded();
             }
         }
+        ExplorationObservationRecorder expRecorder = this.explorationRecorder;
+        if (expRecorder != null) {
+            try {
+                expRecorder.onPlayerLoggedOut(player.getUUID());
+            } catch (Throwable ignored) {
+                // Safe cleanup.
+            }
+        }
     }
 
     private void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
@@ -431,6 +469,14 @@ public final class GameEventCapture {
             bridgeService.enqueueEvent(evt);
         }
         recordRecentChange(player.getUUID(), "entered " + toDim);
+        ExplorationObservationRecorder expRecorder = this.explorationRecorder;
+        if (expRecorder != null) {
+            try {
+                expRecorder.recordCurrentPlayerArea(player, session);
+            } catch (Throwable ex) {
+                LOGGER.debug("Exploration dimension capture skipped: {}", ex.getMessage());
+            }
+        }
 
         MinecraftServer server = player.serverLevel().getServer();
         AriaWorldData worldData = AriaWorldData.get(server);
@@ -470,6 +516,14 @@ public final class GameEventCapture {
             bridgeService.enqueueEvent(evt);
         }
         recordRecentChange(player.getUUID(), "picked up " + itemId + " x" + pickedCount);
+        ExplorationObservationRecorder expRecorder = this.explorationRecorder;
+        if (expRecorder != null) {
+            try {
+                expRecorder.recordItemPickup(player, session, original);
+            } catch (Throwable ex) {
+                LOGGER.debug("Exploration pickup capture skipped: {}", ex.getMessage());
+            }
+        }
     }
 
     private void onLivingDeath(LivingDeathEvent event) {
@@ -520,6 +574,14 @@ public final class GameEventCapture {
             bridgeService.enqueueEvent(evt);
         }
         recordRecentChange(player.getUUID(), "died from " + msgId);
+        ExplorationObservationRecorder expRecorder = this.explorationRecorder;
+        if (expRecorder != null && source != null && source.getEntity() != null) {
+            try {
+                expRecorder.recordEntityEncounter(player, session, source.getEntity());
+            } catch (Throwable ex) {
+                LOGGER.debug("Exploration entity encounter skipped: {}", ex.getMessage());
+            }
+        }
     }
 
     private void onContainerOpen(PlayerContainerEvent.Open event) {
@@ -780,6 +842,22 @@ public final class GameEventCapture {
     }
 
     private void onServerTickPost(ServerTickEvent.Post event) {
+        ExplorationObservationRecorder expRecorder = this.explorationRecorder;
+        MinecraftServer server = this.activeServer;
+        if (expRecorder != null && server != null && ++explorationTickCounter >= 20) {
+            explorationTickCounter = 0;
+            int tick = server.getTickCount();
+            try {
+                for (ServerPlayer online : server.getPlayerList().getPlayers()) {
+                    SessionContext sess = playerSessions.get(online.getUUID());
+                    if (sess != null) {
+                        expRecorder.maybeRecordPlayerAreaOnTick(online, sess, tick);
+                    }
+                }
+            } catch (Throwable ex) {
+                LOGGER.debug("Exploration tick check skipped: {}", ex.getMessage());
+            }
+        }
         if (bridgeService.isNativeJavaMode()) {
             return;
         }
@@ -1034,7 +1112,16 @@ public final class GameEventCapture {
                                     MainHandCaptureResult.unavailable("player_offline"));
                         }
                         TurnGameContextCapture captured =
-                                SnapshotCapture.captureTurnContextOnServerThread(player, session);
+                                SnapshotCapture.captureTurnContextOnServerThread(
+                                        player, session, modpackKnowledgePort);
+                        ExplorationObservationRecorder expRecorder = explorationRecorder;
+                        if (expRecorder != null) {
+                            try {
+                                expRecorder.recordTurnContextPerception(player, session, captured);
+                            } catch (Throwable ex) {
+                                LOGGER.debug("Exploration turn perception skipped: {}", ex.getMessage());
+                            }
+                        }
                         InventoryAwarenessPort invPort = inventoryAwarenessPort;
                         if (invPort != null) {
                             try {

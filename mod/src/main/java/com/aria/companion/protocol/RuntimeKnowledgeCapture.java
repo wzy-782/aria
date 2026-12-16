@@ -16,7 +16,29 @@ public record RuntimeKnowledgeCapture(
         List<RecipeRecord> loadedRecipes,
         List<String> unsupportedCategories,
         boolean complete,
-        List<String> unknownReasons) {
+        List<String> unknownReasons,
+        List<InstalledModMetadata> installedMods) {
+
+    public RuntimeKnowledgeCapture(
+            long generation,
+            long capturedAtMs,
+            List<ItemIdentity> registeredItems,
+            Map<String, List<String>> tagToItemIds,
+            List<RecipeRecord> loadedRecipes,
+            List<String> unsupportedCategories,
+            boolean complete,
+            List<String> unknownReasons) {
+        this(
+                generation,
+                capturedAtMs,
+                registeredItems,
+                tagToItemIds,
+                loadedRecipes,
+                unsupportedCategories,
+                complete,
+                unknownReasons,
+                List.of());
+    }
 
     public RuntimeKnowledgeCapture {
         generation = Math.max(0L, generation);
@@ -37,6 +59,7 @@ public record RuntimeKnowledgeCapture(
         loadedRecipes = loadedRecipes == null ? List.of() : List.copyOf(loadedRecipes);
         unsupportedCategories = unsupportedCategories == null ? List.of() : List.copyOf(unsupportedCategories);
         unknownReasons = unknownReasons == null ? List.of() : List.copyOf(unknownReasons);
+        installedMods = installedMods == null ? List.of() : List.copyOf(installedMods);
     }
 
     public static RuntimeKnowledgeCapture empty(long generation, String reason) {

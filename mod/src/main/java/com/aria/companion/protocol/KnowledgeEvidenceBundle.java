@@ -31,7 +31,10 @@ public record KnowledgeEvidenceBundle(
         boolean hasUnknownVisibilityProgression,
         List<String> unsupportedMechanicsNotes,
         List<String> unknownReasons,
-        List<String> contextNotices) {
+        List<String> contextNotices,
+        List<PerceivedObjectSnapshot> perceivedObjects,
+        List<ExternalKnowledgeLookupDescriptor> externalLookupDescriptors,
+        List<ExplorationObservation> explorationObservations) {
 
     public static final int MAX_MATCHED_ITEMS = 8;
     public static final int MAX_RECIPES = 8;
@@ -40,6 +43,46 @@ public record KnowledgeEvidenceBundle(
     public static final int MAX_ITEM_COUNTS = 12;
     public static final int MAX_RELEVANT_CONTAINERS = 4;
     public static final int MAX_PUBLIC_PROGRESSION = 6;
+    public static final int MAX_PERCEIVED_OBJECTS = 4;
+    public static final int MAX_EXTERNAL_LOOKUPS = 4;
+    public static final int MAX_EXPLORATION_OBSERVATIONS = 8;
+
+    public KnowledgeEvidenceBundle(
+            String queryKind,
+            String resolvedSubjectId,
+            DataFreshness dataFreshness,
+            CompletenessInfo completeness,
+            List<ItemIdentity> matchedItems,
+            List<RecipeRecord> recipes,
+            List<ItemUsageEntry> usages,
+            List<MaterialShortfallEntry> shortfalls,
+            List<AggregatedItemCount> relevantItemCounts,
+            List<ObservedContainerRecord> relevantContainers,
+            List<ProgressionEntry> publicProgression,
+            boolean hasUnknownVisibilityProgression,
+            List<String> unsupportedMechanicsNotes,
+            List<String> unknownReasons,
+            List<String> contextNotices) {
+        this(
+                queryKind,
+                resolvedSubjectId,
+                dataFreshness,
+                completeness,
+                matchedItems,
+                recipes,
+                usages,
+                shortfalls,
+                relevantItemCounts,
+                relevantContainers,
+                publicProgression,
+                hasUnknownVisibilityProgression,
+                unsupportedMechanicsNotes,
+                unknownReasons,
+                contextNotices,
+                List.of(),
+                List.of(),
+                List.of());
+    }
 
     public KnowledgeEvidenceBundle {
         queryKind = (queryKind == null || queryKind.isBlank()) ? "GENERAL_MODPACK" : queryKind.trim();
@@ -79,6 +122,18 @@ public record KnowledgeEvidenceBundle(
                 : List.copyOf(unsupportedMechanicsNotes);
         unknownReasons = unknownReasons == null ? List.of() : List.copyOf(unknownReasons);
         contextNotices = contextNotices == null ? List.of() : List.copyOf(contextNotices);
+        perceivedObjects = boundList(perceivedObjects, MAX_PERCEIVED_OBJECTS);
+        externalLookupDescriptors = boundList(externalLookupDescriptors, MAX_EXTERNAL_LOOKUPS);
+
+        List<ExplorationObservation> filteredObs = new ArrayList<>();
+        if (explorationObservations != null) {
+            for (ExplorationObservation obs : explorationObservations) {
+                if (obs != null && obs.isPublic() && filteredObs.size() < MAX_EXPLORATION_OBSERVATIONS) {
+                    filteredObs.add(obs);
+                }
+            }
+        }
+        explorationObservations = List.copyOf(filteredObs);
     }
 
     private static <T> List<T> boundList(List<T> source, int max) {

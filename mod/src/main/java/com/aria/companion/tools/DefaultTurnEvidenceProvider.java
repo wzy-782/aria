@@ -9,7 +9,16 @@ import com.aria.companion.protocol.InformationVisibilityPolicy;
 import com.aria.companion.protocol.IngredientAlternative;
 import com.aria.companion.protocol.InventoryAwarenessPort;
 import com.aria.companion.protocol.InventoryEvidenceSnapshot;
+import com.aria.companion.protocol.ExplorationObservation;
+import com.aria.companion.protocol.ExplorationObservationPort;
+import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
+import com.aria.companion.protocol.ExternalKnowledgeLookupPort;
+import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.ItemIdentity;
+import com.aria.companion.protocol.ModOwnershipResolution;
+import com.aria.companion.protocol.OwnershipConfidence;
+import com.aria.companion.protocol.PerceivedObjectKind;
+import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.ItemUsageEntry;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
@@ -65,17 +74,20 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
     }
 
     private static final int MAX_RECIPES_FOR_SHORTFALL = 4;
+    private static final int MAX_WIRE_NOTICE_CHARS = 140;
 
     private final ModpackKnowledgePort knowledgePort;
     private final InventoryAwarenessPort inventoryPort;
     private final InformationVisibilityPolicy visibilityPolicy;
     private final ProgressionSupplier progressionSupplier;
+    private final ExternalKnowledgeLookupPort externalLookupPort;
+    private final ExplorationObservationPort explorationPort;
 
     public DefaultTurnEvidenceProvider(
             ModpackKnowledgePort knowledgePort,
             InventoryAwarenessPort inventoryPort,
             InformationVisibilityPolicy visibilityPolicy) {
-        this(knowledgePort, inventoryPort, visibilityPolicy, (s, m, c) -> List.of());
+        this(knowledgePort, inventoryPort, visibilityPolicy, (s, m, c) -> List.of(), null, null);
     }
 
     public DefaultTurnEvidenceProvider(
@@ -83,10 +95,24 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             InventoryAwarenessPort inventoryPort,
             InformationVisibilityPolicy visibilityPolicy,
             ProgressionSupplier progressionSupplier) {
+        this(knowledgePort, inventoryPort, visibilityPolicy, progressionSupplier, null, null);
+    }
+
+    public DefaultTurnEvidenceProvider(
+            ModpackKnowledgePort knowledgePort,
+            InventoryAwarenessPort inventoryPort,
+            InformationVisibilityPolicy visibilityPolicy,
+            ProgressionSupplier progressionSupplier,
+            ExternalKnowledgeLookupPort externalLookupPort,
+            ExplorationObservationPort explorationPort) {
         this.knowledgePort = Objects.requireNonNull(knowledgePort, "knowledgePort");
         this.inventoryPort = Objects.requireNonNull(inventoryPort, "inventoryPort");
         this.visibilityPolicy = Objects.requireNonNull(visibilityPolicy, "visibilityPolicy");
         this.progressionSupplier = progressionSupplier == null ? (s, m, c) -> List.of() : progressionSupplier;
+        this.externalLookupPort = externalLookupPort == null
+                ? new DefaultExternalKnowledgeLookupService()
+                : externalLookupPort;
+        this.explorationPort = explorationPort;
     }
 
     public static DefaultTurnEvidenceProvider withSessionProgression(
@@ -128,22 +154,47 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 ? TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("game_context_null"))
                 : gameContext;
         QuestionAnalysis analysis = QuestionAnalyzer.analyze(playerMessage, knowledgePort);
+        ObjectTargetingResolver.TargetingAnalysis targetingAnalysis =
+                ObjectTargetingResolver.analyze(playerMessage, knowledgePort);
+        boolean useTargetingFlow = shouldUseTargetingFlow(analysis, targetingAnalysis, playerMessage, ctx);
+        String bundleQueryKind = useTargetingFlow
+                ? targetingAnalysis.compatibleQueryKind()
+                : analysis.kind().name();
 
-        EvidenceAccumulator acc = new EvidenceAccumulator(analysis.kind().name(), ctx.capturedAtMs());
+        EvidenceAccumulator acc = new EvidenceAccumulator(bundleQueryKind, ctx.capturedAtMs());
         gatherProgression(session, playerMessage, ctx, acc);
 
-        switch (analysis.kind()) {
-            case HELD_ITEM -> resolveHeldItem(session, ctx, analysis, acc);
-            case ITEM_USES -> resolveItemUses(session, ctx, analysis, acc);
-            case CRAFTING_RECIPE -> resolveCraftingOrShortfall(session, ctx, analysis, acc, true);
-            case MATERIAL_SHORTFALL -> resolveCraftingOrShortfall(session, ctx, analysis, acc, false);
-            case ITEM_COUNT -> resolveItemCount(session, ctx, analysis, acc);
-            case CHEST_CONTENTS -> resolveChestContents(session, ctx, acc);
-            case MACHINE_PROCESSING -> resolveMachineProcessing(session, ctx, analysis, acc);
-            case PROCESS_HEATING -> resolveProcessHeating(session, ctx, playerMessage, analysis, acc);
-            case OUTPUT_PROBABILITY -> resolveOutputProbability(session, ctx, analysis, acc);
-            case RECIPE_DIAGNOSIS -> resolveRecipeDiagnosis(session, ctx, analysis, acc);
-            case GENERAL_MODPACK -> resolveGeneral(session, ctx, analysis, acc);
+        if (useTargetingFlow) {
+            resolveObjectTargeting(session, ctx, playerMessage, analysis, targetingAnalysis, acc);
+        } else {
+            switch (analysis.kind()) {
+                case HELD_ITEM -> resolveHeldItem(session, ctx, analysis, acc);
+                case ITEM_USES -> {
+                    resolveItemUses(session, ctx, analysis, acc);
+                    enrichSubjectPerceptionAndLookup(ctx, acc, "item_uses");
+                }
+                case CRAFTING_RECIPE -> {
+                    resolveCraftingOrShortfall(session, ctx, analysis, acc, true);
+                    if (acc.recipes.isEmpty() && !acc.resolvedSubjectId.isEmpty() && !acc.resolvedSubjectId.startsWith("#")) {
+                        attachExternalLookupForSubject(ctx, acc.resolvedSubjectId, "missing_local_recipe", acc);
+                    }
+                }
+                case MATERIAL_SHORTFALL -> resolveCraftingOrShortfall(session, ctx, analysis, acc, false);
+                case ITEM_COUNT -> resolveItemCount(session, ctx, analysis, acc);
+                case CHEST_CONTENTS -> resolveChestContents(session, ctx, acc);
+                case MACHINE_PROCESSING -> {
+                    resolveMachineProcessing(session, ctx, analysis, acc);
+                    enrichSubjectPerceptionAndLookup(ctx, acc, "machine_processing");
+                }
+                case PROCESS_HEATING -> resolveProcessHeating(session, ctx, playerMessage, analysis, acc);
+                case OUTPUT_PROBABILITY -> resolveOutputProbability(session, ctx, analysis, acc);
+                case RECIPE_DIAGNOSIS -> resolveRecipeDiagnosis(session, ctx, analysis, acc);
+                case GENERAL_MODPACK -> resolveGeneral(session, playerMessage, ctx, analysis, acc);
+            }
+        }
+
+        if (shouldAttachExplorationObservations(playerMessage, analysis, targetingAnalysis)) {
+            attachExplorationObservations(session, playerMessage, ctx, acc);
         }
 
         KnowledgeEvidenceBundle rawBundle = acc.build();
@@ -338,35 +389,34 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 anyModdedOrPartial = true;
             }
             RecipeProcessMetadata meta = recipe.processMetadata();
-            if (RecipeProcessMetadata.METHOD_FALLBACK_MIXED.equals(meta.extractionMethod())
-                    || RecipeProcessMetadata.METHOD_UNSUPPORTED_SCHEMA.equals(meta.extractionMethod())
-                    || meta.unknownRequirements().contains("heat_requirement")) {
+            if (hasUnknownHeatRequirement(recipe)) {
                 anyUnknownHeat = true;
             }
             String heat = meta.heatRequirement();
-            if (RecipeProcessMetadata.HEAT_SUPERHEATED.equals(heat)) {
+            if (RecipeProcessMetadata.HEAT_SUPERHEATED.equalsIgnoreCase(heat)) {
                 anySuperheated = true;
-            } else if (RecipeProcessMetadata.HEAT_HEATED.equals(heat)) {
+            } else if (RecipeProcessMetadata.HEAT_HEATED.equalsIgnoreCase(heat)) {
                 anyHeated = true;
-            } else if (RecipeProcessMetadata.HEAT_BLOCK_SOURCE.equals(heat)) {
+            } else if (RecipeProcessMetadata.HEAT_BLOCK_SOURCE.equalsIgnoreCase(heat)) {
                 anyHeatSource = true;
             }
             for (RecipeStageSpec stage : meta.stages()) {
+                if (stage == null) {
+                    continue;
+                }
                 String sh = stage.heatRequirement();
-                if (RecipeProcessMetadata.HEAT_SUPERHEATED.equals(sh)) {
+                if (RecipeProcessMetadata.HEAT_SUPERHEATED.equalsIgnoreCase(sh)) {
                     anySuperheated = true;
-                } else if (RecipeProcessMetadata.HEAT_HEATED.equals(sh)) {
+                } else if (RecipeProcessMetadata.HEAT_HEATED.equalsIgnoreCase(sh)) {
                     anyHeated = true;
-                } else if (RecipeProcessMetadata.HEAT_BLOCK_SOURCE.equals(sh)) {
+                } else if (RecipeProcessMetadata.HEAT_BLOCK_SOURCE.equalsIgnoreCase(sh)) {
                     anyHeatSource = true;
                 }
             }
         }
 
-        if (anyUnknownHeat && !anySuperheated && !anyHeated && !anyHeatSource) {
-            acc.unknownReasons.add("heat_requirement_unknown");
-            acc.contextNotices.add("部分配方未能解析热源字段，热源需求为 UNKNOWN。");
-        } else if (anySuperheated) {
+        boolean anyConfirmedHeat = anySuperheated || anyHeated || anyHeatSource;
+        if (anySuperheated) {
             acc.unknownReasons.add("machine_runtime_heat_state_unknown");
             acc.contextNotices.add("该配方需要超级加热（SUPERHEATED，例如烈焰蛋糕供给烈焰人燃烧室）。当前热源状态与燃料为 UNKNOWN。");
         } else if (anyHeated) {
@@ -375,8 +425,16 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         } else if (anyHeatSource) {
             acc.unknownReasons.add("machine_runtime_heat_state_unknown");
             acc.contextNotices.add("该配方需要下方热源方块（HEAT_SOURCE_REQUIRED，如厨锅下方炉灶/营火）。当前热源摆放状态为 UNKNOWN。");
-        } else {
+        } else if (!anyUnknownHeat) {
             acc.contextNotices.add("已检索配方的热源需求为 NONE（配方结构未要求额外加热条件）。");
+        }
+        if (anyUnknownHeat) {
+            acc.unknownReasons.add("heat_requirement_unknown");
+            if (anyConfirmedHeat) {
+                acc.contextNotices.add("另存在未能解析热源字段的配方或步骤，混合结果中部分热源需求为 UNKNOWN。");
+            } else {
+                acc.contextNotices.add("部分配方未能解析热源字段，热源需求为 UNKNOWN。");
+            }
         }
         if (anyModdedOrPartial) {
             acc.unknownReasons.add("machine_ownership_and_runtime_state_unknown");
@@ -667,6 +725,9 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 best = Math.max(best, heatRank(stage.heatRequirement()));
             }
         }
+        if (best <= 1 && hasUnknownHeatRequirement(recipe)) {
+            best = 1;
+        }
         return best;
     }
 
@@ -674,12 +735,91 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         if (heatRequirement == null || heatRequirement.isEmpty()) {
             return 0;
         }
-        return switch (heatRequirement) {
-            case RecipeProcessMetadata.HEAT_SUPERHEATED -> 3;
-            case RecipeProcessMetadata.HEAT_HEATED -> 2;
-            case RecipeProcessMetadata.HEAT_BLOCK_SOURCE -> 1;
-            default -> 0;
-        };
+        if (RecipeProcessMetadata.HEAT_SUPERHEATED.equalsIgnoreCase(heatRequirement)) {
+            return 4;
+        }
+        if (RecipeProcessMetadata.HEAT_HEATED.equalsIgnoreCase(heatRequirement)) {
+            return 3;
+        }
+        if (RecipeProcessMetadata.HEAT_BLOCK_SOURCE.equalsIgnoreCase(heatRequirement)) {
+            return 2;
+        }
+        if (isUnknownHeatValue(heatRequirement)) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
+     * Returns true when a recipe's heating requirement cannot be safely treated as known {@code NONE}
+     * (fallback/rejected extraction, explicit or stage-level {@code UNKNOWN}/unrecognized heat,
+     * heat-unknown tokens in metadata/mechanics, or empty heat on unsupported/unverified schemas).
+     */
+    private static boolean hasUnknownHeatRequirement(RecipeRecord recipe) {
+        if (recipe == null) {
+            return false;
+        }
+        RecipeProcessMetadata meta = recipe.processMetadata();
+        if (RecipeProcessMetadata.METHOD_FALLBACK_MIXED.equalsIgnoreCase(meta.extractionMethod())
+                || RecipeProcessMetadata.METHOD_UNSUPPORTED_SCHEMA.equalsIgnoreCase(meta.extractionMethod())
+                || RecipeProcessMetadata.METHOD_REJECTED_DYNAMIC.equalsIgnoreCase(meta.extractionMethod())) {
+            return true;
+        }
+        String heat = meta.heatRequirement();
+        if (isUnknownHeatValue(heat)) {
+            return true;
+        }
+        boolean anyStageKnownHeat = false;
+        for (RecipeStageSpec stage : meta.stages()) {
+            if (stage == null) {
+                continue;
+            }
+            String sh = stage.heatRequirement();
+            if (isUnknownHeatValue(sh) || containsUnknownHeatToken(stage.stageNotes())) {
+                return true;
+            }
+            if (!sh.isBlank()) {
+                anyStageKnownHeat = true;
+            }
+        }
+        if (containsUnknownHeatToken(meta.unknownRequirements())
+                || containsUnknownHeatToken(recipe.unsupportedMechanics())) {
+            return true;
+        }
+        return heat.isEmpty()
+                && !anyStageKnownHeat
+                && (recipe.supportLevel() == RecipeSupportLevel.UNSUPPORTED
+                        || !meta.unknownRequirements().isEmpty());
+    }
+
+    private static boolean isUnknownHeatValue(String heat) {
+        if (heat == null || heat.isBlank()) {
+            return false;
+        }
+        return !(RecipeProcessMetadata.HEAT_NONE.equalsIgnoreCase(heat)
+                || RecipeProcessMetadata.HEAT_HEATED.equalsIgnoreCase(heat)
+                || RecipeProcessMetadata.HEAT_SUPERHEATED.equalsIgnoreCase(heat)
+                || RecipeProcessMetadata.HEAT_BLOCK_SOURCE.equalsIgnoreCase(heat));
+    }
+
+    private static boolean containsUnknownHeatToken(List<String> tokens) {
+        if (tokens == null || tokens.isEmpty()) {
+            return false;
+        }
+        for (String token : tokens) {
+            if (token == null || token.isBlank()) {
+                continue;
+            }
+            String low = token.trim().toLowerCase(Locale.ROOT);
+            if (low.contains("heat_requirement")
+                    || low.contains("heat_unknown")
+                    || low.contains("unknown_heat")
+                    || low.contains("malformed_sequence_step_heat")
+                    || low.contains("malformed_create_heat")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean hasProbabilisticOrDynamicOutput(RecipeRecord recipe) {
@@ -958,6 +1098,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
 
     private void resolveGeneral(
             SessionContext session,
+            String playerMessage,
             TurnGameContextCapture ctx,
             QuestionAnalysis analysis,
             EvidenceAccumulator acc) {
@@ -978,7 +1119,734 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         absorbUsageResult(usages, acc);
         if (!resolvedId.startsWith("#")) {
             attachInventoryCountsForTargets(session, ctx, List.of(resolvedId), Map.of(), acc);
+            if (!acc.matchedItems.isEmpty() || resolvedId.contains(":")) {
+                enrichSubjectPerceptionAndLookup(ctx, acc, "general_query");
+            }
         }
+        if (acc.matchedItems.isEmpty() && acc.recipes.isEmpty() && acc.usages.isEmpty()
+                && !resolvedId.isEmpty() && resolvedId.contains(":")
+                && !isExplorationOrAdviceText(playerMessage)) {
+            acc.unknownReasons.add("not_in_local_item_registry");
+            acc.hasUnknownSignal = true;
+            attachExternalLookupForSubject(ctx, resolvedId, "unregistered_subject_lookup", acc);
+        }
+    }
+
+    private static boolean shouldUseTargetingFlow(
+            QuestionAnalysis analysis,
+            ObjectTargetingResolver.TargetingAnalysis targetingAnalysis,
+            String playerMessage,
+            TurnGameContextCapture ctx) {
+        if (targetingAnalysis == null) {
+            return false;
+        }
+        ObjectTargetingResolver.TargetingIntent intent = targetingAnalysis.intent();
+        if (intent == ObjectTargetingResolver.TargetingIntent.NON_TARGETING
+                || intent == ObjectTargetingResolver.TargetingIntent.MACHINE_PROCESSING) {
+            return false;
+        }
+        // Preserve J3 ITEM_USES resolution on legacy 16-arg TurnGameContextCapture fixtures
+        // lacking live PerceivedObjectSnapshot captures when asking generic "这个有什么用？".
+        if (analysis.kind() == QuestionAnalysis.QueryKind.ITEM_USES
+                && intent == ObjectTargetingResolver.TargetingIntent.OBJECT_USES
+                && targetingAnalysis.scope() == ObjectTargetingResolver.TargetingScope.AMBIGUOUS_DEICTIC
+                && ctx.heldItemPerception() == null
+                && ctx.targetedObjectPerception() == null) {
+            String lower = playerMessage == null ? "" : playerMessage.toLowerCase(Locale.ROOT);
+            if (!lower.contains("what can i do")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void resolveObjectTargeting(
+            SessionContext session,
+            TurnGameContextCapture ctx,
+            String playerMessage,
+            QuestionAnalysis analysis,
+            ObjectTargetingResolver.TargetingAnalysis targetingAnalysis,
+            EvidenceAccumulator acc) {
+        ObjectTargetingResolver.TargetingResolution resolution =
+                ObjectTargetingResolver.resolve(playerMessage, ctx, knowledgePort);
+        switch (resolution.status()) {
+            case RESOLVED_HAND_ITEM, RESOLVED_SIGHT_TARGET -> {
+                PerceivedObjectSnapshot enriched = enrichSnapshotOwnership(resolution.primaryTarget());
+                if (enriched == null || !enriched.isValidTarget()) {
+                    acc.forceUnknown("object_perception", "target_unavailable");
+                    return;
+                }
+                acc.addPerceivedObject(enriched);
+                acc.resolvedSubjectId = enriched.registryId();
+                acc.markVerified(ctx.capturedAtMs(), "object_perception");
+
+                if (!resolution.clarificationPrompt().isEmpty()) {
+                    acc.contextNotices.add(truncateNotice(resolution.clarificationPrompt()));
+                }
+                addOwnershipAndObjectNotices(enriched, targetingAnalysis, acc);
+
+                if (enriched.unknownFields().contains("unopened_loot_container_restricted")) {
+                    acc.unknownReasons.add("unopened_loot_container_restricted");
+                    acc.hasIncompleteSignal = true;
+                }
+                ModOwnershipResolution owner = enriched.ownership();
+                if (owner != null && owner.confidence() == OwnershipConfidence.AMBIGUOUS) {
+                    acc.unknownReasons.add("mod_ownership_ambiguous");
+                    acc.hasIncompleteSignal = true;
+                } else if (owner != null && owner.confidence() == OwnershipConfidence.UNKNOWN) {
+                    acc.unknownReasons.add("mod_ownership_unknown");
+                    acc.hasIncompleteSignal = true;
+                }
+
+                if (enriched.objectKind() == PerceivedObjectKind.ITEM
+                        || enriched.objectKind() == PerceivedObjectKind.BLOCK) {
+                    lookupAndAttachItems(enriched.registryId(), 4, acc);
+                    if (enriched.objectKind() == PerceivedObjectKind.ITEM) {
+                        attachInventoryCountsForTargets(
+                                session, ctx, List.of(enriched.registryId()), Map.of(), acc);
+                    }
+                    if (targetingAnalysis.asksUsesOrCapability()
+                            || targetingAnalysis.intent() == ObjectTargetingResolver.TargetingIntent.OBJECT_USES
+                            || analysis.kind() == QuestionAnalysis.QueryKind.HELD_ITEM
+                            || enriched.objectKind() == PerceivedObjectKind.ITEM) {
+                        ModpackKnowledgePort.UsageQueryResult usageRes = knowledgePort.findItemUses(
+                                enriched.registryId(), true, Math.min(6, KnowledgeEvidenceBundle.MAX_USAGES));
+                        absorbUsageResult(usageRes, acc);
+                    }
+                    if (enriched.objectKind() == PerceivedObjectKind.BLOCK
+                            || (targetingAnalysis.intent() == ObjectTargetingResolver.TargetingIntent.IDENTIFY_OBJECT
+                                    && acc.usages.isEmpty())) {
+                        ModpackKnowledgePort.RecipeQueryResult recipeRes = knowledgePort.findRecipes(
+                                enriched.registryId(), true, Math.min(4, KnowledgeEvidenceBundle.MAX_RECIPES));
+                        if (!recipeRes.recipes().isEmpty()) {
+                            absorbRecipeResult(recipeRes, acc);
+                        }
+                    }
+                }
+
+                attachExternalLookupIfHelpful(enriched, targetingAnalysis, acc);
+            }
+            case AMBIGUOUS_HAND_AND_SIGHT -> {
+                acc.resolvedSubjectId = "";
+                if (!resolution.clarificationPrompt().isEmpty()) {
+                    acc.contextNotices.add(truncateNotice(resolution.clarificationPrompt()));
+                }
+                for (PerceivedObjectSnapshot candidate : resolution.candidates()) {
+                    PerceivedObjectSnapshot enriched = enrichSnapshotOwnership(candidate);
+                    acc.addPerceivedObject(enriched);
+                    if (enriched != null && enriched.isValidTarget() && enriched.objectKind() == PerceivedObjectKind.ITEM) {
+                        lookupAndAttachItems(enriched.registryId(), 2, acc);
+                    }
+                }
+                acc.unknownReasons.addAll(resolution.unknownReasons());
+                if (acc.unknownReasons.isEmpty()) {
+                    acc.unknownReasons.add("target_reference_ambiguous");
+                }
+                acc.hasIncompleteSignal = true;
+            }
+            case TARGET_KIND_MISMATCH -> {
+                acc.resolvedSubjectId = "";
+                if (!resolution.clarificationPrompt().isEmpty()) {
+                    acc.contextNotices.add(truncateNotice(resolution.clarificationPrompt()));
+                }
+                for (PerceivedObjectSnapshot candidate : resolution.candidates()) {
+                    acc.addPerceivedObject(enrichSnapshotOwnership(candidate));
+                }
+                acc.unknownReasons.addAll(resolution.unknownReasons());
+                acc.hasUnknownSignal = true;
+                acc.hasIncompleteSignal = true;
+            }
+            case EMPTY_HAND -> {
+                acc.resolvedSubjectId = "";
+                acc.contextNotices.add("主手已确认为空手（未持有物品）。");
+                acc.markVerified(ctx.capturedAtMs(), "main_hand_capture");
+            }
+            case NO_SIGHT_TARGET, NO_HAND_OR_SIGHT_TARGET -> {
+                acc.resolvedSubjectId = "";
+                if (!resolution.clarificationPrompt().isEmpty()) {
+                    acc.contextNotices.add(truncateNotice(resolution.clarificationPrompt()));
+                }
+                acc.unknownReasons.addAll(resolution.unknownReasons());
+                String primary = resolution.unknownReasons().contains("no_crosshair_target")
+                        ? "no_crosshair_target"
+                        : (resolution.unknownReasons().isEmpty()
+                                ? "no_crosshair_target"
+                                : resolution.unknownReasons().get(0));
+                acc.forceUnknown("crosshair_target", primary);
+            }
+            case UNAVAILABLE -> {
+                acc.resolvedSubjectId = "";
+                if (!resolution.clarificationPrompt().isEmpty()) {
+                    acc.contextNotices.add(truncateNotice(resolution.clarificationPrompt()));
+                }
+                acc.unknownReasons.addAll(resolution.unknownReasons());
+                boolean handMissing = resolution.unknownReasons().contains("main_hand_unknown");
+                String primary = handMissing
+                        ? "main_hand_unknown"
+                        : (resolution.unknownReasons().isEmpty()
+                                ? "target_unavailable"
+                                : resolution.unknownReasons().get(0));
+                acc.forceUnknown(handMissing ? "main_hand_capture" : "crosshair_target", primary);
+            }
+            case RESOLVED_EXPLICIT_SUBJECT, NOT_APPLICABLE -> resolveExplicitTargetSubject(
+                    session, ctx, playerMessage, analysis, targetingAnalysis, acc);
+        }
+    }
+
+    private void resolveExplicitTargetSubject(
+            SessionContext session,
+            TurnGameContextCapture ctx,
+            String playerMessage,
+            QuestionAnalysis analysis,
+            ObjectTargetingResolver.TargetingAnalysis targetingAnalysis,
+            EvidenceAccumulator acc) {
+        String subject = targetingAnalysis.explicitSubjectQuery();
+        if (subject.isEmpty()) {
+            subject = resolveSubjectQuery(ctx, analysis, acc);
+        }
+        if (subject.isEmpty()) {
+            return;
+        }
+        String normSubject = KnowledgeTextNormalizer.normalizeId(subject);
+        String resolvedId = lookupAndResolvePrimarySubject(subject, acc);
+        if (acc.matchedItems.isEmpty() && normSubject.contains(":")) {
+            resolvedId = normSubject;
+        }
+
+        // Check installed mod catalog when asking mod ownership (either for an item id or a mod id).
+        java.util.Optional<InstalledModMetadata> directMod = java.util.Optional.empty();
+        if (targetingAnalysis.intent() == ObjectTargetingResolver.TargetingIntent.MOD_OWNERSHIP) {
+            directMod = knowledgePort.findInstalledMod(subject);
+        }
+
+        if (acc.matchedItems.isEmpty() && !resolvedId.contains(":") && directMod.isPresent()) {
+            InstalledModMetadata mod = directMod.get();
+            acc.resolvedSubjectId = mod.modId();
+            acc.markVerified(ctx.capturedAtMs(), "installed_mod_catalog");
+            acc.contextNotices.add(truncateNotice(formatInstalledModNotice(mod)));
+            if (externalLookupPort instanceof DefaultExternalKnowledgeLookupService defSvc) {
+                defSvc.buildDescriptorForMod(mod, "mod_ownership").ifPresent(acc::addExternalLookup);
+            } else if (externalLookupPort != null) {
+                externalLookupPort.buildDescriptorForMod(mod).ifPresent(acc::addExternalLookup);
+            }
+            return;
+        }
+
+        acc.resolvedSubjectId = resolvedId;
+        ModOwnershipResolution ownership = resolvedId.startsWith("#")
+                ? ModOwnershipResolution.unknown("tag_has_no_single_mod_owner")
+                : knowledgePort.resolveObjectOwnership(resolvedId, "");
+
+        PerceivedObjectSnapshot snapshot = synthesizeSubjectSnapshot(resolvedId, ownership, acc);
+        if (snapshot != null && snapshot.isValidTarget()) {
+            acc.addPerceivedObject(snapshot);
+            addOwnershipAndObjectNotices(snapshot, targetingAnalysis, acc);
+            if (ownership.confidence() == OwnershipConfidence.AMBIGUOUS) {
+                acc.unknownReasons.add("mod_ownership_ambiguous");
+                acc.hasIncompleteSignal = true;
+            } else if (ownership.confidence() == OwnershipConfidence.UNKNOWN) {
+                acc.unknownReasons.add("mod_ownership_unknown");
+                acc.hasIncompleteSignal = true;
+            }
+            attachExternalLookupForSnapshot(
+                    snapshot,
+                    buildLookupHint(targetingAnalysis, acc),
+                    acc);
+        } else if (resolvedId.contains(":") && !resolvedId.startsWith("#")) {
+            acc.unknownReasons.add("not_in_local_item_registry");
+            acc.hasUnknownSignal = true;
+            if (ownership.confidence() == OwnershipConfidence.AMBIGUOUS) {
+                acc.unknownReasons.add("mod_ownership_ambiguous");
+            } else if (ownership.confidence() == OwnershipConfidence.UNKNOWN) {
+                acc.unknownReasons.add("mod_ownership_unknown");
+            }
+            acc.contextNotices.add(truncateNotice(
+                    "本地物品注册表中未找到「" + resolvedId + "」，未推断或伪造其用途或配方。"));
+            attachUnregisteredExternalLookup(resolvedId, ownership, buildLookupHint(targetingAnalysis, acc), acc);
+        }
+
+        if (!resolvedId.startsWith("#") && !acc.matchedItems.isEmpty()) {
+            ModpackKnowledgePort.RecipeQueryResult recipeRes = knowledgePort.findRecipes(
+                    resolvedId, true, Math.min(4, KnowledgeEvidenceBundle.MAX_RECIPES));
+            absorbRecipeResult(recipeRes, acc);
+            ModpackKnowledgePort.UsageQueryResult usageRes = knowledgePort.findItemUses(
+                    resolvedId, true, Math.min(6, KnowledgeEvidenceBundle.MAX_USAGES));
+            absorbUsageResult(usageRes, acc);
+            attachInventoryCountsForTargets(session, ctx, List.of(resolvedId), Map.of(), acc);
+        }
+    }
+
+    private void enrichSubjectPerceptionAndLookup(
+            TurnGameContextCapture ctx,
+            EvidenceAccumulator acc,
+            String reasonHint) {
+        String subjectId = acc.resolvedSubjectId;
+        if (subjectId == null || subjectId.isEmpty() || subjectId.startsWith("#")) {
+            return;
+        }
+        PerceivedObjectSnapshot matchingLive = findLivePerceptionForId(ctx, subjectId);
+        if (matchingLive == null) {
+            ModOwnershipResolution owner = knowledgePort.resolveObjectOwnership(subjectId, "");
+            matchingLive = synthesizeSubjectSnapshot(subjectId, owner, acc);
+        } else {
+            matchingLive = enrichSnapshotOwnership(matchingLive);
+        }
+        if (matchingLive != null && matchingLive.isValidTarget()) {
+            acc.addPerceivedObject(matchingLive);
+            boolean lacksLocalKnowledge = acc.recipes.isEmpty() && acc.usages.isEmpty();
+            boolean unfamiliarNamespace = !matchingLive.namespace().isEmpty()
+                    && !"minecraft".equals(matchingLive.namespace());
+            if (lacksLocalKnowledge || unfamiliarNamespace) {
+                attachExternalLookupForSnapshot(matchingLive, reasonHint, acc);
+            }
+        }
+    }
+
+    private void attachExternalLookupForSubject(
+            TurnGameContextCapture ctx,
+            String subjectId,
+            String lookupHint,
+            EvidenceAccumulator acc) {
+        if (subjectId == null || subjectId.isEmpty() || subjectId.startsWith("#")) {
+            return;
+        }
+        PerceivedObjectSnapshot live = findLivePerceptionForId(ctx, subjectId);
+        if (live == null) {
+            ModOwnershipResolution owner = knowledgePort.resolveObjectOwnership(subjectId, "");
+            live = synthesizeSubjectSnapshot(subjectId, owner, acc);
+        } else {
+            live = enrichSnapshotOwnership(live);
+        }
+        if (live != null && live.isValidTarget()) {
+            attachExternalLookupForSnapshot(live, lookupHint, acc);
+        } else {
+            ModOwnershipResolution owner = knowledgePort.resolveObjectOwnership(subjectId, "");
+            attachUnregisteredExternalLookup(subjectId, owner, lookupHint, acc);
+        }
+    }
+
+    private void attachUnregisteredExternalLookup(
+            String registryId,
+            ModOwnershipResolution owner,
+            String lookupHint,
+            EvidenceAccumulator acc) {
+        String id = KnowledgeTextNormalizer.normalizeId(registryId);
+        int colon = id.indexOf(':');
+        if (colon <= 0 || colon >= id.length() - 1) {
+            return;
+        }
+        String ns = id.substring(0, colon);
+        ModOwnershipResolution effectiveOwner = owner == null
+                ? ModOwnershipResolution.unknown("unregistered_object")
+                : owner;
+        List<String> urls = new ArrayList<>();
+        for (String rawUrl : effectiveOwner.declaredUrls()) {
+            String safe = InstalledModMetadata.sanitizePublicHttpUrl(rawUrl);
+            if (!safe.isEmpty()) {
+                urls.add(safe);
+            }
+        }
+        acc.addExternalLookup(new ExternalKnowledgeLookupDescriptor(
+                PerceivedObjectKind.UNKNOWN.name(),
+                id,
+                ns,
+                id,
+                "",
+                effectiveOwner.modId(),
+                effectiveOwner.modName(),
+                effectiveOwner.modVersion(),
+                effectiveOwner.minecraftVersion(),
+                effectiveOwner.loader(),
+                urls,
+                effectiveOwner.confidence().name(),
+                List.of(),
+                lookupHint,
+                true));
+    }
+
+    private void attachExternalLookupIfHelpful(
+            PerceivedObjectSnapshot snapshot,
+            ObjectTargetingResolver.TargetingAnalysis targetingAnalysis,
+            EvidenceAccumulator acc) {
+        if (snapshot == null || !snapshot.isValidTarget()) {
+            return;
+        }
+        boolean isModded = !"minecraft".equals(snapshot.namespace());
+        boolean noLocalRecipes = acc.recipes.isEmpty() && acc.usages.isEmpty();
+        boolean nonItem = snapshot.objectKind() != PerceivedObjectKind.ITEM;
+        boolean ownershipAsked = targetingAnalysis.asksModOwnership()
+                || targetingAnalysis.intent() == ObjectTargetingResolver.TargetingIntent.MOD_OWNERSHIP;
+        if (isModded || noLocalRecipes || nonItem || ownershipAsked) {
+            attachExternalLookupForSnapshot(snapshot, buildLookupHint(targetingAnalysis, acc), acc);
+        }
+    }
+
+    private void attachExternalLookupForSnapshot(
+            PerceivedObjectSnapshot snapshot, String lookupHint, EvidenceAccumulator acc) {
+        if (externalLookupPort == null || snapshot == null || !snapshot.isValidTarget()) {
+            return;
+        }
+        PerceivedObjectSnapshot canonicalSnapshot = canonicalizeLookupSnapshot(snapshot, acc);
+        try {
+            List<ExternalKnowledgeLookupDescriptor> built =
+                    externalLookupPort.buildLookupDescriptorsForBundle(List.of(canonicalSnapshot), lookupHint, 1);
+            if (built != null && !built.isEmpty()) {
+                acc.addExternalLookup(built.get(0));
+            } else {
+                externalLookupPort.buildDescriptorForObject(canonicalSnapshot).ifPresent(acc::addExternalLookup);
+            }
+        } catch (Throwable ignored) {
+            // Keep turn resolution safe if a custom lookup port misbehaves.
+        }
+    }
+
+    private static PerceivedObjectSnapshot canonicalizeLookupSnapshot(
+            PerceivedObjectSnapshot snapshot, EvidenceAccumulator acc) {
+        if (snapshot == null || acc == null || snapshot.registryId().isEmpty()) {
+            return snapshot;
+        }
+        ItemIdentity matched = acc.matchedItems.get(snapshot.registryId());
+        if (matched == null
+                || matched.displayName().isBlank()
+                || matched.displayName().equals(snapshot.displayName())) {
+            return snapshot;
+        }
+        return new PerceivedObjectSnapshot(
+                snapshot.objectKind(),
+                snapshot.registryId(),
+                snapshot.namespace(),
+                matched.displayName(),
+                snapshot.translationKey(),
+                snapshot.ownership(),
+                snapshot.tags(),
+                snapshot.stackCount(),
+                snapshot.durabilityDamage(),
+                snapshot.durabilityMax(),
+                snapshot.tooltipSummaries(),
+                snapshot.blockStateProperties(),
+                snapshot.blockEntityTypeId(),
+                snapshot.interactionHint(),
+                snapshot.health(),
+                snapshot.maxHealth(),
+                snapshot.behaviorOrAggressionState(),
+                snapshot.possessionStatus(),
+                snapshot.possessedTotalCount(),
+                snapshot.unknownFields());
+    }
+
+    private PerceivedObjectSnapshot findLivePerceptionForId(TurnGameContextCapture ctx, String subjectId) {
+        if (ctx == null || subjectId == null || subjectId.isEmpty()) {
+            return null;
+        }
+        if (ctx.heldItemPerception() != null
+                && ctx.heldItemPerception().isValidTarget()
+                && subjectId.equalsIgnoreCase(ctx.heldItemPerception().registryId())) {
+            return ctx.heldItemPerception();
+        }
+        if (ctx.targetedObjectPerception() != null
+                && ctx.targetedObjectPerception().isValidTarget()
+                && subjectId.equalsIgnoreCase(ctx.targetedObjectPerception().registryId())) {
+            return ctx.targetedObjectPerception();
+        }
+        return null;
+    }
+
+    private PerceivedObjectSnapshot enrichSnapshotOwnership(PerceivedObjectSnapshot raw) {
+        if (raw == null || !raw.isValidTarget()) {
+            return raw;
+        }
+        ModOwnershipResolution current = raw.ownership();
+        if (current != null && current.confidence() == OwnershipConfidence.CONFIRMED
+                && !current.modVersion().isEmpty()) {
+            return raw;
+        }
+        ModOwnershipResolution resolved = knowledgePort.resolveObjectOwnership(raw.registryId(), "");
+        if (resolved == null) {
+            return raw;
+        }
+        boolean shouldUpgrade = current == null
+                || resolved.confidence() == OwnershipConfidence.CONFIRMED
+                || (current.confidence() == OwnershipConfidence.UNKNOWN
+                        && resolved.confidence() != OwnershipConfidence.UNKNOWN)
+                || (resolved.confidence() == OwnershipConfidence.AMBIGUOUS
+                        && current.confidence() == OwnershipConfidence.INFERRED);
+        if (!shouldUpgrade) {
+            return raw;
+        }
+        List<String> updatedUnknowns = new ArrayList<>(raw.unknownFields());
+        if (resolved.confidence() == OwnershipConfidence.CONFIRMED
+                || resolved.confidence() == OwnershipConfidence.INFERRED) {
+            updatedUnknowns.remove("ownership_unknown");
+        }
+        return new PerceivedObjectSnapshot(
+                raw.objectKind(),
+                raw.registryId(),
+                raw.namespace(),
+                raw.displayName(),
+                raw.translationKey(),
+                resolved,
+                raw.tags(),
+                raw.stackCount(),
+                raw.durabilityDamage(),
+                raw.durabilityMax(),
+                raw.tooltipSummaries(),
+                raw.blockStateProperties(),
+                raw.blockEntityTypeId(),
+                raw.interactionHint(),
+                raw.health(),
+                raw.maxHealth(),
+                raw.behaviorOrAggressionState(),
+                raw.possessionStatus(),
+                raw.possessedTotalCount(),
+                updatedUnknowns);
+    }
+
+    private PerceivedObjectSnapshot synthesizeSubjectSnapshot(
+            String registryId, ModOwnershipResolution ownership, EvidenceAccumulator acc) {
+        String id = KnowledgeTextNormalizer.normalizeId(registryId);
+        if (id.isEmpty() || !id.contains(":") || id.startsWith("#")) {
+            return null;
+        }
+        ItemIdentity matched = acc.matchedItems.get(id);
+        String displayName = matched != null && !matched.displayName().isEmpty()
+                ? matched.displayName()
+                : id;
+        List<String> tags = matched != null ? matched.tags() : List.of();
+        PerceivedObjectKind kind = matched != null
+                ? PerceivedObjectKind.ITEM
+                : PerceivedObjectKind.UNKNOWN;
+        List<String> unknowns = matched != null
+                ? List.of()
+                : List.of("not_in_local_item_registry");
+        int colon = id.indexOf(':');
+        String ns = colon > 0 ? id.substring(0, colon) : "";
+        String transKey = matched != null ? "item." + ns + "." + matched.path() : "";
+        return new PerceivedObjectSnapshot(
+                kind,
+                id,
+                ns,
+                displayName,
+                transKey,
+                ownership,
+                tags,
+                0,
+                0,
+                0,
+                List.of(),
+                Map.of(),
+                "",
+                "",
+                null,
+                null,
+                "",
+                EvidenceStatus.UNKNOWN,
+                null,
+                unknowns);
+    }
+
+    private static void addOwnershipAndObjectNotices(
+            PerceivedObjectSnapshot snap,
+            ObjectTargetingResolver.TargetingAnalysis targetingAnalysis,
+            EvidenceAccumulator acc) {
+        String label = snap.displayName().isEmpty() || snap.displayName().equalsIgnoreCase(snap.registryId())
+                ? snap.registryId()
+                : snap.displayName() + " (" + snap.registryId() + ")";
+        String kindZh = switch (snap.objectKind()) {
+            case ITEM -> "物品";
+            case BLOCK -> "方块";
+            case ENTITY -> "生物/实体";
+            case STRUCTURE -> "结构";
+            case MOD -> "模组";
+            case UNKNOWN -> "未知对象";
+        };
+        acc.contextNotices.add(truncateNotice("识别" + kindZh + "：" + label));
+
+        ModOwnershipResolution owner = snap.ownership();
+        if (owner != null) {
+            String ownerNotice = switch (owner.confidence()) {
+                case CONFIRMED -> "模组归属[CONFIRMED]：" + (owner.modName().isEmpty() ? owner.modId() : owner.modName())
+                        + (owner.modVersion().isEmpty() ? "" : " " + owner.modVersion());
+                case INFERRED -> "模组归属[INFERRED]：按命名空间推断为 " + owner.modId() + "（缺少已确认模组元数据）";
+                case AMBIGUOUS -> "模组归属[AMBIGUOUS]：候选 " + String.join("/", owner.candidateModIds());
+                case UNKNOWN -> "模组归属[UNKNOWN]：" + (owner.reason().isEmpty() ? "未确认来源" : owner.reason());
+            };
+            acc.contextNotices.add(truncateNotice(ownerNotice));
+        }
+
+        if (snap.objectKind() == PerceivedObjectKind.ENTITY) {
+            if (snap.health() != null && snap.maxHealth() != null) {
+                acc.contextNotices.add(truncateNotice(
+                        "生命值：" + formatFloatClean(snap.health()) + "/" + formatFloatClean(snap.maxHealth())));
+            }
+            String agg = snap.behaviorOrAggressionState();
+            if (!agg.isEmpty()) {
+                String aggNotice = switch (agg) {
+                    case PerceivedObjectSnapshot.AGGRESSION_HOSTILE_TYPE_IDLE ->
+                            "行为状态：敌对类型生物但当前未处于主动攻击状态（HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE）。";
+                    case PerceivedObjectSnapshot.AGGRESSION_CURRENTLY_AGGRESSIVE ->
+                            "行为状态：当前处于攻击或锁定目标状态（CURRENTLY_AGGRESSIVE）。";
+                    case PerceivedObjectSnapshot.AGGRESSION_ANGRY_NEUTRAL ->
+                            "行为状态：中立生物当前被激怒（ANGRY_NEUTRAL）。";
+                    case PerceivedObjectSnapshot.AGGRESSION_NEUTRAL_CALM ->
+                            "行为状态：中立生物且当前平静（NEUTRAL_CALM）。";
+                    case PerceivedObjectSnapshot.AGGRESSION_TAMED_OR_ALLY ->
+                            "行为状态：已驯服或友方生物（TAMED_OR_ALLY）。";
+                    case PerceivedObjectSnapshot.AGGRESSION_PASSIVE ->
+                            "行为状态：被动温和生物（PASSIVE）。";
+                    default -> "行为状态：攻击性或行为当前未知（UNKNOWN）。";
+                };
+                acc.contextNotices.add(truncateNotice(aggNotice));
+            }
+        } else if (snap.objectKind() == PerceivedObjectKind.BLOCK) {
+            if (snap.unknownFields().contains("unopened_loot_container_restricted")) {
+                acc.contextNotices.add("该容器为未开启战利品容器，内容物受保护为 UNKNOWN。");
+            } else if (!snap.interactionHint().isEmpty()) {
+                acc.contextNotices.add(truncateNotice("方块特征：" + snap.interactionHint()));
+            }
+        } else if (snap.objectKind() == PerceivedObjectKind.ITEM && snap.durabilityMax() > 0) {
+            int remaining = Math.max(0, snap.durabilityMax() - snap.durabilityDamage());
+            acc.contextNotices.add("耐久：" + remaining + "/" + snap.durabilityMax());
+        }
+
+        if (targetingAnalysis != null
+                && targetingAnalysis.asksUsesOrCapability()
+                && snap.objectKind() == PerceivedObjectKind.ITEM
+                && acc.usages.isEmpty()) {
+            acc.contextNotices.add("本地未查到该物品作为配方原料的用途，可结合外部资料查询。");
+        }
+    }
+
+    private static String formatInstalledModNotice(InstalledModMetadata mod) {
+        String name = mod.displayName().isEmpty() ? mod.modId() : mod.displayName();
+        String ver = mod.version().isEmpty() ? "版本未知" : mod.version();
+        String status = mod.metadataPresent() ? "CONFIRMED" : "ABSENT_METADATA";
+        return "已安装模组[" + status + "]：" + name + " (" + mod.modId() + " " + ver + ")";
+    }
+
+    private static String buildLookupHint(
+            ObjectTargetingResolver.TargetingAnalysis targetingAnalysis, EvidenceAccumulator acc) {
+        if (targetingAnalysis != null
+                && targetingAnalysis.intent() == ObjectTargetingResolver.TargetingIntent.MOD_OWNERSHIP) {
+            return "mod_ownership_lookup";
+        }
+        if (acc.recipes.isEmpty() && acc.usages.isEmpty()) {
+            return "unfamiliar_object_or_no_local_recipes";
+        }
+        return "local_object_identification";
+    }
+
+    private boolean shouldAttachExplorationObservations(
+            String playerMessage,
+            QuestionAnalysis analysis,
+            ObjectTargetingResolver.TargetingAnalysis targetingAnalysis) {
+        if (explorationPort == null) {
+            return false;
+        }
+        if (isExplorationOrAdviceText(playerMessage)) {
+            return true;
+        }
+        return analysis.kind() == QuestionAnalysis.QueryKind.GENERAL_MODPACK
+                && (targetingAnalysis == null
+                        || targetingAnalysis.intent() == ObjectTargetingResolver.TargetingIntent.NON_TARGETING);
+    }
+
+    private static boolean isExplorationOrAdviceText(String playerMessage) {
+        if (playerMessage == null || playerMessage.isBlank()) {
+            return false;
+        }
+        String lower = playerMessage.toLowerCase(Locale.ROOT);
+        for (String marker : List.of(
+                "what should i do next",
+                "what to do next",
+                "where should i go",
+                "remember seeing",
+                "saw earlier",
+                "ruins",
+                "ruin",
+                "biome",
+                "structure",
+                "landmark",
+                "explore",
+                "discovered",
+                "encounter",
+                "接下来",
+                "下一步",
+                "该做什么",
+                "探索",
+                "遗迹",
+                "废墟",
+                "群系",
+                "结构",
+                "地标",
+                "见过",
+                "去过")) {
+            if (lower.contains(marker)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void attachExplorationObservations(
+            SessionContext session,
+            String playerMessage,
+            TurnGameContextCapture ctx,
+            EvidenceAccumulator acc) {
+        if (explorationPort == null || session == null) {
+            return;
+        }
+        List<ExplorationObservation> raw;
+        try {
+            raw = explorationPort.getVisibleObservations(
+                    session, null, KnowledgeEvidenceBundle.MAX_EXPLORATION_OBSERVATIONS);
+        } catch (Throwable ex) {
+            acc.unknownReasons.add("exploration_observations_unavailable");
+            acc.hasIncompleteSignal = true;
+            return;
+        }
+        if (raw == null || raw.isEmpty()) {
+            if (!ctx.currentBiomeId().isEmpty()) {
+                acc.contextNotices.add(truncateNotice("当前所在群系：" + ctx.currentBiomeId()));
+            }
+            return;
+        }
+
+        List<String> summaryParts = new ArrayList<>();
+        for (ExplorationObservation obs : raw) {
+            if (obs == null || !obs.isPublic() || obs.registryId().isEmpty()) {
+                continue;
+            }
+            if (acc.explorationObservations.size() >= KnowledgeEvidenceBundle.MAX_EXPLORATION_OBSERVATIONS) {
+                acc.omittedReasons.add("exploration_observations_bounded");
+                break;
+            }
+            acc.addExplorationObservation(obs);
+            if (summaryParts.size() < 3) {
+                summaryParts.add(obs.displayName() + "[" + obs.encounterState().name() + "]");
+            }
+        }
+        if (!acc.explorationObservations.isEmpty()) {
+            acc.contextNotices.add(truncateNotice(
+                    "已记录探索观察(公开/无坐标,结构完成度=UNKNOWN)：" + String.join("、", summaryParts)));
+        }
+        if (!ctx.currentBiomeId().isEmpty() && isExplorationOrAdviceText(playerMessage)) {
+            acc.contextNotices.add(truncateNotice("当前所在群系：" + ctx.currentBiomeId()));
+        }
+    }
+
+    private static String truncateNotice(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        String single = KnowledgeTextNormalizer.sanitizeSingleLine(text, MAX_WIRE_NOTICE_CHARS);
+        return single;
+    }
+
+    private static String formatFloatClean(double value) {
+        if (Math.abs(value - Math.round(value)) < 0.05d) {
+            return Long.toString(Math.round(value));
+        }
+        return String.format(Locale.ROOT, "%.1f", value);
     }
 
     private String resolveSubjectQuery(
@@ -2670,6 +3538,9 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         final LinkedHashSet<String> contextNotices = new LinkedHashSet<>();
         final LinkedHashSet<String> omittedReasons = new LinkedHashSet<>();
         final LinkedHashSet<String> unsupportedCategories = new LinkedHashSet<>();
+        final Map<String, PerceivedObjectSnapshot> perceivedObjects = new LinkedHashMap<>();
+        final Map<String, ExternalKnowledgeLookupDescriptor> externalLookupDescriptors = new LinkedHashMap<>();
+        final Map<String, ExplorationObservation> explorationObservations = new LinkedHashMap<>();
 
         boolean forceUnknown = false;
         boolean forceHistorical = false;
@@ -2717,6 +3588,37 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             }
         }
 
+        void addPerceivedObject(PerceivedObjectSnapshot obj) {
+            if (obj != null
+                    && obj.isValidTarget()
+                    && perceivedObjects.size() < KnowledgeEvidenceBundle.MAX_PERCEIVED_OBJECTS) {
+                perceivedObjects.putIfAbsent(obj.objectKind().name() + "|" + obj.registryId(), obj);
+            }
+        }
+
+        void addExternalLookup(ExternalKnowledgeLookupDescriptor descriptor) {
+            if (descriptor != null
+                    && !descriptor.registryId().isEmpty()
+                    && externalLookupDescriptors.size() < KnowledgeEvidenceBundle.MAX_EXTERNAL_LOOKUPS) {
+                externalLookupDescriptors.putIfAbsent(
+                        descriptor.objectType() + "|" + descriptor.registryId(), descriptor);
+            }
+        }
+
+        void addExplorationObservation(ExplorationObservation observation) {
+            if (observation != null
+                    && observation.isPublic()
+                    && !observation.registryId().isEmpty()
+                    && explorationObservations.size() < KnowledgeEvidenceBundle.MAX_EXPLORATION_OBSERVATIONS) {
+                String dedupKey = observation.kind().name()
+                        + "|"
+                        + observation.dimension()
+                        + "|"
+                        + observation.registryId();
+                explorationObservations.putIfAbsent(dedupKey, observation);
+            }
+        }
+
         void forceUnknown(String src, String reason) {
             this.forceUnknown = true;
             this.source = src;
@@ -2749,7 +3651,8 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                         System.currentTimeMillis(),
                         source);
             } else if (hasUnknownSignal && !hasVerifiedSignal && matchedItems.isEmpty() && recipes.isEmpty()
-                    && usages.isEmpty() && allItemCountsNullOrEmpty(itemCounts.values())) {
+                    && usages.isEmpty() && perceivedObjects.isEmpty()
+                    && allItemCountsNullOrEmpty(itemCounts.values())) {
                 String reason = unknownReasons.isEmpty() ? "evidence_unknown" : unknownReasons.iterator().next();
                 freshness = DataFreshness.unknown(source, reason);
             } else if (hasIncompleteSignal || !unknownReasons.isEmpty() || !unsupportedMechanicsNotes.isEmpty()) {
@@ -2767,7 +3670,14 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
 
             int returned = Math.max(
                     returnedMatched,
-                    matchedItems.size() + recipes.size() + usages.size() + itemCounts.size() + relevantContainers.size());
+                    matchedItems.size()
+                            + recipes.size()
+                            + usages.size()
+                            + itemCounts.size()
+                            + relevantContainers.size()
+                            + perceivedObjects.size()
+                            + externalLookupDescriptors.size()
+                            + explorationObservations.size());
             int total = Math.max(totalMatched, returned);
             CompletenessInfo completeness = CompletenessInfo.bounded(
                     total,
@@ -2790,7 +3700,10 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                     hasUnknownVisibilityProgression,
                     List.copyOf(unsupportedMechanicsNotes),
                     List.copyOf(unknownReasons),
-                    List.copyOf(contextNotices));
+                    List.copyOf(contextNotices),
+                    List.copyOf(perceivedObjects.values()),
+                    List.copyOf(externalLookupDescriptors.values()),
+                    List.copyOf(explorationObservations.values()));
         }
 
         private static boolean allItemCountsNullOrEmpty(Collection<AggregatedItemCount> counts) {
