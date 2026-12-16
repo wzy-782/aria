@@ -1,8 +1,8 @@
-# Aria C-Narrative v2 — 综合审稿报告、三段最佳样稿与争议清单（`REVIEW.md`）
+# Aria C-Narrative v2 — 综合审稿报告、三段最佳样稿与定案台账（`REVIEW.md`）
 
-- **协调统筹**：`coordinator`（整合 `canon`、`voice`、`letters` 与独立审查员 `reviewer` 全量证据）
+- **协调统筹**：`coordinator`（整合 `canon`、`voice`、`letters` 与独立审查员 `reviewer` 经 Wave 1 → Wave 2 → Wave 3 三轮证据）
 - **独立根目录**：`/home/wangziyi_google_com/C-Narrative/`
-- **仓库基线**：`wzy-782/aria` @ `30363f3fce92d64a106391eed2f660282293e095`（只读独立克隆于 `/home/wangziyi_google_com/C-Narrative/scratch/repo/`；未假设 `J3.1` 已合并，未改写会话 A 工作树 `/home/wangziyi_google_com/aria`）
+- **仓库基线**：`wzy-782/aria` @ `30363f3fce92d64a106391eed2f660282293e095`（只读克隆位于 `scratch/repo/`；远端分支 `c-narrative/v2-samples` 基于 `origin/main` @ `99b617d671b6fc3a4cbd31bc10644af860eacd73`；未改写会话 A 的 `/home/wangziyi_google_com/aria` 工作树）
 - **输入状态**：已全文通读 `input/Aria-Module-00..06.md`（无 `input/B1/` 目录，故依 `Module 5.10` 制作本批可试读样稿）；只读对照 `scratch/repo/design/narrative-v1/` 与 `character/`、`skills/`
 
 ---
@@ -10,31 +10,32 @@
 ## 一、审查范围（Scope）
 
 1. **正史迁移审计（`output/canon/`）**：
-   - [migration.csv](canon/migration.csv)：79 条实核记录（严格 6 列 UTF-8 CSV：`隔离` 39、`改写` 35、`保留` 5），覆盖 `scratch/repo/` 下 24 个目录及全部 8 大重点审查项（星图协会与总局正名、旧人物名/年龄/NPC/外貌、剧情序章、多角色串场、强制任务、亲密动作、人格拒绝、主动推理）。
+   - [migration.csv](canon/migration.csv)：79 条实核记录（严格 6 列 UTF-8 CSV：`隔离` 38、`改写` 38、`保留` 3），覆盖 `scratch/repo/` 下 24 个目录及全部 8 大重点审查项，并已同步 Wave 3 用户定案。
    - [unexamined.md](canon/unexamined.md) 与 [AUDIT_SUMMARY.md](canon/AUDIT_SUMMARY.md)：明确区分全文通读、局部抽检与尚未展开的旧库文件清单，未批量重写旧库。
 2. **角色人格卡与共同情境（`output/voice/`）**：
-   - [aria_card.md](voice/aria_card.md)、[ember_card.md](voice/ember_card.md)、[lyra_card.md](voice/lyra_card.md)：严格分离 `公开事实`（再分选角界面 vs 入队后日常）、`当前可知`（`VERIFIED_CURRENT` / `HISTORICAL_OBSERVATION` / `UNKNOWN` 及玩家/旅伴各自已知）与 `作者保留信息`。
-   - [situations.md](voice/situations.md)、[blind_samples.md](voice/blind_samples.md)、[blind_key.md](voice/blind_key.md)（及 Wave 1 盲测小样）：6 个共同情境 × 3 位旅伴（共 18 条）纯口语台词与匿名盲测集。
+   - [aria_card.md](voice/aria_card.md)、[ember_card.md](voice/ember_card.md)、[lyra_card.md](voice/lyra_card.md)：严格分离 `公开事实`（再分选角界面 vs 入队后日常）、`当前可知`（`VERIFIED_CURRENT` / `HISTORICAL_OBSERVATION` / `UNKNOWN` 及玩家/旅伴各自已知）与 `作者保留信息`，并纳入分场景对白字数表与去三段式规范。
+   - [situations.md](voice/situations.md)、[blind_samples.md](voice/blind_samples.md)、[blind_key.md](voice/blind_key.md)（及 Wave 1 小样）：Wave 3 重制 6 个共同情境 × 3 位旅伴（共 18 条，去除了固定三段式与门窗房屋预设）与全量匿名盲测集。
 3. **11 份可试读正文与索引（`output/letters/` & `output/v2-index.json`）**：
-   - [oscar_retirement.md](letters/oscar_retirement.md)（`v2.oscar.01..05`）、[ember_letters.md](letters/ember_letters.md)（`v2.ember.01..03`）、[independent_curios.md](letters/independent_curios.md)（`v2.curio.01..03`）。
+   - [oscar_retirement.md](letters/oscar_retirement.md)（`v2.oscar.01..05`）、[ember_letters.md](letters/ember_letters.md)（`v2.ember.01..03`，Wave 3 同步精简短评与追问口语）、[independent_curios.md](letters/independent_curios.md)（`v2.curio.01..03`）。
    - [v2-index.json](v2-index.json)：仅索引上述 11 篇，记录 `id`、`file`、`anchor`、`audience`、`series`、`order`、`requires_received`、`source_sections`，且禁止将已读或回复设为投递前置。
 4. **独立审校与离线校验（`output/checks/` & `scratch/`）**：
-   - [REVIEW_RULES.md](checks/REVIEW_RULES.md)、[wave1_review.md](checks/wave1_review.md)、[wave2_blind_review.md](checks/wave2_blind_review.md)、[wave2_checks.md](checks/wave2_checks.md)。
+   - [REVIEW_RULES.md](checks/REVIEW_RULES.md)、[wave1_review.md](checks/wave1_review.md)、[wave2_blind_review.md](checks/wave2_blind_review.md)、[wave2_checks.md](checks/wave2_checks.md)、[wave3_review.md](checks/wave3_review.md)。
    - `scratch/validate_v2.py` 与对抗测试脚本 `scratch/test_validator.py`。
 
 ---
 
 ## 二、验证证据（Evidence）
 
-1. **两阶段交叉检查门禁**：
-   - **Wave 1 最小样例门禁**：`voice`（Aria 卡 + 3 条匿名小样）、`letters`（`v2.oscar.01`、`v2.ember.01`、`v2.curio.01`）、`canon`（16 条种子 CSV）先行接受 `reviewer` 交叉审稿。盲读 **3/3 命中**，发现并修复 `W1-VOICE-01`（P1）、`W1-VOICE-02`（P2）、`W1-CANON-01`（P1，实核 `companion_life.json` 含 `shareable_in_group_banter: true` 与复数人称）及 `W1-CANON-02`（P2）后才放行 Wave 2。
-   - **Wave 2 盲读与 7 大边界复核**：
-     - `reviewer` 在读取任何答案或其余人物卡/台词前先落盘 18 句盲读判断，随后核对答案命中 **18/18（100%）**；全部 18 条零角色名/专属道具作弊、零机构黑话/秘密、零 `*动作*` / 客服腔 / 二游腔、零 v1 残留。
-     - 11 篇正文与 `v2-index.json` 全部通过 **未选旅伴、跳读、漏看短评、乱序、未来来信（四重时间）、搬家与设备重建、谁写/谁收/为何能看到及出处核对** 7 大边界检查。
-     - `canon/migration.csv` 79 条 `旧路径` 与条目 ID 经 `reviewer` 直接打开 `scratch/repo/` 原文件复核 **79/79 真实存在**，统计（`隔离` 39 + `改写` 35 + `保留` 5 = 79）与 `AUDIT_SUMMARY.md`、`unexamined.md` 一致。
+1. **三轮交叉检查与独立盲读闭环**：
+   - **Wave 1 最小样例门禁**：`voice`（Aria 卡 + 3 条匿名小样）、`letters`（`v2.oscar.01`、`v2.ember.01`、`v2.curio.01`）、`canon`（16 条种子 CSV）先行交叉检查。盲读 **3/3 命中**，修复 `W1-VOICE-01`（P1）、`W1-VOICE-02`（P2）、`W1-CANON-01`（P1）及 `W1-CANON-02`（P2）后放行 Wave 2。
+   - **Wave 2 全量边界与出处复核**：18 句盲读 **18/18（100%）**；11 篇正文与 `v2-index.json` 全过 **未选旅伴、跳读、漏看短评、乱序、未来来信（四重时间）、搬家与设备重建、谁写/谁收/为何能看到及出处核对** 7 大边界；79 条 `旧路径` 与条目 ID 在 `scratch/repo/` 实核 **79/79 存在**；`W2-VOICE-01`、`W2-CANON-01`、`W2-INDEX-01` 及 `oscar_retirement.md` L209 润色全部复验 `CLOSED`。
+   - **Wave 3 用户定案修订与复验（`wave3_review.md`）**：
+     - `reviewer` 在开匙前先行盲读重制后的 18 句短台词，随后核对 `blind_key.md` 命中 **18/18（100%）**，并诚实记录情境① `#B04/#B09` 与情境② `#B03/#B16` 在去标签短句下的自然重合。
+     - `situations.md` 与 `blind_samples.md` **18/18 逐字一致**，实测字数：情境⑤ `15 / 20 / 10` 字（完全去除房屋门窗预设）、情境② `16 / 16 / 22` 字（Lyra 精确用指定句）、情境③④ `24–33` 字、情境⑥ `21–23` 字、情境① `36–37` 字，彻底消除固定三段式 AI 腔。
+     - `ember_letters.md` 3 处可选短评（`27–35` 字）与追问口语（`41–61` 字）已去除三段式；`v2.oscar.02` 已加注留白定稿说明；`canon/`（`隔离` 38 / `改写` 38 / `保留` 3）已同步永久死亡保留、关系离队取消、`Aria-Trio.png` 视觉方向及字数新规。
 2. **离线脚本与对抗反例实跑证据（最终编辑后实测）**：
-   - `python3 /home/wangziyi_google_com/C-Narrative/scratch/validate_v2.py` → 退出码 `0`，输出 `PASS: 0 errors, 0 warning(s)`（校验 11 篇唯一 ID、路径与 `<a id="..."></a>` 锚点、`audience` 隔离、`requires_received` 无环且无 `read`/`replied` 前置、`source_sections` 真实存在、6 列 CSV 合法性、8 大重点覆盖及禁词/产出卫生）。
-   - `python3 /home/wangziyi_google_com/C-Narrative/scratch/test_validator.py` → 退出码 `0`，输出 `ALL 7 ADVERSARIAL TESTS CAUGHT AS EXPECTED`（成功拦截重复 ID、前置成环、违规 `requires_read`、跨受众依赖、断锚点、虚构 `source_sections`、正文渗入「星图协会」）。
+   - `python3 /home/wangziyi_google_com/C-Narrative/scratch/validate_v2.py` → 退出码 `0`，输出 `PASS: 0 errors, 0 warning(s)`（含 Wave 3 分情境字数上限与废弃长句防回归检查）。
+   - `python3 /home/wangziyi_google_com/C-Narrative/scratch/test_validator.py` → 退出码 `0`，输出 `ALL 7 ADVERSARIAL TESTS CAUGHT AS EXPECTED`（拦截重复 ID、前置成环、`requires_read`、跨受众依赖、断锚点、虚构 `source_sections`、正文渗入「星图协会」）。
 
 ---
 
@@ -42,21 +43,21 @@
 
 | 缺陷编号 | 级别 | 初查失败现象（实测依据） | 修复与复验闭环结果 |
 |---|---|---|---|
-| `W1-VOICE-01` | P1 | `aria_card.md` L79 曾写「拿‘补给不足’当理由遮掩真实顾虑」，有诱导捏造当前游戏事实风险（违反 `Module 0.12`）。 | 已删除该句并明确「绝不捏造当前补给数量、工具核验结果或游戏机制事实」，`CLOSED`。 |
-| `W1-VOICE-02` | P2 | `aria_card.md` L46 曾将面包店/养狗等渐进揭示线索混入入队初期常识。 | 已统一收拢至 `3B` 并注明按 `Module 4.6` 节奏揭示，`CLOSED`。 |
-| `W1-CANON-01` | P1 | `migration.csv` 原把 `life.home.aria_chest_turn_away` 标为 `保留`，但原 JSON 含 `shareable_in_group_banter: true` 与「离得最近的同伴……她们」多旅伴口径。 | 改为 `改写` 并在理由注明剥离群聊字段与复数表述，`CLOSED`。 |
-| `W1-CANON-02` | P2 | `CANON.md` 与 `character/BEHAVIOR.md` 条目 ID 标题写法不够精确，未注明剥离 v1 工具字段名。 | 已按原文件精确标题+行号修正并注明仅迁移跨角色 9 条核心纪律，`CLOSED`。 |
-| `W2-VOICE-01` | P1 | 初跑 `validate_v2.py` 退出码 `1`，报错 `expected 18 unique anonymized items (#B01..#B18), found 20`（`blind_samples.md` L5 导语反引号 `` `#B01`–`#B18` `` 触发误计）。 | 已移除导语反引号（正文 18 条零改动），重跑 `validate_v2.py` 通过，`CLOSED`。 |
-| `W2-CANON-01` | P1 | 初跑 `validate_v2.py` 退出码 `1`，报错 `migration.csv missing coverage of mandatory topic '人物'`（原表仅写 `NPC`/`角色` 未含「人物」词根）。 | 已在 `migration.csv` L6 理由自然补入「旧人物名」，重跑通过，`CLOSED`。 |
-| `W2-INDEX-01` | P2 | `validate_v2.py` 正则匹配过宽易受导语编号干扰。 | 已收紧为仅匹配表格行与正文区，`CLOSED`。 |
-| 协调润色 | P2 | `oscar_retirement.md` L209 `v2.oscar.05` 原写「两桶晾干的备补松木板」不符合木料码放常识。 | 已修订为「两垛晾干的备补松木板」，经 `reviewer` 实读确认，`CLOSED`。 |
+| `W1-VOICE-01` | P1 | `aria_card.md` 曾写「拿‘补给不足’当理由遮掩真实顾虑」，有捏造游戏事实风险。 | 已删除并限定「绝不捏造当前补给数量、工具结果或机制事实」，`CLOSED`。 |
+| `W1-VOICE-02` | P2 | `aria_card.md` 曾将面包店/养狗渐进线索混入入队初期常识。 | 已统一收拢至 `3B` 按 `Module 4.6` 渐进揭示，`CLOSED`。 |
+| `W1-CANON-01` | P1 | `life.home.aria_chest_turn_away` 原标 `保留`，但原 JSON 含群聊字段与复数人称。 | 已改为 `改写` 并注明剥离群聊字段与复数表述，`CLOSED`。 |
+| `W1-CANON-02` | P2 | 两处 Markdown 条目 ID 标题写法不够精确。 | 已按原文件精确标题+行号修正，`CLOSED`。 |
+| `W2-VOICE-01` | P1 | `blind_samples.md` 导语反引号曾致 `validate_v2.py` 初跑误计 20 条（`exit=1`）。 | 已移除导语反引号，重跑校验通过，`CLOSED`。 |
+| `W2-CANON-01` | P1 | `migration.csv` 曾缺 `人物` 关键词触发初跑校验报错（`exit=1`）。 | 已在 `L6` 理由补入「旧人物名」，重跑通过，`CLOSED`。 |
+| `W2-INDEX-01` / 润色 | P2 | `validate_v2.py` 编号正则过宽；`v2.oscar.05` 误写「两桶松木板」。 | 正则收紧至表格行；「两桶」改为「两垛」，`CLOSED`。 |
+| `W3-VOICE-01` | P2 | `lyra_card.md` L124 禁词「尖顶帽」与 L49 概念图「弯尖学者帽」可在美术协作时加注区分。 | 非阻断建议，已记录在案（`OPEN / P2`）。 |
 
 ---
 
 ## 四、三段最佳样稿（Three Best Sample Excerpts）
 
 ### 样稿一（机关文书与小人物温度）：`v2.oscar.01`（第三仓库交接清点备忘与奥斯卡朱笔短批）
-> **入选理由**：完全符合 1700 年前后测绘局的事务文体与机构口吻，借「报废三脚架换腿再用」「核桃木工具匣莫充公」「口头借铜规不签字」等极具体的日常事务立住奥斯卡与西蒙两人形象，同时自然保留后续各封相互呼应的钩子，零说教、零怪谈、跳读独立。
+> **入选理由**：贴近 1700 年前后测绘局事务文体，借「报废三脚架换腿再用」「核桃木工具匣莫充公」「口头借铜规不签字」立住人物形象与普通职场温度，零说教、零怪谈、跳读独立。
 
 ```markdown
 > **地理测绘、远地勘察及特别事务总局**
@@ -75,8 +76,8 @@
 ```
 *全文见*：[oscar_retirement.md#v2-oscar-01](letters/oscar_retirement.md#L7-L54)
 
-### 样稿二（家书生活感与四维已知边界）：`v2.ember.02`（皮围裙里的钻头、老花镜与头一份工钱）
-> **入选理由**：不靠灾难或反转推动家书，只写春晒围裙摸出钻头、父亲红着耳根嘴硬、配老花镜、弟弟发头一份工钱扯披肩与外头工场批量仿制卡尺；附带的 1 句短评与 1 条追问彼此可拆，且严格遵守“不看前封也读得懂、不剧透第 3 封购置二手机床”的认知边界。
+### 样稿二（家书生活感与精简口语追问）：`v2.ember.02`（皮围裙里的钻头、老花镜与头一份工钱）
+> **入选理由**：只写春晒围裙摸出钻头、父亲嘴硬、配老花镜、弟弟发工钱扯披肩与外头工场仿制便宜卡尺；Wave 3 精简后的 1 句短评（27 字）与追问回答（47 字）干净去除了三段式 AI 腔，且严守「不看前封也读得懂、不剧透第 3 封」边界。
 
 ```markdown
 > 致艾姆柏：
@@ -85,64 +86,54 @@
 > ……
 > 你弟弟从这个月起不再只算包饭食的小学徒了，你父亲正式按工份给他发头一份工钱。这孩子领了钱头一遭舍不得全塞钱匣，先跑去布铺扯了一块厚灰羊毛披肩给我，剩下的全收进他自己的工具袋里，说要攒着添一把趁手的小平锉。只是他先前原还念着攒钱考书院的事，近来提起总支支吾吾往车间溜，倒似守着台钳比翻书还精神。
 
-- **艾姆柏可选短评（1 句）**：
-  > 「他就爱把顺手物件往围裙兜里揣，我妈还不肯拆穿他，倒是听见我弟真领上头一份工钱还给家里扯披肩，比我自个儿涨薪俸还叫人高兴。」
-- **玩家追问示例**：
+- **艾姆柏可选短评（1 句，27 字）**：
+  > 「我妈这回替他留足了面子，换我早把那根钻头拍在台钳上了。」
+- **玩家追问示例（47 字短答）**：
   - 问：「你弟弟现在都能独立上手领工钱了，你之前是不是还想攒钱送他去学院读书？」
-  - 答：「我临走前确实一直这么打算。……不过信里说他一提考书院就往车间溜，等再过阵子有准信儿，我倒得好好问问他自己心里究竟打的什么算盘。」
+  - 答：「原本是这么想过，家里以前攒点学费不容易。看他一提书院就往车间溜，等以后问清他自己乐意干啥再说吧。」
 ```
 *全文见*：[ember_letters.md#v2-ember-02](letters/ember_letters.md#L71-L130)
 
-### 样稿三（短小克制的藏品记录）：`v2.curio.02`（灰杉木钉盒）
-> **入选理由**：典型贯彻 `Module 0.1` 与 `5.5` 纪律——先交代材质、功能、每日十次开合限制与保管措施，再用一句平淡落地的普通人生活旧注（“前任一名帮工曾私自连开六日，取走二十枚钉去修自家院门，已记过申饬一次。据称那扇院门至今未曾松动”）收尾，不解释原理、不强行恐怖化、不向玩家说教。（另：`v2.curio.01`《灰苔纤维锅垫》则承担了“完全无害日常物”的基准示范。）
+### 样稿三（精简自然游戏对白对照）：`situations.md` 情境四 & 五（Wave 3 修订版）
+> **入选理由**：彻底告别“先感想 → 再解释 → 最后补建议”的百字作文，落入 10–28 字自然单句/短句，允许不硬塞门窗建筑预设、不硬塞完整人设标签，直接可用于实机对话感校准。（独立藏品基准见 [v2.curio.01](letters/independent_curios.md#L7-L42) 与 [v2.curio.02](letters/independent_curios.md#L45-L78)。）
 
 ```markdown
-> **地理测绘、远地勘察及特别事务总局 · 内库物件复查摘录**
-> **分类**：乙类（限制使用）　｜　**登记名称**：灰杉木钉盒（无统一编号）　｜　**日期**：冬月十三日
->
-> **材质**：普通灰杉木拼合制成，长五寸、宽三寸、高两寸，背面装两枚熟铁小合页，无锁扣，盒盖内侧留有前人铅笔划过的五道竖痕。
-> **功能**：每次将盒盖完全闭合再重新掀开，盒底必平白多出一枚七分长的平头锻铁短钉。经铁匠铺抽样锻打检验，所出铁钉质地、含碳与寻常五金铺货并无二致，不带余温，亦无异响。
-> **限制**：每日开合逾十次后即停止添钉，须合盖静置一夜方复如常；若盒内预先垫满碎布、砂土或其余杂物致使盒盖无法严密合拢，同样不再生钉。取出之铁钉砸弯或回炉重熔后不返还，亦不牵连同屋其余木盒。
-> **保管与流转**：前年曾有修缮班组以「省些五金开销」为由递条申请常借该盒钉制木架，经保管处核议驳回，定为乙类限制使用物件，不得作日常物料取用，现锁存内库三号柜中层，由当值员每旬秤重核对一次盒内铁钉并清点去向。
-> **旧页附记**：前任一名帮工曾私自连开六日，取走二十枚钉去修自家院门，已记过申饬一次。据称那扇院门至今未曾松动。
+### 情境四：无事闲聊（15–50 字，一句话自然收住）
+- Aria（24 字）：难得没急事催着，突然坐下来歇着，反倒有点不习惯。
+- Ember（28 字）：我真搁不住闲，才歇两分钟，眼睛就又去瞄边上歪着的杂物了。
+- Lyra（27 字）：刚才看天上那朵云像只羊，一眨眼就散了。今天真适合偷懒。
+
+### 情境五：第一次回家（5–20 字，零房屋/门窗预设）
+- Aria（15 字）：以后就回这儿了？行，我记住了。
+- Ember（20 字）：这儿啊。那我得想想，东西放哪儿比较顺手。
+- Lyra（10 字）：原来这就是你说的家。
 ```
-*全文见*：[independent_curios.md#v2-curio-02](letters/independent_curios.md#L45-L78)
+*全文见*：[situations.md](voice/situations.md)
 
 ---
 
-## 五、争议清单与保留未定事项（Disputes & Open Decisions）
+## 五、Wave 3 用户已拍板定案与保留未定事项
 
-> 依据 `START.txt` 与 `Aria-Module-00..06.md` 边界，以下设计争议与长期留白**刻意保留给创作者或后续工程批次决策**，本轮不擅自拍板，亦不新增游戏系统或正式数据契约。
+### 1. 本轮已拍板定案（原 5 条争议全部清零）
+1. **角色被动数值加成与自主生产/取物**：Aria +10% 移速、Ember -15% 耐久消耗、Lyra 每 15 秒回半心**正式全部取消**；自主生产与自主取物继续保持取消，仓储保持只读。
+2. **关系恶化离队 vs 永久死亡**：**正式取消**因关系恶化永久离队，关系系统不得干预正常游戏功能；**保留**永久死亡、恋爱、关系变化与情绪表达。
+3. **风险提醒与第一次回家台词**：Lyra 风险提醒定为「真要有什么不对劲的地方，我会提醒你的。走吧。」；第一次回家彻底去除房屋门窗预设，采用短句且不新增建筑识别系统。
+4. **`v2.oscar.02` 旧橡木凳留白**：**正式保留现状**（既可能是行政疏漏，也可能是真发生过怪事），不强行坐实或改写成纯错漏。
+5. **角色外观方案**：整体视觉方向继续沿用原三人概念图（`Aria-Trio.png`），`Module 6.2` 的颜色与服装作为候选方案交美术组试做后决定。
+6. **分场景对白长度与去 AI 腔规范**：日常随口 `5–20` 字、打招呼/简单回应 `2–15` 字、普通闲聊 `15–50` 字、情感交流按情境、教学按需、书信档案不限；允许只说一句或一词，禁止固定三段式。
 
-### 1. 本轮发现的争议清单（Disputes）
-1. **`Module 3.7 / 3.8` 玩法机制 vs `START.txt` 产品红线**：
-   - **冲突点**：`Module 3.7` 曾列三位旅伴被动数值加成（移速 +10%、耐久 -15%、15 秒回血半颗心），`3.8` 曾包含工作台合成/熔炉烹饪/作物补种与授权箱取物；而 `START.txt` 明确「保留跟随、战斗、建议，仓储只读。不要自动搬运、建造、生产或新增 RPG 机制」。
-   - **本轮处理与待议**：本轮叙事已按最高优先级 `START.txt` 全部裁撤/不作承诺，但后续仍需创作者与系统策划确认是永久删除被动特色加成与自主生产，还是在未来作为独立可配置选项保留。
-2. **`Module 1.8 / 4.8` 极低关系永久离队及道德拒行 vs `START.txt` 指令执行铁律**：
-   - **冲突点**：`Module 1.8 / 4.8` 探讨了极端恶化后永久离队及触及底线拒绝参与；`START.txt` 要求「角色影响口吻，不影响正常指令执行」。
-   - **本轮处理与待议**：本轮已按 `START.txt` 取消人格拒令与好感惩罚离队（仅在风险提醒时表达态度并顺畅配合）。需确认游戏内极端破坏行为（如有意反复伤害旅伴）究竟纯靠本地规则还是完全不离队。
-3. **非技术情境台词的细微语境风险与易混点（`situations.md`）**：
-   - **情境② `#B07`（Lyra）**：台词「真要觉出风向不对，我一喊停咱俩就停步，别跟那儿较劲」在口语上偏向护人提醒，需确保后续实机代码**绝不**因该口吻阻断玩家手动移动。
-   - **情境⑤ `#B06/#B09/#B15`（第一次回家）**：当前文案带有「进门/门能关严实/宽敞亮堂」的屋舍假设；若玩家在 Minecraft 中的第一个「家」只是露天火堆旁的一张床或 3×3 土洞，后续入游条件需与“是否有门/封闭屋舍”对齐，或补充露天营地变体。
-   - **AI 盲测高易混区**：情境① `#B05` vs `#B10`、情境⑤ `#B06` vs `#B15`、情境② `#B07` 在无上下文孤立单句下区分度偏靠尾句措辞，待真人盲测检验。
-4. **`v2.oscar.02` 旧橡木凳退回的分寸争议**：
-   - **冲突点**：`Module 5.2` 大纲含「报废家具自行返回」且警告「不要让每次来信都变成怪谈」。`v2.oscar.02` 现处理为「夜班无车马登记且锁簧无撬痕，但可能是哪位同仁托便车送回忘了找门房批条」。究竟要彻底坐实为普通行政疏漏，还是保留这种“既像人手错漏又带一分蹊跷”的留白，留待作者确认。
-5. **`Module 6.1` vs `Module 6.2` 角色视觉造型取舍**：
-   - `6.1` 已定「沿用此前三人概念图方向」，而 `6.2` 列出标注为「造型候选」的新配色方案（Aria 深绿长外套、Ember 工作背心、Lyra 灰蓝长裙）。本轮在人格卡中均如实标注为候选与 `6.1` 共存，待美术终版定案。
-
-### 2. 保留未定事项（Deliberately Left Open）
-- **世界观长期留白（`Module 0.10`）**：门的建造者、门面符号含义、无主记录来源、总局门数与高层向谁负责、不同世界是否存在共同起源、科学/魔法能否统一解释。
-- **工程与叙事待决（`Module 0.2 / 0.6 / 5.8`）**：游戏内日与故乡年份的换算比例、接收器精确合成配方、标准投递间隔与薄刊合刊规则。
-- **三位旅伴私人未定分支（`Module 1.2–1.4`）**：Aria 托马斯的互斥后续（感谢信/断联/未归）、是否有一位小八岁的妹妹、第二次外派与财产调查时间差真意；Ember 父亲老旧图纸改画秘密的披露时机；Lyra 外派异变的真实成因（4 种假设保持长期留白）。
-- **旧库批量审计待查（`output/canon/unexamined.md`）**：`personal_chapters.json`（41 节点）、`side_quests.json`（50 节点）、`dialogue/*_lines.json`（566 句）等其余尚未逐条展开的条目，需按后续迭代需要再决定是否清退或局部重制。
+### 2. 仍保留未定事项与长期留白
+- **世界观长期留白（`Module 0.10`）**：门的建造者、符号含义、无主记录来源、总局门数与高层归属、科学/魔法及世界起源问题。
+- **工程与后续设定待决（`Module 0.2 / 0.6 / 5.8`）**：游戏日与故乡年份换算比例、接收器精确合成配方、投递周期与合刊机制；以及 `Aria` 托马斯互斥结局与妹妹候选、`Ember` 改画秘密披露时机、`Lyra` 外派变化 4 种留白假设。
+- **旧库其余条目待查（`output/canon/unexamined.md`）**：`personal_chapters.json`（41 节点）、`side_quests.json`（50 节点）、`dialogue/*_lines.json`（566 句）等尚未批量展开，按后续迭代需要再决定清理范围。
+- **非阻断小建议（`W3-VOICE-01`）**：`lyra_card.md` 禁用词「尖顶帽」与概念图「弯尖学者帽」在后续美术/文案协作时可加注仅禁旧版星晶符号联想。
 
 ---
 
 ## 六、未验证项（Unverified Boundaries）
 
-> **诚实声明**：以下项目在本轮完全未执行，**绝不把静态审稿、AI 盲读或 Python 校验脚本成功当作实机或真人测试通过**。
+> **诚实声明**：以下项目在本轮未执行，**绝不把静态审稿、AI 盲读或离线脚本通过当作实机或真人测试通过**。
 
-1. **真人玩家体验与真人盲测**：本轮 `reviewer` 的 `3/3`（Wave 1）与 `18/18`（Wave 2）盲读均为同模型/AI 独立审稿结果，只用于检查去识别化与规则一致性，**不能**替代无先验的真人读者盲测、长周期陪伴手感及中文阅读体验评测。
-2. **Minecraft 1.21.1 NeoForge 实机运行与渲染**：未编译或运行 Java 模组代码（纯 Java 基线属仓库 `30363f3`，且会话 A 正在修复 `J3.1`，本轮未假设 `J3.1` 已合并）；未实测原版 GUI 中文字宽分页（`Module 6.6`）、接收器/文书柜方块的实际放置、拆除、搬家重建与投递防重发状态持久化。
-3. **云端模型实网响应与成本边界**：未调用任何付费 LLM API，未实测玩家主动发问时的云端提示词遵循度、单句字数控制及后台零调用运行时遥测。
-4. **旧库全量逐条清扫**：`output/canon/migration.csv` 为 79 条覆盖 24 目录的代表性审计，其余条目清单已在 [unexamined.md](canon/unexamined.md) 如实列为待查。
+1. **真人玩家盲测与实机阅读节奏**：Wave 1（`3/3`）、Wave 2（`18/18`）与 Wave 3（`18/18`）盲读均为 AI 独立审稿结果，**不能**替代真人玩家无先验盲测与实际游戏内节奏体验（特别是极简短句在真游玩语境中的辨识度与呼吸感）。
+2. **Minecraft 1.21.1 NeoForge 实机运行与渲染**：未编译或运行 Java 模组代码；未实测原版 GUI 中文字宽分页（`Module 6.6`）、接收器/文书柜放置搬迁防重发持久化、以及实际游戏内事件与对白触发逻辑。
+3. **云端 LLM 提示词遵循度实测**：未调用任何付费 LLM API，尚未在真实云端推理中验证分场景字数表与「禁止三段式」在多轮对话中的实际遵循率。
