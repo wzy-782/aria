@@ -49,39 +49,41 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
 
     private record MachineDescriptor(
             ShapeKind shape,
-            long baseUsageJoulesPerTick,
-            Integer defaultProcessingTicks,
+            long defaultUsageJoulesPerTick,
+            boolean usesUsageConfig,
             String heatRequirement,
             boolean isMultiblock,
             boolean solarOnly) {}
 
+    private static final int MAX_REQUIREMENT_ITEMS = 6;
+
     private static final Map<String, MachineDescriptor> DESCRIPTORS = Map.ofEntries(
-            Map.entry("mekanism:crushing", new MachineDescriptor(ShapeKind.ITEM_TO_ITEM, 50L, 200, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:enriching", new MachineDescriptor(ShapeKind.ITEM_TO_ITEM, 50L, 200, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:smelting", new MachineDescriptor(ShapeKind.ITEM_TO_ITEM, 50L, 200, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:combining", new MachineDescriptor(ShapeKind.COMBINING, 50L, 200, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:compressing", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_ITEM, 100L, 200, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:purifying", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_ITEM, 200L, 200, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:injecting", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_ITEM, 400L, 200, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:metallurgic_infusing", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_ITEM, 50L, 200, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:painting", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_ITEM, 100L, 200, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:nucleosynthesizing", new MachineDescriptor(ShapeKind.NUCLEOSYNTHESIZING, 100_000L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:crystallizing", new MachineDescriptor(ShapeKind.CHEM_TO_ITEM, 400L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:sawing", new MachineDescriptor(ShapeKind.SAWING, 50L, 200, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:reaction", new MachineDescriptor(ShapeKind.REACTION, 5L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:chemical_infusing", new MachineDescriptor(ShapeKind.CHEM_CHEM_TO_CHEM, 200L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:pigment_mixing", new MachineDescriptor(ShapeKind.CHEM_CHEM_TO_CHEM, 200L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:chemical_conversion", new MachineDescriptor(ShapeKind.ITEM_TO_CHEM, 0L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:oxidizing", new MachineDescriptor(ShapeKind.ITEM_TO_CHEM, 200L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:pigment_extracting", new MachineDescriptor(ShapeKind.ITEM_TO_CHEM, 200L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:dissolution", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_CHEM, 400L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:washing", new MachineDescriptor(ShapeKind.FLUID_CHEM_TO_CHEM, 200L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:activating", new MachineDescriptor(ShapeKind.CHEM_TO_CHEM, 0L, null, RecipeProcessMetadata.HEAT_NONE, false, true)),
-            Map.entry("mekanism:centrifuging", new MachineDescriptor(ShapeKind.CHEM_TO_CHEM, 200L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:separating", new MachineDescriptor(ShapeKind.SEPARATING, 0L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:evaporating", new MachineDescriptor(ShapeKind.EVAPORATING, 0L, null, RecipeProcessMetadata.HEAT_BLOCK_SOURCE, true, false)),
-            Map.entry("mekanism:rotary", new MachineDescriptor(ShapeKind.ROTARY, 50L, null, RecipeProcessMetadata.HEAT_NONE, false, false)),
-            Map.entry("mekanism:energy_conversion", new MachineDescriptor(ShapeKind.ENERGY_CONVERSION, 0L, null, RecipeProcessMetadata.HEAT_NONE, false, false)));
+            Map.entry("mekanism:crushing", new MachineDescriptor(ShapeKind.ITEM_TO_ITEM, 50L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:enriching", new MachineDescriptor(ShapeKind.ITEM_TO_ITEM, 50L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:smelting", new MachineDescriptor(ShapeKind.ITEM_TO_ITEM, 50L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:combining", new MachineDescriptor(ShapeKind.COMBINING, 50L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:compressing", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_ITEM, 100L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:purifying", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_ITEM, 200L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:injecting", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_ITEM, 400L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:metallurgic_infusing", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_ITEM, 50L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:painting", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_ITEM, 100L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:nucleosynthesizing", new MachineDescriptor(ShapeKind.NUCLEOSYNTHESIZING, 100_000L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:crystallizing", new MachineDescriptor(ShapeKind.CHEM_TO_ITEM, 400L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:sawing", new MachineDescriptor(ShapeKind.SAWING, 50L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:reaction", new MachineDescriptor(ShapeKind.REACTION, 5L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:chemical_infusing", new MachineDescriptor(ShapeKind.CHEM_CHEM_TO_CHEM, 200L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:pigment_mixing", new MachineDescriptor(ShapeKind.CHEM_CHEM_TO_CHEM, 200L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:chemical_conversion", new MachineDescriptor(ShapeKind.ITEM_TO_CHEM, 0L, false, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:oxidizing", new MachineDescriptor(ShapeKind.ITEM_TO_CHEM, 200L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:pigment_extracting", new MachineDescriptor(ShapeKind.ITEM_TO_CHEM, 200L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:dissolution", new MachineDescriptor(ShapeKind.ITEM_CHEM_TO_CHEM, 400L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:washing", new MachineDescriptor(ShapeKind.FLUID_CHEM_TO_CHEM, 200L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:activating", new MachineDescriptor(ShapeKind.CHEM_TO_CHEM, 0L, false, RecipeProcessMetadata.HEAT_NONE, false, true)),
+            Map.entry("mekanism:centrifuging", new MachineDescriptor(ShapeKind.CHEM_TO_CHEM, 200L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:separating", new MachineDescriptor(ShapeKind.SEPARATING, 0L, false, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:evaporating", new MachineDescriptor(ShapeKind.EVAPORATING, 0L, false, RecipeProcessMetadata.HEAT_BLOCK_SOURCE, true, false)),
+            Map.entry("mekanism:rotary", new MachineDescriptor(ShapeKind.ROTARY, 50L, true, RecipeProcessMetadata.HEAT_NONE, false, false)),
+            Map.entry("mekanism:energy_conversion", new MachineDescriptor(ShapeKind.ENERGY_CONVERSION, 0L, false, RecipeProcessMetadata.HEAT_NONE, false, false)));
 
     @Override
     public String id() {
@@ -104,6 +106,23 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
             Recipe<?> recipeOrNull,
             HolderLookup.Provider registriesOrNull,
             Map<String, String> displayNameById) {
+        String machineType = envelope == null ? "" : resolveMachineType(envelope);
+        MachineRuleConfigSnapshot snapshot = machineType.isEmpty()
+                ? MachineRuleConfigSnapshot.defaults()
+                : ModMachineConfigProbe.captureMekanismFor(machineType);
+        return interpret(envelope, recipeOrNull, registriesOrNull, displayNameById, snapshot);
+    }
+
+    /**
+     * Interprets a Mekanism recipe payload against an explicit machine config snapshot so recipe
+     * JSON facts remain cleanly separated from static defaults and runtime modpack overrides.
+     */
+    public InterpretedRecipeSchema interpret(
+            EncodedRecipeEnvelope envelope,
+            Recipe<?> recipeOrNull,
+            HolderLookup.Provider registriesOrNull,
+            Map<String, String> displayNameById,
+            MachineRuleConfigSnapshot configSnapshot) {
         if (envelope == null) {
             return InterpretedRecipeSchema.unhandled();
         }
@@ -122,6 +141,8 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
                     ID, "missing_mekanism_encoded_payload", Set.of("missing_codec_payload"));
         }
         Map<String, String> safeNames = displayNameById == null ? Map.of() : displayNameById;
+        MachineRuleConfigSnapshot safeSnapshot =
+                configSnapshot == null ? MachineRuleConfigSnapshot.defaults() : configSnapshot;
 
         List<RecipeIngredientSpec> inputs = new ArrayList<>();
         List<RecipeOutputSpec> outputs = new ArrayList<>();
@@ -130,7 +151,9 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
         List<String> unknownReqs = new ArrayList<>();
 
         Boolean perTickUsage = Boolean.FALSE;
-        Integer processingTicks = desc.defaultProcessingTicks();
+        Integer processingTicks = null;
+        Long separatingMultiplier = null;
+        Long energyOutputJoules = null;
         boolean dynamicOrIncomplete = false;
         String rejectionReason = null;
 
@@ -202,7 +225,7 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
                             : RecipeOutputSpec.PROB_CHANCE;
                     rejectionReason = addItemOutput(root, "secondary_output", secondaryChance, probKind, recipeOrNull, registriesOrNull, safeNames, outputs);
                     if (rejectionReason == null && !RecipeOutputSpec.PROB_GUARANTEED.equals(probKind)) {
-                        knownReqs.add("sawing_secondary_chance:" + secondaryChance);
+                        addBoundedUnique(knownReqs, "sawing_secondary_chance:" + secondaryChance);
                     }
                 }
             }
@@ -243,7 +266,7 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
                     rejectionReason = addChemicalOutput(root, "chemical_output", safeNames, outputs);
                 }
                 if (energyRequired > 0L) {
-                    knownReqs.add("extra_energy_required_joules:" + energyRequired);
+                    addBoundedUnique(knownReqs, "extra_energy_required_joules:" + energyRequired);
                 }
             }
             case CHEM_CHEM_TO_CHEM -> {
@@ -303,8 +326,8 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
                 if (rejectionReason == null) {
                     rejectionReason = addChemicalOutput(root, "right_chemical_output", safeNames, outputs);
                 }
-                knownReqs.add("energy_multiplier:" + multiplier);
-                unknownReqs.add("electrolytic_separator_fe_per_tick_unknown");
+                separatingMultiplier = multiplier;
+                addBoundedUnique(knownReqs, "energy_multiplier:" + multiplier);
             }
             case EVAPORATING -> {
                 rejectionReason = addFluidInput(root, "input", 0, false, registriesOrNull, safeNames, inputs, unsupportedMechanics);
@@ -327,14 +350,14 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
                     if (rejectionReason == null) {
                         rejectionReason = addChemicalOutput(root, "chemical_output", safeNames, outputs);
                     }
-                    knownReqs.add("rotary_mode:decondensentrating_fluid_to_gas");
+                    addBoundedUnique(knownReqs, "rotary_mode:decondensentrating_fluid_to_gas");
                 }
                 if (rejectionReason == null && hasChemIn) {
                     rejectionReason = addChemicalInput(root, "chemical_input", slot, false, registriesOrNull, safeNames, inputs, unsupportedMechanics);
                     if (rejectionReason == null) {
                         rejectionReason = addFluidOutput(root, "fluid_output", safeNames, outputs);
                     }
-                    knownReqs.add("rotary_mode:condensentrating_gas_to_fluid");
+                    addBoundedUnique(knownReqs, "rotary_mode:condensentrating_gas_to_fluid");
                 }
             }
             case ENERGY_CONVERSION -> {
@@ -346,7 +369,8 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
                         break;
                     }
                     outputs.add(RecipeOutputSpec.dynamicOutput("energy:" + joules + "_j"));
-                    knownReqs.add("energy_output_joules:" + joules);
+                    energyOutputJoules = joules;
+                    addBoundedUnique(knownReqs, "energy_output_joules:" + joules);
                     dynamicOrIncomplete = true;
                 }
             }
@@ -359,7 +383,15 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
         }
 
         populateMekanismMetadata(
-                machineType, desc, perTickUsage, processingTicks, knownReqs, unknownReqs);
+                machineType,
+                desc,
+                safeSnapshot,
+                perTickUsage,
+                processingTicks,
+                separatingMultiplier,
+                energyOutputJoules,
+                knownReqs,
+                unknownReqs);
 
         RecipeProcessMetadata metadata = new RecipeProcessMetadata(
                 RecipeProcessMetadata.METHOD_CODEC_JSON,
@@ -519,36 +551,157 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
     private static void populateMekanismMetadata(
             String machineType,
             MachineDescriptor desc,
+            MachineRuleConfigSnapshot snapshot,
             Boolean perTickUsage,
             Integer processingTicks,
+            Long separatingMultiplier,
+            Long energyOutputJoules,
             List<String> knownReqs,
             List<String> unknownReqs) {
-        if (desc.baseUsageJoulesPerTick() > 0L) {
-            knownReqs.add("base_energy_j_per_tick:" + desc.baseUsageJoulesPerTick());
+        boolean runtimeLoaded = snapshot.mekanismRuntimeLoaded();
+        double effectiveRate = runtimeLoaded
+                ? snapshot.mekanismForgeConversionRate()
+                : MachineRuleConfigSnapshot.DEFAULT_MEKANISM_FORGE_CONVERSION_RATE;
+        boolean rateOverridden = runtimeLoaded
+                && Math.abs(effectiveRate - MachineRuleConfigSnapshot.DEFAULT_MEKANISM_FORGE_CONVERSION_RATE) > 1e-6d;
+        String rateStr = ModMachineConfigProbe.formatCompactDouble(effectiveRate);
+
+        if (desc.usesUsageConfig()) {
+            long effectiveUsageJ = runtimeLoaded
+                    ? snapshot.mekanismUsageOrDefault(machineType, desc.defaultUsageJoulesPerTick())
+                    : desc.defaultUsageJoulesPerTick();
+            boolean usageOverridden = runtimeLoaded
+                    && snapshot.mekanismUsageJPerTickByType().containsKey(machineType)
+                    && effectiveUsageJ != desc.defaultUsageJoulesPerTick();
+            String prefix = ModMachineConfigProbe.configTagPrefix(runtimeLoaded, usageOverridden || rateOverridden);
+            String feStr = ModMachineConfigProbe.formatCompactDouble(effectiveUsageJ / effectiveRate);
+            addBoundedUnique(
+                    knownReqs,
+                    prefix + "pre_upgrade=" + effectiveUsageJ + "J/t(" + feStr + "FE/t,rate=" + rateStr + ")");
+        } else if (desc.shape() == ShapeKind.SEPARATING) {
+            long mult = separatingMultiplier != null ? separatingMultiplier : 1L;
+            String prefix = ModMachineConfigProbe.configTagPrefix(runtimeLoaded, rateOverridden);
+            addBoundedUnique(
+                    knownReqs,
+                    prefix + "pre_upgrade_energy=2*H2_fuel*" + mult + "(rate=" + rateStr + ")");
         } else {
-            knownReqs.add("zero_base_machine_energy_cost");
+            addBoundedUnique(knownReqs, "zero_base_machine_energy_cost");
+            if (desc.shape() == ShapeKind.ENERGY_CONVERSION && energyOutputJoules != null) {
+                String prefix = ModMachineConfigProbe.configTagPrefix(runtimeLoaded, rateOverridden);
+                String feOutStr = ModMachineConfigProbe.formatCompactDouble(energyOutputJoules / effectiveRate);
+                addBoundedUnique(
+                        knownReqs,
+                        prefix + "energy_out=" + feOutStr + "FE(rate=" + rateStr + ")");
+            }
         }
+
         if (processingTicks != null) {
-            knownReqs.add("processing_ticks:" + processingTicks);
+            addBoundedUnique(knownReqs, "recipe:duration_ticks=" + processingTicks);
         }
-        if (Boolean.TRUE.equals(perTickUsage)) {
-            knownReqs.add("per_tick_chemical_usage:true");
+
+        if (desc.shape() == ShapeKind.ITEM_CHEM_TO_ITEM
+                || desc.shape() == ShapeKind.NUCLEOSYNTHESIZING
+                || desc.shape() == ShapeKind.ITEM_CHEM_TO_CHEM) {
+            addBoundedUnique(
+                    knownReqs,
+                    Boolean.TRUE.equals(perTickUsage)
+                            ? "per_tick_chemical_usage:true"
+                            : "recipe:per_tick_chem=false");
         }
+
+        addChemicalOrSlotPathFacts(machineType, desc, knownReqs);
+
         if (desc.isMultiblock()) {
-            knownReqs.add("multiblock_machine");
-            unknownReqs.add("multiblock_structure_and_height_unverified");
-            unknownReqs.add("evaporation_solar_or_resistive_heat_unverified");
+            addBoundedUnique(knownReqs, "multiblock_machine");
+            addBoundedUnique(unknownReqs, "multiblock_structure_and_height_unverified");
+            addBoundedUnique(unknownReqs, "evaporation_solar_or_resistive_heat_unverified");
         }
         if (desc.solarOnly()) {
-            unknownReqs.add("direct_sky_access_and_daylight_unverified");
+            addBoundedUnique(unknownReqs, "direct_sky_access_and_daylight_unverified");
         }
-        if (desc.baseUsageJoulesPerTick() > 0L) {
-            unknownReqs.add("fe_energy_supply_and_upgrade_scaling_unverified");
+
+        populateUnknownChecklist(machineType, desc, unknownReqs);
+    }
+
+    private static void addChemicalOrSlotPathFacts(
+            String machineType, MachineDescriptor desc, List<String> knownReqs) {
+        switch (machineType) {
+            case "mekanism:metallurgic_infusing" ->
+                    addBoundedUnique(knownReqs, "dual_chem_path:extra_slot_convert_or_infusion_tank");
+            case "mekanism:compressing",
+                    "mekanism:purifying",
+                    "mekanism:injecting",
+                    "mekanism:dissolution",
+                    "mekanism:nucleosynthesizing" ->
+                    addBoundedUnique(knownReqs, "dual_chem_path:extra_slot_convert_or_chem_tank");
+            case "mekanism:painting" ->
+                    addBoundedUnique(knownReqs, "chem_path:pigment_tank_or_canister_fill_only");
+            case "mekanism:chemical_conversion" ->
+                    addBoundedUnique(knownReqs, "extra_slot_or_infusion_conversion_only");
+            default -> {
+                if (desc.shape() == ShapeKind.COMBINING) {
+                    addBoundedUnique(knownReqs, "dual_item_slots:main_input_and_extra_input");
+                }
+            }
         }
-        if (!"mekanism:energy_conversion".equals(machineType)
-                && !"mekanism:chemical_conversion".equals(machineType)) {
-            unknownReqs.add("side_config_and_auto_eject_unverified");
+    }
+
+    private static void populateUnknownChecklist(
+            String machineType, MachineDescriptor desc, List<String> unknownReqs) {
+        if (desc.usesUsageConfig()) {
+            if ("mekanism:nucleosynthesizing".equals(machineType)) {
+                addBoundedUnique(unknownReqs, "fe_energy_supply_and_tank_config_unverified");
+            } else {
+                addBoundedUnique(unknownReqs, "fe_energy_supply_and_speed_energy_upgrades_unverified");
+            }
+        } else if (desc.shape() == ShapeKind.SEPARATING) {
+            addBoundedUnique(unknownReqs, "separator_energy_fe_per_tick_and_h2_density_unverified");
+            addBoundedUnique(unknownReqs, "next_check:left_right_tank_dump_mode_and_upgrades");
         }
-        unknownReqs.add("player_machine_ownership_unknown");
+
+        switch (machineType) {
+            case "mekanism:metallurgic_infusing" -> {
+                addBoundedUnique(unknownReqs, "next_check:infusion_tank_purity_or_dump_conflict");
+                addBoundedUnique(unknownReqs, "side_config_and_auto_eject_unverified");
+                addBoundedUnique(unknownReqs, "next_check:side_config_input_extra_output_faces");
+            }
+            case "mekanism:compressing", "mekanism:purifying", "mekanism:injecting" -> {
+                addBoundedUnique(unknownReqs, "next_check:chem_tank_purity_residual_or_gas_upgrades");
+                addBoundedUnique(unknownReqs, "side_config_and_auto_eject_unverified");
+            }
+            case "mekanism:painting", "mekanism:dissolution", "mekanism:nucleosynthesizing" -> {
+                addBoundedUnique(unknownReqs, "next_check:chem_tank_purity_or_residual_conflict");
+                addBoundedUnique(unknownReqs, "side_config_and_auto_eject_unverified");
+            }
+            case "mekanism:reaction" -> {
+                addBoundedUnique(unknownReqs, "next_check:fluid_and_chem_tanks_plus_output_space");
+                addBoundedUnique(unknownReqs, "side_config_and_auto_eject_unverified");
+            }
+            case "mekanism:rotary" -> {
+                addBoundedUnique(unknownReqs, "next_check:rotary_machine_mode_toggle_unverified");
+                addBoundedUnique(unknownReqs, "side_config_and_auto_eject_unverified");
+            }
+            case "mekanism:combining" -> {
+                addBoundedUnique(unknownReqs, "side_config_and_auto_eject_unverified");
+                addBoundedUnique(unknownReqs, "next_check:side_config_main_extra_output_faces");
+            }
+            case "mekanism:chemical_conversion" ->
+                    addBoundedUnique(unknownReqs, "next_check:host_machine_extra_slot_or_tank_match");
+            case "mekanism:energy_conversion" ->
+                    addBoundedUnique(unknownReqs, "next_check:host_machine_power_slot_capacity_unknown");
+            default -> addBoundedUnique(unknownReqs, "side_config_and_auto_eject_unverified");
+        }
+
+        addBoundedUnique(unknownReqs, "player_machine_ownership_unknown");
+    }
+
+    private static void addBoundedUnique(List<String> target, String token) {
+        if (target == null || target.size() >= MAX_REQUIREMENT_ITEMS || token == null || token.isBlank()) {
+            return;
+        }
+        String bounded = ModMachineConfigProbe.boundWireToken(token);
+        if (!bounded.isEmpty() && !target.contains(bounded)) {
+            target.add(bounded);
+        }
     }
 }
