@@ -63,6 +63,232 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
     private static final Set<String> FAN_TYPES = Set.of("create:haunting", "create:splashing");
 
     private static final int MAX_SEQUENCE_LOOPS = 1024;
+    private static final int MAX_WIRE_REQUIREMENTS = 6;
+
+    private record CreateMachineProfile(
+            String blockId,
+            boolean kinetic,
+            boolean requiresMediumSpeed,
+            double defaultStressImpact,
+            boolean basinOperating,
+            String stressScopeLabel,
+            String placementKnownRule,
+            String placementNextCheck,
+            String speedScaleKnownRule,
+            String legacyUnknownToken) {}
+
+    private static final CreateMachineProfile FALLBACK_NON_KINETIC_PROFILE = new CreateMachineProfile(
+            "",
+            false,
+            false,
+            0.0d,
+            false,
+            "",
+            "rule:machine_placement_and_automation",
+            "next_check:verify_machine_placement_and_io",
+            "",
+            "machine_placement_and_automation_unverified");
+
+    // Verified against create-1.21.1-6.0.10.jar bytecode:
+    // MechanicalMixerBlock -> SpeedLevel.MEDIUM (CKinetics.mediumSpeed = 30.0f) & CStress.setImpact(4.0);
+    // BasinOperatingBlockEntity.getBasin() -> below(2); BasinBlockEntity.getHeatLevelOf() -> below(1);
+    // Press/CrushingWheel/Millstone/Saw/Fan/Deployer/Crafter inherit SpeedLevel.NONE (>0 RPM).
+    private static final Map<String, CreateMachineProfile> MACHINE_PROFILES = Map.ofEntries(
+            Map.entry(
+                    "create:mixing",
+                    new CreateMachineProfile(
+                            "create:mechanical_mixer",
+                            true,
+                            true,
+                            4.0d,
+                            true,
+                            "su/rpm",
+                            "rule:mixer_2_above_basin(1_air_gap)",
+                            "next_check:mixer_2_above_basin(1_air_gap)",
+                            "recipe:duration_varies_with_rpm",
+                            "")),
+            Map.entry(
+                    "create:compacting",
+                    new CreateMachineProfile(
+                            "create:mechanical_press",
+                            true,
+                            false,
+                            8.0d,
+                            true,
+                            "su/rpm",
+                            "rule:press_2_above_basin(1_air_gap)",
+                            "next_check:press_2_above_basin(1_air_gap)",
+                            "",
+                            "")),
+            Map.entry(
+                    "create:basin",
+                    new CreateMachineProfile(
+                            "create:mechanical_press",
+                            true,
+                            false,
+                            8.0d,
+                            true,
+                            "su/rpm",
+                            "rule:press_2_above_basin(1_air_gap)",
+                            "next_check:press_2_above_basin(1_air_gap)",
+                            "",
+                            "")),
+            Map.entry(
+                    "create:pressing",
+                    new CreateMachineProfile(
+                            "create:mechanical_press",
+                            true,
+                            false,
+                            8.0d,
+                            false,
+                            "su/rpm",
+                            "rule:press_over_depot_or_belt(no_basin)",
+                            "next_check:press_over_depot_or_belt_not_basin",
+                            "",
+                            "")),
+            Map.entry(
+                    "create:crushing",
+                    new CreateMachineProfile(
+                            "create:crushing_wheel",
+                            true,
+                            false,
+                            8.0d,
+                            false,
+                            "su/rpm_per_wheel",
+                            "rule:dual_opposite_wheels_1_gap",
+                            "next_check:pair_opposite_wheels_1_gap_input_top",
+                            "recipe:duration_scales_with_wheel_rpm",
+                            "")),
+            Map.entry(
+                    "create:milling",
+                    new CreateMachineProfile(
+                            "create:millstone",
+                            true,
+                            false,
+                            4.0d,
+                            false,
+                            "su/rpm",
+                            "rule:millstone_top_in_side_out",
+                            "next_check:millstone_input_and_output_space",
+                            "recipe:duration_scales_by_rpm/16",
+                            "")),
+            Map.entry(
+                    "create:cutting",
+                    new CreateMachineProfile(
+                            "create:mechanical_saw",
+                            true,
+                            false,
+                            4.0d,
+                            false,
+                            "su/rpm",
+                            "rule:upright_saw_belt_or_drop_path",
+                            "next_check:upright_saw_placement_and_filter",
+                            "recipe:duration_scales_by_rpm/24",
+                            "")),
+            Map.entry(
+                    "create:splashing",
+                    new CreateMachineProfile(
+                            "create:encased_fan",
+                            true,
+                            false,
+                            2.0d,
+                            false,
+                            "su/rpm",
+                            "rule:fan_airflow_water(base_150t)",
+                            "next_check:water_catalyst_in_fan_airflow_path",
+                            "",
+                            "encased_fan_airflow_catalyst_unverified")),
+            Map.entry(
+                    "create:haunting",
+                    new CreateMachineProfile(
+                            "create:encased_fan",
+                            true,
+                            false,
+                            2.0d,
+                            false,
+                            "su/rpm",
+                            "rule:fan_airflow_soul_fire(base_150t)",
+                            "next_check:soul_fire_or_campfire_in_airflow",
+                            "",
+                            "encased_fan_airflow_catalyst_unverified")),
+            Map.entry(
+                    TYPE_DEPLOYING,
+                    new CreateMachineProfile(
+                            "create:deployer",
+                            true,
+                            false,
+                            4.0d,
+                            false,
+                            "su/rpm",
+                            "rule:deployer_faces_belt_or_depot",
+                            "next_check:deployer_held_item_and_target_depot",
+                            "",
+                            "deployer_contraption_or_hand_reach_unverified")),
+            Map.entry(
+                    "create:filling",
+                    new CreateMachineProfile(
+                            "create:spout",
+                            false,
+                            false,
+                            0.0d,
+                            false,
+                            "",
+                            "rule:spout_2_above_depot_or_belt(20t)",
+                            "next_check:spout_2_above_depot_with_fluid_supply",
+                            "",
+                            "spout_or_drain_fluid_network_unverified")),
+            Map.entry(
+                    "create:emptying",
+                    new CreateMachineProfile(
+                            "create:item_drain",
+                            false,
+                            false,
+                            0.0d,
+                            false,
+                            "",
+                            "rule:item_drain_extracts_fluid(20t)",
+                            "next_check:item_drain_with_pipe_and_tank_space",
+                            "",
+                            "spout_or_drain_fluid_network_unverified")),
+            Map.entry(
+                    TYPE_ITEM_APPLICATION,
+                    new CreateMachineProfile(
+                            "",
+                            false,
+                            false,
+                            0.0d,
+                            false,
+                            "",
+                            "rule:apply_held_item_to_world_block",
+                            "next_check:place_target_block_and_apply_item",
+                            "",
+                            "in_world_block_target_placement_unverified")),
+            Map.entry(
+                    TYPE_SANDPAPER_POLISHING,
+                    new CreateMachineProfile(
+                            "",
+                            false,
+                            false,
+                            0.0d,
+                            false,
+                            "",
+                            "rule:sandpaper_in_hand_or_deployer",
+                            "next_check:check_sandpaper_durability_or_deployer",
+                            "",
+                            "sandpaper_offhand_or_deployer_unverified")),
+            Map.entry(
+                    "create:conversion",
+                    new CreateMachineProfile(
+                            "",
+                            false,
+                            false,
+                            0.0d,
+                            false,
+                            "",
+                            "rule:world_item_conversion",
+                            "next_check:verify_world_conversion_conditions",
+                            "",
+                            "machine_placement_and_automation_unverified")));
 
     @Override
     public String id() {
@@ -99,15 +325,39 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
         if (machineType.isEmpty()) {
             return InterpretedRecipeSchema.unhandled();
         }
+        MachineRuleConfigSnapshot snapshot = ModMachineConfigProbe.captureCreateFor(machineType);
+        return interpret(envelope, recipeOrNull, registriesOrNull, displayNameById, snapshot);
+    }
+
+    /**
+     * Interprets a Create recipe using an explicit {@link MachineRuleConfigSnapshot} so callers and
+     * tests can distinguish static mod defaults ({@code default_cfg:}) from live server config
+     * ({@code runtime_cfg:} / {@code runtime_cfg_override:}).
+     */
+    public InterpretedRecipeSchema interpret(
+            EncodedRecipeEnvelope envelope,
+            Recipe<?> recipeOrNull,
+            HolderLookup.Provider registriesOrNull,
+            Map<String, String> displayNameById,
+            MachineRuleConfigSnapshot configSnapshot) {
+        if (envelope == null) {
+            return InterpretedRecipeSchema.unhandled();
+        }
+        String machineType = resolveMachineType(envelope);
+        if (machineType.isEmpty()) {
+            return InterpretedRecipeSchema.unhandled();
+        }
         if (envelope.payloadTruncated()) {
             return InterpretedRecipeSchema.rejected(
                     ID, "truncated_create_encoded_payload", Set.of("payload_truncated"));
         }
+        MachineRuleConfigSnapshot snapshot =
+                configSnapshot == null ? MachineRuleConfigSnapshot.defaults() : configSnapshot;
         Map<String, String> safeNames = displayNameById == null ? Map.of() : displayNameById;
         JsonObject root = envelope.encodedJson();
         if (root == null) {
             if (TYPE_MECHANICAL_CRAFTING.equals(machineType) && recipeOrNull instanceof ShapedRecipe shaped) {
-                return interpretMechanicalCraftingFromRuntime(shaped, registriesOrNull, safeNames);
+                return interpretMechanicalCraftingFromRuntime(shaped, registriesOrNull, safeNames, snapshot);
             }
             return InterpretedRecipeSchema.rejected(
                     ID, "missing_create_encoded_payload", Set.of("missing_codec_payload"));
@@ -115,10 +365,10 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
 
         return switch (machineType) {
             case TYPE_SEQUENCED_ASSEMBLY ->
-                    interpretSequencedAssembly(root, recipeOrNull, registriesOrNull, safeNames);
+                    interpretSequencedAssembly(root, recipeOrNull, registriesOrNull, safeNames, snapshot);
             case TYPE_MECHANICAL_CRAFTING ->
-                    interpretMechanicalCrafting(root, recipeOrNull, registriesOrNull, safeNames);
-            default -> interpretProcessing(machineType, root, recipeOrNull, registriesOrNull, safeNames);
+                    interpretMechanicalCrafting(root, recipeOrNull, registriesOrNull, safeNames, snapshot);
+            default -> interpretProcessing(machineType, root, recipeOrNull, registriesOrNull, safeNames, snapshot);
         };
     }
 
@@ -136,7 +386,8 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
             JsonObject root,
             Recipe<?> recipeOrNull,
             HolderLookup.Provider registriesOrNull,
-            Map<String, String> displayNameById) {
+            Map<String, String> displayNameById,
+            MachineRuleConfigSnapshot snapshot) {
         if (!root.has("ingredients") || !root.get("ingredients").isJsonArray()) {
             return InterpretedRecipeSchema.rejected(
                     ID, "missing_or_invalid_create_ingredients", Set.of("malformed_create_ingredients"));
@@ -171,11 +422,11 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
         }
 
         Integer rawTime = ModRecipeInterpreters.parseOptionalIntStrict(root, "processing_time");
-        if (Integer.valueOf(Integer.MIN_VALUE).equals(rawTime) || (rawTime != null && rawTime < 0)) {
+        if (Integer.valueOf(Integer.MIN_VALUE).equals(rawTime) || (rawTime != null && rawTime <= 0)) {
             return InterpretedRecipeSchema.rejected(
                     ID, "malformed_create_processing_time", Set.of("malformed_processing_time"));
         }
-        Integer processingTimeTicks = (rawTime != null && rawTime > 0) ? rawTime : null;
+        Integer processingTimeTicks = rawTime;
 
         Set<String> unsupportedMechanics = new LinkedHashSet<>();
         List<RecipeIngredientSpec> inputs = new ArrayList<>();
@@ -217,18 +468,19 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
         }
 
         if (keepHeldItem) {
-            knownReqs.add("keep_held_item_catalyst_retained");
+            addWireToken(knownReqs, "keep_held_item_catalyst_retained");
         }
         if (hasChanceOutput) {
-            knownReqs.add("chance_outputs_present");
+            addWireToken(knownReqs, "chance_outputs_present");
         }
         if (processingTimeTicks != null) {
-            knownReqs.add("base_processing_time_ticks:" + processingTimeTicks);
+            addWireToken(knownReqs, "base_processing_time_ticks:" + processingTimeTicks);
         }
         if (!RecipeProcessMetadata.HEAT_NONE.equals(heat)) {
-            knownReqs.add("heat:" + heat);
+            addWireToken(knownReqs, "heat:" + heat);
         }
-        populateCreateMachineUnknowns(machineType, heat, unknownReqs);
+        populateCreateProcessingEvidence(
+                machineType, heat, processingTimeTicks, snapshot, knownReqs, unknownReqs);
 
         RecipeProcessMetadata metadata = new RecipeProcessMetadata(
                 RecipeProcessMetadata.METHOD_CODEC_JSON,
@@ -250,7 +502,8 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
             JsonObject root,
             Recipe<?> recipeOrNull,
             HolderLookup.Provider registriesOrNull,
-            Map<String, String> displayNameById) {
+            Map<String, String> displayNameById,
+            MachineRuleConfigSnapshot snapshot) {
         if (!root.has("ingredient")) {
             return InterpretedRecipeSchema.rejected(
                     ID, "missing_sequenced_assembly_ingredient", Set.of("malformed_sequenced_assembly"));
@@ -306,12 +559,11 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
         List<String> knownReqs = new ArrayList<>();
         List<String> unknownReqs = new ArrayList<>();
         String overallHeat = RecipeProcessMetadata.HEAT_NONE;
-        int totalKnownTicks = 0;
+        long totalKnownTicks = 0L;
+        Set<String> stepTypes = new LinkedHashSet<>();
 
         int stageLimit = Math.min(seqArr.size(), RecipeStageSpec.MAX_STAGES_PER_RECIPE);
-        if (seqArr.size() > RecipeStageSpec.MAX_STAGES_PER_RECIPE) {
-            unknownReqs.add("sequence_stages_exceeded_cap:" + seqArr.size());
-        }
+        boolean stagesExceededCap = seqArr.size() > RecipeStageSpec.MAX_STAGES_PER_RECIPE;
 
         for (int idx = 0; idx < stageLimit; idx++) {
             JsonElement stepEl = seqArr.get(idx);
@@ -326,6 +578,7 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
                 return InterpretedRecipeSchema.rejected(
                         ID, "missing_sequence_step_type", Set.of("malformed_sequenced_step"));
             }
+            stepTypes.add(stepType);
             boolean isDeployingStep = TYPE_DEPLOYING.equals(stepType) || TYPE_ITEM_APPLICATION.equals(stepType);
             boolean stepKeepHeld = false;
             if (isDeployingStep && stepObj.has("keep_held_item")) {
@@ -344,13 +597,13 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
             overallHeat = strongerHeat(overallHeat, stepHeat);
 
             Integer rawStepTime = ModRecipeInterpreters.parseOptionalIntStrict(stepObj, "processing_time");
-            if (Integer.valueOf(Integer.MIN_VALUE).equals(rawStepTime) || (rawStepTime != null && rawStepTime < 0)) {
+            if (Integer.valueOf(Integer.MIN_VALUE).equals(rawStepTime) || (rawStepTime != null && rawStepTime <= 0)) {
                 return InterpretedRecipeSchema.rejected(
                         ID, "malformed_sequence_step_time", Set.of("malformed_processing_time"));
             }
-            Integer stepTime = (rawStepTime != null && rawStepTime > 0) ? rawStepTime : null;
+            Integer stepTime = rawStepTime;
             if (stepTime != null) {
-                totalKnownTicks += stepTime * loops;
+                totalKnownTicks += (long) stepTime * loops;
             }
 
             List<RecipeIngredientSpec> stageInputs = new ArrayList<>();
@@ -403,19 +656,19 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
                     ID, "malformed_sequenced_assembly_results", Set.of("malformed_sequenced_results"));
         }
 
-        knownReqs.add("sequenced_loops:" + loops);
-        knownReqs.add("transitional_item:" + transitionalId);
-        if (normalizedOutputs.size() > 1) {
-            knownReqs.add("weighted_probabilistic_outputs");
-        }
-        unknownReqs.add("kinetic_rpm_su_not_verified");
-        unknownReqs.add("sequenced_assembly_line_layout_unverified");
-        if (!RecipeProcessMetadata.HEAT_NONE.equals(overallHeat)) {
-            unknownReqs.add("blaze_burner_fuel_and_placement_unverified");
-        }
-        unknownReqs.add("player_machine_ownership_unknown");
+        populateSequencedAssemblyEvidence(
+                loops,
+                transitionalId,
+                normalizedOutputs.size() > 1,
+                overallHeat,
+                stepTypes,
+                stagesExceededCap ? seqArr.size() : -1,
+                snapshot,
+                knownReqs,
+                unknownReqs);
 
-        Integer totalProcessingTicks = totalKnownTicks > 0 ? totalKnownTicks : null;
+        Integer totalProcessingTicks =
+                totalKnownTicks > 0L ? (int) Math.min(Integer.MAX_VALUE, totalKnownTicks) : null;
         RecipeProcessMetadata metadata = new RecipeProcessMetadata(
                 RecipeProcessMetadata.METHOD_CODEC_JSON,
                 TYPE_SEQUENCED_ASSEMBLY,
@@ -501,10 +754,11 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
             JsonObject root,
             Recipe<?> recipeOrNull,
             HolderLookup.Provider registriesOrNull,
-            Map<String, String> displayNameById) {
+            Map<String, String> displayNameById,
+            MachineRuleConfigSnapshot snapshot) {
         if (!root.has("pattern") || !root.has("key") || !root.has("result")) {
             if (recipeOrNull instanceof ShapedRecipe shaped) {
-                return interpretMechanicalCraftingFromRuntime(shaped, registriesOrNull, displayNameById);
+                return interpretMechanicalCraftingFromRuntime(shaped, registriesOrNull, displayNameById, snapshot);
             }
             return InterpretedRecipeSchema.rejected(
                     ID, "missing_mechanical_crafting_fields", Set.of("malformed_mechanical_crafting"));
@@ -583,13 +837,10 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
         }
         resultOut = ModRecipeInterpreters.supplementRuntimeOutputComponents(resultOut, recipeOrNull, registriesOrNull);
 
-        List<String> knownReqs = List.of(
-                "accept_mirrored:" + acceptMirrored,
-                "crafter_grid:" + width + "x" + height);
-        List<String> unknownReqs = List.of(
-                "kinetic_rpm_su_not_verified",
-                "mechanical_crafter_setup:" + width + "x" + height,
-                "player_machine_ownership_unknown");
+        List<String> knownReqs = new ArrayList<>();
+        List<String> unknownReqs = new ArrayList<>();
+        populateMechanicalCraftingEvidence(
+                width + "x" + height, Boolean.valueOf(acceptMirrored), snapshot, knownReqs, unknownReqs);
 
         RecipeProcessMetadata metadata = new RecipeProcessMetadata(
                 RecipeProcessMetadata.METHOD_CODEC_JSON,
@@ -610,7 +861,8 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
     private InterpretedRecipeSchema interpretMechanicalCraftingFromRuntime(
             ShapedRecipe shaped,
             HolderLookup.Provider registriesOrNull,
-            Map<String, String> displayNameById) {
+            Map<String, String> displayNameById,
+            MachineRuleConfigSnapshot snapshot) {
         List<RecipeOutputSpec> outputs = BoundedRecipeCodecExtractor.extractRuntimeResultOutputs(
                 shaped, registriesOrNull, displayNameById, "Mechanical Crafting");
         if (outputs.isEmpty() || outputs.stream().noneMatch(RecipeOutputSpec::isGuaranteed)) {
@@ -647,6 +899,9 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
                     ID, "empty_runtime_mechanical_crafting_inputs", Set.of("empty_runtime_inputs"));
         }
         String grid = shaped.getWidth() + "x" + shaped.getHeight();
+        List<String> knownReqs = new ArrayList<>();
+        List<String> unknownReqs = new ArrayList<>();
+        populateMechanicalCraftingEvidence(grid, null, snapshot, knownReqs, unknownReqs);
         RecipeProcessMetadata metadata = new RecipeProcessMetadata(
                 RecipeProcessMetadata.METHOD_STANDARD,
                 TYPE_MECHANICAL_CRAFTING,
@@ -656,11 +911,8 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
                 1,
                 1,
                 List.of(),
-                List.of("crafter_grid:" + grid),
-                List.of(
-                        "kinetic_rpm_su_not_verified",
-                        "mechanical_crafter_setup:" + grid,
-                        "player_machine_ownership_unknown"));
+                knownReqs,
+                unknownReqs);
         return new InterpretedRecipeSchema(
                 true, ID, inputs, outputs, Set.of(), metadata, false, "");
     }
@@ -774,31 +1026,256 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
         return RecipeProcessMetadata.HEAT_NONE;
     }
 
-    private static void populateCreateMachineUnknowns(
-            String machineType, String heat, List<String> unknownReqs) {
-        if (KINETIC_PROCESSING_TYPES.contains(machineType)) {
-            unknownReqs.add("kinetic_rpm_su_not_verified");
+    private static void populateCreateProcessingEvidence(
+            String machineType,
+            String heat,
+            Integer processingTimeTicks,
+            MachineRuleConfigSnapshot snapshot,
+            List<String> knownReqs,
+            List<String> unknownReqs) {
+        CreateMachineProfile profile = MACHINE_PROFILES.getOrDefault(machineType, FALLBACK_NON_KINETIC_PROFILE);
+        boolean runtimeLoaded = snapshot.createRuntimeLoaded();
+        double medRpm = runtimeLoaded
+                ? snapshot.createMediumSpeedRpm()
+                : MachineRuleConfigSnapshot.DEFAULT_CREATE_MEDIUM_SPEED_RPM;
+        double impact = profile.defaultStressImpact();
+        if (runtimeLoaded && !profile.blockId().isEmpty()) {
+            impact = snapshot.createStressImpactOrDefault(profile.blockId(), profile.defaultStressImpact());
         }
-        if (BASIN_TYPES.contains(machineType)) {
-            unknownReqs.add("basin_placement_and_mixer_or_press_unverified");
-        } else if (FAN_TYPES.contains(machineType)) {
-            unknownReqs.add("encased_fan_airflow_catalyst_unverified");
-        } else if (TYPE_ITEM_APPLICATION.equals(machineType)) {
-            unknownReqs.add("in_world_block_target_placement_unverified");
-        } else if (TYPE_SANDPAPER_POLISHING.equals(machineType)) {
-            unknownReqs.add("sandpaper_offhand_or_deployer_unverified");
-        } else if ("create:filling".equals(machineType) || "create:emptying".equals(machineType)) {
-            unknownReqs.add("spout_or_drain_fluid_network_unverified");
-        } else if (TYPE_DEPLOYING.equals(machineType)) {
-            unknownReqs.add("deployer_contraption_or_hand_reach_unverified");
+        boolean medOverridden = runtimeLoaded
+                && profile.requiresMediumSpeed()
+                && Math.abs(medRpm - MachineRuleConfigSnapshot.DEFAULT_CREATE_MEDIUM_SPEED_RPM) > 1e-6d;
+        boolean stressOverridden = runtimeLoaded
+                && profile.kinetic()
+                && !profile.blockId().isEmpty()
+                && snapshot.hasCreateStressOverride(profile.blockId(), profile.defaultStressImpact());
+        String cfgPrefix = ModMachineConfigProbe.configTagPrefix(runtimeLoaded, medOverridden || stressOverridden);
+
+        if (profile.kinetic()) {
+            if (profile.requiresMediumSpeed()) {
+                double minSu = medRpm * impact;
+                addWireToken(
+                        knownReqs,
+                        cfgPrefix
+                                + "min_rpm>="
+                                + ModMachineConfigProbe.formatCompactDouble(medRpm)
+                                + ",stress="
+                                + ModMachineConfigProbe.formatCompactDouble(impact)
+                                + profile.stressScopeLabel()
+                                + "(min_"
+                                + ModMachineConfigProbe.formatCompactDouble(minSu)
+                                + "su)");
+            } else {
+                addWireToken(
+                        knownReqs,
+                        cfgPrefix
+                                + "min_rpm>0,stress="
+                                + ModMachineConfigProbe.formatCompactDouble(impact)
+                                + profile.stressScopeLabel());
+            }
         } else {
-            unknownReqs.add("machine_placement_and_automation_unverified");
+            addWireToken(knownReqs, cfgPrefix + "non_kinetic_no_su_cost");
+        }
+
+        if (RecipeProcessMetadata.HEAT_HEATED.equals(heat)) {
+            addWireToken(knownReqs, "rule:heated=kindled_burner_1_below_basin");
+        } else if (RecipeProcessMetadata.HEAT_SUPERHEATED.equals(heat)) {
+            addWireToken(knownReqs, "rule:superheated=seething(blaze_cake)_1_below");
+        }
+        addWireToken(knownReqs, profile.placementKnownRule());
+        if ("create:mixing".equals(machineType)) {
+            addWireToken(
+                    knownReqs,
+                    processingTimeTicks == null
+                            ? "recipe:duration_varies_with_rpm"
+                            : "recipe:duration_scales_with_rpm");
+        } else if (!profile.speedScaleKnownRule().isEmpty() && processingTimeTicks != null) {
+            addWireToken(knownReqs, profile.speedScaleKnownRule());
+        }
+
+        if (profile.kinetic()) {
+            addWireToken(unknownReqs, "kinetic_rpm_su_not_verified");
+        }
+        if (!profile.legacyUnknownToken().isEmpty()) {
+            addWireToken(unknownReqs, profile.legacyUnknownToken());
         }
         if (RecipeProcessMetadata.HEAT_HEATED.equals(heat)) {
-            unknownReqs.add("blaze_burner_fuel_and_placement_unverified");
+            addWireToken(unknownReqs, "blaze_burner_fuel_and_placement_unverified");
         } else if (RecipeProcessMetadata.HEAT_SUPERHEATED.equals(heat)) {
-            unknownReqs.add("blaze_burner_superheated_blaze_cake_unverified");
+            addWireToken(unknownReqs, "blaze_burner_superheated_blaze_cake_unverified");
         }
-        unknownReqs.add("player_machine_ownership_unknown");
+
+        if (profile.kinetic()) {
+            if (profile.requiresMediumSpeed()) {
+                double minSu = medRpm * impact;
+                addWireToken(
+                        unknownReqs,
+                        "next_check:verify_speed>="
+                                + ModMachineConfigProbe.formatCompactDouble(medRpm)
+                                + "rpm_and_su>="
+                                + ModMachineConfigProbe.formatCompactDouble(minSu));
+            } else if ("create:crushing".equals(machineType)) {
+                addWireToken(
+                        unknownReqs,
+                        "next_check:verify_wheel_rpm>0_and_su>="
+                                + ModMachineConfigProbe.formatCompactDouble(impact)
+                                + "x_rpm_each");
+            } else {
+                addWireToken(
+                        unknownReqs,
+                        "next_check:verify_"
+                                + shortMachineLabel(machineType)
+                                + "_rpm>0_and_su>="
+                                + ModMachineConfigProbe.formatCompactDouble(impact)
+                                + "x_rpm");
+            }
+        }
+
+        if (profile.basinOperating()) {
+            if (RecipeProcessMetadata.HEAT_HEATED.equals(heat)) {
+                addWireToken(unknownReqs, shortBasinCheckPrefix(machineType) + ",kindled_1_below");
+            } else if (RecipeProcessMetadata.HEAT_SUPERHEATED.equals(heat)) {
+                addWireToken(unknownReqs, shortBasinCheckPrefix(machineType) + ",seething_1_below");
+            } else {
+                addWireToken(unknownReqs, profile.placementNextCheck());
+            }
+            addWireToken(unknownReqs, "next_check:basin_slot_tank_space_no_fluid_conflict");
+        } else {
+            addWireToken(unknownReqs, profile.placementNextCheck());
+            if ("create:crushing".equals(machineType) || "create:pressing".equals(machineType)) {
+                addWireToken(unknownReqs, "next_check:output_space_and_belt_extraction");
+            } else if ("create:filling".equals(machineType) || "create:emptying".equals(machineType)) {
+                addWireToken(unknownReqs, "next_check:target_item_and_output_slot_available");
+            } else if (FAN_TYPES.contains(machineType)) {
+                addWireToken(unknownReqs, "next_check:item_in_airflow_range_unblocked");
+            }
+        }
+        addWireToken(unknownReqs, "player_machine_ownership_unknown");
+    }
+
+    private static void populateSequencedAssemblyEvidence(
+            int loops,
+            String transitionalId,
+            boolean multiWeightedOutputs,
+            String overallHeat,
+            Set<String> stepTypes,
+            int rawStageCountIfExceeded,
+            MachineRuleConfigSnapshot snapshot,
+            List<String> knownReqs,
+            List<String> unknownReqs) {
+        addWireToken(knownReqs, "sequenced_loops:" + loops);
+        addWireToken(knownReqs, "transitional_item:" + transitionalId);
+        if (multiWeightedOutputs) {
+            addWireToken(knownReqs, "weighted_probabilistic_outputs");
+        }
+        if (!RecipeProcessMetadata.HEAT_NONE.equals(overallHeat)) {
+            addWireToken(knownReqs, "heat:" + overallHeat);
+        }
+
+        boolean runtimeLoaded = snapshot.createRuntimeLoaded();
+        boolean stepOverridden = false;
+        boolean stepNeedsMedium = false;
+        if (runtimeLoaded) {
+            for (String stepType : stepTypes) {
+                CreateMachineProfile stepProfile = MACHINE_PROFILES.get(stepType);
+                if (stepProfile != null) {
+                    if (stepProfile.requiresMediumSpeed()) {
+                        stepNeedsMedium = true;
+                    }
+                    if (stepProfile.kinetic()
+                            && !stepProfile.blockId().isEmpty()
+                            && snapshot.hasCreateStressOverride(
+                                    stepProfile.blockId(), stepProfile.defaultStressImpact())) {
+                        stepOverridden = true;
+                    }
+                }
+            }
+            if (stepNeedsMedium
+                    && Math.abs(
+                                    snapshot.createMediumSpeedRpm()
+                                            - MachineRuleConfigSnapshot.DEFAULT_CREATE_MEDIUM_SPEED_RPM)
+                            > 1e-6d) {
+                stepOverridden = true;
+            }
+        }
+        String cfgPrefix = ModMachineConfigProbe.configTagPrefix(runtimeLoaded, stepOverridden);
+        addWireToken(knownReqs, cfgPrefix + "step_machines_require_rpm>0_and_su");
+        addWireToken(knownReqs, "rule:slot0_is_transitional_item_per_step");
+
+        addWireToken(unknownReqs, "kinetic_rpm_su_not_verified");
+        addWireToken(unknownReqs, "sequenced_assembly_line_layout_unverified");
+        if (RecipeProcessMetadata.HEAT_HEATED.equals(overallHeat)) {
+            addWireToken(unknownReqs, "blaze_burner_fuel_and_placement_unverified");
+        } else if (RecipeProcessMetadata.HEAT_SUPERHEATED.equals(overallHeat)) {
+            addWireToken(unknownReqs, "blaze_burner_superheated_blaze_cake_unverified");
+        }
+        if (rawStageCountIfExceeded > 0) {
+            addWireToken(unknownReqs, "sequence_stages_exceeded_cap:" + rawStageCountIfExceeded);
+        }
+        addWireToken(unknownReqs, "next_check:verify_step_rpm_su,belt_order_and_loops");
+        addWireToken(unknownReqs, "player_machine_ownership_unknown");
+    }
+
+    private static void populateMechanicalCraftingEvidence(
+            String grid,
+            Boolean acceptMirroredOrNull,
+            MachineRuleConfigSnapshot snapshot,
+            List<String> knownReqs,
+            List<String> unknownReqs) {
+        if (acceptMirroredOrNull != null) {
+            addWireToken(knownReqs, "accept_mirrored:" + acceptMirroredOrNull);
+        }
+        addWireToken(knownReqs, "crafter_grid:" + grid);
+        boolean runtimeLoaded = snapshot.createRuntimeLoaded();
+        double impact = runtimeLoaded
+                ? snapshot.createStressImpactOrDefault("create:mechanical_crafter", 2.0d)
+                : 2.0d;
+        boolean stressOverridden =
+                runtimeLoaded && snapshot.hasCreateStressOverride("create:mechanical_crafter", 2.0d);
+        String cfgPrefix = ModMachineConfigProbe.configTagPrefix(runtimeLoaded, stressOverridden);
+        addWireToken(
+                knownReqs,
+                cfgPrefix
+                        + "min_rpm>0,stress="
+                        + ModMachineConfigProbe.formatCompactDouble(impact)
+                        + "su/rpm_per_crafter");
+        addWireToken(knownReqs, "rule:connected_crafters_converge_to_output");
+
+        addWireToken(unknownReqs, "kinetic_rpm_su_not_verified");
+        addWireToken(unknownReqs, "mechanical_crafter_setup:" + grid);
+        addWireToken(
+                unknownReqs,
+                "next_check:verify_crafter_rpm>0_and_su>="
+                        + ModMachineConfigProbe.formatCompactDouble(impact)
+                        + "x_rpm_per");
+        addWireToken(unknownReqs, "next_check:connected_crafter_arrows_and_slot_covers");
+        addWireToken(unknownReqs, "player_machine_ownership_unknown");
+    }
+
+    private static String shortMachineLabel(String machineType) {
+        return switch (machineType) {
+            case "create:compacting", "create:basin", "create:pressing" -> "press";
+            case "create:milling" -> "millstone";
+            case "create:cutting" -> "saw";
+            case "create:splashing", "create:haunting" -> "fan";
+            case TYPE_DEPLOYING -> "deployer";
+            default -> "machine";
+        };
+    }
+
+    private static String shortBasinCheckPrefix(String machineType) {
+        return "create:mixing".equals(machineType)
+                ? "next_check:mixer_2_above_basin(1gap)"
+                : "next_check:press_2_above_basin(1gap)";
+    }
+
+    private static void addWireToken(List<String> target, String token) {
+        if (target == null || target.size() >= MAX_WIRE_REQUIREMENTS || token == null || token.isBlank()) {
+            return;
+        }
+        String bounded = ModMachineConfigProbe.boundWireToken(token);
+        if (!bounded.isEmpty() && !target.contains(bounded)) {
+            target.add(bounded);
+        }
     }
 }

@@ -1,0 +1,72 @@
+{
+  "baseline_commit": "23b7233785b08634a4c9d08700b73827f14efa40",
+  "loaded_mods": 22,
+  "registered_items": 2749,
+  "indexed_tags": 708,
+  "total_before": 4947,
+  "total_after": 4947,
+  "counts_before": {
+    "PARTIAL": 1946,
+    "SUPPORTED": 2867,
+    "UNSUPPORTED": 134
+  },
+  "counts_after": {
+    "PARTIAL": 1946,
+    "SUPPORTED": 2867,
+    "UNSUPPORTED": 134
+  },
+  "support_level_transitions": {
+    "PARTIAL->PARTIAL": 1946,
+    "SUPPORTED->SUPPORTED": 2867,
+    "UNSUPPORTED->UNSUPPORTED": 134
+  },
+  "support_level_regressions": 0,
+  "process_metadata_updated_count": 1809,
+  "input_output_changed_count": 0,
+  "unsupported_reason_semantic_changes": {
+    "mekanism:separating (+energy_required)": [
+      "mekanism:separator/brine",
+      "mekanism:separator/water"
+    ]
+  },
+  "changed_recipes_by_type": {
+    "mekanism:crushing": 200,
+    "mekanism:pigment_extracting": 178,
+    "mekanism:painting": 176,
+    "mekanism:enriching": 169,
+    "create:deploying": 167,
+    "create:cutting": 143,
+    "mekanism:sawing": 136,
+    "mekanism:injecting": 91,
+    "mekanism:combining": 82,
+    "create:crushing": 67,
+    "create:milling": 55,
+    "create:splashing": 37,
+    "mekanism:metallurgic_infusing": 30,
+    "mekanism:purifying": 28,
+    "mekanism:oxidizing": 25,
+    "mekanism:chemical_conversion": 24,
+    "mekanism:dissolution": 23,
+    "create:haunting": 21,
+    "mekanism:nucleosynthesizing": 21,
+    "mekanism:rotary": 17,
+    "mekanism:pigment_mixing": 16,
+    "create:mixing": 14,
+    "mekanism:reaction": 14,
+    "create:filling": 12,
+    "mekanism:crystallizing": 10,
+    "create:item_application": 8,
+    "create:pressing": 8,
+    "create:compacting": 7,
+    "mekanism:washing": 7,
+    "create:mechanical_crafting": 4,
+    "mekanism:chemical_infusing": 4,
+    "create:emptying": 3,
+    "create:sequenced_assembly": 3,
+    "mekanism:energy_conversion": 2,
+    "mekanism:centrifuging": 2,
+    "mekanism:compressing": 2,
+    "mekanism:separating": 2,
+    "create:sandpaper_polishing": 1
+  }
+}

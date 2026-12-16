@@ -1,0 +1,1004 @@
+{
+  "create:mixing/brass_ingot": {
+    "before": {
+      "recipeId": "create:mixing/brass_ingot",
+      "namespace": "create",
+      "recipeType": "create:mixing",
+      "serializer": "create:mixing",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "supportLevel": "PARTIAL",
+      "unsupportedReasons": [
+        "machine_specific:create:mixing",
+        "heat_required",
+        "kinetic_energy"
+      ],
+      "extracted": {
+        "categoryLabel": "mixing",
+        "source": "mod:mod/create",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "processMetadata": {
+          "extractionMethod": "CODEC_JSON",
+          "machineCategory": "create:mixing",
+          "heatRequirement": "HEATED",
+          "perTickConsumption": false,
+          "stageCount": 1,
+          "loops": 1,
+          "knownRequirements": [
+            "heat:HEATED"
+          ],
+          "unknownRequirements": [
+            "kinetic_rpm_su_not_verified",
+            "basin_placement_and_mixer_or_press_unverified",
+            "blaze_burner_fuel_and_placement_unverified",
+            "player_machine_ownership_unknown"
+          ]
+        },
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "tagId": "c:ingots/copper",
+            "count": 1,
+            "exactAmount": 1,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "minecraft:copper_ingot",
+            "customOrUnsupported": false
+          },
+          {
+            "slotIndex": 1,
+            "kind": "TAG",
+            "tagId": "c:ingots/zinc",
+            "count": 1,
+            "exactAmount": 1,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "create:zinc_ingot",
+            "customOrUnsupported": false
+          }
+        ],
+        "outputs": [
+          {
+            "itemId": "create:brass_ingot",
+            "resourceKind": "ITEM",
+            "count": 2,
+            "amount": 2,
+            "unit": "item",
+            "chance": 1.0,
+            "probabilityKind": "GUARANTEED",
+            "dynamicOrEmpty": false
+          }
+        ]
+      }
+    },
+    "after_live_22mod": {
+      "recipeId": "create:mixing/brass_ingot",
+      "namespace": "create",
+      "recipeType": "create:mixing",
+      "serializer": "create:mixing",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "supportLevel": "PARTIAL",
+      "unsupportedReasons": [
+        "machine_specific:create:mixing",
+        "heat_required",
+        "kinetic_energy"
+      ],
+      "extracted": {
+        "categoryLabel": "mixing",
+        "source": "mod:mod/create",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "processMetadata": {
+          "extractionMethod": "CODEC_JSON",
+          "machineCategory": "create:mixing",
+          "heatRequirement": "HEATED",
+          "perTickConsumption": false,
+          "stageCount": 1,
+          "loops": 1,
+          "knownRequirements": [
+            "heat:HEATED",
+            "runtime_cfg:min_rpm>=30,stress=4su/rpm(min_120su)",
+            "rule:heated=kindled_burner_1_below_basin",
+            "rule:mixer_2_above_basin(1_air_gap)",
+            "recipe:duration_varies_with_rpm"
+          ],
+          "unknownRequirements": [
+            "kinetic_rpm_su_not_verified",
+            "blaze_burner_fuel_and_placement_unverified",
+            "next_check:verify_speed>=30rpm_and_su>=120",
+            "next_check:mixer_2_above_basin(1gap),kindled_1_below",
+            "next_check:basin_slot_tank_space_no_fluid_conflict",
+            "player_machine_ownership_unknown"
+          ]
+        },
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "tagId": "c:ingots/copper",
+            "count": 1,
+            "exactAmount": 1,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "minecraft:copper_ingot",
+            "customOrUnsupported": false
+          },
+          {
+            "slotIndex": 1,
+            "kind": "TAG",
+            "tagId": "c:ingots/zinc",
+            "count": 1,
+            "exactAmount": 1,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "create:zinc_ingot",
+            "customOrUnsupported": false
+          }
+        ],
+        "outputs": [
+          {
+            "itemId": "create:brass_ingot",
+            "resourceKind": "ITEM",
+            "count": 2,
+            "amount": 2,
+            "unit": "item",
+            "chance": 1.0,
+            "probabilityKind": "GUARANTEED",
+            "dynamicOrEmpty": false
+          }
+        ]
+      }
+    }
+  },
+  "mekanism:metallurgic_infusing/alloy/infused": {
+    "before": {
+      "recipeId": "mekanism:metallurgic_infusing/alloy/infused",
+      "namespace": "mekanism",
+      "recipeType": "mekanism:metallurgic_infusing",
+      "serializer": "mekanism:metallurgic_infusing",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "supportLevel": "PARTIAL",
+      "unsupportedReasons": [
+        "machine_specific:mekanism:metallurgic_infusing",
+        "gas_or_chemical_mechanics",
+        "energy_required"
+      ],
+      "extracted": {
+        "categoryLabel": "metallurgic_infusing",
+        "source": "mod:mod/mekanism",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "processMetadata": {
+          "extractionMethod": "CODEC_JSON",
+          "machineCategory": "mekanism:metallurgic_infusing",
+          "processingTimeTicks": 200,
+          "heatRequirement": "NONE",
+          "perTickConsumption": false,
+          "stageCount": 1,
+          "loops": 1,
+          "knownRequirements": [
+            "base_energy_j_per_tick:50",
+            "processing_ticks:200"
+          ],
+          "unknownRequirements": [
+            "fe_energy_supply_and_upgrade_scaling_unverified",
+            "side_config_and_auto_eject_unverified",
+            "player_machine_ownership_unknown"
+          ]
+        },
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "tagId": "c:ingots/copper",
+            "count": 1,
+            "exactAmount": 1,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "minecraft:copper_ingot",
+            "customOrUnsupported": false
+          },
+          {
+            "slotIndex": 1,
+            "kind": "CHEMICAL",
+            "tagId": "mekanism:redstone",
+            "count": 10,
+            "exactAmount": 10,
+            "unit": "mb",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "mekanism:redstone",
+            "customOrUnsupported": false
+          }
+        ],
+        "outputs": [
+          {
+            "itemId": "mekanism:alloy_infused",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 1.0,
+            "probabilityKind": "GUARANTEED",
+            "dynamicOrEmpty": false
+          }
+        ]
+      }
+    },
+    "after_live_22mod": {
+      "recipeId": "mekanism:metallurgic_infusing/alloy/infused",
+      "namespace": "mekanism",
+      "recipeType": "mekanism:metallurgic_infusing",
+      "serializer": "mekanism:metallurgic_infusing",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "supportLevel": "PARTIAL",
+      "unsupportedReasons": [
+        "machine_specific:mekanism:metallurgic_infusing",
+        "gas_or_chemical_mechanics",
+        "energy_required"
+      ],
+      "extracted": {
+        "categoryLabel": "metallurgic_infusing",
+        "source": "mod:mod/mekanism",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "processMetadata": {
+          "extractionMethod": "CODEC_JSON",
+          "machineCategory": "mekanism:metallurgic_infusing",
+          "heatRequirement": "NONE",
+          "perTickConsumption": false,
+          "stageCount": 1,
+          "loops": 1,
+          "knownRequirements": [
+            "runtime_cfg:pre_upgrade=50J/t(20FE/t,rate=2.5)",
+            "recipe:per_tick_chem=false",
+            "dual_chem_path:extra_slot_convert_or_infusion_tank"
+          ],
+          "unknownRequirements": [
+            "fe_energy_supply_and_speed_energy_upgrades_unverified",
+            "next_check:infusion_tank_purity_or_dump_conflict",
+            "side_config_and_auto_eject_unverified",
+            "next_check:side_config_input_extra_output_faces",
+            "player_machine_ownership_unknown"
+          ]
+        },
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "tagId": "c:ingots/copper",
+            "count": 1,
+            "exactAmount": 1,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "minecraft:copper_ingot",
+            "customOrUnsupported": false
+          },
+          {
+            "slotIndex": 1,
+            "kind": "CHEMICAL",
+            "tagId": "mekanism:redstone",
+            "count": 10,
+            "exactAmount": 10,
+            "unit": "mb",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "mekanism:redstone",
+            "customOrUnsupported": false
+          }
+        ],
+        "outputs": [
+          {
+            "itemId": "mekanism:alloy_infused",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 1.0,
+            "probabilityKind": "GUARANTEED",
+            "dynamicOrEmpty": false
+          }
+        ]
+      }
+    }
+  },
+  "mekanism:separator/water": {
+    "before": {
+      "recipeId": "mekanism:separator/water",
+      "namespace": "mekanism",
+      "recipeType": "mekanism:separating",
+      "serializer": "mekanism:separating",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "supportLevel": "PARTIAL",
+      "unsupportedReasons": [
+        "machine_specific:mekanism:separating",
+        "fluid_mechanics",
+        "gas_or_chemical_mechanics"
+      ],
+      "extracted": {
+        "categoryLabel": "separating",
+        "source": "mod:mod/mekanism",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "processMetadata": {
+          "extractionMethod": "CODEC_JSON",
+          "machineCategory": "mekanism:separating",
+          "heatRequirement": "NONE",
+          "perTickConsumption": false,
+          "stageCount": 1,
+          "loops": 1,
+          "knownRequirements": [
+            "energy_multiplier:1",
+            "zero_base_machine_energy_cost"
+          ],
+          "unknownRequirements": [
+            "electrolytic_separator_fe_per_tick_unknown",
+            "side_config_and_auto_eject_unverified",
+            "player_machine_ownership_unknown"
+          ]
+        },
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "FLUID",
+            "tagId": "minecraft:water",
+            "count": 2,
+            "exactAmount": 2,
+            "unit": "mb",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 2,
+            "firstAltItemId": "minecraft:water",
+            "customOrUnsupported": false
+          }
+        ],
+        "outputs": [
+          {
+            "itemId": "mekanism:hydrogen",
+            "resourceKind": "CHEMICAL",
+            "count": 2,
+            "amount": 2,
+            "unit": "mb",
+            "chance": 1.0,
+            "probabilityKind": "GUARANTEED",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "mekanism:oxygen",
+            "resourceKind": "CHEMICAL",
+            "count": 1,
+            "amount": 1,
+            "unit": "mb",
+            "chance": 1.0,
+            "probabilityKind": "GUARANTEED",
+            "dynamicOrEmpty": false
+          }
+        ]
+      }
+    },
+    "after_live_22mod": {
+      "recipeId": "mekanism:separator/water",
+      "namespace": "mekanism",
+      "recipeType": "mekanism:separating",
+      "serializer": "mekanism:separating",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "supportLevel": "PARTIAL",
+      "unsupportedReasons": [
+        "machine_specific:mekanism:separating",
+        "fluid_mechanics",
+        "gas_or_chemical_mechanics",
+        "energy_required"
+      ],
+      "extracted": {
+        "categoryLabel": "separating",
+        "source": "mod:mod/mekanism",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "processMetadata": {
+          "extractionMethod": "CODEC_JSON",
+          "machineCategory": "mekanism:separating",
+          "heatRequirement": "NONE",
+          "perTickConsumption": false,
+          "stageCount": 1,
+          "loops": 1,
+          "knownRequirements": [
+            "energy_multiplier:1",
+            "runtime_cfg:pre_upgrade_energy=2*H2_fuel*1(rate=2.5)"
+          ],
+          "unknownRequirements": [
+            "separator_energy_fe_per_tick_and_h2_density_unverified",
+            "next_check:left_right_tank_dump_mode_and_upgrades",
+            "side_config_and_auto_eject_unverified",
+            "player_machine_ownership_unknown"
+          ]
+        },
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "FLUID",
+            "tagId": "minecraft:water",
+            "count": 2,
+            "exactAmount": 2,
+            "unit": "mb",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 2,
+            "firstAltItemId": "minecraft:water",
+            "customOrUnsupported": false
+          }
+        ],
+        "outputs": [
+          {
+            "itemId": "mekanism:hydrogen",
+            "resourceKind": "CHEMICAL",
+            "count": 2,
+            "amount": 2,
+            "unit": "mb",
+            "chance": 1.0,
+            "probabilityKind": "GUARANTEED",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "mekanism:oxygen",
+            "resourceKind": "CHEMICAL",
+            "count": 1,
+            "amount": 1,
+            "unit": "mb",
+            "chance": 1.0,
+            "probabilityKind": "GUARANTEED",
+            "dynamicOrEmpty": false
+          }
+        ]
+      }
+    }
+  },
+  "create:crushing/raw_copper": {
+    "before": {
+      "recipeId": "create:crushing/raw_copper",
+      "namespace": "create",
+      "recipeType": "create:crushing",
+      "serializer": "create:crushing",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "supportLevel": "PARTIAL",
+      "unsupportedReasons": [
+        "machine_specific:create:crushing",
+        "chance_based_output",
+        "kinetic_energy"
+      ],
+      "extracted": {
+        "categoryLabel": "crushing",
+        "source": "mod:mod/create",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "processMetadata": {
+          "extractionMethod": "CODEC_JSON",
+          "machineCategory": "create:crushing",
+          "processingTimeTicks": 400,
+          "heatRequirement": "NONE",
+          "perTickConsumption": false,
+          "stageCount": 1,
+          "loops": 1,
+          "knownRequirements": [
+            "chance_outputs_present",
+            "base_processing_time_ticks:400"
+          ],
+          "unknownRequirements": [
+            "kinetic_rpm_su_not_verified",
+            "machine_placement_and_automation_unverified",
+            "player_machine_ownership_unknown"
+          ]
+        },
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "tagId": "c:raw_materials/copper",
+            "count": 1,
+            "exactAmount": 1,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "minecraft:raw_copper",
+            "customOrUnsupported": false
+          }
+        ],
+        "outputs": [
+          {
+            "itemId": "create:crushed_raw_copper",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 1.0,
+            "probabilityKind": "GUARANTEED",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:experience_nugget",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.75,
+            "probabilityKind": "CHANCE",
+            "dynamicOrEmpty": false
+          }
+        ]
+      }
+    },
+    "after_live_22mod": {
+      "recipeId": "create:crushing/raw_copper",
+      "namespace": "create",
+      "recipeType": "create:crushing",
+      "serializer": "create:crushing",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "supportLevel": "PARTIAL",
+      "unsupportedReasons": [
+        "machine_specific:create:crushing",
+        "chance_based_output",
+        "kinetic_energy"
+      ],
+      "extracted": {
+        "categoryLabel": "crushing",
+        "source": "mod:mod/create",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "processMetadata": {
+          "extractionMethod": "CODEC_JSON",
+          "machineCategory": "create:crushing",
+          "processingTimeTicks": 400,
+          "heatRequirement": "NONE",
+          "perTickConsumption": false,
+          "stageCount": 1,
+          "loops": 1,
+          "knownRequirements": [
+            "chance_outputs_present",
+            "base_processing_time_ticks:400",
+            "runtime_cfg:min_rpm>0,stress=8su/rpm_per_wheel",
+            "rule:dual_opposite_wheels_1_gap",
+            "recipe:duration_scales_with_wheel_rpm"
+          ],
+          "unknownRequirements": [
+            "kinetic_rpm_su_not_verified",
+            "next_check:verify_wheel_rpm>0_and_su>=8x_rpm_each",
+            "next_check:pair_opposite_wheels_1_gap_input_top",
+            "next_check:output_space_and_belt_extraction",
+            "player_machine_ownership_unknown"
+          ]
+        },
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "tagId": "c:raw_materials/copper",
+            "count": 1,
+            "exactAmount": 1,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "minecraft:raw_copper",
+            "customOrUnsupported": false
+          }
+        ],
+        "outputs": [
+          {
+            "itemId": "create:crushed_raw_copper",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 1.0,
+            "probabilityKind": "GUARANTEED",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:experience_nugget",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.75,
+            "probabilityKind": "CHANCE",
+            "dynamicOrEmpty": false
+          }
+        ]
+      }
+    }
+  },
+  "create:sequenced_assembly/precision_mechanism": {
+    "before": {
+      "recipeId": "create:sequenced_assembly/precision_mechanism",
+      "namespace": "create",
+      "recipeType": "create:sequenced_assembly",
+      "serializer": "create:sequenced_assembly",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "supportLevel": "PARTIAL",
+      "unsupportedReasons": [
+        "machine_specific:create:sequenced_assembly",
+        "chance_based_output",
+        "multi_stage_sequence",
+        "kinetic_energy"
+      ],
+      "extracted": {
+        "categoryLabel": "sequenced_assembly",
+        "source": "mod:mod/create",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "processMetadata": {
+          "extractionMethod": "CODEC_JSON",
+          "machineCategory": "create:sequenced_assembly",
+          "heatRequirement": "NONE",
+          "perTickConsumption": false,
+          "stageCount": 3,
+          "loops": 5,
+          "knownRequirements": [
+            "sequenced_loops:5",
+            "transitional_item:create:incomplete_precision_mechanism",
+            "weighted_probabilistic_outputs"
+          ],
+          "unknownRequirements": [
+            "kinetic_rpm_su_not_verified",
+            "sequenced_assembly_line_layout_unverified",
+            "player_machine_ownership_unknown"
+          ]
+        },
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "tagId": "c:plates/gold",
+            "count": 1,
+            "exactAmount": 1,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "create:golden_sheet",
+            "customOrUnsupported": false
+          },
+          {
+            "slotIndex": 1,
+            "kind": "ITEM",
+            "count": 5,
+            "exactAmount": 5,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "create:cogwheel",
+            "customOrUnsupported": false
+          },
+          {
+            "slotIndex": 2,
+            "kind": "ITEM",
+            "count": 5,
+            "exactAmount": 5,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "create:large_cogwheel",
+            "customOrUnsupported": false
+          },
+          {
+            "slotIndex": 3,
+            "kind": "TAG",
+            "tagId": "c:nuggets/iron",
+            "count": 5,
+            "exactAmount": 5,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "minecraft:iron_nugget",
+            "customOrUnsupported": false
+          }
+        ],
+        "outputs": [
+          {
+            "itemId": "create:precision_mechanism",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.8,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:golden_sheet",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.05333333333333334,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:andesite_alloy",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.05333333333333334,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:cogwheel",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.03333333333333333,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "minecraft:gold_nugget",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.02,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:shaft",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.013333333333333334,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:crushed_raw_gold",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.013333333333333334,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "minecraft:iron_ingot",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.006666666666666667,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "minecraft:clock",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.006666666666666667,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          }
+        ]
+      }
+    },
+    "after_live_22mod": {
+      "recipeId": "create:sequenced_assembly/precision_mechanism",
+      "namespace": "create",
+      "recipeType": "create:sequenced_assembly",
+      "serializer": "create:sequenced_assembly",
+      "isSpecial": true,
+      "isCustomRecipe": false,
+      "supportLevel": "PARTIAL",
+      "unsupportedReasons": [
+        "machine_specific:create:sequenced_assembly",
+        "chance_based_output",
+        "multi_stage_sequence",
+        "kinetic_energy"
+      ],
+      "extracted": {
+        "categoryLabel": "sequenced_assembly",
+        "source": "mod:mod/create",
+        "datapackModifiedOrAdded": false,
+        "overridesVanilla": false,
+        "processMetadata": {
+          "extractionMethod": "CODEC_JSON",
+          "machineCategory": "create:sequenced_assembly",
+          "heatRequirement": "NONE",
+          "perTickConsumption": false,
+          "stageCount": 3,
+          "loops": 5,
+          "knownRequirements": [
+            "sequenced_loops:5",
+            "transitional_item:create:incomplete_precision_mechanism",
+            "weighted_probabilistic_outputs",
+            "runtime_cfg:step_machines_require_rpm>0_and_su",
+            "rule:slot0_is_transitional_item_per_step"
+          ],
+          "unknownRequirements": [
+            "kinetic_rpm_su_not_verified",
+            "sequenced_assembly_line_layout_unverified",
+            "next_check:verify_step_rpm_su,belt_order_and_loops",
+            "player_machine_ownership_unknown"
+          ]
+        },
+        "inputs": [
+          {
+            "slotIndex": 0,
+            "kind": "TAG",
+            "tagId": "c:plates/gold",
+            "count": 1,
+            "exactAmount": 1,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "create:golden_sheet",
+            "customOrUnsupported": false
+          },
+          {
+            "slotIndex": 1,
+            "kind": "ITEM",
+            "count": 5,
+            "exactAmount": 5,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "create:cogwheel",
+            "customOrUnsupported": false
+          },
+          {
+            "slotIndex": 2,
+            "kind": "ITEM",
+            "count": 5,
+            "exactAmount": 5,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "create:large_cogwheel",
+            "customOrUnsupported": false
+          },
+          {
+            "slotIndex": 3,
+            "kind": "TAG",
+            "tagId": "c:nuggets/iron",
+            "count": 5,
+            "exactAmount": 5,
+            "unit": "item",
+            "role": "CONSUMABLE",
+            "perTickUsage": false,
+            "alternativesCount": 1,
+            "firstAltItemId": "minecraft:iron_nugget",
+            "customOrUnsupported": false
+          }
+        ],
+        "outputs": [
+          {
+            "itemId": "create:precision_mechanism",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.8,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:golden_sheet",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.05333333333333334,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:andesite_alloy",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.05333333333333334,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:cogwheel",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.03333333333333333,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "minecraft:gold_nugget",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.02,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:shaft",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.013333333333333334,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "create:crushed_raw_gold",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.013333333333333334,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "minecraft:iron_ingot",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.006666666666666667,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          },
+          {
+            "itemId": "minecraft:clock",
+            "resourceKind": "ITEM",
+            "count": 1,
+            "amount": 1,
+            "unit": "item",
+            "chance": 0.006666666666666667,
+            "probabilityKind": "WEIGHTED_RESULT",
+            "dynamicOrEmpty": false
+          }
+        ]
+      }
+    }
+  }
+}
