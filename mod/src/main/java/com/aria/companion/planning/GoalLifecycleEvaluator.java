@@ -44,6 +44,7 @@ final class GoalLifecycleEvaluator {
         return switch (intent) {
             case SELECT_GOAL -> handleSelectGoal(input, ctx, memoryPort, delta, budgetTracker);
             case PAUSE_GOAL -> handlePauseGoal(input, ctx, delta);
+            case CANCEL_GOAL -> handleCancelGoal(input, ctx, delta, budgetTracker);
             case REJECT_SUGGESTION -> handleRejectSuggestion(input, ctx, memoryPort, delta, budgetTracker);
             case ASK_CLARIFICATION -> handleClarificationOrTeaching(input, ctx, memoryPort, budgetTracker);
             case REPLAN_WITH_GOALS -> handleReplanWithGoals(input, ctx, budgetTracker);
@@ -266,6 +267,111 @@ final class GoalLifecycleEvaluator {
                 msg,
                 List.of("player_requested_goal_pause"),
                 null);
+    }
+
+    private static LifecycleDecision handleCancelGoal(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            PlanningSnapshotInput.ExplicitDecisionDelta delta,
+            PlanningQueryBudgetTracker budgetTracker) {
+        boolean pureLocal = PlanningIntentClassifier.isPureLocalSelectionOrPause(
+                input.playerMessage(), delta, PlanningIntentClassifier.Intent.CANCEL_GOAL);
+
+        PersistedGoalRecord target = findTargetGoalToCancel(input, delta);
+        if (target == null) {
+            return new LifecycleDecision(
+                    PlanningGoalAction.CLARIFY_ONLY,
+                    null,
+                    true,
+                    List.of(),
+                    "当前没有已保存的目标需要取消；如果想重新规划方向，告诉我你手头想处理的物品即可。",
+                    null,
+                    List.of(),
+                    "你目前没有正在推进或已保存的目标，无需取消；如果想看新路线随时告诉我。",
+                    List.of("no_active_goal_to_cancel"),
+                    null);
+        }
+
+        String cancelReason = input.playerMessage().isBlank()
+                ? "cancelled_by_player"
+                : input.playerMessage();
+        String rejectedLabel = target.title().isBlank() ? target.goalId() : target.title();
+        PlayerPreferenceProfile.RejectedSuggestionRecord rejectionRecord =
+                new PlayerPreferenceProfile.RejectedSuggestionRecord(
+                        rejectedLabel,
+                        cancelReason,
+                        target.routeId(),
+                        input.nowMs());
+
+        List<PlannedRouteCandidate> altRoutes = List.of();
+        RouteCandidateEngine.EffectiveConstraints constraints = null;
+        List<String> notes = new ArrayList<>();
+        if (!pureLocal) {
+            List<PlayerPreferenceProfile.RejectedSuggestionRecord> updatedRejs =
+                    new ArrayList<>(input.preferences().rejectedSuggestions());
+            updatedRejs.add(rejectionRecord);
+            PlayerPreferenceProfile effectivePrefs = new PlayerPreferenceProfile(
+                    input.companionId(),
+                    input.preferences().timeLimitMinutes(),
+                    input.preferences().statedPreferences(),
+                    updatedRejs,
+                    input.preferences().familiarity(),
+                    PlayerPreferenceProfile.PROVENANCE_PLAYER_STATED);
+            RouteCandidateEngine.RouteGenerationResult gen = RouteCandidateEngine.generateRoutes(
+                    input, ctx, effectivePrefs, target.routeId(), false, budgetTracker);
+            altRoutes = gen.routes();
+            constraints = gen.constraints();
+            notes.addAll(gen.filterNotes());
+        }
+
+        SessionProposalState nextProposals = (input.session() != null && !altRoutes.isEmpty())
+                ? new SessionProposalState(
+                        input.session().sessionId(),
+                        input.session().saveId(),
+                        input.session().playerUuid(),
+                        input.requestId(),
+                        input.nowMs(),
+                        altRoutes)
+                : null;
+
+        PendingMemoryMutation mutation = input.session() != null
+                ? new PendingMemoryMutation(
+                        input.session().sessionId(),
+                        input.session().saveId(),
+                        input.session().playerUuid(),
+                        input.requestId(),
+                        true,
+                        nextProposals,
+                        PlanningGoalAction.REJECT,
+                        null,
+                        false,
+                        target.goalId(),
+                        cancelReason,
+                        rejectionRecord,
+                        null,
+                        true)
+                : null;
+
+        notes.add("player_cancelled_goal:" + target.goalId());
+        String step = altRoutes.isEmpty()
+                ? "原目标已取消并清除待选列表；等你准备好新方向时，随时问我“现在能干嘛”即可重新规划。"
+                : altRoutes.get(0).immediateVerifiableStep();
+        String msg = "已为你取消目标「" + rejectedLabel + "」，该目标不会再自动恢复或继续推进。"
+                + (altRoutes.isEmpty()
+                        ? "等你什么时候想重新挑一条路线，随时告诉我。"
+                        : "下面是已避开原目标后的替代路线供你参考：");
+
+        return new LifecycleDecision(
+                PlanningGoalAction.REJECT,
+                null,
+                pureLocal,
+                altRoutes,
+                step,
+                mutation,
+                List.of(),
+                msg,
+                List.copyOf(notes),
+                constraints);
     }
 
     private static LifecycleDecision handleRejectSuggestion(
@@ -654,6 +760,33 @@ final class GoalLifecycleEvaluator {
             }
         }
         return accepted.get(0);
+    }
+
+    private static PersistedGoalRecord findTargetGoalToCancel(
+            PlanningSnapshotInput input, PlanningSnapshotInput.ExplicitDecisionDelta delta) {
+        PersistedGoalRecord active = findTargetGoalToPause(input, delta);
+        if (active != null) {
+            return active;
+        }
+        List<PersistedGoalRecord> paused = input.pausedGoals();
+        if (paused.isEmpty()) {
+            return null;
+        }
+        String pausedId = delta != null ? delta.pausedGoalId() : null;
+        if (pausedId != null && !pausedId.isBlank()) {
+            for (PersistedGoalRecord g : paused) {
+                if (g.goalId().equalsIgnoreCase(pausedId) || g.routeId().equalsIgnoreCase(pausedId)) {
+                    return g;
+                }
+            }
+        }
+        String lower = input.playerMessage().toLowerCase(Locale.ROOT);
+        for (PersistedGoalRecord g : paused) {
+            if (!g.title().isEmpty() && lower.contains(g.title().toLowerCase(Locale.ROOT))) {
+                return g;
+            }
+        }
+        return paused.get(0);
     }
 
     private static String resolveRejectedLabel(

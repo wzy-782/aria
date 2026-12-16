@@ -1430,6 +1430,736 @@ class AdventurePlanningServiceTest {
         assertEquals("craft-shield", t2.pendingMutation().goalToUpsert().routeId());
     }
 
+    @Test
+    void explicitCancelGoalTransitionsToRejectedAndNeverSilentlyReturnsAcrossTurnsAndReload(@TempDir Path tempDir) {
+        LocalModpackKnowledgeService knowledge = buildDefaultKnowledge();
+        DefaultInformationVisibilityPolicy vis = new DefaultInformationVisibilityPolicy();
+        SaveScopedInventoryService inv = new SaveScopedInventoryService(() -> NOW_MS, vis);
+        FilePlanningMemoryStore store1 = new FilePlanningMemoryStore(tempDir);
+        AdventurePlanningService service1 =
+                new AdventurePlanningService(knowledge, inv, vis, store1, () -> NOW_MS, 12, 12, 3, 12_288);
+
+        TurnGameContextCapture lootCtx = basicCarriedContext(List.of(
+                ItemStackData.of("artifacts:running_shoes", "疾跑鞋", 1, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:copper_ingot", "铜锭", 2, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:oak_planks", "橡木木板", 4, 0, 0, List.of(), Map.of())));
+
+        // Turn 1: propose -> Turn 2: select #2 -> persisted to disk
+        PlanningTurnBundle t1 = service1.preparePlanningTurn(
+                "req-cancel-t1", SESSION, "刷完地牢后，我现在能干嘛？", lootCtx, emptyBundle("GENERAL_MODPACK"));
+        assertTrue(t1.proposedRoutes().size() >= 2);
+        assertTrue(store1.applyGuardedMutation(SESSION, t1.pendingMutation(), true).applied());
+
+        String chosenRouteId = t1.proposedRoutes().get(1).routeId();
+        PlanningTurnBundle t2 = service1.preparePlanningTurn(
+                "req-cancel-t2", SESSION, "选第二个", lootCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals(PlanningGoalAction.PERSIST_SELECTED, t2.goalAction());
+        assertEquals(chosenRouteId, t2.persistedGoalId());
+        assertTrue(store1.applyGuardedMutation(SESSION, t2.pendingMutation(), true).applied());
+        assertEquals(1, store1.loadSnapshot(SESSION).activeAcceptedGoals().size());
+
+        // Turn 3: Explicit pure cancel ("取消当前目标") -> REJECT, 0 cloud calls, transitions persisted goal to REJECTED!
+        PlanningTurnBundle cancelTurn = service1.preparePlanningTurn(
+                "req-cancel-t3", SESSION, "取消当前目标", lootCtx, emptyBundle("GENERAL_MODPACK"));
+        assertTrue(cancelTurn.planningActive());
+        assertEquals(PlanningGoalAction.REJECT, cancelTurn.goalAction());
+        assertNull(cancelTurn.persistedGoalId());
+        assertTrue(cancelTurn.handleLocallyWithoutCloud());
+        assertEquals(0, cancelTurn.turnCloudCallsExpected());
+        assertNotNull(cancelTurn.pendingMutation());
+        assertEquals(chosenRouteId, cancelTurn.pendingMutation().goalIdToPause());
+        assertTrue(store1.applyGuardedMutation(SESSION, cancelTurn.pendingMutation(), true).applied());
+
+        // Verify cancelled goal is gone from active & paused immediately AND after full save reload!
+        SessionContext reloadedSession = new SessionContext("sess-after-cancel", SESSION.saveId(), SESSION.playerUuid());
+        FilePlanningMemoryStore storeAfterReload = new FilePlanningMemoryStore(tempDir);
+        PlanningMemoryPort.SavePlayerPlanningSnapshot snapAfterReload = storeAfterReload.loadSnapshot(reloadedSession);
+        assertTrue(snapAfterReload.activeAcceptedGoals().isEmpty(), "Cancelled goal must NOT return after reload");
+        assertTrue(snapAfterReload.pausedGoals().isEmpty(), "Cancelled goal must NOT appear paused after reload");
+        assertEquals(1, snapAfterReload.persistedGoals().size());
+        assertEquals(PlanningGoalStatus.REJECTED, snapAfterReload.persistedGoals().get(0).status());
+
+        // Turn 4 after reload: ask open question -> cancelled goal does not silently return as active or proposed!
+        AdventurePlanningService serviceAfterReload =
+                new AdventurePlanningService(knowledge, inv, vis, storeAfterReload, () -> NOW_MS + 60_000L, 12, 12, 3, 12_288);
+        PlanningTurnBundle t4 = serviceAfterReload.preparePlanningTurn(
+                "req-cancel-t4", reloadedSession, "刷完地牢后，我现在能干嘛？", lootCtx, emptyBundle("GENERAL_MODPACK"));
+        assertTrue(t4.activeGoals().isEmpty(), "Cancelled goal must never reappear in activeGoals");
+        assertTrue(t4.proposedRoutes().stream().noneMatch(r -> r.routeId().equals(chosenRouteId)),
+                "Cancelled route should not be silently pushed back as an active suggestion");
+
+        // EN cancel ("cancel my current goal") also executes locally with 0 cloud calls when an active goal exists,
+        // and compound cancel+replan ("放弃当前目标，重新给我推荐几个方案") cancels AND generates alternatives!
+        assertTrue(storeAfterReload.applyGuardedMutation(reloadedSession, t4.pendingMutation(), true).applied());
+        PlanningTurnBundle selAgain = serviceAfterReload.preparePlanningTurn(
+                "req-cancel-t5", reloadedSession, "选第一个", lootCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals(PlanningGoalAction.PERSIST_SELECTED, selAgain.goalAction());
+        assertTrue(storeAfterReload.applyGuardedMutation(reloadedSession, selAgain.pendingMutation(), true).applied());
+
+        PlanningTurnBundle enCancel = serviceAfterReload.preparePlanningTurn(
+                "req-cancel-t6", reloadedSession, "cancel my current goal", lootCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals(PlanningGoalAction.REJECT, enCancel.goalAction());
+        assertTrue(enCancel.handleLocallyWithoutCloud());
+        assertEquals(0, enCancel.turnCloudCallsExpected());
+        assertTrue(storeAfterReload.applyGuardedMutation(reloadedSession, enCancel.pendingMutation(), true).applied());
+        assertTrue(storeAfterReload.loadSnapshot(reloadedSession).activeAcceptedGoals().isEmpty());
+
+        // Explicit replacement ("放弃原目标，换成第二个") still routes to SELECT_GOAL (not CANCEL_GOAL)!
+        assertEquals(
+                PlanningIntentClassifier.Intent.SELECT_GOAL,
+                PlanningIntentClassifier.classifySnapshotTurn(
+                        "放弃原目标，换成第二个",
+                        PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                        true,
+                        true));
+        assertTrue(PlanningIntentClassifier.isExplicitGoalReplacementConfirmed(
+                "放弃原目标，换成第二个", PlanningSnapshotInput.ExplicitDecisionDelta.none()));
+    }
+
+    @Test
+    void relativePastTimestampsNeverTriggerTimeLimitAndEnglishPlanReevalMatchesZh() {
+        // 1. Relative-past age phrases MUST NOT be parsed as session time limits!
+        assertNull(PlanningIntentClassifier.extractInlineTimeLimitMinutes("现在箱子记录还是 2 分钟前的历史状态，还能直接做铁胸甲吗？"));
+        assertNull(PlanningIntentClassifier.extractInlineTimeLimitMinutes("The chest snapshot is from 2 minutes ago."));
+        assertNull(PlanningIntentClassifier.extractInlineTimeLimitMinutes("5-minute-old container cache"));
+        assertNull(PlanningIntentClassifier.extractInlineTimeLimitMinutes("半小时前刚打开过箱子，材料还在吗？"));
+        assertNull(PlanningIntentClassifier.extractInlineTimeLimitMinutes("I checked the chest half an hour ago."));
+        assertNull(PlanningIntentClassifier.extractInlineTimeLimitMinutes("这件装备能打 10 分吗？"));
+        assertNull(PlanningIntentClassifier.extractInlineTimeLimitMinutes("二十分钟前刚挖的矿"));
+
+        // Actual session time limits continue to parse accurately.
+        assertEquals(30, PlanningIntentClassifier.extractInlineTimeLimitMinutes("我今晚最多只有30分钟能玩，半小时内能干点什么？"));
+        assertEquals(20, PlanningIntentClassifier.extractInlineTimeLimitMinutes("只有 20 分钟可玩"));
+        assertEquals(15, PlanningIntentClassifier.extractInlineTimeLimitMinutes("15分内能做什么？"));
+        assertEquals(30, PlanningIntentClassifier.extractInlineTimeLimitMinutes("I only have 30 minutes to play tonight."));
+        assertEquals(30, PlanningIntentClassifier.extractInlineTimeLimitMinutes("What can I finish within half an hour?"));
+
+        // 2. End-to-end check: "2 分钟前" does NOT falsely filter out 25-min craft-iron-chestplate route!
+        AdventurePlanningService service = new AdventurePlanningService(
+                null, null, new DefaultInformationVisibilityPolicy(), new StubPlanningMemoryPort("aria"));
+        List<PlanningEvidenceItem> ev = List.of(
+                new PlanningEvidenceItem(
+                        "ev-bag", "carried_inventory", EvidenceStatus.VERIFIED_CURRENT, NOW_MS, 0L, "bag",
+                        "随身铁锭x5", false, "",
+                        Map.of("items", List.of(Map.of("item_id", "minecraft:iron_ingot", "display_name", "铁锭", "count", 5)))),
+                new PlanningEvidenceItem(
+                        "ev-rec", "recipe_record", EvidenceStatus.VERIFIED_CURRENT, NOW_MS, 0L, "RecipeManager",
+                        "铁胸甲配方", false, "",
+                        Map.of("recipes", List.of(Map.of(
+                                "recipe_id", "minecraft:iron_chestplate",
+                                "output_item_id", "minecraft:iron_chestplate",
+                                "inputs", List.of(Map.of("item_id", "minecraft:iron_ingot", "count", 8)))))));
+        PlanningTurnBundle zhAgeBundle = service.planFromSnapshot(new PlanningSnapshotInput(
+                "req-age", SESSION, "现在箱子记录还是 2 分钟前的历史状态，我能做铁胸甲吗？先帮我看看路线。",
+                "aria", PlayerPreferenceProfile.empty("aria"), "",
+                ev, List.of(), false, EvidenceStatus.VERIFIED_CURRENT,
+                List.of(), List.of(), PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(), NOW_MS, PlanningQueryBudget.empty()));
+        assertFalse(zhAgeBundle.groundedReplyZh().contains("2 分钟的时间上限"),
+                "Relative past age '2 分钟前' must never be treated as a 2-minute session cap");
+        assertTrue(zhAgeBundle.proposedRoutes().stream().anyMatch(r -> r.routeId().equals("craft-iron-chestplate")),
+                "craft-iron-chestplate must not be filtered out by false 2-minute limit");
+
+        // 3. EN prior-plan reassessment ("stick to my old plan") matches ZH REPLAN_WITH_GOALS!
+        PersistedGoalRecord priorGoal = new PersistedGoalRecord(
+                "goal-chestplate", "craft-iron-chestplate", "准备铁胸甲", PlanningGoalStatus.ACCEPTED, true,
+                "提升下矿护甲", List.of("ev-bag"), List.of("铁锭 x5"), List.of("缺3铁锭"), "继续挖铁", "", NOW_MS - 10_000L, NOW_MS - 10_000L);
+        PlanningTurnBundle enReeval = service.planFromSnapshot(new PlanningSnapshotInput(
+                "req-en-reeval", SESSION,
+                "Should I still stick to my old plan of mining 8 iron for a new chestplate?",
+                "aria", PlayerPreferenceProfile.empty("aria"), "",
+                ev, List.of(), false, EvidenceStatus.VERIFIED_CURRENT,
+                List.of(priorGoal), List.of(), PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(), NOW_MS, PlanningQueryBudget.empty()));
+        assertEquals("REPLAN_WITH_GOALS", enReeval.planningIntent());
+        assertTrue(enReeval.groundedReplyZh().contains("当前已确认目标复核"));
+    }
+
+    @Test
+    void teamBMachineEvidenceTokensAndMachineProcessingPassthroughWorkSeamlessly() {
+        // Build knowledge containing Team B's upgraded Create & Mekanism machine recipes
+        RecipeRecord brassMixing = new RecipeRecord(
+                "create:mixing/brass_ingot",
+                "create:mixing",
+                "create",
+                "Mixing",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(
+                        RecipeIngredientSpec.item(0, "minecraft:copper_ingot", "铜锭", 1),
+                        RecipeIngredientSpec.item(1, "create:zinc_ingot", "锌锭", 1)),
+                List.of(RecipeOutputSpec.of("create:brass_ingot", "黄铜锭", 2)),
+                false,
+                false,
+                List.of(),
+                "create_codec_v1",
+                "create:mixing",
+                new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_CODEC_JSON,
+                        "create:mixing",
+                        null,
+                        RecipeProcessMetadata.HEAT_HEATED,
+                        false,
+                        1,
+                        1,
+                        List.of(),
+                        List.of(
+                                "heat:HEATED",
+                                "runtime_cfg_override:min_rpm>=45,stress=8su/rpm(min_360su)",
+                                "rule:heated=kindled_burner_1_below_basin",
+                                "rule:mixer_2_above_basin(1_air_gap)",
+                                "recipe:duration_varies_with_rpm"),
+                        List.of(
+                                "kinetic_rpm_su_not_verified",
+                                "blaze_burner_fuel_and_placement_unverified",
+                                "next_check:verify_speed>=45rpm_and_su>=360",
+                                "next_check:basin_slot_tank_space_no_fluid_conflict",
+                                "player_machine_ownership_unknown")));
+
+        RecipeRecord alloyInfused = new RecipeRecord(
+                "mekanism:metallurgic_infusing/alloy/infused",
+                "mekanism:metallurgic_infusing",
+                "mekanism",
+                "Metallurgic Infusing",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(
+                        RecipeIngredientSpec.item(0, "minecraft:iron_ingot", "铁锭", 1),
+                        RecipeIngredientSpec.chemical(1, "mekanism:redstone", true, List.of(), 10L, false, "#mekanism:redstone 10 mb")),
+                List.of(RecipeOutputSpec.of("mekanism:alloy_infused", "灌注合金", 1)),
+                false,
+                false,
+                List.of(),
+                "mekanism_codec_v1",
+                "mekanism:metallurgic_infusing",
+                new RecipeProcessMetadata(
+                        RecipeProcessMetadata.METHOD_CODEC_JSON,
+                        "mekanism:metallurgic_infusing",
+                        null,
+                        RecipeProcessMetadata.HEAT_NONE,
+                        false,
+                        1,
+                        1,
+                        List.of(),
+                        List.of(
+                                "default_cfg:pre_upgrade=50J/t(20FE/t,rate=2.5)",
+                                "recipe:per_tick_chem=false",
+                                "dual_chem_path:extra_slot_convert_or_infusion_tank"),
+                        List.of(
+                                "fe_energy_supply_and_speed_energy_upgrades_unverified",
+                                "next_check:infusion_tank_purity_or_dump_conflict",
+                                "side_config_and_auto_eject_unverified",
+                                "next_check:side_config_input_extra_output_faces",
+                                "player_machine_ownership_unknown")));
+
+        List<ItemIdentity> items = List.of(
+                new ItemIdentity("create:mechanical_mixer", "create", "mechanical_mixer", "动力搅拌器", "", List.of(), true),
+                new ItemIdentity("create:zinc_ingot", "create", "zinc_ingot", "锌锭", "", List.of(), true),
+                new ItemIdentity("create:brass_ingot", "create", "brass_ingot", "黄铜锭", "", List.of(), true),
+                new ItemIdentity("minecraft:copper_ingot", "minecraft", "copper_ingot", "铜锭", "", List.of(), true),
+                new ItemIdentity("minecraft:iron_ingot", "minecraft", "iron_ingot", "铁锭", "", List.of(), true),
+                new ItemIdentity("mekanism:metallurgic_infuser", "mekanism", "metallurgic_infuser", "冶金灌注机", "", List.of(), true),
+                new ItemIdentity("mekanism:alloy_infused", "mekanism", "alloy_infused", "灌注合金", "", List.of(), true));
+
+        LocalModpackKnowledgeService knowledge = new LocalModpackKnowledgeService(
+                new RuntimeKnowledgeCapture(1L, NOW_MS, items, Map.of(), List.of(brassMixing, alloyInfused), List.of(), true, List.of()));
+        DefaultInformationVisibilityPolicy vis = new DefaultInformationVisibilityPolicy();
+        SaveScopedInventoryService inv = new SaveScopedInventoryService(() -> NOW_MS, vis);
+        AdventurePlanningService planner = new AdventurePlanningService(knowledge, inv, vis, new StubPlanningMemoryPort("aria"));
+
+        TurnGameContextCapture ctx = basicCarriedContext(List.of(
+                ItemStackData.of("create:mechanical_mixer", "动力搅拌器", 1, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("mekanism:metallurgic_infuser", "冶金灌注机", 1, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:copper_ingot", "铜锭", 4, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("create:zinc_ingot", "锌锭", 4, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of())));
+
+        // 1. Direct Team B machine queries MUST pass through untouched even with "能做什么" phrasing!
+        KnowledgeEvidenceBundle machineProcBundle = new KnowledgeEvidenceBundle(
+                "MACHINE_PROCESSING",
+                "create:mechanical_mixer",
+                DataFreshness.verifiedCurrent(NOW_MS, "test"),
+                CompletenessInfo.complete(1),
+                List.of(items.get(0)),
+                List.of(brassMixing),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                false,
+                List.of(),
+                List.of(),
+                List.of());
+        for (String directMachineQuery : List.of(
+                "动力搅拌器能做什么？",
+                "动力搅拌器可以做什么？",
+                "How do I make create:brass_ingot?",
+                "Why might mekanism:metallurgic_infusing/alloy/infused not work?",
+                "Does create:mixing/brass_ingot require heating?")) {
+            PlanningTurnBundle pt = planner.preparePlanningTurn("req-b-direct", SESSION, directMachineQuery, ctx, machineProcBundle);
+            assertFalse(pt.planningActive(), "Direct machine query must stay on J3.2-T1 passthrough: " + directMachineQuery);
+        }
+
+        // 2. Open-ended planning turn with Team B recipes preserves metadata & honest uncertainties without raw token leaks!
+        PlanningTurnBundle plan = planner.preparePlanningTurn(
+                "req-b-plan", SESSION, "我包里有动力搅拌器和冶金灌注机，接下来能做什么路线？", ctx, emptyBundle("GENERAL_MODPACK"));
+        assertTrue(plan.planningActive());
+        assertEquals(PlanningGoalAction.PROPOSE_ONLY, plan.goalAction());
+        assertFalse(plan.proposedRoutes().isEmpty());
+        for (PlannedRouteCandidate route : plan.proposedRoutes()) {
+            if (route.feasibility().requiresMachineOrFacility()) {
+                assertFalse(route.feasibleNow(), "Machine route with Team B unverified runtime tokens must not be feasibleNow");
+                assertTrue(route.feasibility().readyToRunNowStatus() != EvidenceStatus.VERIFIED_CURRENT);
+            }
+        }
+        String joinedUnc = String.join(" ", plan.unknownUncertaintiesStated());
+        assertTrue(joinedUnc.contains("RPM") || joinedUnc.contains("FE") || joinedUnc.contains("热源"),
+                "Team B upgraded unknown requirements must surface as clear Chinese uncertainties: " + joinedUnc);
+        assertFalse(plan.groundedReplyZh().contains("default_cfg:"), "Must not leak raw default_cfg: prefix");
+        assertFalse(plan.groundedReplyZh().contains("runtime_cfg_override:"), "Must not leak raw runtime_cfg_override: prefix");
+        assertFalse(plan.groundedReplyZh().contains("next_check:"), "Must not leak raw next_check: prefix");
+    }
+
+    @Test
+    void explicitAntiFactoryAndZeroMachineRejectionsNeverProposeIndustrialMachines() {
+        // Guard against false positive on pro-factory statements
+        assertFalse(PlanningIntentClassifier.expressesAntiFactoryPreference("我想搭工厂，现在该怎么开始？"));
+        assertFalse(PlanningIntentClassifier.expressesAntiFactoryPreference("I have no coal right now, can I use my machines?"));
+        // Verify ZH + EN anti-factory & zero-machine phrases
+        assertTrue(PlanningIntentClassifier.expressesAntiFactoryPreference("我最讨厌搭工厂、拉流水线"));
+        assertTrue(PlanningIntentClassifier.expressesAntiFactoryPreference("明确拒绝搭建自动化工厂、传送带流水线或长期生产厂房"));
+        assertTrue(PlanningIntentClassifier.expressesAntiFactoryPreference("直接帮我换一个完全不用摆机器的新路子"));
+        assertTrue(PlanningIntentClassifier.expressesAntiFactoryPreference("Switch me directly to an option with zero machines."));
+        assertTrue(PlanningIntentClassifier.expressesAntiFactoryPreference("I hate building factories or conveyor assembly lines."));
+
+        AdventurePlanningService planner = new AdventurePlanningService(
+                buildDefaultKnowledge(),
+                new SaveScopedInventoryService(new DefaultInformationVisibilityPolicy()),
+                new DefaultInformationVisibilityPolicy(),
+                new StubPlanningMemoryPort("aria"));
+
+        List<PlanningEvidenceItem> baseEvidence = List.of(
+                new PlanningEvidenceItem(
+                        "ev-carried-1",
+                        "carried_inventory",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        NOW_MS,
+                        0L,
+                        "live",
+                        "Carried press, iron, planks, beef",
+                        false,
+                        "",
+                        Map.of("items", List.of(
+                                Map.of("item_id", "create:mechanical_press", "display_name", "动力辊压机", "count", 1),
+                                Map.of("item_id", "minecraft:iron_ingot", "display_name", "铁锭", "count", 3),
+                                Map.of("item_id", "minecraft:oak_planks", "display_name", "橡木木板", "count", 8),
+                                Map.of("item_id", "minecraft:beef", "display_name", "生牛肉", "count", 4)))),
+                new PlanningEvidenceItem(
+                        "ev-rec-shield",
+                        "recipe_record",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        NOW_MS,
+                        0L,
+                        "runtime",
+                        "Shield recipe",
+                        false,
+                        "",
+                        Map.of(
+                                "recipe_id", "minecraft:shield",
+                                "recipe_type", "minecraft:crafting",
+                                "output_item", "minecraft:shield",
+                                "output_display_name", "盾牌",
+                                "ingredients", List.of(
+                                        Map.of("item_id", "minecraft:iron_ingot", "count", 1),
+                                        Map.of("tag", "minecraft:planks", "count", 6)))));
+
+        // 1. Stated anti-factory preference excludes prep-create-kinetic-line while keeping survival routes
+        PlayerPreferenceProfile antiFactoryPrefs = new PlayerPreferenceProfile(
+                "aria",
+                null,
+                List.of("明确拒绝搭建自动化工厂、传送带流水线或长期生产厂房"),
+                List.of(),
+                List.of(),
+                PlayerPreferenceProfile.PROVENANCE_PLAYER_STATED);
+        PlanningTurnBundle antiFactoryTurn = planner.planFromSnapshot(new PlanningSnapshotInput(
+                "req-bug-qa-01-pref",
+                SESSION,
+                "我最讨厌搭工厂、拉流水线，现在手里这些东西能干嘛？",
+                "aria",
+                antiFactoryPrefs,
+                "",
+                baseEvidence,
+                List.of(),
+                false,
+                EvidenceStatus.VERIFIED_CURRENT,
+                List.of(),
+                List.of(),
+                PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(),
+                NOW_MS,
+                PlanningQueryBudget.empty()));
+        assertFalse(antiFactoryTurn.proposedRoutes().isEmpty());
+        assertTrue(antiFactoryTurn.proposedRoutes().stream()
+                .noneMatch(r -> "industry".equalsIgnoreCase(r.orientation()) || r.routeId().contains("create-kinetic")),
+                "Anti-factory preference must filter industrial machine routes: " + antiFactoryTurn.proposedRoutes());
+
+        // 2. Rejecting press/hand-crank + asking for zero machines (ZH & EN) never proposes prep-create-kinetic-line
+        PlanningSnapshotInput.ExplicitDecisionDelta rejectDelta = new PlanningSnapshotInput.ExplicitDecisionDelta(
+                PlanningSnapshotInput.ExplicitDecisionDelta.ACTION_REJECT_SUGGESTION,
+                null,
+                "route-press-hand-crank-trial",
+                null,
+                true);
+        for (String msg : List.of(
+                "不要，我拒绝那个动力辊压机和手摇压片方案，直接帮我换一个完全不用摆机器的新路子。",
+                "No, I reject the Mechanical Press and hand crank pressing idea. Switch me directly to an option with zero machines.")) {
+            PlanningTurnBundle rejectTurn = planner.planFromSnapshot(new PlanningSnapshotInput(
+                    "req-bug-qa-01-rej",
+                    SESSION,
+                    msg,
+                    "aria",
+                    PlayerPreferenceProfile.empty("aria"),
+                    "",
+                    baseEvidence,
+                    List.of(),
+                    false,
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    List.of(),
+                    List.of(),
+                    rejectDelta,
+                    List.of(),
+                    NOW_MS,
+                    PlanningQueryBudget.empty()));
+            assertEquals(PlanningGoalAction.REJECT, rejectTurn.goalAction());
+            assertFalse(rejectTurn.proposedRoutes().isEmpty());
+            assertTrue(rejectTurn.proposedRoutes().stream()
+                    .noneMatch(r -> "industry".equalsIgnoreCase(r.orientation()) || r.routeId().contains("create-kinetic")),
+                    "Rejected press/zero-machine turn must never propose Create machine route for: " + msg);
+        }
+    }
+
+    @Test
+    void smeltingAndCookingRecipesUseFurnaceOrCampfireNeverCraftingTable() {
+        AdventurePlanningService planner = new AdventurePlanningService(
+                buildDefaultKnowledge(),
+                new SaveScopedInventoryService(new DefaultInformationVisibilityPolicy()),
+                new DefaultInformationVisibilityPolicy(),
+                new StubPlanningMemoryPort("aria"));
+
+        List<PlanningEvidenceItem> ev = List.of(
+                new PlanningEvidenceItem(
+                        "ev-carried-cook",
+                        "carried_inventory",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        NOW_MS,
+                        0L,
+                        "live",
+                        "Carried raw beef, raw iron, coal, planks, iron ingot",
+                        false,
+                        "",
+                        Map.of("items", List.of(
+                                Map.of("item_id", "minecraft:beef", "display_name", "生牛肉", "count", 5),
+                                Map.of("item_id", "minecraft:raw_iron", "display_name", "粗铁", "count", 4),
+                                Map.of("item_id", "minecraft:coal", "display_name", "煤炭", "count", 6),
+                                Map.of("item_id", "minecraft:iron_ingot", "display_name", "铁锭", "count", 1),
+                                Map.of("item_id", "minecraft:oak_planks", "display_name", "橡木木板", "count", 6)))),
+                // Even if recipe_type was omitted (defaults to minecraft:crafting), cooked_beef must use furnace/smoker/campfire
+                new PlanningEvidenceItem(
+                        "ev-rec-steak",
+                        "recipe_record",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        NOW_MS,
+                        0L,
+                        "runtime",
+                        "Cooked beef recipe",
+                        false,
+                        "",
+                        Map.of(
+                                "recipe_id", "minecraft:cooked_beef",
+                                "output_item", "minecraft:cooked_beef",
+                                "output_display_name", "牛排",
+                                "ingredients", List.of(Map.of("item_id", "minecraft:beef", "count", 1)))),
+                new PlanningEvidenceItem(
+                        "ev-rec-iron-smelt",
+                        "recipe_record",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        NOW_MS,
+                        0L,
+                        "runtime",
+                        "Iron smelting recipe",
+                        false,
+                        "",
+                        Map.of(
+                                "recipe_id", "minecraft:iron_ingot_from_smelting_raw_iron",
+                                "recipe_type", "minecraft:smelting",
+                                "output_item", "minecraft:iron_ingot",
+                                "output_display_name", "铁锭",
+                                "ingredients", List.of(Map.of("item_id", "minecraft:raw_iron", "count", 1)))),
+                new PlanningEvidenceItem(
+                        "ev-rec-shield",
+                        "recipe_record",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        NOW_MS,
+                        0L,
+                        "runtime",
+                        "Shield crafting recipe",
+                        false,
+                        "",
+                        Map.of(
+                                "recipe_id", "minecraft:shield",
+                                "recipe_type", "minecraft:crafting",
+                                "output_item", "minecraft:shield",
+                                "output_display_name", "盾牌",
+                                "ingredients", List.of(
+                                        Map.of("item_id", "minecraft:iron_ingot", "count", 1),
+                                        Map.of("tag", "minecraft:planks", "count", 6)))));
+
+        PlanningTurnBundle bundle = planner.planFromSnapshot(new PlanningSnapshotInput(
+                "req-bug-qa-02",
+                SESSION,
+                "新手不太懂流程，现在我能干嘛？请给我讲清楚每一步。",
+                "aria",
+                PlayerPreferenceProfile.empty("aria"),
+                "",
+                ev,
+                List.of(),
+                false,
+                EvidenceStatus.VERIFIED_CURRENT,
+                List.of(),
+                List.of(),
+                PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(),
+                NOW_MS,
+                PlanningQueryBudget.empty()));
+
+        PlannedRouteCandidate steak = bundle.proposedRoutes().stream()
+                .filter(r -> "craft-cooked-beef".equals(r.routeId()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Expected craft-cooked-beef route in " + bundle.proposedRoutes()));
+        assertEquals("supply", steak.orientation());
+        assertTrue(steak.title().contains("烤制"), "Steak route title should say 烤制: " + steak.title());
+        assertFalse(steak.title().contains("合成"), "Steak route title must not say 合成: " + steak.title());
+        assertFalse(steak.immediateVerifiableStep().contains("工作台"),
+                "Steak route step must never instruct 工作台: " + steak.immediateVerifiableStep());
+        assertTrue(steak.immediateVerifiableStep().contains("熔炉") || steak.immediateVerifiableStep().contains("营火"),
+                "Steak route step must mention furnace/smoker/campfire: " + steak.immediateVerifiableStep());
+        assertTrue(steak.remainingDependencies().stream().noneMatch(d -> d.contains("工作台")),
+                "Steak route deps must never instruct 工作台: " + steak.remainingDependencies());
+        assertTrue(steak.remainingDependencies().stream().anyMatch(d -> d.contains("熔炉") && d.contains("燃料")),
+                "Steak route deps must mention furnace/smoker/campfire + fuel: " + steak.remainingDependencies());
+        assertFalse(steak.investmentAndRisk().contains("工作台"),
+                "Steak route risk must never mention 工作台: " + steak.investmentAndRisk());
+
+        PlannedRouteCandidate ironSmelt = bundle.proposedRoutes().stream()
+                .filter(r -> "craft-iron-ingot".equals(r.routeId()))
+                .findFirst()
+                .orElse(null);
+        if (ironSmelt != null) {
+            assertTrue(ironSmelt.title().contains("烧炼"), "Iron smelting title should say 烧炼: " + ironSmelt.title());
+            assertFalse(ironSmelt.immediateVerifiableStep().contains("工作台"));
+            assertTrue(ironSmelt.immediateVerifiableStep().contains("熔炉"));
+        }
+
+        // Standard crafting recipe (shield) still uses crafting table
+        PlannedRouteCandidate shield = bundle.proposedRoutes().stream()
+                .filter(r -> "craft-shield".equals(r.routeId()))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(shield.immediateVerifiableStep().contains("工作台"),
+                "Standard crafting route should still instruct 工作台: " + shield.immediateVerifiableStep());
+
+        // Farmer's Delight cooking pot recipe identified via recipe_id/unsupported_mechanics (omitted recipe_type)
+        // must NOT emit a duplicate crafting-table route (craft-beef-stew) alongside kitchen-supply-*
+        PlanningTurnBundle fdBundle = planner.planFromSnapshot(new PlanningSnapshotInput(
+                "req-bug-qa-02-fd",
+                SESSION,
+                "我刚捡到厨锅和食材，现在能做什么热食补给？",
+                "aria",
+                PlayerPreferenceProfile.empty("aria"),
+                "",
+                List.of(
+                        new PlanningEvidenceItem(
+                                "ev-fd-carried",
+                                "carried_inventory",
+                                EvidenceStatus.VERIFIED_CURRENT,
+                                NOW_MS,
+                                0L,
+                                "live",
+                                "Carried cooking pot, beef, carrot, potato, bowl",
+                                false,
+                                "",
+                                Map.of("items", List.of(
+                                        Map.of("item_id", "farmersdelight:cooking_pot", "display_name", "厨锅", "count", 1),
+                                        Map.of("item_id", "minecraft:beef", "display_name", "生牛肉", "count", 4),
+                                        Map.of("item_id", "minecraft:carrot", "display_name", "胡萝卜", "count", 4),
+                                        Map.of("item_id", "minecraft:potato", "display_name", "马铃薯", "count", 4),
+                                        Map.of("item_id", "minecraft:bowl", "display_name", "碗", "count", 2)))),
+                        new PlanningEvidenceItem(
+                                "ev-fd-rec",
+                                "recipe_record",
+                                EvidenceStatus.VERIFIED_CURRENT,
+                                NOW_MS,
+                                0L,
+                                "runtime",
+                                "Beef stew cooking pot recipe with omitted recipe_type",
+                                false,
+                                "",
+                                Map.of(
+                                        "recipe_id", "farmersdelight:cooking/beef_stew",
+                                        "output_item", "farmersdelight:beef_stew",
+                                        "output_display_name", "炖牛肉",
+                                        "unsupported_mechanics", List.of("cooking_pot", "heat_source"),
+                                        "ingredients", List.of(
+                                                Map.of("item_id", "minecraft:beef", "count", 1),
+                                                Map.of("item_id", "minecraft:carrot", "count", 1),
+                                                Map.of("item_id", "minecraft:potato", "count", 1),
+                                                Map.of("item_id", "minecraft:bowl", "count", 1))))),
+                List.of(),
+                false,
+                EvidenceStatus.VERIFIED_CURRENT,
+                List.of(),
+                List.of(),
+                PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(),
+                NOW_MS,
+                PlanningQueryBudget.empty()));
+        assertTrue(fdBundle.proposedRoutes().stream().anyMatch(r -> r.routeId().startsWith("kitchen-supply-")),
+                "Expected kitchen-supply route for Farmer's Delight cooking pot: " + fdBundle.proposedRoutes());
+        assertTrue(fdBundle.proposedRoutes().stream().noneMatch(r -> "craft-beef-stew".equals(r.routeId())),
+                "Farmer's Delight cooking pot recipe must never emit duplicate crafting-table craft-beef-stew route: "
+                        + fdBundle.proposedRoutes());
+    }
+
+    @Test
+    void createMachineRouteMatchesActualDeviceInsteadOfHardcodedMechanicalPress() {
+        AdventurePlanningService planner = new AdventurePlanningService(
+                buildDefaultKnowledge(),
+                new SaveScopedInventoryService(new DefaultInformationVisibilityPolicy()),
+                new DefaultInformationVisibilityPolicy(),
+                new StubPlanningMemoryPort("aria"));
+
+        // 1. create:deployer must describe placement/interaction/sequenced assembly, NEVER plate pressing!
+        PlanningTurnBundle deployerBundle = planner.planFromSnapshot(new PlanningSnapshotInput(
+                "req-bug-qa-03-deployer",
+                SESSION,
+                "我刚捡到一个机械手，新手不懂机械动力，能帮我看看现在怎么用吗？",
+                "aria",
+                PlayerPreferenceProfile.empty("aria"),
+                "",
+                List.of(new PlanningEvidenceItem(
+                        "ev-carried-dep",
+                        "carried_inventory",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        NOW_MS,
+                        0L,
+                        "live",
+                        "Carried Create deployer",
+                        false,
+                        "",
+                        Map.of("items", List.of(
+                                Map.of("item_id", "create:deployer", "display_name", "机械手", "count", 1))))),
+                List.of(),
+                false,
+                EvidenceStatus.VERIFIED_CURRENT,
+                List.of(),
+                List.of(),
+                PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(),
+                NOW_MS,
+                PlanningQueryBudget.empty()));
+
+        PlannedRouteCandidate deployerRoute = deployerBundle.proposedRoutes().stream()
+                .filter(r -> "prep-create-kinetic-line".equals(r.routeId()))
+                .findFirst()
+                .orElseThrow();
+        assertFalse(deployerRoute.dailyGameplayBenefit().contains("压制成板材"),
+                "Deployer must not claim plate pressing: " + deployerRoute.dailyGameplayBenefit());
+        assertTrue(deployerRoute.dailyGameplayBenefit().contains("交互") || deployerRoute.dailyGameplayBenefit().contains("序列组装"),
+                "Deployer benefit must describe interaction/placement/assembly: " + deployerRoute.dailyGameplayBenefit());
+        assertTrue(deployerRoute.remainingDependencies().stream().noneMatch(d -> d.contains("辊压")),
+                "Deployer deps must not mention 辊压: " + deployerRoute.remainingDependencies());
+        assertTrue(deployerRoute.remainingDependencies().stream().anyMatch(d -> d.contains("机械手") && d.contains("朝向")),
+                "Deployer deps must mention deployer facing/filter/target: " + deployerRoute.remainingDependencies());
+        assertFalse(deployerRoute.teachingBreakdownZh().contains("压制/灌注"),
+                "Deployer teaching breakdown must not claim pressing/infusing: " + deployerRoute.teachingBreakdownZh());
+
+        // 2. create:mechanical_mixer must describe basin mixing, NEVER plate pressing!
+        PlanningTurnBundle mixerBundle = planner.planFromSnapshot(new PlanningSnapshotInput(
+                "req-bug-qa-03-mixer",
+                SESSION,
+                "我刚捡到一台动力搅拌器，现在怎么筹备？",
+                "aria",
+                PlayerPreferenceProfile.empty("aria"),
+                "",
+                List.of(new PlanningEvidenceItem(
+                        "ev-carried-mix",
+                        "carried_inventory",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        NOW_MS,
+                        0L,
+                        "live",
+                        "Carried Create mixer",
+                        false,
+                        "",
+                        Map.of("items", List.of(
+                                Map.of("item_id", "create:mechanical_mixer", "display_name", "动力搅拌器", "count", 1))))),
+                List.of(),
+                false,
+                EvidenceStatus.VERIFIED_CURRENT,
+                List.of(),
+                List.of(),
+                PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(),
+                NOW_MS,
+                PlanningQueryBudget.empty()));
+
+        PlannedRouteCandidate mixerRoute = mixerBundle.proposedRoutes().stream()
+                .filter(r -> "prep-create-kinetic-line".equals(r.routeId()))
+                .findFirst()
+                .orElseThrow();
+        assertFalse(mixerRoute.dailyGameplayBenefit().contains("压制成板材"));
+        assertTrue(mixerRoute.dailyGameplayBenefit().contains("工作盆") && mixerRoute.dailyGameplayBenefit().contains("混合"));
+        assertTrue(mixerRoute.remainingDependencies().stream().anyMatch(d -> d.contains("工作盆")));
+        assertTrue(mixerRoute.remainingDependencies().stream().noneMatch(d -> d.contains("辊压")));
+
+        // 3. create:mechanical_press keeps accurate plate pressing description
+        PlanningTurnBundle pressBundle = planner.planFromSnapshot(new PlanningSnapshotInput(
+                "req-bug-qa-03-press",
+                SESSION,
+                "我刚捡到一台动力辊压机，现在怎么筹备？",
+                "aria",
+                PlayerPreferenceProfile.empty("aria"),
+                "",
+                List.of(new PlanningEvidenceItem(
+                        "ev-carried-press",
+                        "carried_inventory",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        NOW_MS,
+                        0L,
+                        "live",
+                        "Carried Create mechanical press",
+                        false,
+                        "",
+                        Map.of("items", List.of(
+                                Map.of("item_id", "create:mechanical_press", "display_name", "动力辊压机", "count", 1))))),
+                List.of(),
+                false,
+                EvidenceStatus.VERIFIED_CURRENT,
+                List.of(),
+                List.of(),
+                PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(),
+                NOW_MS,
+                PlanningQueryBudget.empty()));
+
+        PlannedRouteCandidate pressRoute = pressBundle.proposedRoutes().stream()
+                .filter(r -> "prep-create-kinetic-line".equals(r.routeId()))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(pressRoute.dailyGameplayBenefit().contains("压制成板材"));
+        assertTrue(pressRoute.remainingDependencies().stream().anyMatch(d -> d.contains("置物台或传送带")));
+    }
+
     // ---- Test fixtures & helpers ----
 
     private static LocalModpackKnowledgeService buildDefaultKnowledge() {

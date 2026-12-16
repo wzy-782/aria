@@ -98,8 +98,11 @@ final class PlanningReplyFormatter {
         }
 
         // Honest uncertainty notes (unknown != 0, historical chest not summed, unopened loot stays unknown)
+        boolean pureLocalCancel = decision.handleLocallyWithoutCloud()
+                && decision.goalAction() == PlanningGoalAction.REJECT;
         if (!ctx.unknownUncertainties().isEmpty()
-                && decision.goalAction() != PlanningGoalAction.PAUSE) {
+                && decision.goalAction() != PlanningGoalAction.PAUSE
+                && !pureLocalCancel) {
             sb.append("\n\n待确认与未知边界：");
             int limit = Math.min(4, ctx.unknownUncertainties().size());
             for (int i = 0; i < limit; i++) {
@@ -152,7 +155,10 @@ final class PlanningReplyFormatter {
         String raw = switch (decision.goalAction()) {
             case PERSIST_SELECTED -> "已记住你的目标，按第一步开干吧！";
             case PAUSE -> "已为你暂停当前目标并保留记录。";
-            case REJECT -> "已避开该方向，换了新路线给你挑。";
+            case REJECT -> (decision.proposedRoutes().isEmpty()
+                    && decision.guardNotes().stream().anyMatch(n -> n.startsWith("player_cancelled_goal:")))
+                    ? "已为你取消当前目标，不再继续推进。"
+                    : "已避开该方向，换了新路线给你挑。";
             case CLARIFY_ONLY -> "有关键信息待确认，先核对一步。";
             case PROPOSE_ONLY -> "整理了 " + decision.proposedRoutes().size() + " 条路线，看看选第几个？";
             case NONE -> "已查看当前状态。";

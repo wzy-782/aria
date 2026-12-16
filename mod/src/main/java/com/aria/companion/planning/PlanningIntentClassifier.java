@@ -17,6 +17,7 @@ final class PlanningIntentClassifier {
         PASSTHROUGH,
         SELECT_GOAL,
         PAUSE_GOAL,
+        CANCEL_GOAL,
         REJECT_SUGGESTION,
         ASK_CLARIFICATION,
         REPLAN_WITH_GOALS,
@@ -44,7 +45,10 @@ final class PlanningIntentClassifier {
                     + "(?:$|[\\s，,。！!？?.;:])");
 
     private static final Pattern EXPLICIT_TIME_LIMIT_RE = Pattern.compile(
-            "(?i)(\\d{1,3})\\s*(?:分钟|分|mins?|minutes?)|半\\s*(?:个)?\\s*小时|half\\s+an?\\s+hour");
+            "(?i)(?<![0-9.])(\\d{1,3})\\s*(?:分钟|(?:minutes?|mins?)\\b)(?!\\s*(?:前|之前|以前|ago\\b|-?old\\b))"
+                    + "|(?<![0-9.])(\\d{1,3})\\s*分(?=\\s*(?:内|以内|左右|可玩|能玩))"
+                    + "|半\\s*(?:个)?\\s*小时(?!\\s*(?:前|之前|以前))"
+                    + "|half\\s+an?\\s+hour\\b(?!\\s+ago\\b)");
 
     private PlanningIntentClassifier() {}
 
@@ -63,8 +67,9 @@ final class PlanningIntentClassifier {
         }
         String lower = clean.toLowerCase(Locale.ROOT);
 
-        // Explicit goal lifecycle / confusion / refusal / pause / selection always activates planning.
+        // Explicit goal lifecycle / confusion / refusal / pause / cancel / selection always activates planning.
         if (isPauseIntent(lower)
+                || isCancelGoalIntent(lower)
                 || isRejectionIntent(lower)
                 || isTeachingOrClarificationRequest(lower)
                 || looksLikeSelectionAttempt(clean, lower)) {
@@ -72,16 +77,25 @@ final class PlanningIntentClassifier {
         }
 
         // Explicit adventure planning / triage / time-budget / route-comparison triggers planning.
-        // Keep pure single-item J3 ITEM_USES lookups (e.g. "铁锭能做什么？" with a matched item and
-        // no open-ended/bag/time/equipment planning context) on the J3 passthrough path.
+        // Keep pure single-item J3 ITEM_USES and direct J3.2-T1 machine/recipe factual lookups
+        // (e.g. "铁锭能做什么？" / "动力搅拌器能做什么？" with a matched item/subject/recipe and
+        // no open-ended/bag/time/equipment planning context) on the J3/J3.2-T1 passthrough path.
         if (hasOpenPlanningSignal(lower)) {
-            boolean pureSingleItemUses = knowledgeBundle != null
-                    && "ITEM_USES".equals(knowledgeBundle.queryKind())
-                    && !knowledgeBundle.matchedItems().isEmpty()
+            boolean pureSingleItemOrMachineFactual = knowledgeBundle != null
+                    && ("ITEM_USES".equals(knowledgeBundle.queryKind())
+                    || "MACHINE_PROCESSING".equals(knowledgeBundle.queryKind())
+                    || "CRAFTING_RECIPE".equals(knowledgeBundle.queryKind())
+                    || "RECIPE_DIAGNOSIS".equals(knowledgeBundle.queryKind())
+                    || "PROCESS_HEATING".equals(knowledgeBundle.queryKind())
+                    || "OUTPUT_PROBABILITY".equals(knowledgeBundle.queryKind()))
+                    && (!knowledgeBundle.matchedItems().isEmpty()
+                    || !knowledgeBundle.recipes().isEmpty()
+                    || !knowledgeBundle.resolvedSubjectId().isEmpty())
                     && !containsAny(lower,
                     "现在", "包里", "身上", "手头", "装备", "保命", "地牢", "遗迹", "这些",
-                    "接下来", "下一步", "路线", "方案", "建议", "规划", "分钟", "半小时", "最省事", "先用", "先做");
-            if (!pureSingleItemUses) {
+                    "接下来", "下一步", "路线", "方案", "建议", "规划", "分钟", "半小时", "最省事", "先用", "先做",
+                    "what can i do", "what should i do", "next step", "adventure plan", "options", "routes");
+            if (!pureSingleItemOrMachineFactual) {
                 return false;
             }
         }
@@ -132,6 +146,9 @@ final class PlanningIntentClassifier {
             boolean hasPriorAcceptedGoals) {
         if (isPauseIntent(lower)) {
             return Intent.PAUSE_GOAL;
+        }
+        if (isCancelGoalIntent(lower) && !looksLikeSelectionAttempt(clean, lower)) {
+            return Intent.CANCEL_GOAL;
         }
         if (isRejectionIntent(lower)) {
             return Intent.REJECT_SUGGESTION;
@@ -192,7 +209,7 @@ final class PlanningIntentClassifier {
 
     static boolean isPureLocalSelectionOrPause(
             String playerMessage, PlanningSnapshotInput.ExplicitDecisionDelta delta, Intent intent) {
-        if (intent != Intent.SELECT_GOAL && intent != Intent.PAUSE_GOAL) {
+        if (intent != Intent.SELECT_GOAL && intent != Intent.PAUSE_GOAL && intent != Intent.CANCEL_GOAL) {
             return false;
         }
         String clean = sanitize(playerMessage);
@@ -206,7 +223,29 @@ final class PlanningIntentClassifier {
                 "接下来", "怎么用", "how ", "why ", "explain", "also ", "what about", "replan")) {
             return false;
         }
+        if (intent == Intent.CANCEL_GOAL
+                && containsAny(
+                lower,
+                "重新", "规划", "推荐", "建议", "路线", "方案", "别的", "其他", "换",
+                "what ", "other", "alternative", "instead", "suggest", "options", "routes")) {
+            return false;
+        }
         return true;
+    }
+
+    static boolean isCancelGoalIntent(String lower) {
+        return containsAny(
+                lower,
+                "取消当前目标", "取消目标", "取消这个目标", "取消原目标",
+                "放弃当前目标", "放弃目标", "放弃这个目标", "放弃原目标",
+                "不要当前目标", "不再做当前目标", "不再推进当前目标", "撤掉当前目标", "清空当前目标", "清空目标",
+                "cancel goal", "cancel my goal", "cancel the goal", "cancel current goal",
+                "cancel my current goal", "cancel this goal",
+                "drop goal", "drop my goal", "drop the goal", "drop current goal",
+                "drop my current goal", "drop this goal",
+                "abandon goal", "abandon my goal", "abandon the goal", "abandon current goal",
+                "abandon my current goal", "abandon this goal",
+                "clear my goal", "clear current goal");
     }
 
     static boolean isPauseIntent(String lower) {
@@ -303,11 +342,16 @@ final class PlanningIntentClassifier {
     static boolean hasGoalReevalSignal(String lower) {
         return containsAny(
                 lower,
-                "目标", "原计划", "之前的计划", "还能继续", "要调整", "要改吗", "换路线",
+                "目标", "原计划", "之前的计划", "旧计划", "原本的计划", "继续原", "还要按原",
+                "还能继续", "要调整", "要改吗", "换路线",
                 "捡到", "刚拿到", "刚获得", "新拿到", "被拆了", "拆掉了", "丢了", "没了", "损坏",
                 "配方改了", "配方被改", "配方被删", "移除了", "数据包改了", "改了配方",
                 "拿进背包", "取出来了", "重开箱子", "历史状态", "当前目标", "进度",
-                "goal", "replan", "re-evaluate", "picked up", "found a", "removed", "lost",
+                "goal", "replan", "re-evaluate", "old plan", "prior plan", "previous plan",
+                "existing plan", "original plan", "current plan", "my plan", "stick to", "stick with",
+                "keep going with", "brought back", "still worth", "still make sense", "still doable",
+                "update my plan", "adjust the plan", "adjust my plan", "switch plans",
+                "picked up", "found a", "removed", "lost",
                 "recipe changed", "recipe removed", "datapack", "still valid", "should i continue");
     }
 
@@ -319,9 +363,10 @@ final class PlanningIntentClassifier {
         String lower = clean.toLowerCase(Locale.ROOT);
         Matcher m = EXPLICIT_TIME_LIMIT_RE.matcher(lower);
         if (m.find()) {
-            if (m.group(1) != null) {
+            String digits = m.group(1) != null ? m.group(1) : m.group(2);
+            if (digits != null) {
                 try {
-                    int mins = Integer.parseInt(m.group(1));
+                    int mins = Integer.parseInt(digits);
                     if (mins >= 1 && mins <= 480) {
                         return mins;
                     }
@@ -329,20 +374,20 @@ final class PlanningIntentClassifier {
                     return null;
                 }
             }
-            if (lower.contains("半") || lower.contains("half")) {
+            if (m.group(0).contains("半") || m.group(0).contains("half")) {
                 return 30;
             }
         }
-        if (containsAny(lower, "二十分钟")) {
+        if (containsAny(lower, "二十分钟") && !containsAny(lower, "二十分钟前", "二十分钟之前", "二十分钟以前")) {
             return 20;
         }
-        if (containsAny(lower, "三十分钟")) {
+        if (containsAny(lower, "三十分钟") && !containsAny(lower, "三十分钟前", "三十分钟之前", "三十分钟以前")) {
             return 30;
         }
-        if (containsAny(lower, "十五分钟")) {
+        if (containsAny(lower, "十五分钟") && !containsAny(lower, "十五分钟前", "十五分钟之前", "十五分钟以前")) {
             return 15;
         }
-        if (containsAny(lower, "十分钟")) {
+        if (containsAny(lower, "十分钟") && !containsAny(lower, "十分钟前", "十分钟之前", "十分钟以前")) {
             return 10;
         }
         return null;
@@ -353,15 +398,37 @@ final class PlanningIntentClassifier {
             return false;
         }
         String lower = text.toLowerCase(Locale.ROOT);
-        return containsAny(
+        if (containsAny(
                 lower,
-                "不想建厂", "不要建厂", "不想要工厂", "不要工厂", "不想做工厂", "不想搞产线",
-                "不想弄复杂产线", "不想折腾复杂产线", "不折腾产线", "不想搞工业", "不要工业",
-                "不想要工业", "不搞工业", "不走工业", "反感产线", "不想自动化", "只要探索",
-                "只喜欢探索", "偏向探索", "偏向战斗", "偏向补给", "不想铺电网", "不要复杂机器",
-                "no factory", "no factories", "anti-factory", "don't want to build a factory",
-                "avoid factory", "avoid complex automation", "exploration only", "not into factories",
-                "don't want industry", "no heavy industry", "no industrial");
+                "不想建厂", "不要建厂", "不想要工厂", "不要工厂", "不想做工厂", "不想搭工厂",
+                "不要搭工厂", "讨厌搭工厂", "讨厌工厂", "讨厌建厂", "拒绝搭工厂", "拒绝建厂",
+                "拒绝工厂", "拒绝搭建自动化工厂", "不要自动化工厂", "不想要自动化工厂",
+                "不想搞产线", "不想弄复杂产线", "不想折腾复杂产线", "不折腾产线",
+                "讨厌流水线", "不要流水线", "不想拉流水线", "拒绝流水线",
+                "不想搞工业", "不要工业", "不想要工业", "不搞工业", "不走工业", "反感产线",
+                "不想自动化", "不要自动化", "拒绝自动化", "只要探索", "只喜欢探索",
+                "偏向探索", "偏向战斗", "偏向补给", "不想铺电网", "不要复杂机器",
+                "不用摆机器", "不想摆机器", "不摆机器", "不用机器", "不要机器", "拒绝机器", "不想摆机械",
+                "no factory", "no factories", "anti-factory",
+                "don't want to build a factory", "dont want to build a factory",
+                "hate building factories", "hate factories", "hate factory", "dislike factories",
+                "reject factories", "refuse factories", "avoid factory", "avoid factories",
+                "avoid complex automation", "avoid automation", "no automation",
+                "exploration only", "not into factories", "don't want industry",
+                "no heavy industry", "no industrial",
+                "zero machines", "no machines", "without machines", "without any machines", "avoid machines",
+                "no assembly line", "no assembly lines", "no conveyor", "no conveyors",
+                "hate conveyor", "hate assembly line")) {
+            return true;
+        }
+        boolean explicitRefusalCue = containsAny(
+                lower,
+                "讨厌", "反感", "拒绝", "hate", "dislike", "refuse", "reject", "avoid");
+        boolean factoryConcept = containsAny(
+                lower,
+                "搭工厂", "自动化工厂", "流水线", "厂房", "产线",
+                "factory", "factories", "conveyor", "assembly line", "production line", "automated factory");
+        return explicitRefusalCue && factoryConcept;
     }
 
     static String sanitize(String raw) {

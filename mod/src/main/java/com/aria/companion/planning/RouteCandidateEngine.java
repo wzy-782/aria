@@ -77,7 +77,7 @@ final class RouteCandidateEngine {
                 notes.add("filtered_rejected_route:" + sc.route.routeId());
                 continue;
             }
-            if (constraints.antiFactory && isFactoryOrIndustryOrientation(sc.route.orientation())) {
+            if (constraints.antiFactory && isIndustrialMachineRoute(sc.route)) {
                 notes.add("filtered_anti_factory_route:" + sc.route.routeId());
                 continue;
             }
@@ -279,7 +279,7 @@ final class RouteCandidateEngine {
 
         PlanningEvidenceAnalyzer.ParsedRecipe cookingRecipe = null;
         for (PlanningEvidenceAnalyzer.ParsedRecipe r : ctx.recipes()) {
-            if (!r.removed() && (r.recipeType().contains("farmersdelight:cooking")
+            if (!r.removed() && (isFarmersDelightCookingRecipe(r)
                     || r.recipeType().contains("smoking")
                     || r.recipeType().contains("campfire_cooking"))) {
                 cookingRecipe = r;
@@ -441,7 +441,7 @@ final class RouteCandidateEngine {
             if (recipe.outputItemId().isEmpty()) {
                 continue;
             }
-            if (recipe.recipeType().contains("farmersdelight:cooking")) {
+            if (isFarmersDelightCookingRecipe(recipe)) {
                 continue;
             }
 
@@ -472,14 +472,23 @@ final class RouteCandidateEngine {
                     singleUse);
 
             String orientation = classifyItemOrientation(recipe.outputItemId());
-            String benefit = describeCraftBenefit(recipe.outputItemId(), outName, recipe.overridesVanilla());
+            boolean smeltingOrCooking = isSmeltingOrCookingRecipe(recipe);
+            boolean foodCooking = smeltingOrCooking && isFoodCookingRecipe(recipe);
+            String benefit = describeCraftBenefit(recipe.outputItemId(), outName, recipe.overridesVanilla(), smeltingOrCooking, foodCooking);
             StringBuilder risk = new StringBuilder();
             if (readyNow) {
-                risk.append("低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。");
+                if (foodCooking) {
+                    risk.append("低投入、零返工风险，随身确认原料已齐，在熔炉、烟熏炉或营火中加热即可烤制（熔炉/烟熏炉需确认燃料）。");
+                } else if (smeltingOrCooking) {
+                    risk.append("低投入、零返工风险，随身确认原料已齐，在熔炉或高炉中加热即可烧炼（需确认燃料）。");
+                } else {
+                    risk.append("低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。");
+                }
             } else if (eval.staleDoubleCountRisk) {
                 risk.append("注意：不可将历史箱内旧记录与随身背包现货重复相加；按实际核对余量仍需补齐或先重开箱子核实。");
             } else if (eval.onlyHistoricalCouldHelp) {
-                risk.append("随身现货尚不足，虽在历史箱子记录里看到部分材料，但箱子当前未打开，必须先回箱重开确认后才能合成。");
+                risk.append("随身现货尚不足，虽在历史箱子记录里看到部分材料，但箱子当前未打开，必须先回箱重开确认后才能"
+                        + (foodCooking ? "烤制" : (smeltingOrCooking ? "烧炼" : "合成")) + "。");
             } else {
                 risk.append("当前核实材料尚有缺口，贸然定为立即目标会卡在补料阶段，建议先补齐缺口或优先做现货可成型的方案。");
             }
@@ -502,18 +511,37 @@ final class RouteCandidateEngine {
 
             List<String> deps = new ArrayList<>(eval.missingDescriptions);
             if (deps.isEmpty()) {
-                deps.add("找到工作台直接合成并装备/使用");
+                if (foodCooking) {
+                    deps.add("在熔炉/烟熏炉/营火中加热（熔炉/烟熏炉需确认燃料）");
+                } else if (smeltingOrCooking) {
+                    deps.add("在熔炉/高炉中加热烧炼（需确认可用燃料）");
+                } else {
+                    deps.add("找到工作台直接合成并装备/使用");
+                }
             }
 
             String step;
             if (readyNow) {
-                step = "打开工作台按当前已加载配方合成「" + outName + "」，合成后直接装备或试用。";
+                if (foodCooking) {
+                    step = "打开熔炉、烟熏炉或使用营火按当前已加载配方烤制「" + outName + "」（熔炉/烟熏炉需放入燃料），烤好后放入快捷栏补给。";
+                } else if (smeltingOrCooking) {
+                    step = "打开熔炉或高炉按当前已加载配方烧炼「" + outName + "」（需放入燃料），烧好后取出备用。";
+                } else {
+                    step = "打开工作台按当前已加载配方合成「" + outName + "」，合成后直接装备或试用。";
+                }
             } else if (eval.staleDoubleCountRisk) {
                 step = "先重新打开原储物箱确认箱内实际剩余材料（不与背包现货相加），再核对「" + outName + "」还差多少。";
             } else if (eval.onlyHistoricalCouldHelp) {
-                step = "先回到先前打开过的箱子重开确认材料余量，取出缺口后再在工作台合成「" + outName + "」。";
+                if (foodCooking) {
+                    step = "先回到先前打开过的箱子重开确认原料余量，取出缺口后再在熔炉、烟熏炉或营火中烤制「" + outName + "」。";
+                } else if (smeltingOrCooking) {
+                    step = "先回到先前打开过的箱子重开确认原料余量，取出缺口后再在熔炉或高炉中烧炼「" + outName + "」。";
+                } else {
+                    step = "先回到先前打开过的箱子重开确认材料余量，取出缺口后再在工作台合成「" + outName + "」。";
+                }
             } else {
-                step = "先补充缺失材料（" + String.join("；", eval.missingDescriptions) + "），再合成「" + outName + "」。";
+                step = "先补充缺失材料（" + String.join("；", eval.missingDescriptions) + "），再"
+                        + (foodCooking ? "烤制" : (smeltingOrCooking ? "烧炼" : "合成")) + "「" + outName + "」。";
             }
 
             Set<String> evIds = new LinkedHashSet<>(eval.evidenceIds);
@@ -521,12 +549,24 @@ final class RouteCandidateEngine {
                 evIds.add(recipe.evidenceId());
             }
 
+            String teachingProcess = foodCooking
+                    ? "在熔炉、烟熏炉或营火中加热烤制（不是工作台合成；熔炉/烟熏炉需准备少量燃料）"
+                    : (smeltingOrCooking
+                    ? "在熔炉或高炉中投入燃料加热烧炼，不需要额外模组机器"
+                    : "直接在普通工作台合成，不需要额外模组机器或能源");
+            String teachingManual = readyNow
+                    ? (foodCooking
+                    ? "只需放进熔炉/烟熏炉（配燃料）或架在营火上烤熟并放到快捷栏"
+                    : (smeltingOrCooking
+                    ? "只需投入原料和燃料烧炼并取出成品"
+                    : "只需在工作台摆放合成并放到顺手槽位"))
+                    : "需先手动核对箱子余量或补齐缺少的材料";
             String teaching = constraints.wantsTeaching
                     ? buildTeachingBreakdown(
                     "按当前已加载配方准备原料（" + eval.inputSummaryZh + "）",
-                    "直接在普通工作台合成，不需要额外模组机器或能源",
+                    teachingProcess,
                     "立刻拿到可用的「" + outName + "」，直接改善日常生存或探索安全感",
-                    readyNow ? "只需在工作台摆放合成并放到顺手槽位" : "需先手动核对箱子余量或补齐缺少的材料")
+                    teachingManual)
                     : "";
 
             int score = readyNow ? 94 : (eval.onlyHistoricalCouldHelp ? 76 : 48);
@@ -543,11 +583,12 @@ final class RouteCandidateEngine {
                 score -= 22;
             }
 
+            String actionVerb = foodCooking ? "烤制" : (smeltingOrCooking ? "烧炼" : "合成");
             out.add(new ScoredCandidate(
                     new PlannedRouteCandidate(
                             "craft-" + shortItemSlug(recipe.outputItemId()),
                             1,
-                            (readyNow ? "立即合成" : "核对并准备合成")
+                            (readyNow ? "立即" : "核对并准备") + actionVerb
                                     + (recipe.overridesVanilla() ? "改版" : "") + "「" + outName + "」",
                             orientation,
                             benefit,
@@ -604,7 +645,7 @@ final class RouteCandidateEngine {
                     input, ctx, constraints, "create", createMachines,
                     "prep-create-kinetic-line",
                     "机械动力（Create）最小旋转加工点筹备",
-                    "后续可把金属锭批量压制成板材或加工零件，为中长期装备与装置制作省去大量手工环节。",
+                    describeCreateMachineBenefit(createMachines),
                     "水车、手摇曲柄、传动杆/齿轮等旋转应力源",
                     ctx.facilityState().kineticSourceObserved(),
                     out);
@@ -639,7 +680,7 @@ final class RouteCandidateEngine {
             if (recipe.removed() || !recipe.requiresMachine()) {
                 continue;
             }
-            if (recipe.recipeType().contains("farmersdelight:cooking")) {
+            if (isFarmersDelightCookingRecipe(recipe)) {
                 continue;
             }
             String ns = extractNamespace(recipe.recipeType());
@@ -667,6 +708,7 @@ final class RouteCandidateEngine {
 
             List<String> deps = new ArrayList<>();
             deps.add("尚未确认持有或放置对应加工机器，且供能/概率副产物等机制需进游戏实测");
+            appendMachineRequirementDeps(recipe, deps);
             deps.addAll(eval.missingDescriptions);
 
             Set<String> evIds = new LinkedHashSet<>(eval.evidenceIds);
@@ -739,7 +781,10 @@ final class RouteCandidateEngine {
                 ? EvidenceStatus.VERIFIED_CURRENT
                 : (allHistOnly ? EvidenceStatus.HISTORICAL_OBSERVATION : EvidenceStatus.UNKNOWN);
         EvidenceStatus machinePlacedStatus = primaryPlaced ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.UNKNOWN;
-        EvidenceStatus powerStatus = Boolean.TRUE.equals(powerObserved) && !sideConfigUnverified
+        boolean recipeUnverifiedRuntime = matchingRecipe != null && matchingRecipe.hasUnverifiedRuntimeConditions();
+        EvidenceStatus powerStatus = Boolean.TRUE.equals(powerObserved)
+                && !sideConfigUnverified
+                && !recipeUnverifiedRuntime
                 ? EvidenceStatus.VERIFIED_CURRENT
                 : (Boolean.FALSE.equals(powerObserved) ? EvidenceStatus.INCOMPLETE : EvidenceStatus.UNKNOWN);
 
@@ -798,8 +843,11 @@ final class RouteCandidateEngine {
         if (!Boolean.TRUE.equals(powerObserved)) {
             deps.add("尚未观测到可用的" + powerDesc + "，未接好动力前不能直接运转");
         }
-        if ("create".equals(modFamily) && !ctx.itemsById().containsKey("create:depot")) {
-            deps.add("辊压等工序下方还需置物台或传送带承接原料");
+        if ("create".equals(modFamily)) {
+            appendCreateMachineAuxDeps(machines, ctx, deps);
+        }
+        if (matchingRecipe != null) {
+            appendMachineRequirementDeps(matchingRecipe, deps);
         }
 
         String risk = primaryPlaced
@@ -820,11 +868,7 @@ final class RouteCandidateEngine {
                 ? "（可以类比你熟悉的红石电路：机器本身像活塞，没接上红石信号/动力源就不会自己动）"
                 : "";
         String teaching = constraints.wantsTeaching
-                ? buildTeachingBreakdown(
-                "待加工的基础原料（如金属锭/矿物）+ " + powerDesc,
-                "把「" + primary.displayName() + "」放好并接上动力后，原料放进去就会自动完成压制/灌注等单步加工" + analogy,
-                "产出板材、合金或进阶中间零件，方便以后升级装备和工具",
-                "需要你手动把机器放好、搭好" + powerDesc + "，并在加工完成后手动投料和取走成品（不是全自动工厂）")
+                ? buildMachineTeachingBreakdown(primary, powerDesc, analogy)
                 : "";
 
         int estimatedMinutes = primaryPlaced ? (Boolean.TRUE.equals(powerObserved) ? 15 : 25) : 40;
@@ -853,6 +897,53 @@ final class RouteCandidateEngine {
                         teaching),
                 score,
                 Map.of()));
+    }
+
+    private static void appendMachineRequirementDeps(
+            PlanningEvidenceAnalyzer.ParsedRecipe recipe, List<String> deps) {
+        if (recipe == null || deps == null) {
+            return;
+        }
+        boolean hasRuntimeOverride = false;
+        boolean hasRuntimeCfg = false;
+        boolean hasDefaultCfg = false;
+        boolean needsHeat = !recipe.heatRequirement().isEmpty()
+                && !"NONE".equalsIgnoreCase(recipe.heatRequirement());
+
+        for (String token : recipe.knownRequirements()) {
+            String low = token.toLowerCase(Locale.ROOT);
+            if (low.startsWith("runtime_cfg_override:")) {
+                hasRuntimeOverride = true;
+            } else if (low.startsWith("runtime_cfg:")) {
+                hasRuntimeCfg = true;
+            } else if (low.startsWith("default_cfg:")) {
+                hasDefaultCfg = true;
+            } else if (low.startsWith("heat:") && !low.equals("heat:none")) {
+                needsHeat = true;
+            }
+        }
+        if (hasRuntimeOverride) {
+            deps.add("当前整合包已覆写机器运行配置，实际转速/应力或功耗请按本包当前配置核对");
+        } else if (hasRuntimeCfg) {
+            deps.add("已读取当前运行配置参数，仍需现场核实机器摆放、动力/电力与输入输出配置");
+        } else if (hasDefaultCfg) {
+            deps.add("机器转速/应力或功耗目前仅按模组默认配置参考（未读取到运行时配置覆写）");
+        }
+        if (needsHeat) {
+            if ("SUPERHEATED".equalsIgnoreCase(recipe.heatRequirement())) {
+                deps.add("该配方需要超级加热热源（如烈焰蛋糕供能的烈焰人燃烧室），当前热源状态尚未核实");
+            } else {
+                deps.add("该配方需要下方热源（如燃烧中的烈焰人燃烧室或炉灶），当前热源与燃料状态尚未核实");
+            }
+        }
+        boolean addedTankCheck = false;
+        for (String unk : recipe.unknownRequirements()) {
+            String low = unk.toLowerCase(Locale.ROOT);
+            if (!addedTankCheck && (low.contains("infusion_tank") || low.contains("chem_tank") || low.contains("basin_slot_tank"))) {
+                deps.add("现场需核对机器内部储罐/工作盆槽位是否有残留流体或化学品冲突");
+                addedTankCheck = true;
+            }
+        }
     }
 
     private static void generateConsumableBypassCandidates(
@@ -985,6 +1076,9 @@ final class RouteCandidateEngine {
         if (out.isEmpty() && input.carriedStatus() == EvidenceStatus.VERIFIED_CURRENT && !ctx.itemsById().isEmpty()) {
             PlanningEvidenceAnalyzer.ItemInfo topVisible = null;
             for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+                if (constraints.antiFactory && isIndustrialMachine(item.itemId())) {
+                    continue;
+                }
                 if (item.isHeldNow(input.hasOpenVerifiedContainer())
                         || item.isOnlyHistorical(input.hasOpenVerifiedContainer())
                         || item.placedInWorld()) {
@@ -1332,10 +1426,11 @@ final class RouteCandidateEngine {
 
         List<String> rejectedTokens = new ArrayList<>();
         if (extraRejectedSuggestion != null && !extraRejectedSuggestion.isBlank()) {
-            rejectedTokens.add(extraRejectedSuggestion.toLowerCase(Locale.ROOT));
+            String extraLow = extraRejectedSuggestion.toLowerCase(Locale.ROOT);
+            rejectedTokens.add(extraLow);
             if (PlanningIntentClassifier.expressesAntiFactoryPreference(extraRejectedSuggestion)
                     || PlanningIntentClassifier.containsAny(
-                    extraRejectedSuggestion.toLowerCase(Locale.ROOT), "factory", "建厂", "产线", "工业")) {
+                    extraLow, "factory", "建厂", "搭工厂", "产线", "流水线", "厂房", "工业", "automation")) {
                 antiFactory = true;
             }
         }
@@ -1360,9 +1455,15 @@ final class RouteCandidateEngine {
                 if (!rej.suggestion().isEmpty()) {
                     String low = rej.suggestion().toLowerCase(Locale.ROOT);
                     rejectedTokens.add(low);
-                    if (PlanningIntentClassifier.containsAny(low, "factory", "建厂", "产线", "工业", "automation")) {
+                    if (PlanningIntentClassifier.expressesAntiFactoryPreference(rej.suggestion())
+                            || PlanningIntentClassifier.containsAny(
+                            low, "factory", "建厂", "搭工厂", "产线", "流水线", "厂房", "工业", "automation")) {
                         antiFactory = true;
                     }
+                }
+                if (!rej.reason().isEmpty()
+                        && PlanningIntentClassifier.expressesAntiFactoryPreference(rej.reason())) {
+                    antiFactory = true;
                 }
             }
             for (PlayerPreferenceProfile.FamiliarityEntry fam : prefs.familiarity()) {
@@ -1414,13 +1515,210 @@ final class RouteCandidateEngine {
             if (route.routeId().equalsIgnoreCase(token) || combined.contains(token)) {
                 return true;
             }
-            if (isFactoryOrIndustryOrientation(route.orientation())
+            if (isIndustrialMachineRoute(route)
                     && PlanningIntentClassifier.containsAny(
-                    token, "factory", "industry", "automation", "建厂", "产线", "工业", "压机", "灌注机")) {
+                    token,
+                    "factory", "industry", "automation", "press", "crank", "kinetic", "machine",
+                    "建厂", "搭工厂", "产线", "流水线", "厂房", "工业", "压机", "辊压", "压片",
+                    "灌注机", "机器", "机械")) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean isIndustrialMachineRoute(PlannedRouteCandidate route) {
+        if (isFactoryOrIndustryOrientation(route.orientation())) {
+            return true;
+        }
+        for (String target : route.targetItemsOrDevices()) {
+            if (isIndustrialMachine(target)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String describeCreateMachineBenefit(List<PlanningEvidenceAnalyzer.ItemInfo> createMachines) {
+        boolean hasPress = false;
+        boolean hasMixer = false;
+        boolean hasDeployer = false;
+        boolean hasOther = false;
+        for (PlanningEvidenceAnalyzer.ItemInfo m : createMachines) {
+            String id = m.itemId().toLowerCase(Locale.ROOT);
+            if ("create:mechanical_press".equals(id)) {
+                hasPress = true;
+            } else if ("create:mechanical_mixer".equals(id)) {
+                hasMixer = true;
+            } else if ("create:deployer".equals(id)) {
+                hasDeployer = true;
+            } else {
+                hasOther = true;
+            }
+        }
+        if (hasPress && !hasMixer && !hasDeployer && !hasOther) {
+            return "后续可把金属锭压制成板材或加工零件，为中长期装备与装置制作省去大量手工环节。";
+        }
+        if (hasMixer && !hasPress && !hasDeployer && !hasOther) {
+            return "后续可在工作盆中完成混合、搅拌与合金加工，省去繁琐手工工序或解锁进阶配方。";
+        }
+        if (hasDeployer && !hasPress && !hasMixer && !hasOther) {
+            return "后续可自动手持物品右键交互、放置方块或参与序列组装，减少重复手动操作。";
+        }
+        return "接入机械动力旋转应力后可运行对应工序，为中长期资源处理与装置制作提供可扩展工位。";
+    }
+
+    private static void appendCreateMachineAuxDeps(
+            List<PlanningEvidenceAnalyzer.ItemInfo> machines,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            List<String> deps) {
+        boolean hasPress = false;
+        boolean hasMixer = false;
+        boolean hasDeployer = false;
+        boolean hasOther = false;
+        for (PlanningEvidenceAnalyzer.ItemInfo m : machines) {
+            String id = m.itemId().toLowerCase(Locale.ROOT);
+            if ("create:mechanical_press".equals(id)) {
+                hasPress = true;
+            } else if ("create:mechanical_mixer".equals(id)) {
+                hasMixer = true;
+            } else if ("create:deployer".equals(id)) {
+                hasDeployer = true;
+            } else {
+                hasOther = true;
+            }
+        }
+        if (hasPress && !ctx.itemsById().containsKey("create:depot")) {
+            deps.add("动力辊压机下方还需置物台或传送带承接原料");
+        }
+        if (hasMixer && !ctx.itemsById().containsKey("create:basin")) {
+            deps.add("动力搅拌器下方两格处还需工作盆承接原料（部分配方还需下方热源）");
+        }
+        if (hasDeployer) {
+            deps.add("机械手需接入旋转应力并确认朝向、手持/过滤物品及目标交互方块或传送带");
+        }
+        if (hasOther && !hasPress && !hasMixer && !hasDeployer) {
+            deps.add("需按该机械动力设备的工序核对配套承接方块、朝向与输入输出配置");
+        }
+    }
+
+    private static String buildMachineTeachingBreakdown(
+            PlanningEvidenceAnalyzer.ItemInfo primary, String powerDesc, String analogy) {
+        String id = primary.itemId().toLowerCase(Locale.ROOT);
+        if ("create:deployer".equals(id)) {
+            return buildTeachingBreakdown(
+                    "待交互或装配的目标物品/方块 + " + powerDesc,
+                    "把「" + primary.displayName() + "」摆好朝向、放入手持/过滤物品并接上动力后，会自动对前方方块或传送带物品执行右键交互、放置或序列组装" + analogy,
+                    "自动完成重复放置、使用或序列组装步骤，减少繁琐手工操作",
+                    "需要你手动把机器放好、设好朝向与过滤物品，并搭好" + powerDesc + "（不是全自动工厂）");
+        }
+        if ("create:mechanical_mixer".equals(id)) {
+            return buildTeachingBreakdown(
+                    "待混合的原料/流体 + 下方工作盆 + " + powerDesc,
+                    "把「" + primary.displayName() + "」放在工作盆上方两格并接上足够转速后，会自动完成工作盆内的混合与合金加工（需热配方另配热源）" + analogy,
+                    "产出合金或混合加工产物，方便后续制作进阶装备和装置",
+                    "需要你手动摆好工作盆、机器与" + powerDesc + "，并在加工完成后手动投料和取走成品（不是全自动工厂）");
+        }
+        if ("create:mechanical_press".equals(id)) {
+            return buildTeachingBreakdown(
+                    "待压制的金属锭/原料 + 下方置物台或传送带 + " + powerDesc,
+                    "把「" + primary.displayName() + "」放好并接上动力后，下方放入金属锭就会自动压制成板材或压制零件" + analogy,
+                    "产出板材或压制零件，方便以后升级装备和装置",
+                    "需要你手动把机器放好、搭好" + powerDesc + "，并在加工完成后手动投料和取走成品（不是全自动工厂）");
+        }
+        return buildTeachingBreakdown(
+                "待加工的基础原料 + " + powerDesc,
+                "把「" + primary.displayName() + "」放好并接上动力后，按该设备对应工序处理投入的原料" + analogy,
+                "产出对应工序的进阶材料或部件，方便以后升级装备和工具",
+                "需要你手动把机器放好、搭好" + powerDesc + "，并在加工完成后手动投料和取走成品（不是全自动工厂）");
+    }
+
+    private static boolean isFarmersDelightCookingRecipe(PlanningEvidenceAnalyzer.ParsedRecipe recipe) {
+        String rt = recipe.recipeType() == null ? "" : recipe.recipeType().toLowerCase(Locale.ROOT);
+        String rid = recipe.recipeId() == null ? "" : recipe.recipeId().toLowerCase(Locale.ROOT);
+        if (rt.contains("farmersdelight:cooking") || rt.contains("cooking_pot")
+                || rid.contains("farmersdelight:cooking") || rid.contains("cooking_pot")
+                || (rid.startsWith("farmersdelight:") && rid.contains("cooking"))) {
+            return true;
+        }
+        for (String m : recipe.unsupportedMechanics()) {
+            String low = m.toLowerCase(Locale.ROOT);
+            if (low.contains("farmersdelight:cooking") || low.contains("cooking_pot")) {
+                return true;
+            }
+        }
+        for (String k : recipe.knownRequirements()) {
+            String low = k.toLowerCase(Locale.ROOT);
+            if (low.contains("farmersdelight:cooking") || low.contains("cooking_pot")) {
+                return true;
+            }
+        }
+        for (String u : recipe.unknownRequirements()) {
+            String low = u.toLowerCase(Locale.ROOT);
+            if (low.contains("farmersdelight:cooking") || low.contains("cooking_pot")) {
+                return true;
+            }
+        }
+        String out = recipe.outputItemId() == null ? "" : recipe.outputItemId().toLowerCase(Locale.ROOT);
+        return out.startsWith("farmersdelight:")
+                && (out.endsWith("_stew") || out.endsWith("_soup") || out.endsWith("_pasta")
+                || out.endsWith("_curry") || out.endsWith("_broth") || out.endsWith("_cider")
+                || out.endsWith("_cocoa"));
+    }
+
+    private static boolean isSmeltingOrCookingRecipe(PlanningEvidenceAnalyzer.ParsedRecipe recipe) {
+        String rt = recipe.recipeType() == null ? "" : recipe.recipeType().toLowerCase(Locale.ROOT);
+        String rid = recipe.recipeId() == null ? "" : recipe.recipeId().toLowerCase(Locale.ROOT);
+        if (rt.contains("smelting") || rt.contains("smoking")
+                || rt.contains("campfire_cooking") || rt.contains("blasting")
+                || rt.endsWith(":cooking")
+                || rid.contains("smelting") || rid.contains("smoking")
+                || rid.contains("campfire") || rid.contains("blasting")) {
+            return true;
+        }
+        for (String m : recipe.unsupportedMechanics()) {
+            String low = m.toLowerCase(Locale.ROOT);
+            if (low.contains("smelting") || low.contains("smoking")
+                    || low.contains("campfire") || low.contains("blasting")) {
+                return true;
+            }
+        }
+        for (String k : recipe.knownRequirements()) {
+            String low = k.toLowerCase(Locale.ROOT);
+            if (low.contains("smelting") || low.contains("smoking")
+                    || low.contains("campfire") || low.contains("blasting")) {
+                return true;
+            }
+        }
+        String out = recipe.outputItemId() == null ? "" : recipe.outputItemId().toLowerCase(Locale.ROOT);
+        String path = out.contains(":") ? out.substring(out.indexOf(':') + 1) : out;
+        if (path.startsWith("cooked_")
+                || "baked_potato".equals(path)
+                || "dried_kelp".equals(path)
+                || "charcoal".equals(path)) {
+            return true;
+        }
+        if (path.endsWith("_ingot") && recipe.ingredients().size() == 1) {
+            String ingId = recipe.ingredients().get(0).itemId().toLowerCase(Locale.ROOT);
+            if (ingId.contains("raw_") || ingId.endsWith("_ore")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isFoodCookingRecipe(PlanningEvidenceAnalyzer.ParsedRecipe recipe) {
+        String rt = recipe.recipeType() == null ? "" : recipe.recipeType().toLowerCase(Locale.ROOT);
+        String rid = recipe.recipeId() == null ? "" : recipe.recipeId().toLowerCase(Locale.ROOT);
+        if (rt.contains("smoking") || rt.contains("campfire_cooking")
+                || rid.contains("smoking") || rid.contains("campfire")) {
+            return true;
+        }
+        String out = recipe.outputItemId() == null ? "" : recipe.outputItemId().toLowerCase(Locale.ROOT);
+        String path = out.contains(":") ? out.substring(out.indexOf(':') + 1) : out;
+        return path.startsWith("cooked_")
+                || "baked_potato".equals(path)
+                || "dried_kelp".equals(path);
     }
 
     static String buildTeachingBreakdown(String inputPart, String processPart, String outputPart, String manualPart) {
@@ -1494,7 +1792,8 @@ final class RouteCandidateEngine {
         if (PlanningIntentClassifier.containsAny(low, "sword", "axe", "bow", "crossbow")) {
             return "combat";
         }
-        if (PlanningIntentClassifier.containsAny(low, "stew", "soup", "bread", "food", "pie", "meal")) {
+        if (PlanningIntentClassifier.containsAny(
+                low, "stew", "soup", "bread", "food", "pie", "meal", "cooked_", "baked_potato", "dried_kelp")) {
             return "supply";
         }
         if (PlanningIntentClassifier.containsAny(low, "pickaxe", "shovel", "torch", "backpack", "bag")) {
@@ -1503,7 +1802,8 @@ final class RouteCandidateEngine {
         return "utility";
     }
 
-    private static String describeCraftBenefit(String itemId, String outName, boolean overridesVanilla) {
+    private static String describeCraftBenefit(
+            String itemId, String outName, boolean overridesVanilla, boolean smeltingOrCooking, boolean foodCooking) {
         String low = itemId.toLowerCase(Locale.ROOT);
         if (low.contains("shield")) {
             return "立刻补齐下矿和探索时的格挡保命手段，大幅降低遭遇怪物偷袭时的翻车风险"
@@ -1514,6 +1814,12 @@ final class RouteCandidateEngine {
         }
         if (low.contains("pickaxe") || low.contains("sword") || low.contains("axe")) {
             return "直接提升日常采集或战斗效率，减少工具损坏和中途返程的麻烦。";
+        }
+        if (foodCooking) {
+            return "烤制「" + outName + "」能立刻补齐高饱食度熟食补给，提升接下来探索或战斗的续航安全感。";
+        }
+        if (smeltingOrCooking) {
+            return "烧炼「" + outName + "」能直接提供可用基础材料，推进接下来的装备或工具制作。";
         }
         return "合成「" + outName + "」能直接改善接下来一轮探索或生存体验，步骤短、收益直观。";
     }

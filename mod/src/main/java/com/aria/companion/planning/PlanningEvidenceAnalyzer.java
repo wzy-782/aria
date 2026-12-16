@@ -129,6 +129,16 @@ final class PlanningEvidenceAnalyzer {
             }
         }
 
+        // Surface honest Chinese uncertainties for any machine runtime unknownRequirements (e.g. Team B Create/Mekanism tokens)
+        for (ParsedRecipe recipe : parsedRecipes) {
+            if (recipe.removed()) {
+                continue;
+            }
+            for (String unkReq : recipe.unknownRequirements()) {
+                addUncertaintyForReason(unkReq, facilities, uncertainties);
+            }
+        }
+
         // Check untrusted guide conflict with trusted recipes
         if (!untrustedItems.isEmpty() && !parsedRecipes.isEmpty()) {
             facilities.hasUntrustedConflict = true;
@@ -431,6 +441,17 @@ final class PlanningEvidenceAnalyzer {
             uncertainties.add("先前记录的容器或机器已失效/被破坏，旧记录不再计入可用资源。");
         } else if (low.contains("recipe_removed") || low.contains("datapack") || low.contains("index_not_ready")) {
             uncertainties.add("当前数据包配方已发生变更或索引未就绪，请以最新已加载配方为准。");
+        } else if (low.contains("kinetic_rpm_su")) {
+            uncertainties.add("机械动力机器的实时转速（RPM）与应力容量（SU）尚未核实，不能仅凭配方判定可直接运行。");
+        } else if (low.contains("fe_energy_supply") || low.contains("separator_energy")) {
+            uncertainties.add("通电机器的 FE 供电、速度/能量升级与实际功耗尚未核实，不能仅凭配方判定可直接运行。");
+        } else if (low.contains("blaze_burner") || low.contains("evaporation_solar")) {
+            uncertainties.add("机器所需热源/烈焰人燃烧室的放置与燃料状态尚未核实，不能直接假设热源已就绪。");
+        } else if (low.contains("side_config")) {
+            facilities.sideConfigOrFacingUnverified = true;
+            uncertainties.add("机器侧面输入/输出与自动弹出配置尚未核实，不能直接假设通电即可运行。");
+        } else if (low.startsWith("next_check:")) {
+            uncertainties.add("模组机器的摆放间距、储槽空间或配置核对项尚未在游戏内实测确认。");
         } else if (low.contains("machine_ownership") || low.contains("runtime_state") || low.contains("heat_state")) {
             uncertainties.add("模组机器的放置状态、供电/旋转动力与热源燃料目前未知，不能直接判定可立即运转。");
         } else if (low.contains("carried_inventory_unknown") || low.contains("main_hand_unknown")) {
@@ -1017,6 +1038,24 @@ final class PlanningEvidenceAnalyzer {
 
         List<String> unsupportedMechanics = readStringList(map.get("unsupported_mechanics"));
         String heatReq = readStringAny(map, "heat_requirement").toUpperCase(Locale.ROOT);
+        List<String> knownRequirements = new ArrayList<>(readStringList(map.get("known_requirements")));
+        List<String> unknownRequirements = new ArrayList<>(readStringList(map.get("unknown_requirements")));
+        Object procMetaObj = map.get("process_metadata");
+        if (procMetaObj instanceof Map<?, ?> pm) {
+            if (heatReq.isEmpty()) {
+                heatReq = readStringAny(pm, "heat_requirement").toUpperCase(Locale.ROOT);
+            }
+            for (String k : readStringList(pm.get("known_requirements"))) {
+                if (!knownRequirements.contains(k)) {
+                    knownRequirements.add(k);
+                }
+            }
+            for (String u : readStringList(pm.get("unknown_requirements"))) {
+                if (!unknownRequirements.contains(u)) {
+                    unknownRequirements.add(u);
+                }
+            }
+        }
         boolean datapackModified = overridesVanilla
                 || Boolean.TRUE.equals(readBooleanAny(map, "datapack_modified"))
                 || Boolean.TRUE.equals(readBooleanAny(map, "datapack_modified_or_added"));
@@ -1043,6 +1082,16 @@ final class PlanningEvidenceAnalyzer {
             return low.contains("heat") || low.contains("energy") || low.contains("kinetic")
                     || low.contains("power") || low.contains("su") || low.contains("fe");
         })
+                || knownRequirements.stream().anyMatch(m -> {
+            String low = m.toLowerCase(Locale.ROOT);
+            return low.contains("rpm") || low.contains("su") || low.contains("fe/t")
+                    || low.contains("j/t") || low.contains("heat:") || low.contains("burner");
+        })
+                || unknownRequirements.stream().anyMatch(m -> {
+            String low = m.toLowerCase(Locale.ROOT);
+            return low.contains("kinetic") || low.contains("fe_energy") || low.contains("blaze_burner")
+                    || low.contains("heat") || low.contains("separator_energy");
+        })
                 || recipeType.startsWith("create:")
                 || recipeType.startsWith("mekanism:")
                 || recipeType.equals("farmersdelight:cooking");
@@ -1066,6 +1115,8 @@ final class PlanningEvidenceAnalyzer {
                 requiresPowerOrHeat,
                 heatReq,
                 List.copyOf(unsupportedMechanics),
+                List.copyOf(knownRequirements),
+                List.copyOf(unknownRequirements),
                 ev.evidenceId());
     }
 
@@ -1586,7 +1637,21 @@ final class PlanningEvidenceAnalyzer {
             boolean requiresPowerOrHeat,
             String heatRequirement,
             List<String> unsupportedMechanics,
-            String evidenceId) {}
+            List<String> knownRequirements,
+            List<String> unknownRequirements,
+            String evidenceId) {
+
+        boolean hasUnverifiedRuntimeConditions() {
+            for (String u : unknownRequirements) {
+                String low = u.toLowerCase(Locale.ROOT);
+                if (low.contains("unverified") || low.contains("not_verified")
+                        || low.contains("unknown") || low.startsWith("next_check:")) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
 
     record FacilityState(
             Boolean powerNetworkObserved,

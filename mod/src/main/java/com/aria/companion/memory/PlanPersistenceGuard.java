@@ -37,6 +37,7 @@ public final class PlanPersistenceGuard {
     public static final String REASON_INVALID_GOAL_STATUS = "invalid_goal_status_for_persist_selected";
     public static final String REASON_ACTIVE_GOAL_REPLACE_UNCONFIRMED = "active_goal_replacement_not_confirmed";
     public static final String REASON_PAUSE_TARGET_NOT_FOUND = "pause_target_goal_not_found";
+    public static final String REASON_CANCEL_TARGET_NOT_FOUND = "cancel_target_goal_not_found";
     public static final String REASON_NO_ACTIVE_GOAL_TO_PAUSE = "no_active_goal_to_pause";
     public static final String REASON_AMBIGUOUS_PAUSE_TARGET = "ambiguous_pause_target";
     public static final String REASON_MISSING_REJECTION_RECORD = "missing_rejection_record";
@@ -257,6 +258,30 @@ public final class PlanPersistenceGuard {
                     Math.max(nowMs, target.updatedAtMs()));
             nextGoals.set(targetIdx, paused);
             persistedGoalId = paused.goalId();
+        } else if (action == PlanningGoalAction.REJECT && !isBlank(mutation.goalIdToPause())) {
+            int targetIdx = findGoalIndexToCancel(nextGoals, mutation.goalIdToPause());
+            if (targetIdx == -1) {
+                return GuardDecision.reject(REASON_CANCEL_TARGET_NOT_FOUND);
+            }
+            PersistedGoalRecord target = nextGoals.get(targetIdx);
+            String effectiveReason = !mutation.pauseReason().isBlank()
+                    ? mutation.pauseReason()
+                    : "cancelled_by_player";
+            PersistedGoalRecord cancelled = new PersistedGoalRecord(
+                    target.goalId(),
+                    target.routeId(),
+                    target.title(),
+                    PlanningGoalStatus.REJECTED,
+                    target.selectedByPlayer(),
+                    target.rationale(),
+                    target.evidenceBasis(),
+                    target.knownMaterials(),
+                    target.gaps(),
+                    target.nextStep(),
+                    effectiveReason,
+                    target.selectedAtMs(),
+                    Math.max(nowMs, target.updatedAtMs()));
+            nextGoals.set(targetIdx, cancelled);
         }
 
         PlanningMemoryCodec.DurableScopeData nextDurable = new PlanningMemoryCodec.DurableScopeData(
@@ -306,6 +331,24 @@ public final class PlanPersistenceGuard {
             return -3;
         }
         return matchedIdx;
+    }
+
+    private static int findGoalIndexToCancel(List<PersistedGoalRecord> goals, String goalIdToCancel) {
+        if (isBlank(goalIdToCancel)) {
+            return -1;
+        }
+        String target = goalIdToCancel.trim();
+        for (PlanningGoalStatus preferredStatus : List.of(
+                PlanningGoalStatus.ACCEPTED, PlanningGoalStatus.PAUSED, PlanningGoalStatus.REJECTED)) {
+            for (int i = 0; i < goals.size(); i++) {
+                PersistedGoalRecord g = goals.get(i);
+                if (g.status() == preferredStatus
+                        && (g.goalId().equals(target) || g.routeId().equalsIgnoreCase(target))) {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
     private static PlayerPreferenceProfile mergePreferences(

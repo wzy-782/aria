@@ -873,6 +873,90 @@ class FilePlanningMemoryStoreTest {
     }
 
     @Test
+    void cancelledGoalPersistsAsRejectedAndNeverSilentlyReturnsAcrossReload() throws Exception {
+        FilePlanningMemoryStore store1 = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SessionContext s1 = session("sess-cancel-1", "save-cancel", "player-cancel");
+
+        // 1. Confirm an active goal and record session proposals.
+        PersistedGoalRecord activeGoal = acceptedGoal("goal-shield", "route-shield", "制作铁盾牌");
+        assertTrue(store1.applyGuardedMutation(
+                        s1, PendingMemoryMutation.confirmSelectedGoal(s1, "req-sel", activeGoal, false), true)
+                .applied());
+        store1.recordSessionProposals(
+                s1,
+                new SessionProposalState(
+                        s1.sessionId(), s1.saveId(), s1.playerUuid(), "req-prop", 100L,
+                        List.of(route("route-shield", 1, "制作铁盾牌"))));
+
+        // 2. Cancelling an unknown goalId fails closed with REASON_CANCEL_TARGET_NOT_FOUND.
+        PendingMemoryMutation badCancel = new PendingMemoryMutation(
+                s1.sessionId(), s1.saveId(), s1.playerUuid(), "req-bad-cancel",
+                true, null, PlanningGoalAction.REJECT, null, false,
+                "goal-does-not-exist", "cancelled_by_player",
+                new PlayerPreferenceProfile.RejectedSuggestionRecord("不存在", "取消", "route-none", 200L),
+                null, true);
+        MemoryMutationOutcome badRes = store1.applyGuardedMutation(s1, badCancel, true);
+        assertFalse(badRes.applied());
+        assertEquals(PlanPersistenceGuard.REASON_CANCEL_TARGET_NOT_FOUND, badRes.rejectionReason());
+        assertEquals(1, store1.loadSnapshot(s1).activeAcceptedGoals().size());
+
+        // 3. Explicitly cancel active goal -> status transitions to REJECTED on disk and proposals clear.
+        PendingMemoryMutation cancelActive = new PendingMemoryMutation(
+                s1.sessionId(), s1.saveId(), s1.playerUuid(), "req-cancel-1",
+                true, null, PlanningGoalAction.REJECT, null, false,
+                "goal-shield", "取消当前目标",
+                new PlayerPreferenceProfile.RejectedSuggestionRecord("制作铁盾牌", "取消当前目标", "route-shield", 300L),
+                null, true);
+        MemoryMutationOutcome cancelRes = store1.applyGuardedMutation(s1, cancelActive, true);
+        assertTrue(cancelRes.applied());
+        assertTrue(cancelRes.durableWritePerformed());
+        assertNull(cancelRes.persistedGoalId());
+
+        SavePlayerPlanningSnapshot afterCancel = store1.loadSnapshot(s1);
+        assertTrue(afterCancel.activeAcceptedGoals().isEmpty(), "Cancelled goal must leave activeAcceptedGoals");
+        assertTrue(afterCancel.pausedGoals().isEmpty(), "Cancelled goal must not become PAUSED");
+        assertNull(afterCancel.activeSessionProposals(), "Cancelling goal clears stale session proposals");
+        assertEquals(1, afterCancel.persistedGoals().size());
+        assertEquals(PlanningGoalStatus.REJECTED, afterCancel.persistedGoals().get(0).status());
+
+        // 4. Reload in a brand-new FilePlanningMemoryStore -> cancelled goal NEVER silently returns!
+        FilePlanningMemoryStore reloadedStore = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SessionContext s2 = session("sess-cancel-2", "save-cancel", "player-cancel");
+        SavePlayerPlanningSnapshot reloaded = reloadedStore.loadSnapshot(s2);
+        assertFalse(reloaded.recoveredFromCorruption());
+        assertTrue(reloaded.activeAcceptedGoals().isEmpty(), "Cancelled goal must NOT return after reload");
+        assertTrue(reloaded.pausedGoals().isEmpty(), "Cancelled goal must NOT appear as paused after reload");
+        assertEquals(1, reloaded.persistedGoals().size());
+        assertEquals(PlanningGoalStatus.REJECTED, reloaded.persistedGoals().get(0).status());
+        assertEquals(1, reloaded.preferences().rejectedSuggestions().size());
+        assertEquals("route-shield", reloaded.preferences().rejectedSuggestions().get(0).routeId());
+
+        // 5. Also verify a PAUSED goal can be explicitly cancelled to REJECTED and stays REJECTED across reload.
+        PersistedGoalRecord secondGoal = acceptedGoal("goal-press", "route-press", "搭建机械动力辊压机");
+        assertTrue(reloadedStore.applyGuardedMutation(
+                        s2, PendingMemoryMutation.confirmSelectedGoal(s2, "req-sel-2", secondGoal, false), true)
+                .applied());
+        assertTrue(reloadedStore.applyGuardedMutation(
+                        s2, PendingMemoryMutation.pauseGoal(s2, "req-pause-2", "goal-press", "先暂停"), true)
+                .applied());
+        assertEquals(1, reloadedStore.loadSnapshot(s2).pausedGoals().size());
+
+        PendingMemoryMutation cancelPaused = new PendingMemoryMutation(
+                s2.sessionId(), s2.saveId(), s2.playerUuid(), "req-cancel-paused",
+                true, null, PlanningGoalAction.REJECT, null, false,
+                "goal-press", "cancel my current goal",
+                new PlayerPreferenceProfile.RejectedSuggestionRecord("搭建机械动力辊压机", "cancel my current goal", "route-press", 400L),
+                null, true);
+        assertTrue(reloadedStore.applyGuardedMutation(s2, cancelPaused, true).applied());
+
+        FilePlanningMemoryStore reloadedAgain = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SavePlayerPlanningSnapshot finalSnap = reloadedAgain.loadSnapshot(session("sess-cancel-3", "save-cancel", "player-cancel"));
+        assertTrue(finalSnap.activeAcceptedGoals().isEmpty());
+        assertTrue(finalSnap.pausedGoals().isEmpty());
+        assertTrue(finalSnap.persistedGoals().stream().allMatch(g -> g.status() == PlanningGoalStatus.REJECTED));
+    }
+
+    @Test
     void memoryPackageContainsZeroMinecraftNeoforgeOrHttpDependencies() throws Exception {
         Path memorySrcDir = Path.of("src/main/java/com/aria/companion/memory");
         assertTrue(Files.isDirectory(memorySrcDir));

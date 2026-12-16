@@ -689,6 +689,20 @@ public final class PlanningOutputVerifier {
 
         PlanningGoalAction goalAction = verifiedBundle.goalAction();
         if (goalAction == PlanningGoalAction.PROPOSE_ONLY || goalAction == PlanningGoalAction.REJECT) {
+            if (goalAction == PlanningGoalAction.REJECT
+                    && verifiedBundle.pendingMutation() != null
+                    && !verifiedBundle.pendingMutation().goalIdToPause().isBlank()) {
+                String cancelledId = verifiedBundle.pendingMutation().goalIdToPause();
+                AriaProtocolModels.GoalChangeProposal cancelled = new AriaProtocolModels.GoalChangeProposal();
+                cancelled.goalId = cancelledId;
+                cancelled.title = resolveGoalTitle(verifiedBundle, cancelledId);
+                cancelled.targetStatus = "rejected";
+                cancelled.reason = !verifiedBundle.pendingMutation().pauseReason().isBlank()
+                        ? verifiedBundle.pendingMutation().pauseReason()
+                        : "player_cancelled_goal";
+                cancelled.evidenceIds = new ArrayList<>(verifiedBundle.citedEvidenceIds());
+                response.proposedGoalChanges.add(cancelled);
+            }
             for (PlannedRouteCandidate route : verifiedBundle.proposedRoutes()) {
                 AriaProtocolModels.GoalChangeProposal proposal = new AriaProtocolModels.GoalChangeProposal();
                 proposal.goalId = route.routeId();

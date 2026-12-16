@@ -555,8 +555,21 @@ final class LivePlanningSnapshotBuilder {
             rm.put("overrides_vanilla", r.overridesVanilla());
             rm.put("datapack_modified", r.datapackModifiedOrAdded());
             rm.put("unsupported_mechanics", r.unsupportedMechanics());
-            if (!r.processMetadata().heatRequirement().isEmpty()) {
-                rm.put("heat_requirement", r.processMetadata().heatRequirement());
+            if (r.processMetadata() != null) {
+                if (!r.processMetadata().machineCategory().isEmpty()) {
+                    rm.put("machine_category", r.processMetadata().machineCategory());
+                }
+                if (!r.processMetadata().heatRequirement().isEmpty()) {
+                    rm.put("heat_requirement", r.processMetadata().heatRequirement());
+                }
+                if (!r.processMetadata().knownRequirements().isEmpty()) {
+                    List<String> known = r.processMetadata().knownRequirements();
+                    rm.put("known_requirements", known.size() <= 6 ? known : List.copyOf(known.subList(0, 6)));
+                }
+                if (!r.processMetadata().unknownRequirements().isEmpty()) {
+                    List<String> unknown = r.processMetadata().unknownRequirements();
+                    rm.put("unknown_requirements", unknown.size() <= 6 ? unknown : List.copyOf(unknown.subList(0, 6)));
+                }
             }
 
             List<Map<String, Object>> ingMaps = new ArrayList<>();

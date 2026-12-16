@@ -758,6 +758,78 @@ class J4PlanningFirstPlayableTest {
     }
 
     @Test
+    void deterministicCancelledGoalPersistsRejectedAndNeverSilentlyReturnsAcrossRestart() {
+        long now = 1_765_900_550_000L;
+        Path memDir = tempDir.resolve("mem-cancel-goal");
+        InformationVisibilityPolicy visibility = new DefaultInformationVisibilityPolicy();
+        LocalModpackKnowledgeService knowledge = track(new LocalModpackKnowledgeService());
+        knowledge.updateFromCapture(buildDungeonLootKnowledgeCapture(1L, true, true));
+
+        SaveScopedInventoryService inventory = new SaveScopedInventoryService(() -> now, visibility);
+        DefaultTurnEvidenceProvider evidenceProvider = new DefaultTurnEvidenceProvider(knowledge, inventory, visibility);
+        FilePlanningMemoryStore memory = new FilePlanningMemoryStore(memDir);
+        AdventurePlanningService planner = new AdventurePlanningService(knowledge, inventory, visibility, memory);
+
+        SessionContext session1 = new SessionContext("sess-cg-1", "save-cg", "player-cg");
+        TurnGameContextCapture capture = buildCarriedCapture(
+                HeldItemSnapshot.emptyHand(),
+                List.of(
+                        ItemStackData.of("minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of()),
+                        ItemStackData.of("minecraft:copper_ingot", "铜锭", 3, 0, 0, List.of(), Map.of()),
+                        ItemStackData.of("minecraft:oak_planks", "橡木木板", 8, 0, 0, List.of(), Map.of()),
+                        ItemStackData.of("artifacts:running_shoes", "跑鞋", 1, 0, 0, List.of(), Map.of())),
+                now);
+
+        // Turn 1: propose -> Turn 2: accept #1
+        PlanningTurnBundle t1 = planner.preparePlanningTurn(
+                "req-cg-1", session1, "刷完地牢后，我现在能干嘛？", capture,
+                evidenceProvider.resolveEvidence(session1, "刷完地牢后，我现在能干嘛？", capture));
+        assertTrue(t1.proposedRoutes().size() >= 2);
+        assertTrue(memory.applyGuardedMutation(session1, t1.pendingMutation(), true).applied());
+
+        PlanningTurnBundle t2 = planner.preparePlanningTurn(
+                "req-cg-2", session1, "我选第一个", capture,
+                evidenceProvider.resolveEvidence(session1, "我选第一个", capture));
+        assertEquals(PlanningGoalAction.PERSIST_SELECTED, t2.goalAction());
+        String cancelledGoalId = t2.persistedGoalId();
+        assertNotNull(cancelledGoalId);
+        assertTrue(memory.applyGuardedMutation(session1, t2.pendingMutation(), true).applied());
+        assertEquals(1, memory.loadSnapshot(session1).activeAcceptedGoals().size());
+
+        // Turn 3: Explicit cancel -> 0-cloud local REJECT, durable status transition to REJECTED
+        PlanningTurnBundle t3 = planner.preparePlanningTurn(
+                "req-cg-3", session1, "取消当前目标", capture,
+                evidenceProvider.resolveEvidence(session1, "取消当前目标", capture));
+        assertTrue(t3.planningActive());
+        assertEquals(PlanningGoalAction.REJECT, t3.goalAction());
+        assertNull(t3.persistedGoalId());
+        assertTrue(t3.handleLocallyWithoutCloud(), "Pure goal cancel must execute locally with 0 cloud calls");
+        assertEquals(0, t3.turnCloudCallsExpected());
+        assertNotNull(t3.pendingMutation());
+        assertTrue(memory.applyGuardedMutation(session1, t3.pendingMutation(), true).applied());
+
+        // Simulate full restart with fresh FilePlanningMemoryStore and new session
+        FilePlanningMemoryStore reloadedMemory = new FilePlanningMemoryStore(memDir);
+        SessionContext sessionAfterRestart = new SessionContext("sess-cg-2", "save-cg", "player-cg");
+        PlanningMemoryPort.SavePlayerPlanningSnapshot snap = reloadedMemory.loadSnapshot(sessionAfterRestart);
+        assertTrue(snap.activeAcceptedGoals().isEmpty(), "Cancelled goal must NOT return as active after restart");
+        assertTrue(snap.pausedGoals().isEmpty(), "Cancelled goal must NOT appear paused after restart");
+        assertEquals(1, snap.persistedGoals().size());
+        assertEquals(cancelledGoalId, snap.persistedGoals().get(0).goalId());
+        assertEquals(PlanningGoalStatus.REJECTED, snap.persistedGoals().get(0).status());
+
+        // Turn 4 after restart: open-ended ask must NOT silently revive cancelled goal
+        AdventurePlanningService reloadedPlanner =
+                new AdventurePlanningService(knowledge, inventory, visibility, reloadedMemory);
+        PlanningTurnBundle t4 = reloadedPlanner.preparePlanningTurn(
+                "req-cg-4", sessionAfterRestart, "刷完地牢后，我现在能干嘛？", capture,
+                evidenceProvider.resolveEvidence(sessionAfterRestart, "刷完地牢后，我现在能干嘛？", capture));
+        assertTrue(t4.activeGoals().isEmpty(), "Cancelled goal must never reappear in activeGoals");
+        assertTrue(t4.proposedRoutes().stream().noneMatch(r -> r.routeId().equals(cancelledGoalId)),
+                "Cancelled goal must not be silently re-pushed as an active suggestion");
+    }
+
+    @Test
     void deterministicUnknownInventoryAndHiddenSpoilerProtection() {
         long now = 1_765_900_600_000L;
         InformationVisibilityPolicy visibility = new DefaultInformationVisibilityPolicy();
@@ -1018,6 +1090,30 @@ class J4PlanningFirstPlayableTest {
         assertNull(reply3.planningResult.persistedGoalId());
         assertEquals(secondRouteId, memory2.loadSnapshot(session2).activeAcceptedGoals().get(0).goalId(),
                 "Re-ask after machine pickup must NOT silently overwrite existing accepted goal");
+
+        // Turn 4: Explicit cancel over full bridge+runtime -> 0 extra cloud calls, REJECTED on disk across restart!
+        bridge2.sendMessage("取消当前目标", false);
+        ui2.awaitUntil(() -> ui2.deliveredReplies.size() == 2, 5_000, "Turn 4 cancel reply should arrive");
+        assertEquals(2, mock.hitCount(), "Pure '取消当前目标' must execute locally with 0 extra cloud HTTP calls");
+        AriaProtocolModels.CompanionReplyResponse reply4 = ui2.deliveredReplies.get(1);
+        assertNotNull(reply4.planningResult);
+        assertEquals(PlanningGoalAction.REJECT, reply4.planningResult.goalAction());
+        assertNull(reply4.planningResult.persistedGoalId());
+        assertEquals("NONE", reply4.action.type);
+        assertNotNull(reply4.usage);
+        assertEquals(0, reply4.usage.inferenceRequests);
+
+        bridge2.onSessionEnded();
+        bridge2.shutdown();
+        FilePlanningMemoryStore memory3 = new FilePlanningMemoryStore(memDir);
+        SessionContext session3 = new SessionContext("sess-e2e-3-after-cancel", "save-e2e-j4", "player-e2e-01");
+        PlanningMemoryPort.SavePlayerPlanningSnapshot snapAfterCancel = memory3.loadSnapshot(session3);
+        assertTrue(snapAfterCancel.activeAcceptedGoals().isEmpty(),
+                "Cancelled goal must NOT return as active after full bridge restart");
+        assertTrue(snapAfterCancel.pausedGoals().isEmpty(),
+                "Cancelled goal must NOT appear paused after full bridge restart");
+        assertEquals(1, snapAfterCancel.persistedGoals().size());
+        assertEquals(PlanningGoalStatus.REJECTED, snapAfterCancel.persistedGoals().get(0).status());
     }
 
     @Test

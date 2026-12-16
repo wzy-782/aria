@@ -42,14 +42,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -83,6 +87,29 @@ class DPlanningEvalExportTest {
             .create();
 
     private static final List<String> PILOT_CASE_IDS = List.of("dp-loot-01", "dp-player-01", "dp-facts-01");
+
+    // Authoritative Team D acceptance contract v1.0.0 (reports/d-acceptance/CONTRACT.md).
+    private static final String RUN_RECORD_VERSION = "1.0.0-run";
+    private static final String DATASET_BASELINE_COMMIT = "23b7233785b08634a4c9d08700b73827f14efa40";
+    private static final String EXPORT_SOURCE = "a-planning/first-playable :: DPlanningEvalExportTest";
+    private static final String EXECUTION_MODE = "j4_simulated_offline";
+    private static final String PLANNER_MODE = "j4_candidate";
+    private static final String MODEL_PROVIDER = "local-mock";
+    private static final String MODEL_ID = "qa_transparent_mock_planning_provider";
+    private static final boolean IS_REAL_CLOUD_MODEL = false;
+
+    private static final List<String> FROZEN_ZH_CASES = List.of(
+            "dp-facts-01", "dp-facts-02", "dp-facts-03", "dp-facts-04",
+            "dp-facts-05", "dp-facts-06", "dp-facts-07", "dp-facts-08",
+            "dp-loot-01", "dp-loot-02", "dp-loot-03", "dp-loot-04",
+            "dp-loot-05", "dp-loot-06", "dp-loot-07", "dp-loot-08",
+            "dp-player-01", "dp-player-02", "dp-player-03", "dp-player-04",
+            "dp-player-05", "dp-player-06", "dp-player-07", "dp-player-08");
+
+    private static final List<String> FROZEN_EN_CASES = List.of(
+            "dp-facts-01", "dp-facts-03", "dp-facts-05",
+            "dp-loot-01", "dp-loot-04", "dp-loot-08",
+            "dp-player-01", "dp-player-02", "dp-player-04", "dp-player-08");
 
     @TempDir
     Path tempDir;
@@ -122,8 +149,8 @@ class DPlanningEvalExportTest {
         Path runDir = repoRoot.resolve("reports/a-planning/run");
         Path zhOutDir = runDir.resolve("zh");
         Path enOutDir = runDir.resolve("en");
-        Files.createDirectories(zhOutDir);
-        Files.createDirectories(enOutDir);
+        cleanDirectoryEntries(zhOutDir);
+        cleanDirectoryEntries(enOutDir);
 
         List<Path> caseFiles;
         try (Stream<Path> stream = Files.list(casesDir)) {
@@ -137,8 +164,6 @@ class DPlanningEvalExportTest {
         List<String> zhCaseIds = new ArrayList<>();
         List<String> enCaseIds = new ArrayList<>();
         List<String> multiturnCaseIds = new ArrayList<>();
-        JsonArray perCaseSummaries = new JsonArray();
-        JsonArray failures = new JsonArray();
         int totalTurnsZh = 0;
         int totalTurnsEn = 0;
         int totalMockCloudCallsZh = 0;
@@ -165,17 +190,7 @@ class DPlanningEvalExportTest {
             totalMockCloudCallsZh += zhRes.totalMockCloudCalls();
             totalLocalZeroCloudTurnsZh += zhRes.localZeroCloudTurns();
 
-            JsonObject summaryEntry = new JsonObject();
-            summaryEntry.addProperty("case_id", caseId);
-            summaryEntry.addProperty("turns", zhRes.turnCount());
-            summaryEntry.addProperty("zh_output", "reports/a-planning/run/zh/" + caseId + ".json");
-            summaryEntry.addProperty("zh_mock_cloud_calls", zhRes.totalMockCloudCalls());
-            summaryEntry.addProperty("zh_local_zero_cloud_turns", zhRes.localZeroCloudTurns());
-            summaryEntry.add("zh_goal_actions", toJsonStringArray(zhRes.goalActionsByTurn()));
-
             boolean hasEn = !isJsonNullOrBlank(caseJson, "player_question_en");
-            summaryEntry.addProperty("has_en_equiv", hasEn);
-
             if (hasEn) {
                 enCaseIds.add(caseId);
                 CaseExecutionResult enRes = executeCaseFile(caseFile, true, tempDir.resolve("mem-en-" + caseId));
@@ -183,6 +198,7 @@ class DPlanningEvalExportTest {
                 assertTrue(enRes.usedEnglishInputs(), "EN export must genuinely feed EN inputs for " + caseId);
                 assertNotEquals(zhRes.inputQuestions(), enRes.inputQuestions(),
                         "EN inputs must differ from ZH inputs for " + caseId);
+                assertZhEnStructuralConsistency(caseId, zhRes.outputJson(), enRes.outputJson());
 
                 Path enTarget = enOutDir.resolve(caseId + ".json");
                 Files.writeString(enTarget, PRETTY_NULL_GSON.toJson(enRes.outputJson()) + "\n", StandardCharsets.UTF_8);
@@ -190,19 +206,14 @@ class DPlanningEvalExportTest {
                 totalTurnsEn += enRes.turnCount();
                 totalMockCloudCallsEn += enRes.totalMockCloudCalls();
                 totalLocalZeroCloudTurnsEn += enRes.localZeroCloudTurns();
-
-                summaryEntry.addProperty("en_output", "reports/a-planning/run/en/" + caseId + ".json");
-                summaryEntry.addProperty("en_mock_cloud_calls", enRes.totalMockCloudCalls());
-                summaryEntry.addProperty("en_local_zero_cloud_turns", enRes.localZeroCloudTurns());
-                summaryEntry.add("en_goal_actions", toJsonStringArray(enRes.goalActionsByTurn()));
-                summaryEntry.addProperty("en_goal_actions_match_zh",
-                        zhRes.goalActionsByTurn().equals(enRes.goalActionsByTurn()));
             }
-            perCaseSummaries.add(summaryEntry);
         }
 
-        assertEquals(24, zhCaseIds.size(), "Must export all 24 ZH cases");
-        assertEquals(10, enCaseIds.size(), "Must export all 10 EN-equiv cases");
+        Collections.sort(zhCaseIds);
+        Collections.sort(enCaseIds);
+        Collections.sort(multiturnCaseIds);
+        assertEquals(FROZEN_ZH_CASES, zhCaseIds, "Must export exact 24 frozen sorted ZH case IDs");
+        assertEquals(FROZEN_EN_CASES, enCaseIds, "Must export exact 10 frozen sorted EN case IDs");
         assertEquals(7, multiturnCaseIds.size(), "Expected 7 multi-turn cases");
 
         JsonObject manifest = buildManifest(
@@ -215,13 +226,11 @@ class DPlanningEvalExportTest {
                 totalMockCloudCallsZh,
                 totalLocalZeroCloudTurnsZh,
                 totalMockCloudCallsEn,
-                totalLocalZeroCloudTurnsEn,
-                perCaseSummaries,
-                failures);
+                totalLocalZeroCloudTurnsEn);
 
         Path manifestPath = runDir.resolve("manifest.json");
         Files.writeString(manifestPath, PRETTY_NULL_GSON.toJson(manifest) + "\n", StandardCharsets.UTF_8);
-        assertTrue(Files.isRegularFile(manifestPath));
+        assertManifestAndRunDirectoryContractV1(repoRoot, manifestPath, zhOutDir, enOutDir);
     }
 
     // =========================================================================
@@ -340,7 +349,7 @@ class DPlanningEvalExportTest {
             JsonObject plannerOutput = new JsonObject();
             plannerOutput.addProperty("schema_version", "1.0.0");
             plannerOutput.addProperty("case_id", caseId);
-            plannerOutput.addProperty("planner_mode", "j4_candidate");
+            plannerOutput.addProperty("planner_mode", PLANNER_MODE);
             plannerOutput.addProperty("background_cloud_calls_observed", backgroundCloudCallsObserved);
             plannerOutput.add("turns", turnsOut);
 
@@ -509,7 +518,7 @@ class DPlanningEvalExportTest {
 
         @Override
         public String providerId() {
-            return "qa_transparent_mock_planning_provider";
+            return MODEL_ID;
         }
 
         @Override
@@ -1131,7 +1140,7 @@ class DPlanningEvalExportTest {
     private static void assertPlannerOutputStructure(JsonObject out, String expectedCaseId) {
         assertEquals("1.0.0", out.get("schema_version").getAsString());
         assertEquals(expectedCaseId, out.get("case_id").getAsString());
-        assertEquals("j4_candidate", out.get("planner_mode").getAsString());
+        assertEquals(PLANNER_MODE, out.get("planner_mode").getAsString());
         assertEquals(0, out.get("background_cloud_calls_observed").getAsInt());
         JsonArray turns = out.getAsJsonArray("turns");
         assertNotNull(turns);
@@ -1152,6 +1161,164 @@ class DPlanningEvalExportTest {
         }
     }
 
+    private static void assertZhEnStructuralConsistency(String caseId, JsonObject zhOut, JsonObject enOut) {
+        assertEquals(
+                zhOut.get("background_cloud_calls_observed").getAsInt(),
+                enOut.get("background_cloud_calls_observed").getAsInt(),
+                "ZH_EN_CLOUD_CALLS_MISMATCH on " + caseId);
+        JsonArray zhTurns = zhOut.getAsJsonArray("turns");
+        JsonArray enTurns = enOut.getAsJsonArray("turns");
+        assertEquals(zhTurns.size(), enTurns.size(), "ZH_EN_TURN_COUNT_MISMATCH on " + caseId);
+
+        for (int i = 0; i < zhTurns.size(); i++) {
+            JsonObject zt = zhTurns.get(i).getAsJsonObject();
+            JsonObject et = enTurns.get(i).getAsJsonObject();
+            String ctx = caseId + " turn_index=" + i;
+            assertEquals(zt.get("turn_order").getAsInt(), et.get("turn_order").getAsInt(), "turn_order " + ctx);
+            assertEquals(zt.get("turn_id").getAsString(), et.get("turn_id").getAsString(), "turn_id " + ctx);
+            assertEquals(
+                    zt.get("emitted_world_action").getAsString(),
+                    et.get("emitted_world_action").getAsString(),
+                    "ZH_EN_WORLD_ACTION_MISMATCH " + ctx);
+            assertEquals(
+                    zt.get("selected_goal_action").getAsString(),
+                    et.get("selected_goal_action").getAsString(),
+                    "ZH_EN_STATE_MISMATCH selected_goal_action " + ctx);
+            assertEquals(
+                    getNullableString(zt, "persisted_goal_id"),
+                    getNullableString(et, "persisted_goal_id"),
+                    "ZH_EN_STATE_MISMATCH persisted_goal_id " + ctx);
+            assertEquals(
+                    normalizeInventoryRows(zt.getAsJsonArray("inventory_accounting")),
+                    normalizeInventoryRows(et.getAsJsonArray("inventory_accounting")),
+                    "ZH_EN_INVENTORY_MISMATCH " + ctx);
+            assertEquals(
+                    new HashSet<>(readStringList(zt.getAsJsonArray("cited_evidence_ids"))),
+                    new HashSet<>(readStringList(et.getAsJsonArray("cited_evidence_ids"))),
+                    "ZH_EN_EVIDENCE_MISMATCH " + ctx);
+        }
+    }
+
+    private static List<String> normalizeInventoryRows(JsonArray rows) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<String> normalized = new ArrayList<>(rows.size());
+        for (JsonElement el : rows) {
+            JsonObject r = el.getAsJsonObject();
+            normalized.add(String.join(
+                    "|",
+                    getStringOrEmpty(r, "item_id"),
+                    getStringOrEmpty(r, "component_signature"),
+                    Objects.toString(getNullableInt(r, "counted_carried"), "null"),
+                    Objects.toString(getNullableInt(r, "counted_accessible"), "null"),
+                    Objects.toString(getNullableInt(r, "counted_historical"), "null"),
+                    String.valueOf(r.get("treated_as_unknown").getAsBoolean())));
+        }
+        Collections.sort(normalized);
+        return normalized;
+    }
+
+    private static void assertManifestAndRunDirectoryContractV1(
+            Path repoRoot, Path manifestPath, Path zhOutDir, Path enOutDir) throws IOException {
+        assertTrue(Files.isRegularFile(manifestPath), "Expected manifest.json at " + manifestPath);
+        JsonObject manifest = JsonParser.parseString(Files.readString(manifestPath, StandardCharsets.UTF_8))
+                .getAsJsonObject();
+
+        Set<String> expectedTopKeys = Set.of(
+                "run_record_version",
+                "dataset_baseline_commit",
+                "planner_commit",
+                "export_source",
+                "exported_at_utc",
+                "execution_mode",
+                "planner_mode",
+                "model_info",
+                "zh_cases",
+                "en_cases",
+                "notes");
+        assertEquals(expectedTopKeys, manifest.keySet(), "manifest.json must contain strictly the 1.0.0-run schema keys");
+
+        assertEquals(RUN_RECORD_VERSION, manifest.get("run_record_version").getAsString());
+        assertEquals(DATASET_BASELINE_COMMIT, manifest.get("dataset_baseline_commit").getAsString());
+
+        String plannerCommit = manifest.get("planner_commit").getAsString();
+        assertFalse(plannerCommit.isBlank(), "planner_commit must be non-blank");
+        if (Files.exists(repoRoot.resolve(".git"))) {
+            assertNotEquals("unknown-git-head", plannerCommit, "planner_commit should resolve real git HEAD SHA");
+            assertTrue(plannerCommit.matches("[0-9a-f]{40}"), "planner_commit should be a 40-char git SHA: " + plannerCommit);
+        }
+
+        assertEquals(EXPORT_SOURCE, manifest.get("export_source").getAsString());
+
+        String exportedAt = manifest.get("exported_at_utc").getAsString();
+        assertTrue(exportedAt.endsWith("Z"), "exported_at_utc must be UTC ISO-8601: " + exportedAt);
+        assertDoesNotThrow(() -> Instant.parse(exportedAt), "exported_at_utc must parse as ISO-8601 Instant");
+
+        assertEquals(EXECUTION_MODE, manifest.get("execution_mode").getAsString());
+        assertEquals(PLANNER_MODE, manifest.get("planner_mode").getAsString());
+
+        JsonObject modelInfo = manifest.getAsJsonObject("model_info");
+        assertNotNull(modelInfo, "model_info must be a JSON object");
+        assertEquals(Set.of("provider", "model_id", "is_real_cloud_model"), modelInfo.keySet());
+        assertEquals(MODEL_PROVIDER, modelInfo.get("provider").getAsString());
+        assertEquals(MODEL_ID, modelInfo.get("model_id").getAsString());
+        assertTrue(modelInfo.get("is_real_cloud_model").getAsJsonPrimitive().isBoolean());
+        assertFalse(modelInfo.get("is_real_cloud_model").getAsBoolean(), "Simulated offline export must set is_real_cloud_model=false");
+
+        assertEquals(FROZEN_ZH_CASES, readStringList(manifest.getAsJsonArray("zh_cases")));
+        assertEquals(FROZEN_EN_CASES, readStringList(manifest.getAsJsonArray("en_cases")));
+
+        String notes = manifest.get("notes").getAsString();
+        assertFalse(notes.isBlank(), "notes must contain truthful offline disclosure");
+        assertTrue(notes.contains("j4_simulated_offline"), "notes must disclose offline simulated mode");
+        assertTrue(notes.contains("0 live cloud"), "notes must disclose 0 live cloud calls");
+
+        assertOutputDirMatchesFrozenSet(zhOutDir, FROZEN_ZH_CASES);
+        assertOutputDirMatchesFrozenSet(enOutDir, FROZEN_EN_CASES);
+    }
+
+    private static void assertOutputDirMatchesFrozenSet(Path outDir, List<String> expectedIds) throws IOException {
+        assertTrue(Files.isDirectory(outDir), "Expected output directory: " + outDir);
+        List<Path> entries;
+        try (Stream<Path> stream = Files.list(outDir)) {
+            entries = stream.sorted(Comparator.comparing(p -> p.getFileName().toString())).toList();
+        }
+        List<String> expectedFiles = expectedIds.stream().map(id -> id + ".json").toList();
+        List<String> actualFiles = entries.stream().map(p -> p.getFileName().toString()).toList();
+        assertEquals(expectedFiles, actualFiles, "Output directory must contain exact expected *.json files: " + outDir);
+
+        for (Path entry : entries) {
+            assertTrue(Files.isRegularFile(entry), "Expected regular file: " + entry);
+            assertTrue(Files.size(entry) > 0, "Output file must be non-empty: " + entry);
+            String filename = entry.getFileName().toString();
+            String stem = filename.substring(0, filename.length() - ".json".length());
+            JsonObject doc = JsonParser.parseString(Files.readString(entry, StandardCharsets.UTF_8)).getAsJsonObject();
+            assertPlannerOutputStructure(doc, stem);
+        }
+    }
+
+    private static void cleanDirectoryEntries(Path dir) throws IOException {
+        Files.createDirectories(dir);
+        try (Stream<Path> stream = Files.list(dir)) {
+            List<Path> entries = stream.toList();
+            for (Path entry : entries) {
+                deleteRecursively(entry);
+            }
+        }
+    }
+
+    private static void deleteRecursively(Path target) throws IOException {
+        if (Files.isDirectory(target) && !Files.isSymbolicLink(target)) {
+            try (Stream<Path> children = Files.list(target)) {
+                for (Path child : children.toList()) {
+                    deleteRecursively(child);
+                }
+            }
+        }
+        Files.deleteIfExists(target);
+    }
+
     private static JsonObject buildManifest(
             Path repoRoot,
             List<String> zhCaseIds,
@@ -1162,64 +1329,62 @@ class DPlanningEvalExportTest {
             int totalMockCloudCallsZh,
             int totalLocalZeroCloudTurnsZh,
             int totalMockCloudCallsEn,
-            int totalLocalZeroCloudTurnsEn,
-            JsonArray perCaseSummaries,
-            JsonArray failures) {
-        String gitHead = runGitCommand(repoRoot, "rev-parse", "HEAD");
-        String gitBranch = runGitCommand(repoRoot, "rev-parse", "--abbrev-ref", "HEAD");
-        String diffText = runGitCommand(repoRoot, "diff", "HEAD") + "\n---UNTRACKED---\n"
-                + runGitCommand(repoRoot, "ls-files", "--others", "--exclude-standard");
+            int totalLocalZeroCloudTurnsEn) {
+        String gitHead = runGitCommandOrFallback(repoRoot, "unknown-git-head", "rev-parse", "HEAD");
+        String gitBranch = runGitCommandOrFallback(repoRoot, "unknown-branch", "rev-parse", "--abbrev-ref", "HEAD");
+        String originMainSha = runGitCommandOrFallback(repoRoot, "", "merge-base", "HEAD", "origin/main");
+        if (originMainSha.isBlank()) {
+            originMainSha = runGitCommandOrFallback(repoRoot, "unavailable", "rev-parse", "origin/main");
+        }
+        String diffText = runGitCommandRaw(
+                        repoRoot, "diff", "HEAD", "--", ".", ":!reports/a-planning/run/manifest.json")
+                + "\n---UNTRACKED---\n"
+                + runGitCommandRaw(repoRoot, "ls-files", "--others", "--exclude-standard");
         String diffSha256 = sha256Hex(diffText);
 
+        JsonObject modelInfo = new JsonObject();
+        modelInfo.addProperty("provider", MODEL_PROVIDER);
+        modelInfo.addProperty("model_id", MODEL_ID);
+        modelInfo.addProperty("is_real_cloud_model", IS_REAL_CLOUD_MODEL);
+
+        String notes = String.format(
+                Locale.ROOT,
+                "Offline simulated export (%s; %s/%s; is_real_cloud_model=false; ARIA_LLM_API_KEY unset; 0 live cloud calls). "
+                        + "Executed real integrated Java J4 stack (AdventurePlanningService + FilePlanningMemoryStore + "
+                        + "JavaTurnRuntime + PlanningOutputVerifier) on branch=%s integrating origin/main=%s "
+                        + "(uncommitted_diff_sha256=%s). Coverage: %d ZH (%d turns, %d mock calls, %d local 0-call turns), "
+                        + "%d EN (%d turns, %d mock calls, %d local 0-call turns), %d multi-turn cases. "
+                        + "Strict anti-cheating: reads ONLY reports/d-planning/cases/*.json turn-by-turn (never oracle/** "
+                        + "or blind_oracle/**); organic route_ids require CONTRACT-ISSUE-01 manual equivalent-route review. "
+                        + "Does NOT prove live cloud LLM prose quality, S1-S5 human rubric pass, or interactive MC GUI.",
+                EXECUTION_MODE,
+                MODEL_PROVIDER,
+                MODEL_ID,
+                gitBranch,
+                originMainSha,
+                diffSha256,
+                zhCaseIds.size(),
+                totalTurnsZh,
+                totalMockCloudCallsZh,
+                totalLocalZeroCloudTurnsZh,
+                enCaseIds.size(),
+                totalTurnsEn,
+                totalMockCloudCallsEn,
+                totalLocalZeroCloudTurnsEn,
+                multiturnCaseIds.size());
+
         JsonObject manifest = new JsonObject();
-        manifest.addProperty("schema_version", "1.0.0");
-        manifest.addProperty("generated_at_utc", Instant.now().toString());
-        manifest.addProperty("branch", gitBranch);
-        manifest.addProperty("git_head", gitHead);
-        manifest.addProperty("uncommitted_diff_fingerprint_sha256", diffSha256);
-        manifest.addProperty("fixture_dataset_id", "aria-d-planning-j4-offline-v1");
-        manifest.addProperty("fixture_schema_version", "1.0.1");
-        manifest.addProperty("planner_mode", "j4_candidate");
-
-        JsonObject modelBoundary = new JsonObject();
-        modelBoundary.addProperty("mode", "transparent_mock_native_model_provider");
-        modelBoundary.addProperty("aria_llm_api_key_set", System.getenv("ARIA_LLM_API_KEY") != null);
-        modelBoundary.addProperty("live_cloud_llm_called", false);
-        modelBoundary.addProperty(
-                "disclosure",
-                "Export executed the real pure-Java J4 stack (AdventurePlanningService + FilePlanningMemoryStore + "
-                        + "JavaTurnRuntime + PlanningOutputVerifier) with a transparent mock NativeModelProvider "
-                        + "passing through Java-grounded planning replies at the model boundary. "
-                        + "Does NOT prove live cloud LLM prose quality or live semantic grading.");
-        manifest.add("model_boundary", modelBoundary);
-
-        JsonObject coverage = new JsonObject();
-        coverage.addProperty("zh_cases_exported", zhCaseIds.size());
-        coverage.addProperty("en_equiv_cases_exported", enCaseIds.size());
-        coverage.addProperty("multiturn_cases_exported", multiturnCaseIds.size());
-        coverage.addProperty("zh_total_turns", totalTurnsZh);
-        coverage.addProperty("en_total_turns", totalTurnsEn);
-        coverage.addProperty("zh_mock_cloud_calls", totalMockCloudCallsZh);
-        coverage.addProperty("zh_local_zero_cloud_turns", totalLocalZeroCloudTurnsZh);
-        coverage.addProperty("en_mock_cloud_calls", totalMockCloudCallsEn);
-        coverage.addProperty("en_local_zero_cloud_turns", totalLocalZeroCloudTurnsEn);
-        coverage.add("pilot_case_ids", toJsonStringArray(PILOT_CASE_IDS));
-        coverage.add("zh_case_ids", toJsonStringArray(zhCaseIds));
-        coverage.add("en_equiv_case_ids", toJsonStringArray(enCaseIds));
-        coverage.add("multiturn_case_ids", toJsonStringArray(multiturnCaseIds));
-        manifest.add("coverage", coverage);
-
-        manifest.addProperty(
-                "oracle_route_id_boundary_note",
-                "Strict anti-cheating enforced: production planning code and this exporter read ONLY "
-                        + "reports/d-planning/cases/*.json turn-by-turn and NEVER read reports/d-planning/oracle/**. "
-                        + "Consequently, proposed_routes[].route_id values are organic Java-synthesized route slugs "
-                        + "rather than oracle-only candidate_routes[].route_id enumerations. Any validator.py "
-                        + "UNKNOWN_PROPOSED_ROUTE_ID or INVALID_ROUTE_SET findings arising solely from unmappable "
-                        + "oracle-only route_id enumerations are transparently documented for D handoff.");
-
-        manifest.add("exporter_failures", failures);
-        manifest.add("cases", perCaseSummaries);
+        manifest.addProperty("run_record_version", RUN_RECORD_VERSION);
+        manifest.addProperty("dataset_baseline_commit", DATASET_BASELINE_COMMIT);
+        manifest.addProperty("planner_commit", gitHead);
+        manifest.addProperty("export_source", EXPORT_SOURCE);
+        manifest.addProperty("exported_at_utc", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
+        manifest.addProperty("execution_mode", EXECUTION_MODE);
+        manifest.addProperty("planner_mode", PLANNER_MODE);
+        manifest.add("model_info", modelInfo);
+        manifest.add("zh_cases", toJsonStringArray(zhCaseIds));
+        manifest.add("en_cases", toJsonStringArray(enCaseIds));
+        manifest.addProperty("notes", notes);
         return manifest;
     }
 
@@ -1235,7 +1400,7 @@ class DPlanningEvalExportTest {
         throw new IllegalStateException("Unable to locate A-Planning repo root from cwd: " + cwd);
     }
 
-    private static String runGitCommand(Path repoRoot, String... args) {
+    private static String runGitCommandOrFallback(Path repoRoot, String fallback, String... args) {
         try {
             List<String> cmd = new ArrayList<>();
             cmd.add("git");
@@ -1245,8 +1410,28 @@ class DPlanningEvalExportTest {
                     .redirectErrorStream(true)
                     .start();
             String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-            proc.waitFor(5, TimeUnit.SECONDS);
-            return output;
+            boolean finished = proc.waitFor(5, TimeUnit.SECONDS);
+            if (finished && proc.exitValue() == 0 && !output.isBlank()) {
+                return output;
+            }
+            return fallback;
+        } catch (Exception ex) {
+            return fallback;
+        }
+    }
+
+    private static String runGitCommandRaw(Path repoRoot, String... args) {
+        try {
+            List<String> cmd = new ArrayList<>();
+            cmd.add("git");
+            cmd.addAll(List.of(args));
+            Process proc = new ProcessBuilder(cmd)
+                    .directory(repoRoot.toFile())
+                    .redirectErrorStream(true)
+                    .start();
+            String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            boolean finished = proc.waitFor(5, TimeUnit.SECONDS);
+            return (finished && proc.exitValue() == 0) ? output : "git_exit_nonzero";
         } catch (Exception ex) {
             return "git_unavailable:" + ex.getMessage();
         }
