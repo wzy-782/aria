@@ -355,7 +355,7 @@
           "turn_index": 2,
           "speaker": "char.ember",
           "is_silence": false,
-          "line_zh": "我是艾姆柏。信标的三脚架要是晃，读数就跟着晃——你先踩实它，剩下的我隔着晶石教你调。",
+          "line_zh": "我是艾姆柏。信标的三脚架要是晃，读数就跟着晃，你先踩实它，剩下的我隔着晶石教你调。",
           "emotional_state": "teasing",
           "intent": "introduce_self_offer_calibration",
           "anim_ref": null,
@@ -3995,7 +3995,13 @@
         "required_epistemic_layers": [
           "save_observed"
         ],
-        "required_predicates": [],
+        "required_predicates": [
+          {
+            "op": "flag",
+            "flag_id": "flag.mort.grief_callbacks_opted_out",
+            "expected": false
+          }
+        ],
         "forbidden_secret_ids": [
           "world.secret.rift_true_cause",
           "world.secret.second_drift_trigger",

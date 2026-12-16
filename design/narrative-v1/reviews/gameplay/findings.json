@@ -14,8 +14,8 @@
     "Low": 0
   },
   "retest_summary": {
-    "retest_wave": "Wave 5 Step 5C",
-    "resolved": 12,
+    "retest_wave": "Wave 5 Step 5C + Resume Audit (2026-12-16T06:03Z)",
+    "resolved": 13,
     "partially_resolved": 0,
     "open": 0,
     "live_game_test_executed": false
@@ -341,6 +341,62 @@
       "fix_proposal": "Normalize biome_tag checks to include vanilla \"#minecraft:*\" tags (e.g., any(#minecraft:is_snowy, #c:is_snowy)), populate contradiction_check_predicates on stale-sensitive callbacks, and enforce a global dynamic-quest offer spacing throttle.",
       "status": "resolved",
       "retest_evidence": "Verified Fixed (Wave 5 Step 5C): 0 unprefixed biome_tag ops across dynamic_templates.json (powder_snow_boot_check uses any(#c:is_snowy, #minecraft:is_snowy, #minecraft:spawns_snow_foxes, #minecraft:spawns_white_rabbits)); 0/52 empty nested contradiction_check_predicates in memory_callbacks.json; 41/52 unsolicited dynamic templates enforce cooldown_ready(\"dyn.global.offer_spacing\")."
+    },
+    {
+      "id": "GP-013",
+      "owner": "@aria-writer",
+      "secondary_owners": [
+        "@systems-designer"
+      ],
+      "severity": "High",
+      "player_impact_rank": 13,
+      "corroborates": [
+        "CRIT-024",
+        "IMM-011"
+      ],
+      "target_ids": [
+        "char.aria"
+      ],
+      "evidence_files": [
+        "design/narrative-v1/characters/aria/prompts/BEHAVIOR.md",
+        "design/narrative-v1/characters/aria/prompts/SOUL.md",
+        "design/narrative-v1/characters/aria/prompts/LORE.md",
+        "backend/aria/runtime/prompt_loader.py:138-160"
+      ],
+      "defect": "Cross-module runtime contract defect impacting character/BEHAVIOR.md enforcement: characters/aria/prompts/{BEHAVIOR.md (4083 chars), SOUL.md (1681 chars), LORE.md (1811 chars)} overflow PromptLoader.build_system_prompt(max_chars=8000) at both 0 skills (8823 raw -> 8015 clamped, truncated=True) and 4 situational skills (10957 raw -> 8015 clamped, truncated=True). Truncation slices mid-sentence inside Example 2 and drops Examples 3-7 (detail_requested=true -> 1. 2. 3. step exemplar, overhead_bubble<=48 exemplar, untrusted-book immunity exemplar) plus all 4 situational skills (exploration, equipment, survival, progression). Root character/ (6320 chars), ember/prompts/ (7521 chars), and lyra/prompts/ (7993 chars) stay untruncated.",
+      "fix_proposal": "Trim dense J1/Java class/method boilerplate from characters/aria/prompts/BEHAVIOR.md Section 1 (and tighten SOUL/LORE if needed) so PromptLoader.build_system_prompt(['exploration','equipment','survival','progression'], max_chars=8000) stays < 8000 chars with truncated=False and preserves all 7 exemplars; optionally note the 8000-char PromptLoader cap in schemas/runtime_mapping.md Section 2.3.",
+      "status": "resolved",
+      "retest_evidence": "Detected at 2026-12-16T06:02Z via backend/aria/runtime/prompt_loader.py and Verified Fixed post-#29 at 2026-12-16T06:03Z: @aria-writer trimmed BEHAVIOR.md (4083->2279), SOUL.md (1681->999), and LORE.md (1811->832) preserving all BEHAVIOR.md/J1 rules and all 7 exemplars. Re-verified PromptLoader.build_system_prompt(max_chars=8000): 0 skills = 5358 chars (truncated=False), 4 skills = 7492 chars (truncated=False)."
     }
-  ]
+  ],
+  "resume_audit": {
+    "utc": "2026-12-16T06:03Z",
+    "verdict": "CLEAN_PASS",
+    "assigned_targets": {
+      "schemas_j1_j0_j7_usage_behavior_parity": "pass",
+      "prologue_accessibility_portable_checkpoints_rewards": "pass",
+      "dynamic_slots_reachability_optout_pair_private_slice": "pass"
+    },
+    "validator_full_exit_code": 0,
+    "production_files_count": 27,
+    "production_records_count": 1417,
+    "negative_fixtures_caught": "20/20",
+    "acceptance_cases_passed": "74/74",
+    "prologue_360_13_leaks_json": 0,
+    "deprecated_grief_flag_hits_json": 0,
+    "prompt_loader_4_skills": {
+      "max_chars": 8000,
+      "root_character": { "len": 6320, "truncated": false },
+      "aria": { "len_0_skills": 5358, "len_4_skills": 7492, "truncated": false },
+      "ember": { "len_0_skills": 5387, "len_4_skills": 7521, "truncated": false },
+      "lyra": { "len_0_skills": 5859, "len_4_skills": 7993, "truncated": false }
+    },
+    "non_blocking_advisories": [
+      "schemas/id_manifest.json:4 retains status='frozen_v1_0_0' and lines 860-862 ownership_table points to legacy reviews/*_reviewer.md filenames.",
+      "schemas/runtime_mapping.md Section 2.3 (map.prompt_assets) does not yet explicitly note PromptLoader.build_system_prompt(max_chars=8000).",
+      "design/narrative-v1/validation/scenario_runner.py:209 SimState.party_members() includes 'at_camp' for 8-subset world-ending checks, differing from DYNAMIC_NARRATIVE_AND_MEMORY.md Section 3.3 where party_contains represents active field followers vs at_camp."
+    ],
+    "live_game_test_executed": false,
+    "open_finding_ids": []
+  }
 }

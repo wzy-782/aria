@@ -985,7 +985,7 @@
         "verb_type": "craft_or_verify",
         "action_zh": "支起便携式测绘信标并接通共鸣联络晶石，捕获局部三重错频回波。",
         "observable_world_change_zh": "三脚便携信标亮起琥珀、暖橙、青蓝三枚指示微光，提供与固定观测哨完全等价的三处勘验接口。",
-        "later_consequence_zh": "记录本档启用便携信标的历史，三位同伴在后续对话中会自然认可你临场搭台的利落手脚。"
+        "later_consequence_zh": "记录这次支起便携信标的外勤经历，三位同伴在后续对话中会自然认可你临场搭台的利落手脚。"
       },
       "objective": {
         "player_visible_text_zh": "展开便携测绘信标并接通共鸣联络晶石。",
@@ -1131,7 +1131,7 @@
         "supported": false,
         "detection_predicates": [],
         "skip_to_node_id": null,
-        "acknowledgment_line_zh": "便携营地搭建完成后即在下一节点自动核查是否已提前持有测绘棱镜。",
+        "acknowledgment_line_zh": "便携营地搭建完成后，下一节点将检测行囊是否已备妥测绘棱镜或方位环拓片，并提供自主直通选项。",
         "idempotent_effects": []
       },
       "next_ids": [
@@ -1395,7 +1395,7 @@
             }
           ],
           "next_node_id": "pro.puzzle.lyra_rune_star",
-          "consequence_summary_zh": "进入铭文与星位观察路线，取得未判读的原始炭拓片并学会留白观察（十三等分推演与勘误表对照留待世界第 1 章揭晓）。",
+          "consequence_summary_zh": "进入铭文与星位观察路线，取得未判读的原始炭拓片并学会留白观察，仅记录 30.0° 常规格与未索引 ~27.7° 异常槽的角度差。",
           "offline_reply_zh": "莉拉：「架上或信标盒里都备着干炭笔，不用赶时间——先把那道怪槽原样拓下来，白天看日影、夜里看星光都成。」",
           "is_silence_choice": false
         },
@@ -1699,7 +1699,7 @@
           "speaker": "char.lyra",
           "is_silence": false,
           "line_zh": "打扰了，我是莉拉。刚听艾莉娅报出二十七点七度……这个数我有点眼熟，但我先不猜。东侧晶柱底座上多出一道被磨浅的怪槽，你先拿炭笔把环面拓下来收好，对稳回波就行——等回头进了营地，咱们再慢慢算这笔账。哦，我那本星图册翻到这页就晕墨了，看来眼下还是得靠亲手留底。",
-          "stage_note_zh": "[固定观测哨模式：flag.pro.portable_fallback_used == false；严守 CRIT-002 不提前推算 360/13 或引述勘误表] 青蓝色晶光柔和收束，伴着极轻的书页合拢声。",
+          "stage_note_zh": "[固定观测哨模式：flag.pro.portable_fallback_used == false；严守 CRIT-002 仅呈现 30.0° 常规刻槽与未索引 ~27.7° 异常槽，不提前推演圆周等分或引述勘误表] 青蓝色晶光柔和收束，伴着极轻的书页合拢声。",
           "emotional_state": "curious",
           "anim_ref": null,
           "audio_ref": null
@@ -1729,8 +1729,17 @@
           "speaker": "char.lyra",
           "is_silence": false,
           "line_zh": "打扰了，我是莉拉。二十七点七度……这个数我有点眼熟，但我先不猜。便携信标夹层里那片样本铜环上也有一道磨浅的怪槽，先拿随附炭笔拓下来收好，转正棱镜针稳住回波——至于它的来历，等回头进营地再细算。",
-          "stage_note_zh": "[便携信标模式：flag.pro.portable_fallback_used == true；严守 CRIT-002] 仅针对便携样本铜环片，不虚构东侧固定石盘。",
+          "stage_note_zh": "[便携信标模式：flag.pro.portable_fallback_used == true；严守 CRIT-002 仅呈现 30.0° 常规刻槽与未索引 ~27.7° 异常槽] 仅针对便携样本铜环片，不虚构东侧固定石盘。",
           "emotional_state": "curious",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "speaker": "narrator",
+          "is_silence": true,
+          "line_zh": null,
+          "stage_note_zh": "风掠过观测点（或便携三脚架），三道晶石指示光静静明灭，留出一段不被催促的沉默时间供你对照眼前实象。",
+          "emotional_state": "quiet_companionable",
           "anim_ref": null,
           "audio_ref": null
         }
@@ -2200,7 +2209,7 @@
           "speaker": "char.aria",
           "is_silence": false,
           "line_zh": "要是嫌草木挡视线，直接按一下无障碍方位读数尺：按「退路 -> 地基试探 -> 27.7° 确认」点一次就能校稳。",
-          "stage_note_zh": "[渐进提示 3/3 · 120秒清晰步骤与无障碍直通提示 · 无剧透]",
+          "stage_note_zh": "[渐进提示 3/3 · 120秒清晰步骤与无障碍直通提示 · 无剧透，高对比度面板仅展示 30.0° 常规格与未索引 ~27.7° 异常槽的 2.3° 角度差]",
           "emotional_state": "warm",
           "anim_ref": null,
           "audio_ref": null
@@ -2662,7 +2671,7 @@
           "speaker": "char.lyra",
           "is_silence": false,
           "line_zh": "你先别急着换弹簧，静下来数数它每次卡死前跳了几拍——比寻常十二拍多一拍，把限位针往后退一格看看。",
-          "stage_note_zh": "[渐进提示 2/3 · 60秒跨同伴提示（莉拉插话，CRIT-012）· 无剧透，不点破 360/13]",
+          "stage_note_zh": "[渐进提示 2/3 · 60秒跨同伴提示（莉拉插话，CRIT-012）· 无剧透，仅描述节拍数差异而不点破圆周等分结论]",
           "emotional_state": "curious",
           "anim_ref": null,
           "audio_ref": null
@@ -2703,7 +2712,7 @@
           "expected": false
         }
       ],
-      "outcome_or_purpose": "Pure Lyra rune/star anomaly route producing an uninterpreted charcoal rubbing of the extra filed groove and stabilizing the 27.7-deg echo empirically (day or night), teaching raw evidence preservation and comfortable silence without pre-spoiling World Ch.1's 360/13 math or errata footnote.",
+      "outcome_or_purpose": "Pure Lyra rune/star anomaly route producing an uninterpreted charcoal rubbing of the extra filed groove and stabilizing the ~27.7° echo empirically (day or night), teaching raw evidence preservation and comfortable silence without pre-spoiling World Ch.1's equal-division deduction or errata footnote.",
       "source_of_truth": {
         "authority": "local_game_deterministic",
         "epistemic_layer": "save_observed",
@@ -2713,7 +2722,7 @@
       },
       "fallback": {
         "mode": "offline_authored_line",
-        "behavior": "Use high-contrast numeric geometry overlay (360/12=30.0 deg vs 360/13=27.7 deg) working identically in daylight, rain, or night offline.",
+        "behavior": "Use high-contrast numeric angle overlay showing ONLY the visual angular discrepancy (30.0° standard notch vs an unindexed ~27.7° anomaly notch, 2.3° offset) working identically in daylight, rain, or night offline without exposing World Ch.1 division math.",
         "fallback_ref_id": "pro.node.reconverge_select",
         "fallback_line_zh": "石盘或便携铜环片配有高对比度几何角度读数与白天日晷圭针，无论晴雨昼夜、无须辨色即可拓片并调稳回波。",
         "offline_safe": true
@@ -2844,7 +2853,7 @@
         },
         {
           "choice_id": "complete_rune_accessible",
-          "label_zh": "开启高对比度角度读数（常规格 30.0° vs 实测回波 27.7°，差值 2.3°），一键补偿稳频",
+          "label_zh": "开启高对比度角度读数（常规标准格 30.0° vs 未索引异常槽 ~27.7°，差值 2.3°），一键补偿稳频",
           "intent_tag": "pro_route_lyra",
           "predicates": [
             {
@@ -3108,7 +3117,7 @@
           "speaker": "char.lyra",
           "is_silence": false,
           "line_zh": "先用架子上的炭笔把黄铜环原样拓下来收好，不用急着猜那道磨浅的槽是谁留的。也不用等天黑——石盘中心有铜制日晷圭针，照着二十七点七度的实测偏角拨稳就行。",
-          "stage_note_zh": "[固定观测哨模式：flag.pro.portable_fallback_used == false；严守 CRIT-002] 青蓝光晕在石盘上轻轻铺开，映出一道边缘发亮的浅槽。",
+          "stage_note_zh": "[固定观测哨模式：flag.pro.portable_fallback_used == false；严守 CRIT-002 仅呈现 30.0° 常规格与未索引 ~27.7° 异常细槽的目视角度差] 青蓝光晕在石盘上轻轻铺开，映出一道边缘发亮的浅槽。",
           "emotional_state": "curious",
           "anim_ref": null,
           "audio_ref": null
@@ -3118,7 +3127,7 @@
           "speaker": "char.lyra",
           "is_silence": false,
           "line_zh": "把便携信标夹层里的样本铜环片铺平，拿随附炭笔先拓一张原始底片收好；再拨转折叠棱镜针，把二十七点七度的回波偏移稳住就行——它的来历留到营地再细查。",
-          "stage_note_zh": "[便携信标模式：flag.pro.portable_fallback_used == true；严守 CRIT-002] 仅使用便携样本铜环片与折叠棱镜针。",
+          "stage_note_zh": "[便携信标模式：flag.pro.portable_fallback_used == true；严守 CRIT-002 仅呈现 30.0° 常规格与未索引 ~27.7° 异常细槽的目视角度差] 仅使用便携样本铜环片与折叠棱镜针。",
           "emotional_state": "curious",
           "anim_ref": null,
           "audio_ref": null
@@ -3148,7 +3157,7 @@
           "speaker": "char.lyra",
           "is_silence": false,
           "line_zh": "把角度交给我报数也成：点一下高对比度面板里的「补齐 2.3° 差角」，拓片会自动夹进你的日志，不用自己数刻度。",
-          "stage_note_zh": "[渐进提示 3/3 · 120秒清晰步骤与无障碍直通提示 · 无剧透]",
+          "stage_note_zh": "[渐进提示 3/3 · 120秒清晰步骤与无障碍直通提示 · 无剧透，高对比度面板仅展示 30.0° 常规格与未索引 ~27.7° 异常槽的 2.3° 角度差]",
           "emotional_state": "warm",
           "anim_ref": null,
           "audio_ref": null
@@ -3759,6 +3768,16 @@
           "line_zh": "视准标线的 27.7° 偏角、中继器的两拍跳顿，与铜环上多出的磨浅细槽并非三件孤立故障，而是同一道复漂微震留在不同器物上的切面。三位顾问在晶石里各自点了一句头，把最终定夺交回你手里。",
           "stage_note_zh": "[通用固定哨所与便携三脚架] 三道晶光平稳汇成纯白微芒，无任何多余嘈杂。",
           "emotional_state": "awed",
+          "anim_ref": null,
+          "audio_ref": null
+        },
+        {
+          "line_id": "dlg.pro.puzzle_mixed_portable_intro",
+          "speaker": "narrator",
+          "is_silence": false,
+          "line_zh": "便携三脚架上的折叠视准尺、手摇铜簧微线圈与样本铜环片一字摊开，无需固定观测哨砖石，任意两两对照或三项齐校皆可在此一眼望穿。",
+          "stage_note_zh": "[便携信标模式：flag.pro.portable_fallback_used == true] 仅针对便携三脚架三组件，绝不虚构固定观测哨建筑。",
+          "emotional_state": "calm",
           "anim_ref": null,
           "audio_ref": null
         },
@@ -6331,7 +6350,7 @@
         "supported": false,
         "detection_predicates": [],
         "skip_to_node_id": null,
-        "acknowledgment_line_zh": "快速启程终局节点，直接接驳第 1 章。",
+        "acknowledgment_line_zh": "已按轻装步调启程，随时可前往外勤下一程并在营地日志翻阅回忆。",
         "idempotent_effects": []
       },
       "next_ids": [],

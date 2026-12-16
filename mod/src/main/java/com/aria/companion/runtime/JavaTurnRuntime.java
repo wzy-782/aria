@@ -10,6 +10,7 @@ import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.NativeTurnRuntimePort;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.providers.OfflineTestModelProvider;
+import com.aria.companion.providers.SecretRedactor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -30,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,13 +52,14 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
 
     public static final int DEFAULT_WORKER_THREADS = 2;
     public static final int DEFAULT_QUEUE_CAPACITY = 16;
+    public static final long FALLBACK_TIMEOUT_MS = 28_000L;
     public static final String LIVE_NOT_CONFIGURED_CODE = "live_provider_not_configured";
     public static final String LIVE_NOT_CONFIGURED_MESSAGE =
             "当前为正式模式，云端模型接口尚未在 J1 接入，不会伪造答复。如需离线联调请显式启用 java_offline_test 模式。";
 
     private final NativeRuntimeMode mode;
     private final NativeModelProvider provider;
-    private final long defaultTimeoutMs;
+    private final LongSupplier timeoutMsSupplier;
     private final ThreadPoolExecutor workerExecutor;
     private final ScheduledThreadPoolExecutor timeoutScheduler;
 
@@ -75,13 +78,32 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             long defaultTimeoutMs,
             int maxWorkerThreads,
             int maxQueueCapacity) {
+        this(
+                mode,
+                provider,
+                requirePositiveTimeoutSupplier(defaultTimeoutMs),
+                maxWorkerThreads,
+                maxQueueCapacity);
+    }
+
+    public JavaTurnRuntime(
+            NativeRuntimeMode mode,
+            NativeModelProvider provider,
+            LongSupplier timeoutMsSupplier) {
+        this(mode, provider, timeoutMsSupplier, DEFAULT_WORKER_THREADS, DEFAULT_QUEUE_CAPACITY);
+    }
+
+    public JavaTurnRuntime(
+            NativeRuntimeMode mode,
+            NativeModelProvider provider,
+            LongSupplier timeoutMsSupplier,
+            int maxWorkerThreads,
+            int maxQueueCapacity) {
         Objects.requireNonNull(mode, "mode");
+        Objects.requireNonNull(timeoutMsSupplier, "timeoutMsSupplier");
         if (mode == NativeRuntimeMode.LEGACY_PYTHON_HTTP) {
             throw new IllegalArgumentException(
                     "JavaTurnRuntime only supports native Java modes (JAVA_LIVE / JAVA_OFFLINE_TEST), got: " + mode);
-        }
-        if (defaultTimeoutMs <= 0L) {
-            throw new IllegalArgumentException("defaultTimeoutMs must be > 0, got: " + defaultTimeoutMs);
         }
         if (maxWorkerThreads <= 0) {
             throw new IllegalArgumentException("maxWorkerThreads must be > 0, got: " + maxWorkerThreads);
@@ -95,7 +117,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
 
         this.mode = mode;
         this.provider = provider;
-        this.defaultTimeoutMs = defaultTimeoutMs;
+        this.timeoutMsSupplier = timeoutMsSupplier;
 
         AtomicInteger workerIndex = new AtomicInteger(1);
         ThreadFactory workerFactory = runnable -> {
@@ -130,6 +152,18 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         return new JavaTurnRuntime(NativeRuntimeMode.JAVA_LIVE, null, timeoutMs);
     }
 
+    public static JavaTurnRuntime forLiveCloud(
+            NativeModelProvider liveProvider, LongSupplier timeoutMsSupplier) {
+        Objects.requireNonNull(liveProvider, "liveProvider");
+        Objects.requireNonNull(timeoutMsSupplier, "timeoutMsSupplier");
+        return new JavaTurnRuntime(NativeRuntimeMode.JAVA_LIVE, liveProvider, timeoutMsSupplier);
+    }
+
+    public static JavaTurnRuntime forLiveCloud(NativeModelProvider liveProvider, long timeoutMs) {
+        Objects.requireNonNull(liveProvider, "liveProvider");
+        return new JavaTurnRuntime(NativeRuntimeMode.JAVA_LIVE, liveProvider, timeoutMs);
+    }
+
     public static JavaTurnRuntime fromMode(NativeRuntimeMode mode, long timeoutMs) {
         Objects.requireNonNull(mode, "mode");
         return switch (mode) {
@@ -145,8 +179,9 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         return mode;
     }
 
+    @Override
     public long defaultTimeoutMs() {
-        return defaultTimeoutMs;
+        return resolveTimeoutMs();
     }
 
     public int inFlightCount() {
@@ -198,10 +233,11 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             return turn;
         }
 
+        long turnTimeoutMs = resolveTimeoutMs();
         try {
             ScheduledFuture<?> timeoutTask = timeoutScheduler.schedule(
-                    () -> turn.timeout(defaultTimeoutMs),
-                    defaultTimeoutMs,
+                    () -> turn.timeout(turnTimeoutMs),
+                    turnTimeoutMs,
                     TimeUnit.MILLISECONDS);
             turn.setTimeoutTask(timeoutTask);
 
@@ -354,10 +390,28 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             }
             return;
         }
-        LOGGER.debug("Provider failed for request {}: {}", turn.requestId(), cause.getMessage());
+        LOGGER.debug("Provider failed for request {}: {}", turn.requestId(), SecretRedactor.redact(cause.getMessage()));
         turn.failWith(
                 new NativeTurnException("provider_error", "模型推理发生异常，请稍后重试。", true, cause),
                 "provider_error");
+    }
+
+    private long resolveTimeoutMs() {
+        try {
+            long supplied = timeoutMsSupplier.getAsLong();
+            return supplied > 0L ? supplied : FALLBACK_TIMEOUT_MS;
+        } catch (Throwable ex) {
+            LOGGER.debug("Timeout supplier threw; using fallback {} ms: {}",
+                    FALLBACK_TIMEOUT_MS, SecretRedactor.redact(ex.getMessage()));
+            return FALLBACK_TIMEOUT_MS;
+        }
+    }
+
+    private static LongSupplier requirePositiveTimeoutSupplier(long defaultTimeoutMs) {
+        if (defaultTimeoutMs <= 0L) {
+            throw new IllegalArgumentException("defaultTimeoutMs must be > 0, got: " + defaultTimeoutMs);
+        }
+        return () -> defaultTimeoutMs;
     }
 
     private boolean isStaleForSession(ActiveTurn turn) {
@@ -600,7 +654,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             try {
                 listener.run();
             } catch (Throwable ex) {
-                LOGGER.debug("CancellationToken listener threw exception: {}", ex.getMessage());
+                LOGGER.debug("CancellationToken listener threw exception: {}", SecretRedactor.redact(ex.getMessage()));
             }
         }
     }

@@ -24,6 +24,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -520,6 +521,95 @@ class JavaTurnRuntimeTest {
         assertEquals("java_live", reply.mode);
         assertEquals("live double reply", reply.dialogue);
         assertEquals(0, runtime.inFlightCount());
+    }
+
+    @Test
+    void supportsForLiveCloudWithDynamicTimeoutSupplierAndPreservesCloudErrorCodes() throws Exception {
+        AtomicLong dynamicTimeoutMs = new AtomicLong(5_000L);
+        CountDownLatch slowStarted = new CountDownLatch(1);
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> hangingFuture = new CompletableFuture<>();
+
+        NativeModelProvider liveDouble = new NativeModelProvider() {
+            @Override
+            public String providerId() {
+                return "dynamic_live_double";
+            }
+
+            @Override
+            public String modeTag() {
+                return "java_live";
+            }
+
+            @Override
+            public boolean isTestProvider() {
+                return false;
+            }
+
+            @Override
+            public CompletableFuture<AriaProtocolModels.CompanionReplyResponse> generateReply(
+                    NativeTurnRequest request, CancellationToken cancellationToken) {
+                if ("req-missing-key".equals(request.requestId())) {
+                    return CompletableFuture.failedFuture(
+                            new NativeTurnException("missing_api_key", "请先填写 API Key", false));
+                }
+                if ("req-slow".equals(request.requestId())) {
+                    slowStarted.countDown();
+                    return hangingFuture;
+                }
+                AriaProtocolModels.CompanionReplyResponse reply = matchingReply(request, "live ok");
+                reply.mode = "java_live";
+                return CompletableFuture.completedFuture(reply);
+            }
+        };
+
+        runtime = JavaTurnRuntime.forLiveCloud(liveDouble, dynamicTimeoutMs::get);
+        assertEquals(NativeRuntimeMode.JAVA_LIVE, runtime.mode());
+        assertEquals(5_000L, runtime.defaultTimeoutMs());
+
+        // Dynamic timeout update is observed immediately by defaultTimeoutMs() and subsequent turns.
+        dynamicTimeoutMs.set(70L);
+        assertEquals(70L, runtime.defaultTimeoutMs());
+
+        NativeTurnHandle slowHandle = runtime.submitTurn(request("req-slow", SESSION_A, ITEM_COMPASS));
+        assertTrue(slowStarted.await(3, TimeUnit.SECONDS));
+        NativeTurnException timeoutEx = assertFailsWithTurnException(slowHandle.future());
+        assertEquals("timeout", timeoutEx.errorCode());
+        assertTrue(timeoutEx.userMessage().contains("70 ms"));
+
+        // Preserves typed provider NativeTurnException (e.g., missing_api_key).
+        dynamicTimeoutMs.set(5_000L);
+        NativeTurnHandle missingHandle = runtime.submitTurn(request("req-missing-key", SESSION_A, ITEM_COMPASS));
+        NativeTurnException missingEx = assertFailsWithTurnException(missingHandle.future());
+        assertEquals("missing_api_key", missingEx.errorCode());
+        assertFalse(missingEx.retryable());
+
+        // Invalid (<= 0) or throwing dynamic supplier safely falls back to FALLBACK_TIMEOUT_MS.
+        dynamicTimeoutMs.set(0L);
+        assertEquals(JavaTurnRuntime.FALLBACK_TIMEOUT_MS, runtime.defaultTimeoutMs());
+        runtime.shutdown();
+
+        runtime = JavaTurnRuntime.forLiveCloud(liveDouble, () -> {
+            throw new IllegalStateException("supplier_boom");
+        });
+        assertEquals(JavaTurnRuntime.FALLBACK_TIMEOUT_MS, runtime.defaultTimeoutMs());
+        AriaProtocolModels.CompanionReplyResponse ok =
+                runtime.submitTurn(request("req-fallback-ok", SESSION_A, ITEM_COMPASS))
+                        .future().get(5, TimeUnit.SECONDS);
+        assertEquals("live ok", ok.dialogue);
+    }
+
+    @Test
+    void forLiveCloudStillRefusesTestProviderFailClosed() {
+        AtomicInteger calls = new AtomicInteger(0);
+        NativeModelProvider spyTest = testProvider((req, token) -> {
+            calls.incrementAndGet();
+            return CompletableFuture.completedFuture(matchingReply(req, "should not run"));
+        });
+        runtime = JavaTurnRuntime.forLiveCloud(spyTest, () -> 5_000L);
+        NativeTurnException ex = assertFailsWithTurnException(
+                runtime.submitTurn(request("req-live-cloud-test-blocked", SESSION_A, ITEM_COMPASS)).future());
+        assertEquals("live_provider_not_configured", ex.errorCode());
+        assertEquals(0, calls.get());
     }
 
     @Test

@@ -1,7 +1,7 @@
 # Aria 叙事与交互设计交付与整合交接手册（`HANDOFF.md`）
 
-- **交付版本**：`design/narrative-v1/`（Schema `1.0.0` + `v1.0.1/v1.0.2` 向后兼容增补）
-- **编制角色**：`@creative-director`（整合全部 22 名具名成员产出与独立复验结果）
+- **交付版本**：`design/narrative-v1/`（Schema `1.0.0` + `v1.0.1/v1.0.2` 向后兼容增补；对齐至仓库 `v1.3.0-java-j1` 纯 Java 迁移契约与 `v1.2.0` 用量契约）
+- **编制角色**：`@creative-director`（整合全部 22 名具名成员产出及 Wave 7 复验修订结果）
 - **设计边界声明**：本次冲刺为**完整叙事与交互设计交付**，未改动 `backend/`、`mod/`、`character/`、`skills/`、`contracts/` 等任何既有运行时代码或玩家数据；不声称已完成可运行实机玩法、最终 3D 模型、语音录音或数据加载器。
 
 ---
@@ -122,17 +122,17 @@ sequenceDiagram
 ## 五、资产清单计数与离线校验实测输出
 
 - **机器可读 CSV**：[inventory_counts.csv](file:///home/wangziyi_google_com/aria/design/narrative-v1/inventory_counts.csv)
-- **离线单命令**（Python `3.12.13` 标准库零外部依赖，已于 `2026-12-15T14:03:58Z` 独立复跑）：
+- **离线单命令**（Python `3.12.13` 标准库零外部依赖，已于 `2026-12-16` Wave 7 复验闭环）：
   ```bash
   .venv/bin/python design/narrative-v1/validation/run_validation.py --mode full --verbose
   ```
 - **实测退出码与摘要**（详录见 [validation_report.md](file:///home/wangziyi_google_com/aria/design/narrative-v1/validation/reports/validation_report.md)）：
-  - 退出码：**`0`（PASS）**（孤立破坏语料非零退出 `exit=1` 已独立复验）
+  - 退出码：**`0`（PASS）**（7 类孤立注入破坏语料均以 `exit=1` 拦截）
   - Draft 2020-12 Schema 完整性：**`12 / 12 PASS`**（`0` 错误）；正/反例 Schema 示例：**`2 / 2 PASS`**
   - 生产 JSON 校验：**`27 / 27 PASS`**（`0` Schema 错误）
   - 生产唯一库存：**`1,417` 原始 / `1,417` 唯一 / `0` 剔除重复或换参灌水 / `0` 图与状态错误 / `0` 警告 / `0` 遗留缺口**
-  - 故意破坏的对抗性反例夹具：**`17 / 17` 全部拦截（100%）**
-  - 可执行验收套件（`ACCEPTANCE.md` 1–6 + Suite 7 真实语料图遍历）：**`68 / 68 PASS`**（`S1: 11/11`、`S2: 11/11`、`S3: 8/8`、`S4: 13/13`、`S5: 6/6`、`S6: 7/7`、`S7: 12/12`）
+  - 故意破坏的对抗性反例夹具：**`21 / 21` 全部拦截（100%）**（含新增 `neg_18`..`neg_21` 守卫序章防剧透、玩家可见破墙词、统一哀悼旗标、对话破折号频次、`J1`/`v1.2.0` 映射完整性、提示词秘密隔离与 `PromptLoader` `<=8000` 字预算）
+  - 可执行验收套件（`ACCEPTANCE.md` 1–6 + Suite 7 真实语料图遍历）：**`75 / 75 PASS`**（`S1: 11/11`、`S2: 11/11`、`S3: 8/8`、`S4: 13/13`、`S5: 6/6`、`S6: 7/7`、`S7: 19/19`）
 
 | 资产类别 | 唯一数 | 验收目标 | 缺口 | 资产类别 | 唯一数 | 验收目标 | 缺口 |
 |---|---:|---:|---:|---|---:|---:|---:|
@@ -154,35 +154,38 @@ sequenceDiagram
 
 | 审阅方 | 修订前发现 | 关键修复摘要 | 复验结果 |
 |---|---|---|---|
-| `@narrative-qa` | 1 项全局断链缺陷（`75` 处 `rom.boundary.no_pressure` 未注册，导致 `exit=1`） | `DEC-008` 增补 `v1.0.1` Schema 并注册全局 `rom.boundary.no_pressure`；升级 Suite 7 真实语料遍历与 5 项跨域深度审计 | **PASS (`exit=0`)**, `17/17` 反例、`68/68` 套件 |
-| `@gameplay-reviewer` | **12 项**（3 Critical / 6 High / 3 Medium）：53 处共享交互硬编码 `char.aria`、键位冲突（`F`/`J`）、卡顿错降为 `injured`、常见物品自动跳支线、序章结算过早、传送门 80/100/120 tick 漂移等 | `DEC-009` 增补 `v1.0.2` Schema 参数化 `$target_companion` 与 `preserve_pre_fault_state`；重绑零冲突键位与 `<=8` 项翻页轮盘；统一 100 tick；关闭 6 支线误跳；修齐序章与老存档兜底 | **`12 / 12 resolved` (`0` open)** |
-| `@immersion-reviewer` | **10 项**（4 Critical / 4 High / 2 Medium）：448/536 对白静音误锁、15 条悲伤无目击门控、3 条矛盾 `at_camp && party_contains`、双“老巴伦”重名、提示词含破墙词与“第十三观测员秘密”、`Aria-Trio.png` 左右手与帽星偏移等 | 静音仅限主动闲聊（`147/542`）；补齐目击/拒办/私密隔离门控；艾姆柏父亲统一改名**老耿**；全面清零破墙术语与提示词泄密；全量对齐 `Aria-Trio.png`（莉拉星晶左手、帽星右前侧、卷袖短衫） | **`10 / 10 resolved` (`0` open)** |
-| `@creative-critic` | **21 项初审 + 2 项复审微调 = 23 项**：盲测 A 仅 `21/24`（无道具 `2/5`）；世界 Ch.6 与莉拉 Ch.7 重复揭晓；序章剧透 `360/13`；路径 B 缺支持者、C 缺代价；艾莉娅 Ch.6 伪抉择/Ch.4 缺谨慎应验；艾姆柏重复跳过测试与 `停机闸` 刷屏；`铁哥们` 性别假设等 | 拆清 Ch.6/Ch.7 与序章/Ch.1 揭示归属；为路径 B/C、艾莉娅 Ch.4/6、艾姆柏 Ch.4/7、莉拉 Ch.4/7 补足真实冲突与代价；重写三套差异化道歉/哀悼/无道具句法并限频；盲测集 B 提升至 **`23/24`（无道具 `13/14`，92.9%）** | **`23 / 23 resolved` (`0` open)** |
+| `@narrative-qa` | Wave 5 全局断链缺陷（`75` 处 `rom.boundary.no_pressure`）+ Wave 7 新增不变量回归门禁 | `DEC-008` 注册全局 `rom.boundary.no_pressure`；`DEC-010` 增补 `neg_18..neg_21`（序章 `360/13`、破墙词、哀悼旗标统一、`——` 阈值、J1/`v1.2.0` 映射、提示词秘密与 `8000` 字符预算）与 Suite 7（`12 -> 19`） | **PASS (`exit=0`)**, `21/21` 反例、`75/75` 套件 |
+| `@gameplay-reviewer` | Wave 5 **12 项** + Wave 7 复验联动捕获 **1 项**（`GP-013`：`aria/prompts/` 超过 `PromptLoader` `8,000` 字截断） | `DEC-009` 参数化 `$target_companion` 与 `preserve_pre_fault_state`；`DEC-010` 精简艾莉娅提示词至 `7,492` 字（4 技能 `truncated=False`）并核对 `v1.3.0-java-j1` 与 `v1.2.0` 映射 | **`13 / 13 resolved` (`0` open)** |
+| `@immersion-reviewer` | Wave 5 **10 项** + Wave 7 复验捕获 **1 项**（`IMM-011`：`aria/prompts/` 截断丢失范例 2–7 与技能；兼核查“本存档”、哀悼旗标与秘密隔离） | `IMM-001..010` 闭环后，Wave 7 清零玩家可见 JSON“本存档”/“本档”/“重读存档”（`0/3309`），统一 `flag.mort.grief_callbacks_opted_out`，精简艾莉娅提示词关闭 `IMM-011` | **`11 / 11 resolved` (`0` open)** |
+| `@creative-critic` | Wave 5 **23 项** + Wave 7 复验捕获 **1 项**（`CRIT-024`：`aria/prompts/` 规格过载与截断；兼复核艾姆柏破折号与 `blind_test_b.md`） | Wave 7 重写 `ember_src.py` 将 `ember_lines.json` `——` 由 `48/181` 降至 `5/181`（2.8%）、同步 `blind_test_b.md`；精简艾莉娅提示词并保留 7 组有温度范例 | **`24 / 24 resolved` (`0` open)** |
 
-### 诚实记录的非阻断残余与未覆盖边界
-1. **非阻断微小残余（供后续工程/文案顺手收尾）**：
-   - `RELATIONSHIP_SYSTEM.md:229` 一处散文仍写“银桦叶书签”（全部 JSON 与其余圣经已统一为 `细羽蕨叶星边书签`）。
-   - `dialogue/ember_lines.json` 中破折号 `——` 出现在 `48/181`（27%）行中，后续实机配音可按需微调频次。
-   - `mortality_system.json` 中 4 处引擎结算提示仍含“本存档”字样；`pro.puzzle.lyra_rune_star` 的 `fallback.behavior` 开发者说明仍含 `360/13`（无障碍面板上线时只展示 `30.0° vs 27.7°`）。
-   - 跨模块事件总线需为少量语义同义旗标建立别名映射（如 `flag.mort.grief_callbacks_opted_out` ↔ `flag.dyn.pref.grief_callbacks_opted_out`，见 `IMMERSION_REVIEW.md` §3）。
-2. **明确未覆盖边界（必须由实机开发与真人测试验证）**：
+### 已清理的历史残余与诚实保留的非阻断边界
+1. **Wave 7 已清零的原残余项（`DEC-010` 闭环）**：
+   - `RELATIONSHIP_SYSTEM.md:229` 已统一为 `细羽蕨叶星边书签`。
+   - `dialogue/ember_lines.json` 破折号 `——` 已由 `48/181 (26.5%)` 降至 `5/181 (2.8%)`，并由 `validation/` 设置 `<=10%` 自动回归门禁。
+   - `mortality_system.json` 与全部生产 JSON 玩家可见字段（`3,309` 项）已清零“本存档/本档/重读存档”；`prologue_quests.json` 已清零 `360/13` 与 `360/12`（`pro.puzzle.lyra_rune_star` 仅保留 `30.0°` 与 `~27.7°` 角度差说明）。
+   - `flag.mort.grief_callbacks_opted_out` 已在 `mortality/`、`dialogue/`（含 `dlg.multi.silence_after_companion_loss`）与 `dynamic/` 全面统一（`flag.dyn.pref.grief_callbacks_opted_out` 在 `id_manifest.json` 标为 `deprecated_alias`，生产 JSON 残留为 `0`）。
+   - 全三位同伴可编辑提示词（`prompts/{SOUL,LORE,BEHAVIOR}.md`）已对齐 `character/BEHAVIOR.md` 与 `docs/j1_contract.md`，且在 `PromptLoader.build_system_prompt(max_chars=8000)` 全 4 技能下均不截断（艾莉娅 `7,492`、艾姆柏 `7,521`、莉拉 `7,993`）。
+2. **仅余非阻断编辑建议（不阻断验收）**：
+   - 莉拉提示词在全 4 技能下为 `7,993 / 8,000` 字（仅余 7 字余量），后续若玩家或工程追加技能说明需顺手精简几句；`ember/character_profile.json:69` 仍有一处 `"四角星徽"` 可按需润色为 `"四芒星徽"`；运行时事件总线需继续维护 `flag.disclosure.mort_<dead>_death.to_<self>` 与 `flag.disclosure.companion_permanent_death_confirmed.to_<self>` 的双写映射。
+3. **明确未覆盖边界（必须由实机开发与真人测试验证）**：
    - 真实 Minecraft 1.21.1 / NeoForge JVM 运行时加载、世界生成、实体寻路碰撞、岩浆/虚空物理击退与区块卸载并发。
    - 3D 纤细模型道具骨骼渲染、姿态混合、斗篷/坐姿穿模调优与客户端键位体验。
    - 真实中文配音、音效混音、3D 衰减与实时云端 LLM 延迟/温度调参。
-   - **真人盲测与真人试玩**：`@creative-critic` 的集 B 盲测（`23/24`）系已阅句法指南后的 AI 编审结果，不能替代真人读者的无先验盲测与长周期实玩手感评测。
+   - **真人盲测与真人试玩**：`@creative-critic` 的集 B 盲测（`23/24`）与同步修订复核仍属 AI 编审结果，不能替代真人读者的无先验盲测与长周期实玩手感评测。
 
 ---
 
 ## 七、分领域优先交接积压表（Engineering / Art / Audio Backlog）
 
-### 1. 工程研发积压（详见 [schemas/runtime_mapping.md](file:///home/wangziyi_google_com/aria/design/narrative-v1/schemas/runtime_mapping.md)）
+### 1. 工程研发积压（详见 [schemas/runtime_mapping.md](file:///home/wangziyi_google_com/aria/design/narrative-v1/schemas/runtime_mapping.md)，已对齐纯 Java `J1–J7` 路线）
 - **P0（首个可玩闭环）**：
   1. `eng.p0.multi_companion_registry`：`AriaWorldData` 从单同伴升级为 3 同伴注册表（`char.{aria,ember,lyra}`）与生命周期状态机。
   2. `eng.p0.narrative_state_engine`：实现 `common.schema.json` 30 种声明式 `Predicate`（含 `$target_companion` 插值）+ 19 种确定性 `EffectOp`、断点与幂等奖励账本。
-  3. `eng.p0.snapshot_and_event_v1_1`：向后兼容增补 `WorldSnapshot.{weather, loaded_mods, party_roster, difficulty_mode, romance_enabled}` 与 `GameEvent.{companion_id, witnesses}`。
+  3. `eng.p0.snapshot_and_event_v1_1`：向后兼容增补 `WorldSnapshot.{weather, loaded_mods, party_roster, difficulty_mode, romance_enabled}` 与 `GameEvent.{companion_id, witnesses}`（沿用 `v1.3.0-java-j1` `HeldItemSnapshot` / `MainHandCaptureResult` 线程安全不可变快照）。
   4. `eng.p0.mortality_and_rescue_ticks`：纯本地服务端 tick 倒计时（600 ticks + 暂停/卸载/掉线/`MSPT>120ms` 冻结 + `preserve_pre_fault_state`）、100-tick 传送门保护、防重死与一次性装备交接。
-  5. `eng.p0.privacy_witness_filter`：SQLite 增补 `epistemic_layer` / `witness_scope_json` 与查询期硬过滤（零私密串味）。
-  6. `eng.p0.speaker_selector_and_offline_router`：单发言人选择器、单次合批闲聊通道、离线/超时/静音确定性降级（`muted` 不锁主动文本）。
+  5. `eng.p0.privacy_witness_filter`：在纯 Java `memory/` 持久化层（`J4`）及参考 SQLite 增补 `epistemic_layer` / `witness_scope_json` 与查询期硬过滤（零私密串味）。
+  6. `eng.p0.speaker_selector_and_offline_router`：基于 `NativeTurnRuntimePort` / `NativeModelProvider`（`J1–J2`）接入单发言人选择器、单次合批闲聊通道、离线/超时/静音确定性降级（`muted` 不锁主动文本，保持 `JAVA_LIVE` 故障闭环而不伪造测试回复）。
 - **P1（完整故事与鲜活体验）**：
   7. `eng.p1.relationship_and_romance_store`：7 轴关系与滞回阈值、每日反刷礼上限、边界记忆与中途无损关闭恋爱。
   8. `eng.p1.interaction_radial_and_life_ai`：8 扇区翻页轮盘 + 零冲突键位（`H`/`Alt+1..3`/`Alt+X`）+ 本地零 LLM 营地生活调度器（强制不改玩家建筑/箱子）+ `flag.life.signal.*` 传感器。

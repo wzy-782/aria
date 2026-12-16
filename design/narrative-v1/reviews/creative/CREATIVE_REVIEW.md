@@ -322,3 +322,50 @@ Severity counts: Critical 2, High 6, Medium 10, Low 3. Every entry has a matchin
 - No human playtest and no human blind test were run. The Set B score comes from an AI reviewer who already knew the voice markers.
 - The retest covered every CRIT ID, but it did not re-read the whole corpus (side quests and `life/` were checked only by grep).
 - Several revisions use my suggested Chinese lines word for word. That is fine for this pass, but each owner should rewrite them in their own voice over time so the reviewer's phrasing doesn't become the canon (see CRIT-022).
+
+---
+
+## 6. Resume Audit (2026-12-16T06:00Z)
+
+- **Reviewer**: `@creative-critic` (read-only across all production files; edits confined to `design/narrative-v1/reviews/creative/`).
+- **Scope**: Independent editorial, cadence, prompt-warmth, and spoiler/meta-jargon re-audit of all Batch 1–2 modifications (`dialogue/`, `characters/{aria,ember,lyra}/`, `prologue/`, `mortality/`, `dynamic/`).
+- **Honesty disclosure**: AI editorial and script audit only. **No human playtest and no naive human blind test were run.** Set B lines (#1, #2, #8, #24) were evaluated for prop-free voice distinction and sync accuracy without fabricating a naive re-score.
+
+### 6.1 Summary Verdict
+
+| Area | Status | Key Evidence |
+|---|---|---|
+| Ember dialogue cadence & `blind_test_b.md` | **PASS** | `ember_lines.json` `——` reduced `48/181` (26.5%) → **`5/181` (2.8%)**; all 5 kept dashes are genuine speech breaks. `blind_test_b.md` (#1, #2, #8, #24) & `blind_test_b_key.md` `0` mismatches, `0` dash clues, prop-free voice distinction intact. |
+| `Ember` & `Lyra` prompts + personal arcs | **PASS** | Warm companion voice preserved; `0` secrets, `0` `本存档`; `PromptLoader.build_system_prompt` (4 skills, `max_chars=8000`) passes: Ember `7,521` chars, Lyra `7,993` chars (`truncated=False`). |
+| `Aria` prompts (`CRIT-024`) | **RESOLVED (2026-12-16T06:04Z)** | Originally failed at `06:00Z` (`BEHAVIOR.md` `4,084` chars → `8,823` at 0 skills / `10,957` at 4 skills, `truncated=True`). Re-verified after `@aria-writer` `#29` trim (`BEHAVIOR.md` `2,280`, `SOUL.md` `1,000`, `LORE.md` `833`): `PromptLoader.build_system_prompt(max_chars=8000)` returns **`5,358`** (0 skills) and **`7,492`** (4 skills), `truncated=False`, all 7 warm exemplars intact, `0` `模组`/`——`/`author_only` leaks. |
+| `Aria` `personal_chapters.json` & `side_quests.json` | **PASS** | 8 cleaned meta strings (`玩家`/`节点`/`主线`/`设置`) read naturally; `CHARACTER_BIBLE.md` aligned to `四芒金星扣`. |
+| `prologue_quests.json` & `PROLOGUE_DESIGN.md` | **PASS** | `0` hits of `360/13`, `360/12`, `十三等分`, `模具错位`, `本档`. Accessibility overlay shows `30.0° vs ~27.7° (2.3°)` without Ch.1 deduction; new `dlg.pro.puzzle_mixed_portable_intro` and `crystal_contact` silence beat fit smoothly. |
+| `mortality_system.json` & `MORTALITY_AND_GRIEF.md` | **PASS** | `0` hits of `本存档` / `本档` / `重读存档`; solemn tone preserved (`此方天地`, `这段旅程`, `幸存者或你独自一人依然可以走完前路`); `flag.mort.grief_callbacks_opted_out` aligned across all 6 `mort.memorial.*` records with guilt-free wording. |
+| `dynamic_templates.json` & `memory_callbacks.json` | **PASS** | `0` hits of deprecated `flag.dyn.pref.grief_callbacks_opted_out`; `flag.mort.grief_callbacks_opted_out` wired across all 6 `grief_echo` callbacks + `dyn.tpl.memorial_tending_optional`; 4 new `subtitle_and_visual_cue` lines (`18–25` chars) are concise and evocative; `第十三观测员` / `本存档` scrubbed. |
+| Offline validator (scratch report) | **PASS** | `run_validation.py --mode full --report-dir .../scratch/val_final` (`06:04Z`) → `PASS (exit=0)`: `12` schemas (`0` errors), `27` files, `1,417` records (`0` errors/warnings), `20/20` negative fixtures, `74/74` acceptance cases. |
+
+### 6.2 Detailed Checks
+
+1. **Ember cadence & `blind_test_b.md` (`dialogue/src/{ember,multi,lyra}_src.py`, `ember_lines.json`, `multi_turn_scenes.json`, `blind_test_b{,_key}.md`)**:
+   - `ember_lines.json`: **`5/181` (2.8%)** `——` occurrences (`awkward_wrong_part`, `awkward_story_cut`, `rescue_self_pinned`, `grief_lyra_unfinished_stories`, `slice_first_contact`), below Aria (`3/179`, 1.7%) and Lyra (`6/182`, 3.3%). All 43 rewrites read fluidly in Ember's voice (`"烫、烫！咸麦饼边角刚焦脆"`, `"脚底一滑，膝盖赶紧往下沉"`), and `boundary_own_rest` switched `"手开始抖了——"` to `"手腕都发僵了，"` (avoiding overlap with grief `手抖`).
+   - `multi_turn_scenes.json`: `2/24` scene `line_zh` and `5` `multi_turn_turns` entries retain `——`, all motivated cuts (`slice_first_contact_crystal[1]`, `slice_interrupted_rescue[1]`, `ember_halts_unsafe_rig[0]`, `ember_lyra_crystal_test[3]`, `player_leaves_mid_story[0]`). `dlg.multi.silence_after_companion_loss` now enforces `flag.mort.grief_callbacks_opted_out == false`. `dlg.lyra.grief_ritual_declined_ok` deduplicated `flag.mort.aria.ritual_opted_out`.
+   - `characters/ember/`: `personal_chapters.json` retains `3/184` spoken/player-facing `——` (all 3 in Ch.4 mid-argument interruptions); `side_quests.json` `0/193`; `SCENES_AND_ARCS.md` `2`; `CHARACTER_BIBLE.md`, `character_profile.json`, and `prompts/*` `0`.
+   - `blind_test_b.md` revised entries:
+     - **#1 (`dlg.ember.travel_swamp_mud`, ◇)**: `"腿肚子都绷紧了。这泥吸靴子，一脚一脚往外拔，跟拔锈死的销子一样。踩着树根走，前头那段我先蹚。"` — prop-free and dash-free; physical sensation + pin simile + taking the lead remain unmistakably Ember.
+     - **#2 (`dlg.ember.build_furnace_row`)**: `"我站到进料口比了比，一排熔炉共用一个口，省了来回跑腿。就是出料那头离箱子远了点，挪一格更顺，要挪我来搬。"` — tactile layout check + volunteering to move the chest.
+     - **#8 (`dlg.ember.reply_shown_item`, ◇)**: `"我上手掂掂看。嗯，做工扎实，接缝也齐。这款我没见过，不过看你拿着挺顺手。"` — improved over `"让我瞧瞧——"`: opens with physical hefting (`我上手掂掂看`) + craft-seam inspection.
+     - **#24 (`dlg.ember.refusal_wants_quiet`, ◇)**: `"嘴先上锁，想清静就清静。我在那头磨工具，要人搭手就拍两下工作台。"` — prop-free and dash-free; crisp physical metaphor + workshop presence + help cue.
+   - Top 5-gram repeats across the bank remain `2/2/3` (Aria/Ember/Lyra); `0` `bubble > 48`, `0` `line > 260`, `0` player-facing `本存档` or chapter leaks across all 27 JSON files.
+
+2. **Prompts (`characters/{aria,ember,lyra}/prompts/{SOUL,LORE,BEHAVIOR}.md`)**:
+   - **Ember & Lyra**: `SOUL.md` and `BEHAVIOR.md` keep warm companion personality (`"前臂搭膝头安静听水壶烧开"`, `"求之不得，连轴转最伤轴瓦"`, `"在石阶晾受潮的笔记并浸壶明早的冷水薄荷"`). All 9 prompt files have `0` `author_only` secret hits, `0` `本存档`, and `0` verbatim reviewer exemplars.
+   - **Aria defect (`CRIT-024`, High) — RESOLVED at `2026-12-16T06:04Z`**:
+     - *At `06:00Z`*: `Aria BEHAVIOR.md` (`4,084` chars) overloaded Section 一 (`2,663` chars) with raw J1/Java symbols, overflowing `PromptLoader.build_system_prompt(max_chars=8000)` at 0 skills (`8,823` chars) and 4 skills (`10,957` chars, `truncated=True` mid-sentence in Example 2).
+     - *After `@aria-writer` `#29`*: `BEHAVIOR.md` (`2,280` chars), `SOUL.md` (`1,000` chars), and `LORE.md` (`833` chars) preserve Aria's warmth (barley flatbread rivalry, tilted-wolf doodles, craft silence), all 7 tone exemplars, and required J1/BEHAVIOR rules while scrubbing `模组`, `盐队`, and the 2 `——` in `SOUL.md`. Re-ran `PromptLoader.build_system_prompt(max_chars=8000)`: **`5,358` chars (0 skills, `truncated=False`)** and **`7,492` chars (4 skills, `truncated=False`, 508 chars headroom)**; `0` `模组`/`——`/`本存档`/`author_only` secret hits.
+   - **Remaining non-blocking watch items**:
+     1. `characters/lyra/prompts/BEHAVIOR.md` L22 & L26 use slightly UI-bracketed phrasing (`"你主手这枚【星辉谐振晶】"`, `"你主手这把附魔【效率 II】的【铁镐】"`) vs Aria's `"你手里这枚指南针"`, and Lyra with 4 skills sits at `7,993/8,000` chars (7 chars of headroom).
+     2. `characters/ember/character_profile.json` L68 still reads `四角金星罗盘徽章` while `ember/prompts/LORE.md` and `aria/CHARACTER_BIBLE.md` align on `四芒`.
+
+### 6.3 Owner Action Closed (`CRIT-024` → `resolved`)
+
+- `@aria-writer` resolved `CRIT-024` in `#29`; independently re-verified at `2026-12-16T06:04Z` (`PromptLoader` `5,358` / `7,492` chars, `truncated=False`; `run_validation.py --mode full` `PASS exit=0`, `20/20` negative fixtures, `74/74` acceptance cases). All `24/24` findings in `findings.json` are now `resolved` (`0` open). Remaining outstanding gate outside offline design scope: human blind voice test and in-game Minecraft playtest.

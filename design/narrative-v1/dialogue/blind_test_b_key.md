@@ -2,14 +2,14 @@
 
 | # | 答案 | 记录 ID | 不含道具 | 判定线索 |
 |---|---|---|---|---|
-| 1 | 艾姆柏 | `dlg.ember.travel_swamp_mud` | ◇ | 先写身体感觉（腿肚子绷紧）+ 破折号 + 机械比喻（锈死的销子）+ 主动去蹚前面那段 |
-| 2 | 艾姆柏 | `dlg.ember.build_furnace_row` |  | 先动手比量 + 破折号 + 最后主动揽下搬运 |
+| 1 | 艾姆柏 | `dlg.ember.travel_swamp_mud` | ◇ | 先写身体感觉（腿肚子绷紧）+ 机械比喻（锈死的销子）+ 主动去蹚前面那段 |
+| 2 | 艾姆柏 | `dlg.ember.build_furnace_row` |  | 先动手比量 + 工坊流水线视角 + 最后主动揽下搬运 |
 | 3 | 艾姆柏 | `dlg.ember.uncertainty_recipe_absent` | ◇ | 只承认查不到、建议翻书，没有身体标记；属于中性句，靠“合成书/别硬凑材料”的工匠口吻判断 |
 | 4 | 艾莉娅 | `dlg.aria.greeting_night_return` | ◇ | 冷静、具体的环境观察（弓弦响），不催问 |
 | 5 | 艾姆柏 | `dlg.ember.friendship_lifelong_lamp` |  | 提灯（道具）+ 用“留灯”表达长久的照应 |
 | 6 | 艾莉娅 | `dlg.aria.unc_rune_circle` |  | 先下结论 → 自己亲手做过的测试（扔泥土）→ 说明测试的局限 → 把选择交回 |
 | 7 | 莉拉 | `dlg.lyra.disagree_noon_desert` | ◇ | 先问（水够吗？）→ 坦白自答 → “宁可听你讲，也不想自己瞎猜” |
-| 8 | 艾姆柏 | `dlg.ember.reply_shown_item` | ◇ | 破折号 + 看做工、接缝，工匠视角 |
+| 8 | 艾姆柏 | `dlg.ember.reply_shown_item` | ◇ | 先上手掂分量 + 看做工、接缝，工匠视角 |
 | 9 | 艾莉娅 | `dlg.aria.build_roof_drip_forge` | ◇ | 冷面反差，笑点落在建筑缺陷上 |
 | 10 | 艾莉娅 | `dlg.aria.lore_thirteen_notch_rumor` |  | 把传言和亲眼核实严格分开；“方位环”属于测绘语境 |
 | 11 | 艾莉娅 | `dlg.aria.grief_lyra_mint_habit` |  | 哀伤藏在记录里：在观测人一栏写下逝者的名字 |
@@ -25,7 +25,7 @@
 | 21 | 莉拉 | `dlg.lyra.uncertainty_unnamed_liquid` | ◇ | 不知道名称，给出谨慎的隔离观察法；没有句法标记，属于中性句 |
 | 22 | 艾姆柏 | `dlg.ember.fact_diamond_iron_pick` | ◇ | 只陈述事实，语气偏工匠；没有句法标记，属于中性句 |
 | 23 | 艾莉娅 | `dlg.aria.bnd_never_sign_unverified` | ◇ | “底线”宣言 + “签成安全”（测绘签字） |
-| 24 | 艾姆柏 | `dlg.ember.refusal_wants_quiet` | ◇ | 先写身体（嘴上锁）+ 破折号 + 主动去磨工具、随叫随到搭手 |
+| 24 | 艾姆柏 | `dlg.ember.refusal_wants_quiet` | ◇ | 干脆俐落把话收住 + 主动去磨工具、随叫随到搭手 |
 
 **统计**：艾莉娅 8、艾姆柏 8、莉拉 8；不含道具（◇）共 14 句。其中 #3、#21、#22 是作者自评的**中性句**（句法标记很弱），保留它们是为了诚实反映库里仍然存在的通用措辞。
 

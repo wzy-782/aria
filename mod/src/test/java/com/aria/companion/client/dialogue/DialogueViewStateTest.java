@@ -388,4 +388,34 @@ class DialogueViewStateTest {
         assertEquals("消息 4", state.getEntries().get(0).text());
         assertEquals("消息 8", state.getEntries().get(4).text());
     }
+
+    @Test
+    void worldTransitionsClearDraftAcrossAToNullToBAndDirectAToB() {
+        AtomicLong clock = new AtomicLong(90_000L);
+        OverheadBubbleState bubble = new OverheadBubbleState(clock::get);
+        DialogueViewState state = new DialogueViewState(bubble, 80, clock::get);
+
+        // 1. A -> null -> B (typical Minecraft leave-world to title screen, then join Save B)
+        state.onSessionChanged(SESSION_ALPHA);
+        state.setDraftInput("存档 A 的未发送草稿");
+        assertEquals("存档 A 的未发送草稿", state.getDraftInput());
+
+        state.onSessionChanged(null);
+        assertEquals("", state.getDraftInput(), "Leaving world A must clear unsent draft immediately");
+
+        state.onSessionChanged(SESSION_BETA);
+        assertEquals("", state.getDraftInput(), "Entering world B after A -> null must never retain Save A draft");
+
+        // 2. Direct A -> B transition without intermediate null
+        state.onSessionChanged(SESSION_ALPHA);
+        state.setDraftInput("再次输入存档 A 草稿");
+        state.onSessionChanged(SESSION_BETA);
+        assertEquals("", state.getDraftInput(), "Direct A -> B switch must clear Save A draft");
+
+        // 3. Re-entering same save after leaving world also starts clean without leaking prior session draft
+        state.setDraftInput("存档 B 草稿");
+        state.onSessionChanged(null);
+        state.onSessionChanged(SESSION_BETA);
+        assertEquals("", state.getDraftInput());
+    }
 }

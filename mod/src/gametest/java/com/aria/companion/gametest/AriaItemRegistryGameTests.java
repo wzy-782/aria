@@ -9,15 +9,21 @@ import com.aria.companion.game.McRegistrationHooks;
 import com.aria.companion.game.SnapshotCapture;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.CloudProviderConfig;
+import com.aria.companion.protocol.CloudProviderPreset;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueUiCallback;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.providers.CloudConfigManager;
+import com.sun.net.httpserver.HttpServer;
+import java.io.OutputStream;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import com.mojang.authlib.GameProfile;
 import java.io.IOException;
@@ -1269,6 +1275,220 @@ public final class AriaItemRegistryGameTests {
             player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
             offlineBridge.shutdown();
             liveBridge.shutdown();
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void j2PureJavaCloudProviderWithLocalMockHttpEndToEnd(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerPlayer player = FakePlayerFactory.get(
+                helper.getLevel(),
+                new GameProfile(UUID.fromString("44444444-5555-6666-7777-888888888888"), "AriaJ2Tester"));
+        SessionContext session = new SessionContext(
+                "sess-gametest-j2-cloud", "save-gametest-j2-cloud", player.getUUID().toString());
+
+        HttpServer mockServer = null;
+        CloudConfigManager configManager = CloudConfigManager.forInMemory(NativeRuntimeMode.JAVA_LIVE);
+        AriaBridgeService bridge = McRegistrationHooks.createBridgeService(
+                AriaConfig.forNativeMode(NativeRuntimeMode.JAVA_LIVE, 5_000), configManager);
+        AtomicInteger mockHits = new AtomicInteger(0);
+
+        try {
+            mockServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            int port = mockServer.getAddress().getPort();
+            String expectedKey = "j2-gametest-mock-token-98765";
+            mockServer.createContext("/v1/chat/completions", exchange -> {
+                mockHits.incrementAndGet();
+                String auth = exchange.getRequestHeaders().getFirst("Authorization");
+                if (!("Bearer " + expectedKey).equals(auth)) {
+                    byte[] body = "{\"error\":{\"message\":\"invalid key\"}}".getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
+                    exchange.sendResponseHeaders(401, body.length);
+                    try (OutputStream os = exchange.getResponseBody()) {
+                        os.write(body);
+                    }
+                    return;
+                }
+                String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                String replyText = reqBody.contains("create:brass_hand")
+                        ? "你手里拿的是机械动力的黄铜手部零件，常用于制作机械手。"
+                        : "已识别你主手的物品，可以继续告诉我你想做什么。";
+                String respJson = """
+                        {
+                          "id": "chatcmpl-j2-gametest",
+                          "model": "mock-gpt-j2",
+                          "choices": [
+                            {
+                              "index": 0,
+                              "message": {
+                                "role": "assistant",
+                                "content": "{\\"dialogue\\":\\"%s\\",\\"overhead_bubble\\":\\"机械动力合成件\\"}"
+                              },
+                              "finish_reason": "stop"
+                            }
+                          ],
+                          "usage": {
+                            "prompt_tokens": 112,
+                            "completion_tokens": 28,
+                            "total_tokens": 140
+                          }
+                        }
+                        """.formatted(replyText);
+                byte[] bytes = respJson.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(bytes);
+                }
+            });
+            mockServer.start();
+
+            GameThreadBridge realServerCaptureBridge = new GameThreadBridge() {
+                @Override
+                public void runOnServerThread(Runnable task) {
+                    if (server.isSameThread()) {
+                        task.run();
+                    } else {
+                        server.execute(task);
+                    }
+                }
+
+                @Override
+                public CompletableFuture<MainHandCaptureResult> captureMainHandAsync(SessionContext s) {
+                    if (server.isSameThread()) {
+                        return CompletableFuture.completedFuture(SnapshotCapture.captureMainHandOnServerThread(player));
+                    }
+                    return server.submit(() -> SnapshotCapture.captureMainHandOnServerThread(player));
+                }
+
+                @Override
+                public CompletableFuture<AriaProtocolModels.WorldSnapshot> captureSnapshotAsync(SessionContext s) {
+                    return GameThreadBridge.NO_OP.captureSnapshotAsync(s);
+                }
+
+                @Override
+                public ApplyOutcome applyCompanionActionOnServerThread(
+                        SessionContext s, AllowedActionType action, String reason) {
+                    return ApplyOutcome.APPLIED;
+                }
+
+                @Override
+                public boolean summonOrCallCompanion(SessionContext s) {
+                    return true;
+                }
+
+                @Override
+                public void showOverheadBubbleOnCompanion(SessionContext s, String bubbleText, long durationMs) {}
+
+                @Override
+                public boolean isSessionStillCurrent(SessionContext s) {
+                    return true;
+                }
+            };
+
+            bridge.setGameBridge(realServerCaptureBridge);
+            bridge.setUiExecutor(Runnable::run);
+
+            DialogueViewState viewState = new DialogueViewState(new OverheadBubbleState());
+            AtomicReference<CountDownLatch> latchRef = new AtomicReference<>(new CountDownLatch(1));
+            AtomicReference<AriaProtocolModels.CompanionReplyResponse> lastReply = new AtomicReference<>();
+            AtomicReference<String> lastErrCode = new AtomicReference<>("");
+
+            bridge.setUiCallback(new DialogueUiCallback() {
+                @Override
+                public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply) {
+                    viewState.onReplyReceived(reply);
+                    lastReply.set(reply);
+                    latchRef.get().countDown();
+                }
+
+                @Override
+                public void onError(String requestId, String errorCode, String userMessage) {
+                    viewState.onError(requestId, errorCode, userMessage);
+                    lastErrCode.set(errorCode);
+                    latchRef.get().countDown();
+                }
+
+                @Override
+                public void onPendingChanged(boolean pending, String activeRequestId) {
+                    viewState.onPendingChanged(pending, activeRequestId);
+                }
+
+                @Override
+                public void onConnectionStateChanged(ConnectionState state, String detail) {
+                    viewState.onConnectionStateChanged(state, detail);
+                }
+
+                @Override
+                public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {
+                    viewState.onOverheadBubble(speaker, bubbleText, durationMs);
+                }
+
+                @Override
+                public void onSessionChanged(SessionContext newSession) {
+                    viewState.onSessionChanged(newSession);
+                }
+            });
+
+            bridge.onSessionStarted(session);
+            viewState.syncFromActionPort(bridge);
+
+            // 1. Missing API key must fail closed with 0 HTTP calls and 0 fabricated replies.
+            ResourceLocation brassHandId = ResourceLocation.parse("create:brass_hand");
+            Item heldItem = BuiltInRegistries.ITEM.containsKey(brassHandId)
+                    ? BuiltInRegistries.ITEM.get(brassHandId)
+                    : Items.COMPASS;
+            player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(heldItem, 1));
+            viewState.setDraftInput("这个有什么用？");
+            if (viewState.submitDraft(bridge, false) != DialogueViewState.SubmitOutcome.SENT
+                    || !latchRef.get().await(5, TimeUnit.SECONDS)) {
+                helper.fail("Expected missing_api_key failure before credential entry");
+                return;
+            }
+            if (!"missing_api_key".equals(lastErrCode.get()) || lastReply.get() != null || mockHits.get() != 0) {
+                helper.fail("Missing key must fail closed with 0 HTTP calls; code=" + lastErrCode.get() + ", hits=" + mockHits.get());
+                return;
+            }
+
+            // 2. Configure local mock endpoint + session-only key -> real pure-Java async cloud HTTP succeeds.
+            CloudProviderConfig mockCfg = new CloudProviderConfig(
+                    CloudProviderPreset.OPENAI_COMPATIBLE,
+                    "http://127.0.0.1:" + port + "/v1",
+                    "mock-gpt-j2",
+                    5_000,
+                    256);
+            configManager.saveConfiguration(mockCfg, expectedKey, false);
+            bridge.syncNativeConnectionState(configManager.currentConnectionState(), configManager.currentStatusDetail());
+
+            latchRef.set(new CountDownLatch(1));
+            lastReply.set(null);
+            lastErrCode.set("");
+            viewState.setDraftInput("这个有什么用？");
+            if (viewState.submitDraft(bridge, false) != DialogueViewState.SubmitOutcome.SENT
+                    || !latchRef.get().await(5, TimeUnit.SECONDS)) {
+                helper.fail("J2 mock cloud HTTP turn timed out");
+                return;
+            }
+            AriaProtocolModels.CompanionReplyResponse reply = lastReply.get();
+            if (reply == null || !"java_live".equals(reply.mode) || reply.usage == null
+                    || !reply.usage.providerReported || !Integer.valueOf(112).equals(reply.usage.promptTokens)
+                    || !Integer.valueOf(28).equals(reply.usage.completionTokens) || mockHits.get() != 1) {
+                helper.fail("Unexpected J2 cloud reply/usage: err=" + lastErrCode.get() + ", hits=" + mockHits.get());
+                return;
+            }
+
+            LOGGER.info("[ARIA_J2_GAMETEST] Verified pure-Java cloud provider on real MC 1.21.1 ServerPlayer (item={}, promptTok={}, compTok={}, hits={})",
+                    BuiltInRegistries.ITEM.getKey(heldItem), reply.usage.promptTokens, reply.usage.completionTokens, mockHits.get());
+            helper.succeed();
+        } catch (Exception ex) {
+            helper.fail("J2 GameTest threw: " + ex.getMessage());
+        } finally {
+            player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            bridge.shutdown();
+            configManager.shutdown();
+            if (mockServer != null) {
+                mockServer.stop(0);
+            }
         }
     }
 

@@ -19,10 +19,10 @@
   },
   "counts": {
     "critical": 2,
-    "high": 6,
+    "high": 7,
     "medium": 11,
     "low": 4,
-    "total": 23
+    "total": 24
   },
   "findings": [
     {
@@ -642,10 +642,34 @@
       "status": "resolved",
       "retest_utc": "2026-12-15T14:03Z",
       "retest_evidence": "Final pass 14:03Z: script scan of player-facing fields (line/offline_reply/reply/fallback/replacement/acknowledgment/label/player_visible/camp_reminder/bubble/text) across all production JSON finds 0 chapter labels (第N章 / Ch.N). Ember ch07 ack is now '三百户人家过冬的暖气和井下矿工的安危都在这张台上，得当着大伙儿亲手拍板。'; bible L341 has 'Ch.2' removed."
+    },
+    {
+      "id": "CRIT-024",
+      "severity": "high",
+      "owner": [
+        "@aria-writer"
+      ],
+      "target_ids": [
+        "char.aria"
+      ],
+      "target_paths": [
+        "design/narrative-v1/characters/aria/prompts/BEHAVIOR.md",
+        "design/narrative-v1/characters/aria/prompts/SOUL.md",
+        "design/narrative-v1/characters/aria/prompts/LORE.md"
+      ],
+      "defect": "Aria's updated prompts/BEHAVIOR.md (4,084 chars; Section 1 = 2,663 chars) packs dense J1/Java runtime contract identifiers and compliance boilerplate (OverheadBubbleState.MAX_BUBBLE_CHARS, NativeTurnRequest.detailRequested, WorldSnapshot, MainHandCaptureResult, enqueueEvent, cancel, onSessionChanged, JAVA_LIVE, JAVA_OFFLINE_TEST, LEGACY_PYTHON_HTTP, OfflineTestModelProvider, live_provider_not_configured) rather than concise companion guidance. Together with SOUL.md (1,682) and LORE.md (1,812), PromptLoader.build_system_prompt (max_chars=8000) overflows even at 0 skills (8,823 chars, truncated=True) and at 4 skills (10,957 chars, truncated=True), slicing BEHAVIOR.md mid-sentence inside Example 2 and dropping Examples 3-7 plus all 4 situational skills.",
+      "evidence": "backend/aria/runtime/prompt_loader.py PromptLoader.build_system_prompt: aria 0-skill raw=8823 truncated=True, 4-skill raw=10957 truncated=True (cuts at '可眼下查不到它在这片世界的耗电和接法，\\n...[truncated]'); vs ember 4-skill=7521 truncated=False, lyra 4-skill=7993 truncated=False.",
+      "concrete_alternative_zh": "精简 Aria prompts/BEHAVIOR.md 第一节（移除冗余 Java 类名、方法名与遥测字段堆砌，保留简洁自然的中文守则），并略微收紧 SOUL.md / LORE.md 篇幅，确保完整保留 7 条温柔搭档语气范例且携带全部 4 个情景技能时 PromptLoader.build_system_prompt 总字符数 < 8000（truncated=False）。",
+      "blocked_consumer": "Aria runtime system prompt, tone exemplars 3-7 (refusal/silence/anti-injection/steps/bubbles), and all 4 situational skills",
+      "retest": "PromptLoader.build_system_prompt(['exploration', 'equipment', 'survival', 'progression']) for Aria returns < 8000 chars with truncated=False and preserves all warm exemplars.",
+      "status": "resolved",
+      "detected_utc": "2026-12-16T06:00Z",
+      "retest_utc": "2026-12-16T06:04Z",
+      "retest_evidence": "Verified after @aria-writer #29: BEHAVIOR.md=2280, SOUL.md=1000, LORE.md=833; PromptLoader.build_system_prompt(max_chars=8000) returns 5358 chars (0 skills, truncated=False) and 7492 chars (4 skills, truncated=False), preserving all 7 warm exemplars with 0 hits of 模组/——/author_only secrets."
     }
   ],
   "status_counts": {
-    "resolved": 23
+    "resolved": 24
   },
   "retest": {
     "utc": "2026-12-15T13:57Z",
@@ -663,5 +687,45 @@
       "human_test_performed": false
     }
   },
-  "final_signoff_utc": "2026-12-15T14:03Z"
+  "final_signoff_utc": "2026-12-15T14:03Z",
+  "resume_audit": {
+    "utc": "2026-12-16T06:04Z",
+    "verdict": "PASS",
+    "ember_em_dash_count": {
+      "before": 48,
+      "after": 5,
+      "total_lines": 181,
+      "rate_pct": 2.76
+    },
+    "blind_test_b_sync_mismatches": 0,
+    "blind_test_b_ember_revised_pass": true,
+    "prompt_loader_4_skills": {
+      "max_chars": 8000,
+      "aria": {
+        "before_raw_chars": 10957,
+        "raw_chars": 7492,
+        "truncated": false,
+        "zero_skill_raw_chars": 5358,
+        "zero_skill_truncated": false
+      },
+      "ember": {
+        "raw_chars": 7521,
+        "truncated": false
+      },
+      "lyra": {
+        "raw_chars": 7993,
+        "truncated": false
+      }
+    },
+    "player_facing_bad_jargon_hits": 0,
+    "player_facing_chapter_leak_hits": 0,
+    "prologue_spoiler_hits": 0,
+    "deprecated_grief_flag_hits": 0,
+    "prompt_secret_leaks": 0,
+    "validator_full_exit_code": 0,
+    "validator_negative_fixtures_caught": "20/20",
+    "validator_acceptance_passed": "74/74",
+    "human_test_performed": false,
+    "open_finding_ids": []
+  }
 }

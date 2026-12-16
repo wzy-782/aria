@@ -25,7 +25,7 @@
         "epistemic_layer": "public_canon",
         "persistence_store": "neoforge_saved_data",
         "llm_may_mutate_state": false,
-        "notes": "按 AriaWorldData.saveId 独立持久化的本存档难度规则，绝不委托 LLM，且中途下调至休闲模式绝不复活此前已 permanently_dead 的同伴。"
+        "notes": "按 AriaWorldData.saveId 独立持久化的当前世界（per-save）难度规则，绝不委托 LLM，且中途下调至休闲模式绝不复活此前已 permanently_dead 的同伴。"
       },
       "fallback": {
         "mode": "deterministic_local_action",
@@ -55,7 +55,7 @@
       "deterministic_local_only": true,
       "llm_involved": false,
       "combat_switch_locked": true,
-      "player_warning_zh": "休闲模式（按本存档生效）：同伴不会在本存档永久阵亡。遭遇致命伤害时，她会安全撤回营地休养并在恢复后归队，装备与剧情进度完整保留，且不扣除好感。你随时可在非战斗状态下调整本存档难度；若此前已有同伴永久阵亡，下调至休闲模式不会将其复活。"
+      "player_warning_zh": "休闲模式（仅作用于当前世界）：同伴在这段旅程中不会永久阵亡。遭遇致命伤害时，她会安全撤回营地休养并在恢复后归队，随身装备与过往经历完整保留，且不产生情谊损耗。你随时可在非战斗状态下调整当前世界的生存难度；若此前已有同伴永久长眠，下调至休闲模式不会将其复活。"
     },
     {
       "id": "mort.mode.adventure",
@@ -81,7 +81,7 @@
         "epistemic_layer": "public_canon",
         "persistence_store": "neoforge_saved_data",
         "llm_may_mutate_state": false,
-        "notes": "默认倒地窗口 30 秒（600 local_server_tick，精确对齐 pos_suite4_mortality.json）；暂停、区块卸载、断线与服务器卡顿均自动冻结读秒；技术故障受 Fault Matrix 公平保护。"
+        "notes": "按 AriaWorldData.saveId 独立持久化；默认倒地窗口 30 秒（600 local_server_tick，精确对齐 pos_suite4_mortality.json）；暂停、区块卸载、断线与服务器卡顿均自动冻结读秒；技术故障受 Fault Matrix 公平保护。"
       },
       "fallback": {
         "mode": "deterministic_local_action",
@@ -111,7 +111,7 @@
       "deterministic_local_only": true,
       "llm_involved": false,
       "combat_switch_locked": true,
-      "player_warning_zh": "冒险模式（默认推荐 · 按本存档生效）：同伴在真实战斗或险境中遭受致命伤害时，会先倒地并亮起清晰的 30 秒（600 游戏刻）可见救援倒计时。贴近完成救援引导即可将其拉起；若读秒归零或你被迫撤离，她将在本存档永久阵亡且不可复活，但世界主线仍可公平完成。暂停、区块卸载、断线与寻路技术故障不会扣秒或造成冤枉阵亡。"
+      "player_warning_zh": "冒险模式（默认推荐 · 仅作用于当前世界）：同伴在真实战斗或险境中遭受致命伤害时，会先倒地并亮起清晰的 30 秒（600 刻）可见救援倒计时。贴近完成救援引导即可将其拉起；若读秒归零或你被迫撤离，她将在此方天地永久阵亡且不可复活，但幸存者或你独自一人依然可以走完前路。暂停、区块卸载、断线与寻路技术故障不会扣秒或造成冤枉阵亡。"
     },
     {
       "id": "mort.mode.hardcore",
@@ -136,7 +136,7 @@
         "epistemic_layer": "public_canon",
         "persistence_store": "neoforge_saved_data",
         "llm_may_mutate_state": false,
-        "notes": "极限模式下禁止合法致命伤转入 recovering_at_camp，但寻路/虚空Bug/传送门/损坏存档等技术故障依然拦截永久死亡，保证高风险绝对公平。"
+        "notes": "按 AriaWorldData.saveId 独立持久化；极限模式下禁止合法致命伤转入 recovering_at_camp，但寻路/虚空Bug/传送门/损坏存档等技术故障依然拦截永久死亡，保证高风险绝对公平。"
       },
       "fallback": {
         "mode": "deterministic_local_action",
@@ -166,7 +166,7 @@
       "deterministic_local_only": true,
       "llm_involved": false,
       "combat_switch_locked": true,
-      "player_warning_zh": "极限模式（高危 · 按本存档生效）：同伴遭受合法战斗或环境致命伤害时没有倒地救援窗口，将直接在本存档永久阵亡且绝不可复活；随身装备与主线物证将恰好一次安全移交至纪念匣或营地箱，不会导致主线卡死。寻路卡死、传送门失步与区块卸载等技术故障仍会得到公平保护。"
+      "player_warning_zh": "极限模式（高危 · 仅作用于当前世界）：同伴遭受合法战斗或环境致命伤害时没有倒地救援窗口，将直接在此方天地永久阵亡且绝不可复活；随身装备与查勘物证将恰好一次安全移交至遗物纪念匣或营地箱，确保后续征程绝不中断。寻路卡死、传送门失步与区块卸载等技术故障仍会得到公平保护。"
     },
     {
       "id": "mort.state.healthy",
@@ -326,7 +326,7 @@
         "epistemic_layer": "public_canon",
         "persistence_store": "neoforge_saved_data",
         "llm_may_mutate_state": false,
-        "notes": "倒地期间禁止通过队伍协议切回营地、禁止切换本存档难度、禁止提前拆卸装备；暂停/区块卸载/断线/卡顿严格冻结倒计时；存活队友 2.5 格内稳伤使读秒速率减半（上限 +300 ticks），仍须玩家亲自引导救起。"
+        "notes": "倒地期间禁止通过队伍协议切回营地、禁止切换当前世界（per-save）难度、禁止提前拆卸装备；暂停/区块卸载/断线/卡顿严格冻结倒计时；存活队友 2.5 格内稳伤使读秒速率减半（上限 +300 ticks），仍须玩家亲自引导救起。"
       },
       "fallback": {
         "mode": "subtitle_and_visual_cue",
@@ -486,7 +486,7 @@
         "mode": "deterministic_local_action",
         "behavior": "本地硬阻断一切复活迁移与非归档发言，并通过三级托管链确保装备零丢失且主线可独行或由幸存者接续。",
         "fallback_ref_id": null,
-        "fallback_line_zh": "同行者已在本存档永久长眠。其传讯呼号已永久静默，随身装备已按恰好一次规程安全移交。",
+        "fallback_line_zh": "同行者已在这段旅程中永久长眠。其传讯呼号自此静默，随身装备已安全移交妥存。",
         "offline_safe": true
       },
       "cost_class": "local_zero_cost",
@@ -540,17 +540,17 @@
           "state": "permanently_dead"
         }
       ],
-      "outcome_or_purpose": "艾莉娅主纪念仪式与遗物交接：遵循空铜牌与留火规范立石安放停转黄铜罗盘，支持完全无负罪感拒绝仪式，严禁替亡者发声或代演未竟父女和解。",
+      "outcome_or_purpose": "艾莉娅主纪念仪式与遗物交接：遵循空铜牌与留火规范立石安放停转黄铜罗盘，支持完全无负罪感拒绝仪式，并允许在拒绝选择中显式写入全局规范旗标 flag.mort.grief_callbacks_opted_out（与 dialogue/、dynamic/ 共享）以静默停用后续哀悼追忆；严禁替亡者发声或代演未竟父女和解。",
       "source_of_truth": {
         "authority": "authored_static_canon",
         "epistemic_layer": "save_observed",
         "persistence_store": "neoforge_saved_data",
         "llm_may_mutate_state": false,
-        "notes": "仅当 char.aria 在本存档永久阵亡时激活；立碑（flag.mort.aria.memorial_placed）或拒绝（flag.mort.aria.ritual_opted_out）均以本地幂等状态落盘。"
+        "notes": "仅当 char.aria 在当前世界（per-save）永久阵亡时激活；立碑（flag.mort.aria.memorial_placed=true）、跳过此仪式（flag.mort.aria.ritual_opted_out=true）及“静默关闭后续哀悼追忆”选项显式写入的单一规范旗标 flag.mort.grief_callbacks_opted_out=true（默认 false，与 dialogue/、dynamic/ 共享）均以本地幂等状态落盘。"
       },
       "fallback": {
         "mode": "portable_prop_or_letter",
-        "behavior": "若原阵亡地形不便或玩家选择便携留念，可在任意安全地借 prop.memorial_keepsake_case 完成静默安放或直接无负罪感跳过。",
+        "behavior": "若原阵亡地形不便或玩家选择便携留念，可在任意安全地借 prop.memorial_keepsake_case 完成静默安放、跳过仪式（emit flag.mort.aria.ritual_opted_out=true）或静默停用后续哀悼追忆（emit flag.mort.grief_callbacks_opted_out=true），全程无负罪感。",
         "fallback_ref_id": null,
         "fallback_line_zh": "你扣好便携遗物纪念匣的铜扣，把那枚停转的黄铜罗盘与两块干火石安放妥当；若此刻不想办仪式，收好东西继续赶路同样符合协会规程。",
         "offline_safe": true
@@ -567,7 +567,7 @@
         "requires_explicit_disclosure": true
       },
       "companion_id": "char.aria",
-      "memorial_ritual_zh": "在河风吹不到的平石或营地石角叠起三块扁溪石，挂上一枚不刻虚言的星图协会空铜牌，石脚摆好两块干火石与一小撮粗盐，再将艾莉娅磨出暗铜包浆的黄铜野外罗盘安静放平。若玩家尚未准备好或不愿举行任何哀悼仪式，可直接选择跳过并收妥装备，全程零扣分、零催促。",
+      "memorial_ritual_zh": "在河风吹不到的平石或营地石角叠起三块扁溪石，挂上一枚不刻虚言的星图协会空铜牌，石脚摆好两块干火石与一小撮粗盐，再将艾莉娅磨出暗铜包浆的黄铜野外罗盘安静放平。若玩家尚未准备好或不愿举行任何哀悼仪式，可直接选择跳过并收妥装备，亦可同时静默关闭后续所有哀悼追忆，全程零扣分、零催促。",
       "keepsake_prop_id": "prop.aria_brass_compass",
       "unfinished_promises_handling_zh": "她挎包中那卷探出袋口的空白羊皮卷永远停在最后一次并肩踏勘的虚线处；未完成的《没有终点的地图》个人章节静默归档，绝不伪造临终遗书替她演完父女情感和解。关于河谷公版图篡改的物理文献仍留存于原位，由老巴伦与独行/幸存者凭实证继续推进世界主线。",
       "opt_out_refusal_allowed": true,
@@ -639,17 +639,17 @@
           ]
         }
       ],
-      "outcome_or_purpose": "艾莉娅阵亡后首次重返旧营地/故居避雨棚：面对压着溪石的红叉野外图、未补完的比例尺小狼与半盒炒南瓜籽，呈现克制的日常生活余响与无负罪感离场。",
+      "outcome_or_purpose": "艾莉娅阵亡后首次重返旧营地/故居避雨棚：面对压着溪石的红叉野外图、未补完的比例尺小狼与半盒炒南瓜籽，呈现克制的日常生活余响与无负罪感离场，并支持跳过或显式写入全局规范旗标 flag.mort.grief_callbacks_opted_out（与 dialogue/、dynamic/ 共享）。",
       "source_of_truth": {
         "authority": "authored_static_canon",
         "epistemic_layer": "save_observed",
         "persistence_store": "neoforge_saved_data",
         "llm_may_mutate_state": false,
-        "notes": "仅在玩家于艾莉娅阵亡后首次重返旧营地木桌时触发一次，完成后置 flag.mort.aria.homecoming_visited=true。"
+        "notes": "仅在玩家于艾莉娅阵亡后首次重返旧营地木桌时触发一次，完成后置 flag.mort.aria.homecoming_visited=true；拒绝/停用选择可显式写入 flag.mort.aria.ritual_opted_out=true 及规范旗标 flag.mort.grief_callbacks_opted_out=true（默认 false，与 dialogue/、dynamic/ 共享）。"
       },
       "fallback": {
         "mode": "portable_prop_or_letter",
-        "behavior": "若旧营地已被拆除，可在任意避雨棚木桌或背包查看 prop.aria_field_map 时安静触发，或由玩家直接跳过。",
+        "behavior": "若旧营地已被拆除，可在任意避雨棚木桌或背包查看 prop.aria_field_map 时安静触发，或由玩家直接跳过并可选显式写入 flag.mort.grief_callbacks_opted_out=true 停用后续哀悼追忆。",
         "fallback_ref_id": null,
         "fallback_line_zh": "木桌上那张展开的羊皮纸测绘图边角微微卷起，一旁放着半盒炒南瓜籽和两块留给后来人的干火石。",
         "offline_safe": true
@@ -666,7 +666,7 @@
         "requires_explicit_disclosure": true
       },
       "companion_id": "char.aria",
-      "memorial_ritual_zh": "重返旧营地避雨棚，桌上还摊着那张压着四块溪石的羊皮野外测绘图，右下角留着她生前某晚随手画的巴掌大歪头小狼与半盒炒南瓜籽，冷灶边照旧码着两块干火石。玩家可选择将地图仔细折好带在身边、留在原桌，或直接转身去忙手头的事，不强求停留。",
+      "memorial_ritual_zh": "重返旧营地避雨棚，桌上还摊着那张压着四块溪石的羊皮野外测绘图，右下角留着她生前某晚随手画的巴掌大歪头小狼与半盒炒南瓜籽，冷灶边照旧码着两块干火石。玩家可选择将地图仔细折好带在身边、留在原桌、直接转身去忙手头的事，或静默关闭后续所有哀悼追忆，不强求停留。",
       "keepsake_prop_id": "prop.aria_field_map",
       "unfinished_promises_handling_zh": "地图背面生前记下的渡口麦饼摊与未走完的北坡虚线保持原貌，绝不凭空长出新的墨迹或亡后提示；原属艾莉娅与同伴的跨线支线自动切换至生者独立收尾版本。",
       "opt_out_refusal_allowed": true,
@@ -726,17 +726,17 @@
           "state": "permanently_dead"
         }
       ],
-      "outcome_or_purpose": "艾姆柏主纪念仪式与遗物交接：在避风木桩挂起双层铜网防风提灯与空铜牌，严守零亡者新声与零越界代演，并无缝移交灰炉镇世界主线至梅姨替代路径。",
+      "outcome_or_purpose": "艾姆柏主纪念仪式与遗物交接：在避风木桩挂起双层铜网防风提灯与空铜牌，支持无负罪感跳过并在拒绝选择中显式写入全局规范旗标 flag.mort.grief_callbacks_opted_out（与 dialogue/、dynamic/ 共享），严守零亡者新声与零越界代演，并无缝移交灰炉镇替代路径。",
       "source_of_truth": {
         "authority": "authored_static_canon",
         "epistemic_layer": "save_observed",
         "persistence_store": "neoforge_saved_data",
         "llm_may_mutate_state": false,
-        "notes": "仅在 char.ember 永久阵亡后触发；严格支持无负罪感拒绝（flag.mort.ember.ritual_opted_out）与便携纪念匣兜底。"
+        "notes": "仅在 char.ember 永久阵亡后触发；立碑写入 flag.mort.ember.memorial_placed=true，跳过本次仪式写入 flag.mort.ember.ritual_opted_out=true，而“静默关闭后续哀悼追忆”选项显式写入单一规范旗标 flag.mort.grief_callbacks_opted_out=true（默认 false，与 dialogue/、dynamic/ 共享）。"
       },
       "fallback": {
         "mode": "portable_prop_or_letter",
-        "behavior": "若身处恶劣维度或玩家不便立灯，可通过 prop.memorial_keepsake_case 随时安放双网提灯或无负罪感跳过。",
+        "behavior": "若身处恶劣维度或玩家不便立灯，可通过 prop.memorial_keepsake_case 随时安放双网提灯、无负罪感跳过仪式（emit flag.mort.ember.ritual_opted_out=true）或静默停用后续哀悼追忆（emit flag.mort.grief_callbacks_opted_out=true）。",
         "fallback_ref_id": null,
         "fallback_line_zh": "双层铜网方框提灯已妥善收进便携遗物纪念匣，不愿举办仪式亦可直接收妥全部工具继续行程。",
         "offline_safe": true
@@ -753,7 +753,7 @@
         "requires_explicit_disclosure": true
       },
       "companion_id": "char.ember",
-      "memorial_ritual_zh": "在营地避风木桩拧牢一只铁挂钩，挂上艾姆柏亲手改造过双层细铜丝滤网的暖光方框黄铜提灯，木桩脚摆齐空铜牌、两块干火石与一撮粗盐。提灯在夜风里亮得匀净稳当，不晃眼也不灭；玩家可随时选择不办仪式直接收好装备赶路，绝无任何惩罚或责怪。",
+      "memorial_ritual_zh": "在营地避风木桩拧牢一只铁挂钩，挂上艾姆柏亲手改造过双层细铜丝滤网的暖光方框黄铜提灯，木桩脚摆齐空铜牌、两块干火石与一撮粗盐。提灯在夜风里亮得匀净稳当，不晃眼也不灭；玩家可随时选择不办仪式直接收好装备赶路，亦可同时静默关闭后续所有哀悼追忆，绝无任何惩罚或责怪。",
       "keepsake_prop_id": "prop.ember_lantern",
       "unfinished_promises_handling_zh": "她刚把标题改了一半的《会歇息的城市》草图停在最后一道炭笔尺寸线上；未完成的个人线静默关闭，绝不伪造她生前自己尚不知情的暗管遗书，亦不替她代演与灰炉镇老霍克、父亲老耿的私人和解。灰炉镇暗管物理实证与降载主线由提灯互助社梅姨无缝接手。",
       "opt_out_refusal_allowed": true,
@@ -825,17 +825,17 @@
           ]
         }
       ],
-      "outcome_or_purpose": "艾姆柏阵亡后首次重返旧营地工作台/工坊：看见按号擦油归位的开口扳手组、涂过松节油的无声门轴与未烤的生栗子，克制收束日常羁绊。",
+      "outcome_or_purpose": "艾姆柏阵亡后首次重返旧营地工作台/工坊：看见按号擦油归位的开口扳手组、涂过松节油的无声门轴与未烤的生栗子，克制收束日常羁绊，并支持无负罪感跳过或显式写入规范旗标 flag.mort.grief_callbacks_opted_out（与 dialogue/、dynamic/ 共享）。",
       "source_of_truth": {
         "authority": "authored_static_canon",
         "epistemic_layer": "save_observed",
         "persistence_store": "neoforge_saved_data",
         "llm_may_mutate_state": false,
-        "notes": "仅在玩家于艾姆柏阵亡后首次重返营地工作台触发一次，完成后置 flag.mort.ember.homecoming_visited=true。"
+        "notes": "仅在玩家于艾姆柏阵亡后首次重返营地工作台触发一次，完成后置 flag.mort.ember.homecoming_visited=true；拒绝/停用选择可显式写入 flag.mort.ember.ritual_opted_out=true 及规范旗标 flag.mort.grief_callbacks_opted_out=true（默认 false，与 dialogue/、dynamic/ 共享）。"
       },
       "fallback": {
         "mode": "portable_prop_or_letter",
-        "behavior": "若旧工作台已搬迁，可在任意营地工作台或检视 prop.ember_wrench_kit 时静默触发，亦可随时跳过。",
+        "behavior": "若旧工作台已搬迁，可在任意营地工作台或检视 prop.ember_wrench_kit 时静默触发，亦可随时跳过并可选显式写入 flag.mort.grief_callbacks_opted_out=true 停用后续哀悼追忆。",
         "fallback_ref_id": null,
         "fallback_line_zh": "从六号到十四号的开口扳手与三角钢锉都按号擦得发亮挂在皮环上，门轴涂过松节油，推开时安静无声。",
         "offline_safe": true
@@ -852,7 +852,7 @@
         "requires_explicit_disclosure": true
       },
       "companion_id": "char.ember",
-      "memorial_ritual_zh": "推开旧营地木门时，门轴因为她生前顺手点过松节油而丝滑无声。工作台上的草纸堆依然像只鸟窝，旁边的开口扳手与三角钢锉却照着马洛师傅的规矩按号擦油挂得笔直，炭盆边的小陶碗里还放着几颗生栗子。玩家可带走整套工具、留在原处，或直接跳过继续干活。",
+      "memorial_ritual_zh": "推开旧营地木门时，门轴因为她生前顺手点过松节油而丝滑无声。工作台上的草纸堆依然像只鸟窝，旁边的开口扳手与三角钢锉却照着马洛师傅的规矩按号擦油挂得笔直，炭盆边的小陶碗里还放着几颗生栗子。玩家可带走整套工具、留在原处、直接跳过继续干活，或静默关闭后续所有哀悼追忆。",
       "keepsake_prop_id": "prop.ember_wrench_kit",
       "unfinished_promises_handling_zh": "折叠小推车与安全停机杆的铅笔草图保留在工作台一角，不包含任何亡后新添字句；涉及艾姆柏的跨同伴支线已无缝切换至艾莉娅与莉拉的独立工匠草图兜底路线。",
       "opt_out_refusal_allowed": true,
@@ -912,17 +912,17 @@
           "state": "permanently_dead"
         }
       ],
-      "outcome_or_purpose": "莉拉主纪念仪式（精确对齐 scenario_runner.py）：安放熄灭失光的青蓝星晶立方、细羽蕨叶与空铜牌；绝对执行 strict_no_posthumous_leak，永不借遗物、星图或幸存者猜测泄露其个人秘密。",
+      "outcome_or_purpose": "莉拉主纪念仪式（精确对齐 scenario_runner.py）：安放熄灭失光的青蓝星晶立方、细羽蕨叶与空铜牌；支持无负罪感跳过并在拒绝选择中显式写入规范旗标 flag.mort.grief_callbacks_opted_out（与 dialogue/、dynamic/ 共享），绝对执行 strict_no_posthumous_leak，永不泄露其个人秘密。",
       "source_of_truth": {
         "authority": "authored_static_canon",
         "epistemic_layer": "save_observed",
         "persistence_store": "neoforge_saved_data",
         "llm_may_mutate_state": false,
-        "notes": "与 scenario_runner.py Suite 4 严格同 ID（mort.memorial.lyra_star_cairn）；若莉拉永久阵亡，严禁泄露任何未解锁的 author_only 个人身世与星图扉页秘密。"
+        "notes": "与 scenario_runner.py Suite 4 严格同 ID（mort.memorial.lyra_star_cairn）；立碑写 flag.mort.lyra.memorial_placed=true，跳过仪式写 flag.mort.lyra.ritual_opted_out=true，停用追忆选项显式写 flag.mort.grief_callbacks_opted_out=true（默认 false，与 dialogue/、dynamic/ 共享）；严禁泄露未解锁的 author_only 秘密。"
       },
       "fallback": {
         "mode": "portable_prop_or_letter",
-        "behavior": "若身处末地/险地或玩家不愿立石，可通过 prop.memorial_keepsake_case 妥善收存熄光星晶与合扣册子，或完全无负罪感拒绝哀悼仪式。",
+        "behavior": "若身处末地/险地或玩家不愿立石，可通过 prop.memorial_keepsake_case 妥善收存熄光星晶与合扣册子，或无负罪感拒绝哀悼仪式（emit flag.mort.lyra.ritual_opted_out=true）并可选静默关闭后续哀悼追忆（emit flag.mort.grief_callbacks_opted_out=true）。",
         "fallback_ref_id": null,
         "fallback_line_zh": "熄灭微光的青蓝星晶与彻底合扣的厚皮簿子已静默封入便携遗物纪念匣；不举行仪式亦无任何惩罚。",
         "offline_safe": true
@@ -939,7 +939,7 @@
         "requires_explicit_disclosure": true
       },
       "companion_id": "char.lyra",
-      "memorial_ritual_zh": "在高地避风石台或营地石角垒起一小座端正的石堆，挂上无字空铜牌，摆放两块干火石、一小撮粗盐、那枚已彻底熄光不再悬浮的青蓝星晶立方，以及她帽带里常夹着的一片细羽蕨叶。严守不撬私物之戒，不对她生前未言明的过往做任何臆测；玩家可随时无负罪感拒绝或跳过此仪式。",
+      "memorial_ritual_zh": "在高地避风石台或营地石角垒起一小座端正的石堆，挂上无字空铜牌，摆放两块干火石、一小撮粗盐、那枚已彻底熄光不再悬浮的青蓝星晶立方，以及她帽带里常夹着的一片细羽蕨叶。严守不撬私物之戒，不对她生前未言明的过往做任何臆测；玩家可随时无负罪感跳过此仪式，或同时静默关闭后续所有哀悼追忆。",
       "keepsake_prop_id": "prop.lyra_star_crystal",
       "unfinished_promises_handling_zh": "莉拉的自书星图册自确认永久阵亡当刻即永久停笔合扣，绝不自动翻页或浮字，绝不泄露任何生前未公开的身世真相或扉页休眠协议。世界主线第六章无风之镜直接绕过活体专属交叉节点衔接至第七章营地夜议，依靠六证链与公共换算简表公平收束，不阻塞任何结局。",
       "opt_out_refusal_allowed": true,
@@ -1011,17 +1011,17 @@
           ]
         }
       ],
-      "outcome_or_purpose": "莉拉阵亡后首次重返旧营地石桌：雨暮下并排的两只旧铁皮杯、普通压叶夹与永久合扣沉静的自书星图册（严格零泄密、零亡者新声）。",
+      "outcome_or_purpose": "莉拉阵亡后首次重返旧营地石桌：雨暮下并排的两只旧铁皮杯、普通压叶夹与永久合扣沉静的自书星图册（严格零泄密、零亡者新声，并支持无负罪感跳过及显式写入规范旗标 flag.mort.grief_callbacks_opted_out）。",
       "source_of_truth": {
         "authority": "authored_static_canon",
         "epistemic_layer": "save_observed",
         "persistence_store": "neoforge_saved_data",
         "llm_may_mutate_state": false,
-        "notes": "仅在玩家于莉拉阵亡后首次重返雨棚石桌时触发一次，完成后置 flag.mort.lyra.homecoming_visited=true；严禁露出未解锁的个人秘密。"
+        "notes": "仅在玩家于莉拉阵亡后首次重返雨棚石桌时触发一次，完成后置 flag.mort.lyra.homecoming_visited=true；拒绝/停用选择可显式写入 flag.mort.lyra.ritual_opted_out=true 及规范旗标 flag.mort.grief_callbacks_opted_out=true（默认 false，与 dialogue/、dynamic/ 共享）；严禁露出个人秘密。"
       },
       "fallback": {
         "mode": "portable_prop_or_letter",
-        "behavior": "若旧营地石桌不存在，可在雨暮营火旁或检视封存的 prop.lyra_self_writing_atlas 时静默触发，且绝不泄露任何私密条目。",
+        "behavior": "若旧营地石桌不存在，可在雨暮营火旁或检视封存的 prop.lyra_self_writing_atlas 时静默触发，支持随时跳过并可选显式写入 flag.mort.grief_callbacks_opted_out=true 停用后续哀悼追忆，且绝不泄露私密条目。",
         "fallback_ref_id": null,
         "fallback_line_zh": "两只磕了小沿的旧铁皮杯静静摆在石桌上，合拢的厚棕皮星图册铜扣紧闭，只留生前已公开的寻常路记。",
         "offline_safe": true
@@ -1038,7 +1038,7 @@
         "requires_explicit_disclosure": true
       },
       "companion_id": "char.lyra",
-      "memorial_ritual_zh": "细雨敲打避雨棚木檐，石桌上还并排放着两只旧铁皮茶杯，其中一只落了极淡的灰；普通木板压叶夹旁扣着彻底停笔的厚棕皮星图册，只保留生前已经公开的地形线，再无半分青墨渗出。玩家可收妥册子与茶杯、倒一杯热茶独自听雨，或直接跳过离去。",
+      "memorial_ritual_zh": "细雨敲打避雨棚木檐，石桌上还并排放着两只旧铁皮茶杯，其中一只落了极淡的灰；普通木板压叶夹旁扣着彻底停笔的厚棕皮星图册，只保留生前已经公开的地形线，再无半分青墨渗出。玩家可收妥册子与茶杯、倒一杯热茶独自听雨，或直接跳过离去并可选静默关闭后续所有哀悼追忆。",
       "keepsake_prop_id": "prop.lyra_self_writing_atlas",
       "unfinished_promises_handling_zh": "厚棕皮星图册在失去主人后彻底成为一本普通静默皮面簿，绝不自动补全六年前的空白，也不弹出任何隐藏扉页或遗书谜底；涉及莉拉的跨同伴观测支线改由生者按诚实虚线独立收尾。",
       "opt_out_refusal_allowed": true,
@@ -1373,7 +1373,7 @@
         "mode": "deterministic_local_action",
         "behavior": "区块卸载瞬间挂起刻递减并写入持久化快照；重新加载区块或读档后按原样剩余刻数继续。",
         "fallback_ref_id": null,
-        "fallback_line_zh": "同伴所在区块已安全挂起，重载区块或重读存档后将精确恢复原有状态与剩余倒计时。",
+        "fallback_line_zh": "同伴所在区块已安全挂起，重载区块或重新载入当前世界后将精确恢复原有状态与剩余倒计时。",
         "offline_safe": true
       },
       "cost_class": "local_zero_cost",
@@ -1537,7 +1537,7 @@
         "mode": "deterministic_local_action",
         "behavior": "若同伴不在阵亡账本中则安全重建为 at_camp 并保全最近有效背包快照；若已在阵亡账本中则维持 permanently_dead 并清理残留幽灵实体。",
         "fallback_ref_id": null,
-        "fallback_line_zh": "检测到异常实体数据，已按本存档持久化账本安全恢复状态（不会误杀生者，也不会静默复活亡者）。",
+        "fallback_line_zh": "检测到异常实体数据，已依当前世界的真实名录安全恢复同行者状态（生者安然归位，逝者维持既定长眠）。",
         "offline_safe": true
       },
       "cost_class": "local_zero_cost",
@@ -1647,7 +1647,7 @@
         "mode": "deterministic_local_action",
         "behavior": "离线时由本地难度状态机按当前难度确定性流转，零云端参与。",
         "fallback_ref_id": null,
-        "fallback_line_zh": "同伴在战斗中遭受致命打击，已按本存档难度规则结算。",
+        "fallback_line_zh": "同伴在战斗中遭受致命打击，已依当前世界的生存规则结算。",
         "offline_safe": true
       },
       "cost_class": "local_zero_cost",
@@ -1665,7 +1665,7 @@
       "fault_category": "legitimate_combat_damage",
       "is_unfair_engine_fault": false,
       "resolution_policy": "apply_normal_difficulty_rules",
-      "distinction_from_player_risk_zh": "明确属于玩家主动参与的真实战斗风险（寻路有效、区块正常、无传送门同步故障、无服务端卡顿停顿）；按本存档事先披露的难度规则公平承担后果，保障冒险与极限模式的真实重量。",
+      "distinction_from_player_risk_zh": "明确属于玩家主动参与的真实战斗风险（寻路有效、区块正常、无传送门同步故障、无服务端卡顿停顿）；按当前世界事先披露的难度规则公平承担后果，保障冒险与极限模式的真实重量。",
       "expected_state_after_recovery": "downed",
       "automated_test_assertions": [
         "casual + legitimate_combat_damage -> recovering_at_camp",
@@ -1693,7 +1693,7 @@
           "value": true
         }
       ],
-      "outcome_or_purpose": "界定合法环境险境致命伤：玩家主导深入岩浆、深井落石、高崖坠落、水下溺亡或已收到实证警示的模组陷阱导致同伴归零，按本存档难度正常结算。",
+      "outcome_or_purpose": "界定合法环境险境致命伤：玩家主导深入岩浆、深井落石、高崖坠落、水下溺亡或已收到实证警示的模组陷阱导致同伴归零，按当前世界（per-save）难度正常结算。",
       "source_of_truth": {
         "authority": "local_game_deterministic",
         "epistemic_layer": "public_canon",
@@ -1705,7 +1705,7 @@
         "mode": "deterministic_local_action",
         "behavior": "离线由本地状态机直接判定环境风险归因并执行三级岸沿锚定与存档难度流转。",
         "fallback_ref_id": null,
-        "fallback_line_zh": "同伴在险恶地形中受创倒下，已按本存档难度规则结算。",
+        "fallback_line_zh": "同伴在险恶地形中受创倒下，已依当前世界的生存规则结算。",
         "offline_safe": true
       },
       "cost_class": "local_zero_cost",
@@ -1824,7 +1824,7 @@
         "mode": "deterministic_local_action",
         "behavior": "倒计时归零当刻原子性提交 permanently_dead、写入去重账本、移交装备并关闭新鲜语音通道，零云端依赖。",
         "fallback_ref_id": null,
-        "fallback_line_zh": "救援倒计时已尽，同伴在本存档永久长眠。装备已安全移交，传讯呼号永久静默。",
+        "fallback_line_zh": "救援倒计时已尽，同伴已在这段旅程中永久长眠。随身装备已安全移交，传讯呼号自此静默。",
         "offline_safe": true
       },
       "cost_class": "local_zero_cost",

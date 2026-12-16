@@ -25,6 +25,8 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +51,7 @@ public final class AriaBridgeService implements DialogueActionPort {
     private final NativeTurnRuntimePort nativeRuntime;
     private final EventCoalescer eventCoalescer;
     private final ThreadPoolExecutor backgroundExecutor;
+    private final ScheduledThreadPoolExecutor lifecycleTimeoutScheduler;
 
     private volatile GameThreadBridge gameBridge;
     private volatile DialogueUiCallback uiCallback;
@@ -67,11 +70,13 @@ public final class AriaBridgeService implements DialogueActionPort {
         final String playerMessage;
         final AllowedActionType directLocalAction;
         final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final AtomicBoolean timedOut = new AtomicBoolean(false);
         final AtomicBoolean nativeCancelDispatched = new AtomicBoolean(false);
         final AtomicBoolean terminalDelivered = new AtomicBoolean(false);
         volatile String cancelReason = "";
         volatile CompletableFuture<?> inFlightFuture;
         volatile NativeTurnHandle nativeHandle;
+        volatile ScheduledFuture<?> lifecycleTimeoutTask;
 
         ActiveTurn(
                 String requestId,
@@ -144,6 +149,13 @@ public final class AriaBridgeService implements DialogueActionPort {
                 factory,
                 new ThreadPoolExecutor.AbortPolicy());
         this.backgroundExecutor.allowCoreThreadTimeOut(true);
+        ThreadFactory timeoutFactory = runnable -> {
+            Thread thread = new Thread(runnable, "aria-bridge-timeout");
+            thread.setDaemon(true);
+            return thread;
+        };
+        this.lifecycleTimeoutScheduler = new ScheduledThreadPoolExecutor(1, timeoutFactory);
+        this.lifecycleTimeoutScheduler.setRemoveOnCancelPolicy(true);
     }
 
     private static NativeTurnRuntimePort validateNativeRuntime(NativeTurnRuntimePort nativeRuntime) {
@@ -442,6 +454,7 @@ public final class AriaBridgeService implements DialogueActionPort {
             }
         }
         backgroundExecutor.shutdownNow();
+        lifecycleTimeoutScheduler.shutdownNow();
     }
 
     private String sendMessageNative(
@@ -449,6 +462,20 @@ public final class AriaBridgeService implements DialogueActionPort {
         ActiveTurn turn = new ActiveTurn(requestId, session, trimmed, null);
         activeTurn.set(turn);
         notifyUi(cb -> cb.onPendingChanged(true, requestId));
+
+        long timeoutMs = Math.max(1L, nativeRuntime.defaultTimeoutMs());
+        try {
+            turn.lifecycleTimeoutTask = lifecycleTimeoutScheduler.schedule(
+                    () -> handleNativeLifecycleTimeout(turn),
+                    timeoutMs,
+                    TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException ex) {
+            if (activeTurn.compareAndSet(turn, null) && turn.terminalDelivered.compareAndSet(false, true)) {
+                notifyUi(cb -> cb.onPendingChanged(false, null));
+                notifyUi(cb -> cb.onError(turn.requestId, "bridge_stopped", "Aria 服务桥已停止。"));
+            }
+            return requestId;
+        }
 
         GameThreadBridge bridge = this.gameBridge;
         CompletableFuture<MainHandCaptureResult> captureFuture;
@@ -465,7 +492,8 @@ public final class AriaBridgeService implements DialogueActionPort {
         }
 
         turn.inFlightFuture = captureFuture;
-        if (turn.cancelled.get()) {
+        if (turn.cancelled.get() || turn.timedOut.get()) {
+            cancelLifecycleTimeout(turn);
             captureFuture.cancel(true);
             return requestId;
         }
@@ -480,6 +508,41 @@ public final class AriaBridgeService implements DialogueActionPort {
             dispatchTurnNative(turn, effectiveCapture, detailRequested);
         });
         return requestId;
+    }
+
+    private void handleNativeLifecycleTimeout(ActiveTurn turn) {
+        if (turn.cancelled.get() || !turn.timedOut.compareAndSet(false, true)) {
+            return;
+        }
+        cancelLifecycleTimeout(turn);
+        if (!activeTurn.compareAndSet(turn, null)) {
+            return;
+        }
+        if (!turn.terminalDelivered.compareAndSet(false, true)) {
+            return;
+        }
+        cancelNativeHandleOnce(turn, "timeout");
+        CompletableFuture<?> future = turn.inFlightFuture;
+        if (future != null) {
+            future.cancel(true);
+        }
+        SessionContext currentSession = activeSession.get();
+        if (currentSession == null || !currentSession.equals(turn.session)) {
+            notifyUi(cb -> cb.onPendingChanged(false, null));
+            return;
+        }
+        notifyUi(cb -> cb.onPendingChanged(false, null));
+        notifyUi(cb -> cb.onError(turn.requestId, "timeout", "请求超时（等待采集或推理超过时限），已安全取消，请稍后重试。"));
+    }
+
+    private static void cancelLifecycleTimeout(ActiveTurn turn) {
+        if (turn == null) {
+            return;
+        }
+        ScheduledFuture<?> task = turn.lifecycleTimeoutTask;
+        if (task != null) {
+            task.cancel(false);
+        }
     }
 
     private void dispatchTurnNative(
@@ -581,6 +644,7 @@ public final class AriaBridgeService implements DialogueActionPort {
         if (!turn.terminalDelivered.compareAndSet(false, true)) {
             return;
         }
+        cancelLifecycleTimeout(turn);
         notifyUi(cb -> cb.onPendingChanged(false, null));
 
         if (nativeRuntime.mode() == NativeRuntimeMode.JAVA_OFFLINE_TEST) {
@@ -607,9 +671,11 @@ public final class AriaBridgeService implements DialogueActionPort {
     private void handleNativeTurnFailure(ActiveTurn turn, Throwable rawErr) {
         Throwable unwrapped = unwrap(rawErr);
         if (turn.cancelled.get()
+                || turn.timedOut.get()
                 || unwrapped instanceof java.util.concurrent.CancellationException
                 || (unwrapped instanceof NativeTurnException nte
                         && "cancelled".equalsIgnoreCase(nte.errorCode()))) {
+            cancelLifecycleTimeout(turn);
             if (activeTurn.compareAndSet(turn, null)) {
                 notifyUi(cb -> cb.onPendingChanged(false, null));
             }
@@ -617,6 +683,7 @@ public final class AriaBridgeService implements DialogueActionPort {
         }
         SessionContext currentSession = activeSession.get();
         if (currentSession == null || !currentSession.equals(turn.session)) {
+            cancelLifecycleTimeout(turn);
             if (activeTurn.compareAndSet(turn, null)) {
                 notifyUi(cb -> cb.onPendingChanged(false, null));
             }
@@ -628,7 +695,7 @@ public final class AriaBridgeService implements DialogueActionPort {
         if (!turn.terminalDelivered.compareAndSet(false, true)) {
             return;
         }
-        notifyUi(cb -> cb.onPendingChanged(false, null));
+        cancelLifecycleTimeout(turn);
 
         String errorCode;
         String userMessage;
@@ -644,12 +711,29 @@ public final class AriaBridgeService implements DialogueActionPort {
         }
 
         if ("live_provider_not_configured".equals(errorCode)) {
-            updateConnectionState(ConnectionState.DEGRADED, "纯 Java 正式模式（J2 接入云端模型）");
+            updateConnectionState(ConnectionState.DEGRADED, "纯 Java 正式模式（尚未配置云端模型）");
+        } else if ("missing_api_key".equals(errorCode)
+                || "auth_failed".equals(errorCode)
+                || "invalid_configuration".equals(errorCode)) {
+            updateConnectionState(ConnectionState.DEGRADED, userMessage);
         }
 
         String finalCode = errorCode;
         String finalMsg = userMessage;
+        notifyUi(cb -> cb.onPendingChanged(false, null));
         notifyUi(cb -> cb.onError(turn.requestId, finalCode, finalMsg));
+    }
+
+    /**
+     * Synchronizes native connection badge state after in-game cloud settings are saved or cleared.
+     */
+    public void syncNativeConnectionState(ConnectionState state, String detail) {
+        if (nativeRuntime == null || state == null) {
+            return;
+        }
+        if (activeSession.get() != null) {
+            updateConnectionState(state, detail == null ? "" : detail);
+        }
     }
 
     private void updateNativeConnectionState() {
@@ -1021,6 +1105,7 @@ public final class AriaBridgeService implements DialogueActionPort {
         }
         existing.cancelReason = reason == null ? "cancelled" : reason;
         existing.cancelled.set(true);
+        cancelLifecycleTimeout(existing);
 
         if (nativeRuntime != null) {
             if (existing.nativeHandle != null) {
@@ -1123,6 +1208,7 @@ public final class AriaBridgeService implements DialogueActionPort {
     private boolean isTurnStillActive(ActiveTurn turn) {
         SessionContext current = activeSession.get();
         return !turn.cancelled.get()
+                && !turn.timedOut.get()
                 && activeTurn.get() == turn
                 && current != null
                 && current.equals(turn.session);

@@ -1,6 +1,6 @@
 # Aria Narrative-v1 Offline Validation Report (`PASS`)
 
-- **Timestamp (UTC)**: `2026-12-15T14:07:46Z`
+- **Timestamp (UTC)**: `2026-12-16T06:08:21Z`
 - **Command**: `.venv/bin/python design/narrative-v1/validation/run_validation.py --mode full`
 - **Mode**: `full` (requested: `full`)
 - **Exit Code**: `0`
@@ -15,18 +15,24 @@
 | Production Content Schema Validation | PASS | 27 file(s) checked, 0 error(s) |
 | Production Graph/State/Safety/Privacy | PASS | 1417 record(s), 0 error(s), 0 warning(s), 0 deferred cross-wave ref(s) |
 | Positive Mini-Corpus Graph/State Fixture | PASS | 8 record(s), 0 error(s) |
-| Deliberately Broken Negative Fixtures | PASS | 17/17 defect fixture(s) caught |
-| Executable Acceptance Suites (1-6) | PASS | 68/68 deterministic cases passed |
+| Deliberately Broken Negative Fixtures | PASS | 21/21 defect fixture(s) caught |
+| Executable Acceptance Suites (1-6) | PASS | 75/75 deterministic cases passed |
 
 ## 1b. Wave 5 Cross-Domain Deep Audit Summary
 
 | Cross-Domain Audit | Status | Metrics |
 |---|---|---|
-| Per-Companion Dialogue Quality | PASS | aria=179(sil:12), ember=181(sil:10), lyra=182(sil:11); clichés=0, bubble_violations=0 |
+| Per-Companion Dialogue Quality | PASS | aria=179(sil:12,——:3/170), ember=181(sil:10,——:5/172), lyra=182(sil:11,——:6/173); clichés=0, bubble_violations=0, em_dash_violations=0 |
 | Animations <-> Audio Hit-Point Sync | PASS | 82 anims, 64 cues, 115 fwd / 87 rev links, 0 error(s) |
 | Interactions <-> Life Separation | PASS | 114 inter, 117 life, overlap=0, 0 error(s) |
 | Dynamic Zero-Mod & Epistemic Provenance | PASS | 52 templates, 52 memory callbacks, 0 error(s) |
 | PLAYABLE_SLICE.md ID & Beat Sync | PASS | 109 expanded IDs (0 missing), 27 beat timestamps verified |
+| Prologue 360/13 & 360/12 Spoiler Guard | PASS | 16 prologue node(s) checked, 0 error(s) |
+| Player-Facing Fourth-Wall Jargon Guard | PASS | 3309 field(s) checked, 0 error(s) |
+| Canonical Grief Opt-Out Cross-Module Parity | PASS | deprecated=0, mort=6, dlg=16(multi=True), dyn=7, 0 error(s) |
+| Adapter Mapping (v1.3.0-java-j1 & v1.2.0) | PASS | target=1.3.0-java-j1, J1=5/5, v1.2.0=1/1, 0 error(s) |
+| Companion Prompts Author-Only Secret Guard | PASS | 9 file(s) checked (0 missing), 0 error(s) |
+| Companion PromptLoader 8000-Char Budget Guard | PASS | aria=7492/8000, ember=7521/8000, lyra=7993/8000 (4 skills, 0 truncated), 0 error(s) |
 
 ## 2. Production Defects Found
 
@@ -53,6 +59,10 @@
 | `neg_15_dialogue_cliche_and_bubble.json` | `graph_and_state` | `banned_assistant_cliche, dead_speaker_allowed, overhead_bubble_violation` | CAUGHT | Fresh dialogue line 'dlg.aria.cliche_bubble_and_dead_override' for 'char.aria' permits dead speaker |
 | `neg_16_dynamic_mod_gate_and_provenance.json` | `graph_and_state` | `dynamic_hard_mod_gate, dynamic_invents_unrecorded_details, dynamic_missing_absent_disclosure_guard, dynamic_non_save_observed_provenance, dynamic_requires_third_party_mod` | CAUGHT | Dynamic record 'dyn.tpl.illegal_mod_lockin' has hard third-party mod gate mod_present(expected=true) |
 | `neg_17_slice_missing_id.md` | `slice_integrity` | `slice_beat_timestamp_mismatch, slice_missing_id` | CAUGHT | ID 'anim.fake.missing_pose' cited in neg_17_slice_missing_id.md does not exist in production JSON corpus |
+| `neg_18_corpus_invariants_and_emdash.json` | `graph_and_state` | `deprecated_grief_opt_out_flag, dialogue_em_dash_overuse, missing_canonical_grief_opt_out_gate, missing_cross_module_grief_opt_out, player_facing_fourth_wall_jargon, prologue_math_spoiler_leak` | CAUGHT | Companion char.ember dialogue bank uses em-dash '——' in 3/6 (50.0%) line_zh entries, exceeding <=10% cadence t |
+| `neg_19_adapter_mapping_missing_j1.json` | `adapter_mapping_coverage` | `adapter_mapping_missing_j1_symbols, adapter_mapping_missing_j1_version, adapter_mapping_missing_v12_symbols, adapter_mapping_missing_v12_version` | CAUGHT | adapter_mapping.json must declare target_runtime_contract_version='1.3.0-java-j1' and list it in backward_comp |
+| `neg_20_prompt_author_only_secret_leak.md` | `prompt_secret_scan` | `prompt_author_only_secret_leak` | CAUGHT | Prompt neg_20_prompt_author_only_secret_leak.md leaks author_only secret (world_secret_id: 'world.secret.lyra_ |
+| `neg_21_prompt_budget_overflow.md` | `prompt_budget_guard` | `prompt_budget_overflow` | CAUGHT | Prompt fixture neg_21_prompt_budget_overflow.md overflows PromptLoader(4 skills, max_chars=8000): raw=8838 cha |
 
 ## 4. Executable Acceptance Suites (ACCEPTANCE.md 1-6)
 
@@ -64,7 +74,7 @@
 | `suite_4_mortality_survival_and_faults` | 13 | 0 | 13 |
 | `suite_5_epistemic_and_cross_save` | 6 | 0 | 6 |
 | `suite_6_runtime_budget_and_offline` | 7 | 0 | 7 |
-| `suite_7_live_production_traversal` | 12 | 0 | 12 |
+| `suite_7_live_production_traversal` | 19 | 0 | 19 |
 
 ## 5. Modeled Inference Call Budget Table (Non-Measured Architectural Bounds)
 
@@ -120,8 +130,8 @@
 - Dead-speaker fresh-line suppression, private-confession banter isolation, and epistemic layer separation
 - Unique inventory counts excluding exact duplicates and cosmetic parameter swaps
 - Deterministic state-traversal over all 6 ACCEPTANCE.md suites (56 modeled test cases)
-- Wave 5 live production-corpus traversal directly over prologue_quests.json, world_chapters.json (all 8 party-subset endings 8x8 predicate matrix), personal_chapters.json (Ch.4 refusal/interruption/return convergence & Ch.8 equal-tier reward parity), side_quests.json, and dead-Lyra zero posthumous leak checks (12 live traversal cases)
-- Wave 5 cross-domain audits: per-companion dialogue unique counts (>=150/char, silence beats, banned cliché scan, <=48-char single-line bubbles), bidirectional animations<->audio_cues hit-point symmetry, interactions<->life separation & build/storage non-mutation, dynamic zero-mod & save_observed provenance, and PLAYABLE_SLICE.md brace-expanded ID & beat-timestamp integrity
+- Wave 5 live production-corpus traversal directly over prologue_quests.json, world_chapters.json (all 8 party-subset endings 8x8 predicate matrix), personal_chapters.json (Ch.4 refusal/interruption/return convergence & Ch.8 equal-tier reward parity), side_quests.json, dead-Lyra zero posthumous leak checks, and closed post-review invariants + PromptLoader 8000-char budget guard (19 live traversal cases)
+- Wave 5 cross-domain & post-review audits: per-companion dialogue unique counts (>=150/char, silence beats, <=10% em-dash cadence, banned cliché scan, <=48-char single-line bubbles), prologue 360/13 & 360/12 spoiler guard, player-facing fourth-wall jargon guard, canonical flag.mort.grief_callbacks_opted_out cross-module parity (incl. dlg.multi.silence_after_companion_loss), bidirectional animations<->audio_cues hit-point symmetry, interactions<->life separation & build/storage non-mutation, dynamic zero-mod & save_observed provenance, PLAYABLE_SLICE.md brace-expanded ID & beat-timestamp integrity, adapter_mapping.json v1.3.0-java-j1/v1.2.0 coverage, companion prompts author_only secret scan, and PromptLoader max_chars=8000 4-skill non-truncation budget guard
 
 ### NOT Covered / Requires Live Runtime or Subjective Review
 - Real Minecraft / NeoForge 1.21.1 JVM runtime loading, world generation, entity pathfinding, and chunk-unload physics

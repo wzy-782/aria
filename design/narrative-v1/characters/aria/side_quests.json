@@ -1366,7 +1366,7 @@
           "unavailability_reason": "dead",
           "replacement_actor": "society_letter",
           "replacement_mode": "solo_player_investigation",
-          "replacement_line_zh": "冷灶边刻着“离营留火种与一撮盐”的旧规矩，玩家仍可独自为后来旅人补齐火石。",
+          "replacement_line_zh": "冷灶边刻着“离营留火种与一撮盐”的旧规矩，你独自路过时仍可顺手为后来旅人补齐火石。",
           "preserves_secret_boundaries": true,
           "next_node_override_id": null
         }
@@ -4465,7 +4465,7 @@
         "supported": false,
         "detection_predicates": [],
         "skip_to_node_id": null,
-        "acknowledgment_line_zh": "现场方案对比须由玩家拍板。",
+        "acknowledgment_line_zh": "现场两套治水法子的取舍，得等你亲眼看后拍板。",
         "idempotent_effects": []
       },
       "next_ids": [
@@ -5211,7 +5211,7 @@
           "unavailability_reason": "dead",
           "replacement_actor": "world.faction.seam_caravans",
           "replacement_mode": "solo_player_investigation",
-          "replacement_line_zh": "拾缝商队老验货人顺口提醒独行玩家别买那枚锅盖改的假方位环。",
+          "replacement_line_zh": "拾缝商队老验货人摆手一笑，提醒独行旅人别买那枚锅盖改的假方位环。",
           "preserves_secret_boundaries": true,
           "next_node_override_id": null
         }
@@ -5720,7 +5720,7 @@
         "supported": false,
         "guilt_free": true,
         "postponement_line_zh": "已归档，无需滞留。",
-        "camp_or_journal_reminder_zh": "艾莉娅支线手记已归档。",
+        "camp_or_journal_reminder_zh": "艾莉娅的野外手记已归档。",
         "resume_predicates": [],
         "next_node_id": null
       },
@@ -5746,7 +5746,7 @@
         "supported": false,
         "detection_predicates": [],
         "skip_to_node_id": null,
-        "acknowledgment_line_zh": "终结归档节点直接完成。",
+        "acknowledgment_line_zh": "手记折页已归入行囊。",
         "idempotent_effects": []
       },
       "next_ids": [],

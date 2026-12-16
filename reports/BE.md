@@ -170,3 +170,108 @@ if (config.runtimeMode().isNativeJava()) {
   - End-to-end wiring inside `McRegistrationHooks` + `AriaBridgeService` + `DialogueViewState` (Lead integration & QA verification).
   - Real Minecraft JAR build / `runGameTestServer` regression after Lead wiring.
   - Real cloud LLM providers and client API key storage (deferred to J2; J1 intentionally remains offline/fail-closed).
+
+
+---
+
+# J2 Pure-Java Cloud LLM Integration Update (`v1.4.0-java-j2`)
+
+- **Role**: BE (`j2-be` — Pure-Java cloud LLM runtime, provider, credential store & config manager)
+- **Contract revision**: `v1.4.0-java-j2` (`docs/j2_contract.md`)
+- **Status**: Implemented & verified via JDK 21 JUnit 5 (`36/36` passing against local loopback `127.0.0.1` `HttpServer` mocks; zero external dependencies, zero `.env` / real API key access, zero real network traffic)
+
+## Changed Paths (Exclusive J2 BE Scope Only)
+
+- `mod/src/main/java/com/aria/companion/providers/SecretRedactor.java` (new)
+- `mod/src/main/java/com/aria/companion/providers/SessionCredentialStore.java` (new)
+- `mod/src/main/java/com/aria/companion/providers/OpenAiCompatibleCloudProvider.java` (new)
+- `mod/src/main/java/com/aria/companion/providers/CloudConfigManager.java` (new)
+- `mod/src/main/java/com/aria/companion/runtime/JavaTurnRuntime.java` (incremental: dynamic `LongSupplier timeoutMsSupplier` & `forLiveCloud(NativeModelProvider, LongSupplier)`; 100% J1 backward-compatible)
+- `mod/src/test/java/com/aria/companion/providers/SecretRedactorTest.java` (new)
+- `mod/src/test/java/com/aria/companion/providers/SessionCredentialStoreTest.java` (new)
+- `mod/src/test/java/com/aria/companion/providers/OpenAiCompatibleCloudProviderTest.java` (new)
+- `mod/src/test/java/com/aria/companion/providers/CloudConfigManagerTest.java` (new)
+- `mod/src/test/java/com/aria/companion/runtime/JavaTurnRuntimeTest.java` (appended J2 dynamic timeout & `forLiveCloud` tests; all 12 J1 tests preserved)
+- `reports/BE.md` (appended J2 section; preserved Stage 0–3 & J1 records)
+
+No shared contracts (`protocol/*`), `AriaConfig.java`, `AriaMod.java`, `AriaClientMod.java`, `McRegistrationHooks.java`, `bridge/`, `game/`, `client/`, `STATUS.md`, `docs/`, or `backend/` files were modified.
+
+## Implemented Components & Security Invariants
+
+1. **`com.aria.companion.providers.SecretRedactor`**:
+   - Pure static redaction helper covering exact known secrets (raw, trimmed, URL-encoded), `Authorization: Bearer|Basic|Token|<raw>`, standalone `Bearer ...`, arbitrary-length `sk-...` (including `sk-proj-...` without mangling words like `task-manager`), `X-Aria-Token`, `X-Api-Key`, URL `user:pass@` userinfo, and `?api_key=` / `?key=` / `?access_token=` / `?token=` query parameters.
+   - Provides `redact(...)`, `redactThrowable(...)`, and `sanitizeUrlForLog(...)`; idempotent across repeated invocations.
+2. **`com.aria.companion.providers.SessionCredentialStore`** (implements `CredentialStorePort`):
+   - Strictly `CredentialStorageMode.SESSION_ONLY` using an in-memory `char[]` buffer wiped with `\0` on overwrite or `clear()`.
+   - Strictly binds credentials via `CloudProviderConfig.normalizeEndpointBindingKey(baseUrl)`: `hasCredentialFor(url)`, `resolveApiKeyFor(url)`, and `maskedPreviewFor(url)` match ONLY when normalized `(scheme, host, effectivePort, path)` keys match; changing endpoints never forwards prior credentials to a new destination.
+   - `maskedPreviewFor(url)` returns only the opaque mask `"••••••••"` (no prefix/suffix exposure); `toString()` never prints credential material.
+3. **`com.aria.companion.providers.OpenAiCompatibleCloudProvider`** (implements `NativeModelProvider`, `isTestProvider() == false`, `modeTag() == "java_live"`):
+   - Built strictly on JDK 21 `java.net.http.HttpClient` (`HTTP_1_1`, `Redirect.NEVER` to block cross-origin `Authorization` forwarding, separate bounded daemon pools for HTTP dispatch and stream reading + 1-thread daemon deadline guard; never blocks game/render threads).
+   - **Pre-validation (zero network calls on failure)**: validates `config.validateForLiveCall()` -> `INVALID_CONFIGURATION`, checks `credentialStore.resolveApiKeyFor(config.baseUrl())` -> `MISSING_CREDENTIALS` (never fabricates replies), respects pre-cancelled `CancellationToken`, and caps outbound JSON payload at `<= 65,536` bytes (`REQUEST_TOO_LARGE`).
+   - **Untrusted input/output framing**: system prompt explicitly marks player messages, item IDs, display names, enchantments, and metadata as untrusted data and limits replies to read-only Simplified Chinese gameplay advice (1–3 sentences unless `detailRequested`). Parses structured `{"dialogue":"...","overhead_bubble":"..."}` (including markdown fenced JSON) or plain text, strips `<think>...</think>` blocks, `§` formatting codes, control characters, and any echoed secrets, and unconditionally enforces `action.type = "NONE"` with `requiresExplicitIntent = true`.
+   - **Bounded streaming & zero-retry classification (`retryCount = 0`)**: reads responses incrementally via `BodyHandlers.ofInputStream()` enforcing `<= 131,072` bytes (`RESPONSE_TOO_LARGE` on both `Content-Length` header and chunked overflow without buffering unbounded responses). Maps `401/403 -> AUTHENTICATION_FAILED`, `429 -> RATE_LIMITED` (0 retries), `5xx -> PROVIDER_ERROR` (0 retries), `3xx -> INVALID_CONFIGURATION` (redirects blocked), `400/404/405/422 -> INVALID_CONFIGURATION` (with redacted `error.message`), `HttpTimeoutException`/stalled-body deadline -> `TIMEOUT`, `IOException`/`ConnectException` -> `NETWORK_ERROR`, bad JSON/missing choices -> `MALFORMED_RESPONSE`, blank/null/`<think>`-only content -> `EMPTY_RESPONSE`. Bidirectional cancellation immediately aborts `HttpClient` futures and closes active streams.
+   - **Exact real usage accounting**: parses `usage.{prompt_tokens,completion_tokens,total_tokens}` plus optional `prompt_tokens_details.cached_tokens` (and `prompt_cache_hit_tokens`) and `completion_tokens_details.reasoning_tokens`. Sets `providerReported = true` iff at least one real numeric metric is reported, leaves absent fields strictly `null` (never fabricated), sets `providerReported = false` when `usage` is absent, and records `inferenceRequests = 1`, `retryCount = 0`.
+   - **Explicit `testConnectionAsync(candidateConfig, candidateApiKeyOrNull)`**: invoked strictly on user action, reuses stored credentials ONLY when already bound to `candidateConfig.baseUrl()`, sends a single `max_tokens: 16` probe without mutating stored credentials, and returns redacted `CloudConnectionTestResult` with latency, resolved model, and real usage.
+4. **`com.aria.companion.providers.CloudConfigManager`** (implements `CloudConnectionTestResult.CloudConfigPort`):
+   - Persists ONLY non-secret fields (`provider_preset`, `base_url`, `model_id`, `timeout_ms`, `max_output_tokens`) atomically to optional `nonSecretConfigFile` (e.g., `<gameDir>/config/aria-cloud.json`), never writing API keys and ignoring any unexpected `api_key` field on load; falls back cleanly to `CloudProviderConfig.defaults()` if missing or corrupted.
+   - Zero startup network calls during construction or reload.
+   - `saveConfiguration(...)` enforces endpoint-change credential wiping when switching `baseUrl` with a blank key; `clearConfiguration()` wipes credentials, resets defaults, and removes persisted file.
+   - Exposes `createRuntime()`, `cloudProvider()`, `credentialStore()`, and `shutdown()` for clean Lead integration.
+5. **`com.aria.companion.runtime.JavaTurnRuntime`**:
+   - Added `LongSupplier timeoutMsSupplier` constructors and `forLiveCloud(NativeModelProvider, LongSupplier)` / `forLiveCloud(NativeModelProvider, long)` factories while retaining 100% backward compatibility with all J1 constructors, fail-closed `JAVA_LIVE` protection against test providers, and zero network/secret references in `JavaTurnRuntime.java`.
+   - `defaultTimeoutMs()` and `submitTurn(...)` dynamically read the configured timeout with safe `FALLBACK_TIMEOUT_MS` (`28,000 ms`) fallback.
+
+## Exact Commands Run & Test Outcomes
+
+1. `flock /tmp/aria_j2_gradle.lock bash -c 'cd /home/wangziyi_google_com/aria/mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew test --tests "com.aria.companion.providers.*" --tests "com.aria.companion.runtime.*" --rerun-tasks --no-daemon'`
+   - **Outcome**: `BUILD SUCCESSFUL in 16s` — **36/36 tests passed** (`0` failures, `0` errors, `0` skipped):
+     - `SecretRedactorTest`: `3/3` passed
+     - `SessionCredentialStoreTest`: `2/2` passed
+     - `OpenAiCompatibleCloudProviderTest`: `9/9` passed (structured JSON & full usage, plain text/empty hand/unknown & partial usage, missing key/invalid config/endpoint switch/oversized request with 0 HTTP calls, 401/403/429/500/503/404 zero retries + secret redaction, 302 redirect blocking, malformed JSON/empty/think-only/Content-Length & chunked >128KB response abort, header & stalled-body timeout + pre/mid-flight cancel + unreachable port network error, explicit `testConnectionAsync` success/failure/endpoint-binding, source check for zero `.env`/`ARIA_LLM_API_KEY`)
+     - `CloudConfigManagerTest`: `2/2` passed (non-secret-only atomic persistence, zero startup calls, reload session-only isolation, endpoint-switch key wipe, dynamic runtime timeout & live turn, `clearApiKey` & `clearConfiguration`, corrupted JSON fallback & ignoring disk `api_key`)
+     - `OfflineTestModelProviderTest`: `6/6` passed (J1 regression green)
+     - `JavaTurnRuntimeTest`: `14/14` passed (all 12 J1 tests + 2 new J2 dynamic timeout / `forLiveCloud` tests)
+
+## Integration Hooks for Lead (`McRegistrationHooks` & `AriaClientMod`)
+
+No shared contract changes or interface gaps encountered. Recommended Lead wiring:
+
+```java
+// In McRegistrationHooks (common side, zero client imports, zero startup HTTP calls):
+private static volatile CloudConfigManager cloudConfigManager;
+
+public static synchronized CloudConfigManager getOrCreateCloudConfigManager() {
+    if (cloudConfigManager == null) {
+        AriaConfig cfg = AriaConfig.fromEnvironment();
+        Path configFile = resolveClientConfigPath(); // e.g., FMLPaths.CONFIGDIR.get().resolve("aria-cloud.json")
+        cloudConfigManager = new CloudConfigManager(cfg.runtimeMode(), configFile);
+    }
+    return cloudConfigManager;
+}
+
+public static CloudConnectionTestResult.CloudConfigPort getCloudConfigPort() {
+    return getOrCreateCloudConfigManager();
+}
+
+// In createBridgeService(AriaConfig config):
+if (config.runtimeMode() == NativeRuntimeMode.JAVA_LIVE) {
+    CloudConfigManager mgr = getOrCreateCloudConfigManager();
+    return new AriaBridgeService(mgr.createRuntime());
+} else if (config.runtimeMode() == NativeRuntimeMode.JAVA_OFFLINE_TEST) {
+    return new AriaBridgeService(JavaTurnRuntime.forOfflineTest(config.requestTimeoutMs()));
+}
+return new AriaBridgeService(new AriaHttpClient(config));
+
+// In AriaClientMod (Dist.CLIENT):
+UxClientHooks.bindCloudConfigPort(McRegistrationHooks.getCloudConfigPort());
+```
+
+*(Note for `AriaBridgeService`: in `JAVA_LIVE`, `AriaBridgeService.handleNativeTurnFailure` currently sets `ConnectionState.DEGRADED` for `live_provider_not_configured`; Lead may optionally also refresh/align `ConnectionState.DEGRADED` on `missing_api_key` / `auth_failed` and call `cloudConfigManager.shutdown()` on mod/client lifecycle exit to wipe session memory immediately.)*
+
+## Verified vs. Unverified Scope
+
+- **Verified locally (automated JDK 21 JUnit 5 + local `127.0.0.1` `HttpServer`)**: `SecretRedactor`, `SessionCredentialStore`, `OpenAiCompatibleCloudProvider`, `CloudConfigManager`, `JavaTurnRuntime` dynamic timeout & `forLiveCloud`, and J1 `OfflineTestModelProvider` backward compatibility.
+- **Not verified by BE (owned by Lead / QA / explicit future opt-in live test)**:
+  - Lead wiring inside `McRegistrationHooks`, `AriaClientMod`, and full `AriaBridgeService` + `SettingsViewState` end-to-end integration.
+  - Full mod JAR build, `runGameTestServer`, and QA black-box suite (`J2CloudIntegrationBlackBoxTest`).
+  - Real paid external HTTPS endpoints (OpenAI / DeepSeek live APIs — explicitly prohibited without separate user authorization).

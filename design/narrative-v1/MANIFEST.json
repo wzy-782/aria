@@ -2,8 +2,8 @@
   "project": "Aria | 星图协会 · 遗境图鉴",
   "package": "design/narrative-v1",
   "schema_version": "1.0.0",
-  "schema_refinement": "1.0.2",
-  "generated_utc": "2026-12-15T14:07:37Z",
+  "schema_refinement": "1.0.2 (runtime mapping 1.0.3 aligned to v1.3.0-java-j1 & v1.2.0)",
+  "generated_utc": "2026-12-16T06:08:28Z",
   "coordinator": {
     "role": "@creative-director",
     "board_handle": "coordinator"
@@ -18,14 +18,14 @@
     "command": ".venv/bin/python design/narrative-v1/validation/run_validation.py --mode full --verbose",
     "exit_code": 0,
     "overall_passed": true,
-    "timestamp_utc": "2026-12-15T14:07:22Z",
+    "timestamp_utc": "2026-12-16T06:08:21Z",
     "schemas_checked": 12,
     "production_json_files": 27,
     "total_raw_records": 1417,
     "total_unique_records": 1417,
     "total_excluded_duplicates": 0,
-    "negative_fixtures_caught": "17/17",
-    "acceptance_cases_passed": "68/68",
+    "negative_fixtures_caught": "21/21",
+    "acceptance_cases_passed": "75/75",
     "by_category": {
       "animations": {
         "raw_count": 82,
@@ -186,32 +186,36 @@
   "review_closure": {
     "narrative_qa": {
       "initial_defects": 1,
+      "wave7_guardrails_added": 4,
       "resolved": 1,
       "status": "PASS (exit=0)"
     },
     "gameplay_reviewer": {
       "initial_defects": 12,
-      "resolved": 12,
+      "resume_audit_additions": 1,
+      "resolved": 13,
       "open": 0
     },
     "immersion_reviewer": {
       "initial_defects": 10,
-      "resolved": 10,
+      "resume_audit_additions": 1,
+      "resolved": 11,
       "open": 0
     },
     "creative_critic": {
       "initial_defects": 21,
       "retest_additions": 2,
-      "resolved": 23,
+      "resume_audit_additions": 1,
+      "resolved": 24,
       "open": 0,
       "blind_test_set_a": "21/24 (prop-free 2/5)",
       "blind_test_set_b": "23/24 (prop-free 13/14; primed AI audit caveat noted)"
     },
-    "total_resolved": "46/46"
+    "total_resolved": "48/48"
   },
   "artifact_totals": {
-    "file_count": 136,
-    "total_bytes": 10020171
+    "file_count": 140,
+    "total_bytes": 10211672
   },
   "files": [
     {
@@ -223,26 +227,26 @@
     {
       "path": "design/narrative-v1/DECISIONS.md",
       "owner": "@creative-director",
-      "bytes": 11110,
-      "sha256": "e0681bc4d24ede35ab3fa338a6278cf65de69f4861be3710ee261210bb520010"
+      "bytes": 14411,
+      "sha256": "1f0e16e93df9fc57c8929dc5b95c25942e910c9f1626501ea1ca1651587c7c7f"
     },
     {
       "path": "design/narrative-v1/HANDOFF.md",
       "owner": "@creative-director",
-      "bytes": 24829,
-      "sha256": "e2b489f960ec6bebe24a633893614f7f695ee2fbebb13df8e76d91113069a48f"
+      "bytes": 25893,
+      "sha256": "addc859e4e6780bf31737a1c588e7f37bc46490a7287d6ee2398935b3a18b5e6"
     },
     {
       "path": "design/narrative-v1/INDEX.md",
       "owner": "@creative-director",
-      "bytes": 18073,
-      "sha256": "1eb0fe974ccad70cfaf9bcf60c69746350de043ba20c728dc6297e89af519a54"
+      "bytes": 18237,
+      "sha256": "d335c54c592fc00af67c82bf708b422854b7b456ac1247ae6ed9156079e7ba29"
     },
     {
       "path": "design/narrative-v1/STATUS.md",
       "owner": "@creative-director",
-      "bytes": 9589,
-      "sha256": "153c18bec7dcf044267171a05fea056d9484340643d5a0940114a673cf27dc26"
+      "bytes": 14040,
+      "sha256": "9c1d98d4b01379e949ccc6d485d66d700363a39c637c7033c8b7a4dcec933d2e"
     },
     {
       "path": "design/narrative-v1/animations/ANIMATION_DIRECTION.md",
@@ -271,98 +275,98 @@
     {
       "path": "design/narrative-v1/characters/aria/CHARACTER_BIBLE.md",
       "owner": "@aria-writer",
-      "bytes": 25826,
-      "sha256": "01893f284b00dce6fdf013534306f3d23304e0664d571c1bb9e3a737a4483c3f"
+      "bytes": 26455,
+      "sha256": "d38c62c1eb05814535f3650215e2c71133860588225c285af635c12bf22f3d06"
     },
     {
       "path": "design/narrative-v1/characters/aria/SCENES_AND_ARCS.md",
       "owner": "@aria-writer",
-      "bytes": 45508,
-      "sha256": "7b97e7552c0027df30d1e63494499b78592532eff792bc42f8ee5d26bcdd4761"
+      "bytes": 45743,
+      "sha256": "914f4e59e8d07bba30b8d98d023c7d974a26dab3f50549075f6995ee827a8378"
     },
     {
       "path": "design/narrative-v1/characters/aria/character_profile.json",
       "owner": "@aria-writer",
-      "bytes": 8604,
-      "sha256": "d95289bffa88a859003e776e705035ba04f75e3d95e0bc7b575ef1d4bd320955"
+      "bytes": 8977,
+      "sha256": "68434a8c6d8f006fccb429ca3fea1ce39b241fabbacf3cd04a2d72b029bd99d7"
     },
     {
       "path": "design/narrative-v1/characters/aria/personal_chapters.json",
       "owner": "@aria-writer",
-      "bytes": 241490,
-      "sha256": "9dd135bcd232a90bfca2f21a9016085f4ab7f01966ff6994eb86076626228cce"
+      "bytes": 241556,
+      "sha256": "3514e031904cb16f93dd4da08453f615004e9a316db065b43354bef89138930b"
     },
     {
       "path": "design/narrative-v1/characters/aria/prompts/BEHAVIOR.md",
       "owner": "@aria-writer",
-      "bytes": 5915,
-      "sha256": "5c85b93a8358f4bc31febf427ed7594e865725e45768043c54e30d34900b3fc8"
+      "bytes": 5065,
+      "sha256": "68551d4f5ce3bfd5444249911d9cdbce83b7f21f660d5b1feb93f5264461e2f0"
     },
     {
       "path": "design/narrative-v1/characters/aria/prompts/LORE.md",
       "owner": "@aria-writer",
-      "bytes": 4549,
-      "sha256": "a1be3a20c2fd95bcca7b8073fd936f340d413e108e95830540a0d9e6518bf07e"
+      "bytes": 2217,
+      "sha256": "df9755436fb0730c96acd7e9e32dd8df71b3b142694e81605ab476c806c58c22"
     },
     {
       "path": "design/narrative-v1/characters/aria/prompts/SOUL.md",
       "owner": "@aria-writer",
-      "bytes": 4435,
-      "sha256": "f080994980e31eb4cb0193985cc303a86acb4bd4bc4cf181a63fc437cfa2d976"
+      "bytes": 2674,
+      "sha256": "74b3fa3c32cf6e6bc747d9bc3fef91ba6b4f1ffba127d389140c0b3b82495469"
     },
     {
       "path": "design/narrative-v1/characters/aria/side_quests.json",
       "owner": "@aria-writer",
-      "bytes": 229455,
-      "sha256": "00f2eb8d22ab063d0dafb920be3a01e2750ef02b9b43bf254176224deebdaf12"
+      "bytes": 229503,
+      "sha256": "ca6d429f200c7367bac95dd28e3f2f14273067b27ee9a26d1ee8dfd4ecb96bc4"
     },
     {
       "path": "design/narrative-v1/characters/ember/CHARACTER_BIBLE.md",
       "owner": "@ember-writer",
       "bytes": 25920,
-      "sha256": "7fb1e3c4891f545e00bc69ee36803b50cdb611cf1df75fbb3931b78c2c449e54"
+      "sha256": "d71cec971a6b0aff6b305a7b6e92eb273216f5a6f2da51da4763a815832de781"
     },
     {
       "path": "design/narrative-v1/characters/ember/SCENES_AND_ARCS.md",
       "owner": "@ember-writer",
-      "bytes": 38856,
-      "sha256": "779998fd7f0aee48abe9cdfe1e630fb353b3f9d2d2ebdf1f467e1ac7a112b1b4"
+      "bytes": 38877,
+      "sha256": "685a442b456dbe70f8d61f5789039309d5ad3054ff3487a2e09211abf76c6678"
     },
     {
       "path": "design/narrative-v1/characters/ember/character_profile.json",
       "owner": "@ember-writer",
-      "bytes": 8488,
-      "sha256": "070b5f2d38cddcffd84c2e99de83583ef8968329300a088b1817e00b5c654200"
+      "bytes": 8524,
+      "sha256": "8f03b03dc8428d99ffa021b19454b6b0402367efb9bcdf4786accc3b1a944f38"
     },
     {
       "path": "design/narrative-v1/characters/ember/personal_chapters.json",
       "owner": "@ember-writer",
-      "bytes": 227521,
-      "sha256": "fc38196278b70fa22d0fcff82cf99f3eeec9e31a736eda46d3547c97c3e956f1"
+      "bytes": 227404,
+      "sha256": "c559cdba946060aa247df3de3f720afe4082dd712917a85d93613ad574b1352b"
     },
     {
       "path": "design/narrative-v1/characters/ember/prompts/BEHAVIOR.md",
       "owner": "@ember-writer",
-      "bytes": 5133,
-      "sha256": "187b59e26b72bbd244dec518228e2dfd16447750f75edef15f68449599b2c10b"
+      "bytes": 5102,
+      "sha256": "7dc40429d97849749fa6be480ce905684a5f63985bf815e166757d2c66dbaab6"
     },
     {
       "path": "design/narrative-v1/characters/ember/prompts/LORE.md",
       "owner": "@ember-writer",
-      "bytes": 2827,
-      "sha256": "e1e93d3c5f2a3a57f61047d4d7cb182897300e18ee07b1624a536de829d0b05a"
+      "bytes": 2115,
+      "sha256": "f8c0e99d61a8ef1d3a48d7ceb0c6b87b76040efee2916b0055b31ad211af443b"
     },
     {
       "path": "design/narrative-v1/characters/ember/prompts/SOUL.md",
       "owner": "@ember-writer",
-      "bytes": 3527,
-      "sha256": "dad4c2ec69b97553f875fd70894cbf54f535d3ac44950353da9cf4d5dbda3130"
+      "bytes": 3070,
+      "sha256": "506985eba6eca81ac9fee9191554dc8c9cae2afa608e9ad7b729b0ebc6c1f14c"
     },
     {
       "path": "design/narrative-v1/characters/ember/side_quests.json",
       "owner": "@ember-writer",
-      "bytes": 167478,
-      "sha256": "c893e4317476da072ae655a249163905fd4c189ebe6034b16659f163979e29f8"
+      "bytes": 167412,
+      "sha256": "5d3a834175ae8edb9dc8c146be208a9064c553613ba4157af9f340480bb84f3b"
     },
     {
       "path": "design/narrative-v1/characters/lyra/CHARACTER_BIBLE.md",
@@ -385,26 +389,26 @@
     {
       "path": "design/narrative-v1/characters/lyra/personal_chapters.json",
       "owner": "@lyra-writer",
-      "bytes": 280730,
-      "sha256": "5830ceac314d67b24471f27d72a97348eedcbe97cdd6a6753a69d5529ae3b847"
+      "bytes": 280748,
+      "sha256": "7fabcfb3f6a272dbeea64ae76427cb175005c1a60656a81e18624e0545f8cea2"
     },
     {
       "path": "design/narrative-v1/characters/lyra/prompts/BEHAVIOR.md",
       "owner": "@lyra-writer",
-      "bytes": 5253,
-      "sha256": "ae43bdcfa60a2d8fb69039b1e01652147ea773da9dc1a7f22e3792f8fba58ee4"
+      "bytes": 5846,
+      "sha256": "5a7fc1d2cf1adcc886dcd446dbe22aa39ee5404d506312f3a97db1f179462ec9"
     },
     {
       "path": "design/narrative-v1/characters/lyra/prompts/LORE.md",
       "owner": "@lyra-writer",
-      "bytes": 3301,
-      "sha256": "4c96675fab70b4740fc286a578d56a73e362ae1309845d9e867aa751a6824cd5"
+      "bytes": 2362,
+      "sha256": "82ab3532e64160e1a0b13248fa2442033c94038dacabbe01ac42678f0f700438"
     },
     {
       "path": "design/narrative-v1/characters/lyra/prompts/SOUL.md",
       "owner": "@lyra-writer",
-      "bytes": 4129,
-      "sha256": "66bb65a52e7c7f114b8253e09694c1085e54db1d84a7696347287c62e485845f"
+      "bytes": 3147,
+      "sha256": "43ff82494e0e90d9ab6644394a736314831655bc171fe0e2871f0dac4bf9728c"
     },
     {
       "path": "design/narrative-v1/characters/lyra/side_quests.json",
@@ -415,8 +419,8 @@
     {
       "path": "design/narrative-v1/dialogue/DIALOGUE_BANK_GUIDE.md",
       "owner": "@dialogue-designer",
-      "bytes": 55745,
-      "sha256": "373e27d5cd84783e7660a48df54ff93f6acb61da22f43b2c1a42a7a6eb4a2f73"
+      "bytes": 57274,
+      "sha256": "072f0578e5c7c17c6cf4593684f377d520931227084e1588b572079d978c6594"
     },
     {
       "path": "design/narrative-v1/dialogue/aria_lines.json",
@@ -427,32 +431,32 @@
     {
       "path": "design/narrative-v1/dialogue/blind_test_b.md",
       "owner": "@dialogue-designer",
-      "bytes": 3960,
-      "sha256": "67ec156bf3f1e25e9bb3069850ad725e4ab080f745dce984befdccc01d32a8a0"
+      "bytes": 3948,
+      "sha256": "8fbba0b9c6a9a7351b3d62f17dbfab2317e94f0feb300997645b1fae34d23baa"
     },
     {
       "path": "design/narrative-v1/dialogue/blind_test_b_key.md",
       "owner": "@dialogue-designer",
-      "bytes": 3601,
-      "sha256": "5d38fd81d80c73fdc63f8ecd3c3572e634dfcc97d021aec6e7890d4842c71bda"
+      "bytes": 3596,
+      "sha256": "5acb3f40338dc677896a75025a2d967e69902d274e566b4094a55511a2e88e0b"
     },
     {
       "path": "design/narrative-v1/dialogue/ember_lines.json",
       "owner": "@dialogue-designer",
-      "bytes": 699642,
-      "sha256": "79e4f65ea1841c6b79735b88addadde2ace6bcdfe16f807121c2fd22a8035866"
+      "bytes": 699769,
+      "sha256": "e91ff37b73d1bc2f8fc21b8f87e647f3f09f8ca58176331b6377390d7ecd3731"
     },
     {
       "path": "design/narrative-v1/dialogue/lyra_lines.json",
       "owner": "@dialogue-designer",
-      "bytes": 712426,
-      "sha256": "065cad970138a8dbee1f64d6335989c9eaf3461a4bc2f4347d172386d3104466"
+      "bytes": 712288,
+      "sha256": "007893a8892a56a44c8726f6bdbbbfdf5173fe181b15757856414f4a2f3f53ed"
     },
     {
       "path": "design/narrative-v1/dialogue/multi_turn_scenes.json",
       "owner": "@dialogue-designer",
-      "bytes": 159360,
-      "sha256": "b7a619efa6129124198042aed49ad568e3e752740e6d11b49c65efb48d8d0f1d"
+      "bytes": 159508,
+      "sha256": "9572c8aa636329e92c34df9d184c88da7d91155e01076a4db9bacb4793f64277"
     },
     {
       "path": "design/narrative-v1/dialogue/src/AUTHORING_CONTRACT.md",
@@ -469,44 +473,44 @@
     {
       "path": "design/narrative-v1/dialogue/src/build_dialogue_bank.py",
       "owner": "@dialogue-designer",
-      "bytes": 47031,
-      "sha256": "f5b76623a535468a23a8aa1e05aedfd7d0326aebb88254f935ea56cf47da4d74"
+      "bytes": 47340,
+      "sha256": "df585853b8941379d7e881d440e887045195f7906b3892d5dc2d259b3d10cc8d"
     },
     {
       "path": "design/narrative-v1/dialogue/src/ember_src.py",
       "owner": "@dialogue-designer",
-      "bytes": 47257,
-      "sha256": "f82e3d445ffc2d10b3f5aa098cbc2a223119256cdf854059fb29f9ac8adcd4e4"
+      "bytes": 47200,
+      "sha256": "819d71742648548e502e52635ee3943fc9771e1cc715f55019f65837e2de0b0d"
     },
     {
       "path": "design/narrative-v1/dialogue/src/lyra_src.py",
       "owner": "@dialogue-designer",
-      "bytes": 48391,
-      "sha256": "3b16d56e873f74c6ab002dd9989747904aa4223618dd5c5ca043b89e70cb0e88"
+      "bytes": 48345,
+      "sha256": "288392ea063ddf1cf03dc7a3da79e9a1a4ccb34f656da862754f3bba7f4f73f5"
     },
     {
       "path": "design/narrative-v1/dialogue/src/multi_src.py",
       "owner": "@dialogue-designer",
-      "bytes": 47751,
-      "sha256": "cb2eff9afa7ad87e9705479eed2bcd77cdd14f4757946fa5c154cd4e54ae3970"
+      "bytes": 47846,
+      "sha256": "d75619257c70525494ca7e50584a9e0b12b9231966b19544cb6b58c0497942e8"
     },
     {
       "path": "design/narrative-v1/dynamic/DYNAMIC_NARRATIVE_AND_MEMORY.md",
       "owner": "@dynamic-narrative",
-      "bytes": 75384,
-      "sha256": "7e053c527482b4856a6cfbec0203161db6e8b6d8b7d621de86f05d6d61d98242"
+      "bytes": 80605,
+      "sha256": "d5d6fdffa18b5f99e86b1113f3d4ec0e7e719a98b01a104da251289ba7206605"
     },
     {
       "path": "design/narrative-v1/dynamic/dynamic_templates.json",
       "owner": "@dynamic-narrative",
-      "bytes": 247131,
-      "sha256": "f58bf733b7f202b01aa6d7e4190f6c52180278282c7e57db2219bb413bfdf84c"
+      "bytes": 248428,
+      "sha256": "7afd619638f1ca0f76423a3ef87336fb1d5614fd16e5ce4ab1f6e60e141b5399"
     },
     {
       "path": "design/narrative-v1/dynamic/memory_callbacks.json",
       "owner": "@dynamic-narrative",
-      "bytes": 240549,
-      "sha256": "2e4fde7e70a8a9fc83a1e7738de5342b38e12612c104b61b7c4d85f30672b6fe"
+      "bytes": 245303,
+      "sha256": "e1e77a50e04c0dd0c198ebad381186c6c6031030958e431af8a7d3cda8715589"
     },
     {
       "path": "design/narrative-v1/interactions/PLAYER_INTERACTIONS.md",
@@ -589,14 +593,14 @@
     {
       "path": "design/narrative-v1/mortality/MORTALITY_AND_GRIEF.md",
       "owner": "@mortality-designer",
-      "bytes": 65183,
-      "sha256": "3e7ad772be95a7ef572253c92be44ea8d675b9f5caac9f984bcc4abe82729d19"
+      "bytes": 67326,
+      "sha256": "96deafa5182961827bb79a50a84bc2c72bcac91e6e1861de104f87664e2895f8"
     },
     {
       "path": "design/narrative-v1/mortality/mortality_system.json",
       "owner": "@mortality-designer",
-      "bytes": 88852,
-      "sha256": "dcfbb2ab3d2b54088ee5d55ec82edba775896a2e163f6b4fa3d4b21c0d2d5347"
+      "bytes": 91917,
+      "sha256": "daf8d4a9fc68b175e2afe1c19b02fc0d86d2b48216291e72137f00360aeed25d"
     },
     {
       "path": "design/narrative-v1/party/PARTY_PROTOCOL.md",
@@ -613,14 +617,14 @@
     {
       "path": "design/narrative-v1/prologue/PROLOGUE_DESIGN.md",
       "owner": "@prologue-designer",
-      "bytes": 74869,
-      "sha256": "56a4ff54b00fd1401da6bfbc85145f2aeea318819c80b7eefe4a4c8f3c8909cf"
+      "bytes": 76245,
+      "sha256": "00e67099942e60afa955b7271fe54494c68bd16d48a995f3bda63767ee7ebc41"
     },
     {
       "path": "design/narrative-v1/prologue/prologue_quests.json",
       "owner": "@prologue-designer",
-      "bytes": 273209,
-      "sha256": "d0a406bdc4616cae96392eff9463389b20ad86a48e9f10e354f28025d5d5fe01"
+      "bytes": 274966,
+      "sha256": "c6a8737b16a96654c9e6a62d93a7fddd57259d3222c0316924761b9f5419434b"
     },
     {
       "path": "design/narrative-v1/quests/world/WORLD_SPINE_BIBLE.md",
@@ -649,8 +653,8 @@
     {
       "path": "design/narrative-v1/reviews/creative/CREATIVE_REVIEW.md",
       "owner": "@creative-critic",
-      "bytes": 48218,
-      "sha256": "391a77ee1c251108a65590f0de47ef4280d536cda08adb7ce4f82b7921150f6e"
+      "bytes": 56627,
+      "sha256": "46814d9378fd8e0065ffd163742317c95831b5d49875d2cb3cb62139f787b6ce"
     },
     {
       "path": "design/narrative-v1/reviews/creative/blind_test_b_guesses_raw.md",
@@ -667,32 +671,32 @@
     {
       "path": "design/narrative-v1/reviews/creative/findings.json",
       "owner": "@creative-critic",
-      "bytes": 42785,
-      "sha256": "ea410d585a5f25792c48293e90f14f5d8eb933cb70b0976936978e69b260eb4f"
+      "bytes": 46522,
+      "sha256": "87e6e1267c6b7700818dc51be3553920847c2ad196a62a6c533b6c305f669cd3"
     },
     {
       "path": "design/narrative-v1/reviews/gameplay/GAMEPLAY_REVIEW.md",
       "owner": "@gameplay-reviewer",
-      "bytes": 50415,
-      "sha256": "958369bfbeff0999949a6d433b734c87669f9a5e4c397a88305605a44adcf1b8"
+      "bytes": 63680,
+      "sha256": "321c8a74bd6ed213596ccc685c0b941b5e019d53727c16ac726411f57f69598f"
     },
     {
       "path": "design/narrative-v1/reviews/gameplay/findings.json",
       "owner": "@gameplay-reviewer",
-      "bytes": 25974,
-      "sha256": "3e1485a7dd7751f34d3cfa59aa3f3401eef7d9efdd8657b91a1d804e383b7eca"
+      "bytes": 29871,
+      "sha256": "9f9ed77c5a034ef93f0ea2273b14fbf5ce6402ebd3dd2d28637eb62c86fb6bbe"
     },
     {
       "path": "design/narrative-v1/reviews/immersion/IMMERSION_REVIEW.md",
       "owner": "@immersion-reviewer",
-      "bytes": 57977,
-      "sha256": "f84a3fa31db8182b4930c80e4f2c20de63481833e1215db917b2461336c2a37c"
+      "bytes": 68133,
+      "sha256": "72c287de3d650df60fde8ef149ca4843b6da0be37eb9e5abb5613a43361de323"
     },
     {
       "path": "design/narrative-v1/reviews/immersion/findings.json",
       "owner": "@immersion-reviewer",
-      "bytes": 26132,
-      "sha256": "692f4ff81997b0900e732d67aa88f1710a07802712a62cff1acea519121c3ab7"
+      "bytes": 28460,
+      "sha256": "57822c1d3d15f571c15fd02e5d7f9f54d954087eff5370770e0ca8daa195c3ce"
     },
     {
       "path": "design/narrative-v1/romance/ROMANCE_AND_FRIENDSHIP.md",
@@ -709,14 +713,14 @@
     {
       "path": "design/narrative-v1/schemas/MIGRATION.md",
       "owner": "@systems-designer",
-      "bytes": 7548,
-      "sha256": "5d3c18e6a702d299c808b8750f1ef08a2dd57479aa7a5d889fdce8bad633dc66"
+      "bytes": 13353,
+      "sha256": "e6110abd41cc2f9f74c59ece95854ee8b519f55b0490d8105d5185a46514071e"
     },
     {
       "path": "design/narrative-v1/schemas/adapter_mapping.json",
       "owner": "@systems-designer",
-      "bytes": 16716,
-      "sha256": "0a23de502ebf74e1ffc647a7fde475adb7f701cdbd9c16d4e6a671f07ba069c9"
+      "bytes": 29642,
+      "sha256": "f32e01bfbb2ee24f3d47f726fdd71a505fe7abf4e06fa8540a33916091fd373e"
     },
     {
       "path": "design/narrative-v1/schemas/animation.schema.json",
@@ -769,8 +773,8 @@
     {
       "path": "design/narrative-v1/schemas/id_manifest.json",
       "owner": "@systems-designer",
-      "bytes": 31943,
-      "sha256": "6a91be24ea02eeeec0db92af777b72eee706c2e1719d1473931d5a9b109a7771"
+      "bytes": 35670,
+      "sha256": "b50bd672e13533695b1bbc4c9c39c0a4b41e5a87ecd2a080938b2d7dc938f093"
     },
     {
       "path": "design/narrative-v1/schemas/interaction_life.schema.json",
@@ -805,8 +809,8 @@
     {
       "path": "design/narrative-v1/schemas/runtime_mapping.md",
       "owner": "@systems-designer",
-      "bytes": 11982,
-      "sha256": "f10661f8cc83412b0c396230ce26697a9f7da1724de5e69b4a128400b4b828ff"
+      "bytes": 28019,
+      "sha256": "811e441343749a2df699a489a6c25b148419caa9e866456bfde006a91e95f239"
     },
     {
       "path": "design/narrative-v1/schemas/world_lore.schema.json",
@@ -835,8 +839,8 @@
     {
       "path": "design/narrative-v1/validation/fixtures/negative/manifest.json",
       "owner": "@narrative-qa",
-      "bytes": 5625,
-      "sha256": "568587c4bb6e3b8557c57560324bfa9f18f03034143c10736ce028d83c17422c"
+      "bytes": 7343,
+      "sha256": "4d14089dba947a9144dafb93d19c6abbebf6e64fa911cbb6e7b7c567537e7c10"
     },
     {
       "path": "design/narrative-v1/validation/fixtures/negative/neg_01_schema_error.json",
@@ -941,6 +945,30 @@
       "sha256": "faa7f606b45ddf0bdf85fc354dbf50130aa16f0fd6c2a196f7457c90511a0242"
     },
     {
+      "path": "design/narrative-v1/validation/fixtures/negative/neg_18_corpus_invariants_and_emdash.json",
+      "owner": "@narrative-qa",
+      "bytes": 6134,
+      "sha256": "f465859c28af7422fd9098def00903bc831e52e96143e6c8435a2dcd55d5ccac"
+    },
+    {
+      "path": "design/narrative-v1/validation/fixtures/negative/neg_19_adapter_mapping_missing_j1.json",
+      "owner": "@narrative-qa",
+      "bytes": 814,
+      "sha256": "28bc2ecb71f9fe118deaa4e864db08195d5dcb77ead755291323d8074f90bd65"
+    },
+    {
+      "path": "design/narrative-v1/validation/fixtures/negative/neg_20_prompt_author_only_secret_leak.md",
+      "owner": "@narrative-qa",
+      "bytes": 333,
+      "sha256": "173467b5c8ad3faa27a7ac766e340821771c88f6207c5488b255db67dba79179"
+    },
+    {
+      "path": "design/narrative-v1/validation/fixtures/negative/neg_21_prompt_budget_overflow.md",
+      "owner": "@narrative-qa",
+      "bytes": 14580,
+      "sha256": "6e5198803f841bffc613f1f0324e86b817f62add4f7250e2a179ae29f6ae712e"
+    },
+    {
       "path": "design/narrative-v1/validation/fixtures/positive/pos_mini_corpus.json",
       "owner": "@narrative-qa",
       "bytes": 7765,
@@ -985,32 +1013,32 @@
     {
       "path": "design/narrative-v1/validation/graph_and_state.py",
       "owner": "@narrative-qa",
-      "bytes": 114517,
-      "sha256": "d33b287385393d1be8a61d00e7287606d22090f339883fe54ab9bb087b3a7668"
+      "bytes": 144416,
+      "sha256": "4ef6dfdecb70fa55706a57c9ce614a2874f6e3f7a39e0fe52a1b7668a62f9755"
     },
     {
       "path": "design/narrative-v1/validation/reports/validation_report.json",
       "owner": "@narrative-qa",
-      "bytes": 85069,
-      "sha256": "90d099c242c24e3a9b56aded94fbc6cba209d5afb8c50afbcdf7a3e86cc6ae40"
+      "bytes": 101126,
+      "sha256": "31a137a26997a773a060e3680f357d85bcd267a46977c977682d2b3bf6a0a206"
     },
     {
       "path": "design/narrative-v1/validation/reports/validation_report.md",
       "owner": "@narrative-qa",
-      "bytes": 10746,
-      "sha256": "f7b428f5c04615327b67c85173ee92c1eb0401d759ccfe795bfc8c79fbfcb532"
+      "bytes": 13085,
+      "sha256": "8c9cafc43c1e11f62d3020045e598275cbe7b398abc4bfafa5dc01ecc6f5e78b"
     },
     {
       "path": "design/narrative-v1/validation/run_validation.py",
       "owner": "@narrative-qa",
-      "bytes": 35542,
-      "sha256": "7624f1d580399584f2efc8dd60c877c82d6bcc7522643a71da30932b25f349c7"
+      "bytes": 40019,
+      "sha256": "47ed92f3c27348929d9fbbce6df64aa12ed5ec405b3f219e5dd4e432154a7fa7"
     },
     {
       "path": "design/narrative-v1/validation/scenario_runner.py",
       "owner": "@narrative-qa",
-      "bytes": 99336,
-      "sha256": "aebab5727526ee984b590f9705f503d3704e55a1004790577f0333d0f79cfe23"
+      "bytes": 109884,
+      "sha256": "52bd238c7832e8f998d60ff28cfe172418123897214192bd6545878d6d383999"
     },
     {
       "path": "design/narrative-v1/validation/schema_checker.py",

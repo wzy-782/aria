@@ -1,9 +1,9 @@
 # Aria Narrative Design Swarm — Status Ledger (`STATUS.md`)
 
-- **Last Updated**: 2026-12-15T14:04Z
-- **Release State**: **Complete & Verified (Design Deliverable Only — All 6 Waves Complete, Offline Validator `exit=0`, 46/46 Independent Review & QA Findings Resolved)**
+- **Last Updated**: 2026-12-16T06:08Z
+- **Release State**: **Complete & Verified (Design Deliverable Only — Waves 0–6 + Wave 7 Resume Audit & Repo Alignment Complete, Offline Validator `exit=0`, 48/48 Independent Review & QA Findings Resolved)**
 - **Coordinator Mapping**: `@creative-director` <-> native swarm `coordinator`
-- **Output Root**: `design/narrative-v1/` (zero edits to runtime code, `backend/`, `mod/`, `character/`, `skills/`, `contracts/`, or existing player data)
+- **Output Root**: `design/narrative-v1/` (zero edits to runtime code, `backend/`, `mod/`, `character/`, `skills/`, `contracts/`, root `STATUS.md`, or existing player data; all existing `J0–J1` working-tree files preserved untouched)
 - **Visual Reference**: Inspected directly from `narrative-swarm/Aria-Trio.png` (locked in `CANON.md`)
 
 ## Wave Schedule & Milestones
@@ -16,7 +16,8 @@
 | 3 | Relationships & Survival | `@relationship-designer`, `@romance-designer`, `@mortality-designer`, `@party-designer`, `@combat-behavior-designer` | `verified` | 35 relationship + 58 romance/boundary + 28 mortality + 28 party + 26 local survival records; 0 errors |
 | 4 | Lived Experience | `@interaction-designer`, `@animation-director`, `@companion-life`, `@dialogue-designer`, `@dynamic-narrative`, `@audio-director` | `verified` | 114 interactions, 82 animations, 117 life routines, 566 dialogue lines, 52 dynamic templates, 52 memory callbacks, 64 audio cues + `slice/PLAYABLE_SLICE.md` v1.1.0 |
 | 5 | Independent Review, Revisions & QA | `@creative-critic`, `@immersion-reviewer`, `@gameplay-reviewer`, `@narrative-qa` + 16 revising owners | `verified` | **46/46 findings resolved** (`QA 75-ref -> 0`, `GP 12/12`, `IMM 10/10`, `CRIT 23/23`); Blind Test Set B `23/24` (`13/14` prop-free); Lead inspected revised scenes & re-ran validator (`exit=0`) |
-| 6 | Release Package & Handoff | `@creative-director` (`coordinator`) | `verified` | `INDEX.md`, `HANDOFF.md`, `MANIFEST.json`, `inventory_counts.csv`, `STATUS.md` finalized; final independent validator re-run green (`exit=0`) |
+| 6 | Release Package & Handoff | `@creative-director` (`coordinator`) | `verified` | `INDEX.md`, `HANDOFF.md`, `MANIFEST.json`, `inventory_counts.csv`, `STATUS.md` finalized; initial validator green (`exit=0`) |
+| 7 | Resume Audit, `J1`/`v1.2.0` Alignment & Residual Closure (`2026-12-16`) | 12-worker Resume Swarm (`@systems-designer`, `@prologue-designer`, `@mortality-designer`, `@dynamic-narrative`, `@dialogue-designer`, `@aria-writer`, `@ember-writer`, `@lyra-writer`, `@creative-critic`, `@immersion-reviewer`, `@gameplay-reviewer`, `@narrative-qa`) + `@creative-director` | `verified` | Aligned `runtime_mapping.md`/`adapter_mapping.json` with `v1.3.0-java-j1`, `v1.2.0` `UsageStats`, and `character/BEHAVIOR.md`; unified `flag.mort.grief_callbacks_opted_out`; scrubbed `360/13` from `prologue_quests.json`, `"本存档"` from player-facing JSON (`0/3309`), and Ember `——` (`48 -> 5/181`); fixed `CRIT-024`/`IMM-011`/`GP-013` prompt budget (`<8000` chars across all 3 companions); closed **48/48** review findings; validator **`exit=0`** (`21/21` neg, `75/75` cases) |
 
 ## Worker Roster Status (22 Named Roles + Completed Sub-Shards)
 
@@ -48,7 +49,24 @@
 ## Verified Commands
 
 - Offline single-command acceptance validator (Python 3.12 stdlib only, zero external packages):
-  - `.venv/bin/python design/narrative-v1/validation/run_validation.py --mode full --verbose` -> **`PASS (exit=0)`** (`12/12` schemas, `2/2` examples, `27/27` production JSONs, `1,417` unique records, `0` excluded duplicates, `0` errors/warnings, `17/17` negative fixtures caught, `68/68` acceptance + live traversal cases PASS).
+  - `.venv/bin/python design/narrative-v1/validation/run_validation.py --mode full --verbose` -> **`PASS (exit=0)`** (`12/12` schemas, `2/2` examples, `27/27` production JSONs, `1,417` unique records, `0` excluded duplicates, `0` errors/warnings, `21/21` negative fixtures caught, `75/75` acceptance + live traversal cases PASS).
+
+## Wave 7 Resume Audit Worker Roster (`2026-12-16`, `Gemini Flash Next`)
+
+| Role | Conversation ID | Exclusive Scope | State | Verified Evidence |
+|---|---|---|---|---|
+| `@systems-designer` | `934cb134-e82e-486b-b02e-afade3eba976` | `design/narrative-v1/schemas/` | `verified` | Updated `runtime_mapping.md`, `adapter_mapping.json`, `MIGRATION.md`, `id_manifest.json` (`1.0.3`: `v1.3.0-java-j1`, `v1.2.0`, `BEHAVIOR.md`, `PromptLoader` `8000`, `flag.mort.grief_callbacks_opted_out`) |
+| `@prologue-designer` | `10f325ed-1c24-418e-98cb-277cc12bc64d` | `design/narrative-v1/prologue/` | `verified` | `0` `360/13`/`360/12` in `prologue_quests.json`; added `dlg.pro.puzzle_mixed_portable_intro` + silence beat; `16/16` nodes verified |
+| `@mortality-designer` | `87c7757a-e658-4075-836c-71326653e1d8` | `design/narrative-v1/mortality/` | `verified` | `0` `本存档` across `mortality_system.json` & `MORTALITY_AND_GRIEF.md`; canonical `flag.mort.grief_callbacks_opted_out` aligned across `6/6` memorials |
+| `@dynamic-narrative` | `d0039b1a-6f19-415a-9331-ee8d9a5267f7` | `design/narrative-v1/dynamic/` | `verified` | `0` `flag.dyn.pref.grief_callbacks_opted_out` (`6/6` `grief_echo` + `memorial_tending_optional`); fixed slot subset & camp co-presence; `104/104` verified |
+| `@dialogue-designer` | `8bf6cc5e-acf4-4d6b-84f3-3f2c822fe748` | `design/narrative-v1/dialogue/` | `verified` | Rewrote `ember_src.py` & rebuilt (`ember` `——`: `48 -> 5/181`); synced `blind_test_b*`; deduplicated `lyra_src.py`; gated `dlg.multi.silence_after_companion_loss`; `566/566` unique |
+| `@aria-writer` | `a77a4412-cfbb-4195-b0e0-2e2dc196f043` | `design/narrative-v1/characters/aria/` | `verified` | Synced `prompts/*` to `BEHAVIOR.md` & `v1.3.0-java-j1` and closed `CRIT-024`/`IMM-011` (`PromptLoader` 4-skill `7,492/8,000` `truncated=False`); `32/32` unique |
+| `@ember-writer` | `07be2e9b-338b-443b-b169-0178e1767a2a` | `design/narrative-v1/characters/ember/` | `verified` | Synced `prompts/*` (`7,521/8,000` `truncated=False`, `0` secret leaks); cut `——` in `personal_chapters.json` (`39->3/74`) & `side_quests.json` (`30->0/60`); `31/31` unique |
+| `@lyra-writer` | `95d2eb55-eac8-4edd-b6d9-d4384af78cb3` | `design/narrative-v1/characters/lyra/` | `verified` | Synced `prompts/*` (`7,993/8,000` `truncated=False`, `0` secret leaks); fixed `quest.lyra.ch08_ending_romance` summary; `31/31` unique |
+| `@creative-critic` | `b5de4f9d-634f-4c9a-a910-50aa5674dcf4` | `design/narrative-v1/reviews/creative/` | `verified` | Caught & re-verified `CRIT-024`; re-audited Ember cadence & `blind_test_b.md`; **`24/24` resolved, `0` open** |
+| `@immersion-reviewer` | `135dde85-2153-4c5f-923d-c91f007066ea` | `design/narrative-v1/reviews/immersion/` | `verified` | Caught & re-verified `IMM-011`; verified `0` player-facing `本存档`, `flag.mort.grief_callbacks_opted_out` parity, `0` secrets; **`11/11` resolved, `0` open** |
+| `@gameplay-reviewer` | `3c56ad3a-1625-48c0-8307-d5a34d96865d` | `design/narrative-v1/reviews/gameplay/` | `verified` | Caught & re-verified `GP-013`; verified `v1.3.0-java-j1` & `v1.2.0` mapping, `16/16` prologue & `104/104` dynamic fixes; **`13/13` resolved, `0` open** |
+| `@narrative-qa` | `f4e256aa-363c-46b0-9b56-1ec92df2c879` | `design/narrative-v1/validation/` | `verified` | Added `neg_18..neg_21` + 7 `suite_7` cases (incl. `PromptLoader` `<8000` budget); proved `7/7` fault injections fail (`exit=1`); full suite **`PASS (exit=0)` (`21/21`, `75/75`)** |
 
 ## Blockers & Remaining User / Future Sprint Actions
 

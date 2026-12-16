@@ -447,6 +447,14 @@ class Builder:
                     {"op": "quest_state", "quest_id": quest, "state": "active"},
                     {"op": "quest_state", "quest_id": quest, "state": "completed"},
                 ]})
+        deduped_kg: list[dict] = []
+        seen_kg: set[str] = set()
+        for pred in kg_preds:
+            sig = json.dumps(pred, sort_keys=True, ensure_ascii=False)
+            if sig not in seen_kg:
+                seen_kg.add(sig)
+                deduped_kg.append(pred)
+        kg_preds = deduped_kg
 
         # dependencies ---------------------------------------------------------------------------
         deps = [cid]

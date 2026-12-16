@@ -923,7 +923,7 @@
           "target_id": "aria:atlas_entry_corin_red_margin",
           "quantity": 1,
           "grant_on_recap": false,
-          "description_zh": "图鉴写入《东境红墨删改比对》，支持主线与个人线共享实证。"
+          "description_zh": "图鉴写入《东境红墨删改比对》，可作为断层调查实证随时复核。"
         }
       ],
       "location_substitutes": [
@@ -3322,7 +3322,7 @@
         "supported": false,
         "detection_predicates": [],
         "skip_to_node_id": null,
-        "acknowledgment_line_zh": "重返节点需由玩家亲手选定路线。",
+        "acknowledgment_line_zh": "回到木桌前亲手挑定北坡或南坡路线后，这页图才会落墨定案。",
         "idempotent_effects": []
       },
       "next_ids": [
@@ -5801,7 +5801,7 @@
       "rejection": {
         "supported": false,
         "guilt_free": true,
-        "rejection_line_zh": "即使在终章完成后，玩家日后仍可随时通过设置或谈话体面关闭恋爱路线并保留完整友谊。",
+        "rejection_line_zh": "哪怕往后哪天你想把这份心意收回挚友的界线，只要直说一声，咱俩的交情和一路共绘的图鉴一分都不会少。",
         "effects": [],
         "next_node_id": null,
         "reentry_possible": false

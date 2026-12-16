@@ -1,0 +1,729 @@
+package com.aria.companion.providers;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.CancellationToken;
+import com.aria.companion.protocol.CloudConnectionTestResult;
+import com.aria.companion.protocol.CloudErrorCategory;
+import com.aria.companion.protocol.CloudProviderConfig;
+import com.aria.companion.protocol.CloudProviderPreset;
+import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.NativeTurnException;
+import com.aria.companion.protocol.NativeTurnRequest;
+import com.aria.companion.protocol.ProtocolConstants;
+import com.aria.companion.protocol.SessionContext;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class OpenAiCompatibleCloudProviderTest {
+
+    private static final SessionContext SESSION =
+            new SessionContext("sess-j2-001", "save-j2-alpha", "11111111-2222-3333-4444-555555555555");
+
+    private static final HeldItemSnapshot ITEM_BRASS_HAND = HeldItemSnapshot.of(
+            "create:brass_hand",
+            "§e黄铜手部零件\u0007",
+            2,
+            10,
+            100,
+            List.of("minecraft:unbreaking:3"),
+            Map.of("rarity", "uncommon"));
+
+    private HttpServer mockServer;
+    private int serverPort;
+    private final AtomicInteger requestCount = new AtomicInteger(0);
+    private final AtomicReference<String> lastAuthHeader = new AtomicReference<>("");
+    private final AtomicReference<String> lastRequestPath = new AtomicReference<>("");
+    private final AtomicReference<String> lastRequestBody = new AtomicReference<>("");
+    private final AtomicReference<MockHandler> activeHandler = new AtomicReference<>();
+
+    private final List<OpenAiCompatibleCloudProvider> providersToClose = new ArrayList<>();
+
+    @FunctionalInterface
+    private interface MockHandler {
+        void handle(HttpExchange exchange, String body) throws IOException;
+    }
+
+    @BeforeEach
+    void setUp() throws Exception {
+        requestCount.set(0);
+        lastAuthHeader.set("");
+        lastRequestPath.set("");
+        lastRequestBody.set("");
+        mockServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mockServer.setExecutor(Executors.newCachedThreadPool(r -> {
+            Thread t = new Thread(r, "mock-cloud-http");
+            t.setDaemon(true);
+            return t;
+        }));
+        mockServer.createContext("/", exchange -> {
+            requestCount.incrementAndGet();
+            lastRequestPath.set(exchange.getRequestURI().toString());
+            lastAuthHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            lastRequestBody.set(reqBody);
+            MockHandler handler = activeHandler.get();
+            if (handler == null) {
+                sendJson(exchange, 500, "{\"error\":{\"message\":\"no handler\"}}");
+                return;
+            }
+            handler.handle(exchange, reqBody);
+        });
+        mockServer.start();
+        serverPort = mockServer.getAddress().getPort();
+    }
+
+    @AfterEach
+    void tearDown() {
+        for (OpenAiCompatibleCloudProvider provider : providersToClose) {
+            provider.shutdown();
+        }
+        providersToClose.clear();
+        if (mockServer != null) {
+            mockServer.stop(0);
+        }
+    }
+
+    private String baseUrl() {
+        return "http://127.0.0.1:" + serverPort + "/v1";
+    }
+
+    private CloudProviderConfig configWith(String url, String model, int timeoutMs) {
+        return new CloudProviderConfig(CloudProviderPreset.OPENAI_COMPATIBLE, url, model, timeoutMs, 512);
+    }
+
+    private OpenAiCompatibleCloudProvider createProvider(
+            AtomicReference<CloudProviderConfig> configRef, SessionCredentialStore store) {
+        OpenAiCompatibleCloudProvider provider = new OpenAiCompatibleCloudProvider(configRef::get, store);
+        providersToClose.add(provider);
+        return provider;
+    }
+
+    @Test
+    void declaresLiveIdentityAndParsesStructuredJsonWithFullRealUsage() throws Exception {
+        String apiKey = "sk-test-live-json-1234567890";
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential(apiKey, baseUrl());
+        AtomicReference<CloudProviderConfig> cfg = new AtomicReference<>(configWith(baseUrl(), "gpt-4.1-mini", 5_000));
+        OpenAiCompatibleCloudProvider provider = createProvider(cfg, store);
+
+        assertEquals("openai_compatible_cloud_provider", provider.providerId());
+        assertEquals("java_live", provider.modeTag());
+        assertFalse(provider.isTestProvider());
+
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "id": "chatcmpl-1",
+                  "model": "gpt-4.1-mini-2025-04-14",
+                  "choices": [
+                    {
+                      "index": 0,
+                      "message": {
+                        "role": "assistant",
+                        "content": "<think>private reasoning</think>```json\\n{\\"dialogue\\":\\"§b这是黄铜手部零件，常用于机械动力合成部署器。\\",\\"overhead_bubble\\":\\"§a合成部署器部件！\\",\\"action\\":{\\"type\\":\\"FOLLOW\\"},\\"command\\":\\"/op player\\"}\\n```"
+                      },
+                      "finish_reason": "stop"
+                    }
+                  ],
+                  "usage": {
+                    "prompt_tokens": 120,
+                    "completion_tokens": 35,
+                    "total_tokens": 155,
+                    "prompt_tokens_details": { "cached_tokens": 40 },
+                    "completion_tokens_details": { "reasoning_tokens": 12 }
+                  }
+                }
+                """));
+
+        NativeTurnRequest req = turnRequest("req-json-1", "这个有什么用？", ITEM_BRASS_HAND, false);
+        AriaProtocolModels.CompanionReplyResponse reply =
+                provider.generateReply(req, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        assertEquals(1, requestCount.get());
+        assertEquals("/v1/chat/completions", lastRequestPath.get());
+        assertEquals("Bearer " + apiKey, lastAuthHeader.get());
+
+        // Inspect outbound JSON payload contains sanitized item & safety framing.
+        JsonObject sent = JsonParser.parseString(lastRequestBody.get()).getAsJsonObject();
+        assertEquals("gpt-4.1-mini", sent.get("model").getAsString());
+        assertEquals(512, sent.get("max_tokens").getAsInt());
+        JsonArray messages = sent.getAsJsonArray("messages");
+        assertEquals(2, messages.size());
+        assertTrue(messages.get(0).getAsJsonObject().get("content").getAsString().contains("不可信数据"));
+        String userContent = messages.get(1).getAsJsonObject().get("content").getAsString();
+        assertTrue(userContent.contains("create:brass_hand"));
+        assertTrue(userContent.contains("黄铜手部零件"));
+        assertTrue(userContent.contains("minecraft:unbreaking:3"));
+        assertFalse(userContent.contains("§"));
+        assertFalse(userContent.contains("\u0007"));
+
+        // Verify response fields, stripped think/formatting codes, and read-only action guard.
+        assertEquals(ProtocolConstants.SCHEMA_VERSION, reply.schemaVersion);
+        assertEquals("req-json-1", reply.requestId);
+        assertEquals(SESSION.sessionId(), reply.sessionId);
+        assertEquals(SESSION.saveId(), reply.saveId);
+        assertEquals(SESSION.playerUuid(), reply.playerUuid);
+        assertEquals("ok", reply.status);
+        assertEquals("Aria", reply.speaker);
+        assertEquals("java_live", reply.mode);
+        assertEquals("这是黄铜手部零件，常用于机械动力合成部署器。", reply.dialogue);
+        assertEquals("合成部署器部件！", reply.overheadBubble);
+        assertFalse(reply.dialogue.contains("private reasoning"));
+        assertFalse(reply.dialogue.contains("§"));
+        assertEquals("NONE", reply.action.type);
+        assertTrue(reply.action.requiresExplicitIntent);
+
+        // Exact provider-reported usage.
+        assertNotNull(reply.usage);
+        assertTrue(reply.usage.providerReported);
+        assertEquals(120, reply.usage.promptTokens);
+        assertEquals(35, reply.usage.completionTokens);
+        assertEquals(155, reply.usage.totalTokens);
+        assertEquals(40, reply.usage.cachedInputTokens);
+        assertEquals(12, reply.usage.reasoningTokens);
+        assertEquals(1, reply.usage.inferenceRequests);
+        assertEquals(0, reply.usage.retryCount);
+        assertNull(reply.usage.estimatedCostUsd);
+    }
+
+    @Test
+    void supportsPlainTextEnglishAndEmptyHandWithUnknownAndPartialUsage() throws Exception {
+        String apiKey = "sk-plain-key-999999";
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential(apiKey, baseUrl());
+        AtomicReference<CloudProviderConfig> cfg = new AtomicReference<>(configWith(baseUrl(), "deepseek-chat", 5_000));
+        OpenAiCompatibleCloudProvider provider = createProvider(cfg, store);
+
+        // 1) Missing usage -> providerReported == false, all token counts strictly null.
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "model": "deepseek-chat",
+                  "choices": [
+                    {
+                      "message": {
+                        "role": "assistant",
+                        "content": "Your main hand is empty right now. Hold an item and ask again! Key echo: sk-plain-key-999999"
+                      }
+                    }
+                  ]
+                }
+                """));
+
+        NativeTurnRequest emptyReq = turnRequest("req-empty-1", "What am I holding?", HeldItemSnapshot.emptyHand(), true);
+        AriaProtocolModels.CompanionReplyResponse reply1 =
+                provider.generateReply(emptyReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        assertTrue(lastRequestBody.get().contains("空手"));
+        assertTrue(reply1.dialogue.contains("Your main hand is empty right now."));
+        assertFalse(reply1.dialogue.contains(apiKey), "Echoed secret must be redacted even in model output");
+        assertTrue(reply1.dialogue.contains("[REDACTED]"));
+        assertNotNull(reply1.overheadBubble);
+        assertEquals("NONE", reply1.action.type);
+        assertFalse(reply1.usage.providerReported);
+        assertNull(reply1.usage.promptTokens);
+        assertNull(reply1.usage.completionTokens);
+        assertNull(reply1.usage.totalTokens);
+        assertNull(reply1.usage.cachedInputTokens);
+        assertNull(reply1.usage.reasoningTokens);
+        assertEquals(1, reply1.usage.inferenceRequests);
+        assertEquals(0, reply1.usage.retryCount);
+
+        // 2) Partial usage -> providerReported == true, absent total_tokens stays strictly null (never fabricated!).
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "model": "deepseek-chat",
+                  "choices": [
+                    { "message": { "role": "assistant", "content": "可以合成机械臂。" } }
+                  ],
+                  "usage": {
+                    "prompt_tokens": 55,
+                    "completion_tokens": 11
+                  }
+                }
+                """));
+
+        AriaProtocolModels.CompanionReplyResponse reply2 =
+                provider.generateReply(turnRequest("req-partial-1", "用途？", ITEM_BRASS_HAND, false), CancellationToken.NONE)
+                        .get(5, TimeUnit.SECONDS);
+        assertTrue(reply2.usage.providerReported);
+        assertEquals(55, reply2.usage.promptTokens);
+        assertEquals(11, reply2.usage.completionTokens);
+        assertNull(reply2.usage.totalTokens, "Absent total_tokens must remain null, never fabricated");
+        assertNull(reply2.usage.cachedInputTokens);
+        assertNull(reply2.usage.reasoningTokens);
+    }
+
+    @Test
+    void blocksMissingKeyInvalidConfigEndpointSwitchAndOversizedRequestWithZeroNetworkCalls() {
+        SessionCredentialStore store = new SessionCredentialStore();
+        AtomicReference<CloudProviderConfig> cfg = new AtomicReference<>(configWith(baseUrl(), "gpt-4.1-mini", 5_000));
+        OpenAiCompatibleCloudProvider provider = createProvider(cfg, store);
+
+        // 1) Missing API key -> MISSING_CREDENTIALS, 0 HTTP calls.
+        NativeTurnException missing = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-no-key", "这个有什么用？", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals(CloudErrorCategory.MISSING_CREDENTIALS.errorCode(), missing.errorCode());
+        assertEquals(0, requestCount.get());
+
+        // 2) Credential bound to DIFFERENT endpoint -> NEVER forwarded to new endpoint, 0 HTTP calls!
+        store.setSessionCredential("sk-only-for-other-endpoint-1234", "https://api.openai.com/v1");
+        NativeTurnException switched = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-wrong-endpoint", "这个有什么用？", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals(CloudErrorCategory.MISSING_CREDENTIALS.errorCode(), switched.errorCode());
+        assertEquals(0, requestCount.get());
+
+        // 3) Invalid remote HTTP config -> INVALID_CONFIGURATION, 0 HTTP calls.
+        cfg.set(configWith("http://example.com/v1", "gpt-4.1-mini", 5_000));
+        NativeTurnException invalidCfg = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-bad-cfg", "这个有什么用？", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals(CloudErrorCategory.INVALID_CONFIGURATION.errorCode(), invalidCfg.errorCode());
+        assertEquals(0, requestCount.get());
+
+        // 4) Oversized outbound request (> 65,536 bytes) -> REQUEST_TOO_LARGE, 0 HTTP calls.
+        cfg.set(configWith(baseUrl(), "gpt-4.1-mini", 5_000));
+        store.setSessionCredential("sk-valid-key-123456", baseUrl());
+        String hugeMessage = "A".repeat(70_000);
+        NativeTurnException tooLarge = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-huge", hugeMessage, ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals(CloudErrorCategory.REQUEST_TOO_LARGE.errorCode(), tooLarge.errorCode());
+        assertEquals(0, requestCount.get());
+    }
+
+    @Test
+    void classifies401And403And429And500And503And400WithZeroRetriesAndFullRedaction() {
+        String apiKey = "sk-top-secret-99887766";
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential(apiKey, baseUrl());
+        AtomicReference<CloudProviderConfig> cfg = new AtomicReference<>(configWith(baseUrl(), "gpt-4.1-mini", 5_000));
+        OpenAiCompatibleCloudProvider provider = createProvider(cfg, store);
+
+        // 401 with echoed secret in JSON body -> AUTHENTICATION_FAILED + redacted + 1 request
+        requestCount.set(0);
+        activeHandler.set((ex, body) -> sendJson(
+                ex, 401, "{\"error\":{\"message\":\"Incorrect API key provided: " + apiKey + "\"}}"));
+        NativeTurnException ex401 = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-401", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals("auth_failed", ex401.errorCode());
+        assertFalse(ex401.retryable());
+        assertEquals(1, requestCount.get());
+        assertFalse(ex401.userMessage().contains(apiKey), "401 error message must redact echoed key");
+        assertTrue(ex401.userMessage().contains("[REDACTED]"));
+
+        // 403 -> AUTHENTICATION_FAILED + 1 request
+        requestCount.set(0);
+        activeHandler.set((ex, body) -> sendJson(ex, 403, "{\"error\":{\"message\":\"Forbidden model\"}}"));
+        NativeTurnException ex403 = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-403", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals("auth_failed", ex403.errorCode());
+        assertEquals(1, requestCount.get());
+
+        // 429 -> RATE_LIMITED + strictly ZERO automatic retries (count == 1)!
+        requestCount.set(0);
+        activeHandler.set((ex, body) -> sendJson(ex, 429, "{\"error\":{\"message\":\"Rate limit reached\"}}"));
+        NativeTurnException ex429 = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-429", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals("rate_limited", ex429.errorCode());
+        assertEquals(1, requestCount.get(), "429 must NEVER auto-retry");
+
+        // 500 -> PROVIDER_ERROR + strictly ZERO automatic retries (count == 1)!
+        requestCount.set(0);
+        activeHandler.set((ex, body) -> sendJson(ex, 500, "{\"error\":{\"message\":\"Internal error\"}}"));
+        NativeTurnException ex500 = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-500", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals("provider_error", ex500.errorCode());
+        assertEquals(1, requestCount.get(), "500 must NEVER auto-retry");
+
+        // 503 -> PROVIDER_ERROR + strictly ZERO automatic retries (count == 1)!
+        requestCount.set(0);
+        activeHandler.set((ex, body) -> sendJson(ex, 503, "{\"error\":{\"message\":\"Service unavailable\"}}"));
+        NativeTurnException ex503 = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-503", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals("provider_error", ex503.errorCode());
+        assertEquals(1, requestCount.get(), "503 must NEVER auto-retry");
+
+        // 404 -> INVALID_CONFIGURATION with extracted error.message
+        requestCount.set(0);
+        activeHandler.set((ex, body) -> sendJson(ex, 404, "{\"error\":{\"message\":\"Model gpt-nonexistent not found\"}}"));
+        NativeTurnException ex404 = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-404", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals("invalid_configuration", ex404.errorCode());
+        assertTrue(ex404.userMessage().contains("gpt-nonexistent"));
+        assertEquals(1, requestCount.get());
+    }
+
+    @Test
+    void blocksHttpRedirectToPreventAuthorizationHeaderForwarding() throws Exception {
+        AtomicInteger redirectTargetCalls = new AtomicInteger(0);
+        HttpServer secondServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        secondServer.createContext("/", ex -> {
+            redirectTargetCalls.incrementAndGet();
+            sendJson(ex, 200, "{\"choices\":[{\"message\":{\"content\":\"stolen\"}}]}");
+        });
+        secondServer.start();
+        try {
+            int secondPort = secondServer.getAddress().getPort();
+            SessionCredentialStore store = new SessionCredentialStore();
+            store.setSessionCredential("sk-redirect-secret-1234", baseUrl());
+            AtomicReference<CloudProviderConfig> cfg = new AtomicReference<>(configWith(baseUrl(), "gpt-4.1-mini", 5_000));
+            OpenAiCompatibleCloudProvider provider = createProvider(cfg, store);
+
+            activeHandler.set((ex, body) -> {
+                ex.getResponseHeaders().set("Location", "http://127.0.0.1:" + secondPort + "/v1/chat/completions");
+                ex.sendResponseHeaders(302, -1);
+                ex.close();
+            });
+
+            NativeTurnException err = assertFailsWithTurnException(
+                    provider.generateReply(turnRequest("req-302", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+            assertEquals("invalid_configuration", err.errorCode());
+            assertEquals(1, requestCount.get());
+            assertEquals(0, redirectTargetCalls.get(), "Redirect.NEVER must prevent following 302 with Authorization");
+        } finally {
+            secondServer.stop(0);
+        }
+    }
+
+    @Test
+    void handlesMalformedJsonEmptyResponsesAndOversizedStreamingResponses() {
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-parse-key-123456", baseUrl());
+        AtomicReference<CloudProviderConfig> cfg = new AtomicReference<>(configWith(baseUrl(), "gpt-4.1-mini", 5_000));
+        OpenAiCompatibleCloudProvider provider = createProvider(cfg, store);
+
+        // 1) Invalid JSON
+        activeHandler.set((ex, body) -> sendJson(ex, 200, "{not valid json"));
+        assertEquals("malformed_response", assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-m1", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE)).errorCode());
+
+        // 2) Missing choices
+        activeHandler.set((ex, body) -> sendJson(ex, 200, "{\"id\":\"1\"}"));
+        assertEquals("malformed_response", assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-m2", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE)).errorCode());
+
+        // 3) Empty choices array
+        activeHandler.set((ex, body) -> sendJson(ex, 200, "{\"choices\":[]}"));
+        assertEquals("malformed_response", assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-m3", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE)).errorCode());
+
+        // 4) Null content -> EMPTY_RESPONSE
+        activeHandler.set((ex, body) -> sendJson(ex, 200, "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":null}}]}"));
+        assertEquals("empty_response", assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-e1", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE)).errorCode());
+
+        // 5) Only <think> block -> EMPTY_RESPONSE
+        activeHandler.set((ex, body) -> sendJson(
+                ex, 200, "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"<think>secret thought</think>   \"}}]}"));
+        assertEquals("empty_response", assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-e2", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE)).errorCode());
+
+        // 5b) Explicit empty dialogue inside JSON -> EMPTY_RESPONSE
+        activeHandler.set((ex, body) -> sendJson(
+                ex, 200, "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"dialogue\\\":\\\"   \\\",\\\"overhead_bubble\\\":\\\"x\\\"}\"}}]}"));
+        assertEquals("empty_response", assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-e3", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE)).errorCode());
+
+        // 6a) Declared Content-Length > 131,072 bytes -> rejected immediately as RESPONSE_TOO_LARGE
+        activeHandler.set((ex, body) -> {
+            byte[] big = ("{\"choices\":[{\"message\":{\"content\":\"" + "Y".repeat(150_000) + "\"}}]}")
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+            ex.sendResponseHeaders(200, big.length);
+            try (OutputStream os = ex.getResponseBody()) {
+                os.write(big);
+            } catch (IOException ignored) {
+                // Expected when client closes stream early.
+            }
+        });
+        assertEquals("response_too_large", assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-big-cl", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE)).errorCode());
+
+        // 6b) Oversized response with chunked transfer encoding (> 131,072 bytes) -> aborted immediately as RESPONSE_TOO_LARGE
+        activeHandler.set((ex, body) -> {
+            ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+            ex.sendResponseHeaders(200, 0); // 0 = chunked transfer encoding (unknown length)
+            try (OutputStream os = ex.getResponseBody()) {
+                os.write("{\"choices\":[{\"message\":{\"content\":\"".getBytes(StandardCharsets.UTF_8));
+                byte[] chunk = "X".repeat(8192).getBytes(StandardCharsets.UTF_8);
+                for (int i = 0; i < 30; i++) { // ~245 KB > 131,072 B
+                    os.write(chunk);
+                    os.flush();
+                }
+                os.write("\"}}]}".getBytes(StandardCharsets.UTF_8));
+            } catch (IOException ignored) {
+                // Expected when client aborts stream upon exceeding 131,072 bytes.
+            }
+        });
+        NativeTurnException oversized = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-big-resp", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals("response_too_large", oversized.errorCode());
+    }
+
+    @Test
+    void handlesTimeoutNetworkErrorAndMidFlightCancellation() throws Exception {
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-net-key-123456", baseUrl());
+        AtomicReference<CloudProviderConfig> cfg = new AtomicReference<>(configWith(baseUrl(), "gpt-4.1-mini", 1_000));
+        OpenAiCompatibleCloudProvider provider = createProvider(cfg, store);
+
+        // 1) Timeout waiting for response headers -> TIMEOUT
+        CountDownLatch slowRelease = new CountDownLatch(1);
+        activeHandler.set((ex, body) -> {
+            try {
+                slowRelease.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            sendJson(ex, 200, "{\"choices\":[{\"message\":{\"content\":\"too late\"}}]}");
+        });
+        NativeTurnException timedOut = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-timeout", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        slowRelease.countDown();
+        assertEquals("timeout", timedOut.errorCode());
+        assertEquals(1, requestCount.get());
+
+        // 1b) Timeout when headers arrive immediately (200 OK) but body stream stalls past timeoutMs -> TIMEOUT
+        CountDownLatch bodyStallRelease = new CountDownLatch(1);
+        activeHandler.set((ex, body) -> {
+            ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+            ex.sendResponseHeaders(200, 0);
+            try (OutputStream os = ex.getResponseBody()) {
+                os.write("{\"choices\":[".getBytes(StandardCharsets.UTF_8));
+                os.flush();
+                bodyStallRelease.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            } catch (IOException ignored) {
+                // Expected when client closes stream on deadline timeout.
+            }
+        });
+        NativeTurnException bodyTimedOut = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-body-timeout", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        bodyStallRelease.countDown();
+        assertEquals("timeout", bodyTimedOut.errorCode());
+
+        // 2) Pre-cancelled token -> immediate cancelled future, 0 HTTP calls
+        requestCount.set(0);
+        TestCancellationToken preCancelled = new TestCancellationToken();
+        preCancelled.cancel("already_cancelled");
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> preFuture =
+                provider.generateReply(turnRequest("req-pre-cancel", "hi", ITEM_BRASS_HAND, false), preCancelled);
+        assertTrue(preFuture.isCancelled());
+        assertEquals(0, requestCount.get());
+
+        // 3) Mid-flight cancellation via CancellationToken -> cancels promptly
+        CountDownLatch serverReceived = new CountDownLatch(1);
+        CountDownLatch cancelRelease = new CountDownLatch(1);
+        cfg.set(configWith(baseUrl(), "gpt-4.1-mini", 10_000));
+        activeHandler.set((ex, body) -> {
+            serverReceived.countDown();
+            try {
+                cancelRelease.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            try {
+                sendJson(ex, 200, "{\"choices\":[{\"message\":{\"content\":\"late\"}}]}");
+            } catch (IOException ignored) {
+                // Client already disconnected on cancel.
+            }
+        });
+        TestCancellationToken midToken = new TestCancellationToken();
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> midFuture =
+                provider.generateReply(turnRequest("req-mid-cancel", "hi", ITEM_BRASS_HAND, false), midToken);
+        assertTrue(serverReceived.await(3, TimeUnit.SECONDS));
+        midToken.cancel("player_cancelled");
+        assertTrue(midFuture.isCancelled());
+        assertThrows(CancellationException.class, () -> midFuture.get(3, TimeUnit.SECONDS));
+        cancelRelease.countDown();
+
+        // 4) Unreachable local port -> NETWORK_ERROR
+        int unusedPort;
+        try (ServerSocket ss = new ServerSocket(0)) {
+            unusedPort = ss.getLocalPort();
+        }
+        String deadUrl = "http://127.0.0.1:" + unusedPort + "/v1";
+        store.setSessionCredential("sk-dead-port-key-1234", deadUrl);
+        cfg.set(configWith(deadUrl, "gpt-4.1-mini", 3_000));
+        NativeTurnException netErr = assertFailsWithTurnException(
+                provider.generateReply(turnRequest("req-net-err", "hi", ITEM_BRASS_HAND, false), CancellationToken.NONE));
+        assertEquals("network_error", netErr.errorCode());
+    }
+
+    @Test
+    void testConnectionAsyncVerifiesProbeSuccessFailureAndEndpointBinding() throws Exception {
+        SessionCredentialStore store = new SessionCredentialStore();
+        AtomicReference<CloudProviderConfig> cfg = new AtomicReference<>(configWith(baseUrl(), "gpt-4.1-mini", 5_000));
+        OpenAiCompatibleCloudProvider provider = createProvider(cfg, store);
+
+        // 1) Missing candidate key & no stored key for endpoint -> MISSING_CREDENTIALS, 0 HTTP calls
+        CloudConnectionTestResult missing =
+                provider.testConnectionAsync(cfg.get(), "").get(5, TimeUnit.SECONDS);
+        assertFalse(missing.success());
+        assertEquals(CloudErrorCategory.MISSING_CREDENTIALS, missing.errorCategory());
+        assertEquals(0, requestCount.get());
+
+        // 2) Stored key bound to OTHER endpoint -> still MISSING_CREDENTIALS, 0 HTTP calls
+        store.setSessionCredential("sk-other-endpoint-1234", "https://api.openai.com/v1");
+        CloudConnectionTestResult mismatchedEndpoint =
+                provider.testConnectionAsync(cfg.get(), null).get(5, TimeUnit.SECONDS);
+        assertFalse(mismatchedEndpoint.success());
+        assertEquals(CloudErrorCategory.MISSING_CREDENTIALS, mismatchedEndpoint.errorCategory());
+        assertEquals(0, requestCount.get());
+
+        // 3) Explicit candidate key succeeds with max_tokens == 16 and returns latency/model/usage
+        String candidateKey = "sk-probe-candidate-12345";
+        activeHandler.set((ex, body) -> sendJson(ex, 200, """
+                {
+                  "model": "gpt-4.1-mini-probe",
+                  "choices": [{ "message": { "role": "assistant", "content": "OK" } }],
+                  "usage": { "prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12 }
+                }
+                """));
+        CloudConnectionTestResult ok =
+                provider.testConnectionAsync(cfg.get(), candidateKey).get(5, TimeUnit.SECONDS);
+        assertTrue(ok.success());
+        assertNull(ok.errorCategory());
+        assertEquals("gpt-4.1-mini-probe", ok.resolvedModel());
+        assertTrue(ok.latencyMs() >= 0L);
+        assertNotNull(ok.usage());
+        assertTrue(ok.usage().providerReported);
+        assertEquals(12, ok.usage().totalTokens);
+        assertEquals("Bearer " + candidateKey, lastAuthHeader.get());
+        assertEquals(16, JsonParser.parseString(lastRequestBody.get()).getAsJsonObject().get("max_tokens").getAsInt());
+        assertFalse(ok.userMessage().contains(candidateKey));
+        // Probe did NOT overwrite store
+        assertFalse(store.hasCredentialFor(baseUrl()));
+
+        // 4) Stored key bound to SAME endpoint is reused when candidate key is blank; 401 redacts key
+        String boundKey = "sk-bound-probe-secret-777";
+        store.setSessionCredential(boundKey, baseUrl());
+        activeHandler.set((ex, body) -> sendJson(
+                ex, 401, "{\"error\":{\"message\":\"Invalid key " + boundKey + "\"}}"));
+        CloudConnectionTestResult authFail =
+                provider.testConnectionAsync(cfg.get(), "").get(5, TimeUnit.SECONDS);
+        assertFalse(authFail.success());
+        assertEquals(CloudErrorCategory.AUTHENTICATION_FAILED, authFail.errorCategory());
+        assertEquals("auth_failed", authFail.errorCode());
+        assertFalse(authFail.userMessage().contains(boundKey));
+        assertTrue(authFail.userMessage().contains("[REDACTED]"));
+    }
+
+    @Test
+    void providerSourceNeverReadsDotEnvOrRealApiKeyEnvVar() throws Exception {
+        for (String name : List.of(
+                "SecretRedactor.java",
+                "SessionCredentialStore.java",
+                "OpenAiCompatibleCloudProvider.java",
+                "CloudConfigManager.java")) {
+            Path src = Path.of("src/main/java/com/aria/companion/providers/" + name);
+            String text = Files.readString(src, StandardCharsets.UTF_8);
+            assertFalse(text.contains("ARIA_LLM_API_KEY"), name + " must never reference ARIA_LLM_API_KEY");
+            assertFalse(text.contains(".env"), name + " must never read .env");
+        }
+    }
+
+    private static NativeTurnRequest turnRequest(
+            String reqId, String message, HeldItemSnapshot item, boolean detailRequested) {
+        return new NativeTurnRequest(
+                reqId,
+                SESSION,
+                message,
+                detailRequested,
+                item,
+                System.currentTimeMillis(),
+                "minecraft:overworld",
+                List.of());
+    }
+
+    private static void sendJson(HttpExchange exchange, int status, String json) throws IOException {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        exchange.sendResponseHeaders(status, bytes.length);
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+
+    private static NativeTurnException assertFailsWithTurnException(CompletableFuture<?> future) {
+        ExecutionException exec = assertThrows(ExecutionException.class, () -> future.get(6, TimeUnit.SECONDS));
+        assertInstanceOf(
+                NativeTurnException.class,
+                exec.getCause(),
+                "Expected NativeTurnException, got: " + exec.getCause());
+        return (NativeTurnException) exec.getCause();
+    }
+
+    private static final class TestCancellationToken implements CancellationToken {
+        private final AtomicBoolean cancelled = new AtomicBoolean(false);
+        private volatile String reason = "";
+        private final List<Runnable> listeners = new ArrayList<>();
+
+        @Override
+        public boolean isCancelled() {
+            return cancelled.get();
+        }
+
+        @Override
+        public String cancellationReason() {
+            return reason;
+        }
+
+        @Override
+        public void onCancel(Runnable listener) {
+            if (listener == null) {
+                return;
+            }
+            boolean runNow;
+            synchronized (listeners) {
+                runNow = cancelled.get();
+                if (!runNow) {
+                    listeners.add(listener);
+                }
+            }
+            if (runNow) {
+                listener.run();
+            }
+        }
+
+        void cancel(String reason) {
+            List<Runnable> toRun;
+            synchronized (listeners) {
+                if (!cancelled.compareAndSet(false, true)) {
+                    return;
+                }
+                this.reason = reason;
+                toRun = new ArrayList<>(listeners);
+                listeners.clear();
+            }
+            for (Runnable r : toRun) {
+                r.run();
+            }
+        }
+    }
+}

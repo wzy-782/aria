@@ -1,18 +1,19 @@
 {
-  "review_version": "1.0.0",
+  "review_version": "1.1.0",
   "reviewer": "@immersion-reviewer",
   "wave": 5,
-  "audit_method": "Three-persona paper walkthrough (Quiet Explorer, Returning Player, Lore Enthusiast) + direct Aria-Trio.png visual audit + deterministic corpus predicate scan (no human playtest or live NeoForge runtime claim).",
+  "resume_audit_timestamp": "2026-12-16T06:05:00Z",
+  "audit_method": "Three-persona paper walkthrough (Quiet Explorer, Returning Player, Lore Enthusiast) + direct Aria-Trio.png visual audit + deterministic corpus predicate scan + PromptLoader system-prompt truncation check (no human playtest or live NeoForge runtime claim).",
   "summary": {
-    "total": 10,
+    "total": 11,
     "by_severity": {
       "Critical": 4,
-      "High": 4,
+      "High": 5,
       "Medium": 2,
       "Low": 0
     },
     "open": 0,
-    "resolved": 10
+    "resolved": 11
   },
   "findings": [
     {
@@ -381,6 +382,25 @@
       "recommended_cut_or_fix": "Update `LORE_BIBLE.md:43` from `(Ashport Observatory)` to `(Refraction Terrace)`.",
       "status": "resolved",
       "resolution_notes": "Verified world/LORE_BIBLE.md:43 now reads 折光台（Refraction Terrace）; 0 hits of Ashport Observatory remain."
+    },
+    {
+      "id": "IMM-011",
+      "owner": "@aria-writer",
+      "secondary_owners": [],
+      "severity": "High",
+      "target_ids": [
+        "char.aria"
+      ],
+      "target_paths": [
+        "design/narrative-v1/characters/aria/prompts/BEHAVIOR.md",
+        "design/narrative-v1/characters/aria/prompts/SOUL.md",
+        "design/narrative-v1/characters/aria/prompts/LORE.md",
+        "backend/aria/runtime/prompt_loader.py"
+      ],
+      "defect": "Aria's Batch 1-2 prompt edits total 7,578 raw chars (BEHAVIOR.md 4,084 + LORE.md 1,812 + SOUL.md 1,682). When assembled via PromptLoader.build_system_prompt(max_chars=8000) with OUTPUT_AND_SAFETY_POLICY (1,217 chars), Aria overflows at both 0 skills (8,823 raw -> 8,015 truncated) and 4 skills (10,957 raw -> 8,015 truncated). Truncation cuts mid-sentence inside BEHAVIOR.md Example 2 and silently strips Example 3 (guilt-free refusal revision), Example 4 (quiet crafting presence), Example 5 (untrusted data / prompt-injection immunity), Examples 6-7 (detail_requested steps & overhead bubble caps), and all [SITUATIONAL SKILLS] (including exploration anti-spoiler and equipment chest-vs-inventory guardrails).",
+      "recommended_cut_or_fix": "Condense aria/prompts/BEHAVIOR.md Section 1 (removing redundant Java class/method/config symbol prose already handled by runtime and OUTPUT_AND_SAFETY_POLICY, and changing '模组' at line 12 to '外域工艺') and tighten SOUL.md/LORE.md if needed so PromptLoader.build_system_prompt(['exploration', 'equipment', 'survival', 'progression'], max_chars=8000) returns < 8000 chars with truncated=False while preserving all 7 warm companion exemplars.",
+      "status": "resolved",
+      "resolution_notes": "Re-verified post-#29 (@aria-writer): BEHAVIOR.md=2,280 chars (2,279 stripped), SOUL.md=1,000 chars (999 stripped), LORE.md=833 chars (832 stripped); PromptLoader.build_system_prompt(max_chars=8000) returns 5,358 chars (0 skills, truncated=False) and 7,492 chars (4 skills, truncated=False, has_policy=True, has_skills=True). All 7 exemplars, Aria-Trio.png details, and voice warmth preserved; 0 模组, 0 ——, 0 author_only secrets; full validator post-#29 PASS (1,417 records, 20/20 neg, 74/74 acceptance)."
     }
   ]
 }

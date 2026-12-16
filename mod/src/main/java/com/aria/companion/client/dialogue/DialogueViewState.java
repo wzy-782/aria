@@ -65,6 +65,7 @@ public final class DialogueViewState implements DialogueUiCallback {
 
     private String draftInput = "";
     private String lastSentText = null;
+    private String lastSentRequestId = null;
     private boolean pending = false;
     private String activeRequestId = null;
     private boolean lastRequestCancelled = false;
@@ -73,6 +74,7 @@ public final class DialogueViewState implements DialogueUiCallback {
     private String statusNotice = "";
     private boolean silentMode = false;
     private SessionContext currentSession = null;
+    private String lastActiveSaveId = null;
     private boolean sessionEnded = false;
     private long entrySequence = 0L;
     private Runnable changeListener;
@@ -243,6 +245,7 @@ public final class DialogueViewState implements DialogueUiCallback {
 
         this.draftInput = "";
         this.lastSentText = trimmed;
+        this.lastSentRequestId = requestId;
         this.pending = true;
         this.activeRequestId = requestId;
         this.lastRequestCancelled = false;
@@ -339,7 +342,11 @@ public final class DialogueViewState implements DialogueUiCallback {
             this.pending = false;
             this.activeRequestId = null;
             this.lastSentText = null;
+            this.lastSentRequestId = null;
             this.lastRequestCancelled = false;
+        } else if (!reqId.isEmpty() && reqId.equals(this.lastSentRequestId)) {
+            this.lastSentText = null;
+            this.lastSentRequestId = null;
         }
 
         updateModeFromReply(reply.mode);
@@ -391,9 +398,12 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
 
         boolean matchesActive = reqId.isEmpty() || Objects.equals(activeRequestId, reqId);
-        if (pending && matchesActive) {
-            this.pending = false;
-            this.activeRequestId = null;
+        boolean matchesLastSent = !reqId.isEmpty() && Objects.equals(lastSentRequestId, reqId);
+        if ((pending && matchesActive) || matchesLastSent) {
+            if (pending && matchesActive) {
+                this.pending = false;
+                this.activeRequestId = null;
+            }
             if (isTransientOutageError(errorCode)
                     && this.draftInput.isEmpty()
                     && this.lastSentText != null
@@ -401,6 +411,7 @@ public final class DialogueViewState implements DialogueUiCallback {
                 this.draftInput = this.lastSentText;
             }
             this.lastSentText = null;
+            this.lastSentRequestId = null;
         }
 
         String cleanMsg = sanitizeMultilineText(userMessage);
@@ -474,12 +485,19 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.activeRequestId = null;
         this.lastRequestCancelled = false;
         this.lastSentText = null;
+        this.lastSentRequestId = null;
         this.entries.clear();
         this.seenReplyIds.clear();
         this.overheadBubbleState.clear();
         this.statusNotice = "";
-        if (previous != null && newSession != null && !Objects.equals(previous.saveId(), newSession.saveId())) {
+        if (newSession == null) {
             this.draftInput = "";
+        } else {
+            String prevSaveId = previous != null ? previous.saveId() : this.lastActiveSaveId;
+            if (prevSaveId != null && !Objects.equals(prevSaveId, newSession.saveId())) {
+                this.draftInput = "";
+            }
+            this.lastActiveSaveId = newSession.saveId();
         }
         notifyChanged();
     }
@@ -525,8 +543,8 @@ public final class DialogueViewState implements DialogueUiCallback {
             return;
         }
         switch (mode.trim().toLowerCase(Locale.ROOT)) {
-            case "live" -> this.connectionState = ConnectionState.CONNECTED_LIVE;
-            case "fake" -> this.connectionState = ConnectionState.CONNECTED_FAKE;
+            case "live", "java_live" -> this.connectionState = ConnectionState.CONNECTED_LIVE;
+            case "fake", "java_offline_test" -> this.connectionState = ConnectionState.CONNECTED_FAKE;
             case "offline_fallback" -> this.connectionState = ConnectionState.DEGRADED;
             default -> {
                 // Keep existing state for unrecognized mode strings.
@@ -543,7 +561,8 @@ public final class DialogueViewState implements DialogueUiCallback {
                 || upper.contains("CONNECT")
                 || upper.contains("TIMEOUT")
                 || upper.contains("UNAVAILABLE")
-                || upper.contains("NETWORK");
+                || upper.contains("NETWORK")
+                || upper.contains("RATE_LIMIT");
     }
 
     private void appendEntry(EntryRole role, String speaker, String text, String requestId, String modeTag) {

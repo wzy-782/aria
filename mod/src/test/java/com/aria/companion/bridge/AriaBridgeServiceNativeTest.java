@@ -171,6 +171,7 @@ class AriaBridgeServiceNativeTest {
     private static final class RecordingNativeRuntime implements NativeTurnRuntimePort {
         private final NativeRuntimeMode mode;
         private final Function<NativeTurnRequest, RecordingHandle> handler;
+        volatile long timeoutMs = 28_000L;
         final List<NativeTurnRequest> submittedRequests = new CopyOnWriteArrayList<>();
         final List<RecordingHandle> createdHandles = new CopyOnWriteArrayList<>();
         final List<String> cancelledRequestIds = new CopyOnWriteArrayList<>();
@@ -186,6 +187,11 @@ class AriaBridgeServiceNativeTest {
         @Override
         public NativeRuntimeMode mode() {
             return mode;
+        }
+
+        @Override
+        public long defaultTimeoutMs() {
+            return timeoutMs;
         }
 
         @Override
@@ -666,6 +672,86 @@ class AriaBridgeServiceNativeTest {
         service.shutdown();
         assertEquals(1, runtime.shutdownCalls.get());
         service = null;
+    }
+
+    @Test
+    void lifecycleTimeoutBoundsIndefinitelyHangingMainHandCaptureAndRestoresDraft() throws Exception {
+        ControllableMainHandBridge gameBridge = new ControllableMainHandBridge();
+        RecordingNativeRuntime runtime = new RecordingNativeRuntime(
+                NativeRuntimeMode.JAVA_OFFLINE_TEST,
+                req -> new RecordingHandle(req.requestId(), req.session(), CompletableFuture.completedFuture(buildOfflineReply(req))));
+        runtime.timeoutMs = 120L;
+
+        DialogueViewState viewState = new DialogueViewState();
+        RecordingUiCallback spyUi = new RecordingUiCallback();
+        DialogueUiCallback combined = new DialogueUiCallback() {
+            @Override
+            public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply) {
+                viewState.onReplyReceived(reply);
+                spyUi.onReplyReceived(reply);
+            }
+
+            @Override
+            public void onError(String requestId, String errorCode, String userMessage) {
+                viewState.onError(requestId, errorCode, userMessage);
+                spyUi.onError(requestId, errorCode, userMessage);
+            }
+
+            @Override
+            public void onPendingChanged(boolean isPending, String activeRequestId) {
+                viewState.onPendingChanged(isPending, activeRequestId);
+                spyUi.onPendingChanged(isPending, activeRequestId);
+            }
+
+            @Override
+            public void onConnectionStateChanged(ConnectionState state, String detail) {
+                viewState.onConnectionStateChanged(state, detail);
+                spyUi.onConnectionStateChanged(state, detail);
+            }
+
+            @Override
+            public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {
+                viewState.onOverheadBubble(speaker, bubbleText, durationMs);
+                spyUi.onOverheadBubble(speaker, bubbleText, durationMs);
+            }
+
+            @Override
+            public void onSessionChanged(SessionContext newSession) {
+                viewState.onSessionChanged(newSession);
+                spyUi.onSessionChanged(newSession);
+            }
+        };
+
+        service = new AriaBridgeService(runtime, gameBridge, Runnable::run);
+        service.setUiCallback(combined);
+        service.onSessionStarted(SESSION_ALPHA);
+
+        // 1. Indefinitely hanging captureMainHandAsync must time out within lifecycle budget.
+        CompletableFuture<MainHandCaptureResult> hangingCapture = new CompletableFuture<>();
+        gameBridge.customCaptureFuture.set(hangingCapture);
+        viewState.setDraftInput("这个有什么用？");
+        assertEquals(DialogueViewState.SubmitOutcome.SENT, viewState.submitDraft(service, false));
+        assertTrue(viewState.isPending());
+
+        assertTrue(spyUi.errorLatch.await(3, TimeUnit.SECONDS), "Hanging capture must time out");
+        assertEquals(List.of("timeout"), spyUi.errorCodes);
+        assertFalse(viewState.isPending(), "Pending must clear after lifecycle timeout");
+        assertTrue(hangingCapture.isCancelled(), "Hanging capture future should be cancelled on timeout");
+        assertEquals("这个有什么用？", viewState.getDraftInput(), "Transient timeout must restore unsent draft");
+
+        // Late capture completion after timeout MUST NOT dispatch to nativeRuntime.
+        hangingCapture.complete(MainHandCaptureResult.of(ITEM_COMPASS, "minecraft:overworld", 100L));
+        Thread.sleep(60L);
+        assertTrue(runtime.submittedRequests.isEmpty(), "Timed-out capture must never dispatch to runtime");
+        assertTrue(spyUi.replies.isEmpty());
+
+        // 2. Next normal request succeeds cleanly after timeout recovery.
+        gameBridge.customCaptureFuture.set(null);
+        spyUi.replyLatch = new CountDownLatch(1);
+        assertEquals(DialogueViewState.SubmitOutcome.SENT, viewState.submitDraft(service, false));
+        assertTrue(spyUi.replyLatch.await(3, TimeUnit.SECONDS));
+        assertEquals(1, spyUi.replies.size());
+        assertFalse(viewState.isPending());
     }
 
     private static void drainTasks(ConcurrentLinkedQueue<Runnable> queue) {

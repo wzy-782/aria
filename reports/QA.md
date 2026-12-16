@@ -101,3 +101,39 @@
 - **Windows 11 Interactive OpenGL GUI & Chinese IME**: Headless Linux environment lacks `DISPLAY`/OpenGL client runtime; in-game rendering, `EditBox` Chinese IME composition, and interactive right-click NPC dialogue remain manual Windows 11 acceptance items.
 - **Real Cloud LLM Intelligence & Client Key Storage**: Intentionally outside J1 scope (`JAVA_LIVE` fails closed with `live_provider_not_configured` until J2 implements cloud HTTP provider and client-side key management).
 - **Non-Blocking Observations**: `OBS-J1-001` (legacy `neoforge.mods.toml` description text), `OBS-J1-002` (`Runnable::run` UI executor inside `j1PureJavaHeldItemQaEndToEnd` GameTest helper), and `OBS-J1-003` (`onPendingChanged(false)` preceding `onError("timeout")` skips `draftInput` auto-restore). See `qa/j1_verification.md` §5 for details.
+
+
+---
+
+# J2 Pure-Java Cloud LLM Integration & In-Game Settings UI — Independent QA Acceptance Addendum (`v1.4.0-java-j2`)
+
+- **Role**: QA (Independent black-box verification & release package auditor)
+- **Baseline**: `main` @ `6dd8373358b633a071d726c87f95c42765c4791c` + BE (`OpenAiCompatibleCloudProvider`, `CloudConfigManager`, `SessionCredentialStore`, `SecretRedactor`, `JavaTurnRuntime`), UX (`SettingsViewState`, `AriaSettingsScreen`, `AriaDialogueScreen`, `DialogueViewState`, `UxClientHooks`), and Lead wiring (`McRegistrationHooks`, `AriaClientMod`, `AriaBridgeService`, `j2PureJavaCloudProviderWithLocalMockHttpEndToEnd`, `neoforge.mods.toml`)
+- **Exclusive Paths Added/Updated in J2**:
+  - `mod/src/test/java/com/aria/companion/qa/J2CloudIntegrationBlackBoxTest.java` (21 independent black-box L2 JUnit 5 scenarios against QA-owned `127.0.0.1` mock OpenAI HTTP servers; `J1NativeJavaBlackBoxTest.java` untouched)
+  - `qa/j2_verification.md` (full 20+ item acceptance matrix, layer separation, mock-vs-real boundary, and JAR audit details)
+  - `reports/QA.md` (this J2 addendum; historical Stage 2/3 and J1 records preserved verbatim above)
+- **J2 Independent Verdict**: **APPROVED** (`0` blocking defects; `0` production edits; `0` `.env` reads; `ARIA_LLM_API_KEY` unset across all runs; `0` external network requests; `0` Python/Node processes; `2` non-blocking observations logged in `qa/j2_verification.md` §5; `OBS-J1-001` & `OBS-J1-003` confirmed closed)
+
+## J2 Verification Commands & Exact Layer-Separated Results (2026-12-16)
+
+1. **Java 21 Toolchain + Full JUnit 5 Suite (`L1 单测 + L2 纯 Java 黑盒集成`, Zero Python / Zero Node / Port 8765 Closed)**
+   - Command: `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test --rerun-tasks --no-daemon`
+   - Outcome: **PASS (`BUILD SUCCESSFUL in 25s`)** — **118/118 passed, 0 failed, 0 errors, 0 skipped**
+   - Layer split:
+     - **L2 纯 Java 黑盒集成 (New J2 QA)**: `J2CloudIntegrationBlackBoxTest` **21/21** — covers all 20 required J2 scenarios + security boundary extensions (ZH & EN held-item Q&A via `SettingsViewState` + `CloudConfigManager` + `McRegistrationHooks.createBridgeService` + `AriaBridgeService` + `DialogueViewState`; missing key `0` HTTP; `401`/`403` echoed-secret redaction & `0` retries; `429` `0` retries + draft restore; `500`/`503` `0` retries + recovery; HTTP/capture/streaming timeouts + recovery; malformed JSON; empty/`<think>`-only rejection; >131,072B `Content-Length` & chunked rejection; user cancel + late-reply discard; `A -> B` & `A -> null -> B` save switches with `0` cross-talk; single-display & `requestId` dedup; `aria-cloud.json` key-free + endpoint-switch non-forwarding to Mock B + `302` `Redirect.NEVER` + untrusted `RUN_COMMAND`/`FOLLOW` forced to `NONE` + unsafe URL & >65KB request cap + `dispose()` key wipe; exact reported vs strictly-`null` omitted token usage; intact `JAVA_OFFLINE_TEST`; `JAVA_LIVE` never silently fakes; `0` cloud calls on startup/join/settings/24 ordinary events/local `FOLLOW`/`STAY`/`"跟我来"`/`"在这里等我"`; port `8765` closed & `clear()` reset).
+     - **L1 单测 (New J2 BE/UX/Lead/MC)**: `OpenAiCompatibleCloudProviderTest` **9/9**, `SettingsViewStateTest` **8/8**, `SecretRedactorTest` **3/3**, `CloudConfigManagerTest` **2/2**, `SessionCredentialStoreTest` **2/2**, plus **5** additive J2 tests in `JavaTurnRuntimeTest` (+2), `DialogueViewStateTest` (+1), `AriaBridgeServiceNativeTest` (+1), `ProtocolContractTest` (+1) = **29** new J2 L1 tests (**50** new J2 tests total with QA L2).
+     - **Preserved J1 & Pre-Existing Zero Regression**: `J1NativeJavaBlackBoxTest` **7/7** (untouched) + **61** preserved L1 tests = **68/68** passed.
+2. **Real Headless Minecraft 1.21.1 + NeoForge 21.1.268 GameTest Server (`L3 真实 MC GameTest`)**
+   - Command: `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew runGameTestServer --no-daemon`
+   - Outcome: **PASS (`BUILD SUCCESSFUL in 18s`)** — **6/6 real `@GameTest` passed in `656.6 ms`**
+   - Confirmed `AriaMod` initialized with `runtimeMode=JAVA_LIVE`; confirmed `j1PureJavaHeldItemQaEndToEnd` and `j2PureJavaCloudProviderWithLocalMockHttpEndToEnd` (`create:brass_hand`, `promptTok=112`, `compTok=28`, `hits=1`, missing-key `0` HTTP fail-closed) both passed on real `ServerPlayer` with 22 loaded mods (`2,749` items, `2,748` tested ok, `2,219` recipes, `0` serialization failures).
+3. **Production Mod JAR Build & Security/Isolation Audit (`产物与安全隔离审计`)**
+   - Command: `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew jar --no-daemon` + JDK 21 `jar`/`javap` & secret/isolation scans
+   - Artifact: `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` (`327,706` bytes, SHA-256 `e7b6a5147aec9c016e2d81968872c55778f2bc320b2a29b675a2e2135a6ac719`, `126` files / `142` entries)
+   - Outcome: **PASS** — All **121/121** `.class` files compiled to Java 21 (`major version: 65`), all J2 classes present, `META-INF/neoforge.mods.toml` updated to pure-Java description, `0` gametest classes, `0` third-party mods/JARs, `0` secrets/scripts, and `0` client-class references across all **`98`** common classes.
+
+## J2 Unverified Boundaries (`未验证项` — Mock Server vs. Real Cloud & Headless Limits)
+
+- **Real External Cloud LLM Endpoints**: All J2 automated checks ran strictly against local `127.0.0.1` mock OpenAI HTTP servers with `ARIA_LLM_API_KEY` unset; real vendor TLS/proxy paths, live rate-limit/billing behavior, and real LLM Minecraft modpack reasoning quality remain unverified until live user testing with a user-supplied key.
+- **Windows 11 Interactive OpenGL Client GUI & Chinese IME**: Headless Linux container lacks `DISPLAY`/OpenGL runtime; live `AriaSettingsScreen` / `AriaDialogueScreen` rendering, masked `EditBox` clipboard/narrator behavior, and Chinese IME composition remain manual Windows 11 acceptance items.

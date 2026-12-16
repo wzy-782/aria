@@ -3329,6 +3329,11 @@
             "op": "party_contains",
             "companion": "char.aria",
             "expected": false
+          },
+          {
+            "op": "flag",
+            "flag_id": "flag.dyn.camp.player_within_camp_radius",
+            "expected": true
           }
         ],
         "min_importance_0_to_1": 0.4,
@@ -3664,7 +3669,7 @@
         "meaning_zh": "证据改变了她的建议，她为此高兴；但她同样准备好在证据变化时再改一次。",
         "may_invent_unrecorded_details": false,
         "callback_line_zh": "{relic_name}：第一次看是“不明”，验证后是{verified_effect}，所以建议变了。要是它现在表现得和卡片不一样，我们重新验，旧卡作废。",
-        "silence_preferred_when_zh": "遗物不在本存档玩家手中或营地中时完全不提；工具不可用时只说“上次验证过，现在没法复核”。"
+        "silence_preferred_when_zh": "遗物不在玩家手中或营地中时完全不提；工具不可用时只说“上次验证过，现在没法复核”。"
       },
       "retrieval_rules": {
         "trigger_predicates": [
@@ -4594,6 +4599,11 @@
                 "window": "night"
               }
             ]
+          },
+          {
+            "op": "flag",
+            "flag_id": "flag.dyn.camp.player_within_camp_radius",
+            "expected": true
           }
         ],
         "min_importance_0_to_1": 0.5,
@@ -5386,7 +5396,7 @@
             },
             {
               "op": "flag",
-              "flag_id": "flag.dyn.pref.grief_callbacks_opted_out",
+              "flag_id": "flag.mort.grief_callbacks_opted_out",
               "expected": true
             },
             {
@@ -5459,7 +5469,7 @@
           },
           {
             "op": "flag",
-            "flag_id": "flag.dyn.pref.grief_callbacks_opted_out",
+            "flag_id": "flag.mort.grief_callbacks_opted_out",
             "expected": false
           }
         ],
@@ -5548,7 +5558,7 @@
             },
             {
               "op": "flag",
-              "flag_id": "flag.dyn.pref.grief_callbacks_opted_out",
+              "flag_id": "flag.mort.grief_callbacks_opted_out",
               "expected": true
             },
             {
@@ -5621,7 +5631,7 @@
           },
           {
             "op": "flag",
-            "flag_id": "flag.dyn.pref.grief_callbacks_opted_out",
+            "flag_id": "flag.mort.grief_callbacks_opted_out",
             "expected": false
           }
         ],
@@ -5710,7 +5720,7 @@
             },
             {
               "op": "flag",
-              "flag_id": "flag.dyn.pref.grief_callbacks_opted_out",
+              "flag_id": "flag.mort.grief_callbacks_opted_out",
               "expected": true
             },
             {
@@ -5755,7 +5765,7 @@
           },
           {
             "op": "flag",
-            "flag_id": "flag.dyn.pref.grief_callbacks_opted_out",
+            "flag_id": "flag.mort.grief_callbacks_opted_out",
             "expected": false
           }
         ],
@@ -5868,6 +5878,11 @@
             },
             {
               "op": "flag",
+              "flag_id": "flag.mort.grief_callbacks_opted_out",
+              "expected": true
+            },
+            {
+              "op": "flag",
               "flag_id": "flag.dyn.mem.legitimate_loss_not_your_fault.player_corrected",
               "expected": true
             }
@@ -5908,7 +5923,7 @@
           },
           {
             "op": "flag",
-            "flag_id": "flag.dyn.pref.grief_callbacks_opted_out",
+            "flag_id": "flag.mort.grief_callbacks_opted_out",
             "expected": false
           }
         ],
@@ -5996,6 +6011,11 @@
             },
             {
               "op": "flag",
+              "flag_id": "flag.mort.grief_callbacks_opted_out",
+              "expected": true
+            },
+            {
+              "op": "flag",
               "flag_id": "flag.dyn.mem.keepsake_lantern_carried.player_corrected",
               "expected": true
             }
@@ -6040,7 +6060,7 @@
           },
           {
             "op": "flag",
-            "flag_id": "flag.dyn.pref.grief_callbacks_opted_out",
+            "flag_id": "flag.mort.grief_callbacks_opted_out",
             "expected": false
           }
         ],
@@ -6129,6 +6149,11 @@
             },
             {
               "op": "flag",
+              "flag_id": "flag.mort.grief_callbacks_opted_out",
+              "expected": true
+            },
+            {
+              "op": "flag",
               "flag_id": "flag.dyn.mem.grief_ritual_declined_respected.player_corrected",
               "expected": true
             }
@@ -6142,7 +6167,7 @@
         "meaning_zh": "每个人用自己的方式悲伤；她不会把自己的方式强加给玩家。",
         "may_invent_unrecorded_details": false,
         "callback_line_zh": "你说不去纪念处。好。我一个人去，回来不讲细节，除非你问。",
-        "silence_preferred_when_zh": "确认过一次后永远沉默。"
+        "silence_preferred_when_zh": "确认过一次后，或玩家关闭悲伤回调时永远沉默。"
       },
       "retrieval_rules": {
         "trigger_predicates": [
@@ -6171,9 +6196,19 @@
                 "expected": true
               },
               {
-                "op": "companion_state_is",
-                "companion": "char.ember",
-                "state": "at_camp"
+                "op": "all",
+                "predicates": [
+                  {
+                    "op": "companion_state_is",
+                    "companion": "char.ember",
+                    "state": "at_camp"
+                  },
+                  {
+                    "op": "flag",
+                    "flag_id": "flag.dyn.camp.player_within_camp_radius",
+                    "expected": true
+                  }
+                ]
               }
             ]
           },
@@ -6243,6 +6278,11 @@
             "op": "flag",
             "flag_id": "flag.mort.aria.ritual_opted_out",
             "expected": true
+          },
+          {
+            "op": "flag",
+            "flag_id": "flag.mort.grief_callbacks_opted_out",
+            "expected": false
           }
         ],
         "min_importance_0_to_1": 0.5,
@@ -6355,6 +6395,31 @@
                 "op": "flag",
                 "flag_id": "flag.disclosure.romance_advance_refused_by_player.to_aria",
                 "expected": true
+              }
+            ]
+          },
+          {
+            "op": "any",
+            "predicates": [
+              {
+                "op": "party_contains",
+                "companion": "char.aria",
+                "expected": true
+              },
+              {
+                "op": "all",
+                "predicates": [
+                  {
+                    "op": "companion_state_is",
+                    "companion": "char.aria",
+                    "state": "at_camp"
+                  },
+                  {
+                    "op": "flag",
+                    "flag_id": "flag.dyn.camp.player_within_camp_radius",
+                    "expected": true
+                  }
+                ]
               }
             ]
           },
@@ -6542,6 +6607,31 @@
             ]
           },
           {
+            "op": "any",
+            "predicates": [
+              {
+                "op": "party_contains",
+                "companion": "char.ember",
+                "expected": true
+              },
+              {
+                "op": "all",
+                "predicates": [
+                  {
+                    "op": "companion_state_is",
+                    "companion": "char.ember",
+                    "state": "at_camp"
+                  },
+                  {
+                    "op": "flag",
+                    "flag_id": "flag.dyn.camp.player_within_camp_radius",
+                    "expected": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
             "op": "all",
             "predicates": [
               {
@@ -6724,6 +6814,31 @@
             ]
           },
           {
+            "op": "any",
+            "predicates": [
+              {
+                "op": "party_contains",
+                "companion": "char.lyra",
+                "expected": true
+              },
+              {
+                "op": "all",
+                "predicates": [
+                  {
+                    "op": "companion_state_is",
+                    "companion": "char.lyra",
+                    "state": "at_camp"
+                  },
+                  {
+                    "op": "flag",
+                    "flag_id": "flag.dyn.camp.player_within_camp_radius",
+                    "expected": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
             "op": "all",
             "predicates": [
               {
@@ -6895,6 +7010,31 @@
                 "op": "flag",
                 "flag_id": "flag.disclosure.nickname_declined_by_player.to_ember",
                 "expected": true
+              }
+            ]
+          },
+          {
+            "op": "any",
+            "predicates": [
+              {
+                "op": "party_contains",
+                "companion": "char.ember",
+                "expected": true
+              },
+              {
+                "op": "all",
+                "predicates": [
+                  {
+                    "op": "companion_state_is",
+                    "companion": "char.ember",
+                    "state": "at_camp"
+                  },
+                  {
+                    "op": "flag",
+                    "flag_id": "flag.dyn.camp.player_within_camp_radius",
+                    "expected": true
+                  }
+                ]
               }
             ]
           },
@@ -7071,6 +7211,31 @@
                 "op": "flag",
                 "flag_id": "flag.disclosure.private_walk_confidence_shared.to_aria",
                 "expected": true
+              }
+            ]
+          },
+          {
+            "op": "any",
+            "predicates": [
+              {
+                "op": "party_contains",
+                "companion": "char.aria",
+                "expected": true
+              },
+              {
+                "op": "all",
+                "predicates": [
+                  {
+                    "op": "companion_state_is",
+                    "companion": "char.aria",
+                    "state": "at_camp"
+                  },
+                  {
+                    "op": "flag",
+                    "flag_id": "flag.dyn.camp.player_within_camp_radius",
+                    "expected": true
+                  }
+                ]
               }
             ]
           },

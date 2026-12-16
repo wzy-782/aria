@@ -7,6 +7,13 @@ package com.aria.companion.protocol;
 public interface NativeTurnRuntimePort {
     NativeRuntimeMode mode();
 
+    /**
+     * End-to-end per-turn timeout budget in milliseconds covering both game-thread capture and model inference.
+     */
+    default long defaultTimeoutMs() {
+        return 28_000L;
+    }
+
     NativeTurnHandle submitTurn(NativeTurnRequest request);
 
     boolean cancel(String requestId, String reason);

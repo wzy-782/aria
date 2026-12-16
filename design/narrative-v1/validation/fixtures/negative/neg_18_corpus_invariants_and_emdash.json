@@ -1,0 +1,165 @@
+{
+  "records": [
+    {
+      "id": "char.aria",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    },
+    {
+      "id": "char.ember",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    },
+    {
+      "id": "char.lyra",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline", "offline_safe": true}
+    },
+    {
+      "id": "pro.puzzle.lyra_rune_star_leak",
+      "record_type": "quest_node",
+      "is_entry": true,
+      "is_ending": true,
+      "offline_lines": [
+        {
+          "line_id": "dlg.pro.leak_line",
+          "speaker": "char.lyra",
+          "line_zh": "这段刻痕在本存档里只读一次。",
+          "stage_note_zh": "360/12=30.0° vs 360/13=27.7°"
+        }
+      ],
+      "location_substitutes": ["portable_beacon"],
+      "cast_replacements": {"char.lyra": "society_letter"},
+      "choices": [
+        {
+          "choice_id": "jargon_choice",
+          "label_zh": "在本档中继续核对",
+          "prompt_text_zh": "是否重读存档并重绘刻度？",
+          "acknowledgment_line_zh": "已按本存档记录校准。",
+          "next_id": "pro.puzzle.lyra_rune_star_leak"
+        }
+      ],
+      "next_ids": [],
+      "fallback": {
+        "mode": "offline_authored_line",
+        "behavior": "Show 360/13=27.7 degree spoiler math.",
+        "fallback_line_zh": "请先重读存档再查看星盘。",
+        "offline_safe": true
+      }
+    },
+    {
+      "id": "mort.mode.jargon_probe",
+      "record_kind": "mort_mode",
+      "player_warning_zh": "离开本存档设定后不可逆转。",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Local warning.", "offline_safe": true}
+    },
+    {
+      "id": "mort.memorial.missing_opt_out",
+      "record_kind": "mort_memorial",
+      "outcome_or_purpose": "Memorial record intentionally missing canonical grief opt-out flag.",
+      "fallback": {"mode": "portable_prop_or_letter", "behavior": "Portable keepsake only.", "offline_safe": true}
+    },
+    {
+      "id": "dyn.mem.deprecated_grief_opt_out",
+      "record_kind": "memory_callback",
+      "factual_provenance": {
+        "epistemic_layer": "save_observed",
+        "requires_disclosure_if_absent": true
+      },
+      "interpretation": {
+        "may_invent_unrecorded_details": false,
+        "silence_preferred_when_zh": "玩家在本存档关闭了纪念提示。"
+      },
+      "retrieval_rules": {
+        "trigger_predicates": [
+          {"op": "flag", "flag_id": "flag.dyn.pref.grief_callbacks_opted_out", "expected": false}
+        ]
+      },
+      "fallback": {"mode": "silent_graceful_skip", "behavior": "Skip cleanly.", "offline_safe": true}
+    },
+    {
+      "id": "dlg.multi.silence_after_companion_loss",
+      "record_kind": "silence_beat",
+      "speaker": "char.aria",
+      "audience": ["player"],
+      "is_silence": true,
+      "line_zh": null,
+      "knowledge_gate": {
+        "required_epistemic_layers": ["save_observed"],
+        "required_predicates": [
+          {"op": "alive", "companion": "char.aria", "expected": true}
+        ]
+      },
+      "fallback": {"mode": "silent_graceful_skip", "behavior": "Stay silent.", "offline_safe": true}
+    },
+    {
+      "id": "dlg.ember.em_dash_probe_1",
+      "record_kind": "dialogue_event",
+      "speaker": "char.ember",
+      "audience": ["player"],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "is_silence": false,
+      "line_zh": "铜阀有点松了——我先拿扳手紧两圈。",
+      "overhead_bubble_zh": "先紧铜阀。",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline.", "offline_safe": true}
+    },
+    {
+      "id": "dlg.ember.em_dash_probe_2",
+      "record_kind": "dialogue_event",
+      "speaker": "char.ember",
+      "audience": ["player"],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "is_silence": false,
+      "line_zh": "风压表又晃了一下——等稳住了再合闸。",
+      "overhead_bubble_zh": "等表稳住。",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline.", "offline_safe": true}
+    },
+    {
+      "id": "dlg.ember.em_dash_probe_3",
+      "record_kind": "dialogue_event",
+      "speaker": "char.ember",
+      "audience": ["player"],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "is_silence": false,
+      "line_zh": "这截导线外皮发焦——换一段新的再通电。",
+      "overhead_bubble_zh": "先换导线。",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline.", "offline_safe": true}
+    },
+    {
+      "id": "dlg.ember.em_dash_probe_4",
+      "record_kind": "dialogue_event",
+      "speaker": "char.ember",
+      "audience": ["player"],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "is_silence": false,
+      "line_zh": "炉门温度正合适，把矿石码齐就行。",
+      "overhead_bubble_zh": "码齐矿石。",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline.", "offline_safe": true}
+    },
+    {
+      "id": "dlg.ember.em_dash_probe_5",
+      "record_kind": "dialogue_event",
+      "speaker": "char.ember",
+      "audience": ["player"],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "is_silence": false,
+      "line_zh": "提灯油还够撑半宿，先别急着添。",
+      "overhead_bubble_zh": "灯油还够。",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline.", "offline_safe": true}
+    },
+    {
+      "id": "dlg.ember.em_dash_probe_6",
+      "record_kind": "dialogue_event",
+      "speaker": "char.ember",
+      "audience": ["player"],
+      "delivery_medium": "live_speech",
+      "requires_speaker_alive": true,
+      "is_silence": false,
+      "line_zh": "滑轮轴上点油，拉矿车能省一半力气。",
+      "overhead_bubble_zh": "给轴上油。",
+      "fallback": {"mode": "offline_authored_line", "behavior": "Offline.", "offline_safe": true}
+    }
+  ]
+}

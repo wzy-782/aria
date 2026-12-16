@@ -1,7 +1,8 @@
 {
   "schema_version": "1.0.0",
   "manifest_id": "schemas.id_manifest.v1",
-  "status": "frozen_v1_0_0",
+  "manifest_revision": "1.0.3",
+  "status": "frozen_v1_0_0_plus_v1_0_3_runtime_aligned",
   "owner": "@systems-designer",
   "id_rules": {
     "global_regex": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$",
@@ -18,7 +19,8 @@
     "default_encoding": "UTF-8",
     "player_identity_rule": "Default Simplified Chinese player address uses open second person ('你') or player-approved opt-in nicknames; never assume gender, name, or romantic orientation.",
     "placeholder_syntax": "{slot_name} lowercase ASCII tokens validated against prompt_template.allowed_placeholder_slots; untrusted dynamic strings are sanitized before display.",
-    "overhead_bubble_constraints": "Max 48 characters, single line (no \\r or \\n), matching character/BEHAVIOR.md rule 7 and AriaCompanionClientRenderer.java (64-char hard render cap).",
+    "overhead_bubble_constraints": "Max 48 characters, single line (no \\r or \\n), matching character/BEHAVIOR.md rule 8, OverheadBubbleState.MAX_BUBBLE_CHARS = 48, and AriaCompanionClientRenderer.java (64-char hard render cap).",
+    "default_reply_constraints": "Routine replies default to 1-3 sentences, <= 260 Chinese chars in a single paragraph without bullet/numbered lists (character/BEHAVIOR.md rule 8); numbered steps (1. 2. 3.) are emitted only when detail_requested=true. Note: dialogue_event.schema.json allows line_zh maxLength=600 as a structural ceiling for authored multi-beat/detailed turns.",
     "nullable_l10n_policy": "Non-player-visible pure rule records (rel.rule.*, mort.state.*, mort.fault.*, party.rule.*, surv.*, pure silence beats) may set l10n_key to null; all player-visible prose records require a valid l10n_key."
   },
   "registered_companions": [
@@ -772,6 +774,69 @@
       "transfer_custody"
     ]
   },
+  "canonical_cross_module_flags": {
+    "flag.mort.grief_callbacks_opted_out": {
+      "type": "boolean",
+      "default": false,
+      "scope": "save_id",
+      "owner": "@mortality-designer",
+      "producers": [
+        "mort.memorial.* (player grief-callback opt-out control / UI toggle)"
+      ],
+      "consumers": [
+        "design/narrative-v1/dialogue/*_lines.json",
+        "design/narrative-v1/dialogue/multi_turn_scenes.json",
+        "design/narrative-v1/dynamic/memory_callbacks.json"
+      ],
+      "deprecated_aliases": [
+        "flag.dyn.pref.grief_callbacks_opted_out"
+      ],
+      "semantics": "Canonical per-save boolean opt-out suppressing companion grief callbacks and anniversary echoes without guilt or relationship penalty."
+    },
+    "flag.mort.<companion>.ritual_opted_out": {
+      "type": "boolean",
+      "default": false,
+      "scope": "save_id",
+      "owner": "@mortality-designer",
+      "canonical_instances": [
+        "flag.mort.aria.ritual_opted_out",
+        "flag.mort.ember.ritual_opted_out",
+        "flag.mort.lyra.ritual_opted_out"
+      ],
+      "parameterized_runtime_alias": "flag.mort.target_ritual_opted_out",
+      "consumers": [
+        "design/narrative-v1/dialogue/*_lines.json",
+        "design/narrative-v1/dynamic/dynamic_templates.json",
+        "design/narrative-v1/dynamic/memory_callbacks.json",
+        "design/narrative-v1/relationships/relationships.json"
+      ],
+      "semantics": "Canonical per-companion memorial ritual opt-out flag; runtime maps inter.refusal.opt_out_memorial_ritual's parameterized flag.mort.target_ritual_opted_out ($target_companion) to the concrete companion flag."
+    },
+    "flag.disclosure.mort_<dead>_death.to_<self>": {
+      "type": "boolean",
+      "default": false,
+      "scope": "save_id",
+      "owner": "@mortality-designer",
+      "related_dynamic_pattern": "flag.disclosure.companion_permanent_death_confirmed.to_<self>",
+      "semantics": "Credible death disclosure gate for absent surviving companions; runtime sets both dialogue death-disclosure and dynamic permanent-death confirmation disclosure flags when an absent companion is informed."
+    }
+  },
+  "deprecated_aliases": {
+    "flag.dyn.pref.grief_callbacks_opted_out": "flag.mort.grief_callbacks_opted_out"
+  },
+  "deprecated_alias_details": {
+    "flag.dyn.pref.grief_callbacks_opted_out": {
+      "canonical_id": "flag.mort.grief_callbacks_opted_out",
+      "status": "deprecated_alias",
+      "deprecated_since": "1.0.3",
+      "removal_target": "2.0.0",
+      "affected_modules": [
+        "design/narrative-v1/dynamic/memory_callbacks.json",
+        "design/narrative-v1/dynamic/DYNAMIC_NARRATIVE_AND_MEMORY.md"
+      ],
+      "reason": "Cross-module grief opt-out standardization (IMMERSION_REVIEW.md §3 / HANDOFF.md §6): dialogue/*_lines.json and mortality/mort.memorial.* standardize on flag.mort.grief_callbacks_opted_out. Legacy predicates or save checkpoints referencing flag.dyn.pref.grief_callbacks_opted_out resolve to flag.mort.grief_callbacks_opted_out."
+    }
+  },
   "ownership_table": [
     { "role": "@creative-director", "native_handle": "coordinator", "write_paths": ["design/narrative-v1/INDEX.md", "design/narrative-v1/STATUS.md", "design/narrative-v1/CANON.md", "design/narrative-v1/DECISIONS.md", "design/narrative-v1/HANDOFF.md", "design/narrative-v1/slice/"], "wave": "0-5" },
     { "role": "@worldbuilder", "native_handle": "worldbuilder", "write_paths": ["design/narrative-v1/world/"], "wave": "1" },
@@ -793,8 +858,8 @@
     { "role": "@dialogue-designer", "native_handle": "dialogue-designer", "write_paths": ["design/narrative-v1/dialogue/"], "wave": "4" },
     { "role": "@dynamic-narrative", "native_handle": "dynamic-narrative", "write_paths": ["design/narrative-v1/dynamic/"], "wave": "4" },
     { "role": "@audio-director", "native_handle": "audio-director", "write_paths": ["design/narrative-v1/audio/"], "wave": "4" },
-    { "role": "@creative-critic", "native_handle": "creative-critic", "write_paths": ["design/narrative-v1/reviews/creative_critic.md"], "wave": "5" },
-    { "role": "@immersion-reviewer", "native_handle": "immersion-reviewer", "write_paths": ["design/narrative-v1/reviews/immersion_reviewer.md"], "wave": "5" },
-    { "role": "@gameplay-reviewer", "native_handle": "gameplay-reviewer", "write_paths": ["design/narrative-v1/reviews/gameplay_reviewer.md"], "wave": "5" }
+    { "role": "@creative-critic", "native_handle": "creative-critic", "write_paths": ["design/narrative-v1/reviews/creative/CREATIVE_REVIEW.md", "design/narrative-v1/reviews/creative/findings.json"], "wave": "5" },
+    { "role": "@immersion-reviewer", "native_handle": "immersion-reviewer", "write_paths": ["design/narrative-v1/reviews/immersion/IMMERSION_REVIEW.md", "design/narrative-v1/reviews/immersion/findings.json"], "wave": "5" },
+    { "role": "@gameplay-reviewer", "native_handle": "gameplay-reviewer", "write_paths": ["design/narrative-v1/reviews/gameplay/GAMEPLAY_REVIEW.md", "design/narrative-v1/reviews/gameplay/findings.json"], "wave": "5" }
   ]
 }

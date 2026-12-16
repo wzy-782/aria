@@ -2,35 +2,60 @@
 
 **Aria** 是一位面向单人 Minecraft Java Edition（`1.21.1` / NeoForge）的旅行制图师同伴。她不是照本宣科的固定攻略机器人，也不是会越权执行指令的自动化外挂，而是记住当前存档里真正发生过的发现、翻车和约定，在玩家问出 **“我们接下来干嘛？”** 时结合眼下处境商量下一步的同行者。
 
-> **状态说明（诚实边界）**：本仓库已完成全部后端、数据保真修复（全 36+ 背包紧凑传输、组件/Curios 采集、按需 `inspect_item`、显式截断 `completeness` 提示）、NeoForge `1.21.1`（`21.1.268`）模组编译打包、**L1–L4 四层自动化验证框架（共 210 项自动化检查全绿，含真实无头 NeoForge GameTestServer 加载 22 个真实模组 / 2,749 个真实注册物品实测）** 及 Java↔Python 跨进程回环桥接实测。受限于无头 Linux 构建环境，**Windows 11 图形客户端渲染/中文 IME 输入**、**客户端侧 McInsight HTTP 联调（`Dist.CLIENT`）**、以及**付费云端大模型实机对话质量评估（`--live`）** 仍需你在本机按文末清单验收。详细测试与复现指南见 [TESTING.md](TESTING.md)。
+> **状态说明（纯 Java 迁移进行中 — J0/J1/J2 已验收，待启动 J3）**：Aria 已正式转向**纯 Java 单人 NeoForge 1.21.1 模组架构**，默认运行模式为 **`JAVA_LIVE`**（零 Python / 零 Node.js / 零外置 HTTP 服务前置；内建原生 Java 异步 OpenAI 兼容云端接入与游戏内简体中文设置界面；显式指定 `-Daria.runtime.mode=java_offline_test` 可运行纯 Java 离线测试模式；`JAVA_LIVE` 在未配置云端 API Key 时严格 fail-closed，绝不静默伪造答复）。旧版 Python 后端与评测框架（`backend/`、`eval/`、`scripts/`）仅作为迁移对照与开发评测工具保留，详见 [docs/java_migration_plan.md](docs/java_migration_plan.md)、[docs/j2_contract.md](docs/j2_contract.md)、[STATUS.md](STATUS.md) 与 [TESTING.md](TESTING.md)。
 
 ---
 
 ## 1. 环境要求
 
-- **操作系统**：Windows 11（默认运行环境；同时支持 Linux 无头开发与测试）
-- **Minecraft / 加载器**：Minecraft Java Edition `1.21.1` + NeoForge `21.1.x`（本仓构建与实测验证版本 `21.1.268`）
-- **Java**：JDK `21`（仅在从源码重新编译模组或运行游戏时需要；仓库已附带 `mod/gradlew.bat`）
-- **Python**：`3.11+`（使用项目内 `.venv`，不修改全局环境）
-- **Node.js（可选）**：`22.12+`（仅在使用 `McInsightMCP` 读取整合包实时配方/指南书时需要；缺少 Node 或 McInsight 时自动降级到 Aria 模组自带的基础快照）
-- **云端推理**：仅在实机游玩时需要任意 **OpenAI 兼容接口** 与 API Key；离线演示（`mode=fake`）无需任何 Key 或费用，不依赖 Ollama/本地权重/GPU/云服务器。
+- **操作系统**：Windows 11（默认实机运行环境；同时支持 Linux 无头开发与测试）
+- **Minecraft / 加载器**：Minecraft Java Edition `1.21.1` + NeoForge `21.1.x`（当前构建与实测基线 `21.1.268`）
+- **Java**：JDK `21`（运行游戏或从源码编译模组所需；仓库已附带 `mod/gradlew.bat`）
+- **纯 Java 运行路径（默认 `JAVA_LIVE` / 显式 `JAVA_OFFLINE_TEST`）**：**无需** Python、Node.js、外置 MCP 或本地 HTTP 服务；云端推理仅需玩家在游戏内「设置」面板配置 OpenAI 兼容服务商、模型名与本次会话 API Key（默认掩码隐藏、仅存进程内存、绝不写入存档/日志/整合包配置）。
+- **旧版 Python 参考与开发评测工具（可选，仅开发者使用）**：Python `3.11+`（项目内 `.venv`）及可选 Node.js `22.12+`（仅用于运行 `backend/` 历史参考桥接、`eval/` 基准评测或 `McInsightMCP` 探测）。
 
 ---
 
-## 2. 模组 JAR 放在哪里（安装位置）
+## 2. 模组 JAR 安装与运行模式
 
-请使用一个**独立的测试实例与测试存档**（例如 Prism Launcher / 官方启动器新建的干净 NeoForge 1.21.1 实例，或单独复制出的 ATM10 测试实例），**不要直接覆盖或改动你的主力正式整合包**。
+请使用一个**独立的测试实例与测试存档**（例如 Prism Launcher / 官方启动器新建的干净 NeoForge 1.21.1 实例），**不要直接覆盖或改动你的主力正式整合包**。
 
 | 文件 | 放入位置 | 是否必需 | 说明 |
 |---|---|---|---|
-| `aria-neoforge-1.21.1-0.1.0.jar`（可从本仓库 GitHub Releases `v0.1.0` 直接下载，或运行 `.\scripts\build_mod.ps1` 在 `mod/build/libs/` 本地构建） | `<你的独立 MC 1.21.1 NeoForge 实例>/mods/` | **必需** | Aria 原创 NeoForge 1.21.1 模组（[MIT License](LICENSE)，无额外前置依赖，不依赖 Astra Companion） |
-| `McInsight` NeoForge 1.21.1 模组 JAR（请从上游自行下载，本仓不二次分发第三方模组） | `<你的独立 MC 1.21.1 NeoForge 实例>/mods/` | 可选（强烈推荐，整合包必装） | 上游 MIT 项目：<https://github.com/minetake01/McInsightMCP>（也可在 CurseForge 搜索 *McInsight — AI MCP Bridge*）。未安装时 Aria 自动降级为模组内置背包/本地合成表快照。 |
+| `aria-neoforge-1.21.1-0.1.0.jar`（本地运行 `.\scripts\build_mod.ps1` 构建于 `mod/build/libs/`） | `<你的独立 MC 1.21.1 NeoForge 实例>/mods/` | **必需** | Aria 原创纯 Java NeoForge 1.21.1 模组（[MIT License](LICENSE)，无外部依赖） |
+
+### 运行模式选择（`aria.runtime.mode` / `ARIA_RUNTIME_MODE`）
+
+- **`java_live`（默认）**：纯 Java 云端推理模式。未配置有效 API Key/服务商时明确提示错误，绝不静默降级或伪造答复。
+- **`java_offline_test`（显式开启）**：纯 Java 离线测试模式（JVM 参数 `-Daria.runtime.mode=java_offline_test` 或环境变量 `ARIA_RUNTIME_MODE=java_offline_test`），零网络、零 Python/Node，读取真实主手物品快照并返回带 `[离线测试模式]` 标记的测试回复。
+- **`legacy_python_http`（旧版对照）**：仅用于开发者对照历史 Python 本地回环后端（`127.0.0.1:8765`）。
 
 ---
 
-## 3. 快速上手（Windows 11 PowerShell）
+## 3. 快速上手（纯 Java 优先；旧版 Python 桥接见 3.2）
 
-在项目根目录打开 PowerShell，按以下顺序操作：
+### 3.1 纯 Java 模组构建、游戏内云端配置与自检
+
+```powershell
+# Windows 11 PowerShell — 编译纯 Java 模组 JAR（需要 JDK 21）
+.\scripts\build_mod.ps1
+
+# 运行 Java 21 工具链检查、J1/J2 纯 Java 黑盒测试与单测（118 项，零 Python/Node，仅本地模拟 HTTP）
+cd mod
+.\gradlew.bat verifyJavaToolchain test --no-daemon
+```
+
+将 `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` 放入独立 MC 1.21.1 NeoForge 实例的 `mods/` 目录后启动游戏：
+1. **配置云端模型（默认 `JAVA_LIVE` 模式）**：进入独立测试存档后按 `K`（或右键 Aria）打开私密对话面板，点击右上角 **「设置」**（也可从主菜单 `Mods → Aria Companion → Config` 进入）：
+   - 选择预设服务商（OpenAI 官方 / DeepSeek / 自定义 OpenAI 兼容接口），填写 Base URL 与模型名称（Model ID）；
+   - 在默认圆点掩码的 **API Key** 输入框中粘贴你的密钥（启动游戏或打开设置绝不会自动发起联网/付费请求）；
+   - 可点击 **「测试连接」** 主动验证连通性，确认后点击 **「保存」** 返回对话面板；
+   - **密钥与配置安全说明**：API Key **仅在本次游戏会话内存中暂存**（关闭游戏或点击「清除配置」即刻清零，绝不写入世界存档、日志或整合包配置；修改 Base URL 时原地址绑定的密钥不会自动转发到新地址）；仅非敏感的 `provider_preset` / `base_url` / `model_id` / `timeout_ms` 会保存到本地客户端配置 `<gameDir>/config/aria-cloud.json`。
+2. **离线零费用测试（`JAVA_OFFLINE_TEST`）**：如不连云端仅测试主手采集与 UI，在启动器 JVM 参数中加入 `-Daria.runtime.mode=java_offline_test`。
+
+### 3.2 旧版 Python 本地回环参考模式（仅迁移对照 / 开发者评测）
+
+仅当你需要显式对照旧版 Python 后端（`ARIA_RUNTIME_MODE=legacy_python_http`）或运行 `eval/` 基准评测时才需以下步骤：
 
 ### 第一步：初始化项目本地 Python 环境
 

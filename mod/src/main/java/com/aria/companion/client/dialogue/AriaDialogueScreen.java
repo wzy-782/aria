@@ -1,8 +1,10 @@
 package com.aria.companion.client.dialogue;
 
 import com.aria.companion.protocol.AllowedActionType;
+import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueActionPort;
+import com.aria.companion.protocol.NativeRuntimeMode;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +47,7 @@ public final class AriaDialogueScreen extends Screen {
     private final DialogueActionPort actionPort;
 
     private EditBox inputBox;
+    private Button settingsButton;
     private Button sendButton;
     private Button cancelButton;
     private Button closeButton;
@@ -87,6 +90,14 @@ public final class AriaDialogueScreen extends Screen {
         this.bannerY = quickRowY - 16;
         this.historyTop = panelY + 32;
         this.historyBottom = Math.max(this.historyTop + 36, this.bannerY - 4);
+
+        int settingsW = Math.max(
+                36, this.font.width(Component.translatable("screen.aria.dialogue.settings")) + 12);
+        int settingsX = innerX + innerW - settingsW;
+        this.settingsButton = this.addRenderableWidget(
+                Button.builder(Component.translatable("screen.aria.dialogue.settings"), btn -> handleOpenSettings())
+                        .bounds(settingsX, panelY + 7, settingsW, 16)
+                        .build());
 
         int closeW = 40;
         int cancelW = 40;
@@ -148,6 +159,15 @@ public final class AriaDialogueScreen extends Screen {
                         .build());
 
         viewState.syncFromActionPort(actionPort);
+        CloudConnectionTestResult.CloudConfigPort cloudPort = UxClientHooks.getCloudConfigPort();
+        if (cloudPort != null
+                && cloudPort.runtimeMode() == NativeRuntimeMode.JAVA_LIVE
+                && viewState.getCurrentSession().isPresent()) {
+            ConnectionState cloudState = cloudPort.currentConnectionState();
+            if (cloudState != null) {
+                viewState.onConnectionStateChanged(cloudState, cloudPort.currentStatusDetail());
+            }
+        }
         viewState.setChangeListener(this::onViewStateChanged);
 
         rebuildWrappedHistory(true);
@@ -264,9 +284,6 @@ public final class AriaDialogueScreen extends Screen {
     }
 
     private void renderHeader(GuiGraphics guiGraphics) {
-        Component titleText = Component.translatable("screen.aria.dialogue.title");
-        guiGraphics.drawString(this.font, titleText, innerX, panelY + 11, COLOR_TITLE, true);
-
         Component badgeComponent = Component.translatableWithFallback(
                 viewState.getModeBadgeTranslationKey(), viewState.getModeBadgeLabel());
         String badgeText = badgeComponent.getString();
@@ -274,8 +291,14 @@ public final class AriaDialogueScreen extends Screen {
         int badgePadX = 6;
         int badgeW = badgeTextW + badgePadX * 2;
         int badgeH = 14;
-        int badgeX = innerX + innerW - badgeW;
+        int rightEdge = this.settingsButton != null ? (this.settingsButton.getX() - 6) : (innerX + innerW);
+        int badgeX = rightEdge - badgeW;
         int badgeY = panelY + 8;
+
+        int maxTitleW = Math.max(36, badgeX - innerX - 8);
+        String fittedTitle = fitSingleLine(
+                Component.translatable("screen.aria.dialogue.title").getString(), maxTitleW);
+        guiGraphics.drawString(this.font, fittedTitle, innerX, panelY + 11, COLOR_TITLE, true);
 
         int badgeBg = getBadgeBackgroundColor(viewState.getConnectionState());
         int badgeFg = getBadgeTextColor(viewState.getConnectionState());
@@ -390,6 +413,11 @@ public final class AriaDialogueScreen extends Screen {
         if (this.inputBox != null) {
             viewState.setDraftInput(this.inputBox.getValue());
         }
+    }
+
+    private void handleOpenSettings() {
+        persistDraftFromInputBox();
+        UxClientHooks.openSettingsScreen(this);
     }
 
     private void handleSend() {

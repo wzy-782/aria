@@ -1,12 +1,15 @@
 package com.aria.companion.client.dialogue;
 
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
+import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.SessionContext;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -22,6 +25,7 @@ public final class UxClientHooks {
     private static final AtomicBoolean REGISTERED = new AtomicBoolean(false);
 
     private static volatile DialogueActionPort actionPort;
+    private static volatile CloudConnectionTestResult.CloudConfigPort cloudConfigPort;
 
     private UxClientHooks() {}
 
@@ -55,6 +59,36 @@ public final class UxClientHooks {
     }
 
     /**
+     * Binds the BE {@link CloudConnectionTestResult.CloudConfigPort} implementation used by the
+     * in-game cloud model settings screen.
+     */
+    public static void bindCloudConfigPort(CloudConnectionTestResult.CloudConfigPort port) {
+        cloudConfigPort = port;
+    }
+
+    public static CloudConnectionTestResult.CloudConfigPort getCloudConfigPort() {
+        return cloudConfigPort;
+    }
+
+    static void syncDialogueConnectionFromCloudPort() {
+        DialogueActionPort actPort = actionPort;
+        CloudConnectionTestResult.CloudConfigPort cloudPort = cloudConfigPort;
+        runOnClientThread(() -> {
+            if (actPort != null) {
+                VIEW_STATE.syncFromActionPort(actPort);
+            }
+            if (cloudPort != null
+                    && cloudPort.runtimeMode() == NativeRuntimeMode.JAVA_LIVE
+                    && VIEW_STATE.getCurrentSession().isPresent()) {
+                ConnectionState cloudState = cloudPort.currentConnectionState();
+                if (cloudState != null) {
+                    VIEW_STATE.onConnectionStateChanged(cloudState, cloudPort.currentStatusDetail());
+                }
+            }
+        });
+    }
+
+    /**
      * Returns the thread-safe {@link DialogueUiCallback} that marshals all updates
      * onto {@code Minecraft.getInstance().execute(...)}.
      */
@@ -79,6 +113,20 @@ public final class UxClientHooks {
      */
     public static void openDialogueScreen() {
         AriaClientKeybinds.openDialogueScreen();
+    }
+
+    /**
+     * Opens Aria's in-game cloud model settings screen safely on the client thread, returning to
+     * {@code parent} when closed. Never triggers any automatic connection test.
+     */
+    public static void openSettingsScreen(Screen parent) {
+        runOnClientThread(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc == null) {
+                return;
+            }
+            mc.setScreen(new AriaSettingsScreen(parent, cloudConfigPort));
+        });
     }
 
     /**

@@ -48,24 +48,24 @@
 
 ### 2. 事前风险披露（Pre-Commitment Stakes Disclosure）
 
-在玩家创建新存档、首次加载本模组进入旧存档，或完成/跳过序章即将与第一位同伴正式同行前，系统弹出一次清晰的简体中文**《本存档同行者生死规则确认》**卡片（确认后写入 `flag.mort.stakes_disclosed = true`，持久化于 `Overworld SavedData`）：
+在玩家创建新存档、首次加载本模组进入旧存档，或完成/跳过序章即将与第一位同伴正式同行前，系统弹出一次清晰的简体中文**《此方天地同行者生死规则确认》**卡片（确认后按 `AriaWorldData.saveId` 写入 `flag.mort.stakes_disclosed = true`，持久化于 `Overworld SavedData`）：
 
 - **休闲模式提示（`mort.mode.casual`）**：
-  > “休闲模式（按本存档生效）：同伴不会在本存档永久阵亡。遭遇致命伤害时，她会安全撤回营地休养并在恢复后归队，装备与剧情进度完整保留。你随时可以在本存档设置中调整难度。”
+  > “休闲模式（仅作用于当前世界）：同伴在这段旅程中不会永久阵亡。遭遇致命伤害时，她会安全撤回营地休养并在恢复后归队，随身装备与过往经历完整保留，且不产生情谊损耗。你随时可在非战斗状态下调整当前世界的生存难度；若此前已有同伴永久长眠，下调至休闲模式不会将其复活。”
 - **冒险模式提示（`mort.mode.adventure`，默认高亮）**：
-  > “冒险模式（默认推荐 · 按本存档生效）：当同伴在真实战斗或险境中遭受致命伤害时，她会先倒地并亮起清晰的 30 秒（600 游戏刻）救援倒计时。你贴近并完成救援引导即可将她拉起；若救援超时或你被迫撤离，她将在本存档永久阵亡、不可复活，但世界主线仍可由幸存者或你独自完成。游戏暂停、区块卸载、断线与引擎寻路故障不会扣减倒计时或导致冤枉阵亡。”
+  > “冒险模式（默认推荐 · 仅作用于当前世界）：同伴在真实战斗或险境中遭受致命伤害时，会先倒地并亮起清晰的 30 秒（600 刻）可见救援倒计时。贴近完成救援引导即可将其拉起；若读秒归零或你被迫撤离，她将在此方天地永久阵亡且不可复活，但幸存者或你独自一人依然可以走完前路。暂停、区块卸载、断线与寻路技术故障不会扣秒或造成冤枉阵亡。”
 - **极限模式提示（`mort.mode.hardcore`）**：
-  > “极限模式（高危 · 按本存档生效）：同伴遭受合法致命战斗或环境伤害时将没有倒地救援窗口，直接在本存档永久阵亡且绝不可复活；装备将恰好一次安全移交至遗物纪念匣或营地箱，且主线不会卡死。寻路卡死、传送门失步、区块卸载等引擎技术故障仍会得到公平保护，不会造成非公平死亡。”
+  > “极限模式（高危 · 仅作用于当前世界）：同伴遭受合法战斗或环境致命伤害时没有倒地救援窗口，将直接在此方天地永久阵亡且绝不可复活；随身装备与查勘物证将恰好一次安全移交至遗物纪念匣或营地箱，确保后续征程绝不中断。寻路卡死、传送门失步与区块卸载等技术故障仍会得到公平保护。”
 
 ### 3. 明确信号化的中途难度切换规则（Clearly Signaled Difficulty Toggle）
 
 玩家的生活节奏和游玩心态在几百小时里可能会变化，因此允许**有明确信号与安全护栏的中途切换**，同时严防误触与机制漏洞：
 
-1. **显眼独立的入口**：位于“星图协会 · 本存档生存规则”子菜单（单人暂停界面可用；多人服务器须具备管理员权限，变更时向全服在线玩家广播一条清晰的客观系统通告）。菜单顶部永久以颜色 + 图标 + 文字三重标明当前难度（休闲绿盾 / 冒险琥珀罗盘 / 极限暗红封蜡）。
-2. **战斗与倒地期锁定（`combat_switch_locked: true`）**：已在 `mortality_system.json` 全部三条 `mort.mode.{casual,adventure,hardcore}` 记录中以结构化布尔字段锁定——只要 `in_combat == true` 或任一同伴处于 `downed` 态，切换按钮呈灰色锁定并提示：**“当前处于战斗或同伴倒地救援窗口中，请先结束眼前危局后再调整本存档难度。”**（彻底杜绝倒地剩 1 秒时切休闲卡 Bug 救人）。
+1. **显眼独立的入口**：位于“星图协会 · 当前世界生存规则”子菜单（单人暂停界面可用；多人服务器须具备管理员权限，变更时向全服在线玩家广播一条清晰的客观系统通告）。菜单顶部永久以颜色 + 图标 + 文字三重标明当前难度（休闲绿盾 / 冒险琥珀罗盘 / 极限暗红封蜡）。
+2. **战斗与倒地期锁定（`combat_switch_locked: true`）**：已在 `mortality_system.json` 全部三条 `mort.mode.{casual,adventure,hardcore}` 记录中以结构化布尔字段锁定——只要 `in_combat == true` 或任一同伴处于 `downed` 态，切换按钮呈灰色锁定并提示：**“当前处于战斗或同伴倒地救援窗口中，请先结束眼前危局后再调整当前世界难度。”**（彻底杜绝倒地剩 1 秒时切休闲卡 Bug 救人）。
 3. **下调难度铁律（绝不静默复活）**：从 `hardcore` 或 `adventure` 下调至 `casual`（或 `hardcore -> adventure`）时，弹窗清晰声明：
-   > “将本存档调整为休闲模式后，尚存活的同伴将不再面临永久阵亡；**已经在本存档长眠的同行者仍将保持永久阵亡，不会因此复活。** 确认调整？”
-4. **上调难度二次确认**：从 `casual` 上调至 `adventure` 或 `hardcore`（或 `adventure -> hardcore`）时，必须再次完整展示目标模式的永久损失披露文本并要求主动点击“确认承担本存档风险”，防止误点导致意外损失。
+   > “将当前世界调整为休闲模式后，尚存活的同伴将不再面临永久阵亡；**已经在此方天地长眠的同行者仍将保持永久阵亡，不会因此复活。** 确认调整？”
+4. **上调难度二次确认**：从 `casual` 上调至 `adventure` 或 `hardcore`（或 `adventure -> hardcore`）时，必须再次完整展示目标模式的永久损失披露文本并要求主动点击“确认承担当前世界风险”，防止误点导致意外损失。
 
 ---
 
@@ -172,13 +172,16 @@ stateDiagram-v2
 承接 `world.doc.field_post_memorial_tag`（《无人观测哨的空铜牌与留火规范》）与 `world.lore.taboos_field_etiquette`：
 
 - 星图协会外勤互助委员会的哀悼礼节极度朴素：不在荒野修奢华陵墓，只在故人熟悉之地或营地石角**立一叠平石、挂一枚不刻虚言的空铜牌，并在冷灶边留两块干火石与一小撮盐**——给下一个风雪夜路过的活人留一把火。
-- **强制三选一平等面板（`opt_out_refusal_allowed: true`, `opt_out_guilt_free: true`）**：当玩家首次触碰遗物纪念匣、或在营地打开便携遗物纪念匣（`prop.memorial_keepsake_case`）时，系统提供三个完全平等、绝无道德高低之分的选项：
+- **平等选择面板与全模块哀悼停用开关（`opt_out_refusal_allowed: true`, `opt_out_guilt_free: true`）**：当玩家首次触碰遗物纪念匣、或在营地打开便携遗物纪念匣（`prop.memorial_keepsake_case`）以及触发 `mort.memorial.*` 重返旧营地节点时，系统提供完全平等、绝无道德高低之分的选项：
   1. **【立石留火】**：举行简朴纪念，安放空铜牌、干火石与盐，并可选择摆放她的纪念信物（写入 `flag.mort.<c>.memorial_placed = true`）。
   2. **【先收进纪念匣，以后再说】**：把信物放进随身或箱中的便携纪念匣，不设截止期限、不弹红色感叹号、不反复提醒。
-  3. **【不办仪式，直接收妥装备继续赶路】**（显式拒绝哀悼，写入 `flag.mort.<c>.ritual_opted_out = true`）：
+  3. **【不办仪式，直接收妥装备继续赶路】**（显式拒绝当前仪式，写入 `flag.mort.<c>.ritual_opted_out = true`）：
      - 立即静默完成全部装备领取与任务交接；
      - **0 关系惩罚**：在场幸存同伴不扣 `trust` / `affection` / `respect`，不涨 `frustration`；
-     - **0 愧疚话术**：绝不出现“你就这样忘了她吗？”“连块石头都不肯替她放吗？”等情感绑架台词。若有幸存同伴在场，只会给出一句极平实的理解，随后安静跟着你继续走。
+     - **0 愧疚话术**：绝不出现“你就这样忘了她吗？”“连块石头都不肯替她放吗？”等情感绑架台词。若 `flag.mort.grief_callbacks_opted_out == false` 且有幸存同伴在场，她只会给出一句极平实的理解（如 `dialogue/` 的 `dlg.*.grief_ritual_declined*` 与 `dynamic/` 的 `dyn.mem.grief_ritual_declined_respected`），随后安静跟着你继续走。
+  4. **【不办仪式，并静默关闭后续哀悼追忆】**（在 `mort.memorial.*` 拒绝选择或 `prop.memorial_keepsake_case` 偏好开关中显式写入唯一跨模块规范旗标 **`flag.mort.grief_callbacks_opted_out = true`**，默认值 `false`；同时写入 `flag.mort.<c>.ritual_opted_out = true`）：
+     - **`flag.mort.grief_callbacks_opted_out` 是 `mortality/`、`dialogue/` 与 `dynamic/` 三方共享的唯一规范哀悼回调停用旗标**（统一取代 `dynamic/` 历史遗留别名 `flag.dyn.pref.grief_callbacks_opted_out`）。
+     - 一旦为 `true`，不仅跳过当前纪念仪式，还会立即静默关闭 `dialogue/` 中全部 15 条 `dlg.*.grief_*` 悲伤台词与 `dynamic/` 中全部 `grief_echo` 记忆回调，全程零弹窗、零道德说教、零重复询问；玩家日后仍可随时在便携遗物纪念匣中重新打开或改放信物。
 
 > **拒绝哀悼时的标准无负罪感回应示例（按幸存者各自句法区分，绝不施压）**：
 > - **若艾莉娅存活**：*“东西点齐了，一共四格装备都在包里。天黑前还能走两里平路，咱们先出发。”*
@@ -246,7 +249,7 @@ stateDiagram-v2
    - **纪念信物**：`prop.lyra_star_crystal`（彻底失去悬浮与微光、化作一块微凉普通半透明青蓝晶石的立方，便携兜底：`prop.memorial_keepsake_case`）。
    - **未竟之约与绝对零泄密硬约束（`strict_no_posthumous_leak`）**：
      - 莉拉右胯的自书星图册（`prop.lyra_self_writing_atlas`）在确认 `permanently_dead` 当刻**永久停笔、铜扣合死**——书脊再无微颤，双层扉页永不自动翻开，既不浮现 `world.secret.lyra_thirteenth_observer`，也不暴露 `world.secret.atlas_blindspot_failsafe`。
-     - 若玩家在莉拉生前尚未推进至 `quest.lyra.ch07_windless_mirror_tally`，则**这两条秘密在本存档永久保持未知**——绝不通过遗物匣、营地日记、折光台来信或艾莉娅/艾姆柏的台词去“补全真相”或暗戳戳剧透。
+     - 若玩家在莉拉生前尚未推进至 `quest.lyra.ch07_windless_mirror_tally`，则**这两条秘密在当前世界（per-save）永久保持未知**——绝不通过遗物匣、营地日记、折光台来信或艾莉娅/艾姆柏的台词去“补全真相”或暗戳戳剧透。
      - 玩家依然凭借 `world.lore.solo_triangulation_method` 六证链与无风之镜表决石板公开面，直接由 `quest.world.ch06_windless_mirror` 绕过活体专属交叉节点 `xover_lyra_thirteenth_mirror` 衔接至 `quest.world.ch07_triangulation_council`，公平完成全部世界主线结局。
    - **纪念场景（完整简体中文 · 严格零泄密、零亡者新声）**：
      > 你在高地避风石台或营地石角叠起一小座端正的石堆，挂上协会空铜牌，留齐两块干火石与一小撮粗盐。那枚过去总爱安静悬在她左手掌心上方的青蓝星晶立方（`prop.lyra_star_crystal`），如今彻底熄灭了光屑，安安静静躺在石面上，摸上去只像一块沾了夜露的普通凉石。帽带里夹着的那片细羽蕨叶被平平压在石缝下，没有刻字，也没有谁去撬动她扣死的那册厚皮簿子。  
@@ -321,7 +324,7 @@ stateDiagram-v2
 | `mort.fault.server_tick_lag_spike` | `tick_lag` | **`true`** | `surv.recovery.lag_spike_guard` | `freeze_rescue_timer` | `preserve_pre_fault_state` | **技术故障（GP-003 严格保原态）**：服务端单刻停顿 `> 250ms` 或持续 `MSPT > 120ms`（对齐 `@combat-behavior-designer` #31），立刻冻结倒地读秒、抑制卡顿回弹造成的瞬时连段伤害堆积与施救读条误判中断，待 TPS 恢复平滑后**严格维持故障前原状态**（健康/随行保持 `active_follower`、负伤保持 `injured`、倒地保持 `downed` 与精确剩余刻数——绝不把健康同伴降级为 `injured`，也绝不跳过 3.5s/2.0s 施救读条把倒地者免费拉起）。<br>**合法风险区分**：平稳高帧/正常 20 TPS 下的真实高伤连击，按正常规则结算。 |
 | `mort.fault.corrupt_state_reconstruct` | `corrupt_state` | **`true`** | `surv.recovery.corrupt_state_rebuild` | `reconstruct_safe_camp_state` | `at_camp` | **技术故障**：存档 NBT 损坏、坐标出现 `NaN`/非法越界、枚举值损毁、或存活账本与实体 UUID 失联。<br>**铁律边界**：先核对 `death_events_processed`——若该同伴**不在**阵亡账本中，则安全重建至营地 `at_camp` 并保全装备；若**已在**阵亡账本中，严格维持 `permanently_dead`（**绝不借损坏修复静默复活亡者**！）。 |
 | `mort.fault.duplicate_death_packet` | `duplicate_death_packet` | **`true`** | （死亡系统底层守卫） | `idempotent_dedup_ignore` | `permanently_dead` | **技术故障**：同刻多源致命伤、模组兼容事件重复触发、网络包重传或回档重载重复投递同一死亡事件 -> 经 `dedup_death_event_guard` 与 `death_events_processed` 幂等吞并，保证只立 1 座纪念点、只转移 1 份装备、不重复刷屏。 |
-| `mort.fault.legitimate_combat_damage` | `legitimate_combat_damage` | **`false`** | — | `apply_normal_difficulty_rules` | `downed` | **合法风险**：同伴在拥有有效寻路与正常模拟的实战中承受敌对生物（僵尸围攻、骷髅齐射、苦力怕爆破、凋灵、监守者、模组 Boss 等）致命打击。按本存档难度结算（Casual 回营 / Adventure 600 ticks 倒地 / Hardcore 瞬时永逝）。 |
+| `mort.fault.legitimate_combat_damage` | `legitimate_combat_damage` | **`false`** | — | `apply_normal_difficulty_rules` | `downed` | **合法风险**：同伴在拥有有效寻路与正常模拟的实战中承受敌对生物（僵尸围攻、骷髅齐射、苦力怕爆破、凋灵、监守者、模组 Boss 等）致命打击。按当前世界（per-save）难度结算（Casual 回营 / Adventure 600 ticks 倒地 / Hardcore 瞬时永逝）。 |
 | `mort.fault.legitimate_environmental_hazard` | `legitimate_environmental_hazard` | **`false`** | — | `apply_normal_difficulty_rules` | `downed` | **合法风险**：玩家主动领队深入岩浆湖、深井落石（如 Ch.3/Ch.5 合法险境）、高崖跌落、水下憋气或模组已知致命机关，且同伴已发出经验警示或处于实时战斗/玩家主导行进中。按当前难度正常结算。<br>**冒险模式深岩浆海三级干岸兜底（GP-008）**：若在岩浆海或深水中进入 `downed`，先在 **12 格**内搜寻干燥实心岸沿；若超过 12 格全为岩浆海，则扩展至 **32 格**内最近实心岸沿；若仍无干岸（如横渡广阔下界岩浆海中心），则锚定回**玩家/同伴踏入液体前最后踩实的实心岸边坐标（或在脚下生成临时冷却浮石并熄灭表面明火）**，确保 600 ticks 救援窗真实可达而非变相极限秒杀。 |
 | `mort.fault.void_combat_knockback` | `void_fall` | **`false`** | — | `apply_normal_difficulty_rules` | `downed`（冒险 12 格内崖沿）/ `permanently_dead`（开阔虚空或极限） | **合法风险**：在末地或虚空地带因敌对击退（末影龙冲撞、潜影贝漂浮跌落、敌怪推搡）或玩家主动带队横穿无护栏战斗细桥失足坠落虚空。<br>**分难度公平落点（GP-008 对齐）**：Casual 安全回营（`recovering_at_camp`）；Adventure 默认若 12 格内存在最近实心崖沿则将倒地体锚定回崖沿进入 `downed`（600 ticks 救援窗），若处于全开阔无崖虚空则转入 `permanently_dead` 且装备经 `camp_chest`/`player_inventory_or_parcel` 零丢失交接；Hardcore 立即 `permanently_dead` 并确保装备零丢失转交营地箱。 |
 | `mort.fault.rescue_window_expired` | `legitimate_combat_damage` | **`false`** | — | `apply_normal_difficulty_rules` | `permanently_dead` | **合法风险（冒险模式专属结算）**：同伴因合法战斗或环境危险倒地后，在无暂停/无卸载/无卡顿的真实 600 活跃刻内，玩家施救被合法击退打断未及再救，或评估敌势后主动撤退保命导致倒计时自然归零 -> 确定性转入不可逆 `permanently_dead`。 |
@@ -352,7 +355,7 @@ stateDiagram-v2
 6. **装备恰好一次守恒交接**：
    - `transfer_custody("char.ember", "memorial_urn", "custody:save_rift_01:char.ember:death_v1")` 将艾姆柏携带的附魔钻石镐、干粮及注册信物 `prop.ember_lantern` 一次性封入矿井安全平地上的防火防爆遗物纪念匣，原实体栏清空；重读存档校验结果：0 丢失、0 复制。
 7. **无负罪感拒绝仪式 -> 随后重返旧营地**：
-   - 玩家重返井口取回装备时，在 `mort.memorial.ember_hearth_lantern` 面板选择**“不办仪式，先收好东西继续走”** -> 写入 `flag.mort.ember.ritual_opted_out = true`，艾莉娅给出一句平实理解，**0 关系扣分、0 挫败感**。
+   - 玩家重返井口取回装备时，在 `mort.memorial.ember_hearth_lantern` 面板选择**“不办仪式，先收好东西继续走”** -> 写入 `flag.mort.ember.ritual_opted_out = true`（若同时勾选静默关闭后续哀悼追忆，则一并写入 `flag.mort.grief_callbacks_opted_out = true` 以静音全部 `dialogue/` 与 `dynamic/` 哀悼回调；本范例保留默认 `false`），艾莉娅给出一句平实理解，**0 关系扣分、0 挫败感**。
    - 回到地面营地后，玩家主动告知莉拉噩耗（`flag.mort.ember.death_informed = true`），并走近营地工作台触发 `mort.memorial.ember_workshop_homecoming`（看到按号擦油挂齐的 `prop.ember_wrench_kit` 与无声木门），两人在安静的雨夜里无煽情地消化失落。
 8. **主线无阻塞推进**：
    - `char.ember` 的传讯频段自阵亡起永久静默（`attempt_fresh_speech -> blocked: speaker_permanently_dead`）；
@@ -366,10 +369,11 @@ stateDiagram-v2
 
 | 标志位 / 契约键 | 写入时机 | 下游消费方 |
 |---|---|---|
-| `flag.mort.stakes_disclosed` | 玩家确认本存档难度披露卡 | 启动流程 / 难度切换 UI |
+| `flag.mort.stakes_disclosed` | 玩家确认当前世界（`AriaWorldData.saveId`）难度披露卡 | 启动流程 / 难度切换 UI |
 | `flag.mort.<c>.permanently_dead` (`aria\|ember\|lyra`) | 同伴进入 `permanently_dead` | `@party-designer`、`@relationship-designer`、`@romance-designer`、全部任务节点 |
 | `flag.mort.<c>.witnessed_by_<w>`（及汇总 `flag.mort.<c>.death_witnessed` / `flag.mort.<c>.death_informed`） | 阵亡目击或事后告知 | `@relationship-designer`（`rel.rule.grief_shift_living_witness`）、`@party-designer`（`party.rule.witness_propagation_credible_briefing`） |
-| `flag.mort.<c>.memorial_placed` / `flag.mort.<c>.ritual_opted_out` | 玩家选择立碑或无负罪感跳过 | `@relationship-designer`（确保 0 惩罚）、营地装饰与终局变体 |
+| `flag.mort.<c>.memorial_placed` / `flag.mort.<c>.ritual_opted_out` (`aria\|ember\|lyra`) | 玩家选择立碑或无负罪感跳过该同伴仪式 | `@relationship-designer`（确保 0 惩罚）、`dialogue/`（`grief_ritual_declined*`）、`dynamic/`（`grief_ritual_declined_respected`）、`interactions/`（`target_ritual_opted_out` 别名映射） |
+| `flag.mort.grief_callbacks_opted_out` | 玩家在 `mort.memorial.*` 停用选择或 `prop.memorial_keepsake_case` 开关中停用后续哀悼追忆（默认 `false`） | **单一跨模块规范旗标**：`dialogue/`（全部 `dlg.*.grief_*` 门控）、`dynamic/`（全部 `grief_echo` 记忆回调，统一取代废弃别名 `flag.dyn.pref.grief_callbacks_opted_out`）、`schemas/id_manifest.json` |
 | `flag.mort.<c>.homecoming_visited` | 阵亡后首次重返故居/旧营地 | `@companion-life`、`@dialogue-designer` |
 | `flag.mort.<c>.custody_transferred` | `transfer_custody` 原子提交完成 | 存档守恒校验 / 遗物匣 UI |
 | `flag.mort.all_companions_fallen` | `survivor_count == 0` | `@party-designer`（`party.rule.zero_survivor_solo_protocol`）、`quest.world.ending.solo_cartographer` |

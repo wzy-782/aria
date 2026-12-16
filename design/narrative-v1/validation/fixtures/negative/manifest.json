@@ -104,6 +104,42 @@
       "expected_validator": "slice_integrity",
       "expected_codes": ["slice_missing_id", "slice_beat_timestamp_mismatch"],
       "description": "Playable slice citing nonexistent IDs (including brace-expanded IDs) and mismatched animation beat timestamp"
+    },
+    {
+      "file": "neg_18_corpus_invariants_and_emdash.json",
+      "expected_validator": "graph_and_state",
+      "expected_codes": [
+        "prologue_math_spoiler_leak",
+        "player_facing_fourth_wall_jargon",
+        "deprecated_grief_opt_out_flag",
+        "missing_canonical_grief_opt_out_gate",
+        "missing_cross_module_grief_opt_out",
+        "dialogue_em_dash_overuse"
+      ],
+      "description": "Violates prologue 360/13 & 360/12 spoiler guard, player-facing fourth-wall jargon guard, canonical grief opt-out parity (incl. dlg.multi.silence_after_companion_loss), and <=10% dialogue em-dash cadence threshold"
+    },
+    {
+      "file": "neg_19_adapter_mapping_missing_j1.json",
+      "expected_validator": "adapter_mapping_coverage",
+      "expected_codes": [
+        "adapter_mapping_missing_j1_version",
+        "adapter_mapping_missing_v12_version",
+        "adapter_mapping_missing_j1_symbols",
+        "adapter_mapping_missing_v12_symbols"
+      ],
+      "description": "Stale adapter_mapping missing v1.3.0-java-j1 contract symbols/version and v1.2.0 UsageStats coverage"
+    },
+    {
+      "file": "neg_20_prompt_author_only_secret_leak.md",
+      "expected_validator": "prompt_secret_scan",
+      "expected_codes": ["prompt_author_only_secret_leak"],
+      "description": "Companion prompt draft leaking author_only secret IDs and hidden lore truths"
+    },
+    {
+      "file": "neg_21_prompt_budget_overflow.md",
+      "expected_validator": "prompt_budget_guard",
+      "expected_codes": ["prompt_budget_overflow"],
+      "description": "Oversized companion prompt overflowing PromptLoader.build_system_prompt(max_chars=8000) with 4 skills (CRIT-024/IMM-011 regression guard)"
     }
   ]
 }

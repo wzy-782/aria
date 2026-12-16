@@ -164,3 +164,79 @@ Run this checklist once Lead builds the JAR and launches an isolated dev client:
 6. **Private Chat & Overhead Bubble Verification**:
    - Send several private messages and check Minecraft's HUD chat box (press `T`): confirm **zero** private Aria messages leaked into public chat.
    - Confirm short overhead bubble appears above Aria (via MC renderer polling `UxClientHooks.getOverheadBubbleState()`), stays `<= 48` chars on a single line, and disappears after TTL or world exit.
+
+
+---
+
+# J2 Cloud LLM Settings & Dialogue Integration (`v1.4.0-java-j2`)
+
+- **Role**: Worker UX (`j2-ux`)
+- **Contract**: `docs/j2_contract.md`, frozen `com.aria.companion.protocol.{CloudProviderPreset,CloudProviderConfig,CloudErrorCategory,CredentialStorageMode,CloudConnectionTestResult}`
+- **Status**: Implemented and unit-tested (`19/19` JUnit 5 tests green under serialized Gradle JDK 21 run).
+
+## 1. J2 Changed / Created Paths (Exclusive UX Scope Only)
+
+- `mod/src/main/java/com/aria/companion/client/dialogue/SettingsViewState.java` *(new)* — Pure-Java, zero-`net.minecraft.*` settings state machine:
+  - Loads non-secret configuration (`providerPreset`, `baseUrl`, `modelId`, `timeoutMs`, `maxOutputTokens`) and endpoint-bound credential metadata (`hasStoredCredentialForCurrentEndpoint`, `credentialBoundEndpointKey`, `credentialStorageMode`, sanitized masked preview) from `CloudConfigPort` without ever loading raw stored API keys or triggering `testConnectionAsync`.
+  - Supports preset switching (`selectPreset` / `cyclePreset`) for `OPENAI`, `DEEPSEEK`, and `OPENAI_COMPATIBLE` (auto-updating built-in defaults and clearing built-in defaults for custom endpoint entry).
+  - Enforces endpoint-change safety: whenever `CloudProviderConfig.normalizeEndpointBindingKey(baseUrl)` diverges from `credentialBoundEndpointKey`, activates `endpointChangedWarning` (`"接口地址已变更：原地址绑定的 API Key 不会自动转发，请为新地址重新输入密钥。"`), clears any unsaved transient `apiKeyInput`, restores `maskApiKey = true`, blocks forwarding old keys on `save`, and blocks `testConnection` locally with `MISSING_CREDENTIALS` (zero network calls) until a new key is entered.
+  - Enforces default API key masking (`maskApiKey = true`, `formatMaskedKey` -> `•` bullets), wipes `apiKeyInput` and restores `maskApiKey = true` on `save`, `clear`, endpoint change, and `dispose()`, excludes secrets from `toString()`, and applies defense-in-depth secret redaction (`Bearer ...`, `sk-...`, `X-Aria-Token`, and exact candidate key) on all UI status/error strings.
+  - Exposes explicit Chinese storage lifetime copy citing `CredentialStorageMode.SESSION_ONLY.descriptionZh()`, clearly separating session-memory API keys from locally persisted non-secret config.
+  - Runs `testConnection(port, uiExecutor)` strictly on explicit user trigger with local config/key validation, concurrency re-entrancy lock (`if (testing) return false`), `dispose()` stale-callback discard, latency/resolved-model/provider-reported-usage formatting (never fabricating missing usage), and redacted category/reason failure display.
+- `mod/src/main/java/com/aria/companion/client/dialogue/AriaSettingsScreen.java` *(new)* — Native vanilla Minecraft `Screen` style Simplified Chinese settings overlay (`isPauseScreen() == false`, zero custom textures, all 15 `screen.aria.settings.*` lang keys):
+  - Provider preset cycle button, Base URL `EditBox`, Model ID `EditBox`, masked API Key `EditBox` (`setFormatter` renders `•` while `maskApiKey == true`; overrides `createNarrationMessage()` to never speak raw keys and blocks Ctrl+C/Ctrl+X while masked while preserving Ctrl+V paste) + `显示`/`隐藏` toggle button.
+  - Scissored/scrollable status & security info box showing endpoint-change warning, live test/save/clear feedback, credential binding state, and session-only vs local non-secret storage notice.
+  - Bottom action bar: `测试连接` (becomes `测试中…` and disables mutating actions while testing), `保存`, `清除配置`, `返回` (returns to `parentScreen`).
+  - `onClose()` and `removed()` immediately clear `apiKeyBox` and invoke `viewState.dispose()`.
+- `mod/src/main/java/com/aria/companion/client/dialogue/AriaDialogueScreen.java` *(incremental edit)* — Added compact header-right `设置` (`screen.aria.dialogue.settings`) button that persists unsent dialogue draft and opens `AriaSettingsScreen` returning cleanly to `AriaDialogueScreen`; shifted mode badge left of the button with title width clamping to prevent overlap; refreshed dialogue badge from `CloudConfigPort` on return in `JAVA_LIVE` mode; preserved all existing dialogue controls, Chinese IME input handling, hotkeys, and layout.
+- `mod/src/main/java/com/aria/companion/client/dialogue/UxClientHooks.java` *(incremental edit)* — Added `bindCloudConfigPort(CloudConnectionTestResult.CloudConfigPort)`, `getCloudConfigPort()`, `openSettingsScreen(Screen parent)`, and package-private `syncDialogueConnectionFromCloudPort()`.
+- `mod/src/test/java/com/aria/companion/client/dialogue/SettingsViewStateTest.java` *(new)* — 8 JUnit 5 tests covering zero auto-test on open, default masking, preset cycling & custom compatible endpoint, masking + wipe/restore on save/clear/dispose, endpoint-change warning + no key forwarding + local test block, explicit test success/usage/redacted errors/re-entrancy/dispose discard, URL/model validation, reverting to bound endpoint without fabricating unreported usage, and null-port resilience.
+
+## 2. Lead Integration Wiring (`AriaClientMod.java`)
+
+In `AriaClientMod` constructor (strictly `Dist.CLIENT`):
+
+```java
+UxClientHooks.bindCloudConfigPort(McRegistrationHooks.getCloudConfigPort());
+```
+
+Optional NeoForge Mod List config screen hook (also works cleanly because `AriaSettingsScreen` returns to `parentScreen`):
+```java
+modContainer.registerExtensionPoint(
+        IConfigScreenFactory.class,
+        (container, parent) -> new AriaSettingsScreen(parent, UxClientHooks.getCloudConfigPort()));
+```
+
+**Integration note for Lead**: `AriaBridgeService.getConnectionState()` currently returns its own cached `AtomicReference<ConnectionState>`, which is only updated on session transitions or turn completions. `AriaDialogueScreen.init()` and `AriaSettingsScreen` now also sync `DialogueViewState`'s connection badge from `UxClientHooks.getCloudConfigPort()` when in `JAVA_LIVE` mode with an active session; if Lead also refreshes `AriaBridgeService`'s cached state on config save/clear, both components stay completely aligned.
+
+## 3. Exact J2 Verification Command & Observed Outcome
+
+```bash
+flock /tmp/aria_j2_gradle.lock bash -c 'cd /home/wangziyi_google_com/aria/mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew test --tests "com.aria.companion.client.dialogue.*" --rerun-tasks --no-daemon'
+```
+
+- **Outcome**: `BUILD SUCCESSFUL in 14s` (`0` compile errors, `0` warnings).
+- **JUnit 5 Results (`19/19` passed, `0` failed, `0` skipped)**:
+  - `DialogueViewStateTest`: `11/11` PASS (including Phase 0 `worldTransitionsClearDraftAcrossAToNullToBAndDirectAToB`).
+  - `SettingsViewStateTest`: `8/8` PASS:
+    1. `openingSettingsNeverAutoTestsConnectionAndMasksByDefault`
+    2. `selectingAndCyclingPresetsUpdatesDefaultsAndSupportsCustomCompatibleEndpoint`
+    3. `maskingHidesPlaintextAndSaveClearDisposeWipeMemoryAndRestoreMask`
+    4. `endpointChangeGuardWarnsClearsDraftAndBlocksForwardingOldKeyToNewEndpoint`
+    5. `explicitTestConnectionHandlesSuccessUsageRedactedErrorConcurrencyAndDisposeDiscard`
+    6. `validationRejectsInvalidUrlsAndBlankModelsBeforeSavingOrTesting`
+    7. `revertingToBoundEndpointClearsWarningAndAllowsStoredKeyTestWithoutFabricatingUsage`
+    8. `handlesNullPortGracefullyWithoutThrowing`
+- **Static Audits**:
+  - `SettingsViewState.java`: `0` `net.minecraft.*` imports.
+  - `client/dialogue/`: `0` public chat API calls; `testConnectionAsync` invoked solely inside explicit `SettingsViewState.testConnection(...)`.
+
+## 4. Unverified Desktop GUI / IME Acceptance Items (J2 Manual Client Checklist)
+
+Headless Linux execution does **not** prove live OpenGL rendering, OS clipboard/IME composition, or Minecraft window scaling. Verify on a real desktop NeoForge 1.21.1 client:
+
+1. **Dialogue → Settings Roundtrip**: Click `设置` in `AriaDialogueScreen` with an unsent Chinese draft -> `AriaSettingsScreen` opens without pausing world and with **0** network requests -> click `返回` or press `Esc` -> returns to `AriaDialogueScreen` with draft intact and `inputBox` refocused.
+2. **Masking, Paste & Show/Hide Toggle**: Paste an API key with `Ctrl+V` -> renders strictly as `•` dots (verify screenshot never shows plaintext); verify `Ctrl+C`/`Ctrl+X` is blocked while masked and Accessibility Narrator never speaks plaintext; click `显示` -> key becomes visible; click `保存`, `清除配置`, or `返回` -> buffer clears and returns to masked default.
+3. **Preset Cycle & Endpoint-Change Warning**: Save key on OpenAI -> cycle to DeepSeek or edit Base URL -> amber `⚠` endpoint-change warning appears immediately, input clears, clicking `测试连接` blocks locally without hitting the network.
+4. **GUI Scale & Narrow Window Layout**: Test `AriaDialogueScreen` (title + mode badge + `设置` button) and `AriaSettingsScreen` (labels + inputs + `显示/隐藏` + info scrollbox + 4 bottom buttons) across GUI Scale `1`–`4`/`Auto` on `854×480`, `1280×720`, and `1920×1080` to confirm zero overlap/clipping.
+5. **Chinese IME**: Verify Windows Pinyin / Rime IME composition inside `AriaDialogueScreen` remains unaffected after adding the `设置` button and that `AriaSettingsScreen` EditBoxes accept clipboard paste and ASCII/UTF-8 input cleanly.

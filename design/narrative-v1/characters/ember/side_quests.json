@@ -69,7 +69,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "铜壶发出厚实温柔的低哨，两人就着炭火余温剥了一小捧烤栗子。",
-          "offline_reply_zh": "呜——听着没？像老木笛那样圆润，一点不炸耳朵！我就喜欢听东西修顺之后这声响，比放十挂鞭炮都痛快。来，炉灰里顺手烘了六颗栗子，趁热分你一半。",
+          "offline_reply_zh": "呜的一声，听着没？像老木笛那样圆润，一点不炸耳朵！我就喜欢听东西修顺之后这声响，比放十挂鞭炮都痛快。来，炉灰里顺手烘了六颗栗子，趁热分你一半。",
           "is_silence_choice": false
         },
         {
@@ -101,7 +101,7 @@
       "location_substitutes": [{ "original_location_tag": "camp_hearth_kettle", "trigger_condition": "portable_preferred", "substitute_mechanism": "camp_table_interaction", "substitute_description_zh": "任意火堆或工作台旁均可进行。", "portable_prop_id": "prop.camp_lantern" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "society_letter", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "火塘上的旧铜水壶依旧嘶嘶漏气，油布上少了一把顺手拿起的三角钢锉，茶水安静沸过一轮。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "哎，你听这把旧铜壶烧开时那个味儿——滋啦滋啦像破风箱喘气，听得人脖子发紧。我拿钢锉修一下它的簧片，你帮我听两耳朵音高好不好？", "stage_note_zh": "用金黄领巾垫手摘下热壶盖，捏出那片变形的薄铜哨片在提灯前细瞧。", "emotional_state": "warm", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "哎，你听这把旧铜壶烧开时那个味儿，滋啦滋啦像破风箱喘气，听得人脖子发紧。我拿钢锉修一下它的簧片，你帮我听两耳朵音高好不好？", "stage_note_zh": "用金黄领巾垫手摘下热壶盖，捏出那片变形的薄铜哨片在提灯前细瞧。", "emotional_state": "warm", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -171,7 +171,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "门轴丝滑静音，老住户隔窗挥手致谢，两人拍拍木屑爽快离开。",
-          "offline_reply_zh": "妥了，撒手！你推一下试试——听见没，连半声吱呀都没有！乡老会大爷刚才在窗台边放了两块咸麦饼，走，咱顺手拿着当午饭。",
+          "offline_reply_zh": "妥了，撒手！你推一下试试。听见没，连半声吱呀都没有！乡老会大爷刚才在窗台边放了两块咸麦饼，走，咱顺手拿着当午饭。",
           "is_silence_choice": false
         },
         {
@@ -203,7 +203,7 @@
       "location_substitutes": [{ "original_location_tag": "hearth_warden_granary_gate_or_camp_fence", "trigger_condition": "missing_structure", "substitute_mechanism": "camp_table_interaction", "substitute_description_zh": "无现成村庄时可在玩家营地储物门或栅栏门处触发。", "portable_prop_id": "prop.ember_tool_pouch" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "world.faction.hearth_wardens", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "粮仓老木门在夜风里偶尔仍吱呀轻响，乡老会大爷自己在门轴缝里滴了点松节油，门前少了那句爽朗的搭手声。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "嘶——这扇粮仓门风一吹叫得跟锯铁皮似的，里屋住着个耳朵浅的老大爷，夜里哪睡得着？我囊里刚好有两片浸油铜垫圈，帮我把门往上抬两指宽，三十秒就能治好它。", "stage_note_zh": "半蹲在门轴边拧开小油壶，抬头冲你眨眨眼。", "emotional_state": "warm", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "嘶，这扇粮仓门风一吹叫得跟锯铁皮似的，里屋住着个耳朵浅的老大爷，夜里哪睡得着？我囊里刚好有两片浸油铜垫圈，帮我把门往上抬两指宽，三十秒就能治好它。", "stage_note_zh": "半蹲在门轴边拧开小油壶，抬头冲你眨眨眼。", "emotional_state": "warm", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -273,7 +273,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "错孔双层网一次过关，连潮湿洞风都吹不晃灯焰。",
-          "offline_reply_zh": "咳咳——刚才把自己熏成大花猫了，你这招外粗内细还留烟缝真是妙！瞧，站风口里火苗纹丝不动，亮得像刚擦过的暖玉。这法子得记进笔记寄给提灯互助社。",
+          "offline_reply_zh": "咳咳，刚才把自己熏成大花猫了，你这招外粗内细还留烟缝真是妙！瞧，站风口里火苗纹丝不动，亮得像刚擦过的暖玉。这法子得记进笔记寄给提灯互助社。",
           "is_silence_choice": false
         },
         {
@@ -305,7 +305,7 @@
       "location_substitutes": [{ "original_location_tag": "damp_cave_mouth_or_rainy_shelter", "trigger_condition": "incompatible_biome", "substitute_mechanism": "nearest_safe_clearing", "substitute_description_zh": "任意开阔风口或营地门口均可实测。", "portable_prop_id": "prop.ember_lantern" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "society_letter", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "潮湿洞口风声灌过，提灯架上只留着一圈尚未编完的细铜丝网，再无人蹲在风口试焰。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "矿镇老话说‘灰雾提铜灯，不提白蜡’。我昨晚新编了一层超细铜丝网套进去，结果刚进潮风口，灯芯倒先被自己的烟灰憋得直咳——帮我搭眼瞧瞧，这股黑烟卡哪儿了？", "stage_note_zh": "拿领巾一角抹掉鼻尖不小心蹭上的黑灰，举高方框提灯让你看清进风口。", "emotional_state": "curious", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "矿镇老话说‘灰雾提铜灯，不提白蜡’。我昨晚新编了一层超细铜丝网套进去，结果刚进潮风口，灯芯倒先被自己的烟灰憋得直咳。帮我搭眼瞧瞧，这股黑烟卡哪儿了？", "stage_note_zh": "拿领巾一角抹掉鼻尖不小心蹭上的黑灰，举高方框提灯让你看清进风口。", "emotional_state": "curious", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -375,7 +375,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "艾姆柏嘴角带笑说起父亲老耿的厚手掌，帮你把柄尾塞入一块正好抵消震感的黄铜配重片。",
-          "offline_reply_zh": "猜得真准。我爹话少，可每回有新学徒下井，他都会悄悄在柄尾敲进半枚旧铜钱压重心，说‘镐头抢着手走，虎口不出三年就废’。喏，挥两下试试——是不是省劲多了？",
+          "offline_reply_zh": "猜得真准。我爹话少，可每回有新学徒下井，他都会悄悄在柄尾敲进半枚旧铜钱压重心，说‘镐头抢着手走，虎口不出三年就废’。喏，挥两下试试，是不是省劲多了？",
           "is_silence_choice": false
         },
         {
@@ -407,7 +407,7 @@
       "location_substitutes": [{ "original_location_tag": "mine_rest_ledge_or_camp_bench", "trigger_condition": "portable_preferred", "substitute_mechanism": "camp_table_interaction", "substitute_description_zh": "任意矿道停歇处或营地工作台均可触发。", "portable_prop_id": "prop.ember_wrench_kit" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "society_letter", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "工作台角躺着半截浸过蜡的细麻绳，工具柄配重的老法子被收进旧笔记里，静静搁在灯旁。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "慢着，你刚才甩那两下手腕我瞧见了——把镐递我瞧一眼。果然，木楔松了半道缝，重心全压在铁头那边，挖深板岩震得虎口生疼吧？坐两分钟，我给你重新楔实再缠层防滑麻绳。", "stage_note_zh": "护目镜架在额前，接过工具用两指托平一试便看出毛病，语气利落又关切。", "emotional_state": "warm", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "慢着，你刚才甩那两下手腕我瞧见了，把镐递我瞧一眼。果然，木楔松了半道缝，重心全压在铁头那边，挖深板岩震得虎口生疼吧？坐两分钟，我给你重新楔实再缠层防滑麻绳。", "stage_note_zh": "护目镜架在额前，接过工具用两指托平一试便看出毛病，语气利落又关切。", "emotional_state": "warm", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -509,7 +509,7 @@
       "location_substitutes": [{ "original_location_tag": "camp_cooking_fire_or_caravan_stop", "trigger_condition": "missing_structure", "substitute_mechanism": "camp_table_interaction", "substitute_description_zh": "任意营地篝火或熔炉旁即可熬制。", "portable_prop_id": "prop.camp_lantern" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "world.faction.lantern_commune", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "灶台边留着梅姨抄来的止咳汤方与一只空砂锅，清甜果香没有再从火边飘起。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "刚路过那位拉煤车的老挑夫咳得连话都接不上，一听就是吸多了碎石粉尘。我记着梅姨熬润肺膏的土方子，手边有苹果、糖和稳炭火就能收一锅——你帮我看着火候别烧猛，我来切块去核。", "stage_note_zh": "把袖口又往上卷了一折，神色专注而柔和。", "emotional_state": "tender", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "刚路过那位拉煤车的老挑夫咳得连话都接不上，一听就是吸多了碎石粉尘。我记着梅姨熬润肺膏的土方子，手边有苹果、糖和稳炭火就能收一锅；你帮我看着火候别烧猛，我来切块去核。", "stage_note_zh": "把袖口又往上卷了一折，神色专注而柔和。", "emotional_state": "tender", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -579,7 +579,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "货箱保住大半，车夫看到两人没推诿还改出撒手即刹的硬木楔，脸色转晴。",
-          "offline_reply_zh": "赔了六枚铜筹修碎陶罐，心疼归心疼，但真不冤。湿坡下货拿软云杉当刹片是我图省事栽的跟头——现在改成松手就落锁的配重硬木楔，再滑我把扳手吞了！",
+          "offline_reply_zh": "赔了六枚铜筹修碎陶罐，心疼归心疼，但真不冤。湿坡下货拿软云杉当刹片是我图省事栽的跟头，现在改成松手就落锁的配重硬木楔，再滑我把扳手吞了！",
           "is_silence_choice": false
         },
         {
@@ -611,7 +611,7 @@
       "location_substitutes": [{ "original_location_tag": "steep_slope_pulley_ravine", "trigger_condition": "incompatible_biome", "substitute_mechanism": "nearest_safe_clearing", "substitute_description_zh": "任意坡地、台阶或矿道斜坡处均可触发。", "portable_prop_id": "prop.ember_wrench_kit" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "world.faction.seam_caravans", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "陡坡滑轮架上缠着半截磨毛的旧麻绳，商队伙计自己搬起路边石块垫稳了车轮，山风掠过空荡的坡道。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "咔嚓——完蛋！湿坡泥水泡软了云杉刹片，滑轮脱扣了！……好在坡下没人，就是商队那三箱货全滚沟里去了。别看我，我自己都想拿卡尺抽手背——走，先下沟把人家货箱全扛上来赔罪！", "stage_note_zh": "一把扯下护目镜塞进领口，懊恼地抹了把脸，却毫不逃避地率先往坡下迈步。", "emotional_state": "apologetic", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "咔嚓一声，完蛋！湿坡泥水泡软了云杉刹片，滑轮脱扣了！……好在坡下没人，就是商队那三箱货全滚沟里去了。别看我，我自己都想拿卡尺抽手背。走，先下沟把人家货箱全扛上来赔罪！", "stage_note_zh": "一把扯下护目镜塞进领口，懊恼地抹了把脸，却毫不逃避地率先往坡下迈步。", "emotional_state": "apologetic", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -681,7 +681,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "小商贩没血本无归，还多了份星图协会校准勘误卖得更安心，手艺人都平安。",
-          "offline_reply_zh": "哈哈，累得手腕发酸，可二十张图全补上红笔保险销和退气口了！摊主刚才还夸加上协会勘误更好卖呢——既不砸小商饭碗，又不让买图的人吃闷亏，这才叫聪明法子。",
+          "offline_reply_zh": "哈哈，累得手腕发酸，可二十张图全补上红笔保险销和退气口了！摊主刚才还夸加上协会勘误更好卖呢。既不砸小商饭碗，又不让买图的人吃闷亏，这才叫聪明法子。",
           "is_silence_choice": false
         },
         {
@@ -713,7 +713,7 @@
       "location_substitutes": [{ "original_location_tag": "caravan_stall_or_village_smith", "trigger_condition": "missing_structure", "substitute_mechanism": "society_courier_letter", "substitute_description_zh": "无村庄集市时由商队邮袋夹带仿图样本触发。", "portable_prop_id": "prop.society_star_clasp" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "world.faction.seam_caravans", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "集市摊位边贴着一张旧日留下的红墨保险销勘误抄件，摊主叹了口气，把少画阀口的劣图默默压到了箱底。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "等等，别走——看这摊上卖的省煤热炉仿图！刻版的人为了把标价压低三枚铜筹，居然把进汽口那枚铜保险销直接抠掉了！哪个乡村铁匠照着打出来，烧过头准掀翻炉盖。可摊主看样子自己也不懂图，咱怎么帮他既不亏本又不坑人？", "stage_note_zh": "把薄图举到日光下指着空缺一角，眉头紧蹙又克制着没冲摊主发火。", "emotional_state": "cautious", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "等等，别走，看这摊上卖的省煤热炉仿图！刻版的人为了把标价压低三枚铜筹，居然把进汽口那枚铜保险销直接抠掉了！哪个乡村铁匠照着打出来，烧过头准掀翻炉盖。可摊主看样子自己也不懂图，咱怎么帮他既不亏本又不坑人？", "stage_note_zh": "把薄图举到日光下指着空缺一角，眉头紧蹙又克制着没冲摊主发火。", "emotional_state": "cautious", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -785,7 +785,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "实证数据漂亮落地，艾姆柏开心记录“输入明确、可重复、可停机”。",
-          "offline_reply_zh": "漂亮！拉杆一断立刻停转，输入一份料吐一份稳信号——不管外头叫它红石还是哪片漂流层的怪玩意，在咱们这个世界里它脾气已经摸透了。艾莉娅和莉拉要是见着这份实测表，准没话挑刺！",
+          "offline_reply_zh": "漂亮！拉杆一断立刻停转，输入一份料吐一份稳信号。不管外头叫它红石还是哪片漂流层的怪玩意，在咱们这个世界里它脾气已经摸透了。艾莉娅和莉拉要是见着这份实测表，准没话挑刺！",
           "is_silence_choice": false
         },
         {
@@ -817,7 +817,7 @@
       "location_substitutes": [{ "original_location_tag": "camp_empirical_test_bench", "trigger_condition": "portable_preferred", "substitute_mechanism": "camp_table_interaction", "substitute_description_zh": "任意营地工作台或石台皆可搭设安全验物台，不依赖特殊工坊结构。", "portable_prop_id": "prop.portable_survey_beacon" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "char.lyra", "replacement_mode": "surviving_companion_steps_in", "replacement_line_zh": "莉拉或独行来客仍在工作台角接起木拉杆，照着星图协会第二律记下本地实测读数；台边留出的那张旧铁皮凳始终空着。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "拾缝商队的手账说这玩意在别处能一步出料，但咱按协会第二律，没在这个世界亲手试过的配方一概不算数。我已经在桌角接好断路拉杆和沙桶了——要不要用最小试料验它一回？", "stage_note_zh": "轻轻敲了两下工作台边临时装好的木拉杆，目光透着严谨的兴味。", "emotional_state": "curious", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "拾缝商队的手账说这玩意在别处能一步出料，但咱按协会第二律，没在这个世界亲手试过的配方一概不算数。我已经在桌角接好断路拉杆和沙桶了，要不要用最小试料验它一回？", "stage_note_zh": "轻轻敲了两下工作台边临时装好的木拉杆，目光透着严谨的兴味。", "emotional_state": "curious", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -855,7 +855,7 @@
         "relationship_stake_zh": "刻意为玩家提供一段“最好的回应就是什么都不说”的留白时光，展现艾姆柏不吵闹的另一面。",
         "mood_tags": ["quiet_breathing_room", "warm", "ordinary_chore"],
         "graceful_exit_zh": "随时起身离开，水车继续匀称转动。",
-        "blocking_notes_zh": "夕阳斜照在水面上，修好的木水车稳稳转起：哗——咔、哗——咔。艾姆柏把靴子晃在岸石外，双手撑在身后草地上，罕见地一句话也没多说。",
+        "blocking_notes_zh": "夕阳斜照在水面上，修好的木水车稳稳转起：哗哒、哗哒、哗哒。艾姆柏把靴子晃在岸石外，双手撑在身后草地上，罕见地一句话也没多说。",
         "anim_refs": [],
         "audio_refs": []
       },
@@ -919,7 +919,7 @@
       "location_substitutes": [{ "original_location_tag": "riverside_waterwheel_or_camp_stream", "trigger_condition": "incompatible_biome", "substitute_mechanism": "nearest_safe_clearing", "substitute_description_zh": "若周边无河流，可在任意水源、水池或营地简易水渠旁搭小木水轮触发。", "portable_prop_id": "prop.ember_wrench_kit" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "society_letter", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "溪边老木水车依旧在第四拍微微卡顿，岸石上的草被风压低了一块，没人再垂着靴子坐下来听它转完。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "嘘——听水边那架老木水车：哗、哗、哗、空一拍。缺了片叶子听着真别扭，跟歌谣唱漏了字似的。帮我把这块新木板楔进去，然后咱俩什么都别干，坐草坡上听它稳稳敲五分钟。", "stage_note_zh": "收起扳手朝水面偏偏头，眼里亮着纯粹轻松的笑意。", "emotional_state": "quiet_companionable", "anim_ref": null, "audio_ref": null },
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "嘘，听水边那架老木水车：哗、哗、哗、空一拍。缺了片叶子听着真别扭，跟歌谣唱漏了字似的。帮我把这块新木板楔进去，然后咱俩什么都别干，坐草坡上听它稳稳敲五分钟。", "stage_note_zh": "收起扳手朝水面偏偏头，眼里亮着纯粹轻松的笑意。", "emotional_state": "quiet_companionable", "anim_ref": null, "audio_ref": null },
         { "speaker": "char.ember", "is_silence": true, "line_zh": null, "stage_note_zh": "叶片楔稳后水车顺畅转动，四拍水声匀称响起；她垂下双腿轻轻晃着皮靴，安静与你共享这片河风。", "emotional_state": "quiet_companionable", "anim_ref": null, "audio_ref": null }
       ]
     },
@@ -966,7 +966,7 @@
         "verb_type": "navigate",
         "action_zh": "在昏暗雾路里替艾姆柏提稳提灯报路回营地，再一起用细草木灰温水褪掉坏掉的松脂膜。",
         "observable_world_change_zh": "prop.ember_goggles 恢复清澈青绿微光，艾姆柏在笔记本记下“石英片禁用生松脂”。",
-        "later_consequence_zh": "自然强化双向依赖——她也能轻松坦然地接受别人照看。"
+        "later_consequence_zh": "自然强化双向依赖，她也能轻松坦然地接受别人照看。"
       },
       "objective": {
         "player_visible_text_zh": "带护目镜起雾的艾姆柏回营地，用草木灰温水洗净镜片。",
@@ -990,7 +990,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "生松脂化得干干净净，镜片重泛清亮青绿微光，艾姆柏笑得松快极了。",
-          "offline_reply_zh": "活过来了！瞧瞧这透亮劲儿，差一点我就以为要顶着两块磨砂肥皂过下半辈子了。刚才走夜路有你报石阶其实挺舒服的——偶尔不用盯紧每一寸地，交给信得过的人看路感觉还不赖。",
+          "offline_reply_zh": "活过来了！瞧瞧这透亮劲儿，差一点我就以为要顶着两块磨砂肥皂过下半辈子了。刚才走夜路有你报石阶其实挺舒服的，偶尔不用盯紧每一寸地，交给信得过的人看路感觉还不赖。",
           "is_silence_choice": false
         },
         {
@@ -1042,7 +1042,7 @@
       ],
       "outcome_or_purpose": "Mentorship & restraint side quest: Young apprentice Xiao Tao sends a nervous, over-complicated brake sketch; Ember learns to ask three guiding questions instead of rewriting the whole drawing herself.",
       "source_of_truth": { "authority": "local_game_deterministic", "epistemic_layer": "save_observed", "persistence_store": "neoforge_saved_data", "llm_may_mutate_state": false },
-      "fallback": { "mode": "offline_authored_line", "behavior": "Resolve Xiao Tao's mentorship reply offline.", "fallback_ref_id": "quest.ember.sq_side_camp_log_closure", "fallback_line_zh": "忍住没替小陶全重写，只留了三个问号帮她自己想通——这才是教出独当一面手艺人的办法。", "offline_safe": true },
+      "fallback": { "mode": "offline_authored_line", "behavior": "Resolve Xiao Tao's mentorship reply offline.", "fallback_ref_id": "quest.ember.sq_side_camp_log_closure", "fallback_line_zh": "忍住没替小陶全重写，只留了三个问号帮她自己想通，这才是教出独当一面手艺人的办法。", "offline_safe": true },
       "cost_class": "offline_authored_only",
       "epistemic_layer": "save_observed",
       "witness_scope": { "scope": "party_present", "allowed_knowers": ["player", "present_party"], "shareable_in_group_banter": true },
@@ -1092,7 +1092,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "艾姆柏恍然大悟，想起当年马洛师傅也只圈问题不替她画，认真写下三条温和提问。",
-          "offline_reply_zh": "天哪，我刚才差点把整张纸全划了重画，那小陶下回还不得更没底气？就照你说的写三句：‘哪根弹簧断了会卡死？单手拍得动吗？缺料时拿什么替？’——等她自己改出第四版，准开心得跳起来。",
+          "offline_reply_zh": "天哪，我刚才差点把整张纸全划了重画，那小陶下回还不得更没底气？就照你说的写三句：‘哪根弹簧断了会卡死？单手拍得动吗？缺料时拿什么替？’等她自己改出第四版，准开心得跳起来。",
           "is_silence_choice": false
         },
         {
@@ -1108,7 +1108,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "不划坏学徒心血，留出对照参考空间，温柔又体面。",
-          "offline_reply_zh": "不拿红叉涂她的纸，另附一页写清减重理由让她自己选——嗯，这比我当年挨骂舒服多了。",
+          "offline_reply_zh": "不拿红叉涂她的纸，另附一页写清减重理由让她自己选。嗯，这比我当年挨骂舒服多了。",
           "is_silence_choice": false
         }
       ],
@@ -1124,7 +1124,7 @@
       "location_substitutes": [{ "original_location_tag": "camp_table_sketch_review", "trigger_condition": "portable_preferred", "substitute_mechanism": "camp_table_interaction", "substitute_description_zh": "任意营地火边或休息桌前皆可展开草图回信。", "portable_prop_id": "prop.society_invitation_letter" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "world.faction.lantern_commune", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "商队捎来的小陶刹车草图被整齐折进信封，旁边压着一截削到一半的炭笔，字迹停在未落笔的空白处。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "你瞧小陶寄来的第三版刹车图——孩子紧张过头，一口气叠了七根弹簧，拉闸的时候怕是得两个壮汉一起踩！我正想全给她划掉重写，可又想起我十三岁被马洛师傅撕图那天鼻子发酸的滋味……换作你，怎么帮她改？", "stage_note_zh": "手指转着炭笔悬在草纸上方犹豫不落，眼神透着少见的温柔纠结。", "emotional_state": "warm", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "你瞧小陶寄来的第三版刹车图，孩子紧张过头，一口气叠了七根弹簧，拉闸的时候怕是得两个壮汉一起踩！我正想全给她划掉重写，可又想起我十三岁被马洛师傅撕图那天鼻子发酸的滋味……换作你，怎么帮她改？", "stage_note_zh": "手指转着炭笔悬在草纸上方犹豫不落，眼神透着少见的温柔纠结。", "emotional_state": "warm", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -1194,7 +1194,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "棚屋瞬间清静干燥，雨声成了令人安心的背景音。",
-          "offline_reply_zh": "咚、咚、咚——全卡死了！听外头雨砸屋顶屋里一滴不漏，是不是特别解压？来，咱按老规矩在灶角留两块干火石和一撮盐，顺便把湿鞋烘一烘。",
+          "offline_reply_zh": "咚、咚、咚，全卡死了！听外头雨砸屋顶屋里一滴不漏，是不是特别解压？来，咱按老规矩在灶角留两块干火石和一撮盐，顺便把湿鞋烘一烘。",
           "is_silence_choice": false
         }
       ],
@@ -1230,7 +1230,7 @@
       ],
       "outcome_or_purpose": "Craft & community-memory side quest salvaging cracked scrap brass to mend/recast a clear-toned shift-change handbell for miners and caravan watchmen, letting the player choose its pitch.",
       "source_of_truth": { "authority": "local_game_deterministic", "epistemic_layer": "save_observed", "persistence_store": "neoforge_saved_data", "llm_may_mutate_state": false },
-      "fallback": { "mode": "offline_authored_line", "behavior": "Resolve shift-bell casting and tuning offline.", "fallback_ref_id": "quest.ember.sq_side_camp_log_closure", "fallback_line_zh": "铛——这口换班铃传得远又不刺耳，夜里守井的人一听就安心。", "offline_safe": true },
+      "fallback": { "mode": "offline_authored_line", "behavior": "Resolve shift-bell casting and tuning offline.", "fallback_ref_id": "quest.ember.sq_side_camp_log_closure", "fallback_line_zh": "铛的一声，这口换班铃传得远又不刺耳，夜里守井的人一听就安心。", "offline_safe": true },
       "cost_class": "offline_authored_only",
       "epistemic_layer": "save_observed",
       "witness_scope": { "scope": "party_present", "allowed_knowers": ["player", "present_party"], "shareable_in_group_banter": true },
@@ -1280,7 +1280,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "铃声清越透亮，像冬晨第一缕光，两人并肩微笑听完绵长尾音。",
-          "offline_reply_zh": "铛——听见那串尾音没？清得像敲在冰泉上，哪怕矿车轰隆作响也能一眼听见收工了。换班铃响了就得歇，这条规矩谁也不许赖皮。",
+          "offline_reply_zh": "铛！听见那串尾音没？清得像敲在冰泉上，哪怕矿车轰隆作响也能一眼听见收工了。换班铃响了就得歇，这条规矩谁也不许赖皮。",
           "is_silence_choice": false
         },
         {
@@ -1296,7 +1296,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "厚实温和的钟声在营地荡开，像是宣布一天辛劳体面落幕。",
-          "offline_reply_zh": "嗡——嗯，真厚实，听着就想把工具带解下来去喝碗热汤。以后咱在营地干完大工程，也敲一下这口铃提醒自己收工歇着。",
+          "offline_reply_zh": "嗡的一声……嗯，真厚实，听着就想把工具带解下来去喝碗热汤。以后咱在营地干完大工程，也敲一下这口铃提醒自己收工歇着。",
           "is_silence_choice": false
         }
       ],
@@ -1312,7 +1312,7 @@
       "location_substitutes": [{ "original_location_tag": "camp_furnace_casting_corner", "trigger_condition": "missing_structure", "substitute_mechanism": "camp_table_interaction", "substitute_description_zh": "任意熔炉或篝火旁均可重铸调音。", "portable_prop_id": "prop.ember_goggles" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "society_letter", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "熔炉边冷掉的黏土沙模还留着半圈铃唇印痕，废铜块静静堆在坩埚旁，没人再替它定出清亮的尾音。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "这口旧铜铃裂了半指长的口子，摇起来闷得像敲破瓦。在灰炉镇，换班铃是天大的规矩——铃响必须停工透气。趁营地炉子旺，咱把废铜化了重浇一口吧，你来定它敲响的音色。", "stage_note_zh": "细细拂去沙模里的浮尘，目光在炉火映照下沉静发亮。", "emotional_state": "warm", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "这口旧铜铃裂了半指长的口子，摇起来闷得像敲破瓦。在灰炉镇，换班铃是天大的规矩，铃响必须停工透气。趁营地炉子旺，咱把废铜化了重浇一口吧，你来定它敲响的音色。", "stage_note_zh": "细细拂去沙模里的浮尘，目光在炉火映照下沉静发亮。", "emotional_state": "warm", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -1382,7 +1382,7 @@
           ],
           "next_node_id": "quest.ember.sq_side_camp_log_closure",
           "consequence_summary_zh": "直筒烟囱一通，火苗清朗明快，两人各自洗掉鼻尖黑灰大笑收场。",
-          "offline_reply_zh": "咳咳……认栽认栽！热烟就是喜欢直着往上走，我偏要教它绕个‘之’字弯，活该挨熏。你瞧现在多听话——来，洗把脸，今晚烤双份脆麦饼赔罪！",
+          "offline_reply_zh": "咳咳……认栽认栽！热烟就是喜欢直着往上走，我偏要教它绕个‘之’字弯，活该挨熏。你瞧现在多听话。来，洗把脸，今晚烤双份脆麦饼赔罪！",
           "is_silence_choice": false
         }
       ],
@@ -1398,7 +1398,7 @@
       "location_substitutes": [{ "original_location_tag": "smoky_camp_cooking_stove", "trigger_condition": "portable_preferred", "substitute_mechanism": "camp_table_interaction", "substitute_description_zh": "任意营地火堆旁即可触发。", "portable_prop_id": "prop.camp_lantern" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "society_letter", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "营地旧土灶已经改回最朴素的直筒砖烟囱，清烟笔直散进夜风里，灶边没再传来被烟呛笑的咳嗽声。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "咳咳咳——快往左退两步！我本来算着加块双折铁板能让余热多转一圈省两根柴，结果它一不爆炸二不漏气，就是专门把全部浓烟往咱俩脸上精准喷射！……行吧，咱把铁片抽出来老实砌直烟囱。", "stage_note_zh": "拿金黄领巾捂着口鼻边扇烟边忍不住笑出眼泪，毫无架子。", "emotional_state": "teasing", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "咳咳咳，快往左退两步！我本来算着加块双折铁板能让余热多转一圈省两根柴，结果它一不爆炸二不漏气，就是专门把全部浓烟往咱俩脸上精准喷射！……行吧，咱把铁片抽出来老实砌直烟囱。", "stage_note_zh": "拿金黄领巾捂着口鼻边扇烟边忍不住笑出眼泪，毫无架子。", "emotional_state": "teasing", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -1500,7 +1500,7 @@
       "location_substitutes": [{ "original_location_tag": "caravan_cobbler_or_camp_leatherwork", "trigger_condition": "missing_structure", "substitute_mechanism": "camp_table_interaction", "substitute_description_zh": "任意营地工作台旁擦蜡打结后托商队转寄即可。", "portable_prop_id": "prop.ember_tool_pouch" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "society_letter", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "商队车斗里那双三层厚底防潮矿靴照旧送到了老霍克门前，包袱皮上干干净净，什么名字也没留。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "我托商队鞋匠按老霍克的脚样打了双三层防潮胶底靴——他那双老靴底裂得进泥水，硬是咬牙不肯花铜筹买新的。只是我捏着这张纸条写不下去了：写上我的名字，他会不会宁可光脚也不穿？", "stage_note_zh": "用油布细细抹着靴帮针脚，声音轻而真切。", "emotional_state": "tender", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "我托商队鞋匠按老霍克的脚样打了双三层防潮胶底靴。他那双老靴底裂得进泥水，硬是咬牙不肯花铜筹买新的。只是我捏着这张纸条写不下去了：写上我的名字，他会不会宁可光脚也不穿？", "stage_note_zh": "用油布细细抹着靴帮针脚，声音轻而真切。", "emotional_state": "tender", "anim_ref": null, "audio_ref": null }
       ]
     },
     {
@@ -1602,7 +1602,7 @@
       "location_substitutes": [{ "original_location_tag": "rainy_camp_oilcloth_mat", "trigger_condition": "portable_preferred", "substitute_mechanism": "camp_table_interaction", "substitute_description_zh": "任意夜晚营地停脚处皆可触发，不锁死降雨天气。", "portable_prop_id": "prop.ember_tool_pouch" }],
       "cast_replacements": [{ "missing_companion": "char.ember", "unavailability_reason": "dead", "replacement_actor": "society_letter", "replacement_mode": "authored_field_note_no_secret_leak", "replacement_line_zh": "细雨敲打檐角，卷好的油布包静静躺在灯旁，那枚弯成问号的旧铁钉和几颗擦亮的黄铜螺母再未被倒出来清点。", "preserves_secret_boundaries": true, "next_node_override_id": null }],
       "offline_lines": [
-        { "speaker": "char.ember", "is_silence": false, "line_zh": "外头天色沉得正好适合偷懒。我把右胯工具囊全倒在油布上擦一遍防锈油——你不用帮忙，想睡就睡，想坐着烤火听我讲讲这把破钢锉和歪铁钉从哪儿来的也行。", "stage_note_zh": "把方框提灯搁在油布边角，慢慢展开浸过油的细棉布，神态闲适自在。", "emotional_state": "quiet_companionable", "anim_ref": null, "audio_ref": null }
+        { "speaker": "char.ember", "is_silence": false, "line_zh": "外头天色沉得正好适合偷懒。我把右胯工具囊全倒在油布上擦一遍防锈油，你不用帮忙，想睡就睡，想坐着烤火听我讲讲这把破钢锉和歪铁钉从哪儿来的也行。", "stage_note_zh": "把方框提灯搁在油布边角，慢慢展开浸过油的细棉布，神态闲适自在。", "emotional_state": "quiet_companionable", "anim_ref": null, "audio_ref": null }
       ]
     },
     {

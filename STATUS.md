@@ -1,15 +1,43 @@
 # Aria Project Status
 
 - **Last updated**: 2026-12-16
-- **Active Track**: **Pure-Java Migration (`J0–J7`) — `J0` & `J1` Verified Complete; Stopped Before `J2`** *(Historical Python-bridge "Complete" records below do **not** mean the pure-Java target `J0–J7` is complete.)*
-- **Git Baseline**: `main` @ `cb66a258b075270d0d17092d3285e07d8dd279f2` (all local uncommitted changes from prior GPT-6 benchmark sprint preserved; nothing pushed/published)
-- **Authoritative Migration Docs**: `docs/java_migration_plan.md` (J0 baseline, pure-Java product boundaries, role ownership, J1–J7 queue), `docs/j1_contract.md` (`v1.3.0-java-j1`), `contracts/fixtures/j1_offline_item_qa.json`, `qa/j1_verification.md`
+- **Active Track**: **Pure-Java Migration (`J0–J7`) — `J0`, `J1`, and `J2` Verified Complete; Stopped Before `J3`** *(Historical Python-bridge "Complete" records below do **not** mean the pure-Java target `J0–J7` is complete.)*
+- **Git Baseline**: `main` @ `6dd8373` (J2 changes kept local; nothing pushed/published, zero paid API credentials used)
+- **Authoritative Migration Docs**: `docs/java_migration_plan.md` (roadmap & J0–J7 queue), `docs/j1_contract.md` (`v1.3.0-java-j1`), `docs/j2_contract.md` (`v1.4.0-java-j2`), `qa/j1_verification.md`, `qa/j2_verification.md`
 
 ---
 
 ## Pure-Java Migration Queue (`J0–J7`) — Active Track
 
-### Batch Progress & Role Execution Table (`J0` & `J1`)
+### Batch `J2` — Cloud LLM Integration & In-Game Settings UI (Verified Complete; QA APPROVED)
+
+| Phase / Role | Actual Worker / ID | Exclusive Scope | State | Verified Evidence (Local Mock HTTP & Real MC GameTest) | Unverified / Notes |
+|---|---|---|---|---|---|
+| **J2 Phase 0** | Lead (`coordinator`) | `README.md`, `DialogueViewState.java`, `AriaBridgeService.java`, `NativeTurnRuntimePort.java`, `DialogueViewStateTest.java`, `AriaBridgeServiceNativeTest.java` | **verified** | Fixed all 3 J1 findings + `OBS-J1-003`: updated README for `JAVA_LIVE` default, fixed `A -> null -> B` draft leakage across world exit/switch, bounded entire native turn lifecycle (incl. hanging `captureMainHandAsync`) with `lifecycleTimeoutScheduler`, restored draft on transient timeouts/429 (`70/70` JUnit green before Phase 1) | — |
+| **J2 Phase 1** | Lead (`coordinator`) | `docs/j2_contract.md`, `com.aria.companion.protocol.{CloudProviderPreset,CloudErrorCategory,CloudProviderConfig,CredentialStorageMode,CredentialStorePort,CloudConnectionTestResult}.java`, `assets/aria/lang/{zh_cn,en_us}.json`, `ProtocolContractTest.java` | **verified** | Froze `v1.4.0-java-j2` additive contracts (HTTPS/loopback URL validation, endpoint-bound session credentials, canonical 12-category error enum, non-secret config record, explicit connection-test port); compiled & verified (`ProtocolContractTest` `5/5`) | — |
+| **J2 BE** | `j2-be` (`7bb72131-06ac-4b27-9bbf-c480bc5b77e1`) | `com.aria.companion.providers.{SecretRedactor,SessionCredentialStore,OpenAiCompatibleCloudProvider,CloudConfigManager}.java`, `JavaTurnRuntime.java` (dynamic timeout supplier), `providers/` & `runtime/` tests, `reports/BE.md` | **verified** | `36/36` JUnit 5 passed (`SecretRedactorTest` 3, `SessionCredentialStoreTest` 2, `OpenAiCompatibleCloudProviderTest` 9, `CloudConfigManagerTest` 2, `OfflineTestModelProviderTest` 6, `JavaTurnRuntimeTest` 14): async JDK 21 `HttpClient`, `Redirect.NEVER`, 64KB req / 128KB streaming resp caps, `retryCount=0`, accurate/unknown token usage, endpoint-bound `SESSION_ONLY` keys, non-secret local config | Real external paid HTTPS cloud providers require separate authorization |
+| **J2 UX** | `j2-ux` (`d05b2726-d9b4-434d-85c1-1f68ad29b2bb`) | `com.aria.companion.client.dialogue.{SettingsViewState,AriaSettingsScreen,AriaDialogueScreen,UxClientHooks}.java`, `SettingsViewStateTest.java`, `reports/UX.md` | **verified** | `19/19` JUnit 5 passed (`DialogueViewStateTest` 11 + `SettingsViewStateTest` 8): native MC `Screen` Chinese settings UI, masked API key `EditBox` (dot formatter + narration override + copy block), session-only vs local config disclosure, endpoint-change warning & key-forwarding block, explicit connection test (0 startup tests), `设置` button in dialogue screen | Real Windows 11 OpenGL rendering, paste/mask screenshots & Chinese IME require desktop client |
+| **J2 Wiring** | Lead (`coordinator`) | `McRegistrationHooks.java` (`getOrCreateCloudConfigManager`, `getCloudConfigPort`, 2-arg `createBridgeService`), `AriaClientMod.java` (`bindCloudConfigPort` + `IConfigScreenFactory`), `mod/gradle.properties` (`OBS-J1-001` closed), `AriaItemRegistryGameTests.j2PureJavaCloudProviderWithLocalMockHttpEndToEnd` | **verified** | Wired live cloud provider & settings UI into mod runtime while preserving J1 1-arg `createBridgeService` & `JAVA_OFFLINE_TEST`; built JAR (`327,706 B`); **6/6** real NeoForge `@GameTest`s passed incl. real `ServerPlayer` + `create:brass_hand` -> local mock HTTP | `dist/` historical JAR left untouched until J7 |
+| **J2 QA** | `j2-qa` (`71948931-44d5-4b1d-a605-2dd1a91737ff`) | `mod/src/test/java/com/aria/companion/qa/J2CloudIntegrationBlackBoxTest.java`, `qa/j2_verification.md`, `reports/QA.md` | **verified (APPROVED)** | **118/118** Java JUnit 5 (**21/21** new independent mock-HTTP black-box scenarios covering all 20+ requirements, Chinese & English dialogues, zero Python/Node/port 8765, zero auto-retries on 429/500/503, zero key leaks, endpoint-switch isolation, zero cloud calls on startup/events/local commands) + **6/6** real NeoForge `@GameTest`s + clean JAR audit (`121/121` Java 21 classes, `0` gametest/third-party/secrets, `0` client refs in 98 common classes) | Recorded 2 minor non-blocking observations (`OBS-J2-001`, `OBS-J2-002`) |
+
+### J2 Verified Commands & Outcomes (Zero Paid Credentials, `ARIA_LLM_API_KEY` Unset, Local `127.0.0.1` Mock HTTP Only)
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test --rerun-tasks --no-daemon` -> **118 / 118 passed** (L1 unit + L2 independent QA mock-HTTP black-box; `0` failures, `0` skipped)
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew runGameTestServer --no-daemon` -> **6 / 6 real NeoForge 1.21.1 `@GameTest`s passed** (`656.6 ms`; 22 mods / 2,749 items; includes both `j1PureJavaHeldItemQaEndToEnd` and `j2PureJavaCloudProviderWithLocalMockHttpEndToEnd`)
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew build --no-daemon` -> **`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`** (`327,706` B, SHA-256 `e7b6a5147aec9c016e2d81968872c55778f2bc320b2a29b675a2e2135a6ac719`)
+
+### J2 Known Non-Blocking Observations, Unverified Boundaries & Next Runnable Step (`J3`)
+- **Non-blocking observations (`qa/j2_verification.md` §5)**:
+  - `OBS-J2-001`: Fallback status strings in `AriaBridgeService.updateNativeConnectionState` and `JavaTurnRuntime.LIVE_NOT_CONFIGURED_MESSAGE` still mention `J1`/`J2` milestone wording (kept during J2 so J1 test assertions stay 100% intact; polish in J3/J7).
+  - `OBS-J2-002`: GameTest harnesses (`j1PureJavaHeldItemQaEndToEnd` / `j2PureJavaCloudProviderWithLocalMockHttpEndToEnd`) use `Runnable::run` as UI executor inside headless server tests (production client marshals via `McClientHooks` onto `Minecraft.getInstance()::execute`).
+- **Unverified boundaries (honestly separated from mock verification)**:
+  - Real external HTTPS cloud providers (OpenAI / DeepSeek / custom remote endpoints, TLS certificates, live billing & response quality) — NOT executed during J2 (zero paid credentials used; simulated local `127.0.0.1` mock HTTP only).
+  - Interactive Windows 11 OpenGL client rendering, `AriaSettingsScreen` masked key paste/screenshot safety, GUI scaling (`1–4`), and Chinese IME composition (headless Linux host).
+- **Next runnable step (`J3` — NOT started)**:
+  - **J3 — Modpack Data & Visibility** (`Lead`, `MC`, `TOOLS`, `QA`): Native Java live modpack recipe overrides (modified/datapack recipes overriding vanilla defaults), accurate multi-stack summation inside observed chests, repeated container deduplication, strict separation of carried vs. historical vs. unknown inventory, and hidden-quest/spoiler visibility filtering. Resume via `docs/java_migration_plan.md` §5 after confirming git/workspace state.
+
+---
+
+### Previous Pure-Java Batches (`J0` & `J1` — Verified Complete)
 
 | Batch | Role | Actual Worker / ID | Exclusive Scope | State | Verified Evidence (Pure-Java & Real MC) | Unverified / Notes |
 |---|---|---|---|---|---|---|

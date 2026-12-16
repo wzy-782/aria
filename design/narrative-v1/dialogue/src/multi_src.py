@@ -61,7 +61,7 @@ SCENES = [
         purpose="纵切片第1拍（便携营地分支，IMM-004）：观测哨缺失或被毁时改用便携信标。三条路线改为围绕信标与玩家脚下的真实地形展开，不提任何不存在的石板、转盘或固定站点。",
         turns=[
             t(A, "calm", "introduce_self_portable", "信标立起来了？好，晶石这头是艾莉娅。原来的哨站没了，咱们就从你脚下这块地开始。", anim="anim.shared.deploy_portable_beacon", audio="audio.sfx.beacon_tripod_click"),
-            t(E, "teasing", "introduce_self_offer_calibration", "我是艾姆柏。信标的三脚架要是晃，读数就跟着晃——你先踩实它，剩下的我隔着晶石教你调。"),
+            t(E, "teasing", "introduce_self_offer_calibration", "我是艾姆柏。信标的三脚架要是晃，读数就跟着晃，你先踩实它，剩下的我隔着晶石教你调。"),
             t(L, "calm", "introduce_self_no_records", "我是莉拉。这个位置没有旧记录可读，我们只有你眼前看到的。这样也好，没有旧账要对。"),
             t(P, "curious", "player_asks_where_to_start", "那我先做什么？"),
             t(A, "calm", "offer_survey_route_portable", "我会先绕信标走一圈，挑三个远处认得出的东西记下方位。只是我的习惯。"),
@@ -382,6 +382,7 @@ SCENES = [
         deps=["mort.state.permanently_dead", "rel.rule.grief_shift_living_witness", "party.rule.dead_companion_silence_guard", "mort.memorial.ember_hearth_lantern"],
         preds=[NOT_COMBAT, {"op": "companion_state_is", "companion": E, "state": "permanently_dead"},
                {"op": "flag", "flag_id": "flag.mort.ember.witnessed_by_aria", "expected": True}],
+        kg=[{"op": "flag", "flag_id": "flag.mort.grief_callbacks_opted_out", "expected": False}],
         interrupt=SILENCE_INTERRUPT, window=SILENT_WINDOW, cooldown=86400, once=True,
         anim="anim.shared.camp_homecoming_pause", audio="audio.amb.memorial_cold_hearth",
         fallback_behavior="不播放任何悼词、不提示纪念仪式、不引用逝者私密记忆；玩家离开营地或开口即静默结束。",

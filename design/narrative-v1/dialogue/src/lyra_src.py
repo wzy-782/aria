@@ -394,7 +394,7 @@ LINES = [
          about="char.ember", after_flag="flag.mort.ember.permanently_dead", quest="mort.memorial.ember_hearth_lantern",
          line="艾姆柏说过：“火要烧匀，烧旺了是吓唬人。”我记成了这样。后半句是不是还有别的？你听过不一样的，告诉我。"),
     dict(k="grief_ritual_declined_ok", ctx="grief", emo="calm", intent="grief_or_memorial",
-         about="char.aria", after_flag="flag.mort.aria.ritual_opted_out",
+         about="char.aria",
          line="不办送别，好。她说过的话，我自己记在本子上，那页不念给谁听。你不用陪，也不用解释。"),
     dict(k="grief_aria_crossroad_habit", ctx="grief", emo="grieving", intent="grief_or_memorial",
          about="char.aria", after_flag="flag.mort.aria.permanently_dead",

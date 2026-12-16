@@ -15,6 +15,33 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+try:
+    from graph_and_state import (
+        CANONICAL_GRIEF_OPT_OUT_FLAG,
+        check_adapter_mapping_coverage,
+        check_canonical_grief_opt_out,
+        check_per_companion_dialogue_quality,
+        check_player_facing_fourth_wall_jargon,
+        check_prologue_spoiler_leaks,
+        check_prompt_author_only_secrets,
+        check_prompt_budget_guard,
+        discover_companion_prompt_files,
+        extract_records_from_document,
+    )
+except ImportError:  # pragma: no cover
+    from .graph_and_state import (
+        CANONICAL_GRIEF_OPT_OUT_FLAG,
+        check_adapter_mapping_coverage,
+        check_canonical_grief_opt_out,
+        check_per_companion_dialogue_quality,
+        check_player_facing_fourth_wall_jargon,
+        check_prologue_spoiler_leaks,
+        check_prompt_author_only_secrets,
+        check_prompt_budget_guard,
+        discover_companion_prompt_files,
+        extract_records_from_document,
+    )
+
 COMPANIONS: tuple[str, ...] = ("char.aria", "char.ember", "char.lyra")
 
 ALL_EIGHT_SUBSETS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -1971,6 +1998,189 @@ def run_live_production_corpus_traversal(
         )
     )
 
+    # 7. Live prologue zero 360/13 & 360/12 spoiler leaks
+    pro_extracted = extract_records_from_document({"records": pro_recs}, "prologue/prologue_quests.json") if pro_recs else []
+    pro_leak_findings, pro_leak_summary = check_prologue_spoiler_leaks(pro_extracted)
+    results.append(
+        CaseResult(
+            suite,
+            "live_prologue_zero_360_spoiler",
+            pro_leak_summary.get("present") is True and len(pro_leak_findings) == 0,
+            f"Verified live prologue_quests.json ({pro_leak_summary.get('prologue_records_checked', 0)} nodes): 0 360/13 or 360/12 spoiler leaks",
+            pro_leak_summary,
+        )
+    )
+
+    # Collect all live production records for corpus-wide closed-invariant checks
+    all_prod_extracted = []
+    for p in sorted(design_root.rglob("*.json")):
+        rel = p.relative_to(design_root)
+        top = rel.parts[0] if rel.parts else ""
+        if top in ("schemas", "validation", "reviews") or rel.name.upper() == "MANIFEST.JSON":
+            continue
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        all_prod_extracted.extend(extract_records_from_document(doc, str(rel)))
+
+    # 8. Zero fourth-wall 本存档 / 本档 / 重读存档 jargon in player-facing JSON fields
+    jargon_findings, jargon_summary = check_player_facing_fourth_wall_jargon(all_prod_extracted)
+    results.append(
+        CaseResult(
+            suite,
+            "live_zero_fourth_wall_jargon",
+            jargon_summary.get("fields_checked", 0) > 0 and len(jargon_findings) == 0,
+            f"Verified {jargon_summary.get('fields_checked', 0)} player-facing JSON fields across corpus: 0 本存档/本档/重读存档 jargon hits",
+            jargon_summary,
+        )
+    )
+
+    # 9. Canonical grief opt-out parity & deterministic suppression simulation
+    grief_findings, grief_summary = check_canonical_grief_opt_out(all_prod_extracted)
+    multi_recs = {r["id"]: r for r in _load_records("dialogue/multi_turn_scenes.json")}
+    aria_dlg = {r["id"]: r for r in _load_records("dialogue/aria_lines.json")}
+    dyn_tpls = {r["id"]: r for r in _load_records("dynamic/dynamic_templates.json")}
+    dyn_mems = {r["id"]: r for r in _load_records("dynamic/memory_callbacks.json")}
+
+    sim_grief = SimState(save_id="save_live_grief_opt_out", difficulty="adventure")
+    sim_grief.companion_states["char.aria"] = "active_follower"
+    sim_grief.companion_states["char.ember"] = "permanently_dead"
+    sim_grief.flags["flag.mort.ember.witnessed_by_aria"] = True
+    sim_grief.flags["flag.pro.completed"] = True
+    sim_grief.flags["flag.dyn.memorial.exists_in_save"] = True
+    sim_grief.flags["flag.dyn.camp.player_within_camp_radius"] = True
+    sim_grief.stats["world"]["days_elapsed"] = 10.0
+    sim_grief.time_of_day = "night"
+    sim_grief.quest_states["mort.memorial.ember_hearth_lantern"] = "active"
+    sim_grief.save_observed_memories.append(
+        {
+            "memory_id": "event.save.companion_permanent_death_confirmed",
+            "witness_scope": {"allowed_knowers": ["player", "char.aria"]},
+        }
+    )
+
+    sim_preds = {
+        "multi": multi_recs.get("dlg.multi.silence_after_companion_loss", {}).get("knowledge_gate", {}).get("required_predicates", []),
+        "aria": aria_dlg.get("dlg.aria.grief_ember_lantern_polished", {}).get("knowledge_gate", {}).get("required_predicates", []),
+        "tpl": dyn_tpls.get("dyn.tpl.memorial_tending_optional", {}).get("state_predicates", []),
+        "dyn_trig": dyn_mems.get("dyn.mem.lantern_memorial_anniversary", {}).get("retrieval_rules", {}).get("trigger_predicates", []),
+    }
+    dyn_contra_preds = (
+        dyn_mems.get("dyn.mem.lantern_memorial_anniversary", {})
+        .get("factual_provenance", {})
+        .get("staleness_and_contradiction_policy", {})
+        .get("contradiction_check_predicates", [])
+    )
+
+    sim_grief.flags[CANONICAL_GRIEF_OPT_OUT_FLAG] = False
+    allowed_when_active = all(bool(plist) and all(engine.eval_predicate(sim_grief, p) for p in plist) for plist in sim_preds.values()) and not any(
+        engine.eval_predicate(sim_grief, p) for p in dyn_contra_preds
+    )
+    sim_grief.flags[CANONICAL_GRIEF_OPT_OUT_FLAG] = True
+    suppressed_when_opted_out = all(not all(engine.eval_predicate(sim_grief, p) for p in plist) for plist in sim_preds.values()) and any(
+        engine.eval_predicate(sim_grief, p) for p in dyn_contra_preds
+    )
+    ok_grief = (
+        len(grief_findings) == 0
+        and grief_summary.get("deprecated_hits", 1) == 0
+        and grief_summary.get("multi_silence_gated") is True
+        and grief_summary.get("mortality_canonical_refs", 0) >= 6
+        and grief_summary.get("dialogue_canonical_refs", 0) >= 16
+        and grief_summary.get("dynamic_canonical_refs", 0) >= 7
+        and allowed_when_active
+        and suppressed_when_opted_out
+    )
+    results.append(
+        CaseResult(
+            suite,
+            "live_canonical_grief_opt_out_parity",
+            ok_grief,
+            (
+                f"Verified 0 deprecated flags and canonical {CANONICAL_GRIEF_OPT_OUT_FLAG} across "
+                f"mortality({grief_summary.get('mortality_canonical_refs')}), "
+                f"dialogue({grief_summary.get('dialogue_canonical_refs')}, multi_silence_gated={grief_summary.get('multi_silence_gated')}), "
+                f"dynamic({grief_summary.get('dynamic_canonical_refs')}); live opt-out toggle suppressed all callbacks"
+            ),
+            {
+                **grief_summary,
+                "allowed_when_opted_out_false": allowed_when_active,
+                "suppressed_when_opted_out_true": suppressed_when_opted_out,
+            },
+        )
+    )
+
+    # 10. Per-companion dialogue em-dash (——) cadence threshold <= 10%
+    dlg_extracted = [r for r in all_prod_extracted if r.record_id.startswith("dlg.")]
+    dlg_findings, dlg_summary = check_per_companion_dialogue_quality(dlg_extracted, mode="full")
+    em_dash_ratios = {
+        k.split(".")[-1]: f"{v['em_dash_lines']}/{v['non_empty_line_count']}({v['em_dash_ratio'] * 100:.1f}%)"
+        for k, v in dlg_summary.get("by_companion", {}).items()
+    }
+    ok_em_dash = (
+        dlg_summary.get("present") is True
+        and dlg_summary.get("em_dash_violations", 1) == 0
+        and all(v.get("meets_em_dash_threshold") for v in dlg_summary.get("by_companion", {}).values())
+    )
+    results.append(
+        CaseResult(
+            suite,
+            "live_dialogue_em_dash_cadence",
+            ok_em_dash,
+            f"Verified <=10% em-dash '——' cadence across companion banks: {em_dash_ratios}",
+            {"by_companion": dlg_summary.get("by_companion", {}), "em_dash_violations": dlg_summary.get("em_dash_violations")},
+        )
+    )
+
+    # 11. schemas/adapter_mapping.json v1.3.0-java-j1 & v1.2.0 UsageStats coverage
+    adapter_findings, adapter_summary = check_adapter_mapping_coverage(design_root / "schemas" / "adapter_mapping.json")
+    results.append(
+        CaseResult(
+            suite,
+            "live_adapter_mapping_j1_and_v12_coverage",
+            adapter_summary.get("present") is True and len(adapter_findings) == 0,
+            (
+                f"Verified schemas/adapter_mapping.json target={adapter_summary.get('target_version')}: "
+                f"J1={adapter_summary.get('j1_symbols_covered')}/{adapter_summary.get('j1_symbols_required')}, "
+                f"v1.2.0 UsageStats={adapter_summary.get('v12_symbols_covered')}/{adapter_summary.get('v12_symbols_required')}"
+            ),
+            adapter_summary,
+        )
+    )
+
+    # 12. Companion prompts zero author_only secret leaks
+    prompt_files, missing_prompts = discover_companion_prompt_files(design_root / "characters")
+    prompt_findings, prompt_summary = check_prompt_author_only_secrets(
+        prompt_files,
+        missing_expected_paths=missing_prompts,
+    )
+    results.append(
+        CaseResult(
+            suite,
+            "live_prompts_zero_author_only_secrets",
+            prompt_summary.get("files_checked") == 9
+            and prompt_summary.get("missing_files") == 0
+            and len(prompt_findings) == 0,
+            f"Verified {prompt_summary.get('files_checked', 0)}/9 companion prompt Markdown files: 0 author_only secret leaks",
+            prompt_summary,
+        )
+    )
+
+    # 13. Companion prompt bundles stay < 8000 chars (truncated=False) with all 4 skills
+    budget_findings, budget_summary = check_prompt_budget_guard(design_root / "characters")
+    comp_budget_str = ", ".join(
+        f"{k}={v['4_skills_raw_chars']}/{budget_summary.get('max_chars', 8000)}(trunc={v['4_skills_truncated']})"
+        for k, v in budget_summary.get("by_companion", {}).items()
+    )
+    results.append(
+        CaseResult(
+            suite,
+            "live_prompts_budget_under_8000",
+            budget_summary.get("present") is True
+            and len(budget_summary.get("by_companion", {})) == 3
+            and len(budget_findings) == 0,
+            f"Verified PromptLoader.build_system_prompt(4 skills, max_chars=8000) non-truncated across all 3 companions: {comp_budget_str}",
+            budget_summary,
+        )
+    )
+
     return results
 
 
@@ -1991,8 +2201,8 @@ def build_coverage_limits_report(mode: str, loaded_domains: list[str]) -> dict[s
     if mode == "full":
         verified.extend(
             [
-                "Wave 5 live production-corpus traversal directly over prologue_quests.json, world_chapters.json (all 8 party-subset endings 8x8 predicate matrix), personal_chapters.json (Ch.4 refusal/interruption/return convergence & Ch.8 equal-tier reward parity), side_quests.json, and dead-Lyra zero posthumous leak checks (12 live traversal cases)",
-                "Wave 5 cross-domain audits: per-companion dialogue unique counts (>=150/char, silence beats, banned cliché scan, <=48-char single-line bubbles), bidirectional animations<->audio_cues hit-point symmetry, interactions<->life separation & build/storage non-mutation, dynamic zero-mod & save_observed provenance, and PLAYABLE_SLICE.md brace-expanded ID & beat-timestamp integrity",
+                "Wave 5 live production-corpus traversal directly over prologue_quests.json, world_chapters.json (all 8 party-subset endings 8x8 predicate matrix), personal_chapters.json (Ch.4 refusal/interruption/return convergence & Ch.8 equal-tier reward parity), side_quests.json, dead-Lyra zero posthumous leak checks, and closed post-review invariants + PromptLoader 8000-char budget guard (19 live traversal cases)",
+                "Wave 5 cross-domain & post-review audits: per-companion dialogue unique counts (>=150/char, silence beats, <=10% em-dash cadence, banned cliché scan, <=48-char single-line bubbles), prologue 360/13 & 360/12 spoiler guard, player-facing fourth-wall jargon guard, canonical flag.mort.grief_callbacks_opted_out cross-module parity (incl. dlg.multi.silence_after_companion_loss), bidirectional animations<->audio_cues hit-point symmetry, interactions<->life separation & build/storage non-mutation, dynamic zero-mod & save_observed provenance, PLAYABLE_SLICE.md brace-expanded ID & beat-timestamp integrity, adapter_mapping.json v1.3.0-java-j1/v1.2.0 coverage, companion prompts author_only secret scan, and PromptLoader max_chars=8000 4-skill non-truncation budget guard",
             ]
         )
 

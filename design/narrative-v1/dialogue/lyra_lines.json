@@ -17467,11 +17467,6 @@
             "op": "flag",
             "flag_id": "flag.mort.aria.ritual_opted_out",
             "expected": true
-          },
-          {
-            "op": "flag",
-            "flag_id": "flag.mort.aria.ritual_opted_out",
-            "expected": true
           }
         ],
         "forbidden_secret_ids": [

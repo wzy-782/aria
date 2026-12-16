@@ -17,8 +17,11 @@ Implements static and lightweight deterministic verification for Aria narrative-
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import re
+import sys
+import tempfile
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -2203,6 +2206,48 @@ LIVE_DELIVERY_MEDIA: frozenset[str] = frozenset(
     {"live_speech", "overhead_bubble", "crystal_call", "wordless_presence"}
 )
 
+MAX_DIALOGUE_EM_DASH_RATIO = 0.10
+MIN_LINES_FOR_EM_DASH_THRESHOLD = 5
+
+PROLOGUE_SPOILER_MATH_RE = re.compile(r"360\s*/\s*(?:12|13)(?!\d)")
+
+PLAYER_FACING_JARGON_FIELDS: frozenset[str] = frozenset(
+    {
+        "player_warning_zh",
+        "fallback_line_zh",
+        "line_zh",
+        "overhead_bubble_zh",
+        "offline_lines",
+        "prompt_text_zh",
+        "silence_preferred_when_zh",
+        "acknowledgment_line_zh",
+        "label_zh",
+    }
+)
+FOURTH_WALL_JARGON_RE = re.compile(r"(本存档|本档|重读存档)")
+
+DEPRECATED_GRIEF_OPT_OUT_FLAG = "flag.dyn.pref.grief_callbacks_opted_out"
+CANONICAL_GRIEF_OPT_OUT_FLAG = "flag.mort.grief_callbacks_opted_out"
+
+REQUIRED_ADAPTER_J1_SYMBOLS: tuple[str, ...] = (
+    "NativeTurnRequest",
+    "NativeTurnRuntimePort",
+    "NativeModelProvider",
+    "HeldItemSnapshot",
+    "NativeRuntimeMode",
+)
+REQUIRED_ADAPTER_V12_SYMBOLS: tuple[str, ...] = ("UsageStats",)
+
+PROMPT_AUTHOR_ONLY_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"world\.secret\.[a-z0-9_*]*"), "world_secret_id"),
+    (re.compile(r"第十三观测员"), "lyra_thirteenth_observer_secret"),
+    (re.compile(r"灰炉镇主炉深井暗管"), "ember_hometown_conduit_secret"),
+    (re.compile(r"柯林故意"), "aria_father_redaction_secret"),
+)
+
+PROMPT_BUDGET_MAX_CHARS = 8000
+PROMPT_ALL_FOUR_SKILLS: tuple[str, ...] = ("exploration", "equipment", "survival", "progression")
+
 
 def check_per_companion_dialogue_quality(
     records: list[ExtractedRecord],
@@ -2304,18 +2349,46 @@ def check_per_companion_dialogue_quality(
 
     summary_by_comp: dict[str, dict[str, Any]] = {}
     has_full_bank = any(len(v) >= 50 for v in per_comp_recs.values())
+    em_dash_violations = 0
     for comp, crecs in per_comp_recs.items():
         c_inv = compute_unique_inventory(crecs)
         uniq = c_inv["total_unique_records"]
         sil = silence_counts[comp]
+        non_empty_lines = [
+            r for r in crecs if isinstance(r.data.get("line_zh"), str) and r.data["line_zh"].strip()
+        ]
+        em_dash_lines = sum(1 for r in non_empty_lines if "——" in r.data["line_zh"])
+        em_dash_ratio = round(em_dash_lines / len(non_empty_lines), 4) if non_empty_lines else 0.0
+        meets_em_dash = (em_dash_lines * 10 <= len(non_empty_lines)) if non_empty_lines else True
         summary_by_comp[comp] = {
             "raw_lines": len(crecs),
             "unique_lines": uniq,
             "excluded_duplicates": c_inv["total_excluded_duplicates"],
             "silence_beats": sil,
+            "non_empty_line_count": len(non_empty_lines),
+            "em_dash_lines": em_dash_lines,
+            "em_dash_ratio": em_dash_ratio,
+            "meets_em_dash_threshold": meets_em_dash,
             "meets_150_target": uniq >= 150,
             "meets_silence_target": sil >= 1,
         }
+        if mode == "full" and len(non_empty_lines) >= MIN_LINES_FOR_EM_DASH_THRESHOLD and not meets_em_dash:
+            em_dash_violations += 1
+            findings.append(
+                Finding(
+                    check="dialogue_quality",
+                    severity="error",
+                    code="dialogue_em_dash_overuse",
+                    record_id=comp,
+                    file="dialogue/",
+                    path="$",
+                    message=(
+                        f"Companion {comp} dialogue bank uses em-dash '——' in "
+                        f"{em_dash_lines}/{len(non_empty_lines)} ({em_dash_ratio * 100:.1f}%) line_zh entries, "
+                        f"exceeding <=10% cadence threshold"
+                    ),
+                )
+            )
         if mode == "full" and has_full_bank:
             if uniq < 150:
                 findings.append(
@@ -2348,6 +2421,7 @@ def check_per_companion_dialogue_quality(
         "by_companion": summary_by_comp,
         "cliche_hits": cliche_hits,
         "bubble_violations": bubble_violations,
+        "em_dash_violations": em_dash_violations,
     }
 
 
@@ -2780,6 +2854,621 @@ def check_playable_slice_integrity(
     }
 
 
+def check_prologue_spoiler_leaks(
+    records: list[ExtractedRecord],
+) -> tuple[list[Finding], dict[str, Any]]:
+    """Enforce zero 360/13 or 360/12 math spoiler leaks in prologue records."""
+    findings: list[Finding] = []
+    pro_recs = [
+        r
+        for r in records
+        if r.record_id.startswith("pro.") or "prologue" in r.source_file.lower()
+    ]
+    if not pro_recs:
+        return findings, {"present": False, "prologue_records_checked": 0, "error_count": 0}
+
+    def _scan(rec: ExtractedRecord, obj: Any, path: str) -> None:
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                _scan(rec, v, f"{path}.{k}")
+        elif isinstance(obj, list):
+            for idx, item in enumerate(obj):
+                _scan(rec, item, f"{path}[{idx}]")
+        elif isinstance(obj, str):
+            m = PROLOGUE_SPOILER_MATH_RE.search(obj)
+            if m:
+                findings.append(
+                    Finding(
+                        check="prologue_spoiler_leaks",
+                        severity="error",
+                        code="prologue_math_spoiler_leak",
+                        record_id=rec.record_id,
+                        file=rec.source_file,
+                        path=path,
+                        message=(
+                            f"Prologue record {rec.record_id!r} leaks premature math ratio {m.group(0)!r} "
+                            "before World Ch.1"
+                        ),
+                    )
+                )
+
+    for rec in pro_recs:
+        _scan(rec, rec.data, rec.json_path)
+
+    return findings, {
+        "present": True,
+        "prologue_records_checked": len(pro_recs),
+        "error_count": len(findings),
+    }
+
+
+def check_player_facing_fourth_wall_jargon(
+    records: list[ExtractedRecord],
+) -> tuple[list[Finding], dict[str, Any]]:
+    """Enforce zero fourth-wall jargon (本存档 / 本档 / 重读存档) in player-facing JSON fields."""
+    findings: list[Finding] = []
+    fields_checked = 0
+
+    def _scan_text(rec: ExtractedRecord, text: str, path: str, field_name: str) -> None:
+        m = FOURTH_WALL_JARGON_RE.search(text)
+        if m:
+            findings.append(
+                Finding(
+                    check="fourth_wall_jargon",
+                    severity="error",
+                    code="player_facing_fourth_wall_jargon",
+                    record_id=rec.record_id,
+                    file=rec.source_file,
+                    path=path,
+                    message=(
+                        f"Player-facing field {field_name!r} in {rec.record_id!r} contains fourth-wall "
+                        f"jargon {m.group(1)!r}"
+                    ),
+                )
+            )
+
+    def _walk(rec: ExtractedRecord, obj: Any, path: str, in_offline_lines: bool = False) -> None:
+        nonlocal fields_checked
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                sub_path = f"{path}.{k}"
+                if k in PLAYER_FACING_JARGON_FIELDS:
+                    if k == "offline_lines":
+                        _walk(rec, v, sub_path, in_offline_lines=True)
+                    elif isinstance(v, str):
+                        fields_checked += 1
+                        _scan_text(rec, v, sub_path, k)
+                    elif isinstance(v, list):
+                        for idx, item in enumerate(v):
+                            item_path = f"{sub_path}[{idx}]"
+                            if isinstance(item, str):
+                                fields_checked += 1
+                                _scan_text(rec, item, item_path, k)
+                            else:
+                                _walk(rec, item, item_path, in_offline_lines=False)
+                    else:
+                        _walk(rec, v, sub_path, in_offline_lines=False)
+                elif in_offline_lines and k in ("text", "text_zh") and isinstance(v, str):
+                    fields_checked += 1
+                    _scan_text(rec, v, sub_path, k)
+                else:
+                    _walk(rec, v, sub_path, in_offline_lines=in_offline_lines)
+        elif isinstance(obj, list):
+            for idx, item in enumerate(obj):
+                item_path = f"{path}[{idx}]"
+                if in_offline_lines and isinstance(item, str):
+                    fields_checked += 1
+                    _scan_text(rec, item, item_path, "offline_lines")
+                else:
+                    _walk(rec, item, item_path, in_offline_lines=in_offline_lines)
+
+    for rec in records:
+        _walk(rec, rec.data, rec.json_path)
+
+    return findings, {
+        "present": fields_checked > 0,
+        "fields_checked": fields_checked,
+        "error_count": len(findings),
+    }
+
+
+def _has_flag_predicate(node: Any, flag_id: str, expected: bool | None = None) -> bool:
+    """Return True if a predicate AST contains op='flag' targeting flag_id (with optional expected value)."""
+    if isinstance(node, dict):
+        if node.get("op") == "flag" and node.get("flag_id") == flag_id:
+            if expected is None or node.get("expected") is expected:
+                return True
+        return any(_has_flag_predicate(v, flag_id, expected) for v in node.values())
+    if isinstance(node, list):
+        return any(_has_flag_predicate(item, flag_id, expected) for item in node)
+    return False
+
+
+def check_canonical_grief_opt_out(
+    records: list[ExtractedRecord],
+) -> tuple[list[Finding], dict[str, Any]]:
+    """Enforce zero deprecated flag.dyn.pref.grief_callbacks_opted_out and verify canonical
+    flag.mort.grief_callbacks_opted_out across mortality, dialogue (incl. dlg.multi.silence_after_companion_loss),
+    and dynamic modules."""
+    findings: list[Finding] = []
+    deprecated_hits = 0
+
+    def _scan_deprecated(rec: ExtractedRecord, obj: Any, path: str) -> None:
+        nonlocal deprecated_hits
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                _scan_deprecated(rec, v, f"{path}.{k}")
+        elif isinstance(obj, list):
+            for idx, item in enumerate(obj):
+                _scan_deprecated(rec, item, f"{path}[{idx}]")
+        elif isinstance(obj, str) and DEPRECATED_GRIEF_OPT_OUT_FLAG in obj:
+            deprecated_hits += 1
+            findings.append(
+                Finding(
+                    check="canonical_grief_opt_out",
+                    severity="error",
+                    code="deprecated_grief_opt_out_flag",
+                    record_id=rec.record_id,
+                    file=rec.source_file,
+                    path=path,
+                    message=(
+                        f"Deprecated grief opt-out flag {DEPRECATED_GRIEF_OPT_OUT_FLAG!r} found in "
+                        f"{rec.record_id!r}; use canonical {CANONICAL_GRIEF_OPT_OUT_FLAG!r}"
+                    ),
+                )
+            )
+
+    for rec in records:
+        _scan_deprecated(rec, rec.data, rec.json_path)
+
+    # Check dlg.multi.silence_after_companion_loss explicitly whenever present
+    multi_silence_checked = False
+    multi_silence_ok = False
+    for rec in records:
+        if rec.record_id == "dlg.multi.silence_after_companion_loss":
+            multi_silence_checked = True
+            has_gate = _has_flag_predicate(
+                {k: rec.data.get(k) for k in ("knowledge_gate", "state_predicates") if k in rec.data},
+                CANONICAL_GRIEF_OPT_OUT_FLAG,
+                expected=False,
+            )
+            multi_silence_ok = has_gate
+            if not has_gate:
+                findings.append(
+                    Finding(
+                        check="canonical_grief_opt_out",
+                        severity="error",
+                        code="missing_canonical_grief_opt_out_gate",
+                        record_id=rec.record_id,
+                        file=rec.source_file,
+                        path=f"{rec.json_path}.knowledge_gate",
+                        message=(
+                            f"{rec.record_id!r} must gate on canonical "
+                            f"{CANONICAL_GRIEF_OPT_OUT_FLAG!r} == false"
+                        ),
+                    )
+                )
+
+    mort_memorials = [r for r in records if r.record_id.startswith("mort.memorial.")]
+    dlg_recs = [r for r in records if r.record_id.startswith("dlg.")]
+    dyn_recs = [r for r in records if r.record_id.startswith("dyn.")]
+
+    cross_module_present = bool(mort_memorials and dlg_recs and dyn_recs)
+    mort_canonical_refs = 0
+    dlg_canonical_refs = 0
+    dyn_canonical_refs = 0
+
+    if cross_module_present:
+        for rec in mort_memorials:
+            if CANONICAL_GRIEF_OPT_OUT_FLAG in json.dumps(rec.data, ensure_ascii=False):
+                mort_canonical_refs += 1
+        if mort_canonical_refs == 0 or mort_canonical_refs < len(mort_memorials):
+            missing = [
+                r.record_id
+                for r in mort_memorials
+                if CANONICAL_GRIEF_OPT_OUT_FLAG not in json.dumps(r.data, ensure_ascii=False)
+            ]
+            findings.append(
+                Finding(
+                    check="canonical_grief_opt_out",
+                    severity="error",
+                    code="missing_cross_module_grief_opt_out",
+                    record_id=missing[0] if missing else "mort.memorial.*",
+                    file="mortality/",
+                    path="$",
+                    message=(
+                        f"Mortality memorial record(s) missing canonical {CANONICAL_GRIEF_OPT_OUT_FLAG!r}: "
+                        f"{missing}"
+                    ),
+                )
+            )
+
+        dlg_canonical_refs = sum(
+            1
+            for r in dlg_recs
+            if _has_flag_predicate(
+                {k: r.data.get(k) for k in ("knowledge_gate", "state_predicates") if k in r.data},
+                CANONICAL_GRIEF_OPT_OUT_FLAG,
+                expected=False,
+            )
+        )
+        if dlg_canonical_refs == 0 or not multi_silence_checked:
+            findings.append(
+                Finding(
+                    check="canonical_grief_opt_out",
+                    severity="error",
+                    code="missing_cross_module_grief_opt_out",
+                    record_id="dlg.multi.silence_after_companion_loss",
+                    file="dialogue/",
+                    path="$",
+                    message=(
+                        f"Dialogue module missing canonical {CANONICAL_GRIEF_OPT_OUT_FLAG!r} parity "
+                        f"(refs={dlg_canonical_refs}, multi_silence_present={multi_silence_checked})"
+                    ),
+                )
+            )
+
+        dyn_canonical_refs = sum(
+            1
+            for r in dyn_recs
+            if _has_flag_predicate(
+                {
+                    k: r.data.get(k)
+                    for k in ("state_predicates", "eligibility_predicates", "factual_provenance", "retrieval_rules")
+                    if k in r.data
+                },
+                CANONICAL_GRIEF_OPT_OUT_FLAG,
+            )
+        )
+        if dyn_canonical_refs == 0:
+            findings.append(
+                Finding(
+                    check="canonical_grief_opt_out",
+                    severity="error",
+                    code="missing_cross_module_grief_opt_out",
+                    record_id="dyn.mem.*",
+                    file="dynamic/",
+                    path="$",
+                    message=(
+                        f"Dynamic module missing canonical {CANONICAL_GRIEF_OPT_OUT_FLAG!r} predicate coverage"
+                    ),
+                )
+            )
+
+    return findings, {
+        "present": True,
+        "deprecated_hits": deprecated_hits,
+        "multi_silence_checked": multi_silence_checked,
+        "multi_silence_gated": multi_silence_ok,
+        "cross_module_present": cross_module_present,
+        "mortality_canonical_refs": mort_canonical_refs,
+        "dialogue_canonical_refs": dlg_canonical_refs,
+        "dynamic_canonical_refs": dyn_canonical_refs,
+        "error_count": len(findings),
+    }
+
+
+def check_adapter_mapping_coverage(
+    adapter_path: Path,
+) -> tuple[list[Finding], dict[str, Any]]:
+    """Verify schemas/adapter_mapping.json covers v1.3.0-java-j1 pure-Java contracts and v1.2.0 UsageStats."""
+    findings: list[Finding] = []
+    if not adapter_path.exists():
+        findings.append(
+            Finding(
+                check="adapter_mapping_coverage",
+                severity="error",
+                code="adapter_mapping_missing",
+                record_id="schemas.runtime_adapter_mapping.v1",
+                file=str(adapter_path),
+                path="$",
+                message=f"Adapter mapping file not found: {adapter_path}",
+            )
+        )
+        return findings, {"present": False, "error_count": 1}
+
+    try:
+        doc = json.loads(adapter_path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(
+            Finding(
+                check="adapter_mapping_coverage",
+                severity="error",
+                code="adapter_mapping_invalid_json",
+                record_id="schemas.runtime_adapter_mapping.v1",
+                file=str(adapter_path),
+                path="$",
+                message=f"Failed to parse adapter_mapping.json: {exc}",
+            )
+        )
+        return findings, {"present": False, "error_count": 1}
+
+    target_ver = str(doc.get("target_runtime_contract_version", ""))
+    compat = [str(v) for v in doc.get("backward_compatible_runtime_contracts", []) if isinstance(v, str)]
+    has_j1_version = target_ver == "1.3.0-java-j1" and "1.3.0-java-j1" in compat
+    has_v12_version = any(v.startswith("1.2.0") for v in compat)
+
+    if not has_j1_version:
+        findings.append(
+            Finding(
+                check="adapter_mapping_coverage",
+                severity="error",
+                code="adapter_mapping_missing_j1_version",
+                record_id="schemas.runtime_adapter_mapping.v1",
+                file=str(adapter_path),
+                path="$.target_runtime_contract_version",
+                message=(
+                    f"adapter_mapping.json must declare target_runtime_contract_version='1.3.0-java-j1' "
+                    f"and list it in backward_compatible_runtime_contracts (got target={target_ver!r}, compat={compat!r})"
+                ),
+            )
+        )
+    if not has_v12_version:
+        findings.append(
+            Finding(
+                check="adapter_mapping_coverage",
+                severity="error",
+                code="adapter_mapping_missing_v12_version",
+                record_id="schemas.runtime_adapter_mapping.v1",
+                file=str(adapter_path),
+                path="$.backward_compatible_runtime_contracts",
+                message=f"adapter_mapping.json must retain v1.2.0 backward compatibility (got {compat!r})",
+            )
+        )
+
+    contract_blob = json.dumps(
+        {
+            "authority_separation": doc.get("authority_separation", {}),
+            "field_mappings": doc.get("field_mappings", []),
+        },
+        ensure_ascii=False,
+    )
+    missing_j1_symbols = [sym for sym in REQUIRED_ADAPTER_J1_SYMBOLS if sym not in contract_blob]
+    missing_v12_symbols = [sym for sym in REQUIRED_ADAPTER_V12_SYMBOLS if sym not in contract_blob]
+
+    if missing_j1_symbols:
+        findings.append(
+            Finding(
+                check="adapter_mapping_coverage",
+                severity="error",
+                code="adapter_mapping_missing_j1_symbols",
+                record_id="schemas.runtime_adapter_mapping.v1",
+                file=str(adapter_path),
+                path="$.field_mappings",
+                message=f"adapter_mapping.json missing v1.3.0-java-j1 contract symbols: {missing_j1_symbols}",
+            )
+        )
+    if missing_v12_symbols:
+        findings.append(
+            Finding(
+                check="adapter_mapping_coverage",
+                severity="error",
+                code="adapter_mapping_missing_v12_symbols",
+                record_id="schemas.runtime_adapter_mapping.v1",
+                file=str(adapter_path),
+                path="$.field_mappings",
+                message=f"adapter_mapping.json missing v1.2.0 symbols: {missing_v12_symbols}",
+            )
+        )
+
+    return findings, {
+        "present": True,
+        "target_version": target_ver,
+        "j1_symbols_covered": len(REQUIRED_ADAPTER_J1_SYMBOLS) - len(missing_j1_symbols),
+        "j1_symbols_required": len(REQUIRED_ADAPTER_J1_SYMBOLS),
+        "v12_symbols_covered": len(REQUIRED_ADAPTER_V12_SYMBOLS) - len(missing_v12_symbols),
+        "v12_symbols_required": len(REQUIRED_ADAPTER_V12_SYMBOLS),
+        "error_count": len(findings),
+    }
+
+
+def discover_companion_prompt_files(characters_dir: Path) -> tuple[list[Path], list[Path]]:
+    """Return (existing_prompt_paths, missing_expected_prompt_paths) across aria/ember/lyra."""
+    existing: list[Path] = []
+    missing: list[Path] = []
+    for who in ("aria", "ember", "lyra"):
+        for fname in ("SOUL.md", "LORE.md", "BEHAVIOR.md"):
+            p = characters_dir / who / "prompts" / fname
+            if p.exists():
+                existing.append(p)
+            else:
+                missing.append(p)
+    return existing, missing
+
+
+def check_prompt_author_only_secrets(
+    prompt_paths: list[Path],
+    *,
+    missing_expected_paths: list[Path] | None = None,
+) -> tuple[list[Finding], dict[str, Any]]:
+    """Enforce zero author_only secret leaks in companion prompt Markdown files."""
+    findings: list[Finding] = []
+    for mp in missing_expected_paths or []:
+        findings.append(
+            Finding(
+                check="prompt_secret_scan",
+                severity="error",
+                code="missing_companion_prompt_file",
+                record_id=mp.name,
+                file=str(mp),
+                path="$",
+                message=f"Expected companion prompt file missing: {mp}",
+            )
+        )
+
+    for p in prompt_paths:
+        if not p.exists():
+            findings.append(
+                Finding(
+                    check="prompt_secret_scan",
+                    severity="error",
+                    code="missing_companion_prompt_file",
+                    record_id=p.name,
+                    file=str(p),
+                    path="$",
+                    message=f"Prompt file not found: {p}",
+                )
+            )
+            continue
+        lines = p.read_text(encoding="utf-8").splitlines()
+        for lineno, line in enumerate(lines, start=1):
+            for pat, tag in PROMPT_AUTHOR_ONLY_SECRET_PATTERNS:
+                m = pat.search(line)
+                if m:
+                    findings.append(
+                        Finding(
+                            check="prompt_secret_scan",
+                            severity="error",
+                            code="prompt_author_only_secret_leak",
+                            record_id=p.name,
+                            file=str(p),
+                            path=f"line:{lineno}",
+                            message=(
+                                f"Prompt {p.name} leaks author_only secret ({tag}: {m.group(0)!r}) "
+                                f"at line {lineno}"
+                            ),
+                        )
+                    )
+
+    return findings, {
+        "present": len(prompt_paths) > 0 or bool(missing_expected_paths),
+        "files_checked": len(prompt_paths),
+        "missing_files": len(missing_expected_paths or []),
+        "error_count": len(findings),
+    }
+
+
+def _load_prompt_loader_cls(prompt_loader_path: Path | None = None) -> type[Any]:
+    """Dynamically load PromptLoader from backend/aria/runtime/prompt_loader.py using stdlib only."""
+    repo_root = Path(__file__).resolve().parents[3]
+    target = prompt_loader_path or (repo_root / "backend" / "aria" / "runtime" / "prompt_loader.py")
+    if not target.exists():
+        raise FileNotFoundError(f"PromptLoader module not found: {target}")
+    mod_name = "aria_validation_prompt_loader"
+    if mod_name in sys.modules:
+        return sys.modules[mod_name].PromptLoader
+    spec = importlib.util.spec_from_file_location(mod_name, target)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not create module spec for {target}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod.PromptLoader
+
+
+def check_prompt_budget_guard(
+    characters_dir: Path,
+    *,
+    skills_dir: Path | None = None,
+    prompt_loader_path: Path | None = None,
+    max_chars: int = PROMPT_BUDGET_MAX_CHARS,
+) -> tuple[list[Finding], dict[str, Any]]:
+    """Verify all 3 companion prompt bundles fit within PromptLoader max_chars=8000 with all 4 skills."""
+    findings: list[Finding] = []
+    repo_root = Path(__file__).resolve().parents[3]
+    resolved_skills = skills_dir or (repo_root / "skills")
+    try:
+        prompt_loader_cls = _load_prompt_loader_cls(prompt_loader_path)
+    except Exception as exc:  # noqa: BLE001
+        findings.append(
+            Finding(
+                check="prompt_budget_guard",
+                severity="error",
+                code="prompt_loader_unavailable",
+                record_id="prompt_loader",
+                file=str(prompt_loader_path or ""),
+                path="$",
+                message=f"Failed to load PromptLoader: {exc}",
+            )
+        )
+        return findings, {"present": False, "by_companion": {}, "error_count": len(findings)}
+
+    by_comp: dict[str, dict[str, Any]] = {}
+    skills = list(PROMPT_ALL_FOUR_SKILLS)
+    for who in ("aria", "ember", "lyra"):
+        pdir = characters_dir / who / "prompts"
+        loader = prompt_loader_cls(pdir, resolved_skills)
+        built_0 = loader.build_system_prompt([], max_chars=max_chars)
+        built_4 = loader.build_system_prompt(skills, max_chars=max_chars)
+        raw_4 = loader.build_system_prompt(skills, max_chars=1_000_000)
+        trunc_0 = "...[truncated]" in built_0 or len(built_0) > max_chars
+        trunc_4 = "...[truncated]" in built_4 or len(built_4) > max_chars or len(raw_4) > max_chars
+        by_comp[who] = {
+            "0_skills_chars": len(built_0),
+            "0_skills_truncated": trunc_0,
+            "4_skills_raw_chars": len(raw_4),
+            "4_skills_chars": len(built_4),
+            "4_skills_truncated": trunc_4,
+            "headroom_chars": max_chars - len(raw_4),
+        }
+        if trunc_4 or trunc_0:
+            findings.append(
+                Finding(
+                    check="prompt_budget_guard",
+                    severity="error",
+                    code="prompt_budget_overflow",
+                    record_id=f"char.{who}",
+                    file=str(pdir),
+                    path="$",
+                    message=(
+                        f"Companion {who} prompts exceed PromptLoader max_chars={max_chars} budget: "
+                        f"0-skills={len(built_0)} (trunc={trunc_0}), "
+                        f"4-skills raw={len(raw_4)} / built={len(built_4)} (trunc={trunc_4})"
+                    ),
+                )
+            )
+
+    return findings, {
+        "present": True,
+        "max_chars": max_chars,
+        "skills": skills,
+        "by_companion": by_comp,
+        "error_count": len(findings),
+    }
+
+
+def check_prompt_file_budget_regression(
+    behavior_file: Path,
+    *,
+    skills_dir: Path | None = None,
+    prompt_loader_path: Path | None = None,
+    max_chars: int = PROMPT_BUDGET_MAX_CHARS,
+) -> tuple[list[Finding], dict[str, Any]]:
+    """Evaluate a standalone BEHAVIOR.md fixture through PromptLoader against max_chars=8000."""
+    findings: list[Finding] = []
+    repo_root = Path(__file__).resolve().parents[3]
+    resolved_skills = skills_dir or (repo_root / "skills")
+    prompt_loader_cls = _load_prompt_loader_cls(prompt_loader_path)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_path = Path(tmpdir)
+        (tmp_path / "BEHAVIOR.md").write_text(behavior_file.read_text(encoding="utf-8"), encoding="utf-8")
+        loader = prompt_loader_cls(tmp_path, resolved_skills)
+        built_4 = loader.build_system_prompt(list(PROMPT_ALL_FOUR_SKILLS), max_chars=max_chars)
+        raw_4 = loader.build_system_prompt(list(PROMPT_ALL_FOUR_SKILLS), max_chars=1_000_000)
+        trunc_4 = "...[truncated]" in built_4 or len(built_4) > max_chars or len(raw_4) > max_chars
+        if trunc_4:
+            findings.append(
+                Finding(
+                    check="prompt_budget_guard",
+                    severity="error",
+                    code="prompt_budget_overflow",
+                    record_id=behavior_file.name,
+                    file=str(behavior_file),
+                    path="$",
+                    message=(
+                        f"Prompt fixture {behavior_file.name} overflows PromptLoader(4 skills, max_chars={max_chars}): "
+                        f"raw={len(raw_4)} chars, built={len(built_4)} chars (truncated=True)"
+                    ),
+                )
+            )
+    return findings, {
+        "present": True,
+        "raw_4_chars": len(raw_4),
+        "built_4_chars": len(built_4),
+        "error_count": len(findings),
+    }
+
+
 def run_all_graph_and_state_checks(
     records: list[ExtractedRecord],
     *,
@@ -2791,6 +3480,8 @@ def run_all_graph_and_state_checks(
     allowed_predicate_ops: frozenset[str] = DEFAULT_ALLOWED_PREDICATE_OPS,
     allowed_effect_ops: frozenset[str] = DEFAULT_ALLOWED_EFFECT_OPS,
     slice_path: Path | None = None,
+    adapter_mapping_path: Path | None = None,
+    characters_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run all corpus graph, state, safety, privacy, fallback, Wave 5 cross-domain & inventory checks."""
     findings: list[Finding] = []
@@ -2827,6 +3518,14 @@ def run_all_graph_and_state_checks(
     dyn_findings, dyn_summary = check_dynamic_zero_mod_and_epistemic(records)
     findings.extend(dyn_findings)
 
+    # Post-review closed-invariant audits
+    pro_spoiler_findings, pro_spoiler_summary = check_prologue_spoiler_leaks(records)
+    findings.extend(pro_spoiler_findings)
+    jargon_findings, jargon_summary = check_player_facing_fourth_wall_jargon(records)
+    findings.extend(jargon_findings)
+    grief_findings, grief_summary = check_canonical_grief_opt_out(records)
+    findings.extend(grief_findings)
+
     slice_summary: dict[str, Any] = {"present": False}
     if slice_path is not None and slice_path.exists():
         known_ids = {r.record_id for r in records} | set(registered_props)
@@ -2834,6 +3533,23 @@ def run_all_graph_and_state_checks(
             known_ids |= extra_known_ids
         slice_findings, slice_summary = check_playable_slice_integrity(slice_path, known_ids, records)
         findings.extend(slice_findings)
+
+    adapter_summary: dict[str, Any] = {"present": False}
+    if adapter_mapping_path is not None:
+        adapter_findings, adapter_summary = check_adapter_mapping_coverage(adapter_mapping_path)
+        findings.extend(adapter_findings)
+
+    prompt_secret_summary: dict[str, Any] = {"present": False}
+    prompt_budget_summary: dict[str, Any] = {"present": False}
+    if characters_dir is not None:
+        prompt_files, missing_prompts = discover_companion_prompt_files(characters_dir)
+        prompt_findings, prompt_secret_summary = check_prompt_author_only_secrets(
+            prompt_files,
+            missing_expected_paths=missing_prompts,
+        )
+        findings.extend(prompt_findings)
+        budget_findings, prompt_budget_summary = check_prompt_budget_guard(characters_dir)
+        findings.extend(budget_findings)
 
     inventory = compute_unique_inventory(records)
 
@@ -2853,5 +3569,11 @@ def run_all_graph_and_state_checks(
             "interaction_life_separation": inter_life_summary,
             "dynamic_zero_mod_and_epistemic": dyn_summary,
             "playable_slice_integrity": slice_summary,
+            "prologue_spoiler_leaks": pro_spoiler_summary,
+            "fourth_wall_jargon": jargon_summary,
+            "canonical_grief_opt_out": grief_summary,
+            "adapter_mapping_coverage": adapter_summary,
+            "prompt_secret_scan": prompt_secret_summary,
+            "prompt_budget_guard": prompt_budget_summary,
         },
     }

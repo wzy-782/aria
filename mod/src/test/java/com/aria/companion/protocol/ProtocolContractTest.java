@@ -124,4 +124,46 @@ class ProtocolContractTest {
         assertEquals("req-j1-1", req.requestId());
         assertEquals(snap, req.mainHandItem());
     }
+
+    @Test
+    void validatesFrozenJ2CloudConfigAndErrorCategories() {
+        CloudProviderConfig defaults = CloudProviderConfig.defaults();
+        assertEquals(CloudProviderPreset.OPENAI, defaults.providerPreset());
+        assertEquals("https://api.openai.com/v1", defaults.baseUrl());
+        assertTrue(defaults.validateForLiveCall().isEmpty());
+
+        // Loopback HTTP allowed for local mock/compatible endpoints; remote HTTP rejected.
+        CloudProviderConfig localMock = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI_COMPATIBLE, "http://127.0.0.1:18080/v1/", "mock-model", 10_000, 256);
+        assertEquals("http://127.0.0.1:18080/v1", localMock.baseUrl());
+        assertTrue(localMock.validateForLiveCall().isEmpty());
+
+        CloudProviderConfig remoteHttp = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI_COMPATIBLE, "http://example.com/v1", "gpt-4.1-mini", 10_000, 256);
+        assertTrue(remoteHttp.validateForLiveCall().isPresent());
+
+        // Embedded credentials, query strings, file:// scheme, and blank model IDs are rejected.
+        CloudProviderConfig withUserInfo = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI_COMPATIBLE, "https://user:pass@api.openai.com/v1", "gpt-4.1-mini", 10_000, 256);
+        assertTrue(withUserInfo.validateForLiveCall().isPresent());
+
+        CloudProviderConfig fileScheme = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI_COMPATIBLE, "file:///etc/passwd", "gpt-4.1-mini", 10_000, 256);
+        assertTrue(fileScheme.validateForLiveCall().isPresent());
+
+        CloudProviderConfig blankModel = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI, "https://api.openai.com/v1", "   ", 10_000, 256);
+        assertTrue(blankModel.validateForLiveCall().isPresent());
+
+        // Endpoint binding keys normalize default port/trailing slash and distinguish distinct hosts.
+        assertEquals(
+                CloudProviderConfig.normalizeEndpointBindingKey("https://API.OPENAI.COM:443/v1/"),
+                CloudProviderConfig.normalizeEndpointBindingKey("https://api.openai.com/v1"));
+        assertNotEquals(
+                CloudProviderConfig.normalizeEndpointBindingKey("https://api.openai.com/v1"),
+                CloudProviderConfig.normalizeEndpointBindingKey("https://evil.example.com/v1"));
+
+        assertEquals(CloudErrorCategory.RATE_LIMITED, CloudErrorCategory.fromErrorCode("rate_limited"));
+        assertEquals(CloudErrorCategory.MISSING_CREDENTIALS, CloudErrorCategory.fromErrorCode("missing_api_key"));
+    }
 }

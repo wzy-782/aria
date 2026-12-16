@@ -28,7 +28,10 @@ if str(VALIDATION_DIR) not in sys.path:
 
 from graph_and_state import (  # noqa: E402
     ExtractedRecord,
+    check_adapter_mapping_coverage,
     check_playable_slice_integrity,
+    check_prompt_author_only_secrets,
+    check_prompt_file_budget_regression,
     compute_unique_inventory,
     extract_records_from_document,
     load_schema_constraints,
@@ -275,6 +278,21 @@ def run_negative_fixtures(
             detected_codes = [f.code for f in sl_findings]
             prioritized = [f.message for f in sl_findings if not expected_codes or f.code in expected_codes]
             sample_messages = (prioritized or [f.message for f in sl_findings])[:5]
+        elif expected_validator == "adapter_mapping_coverage":
+            am_findings, _ = check_adapter_mapping_coverage(fpath)
+            detected_codes = [f.code for f in am_findings]
+            prioritized = [f.message for f in am_findings if not expected_codes or f.code in expected_codes]
+            sample_messages = (prioritized or [f.message for f in am_findings])[:5]
+        elif expected_validator == "prompt_secret_scan":
+            pr_findings, _ = check_prompt_author_only_secrets([fpath])
+            detected_codes = [f.code for f in pr_findings]
+            prioritized = [f.message for f in pr_findings if not expected_codes or f.code in expected_codes]
+            sample_messages = (prioritized or [f.message for f in pr_findings])[:5]
+        elif expected_validator == "prompt_budget_guard":
+            pb_findings, _ = check_prompt_file_budget_regression(fpath)
+            detected_codes = [f.code for f in pb_findings]
+            prioritized = [f.message for f in pb_findings if not expected_codes or f.code in expected_codes]
+            sample_messages = (prioritized or [f.message for f in pb_findings])[:5]
         else:
             doc = json.loads(fpath.read_text(encoding="utf-8"))
             if expected_validator == "schema_checker":
@@ -407,17 +425,21 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         dq = w5.get("dialogue_quality", {})
         if dq.get("present"):
             comp_str = ", ".join(
-                f"{k.split('.')[-1]}={v['unique_lines']}(sil:{v['silence_beats']})"
+                f"{k.split('.')[-1]}={v['unique_lines']}(sil:{v['silence_beats']},——:{v.get('em_dash_lines', 0)}/{v.get('non_empty_line_count', 0)})"
                 for k, v in dq.get("by_companion", {}).items()
             )
             dq_ok = (
                 dq.get("cliche_hits", 0) == 0
                 and dq.get("bubble_violations", 0) == 0
-                and all(v.get("meets_150_target") and v.get("meets_silence_target") for v in dq.get("by_companion", {}).values())
+                and dq.get("em_dash_violations", 0) == 0
+                and all(
+                    v.get("meets_150_target") and v.get("meets_silence_target") and v.get("meets_em_dash_threshold", True)
+                    for v in dq.get("by_companion", {}).values()
+                )
             )
             lines.append(
                 f"| Per-Companion Dialogue Quality | {'PASS' if dq_ok else 'FAIL'} | "
-                f"{comp_str}; clichés={dq.get('cliche_hits', 0)}, bubble_violations={dq.get('bubble_violations', 0)} |"
+                f"{comp_str}; clichés={dq.get('cliche_hits', 0)}, bubble_violations={dq.get('bubble_violations', 0)}, em_dash_violations={dq.get('em_dash_violations', 0)} |"
             )
         aa = w5.get("anim_audio_bidirectional_sync", {})
         if aa.get("present"):
@@ -446,6 +468,49 @@ def render_markdown_report(report: dict[str, Any]) -> str:
                 f"| PLAYABLE_SLICE.md ID & Beat Sync | {'PASS' if sl.get('error_count', 0) == 0 else 'FAIL'} | "
                 f"{sl['cited_ids_count']} expanded IDs ({sl['missing_ids_count']} missing), "
                 f"{sl['beat_citations_checked']} beat timestamps verified |"
+            )
+        psl = w5.get("prologue_spoiler_leaks", {})
+        if psl.get("present"):
+            lines.append(
+                f"| Prologue 360/13 & 360/12 Spoiler Guard | {'PASS' if psl.get('error_count', 0) == 0 else 'FAIL'} | "
+                f"{psl['prologue_records_checked']} prologue node(s) checked, {psl['error_count']} error(s) |"
+            )
+        fwj = w5.get("fourth_wall_jargon", {})
+        if fwj.get("present"):
+            lines.append(
+                f"| Player-Facing Fourth-Wall Jargon Guard | {'PASS' if fwj.get('error_count', 0) == 0 else 'FAIL'} | "
+                f"{fwj['fields_checked']} field(s) checked, {fwj['error_count']} error(s) |"
+            )
+        cgo = w5.get("canonical_grief_opt_out", {})
+        if cgo.get("present"):
+            lines.append(
+                f"| Canonical Grief Opt-Out Cross-Module Parity | {'PASS' if cgo.get('error_count', 0) == 0 else 'FAIL'} | "
+                f"deprecated={cgo['deprecated_hits']}, mort={cgo['mortality_canonical_refs']}, "
+                f"dlg={cgo['dialogue_canonical_refs']}(multi={cgo['multi_silence_gated']}), "
+                f"dyn={cgo['dynamic_canonical_refs']}, {cgo['error_count']} error(s) |"
+            )
+        amc = w5.get("adapter_mapping_coverage", {})
+        if amc.get("present"):
+            lines.append(
+                f"| Adapter Mapping (v1.3.0-java-j1 & v1.2.0) | {'PASS' if amc.get('error_count', 0) == 0 else 'FAIL'} | "
+                f"target={amc.get('target_version')}, J1={amc.get('j1_symbols_covered')}/{amc.get('j1_symbols_required')}, "
+                f"v1.2.0={amc.get('v12_symbols_covered')}/{amc.get('v12_symbols_required')}, {amc.get('error_count', 0)} error(s) |"
+            )
+        pss = w5.get("prompt_secret_scan", {})
+        if pss.get("present"):
+            lines.append(
+                f"| Companion Prompts Author-Only Secret Guard | {'PASS' if pss.get('error_count', 0) == 0 else 'FAIL'} | "
+                f"{pss.get('files_checked', 0)} file(s) checked ({pss.get('missing_files', 0)} missing), {pss.get('error_count', 0)} error(s) |"
+            )
+        pbg = w5.get("prompt_budget_guard", {})
+        if pbg.get("present"):
+            bstr = ", ".join(
+                f"{k}={v['4_skills_raw_chars']}/{pbg.get('max_chars', 8000)}"
+                for k, v in pbg.get("by_companion", {}).items()
+            )
+            lines.append(
+                f"| Companion PromptLoader 8000-Char Budget Guard | {'PASS' if pbg.get('error_count', 0) == 0 else 'FAIL'} | "
+                f"{bstr} (4 skills, 0 truncated), {pbg.get('error_count', 0)} error(s) |"
             )
         lines.append("")
 
@@ -698,6 +763,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # 4. Run graph, state, safety, privacy, fallback, idempotency, Wave 5 cross-domain & inventory checks
     slice_path = design_root / "slice" / "PLAYABLE_SLICE.md"
+    adapter_mapping_path = schemas_dir / "adapter_mapping.json"
+    characters_dir = design_root / "characters"
     prod_gs = run_all_graph_and_state_checks(
         prod_records,
         mode=resolved_mode,
@@ -707,6 +774,8 @@ def main(argv: list[str] | None = None) -> int:
         allowed_predicate_ops=frozenset(constraints["allowed_predicate_ops"]),
         allowed_effect_ops=frozenset(constraints["allowed_effect_ops"]),
         slice_path=slice_path if resolved_mode == "full" else None,
+        adapter_mapping_path=adapter_mapping_path if (resolved_mode == "full" or adapter_mapping_path.exists()) else None,
+        characters_dir=characters_dir if resolved_mode == "full" else None,
     )
     prod_gs["record_count"] = len(prod_records)
 
