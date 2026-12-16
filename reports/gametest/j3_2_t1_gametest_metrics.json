@@ -1,0 +1,19 @@
+{
+  "liveBrassE2ETurn": {
+    "fullBrassTurnLatencyMs": 53.0,
+    "outboundHttpRequestBytes": 9149.0,
+    "recipeCountInBundle": 3.0
+  },
+  "liveRuntimeAudit": {
+    "coldCaptureDurationMs": 68,
+    "warmCachedCaptureDurationMs": 67,
+    "indexBuildDurationMs": 119,
+    "j32ThreeQueriesMicros": 482,
+    "indexedItemCount": 2749,
+    "indexedTagCount": 709,
+    "indexedRecipeCount": 4947,
+    "supportedRecipeCount": 2867,
+    "partialRecipeCount": 1946,
+    "unsupportedRecipeCount": 134
+  }
+}

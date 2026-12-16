@@ -16,6 +16,7 @@ import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.ItemStackData;
+import com.aria.companion.protocol.ItemUsageEntry;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandState;
 import com.aria.companion.protocol.MaterialShortfallEntry;
@@ -26,7 +27,9 @@ import com.aria.companion.protocol.ProgressionEntry;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeOutputSpec;
+import com.aria.companion.protocol.RecipeProcessMetadata;
 import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RecipeStageSpec;
 import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.SessionContext;
 import com.google.gson.JsonArray;
@@ -1011,6 +1014,134 @@ class OpenAiCompatibleCloudProviderTest {
         assertTrue(chestBody.contains("minecraft:iron_ingot"));
         assertTrue(chestBody.contains("minecraft:diamond"));
         assertTrue(chestBody.contains("Secret Diary"));
+    }
+
+    @Test
+    void serializesJ32T1FluidsChemicalsChancesHeatingAndMultiStageProcessMetadataOnWire() throws Exception {
+        CloudProviderConfig config = configWith(baseUrl(), "gpt-4.1-mini", 5_000);
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-j32-wire", baseUrl());
+        OpenAiCompatibleCloudProvider provider = createProvider(new AtomicReference<>(config), store);
+
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "id": "chatcmpl-j32-01",
+                  "choices": [{
+                    "index": 0,
+                    "message": { "role": "assistant", "content": "{\\"dialogue\\":\\"需要加热。\\",\\"overhead_bubble\\":\\"ok\\"}" }
+                  }]
+                }
+                """));
+
+        RecipeStageSpec st = new RecipeStageSpec(
+                0,
+                "create:deploying",
+                "create:incomplete_precision_mechanism",
+                List.of(RecipeIngredientSpec.item(0, "create:cogwheel", "Cogwheel", 1)),
+                "",
+                null,
+                List.of());
+        RecipeProcessMetadata meta = new RecipeProcessMetadata(
+                RecipeProcessMetadata.METHOD_CODEC_JSON,
+                "create:mixing",
+                200,
+                RecipeProcessMetadata.HEAT_HEATED,
+                Boolean.TRUE,
+                2,
+                3,
+                List.of(st),
+                List.of("heat:heated", "kinetic_rotation_required"),
+                List.of("rotational_speed_rpm_unknown", "player_machine_ownership_unknown"));
+
+        RecipeRecord richRecipe = new RecipeRecord(
+                "create:mixing/brass_ingot",
+                "create:mixing",
+                "create",
+                "mixing",
+                RecipeSupportLevel.PARTIAL,
+                List.of(
+                        RecipeIngredientSpec.fluid(
+                                0, "minecraft:water", false, List.of(), 1000L, true, "Water 1000 mb"),
+                        RecipeIngredientSpec.chemical(
+                                1, "mekanism:redstone", true, List.of(), 20L, false, "#mekanism:redstone 20 mb"),
+                        RecipeIngredientSpec.item(2, "minecraft:iron_axe", "Iron Axe", 1)
+                                .withRole(RecipeIngredientSpec.ROLE_TOOL)),
+                List.of(
+                        RecipeOutputSpec.of("create:brass_ingot", "Brass Ingot", 2),
+                        RecipeOutputSpec.chanceItem(
+                                "create:experience_nugget",
+                                "Exp Nugget",
+                                1,
+                                Map.of("tier", "bonus"),
+                                0.75d,
+                                RecipeOutputSpec.PROB_CHANCE),
+                        RecipeOutputSpec.chemical("mekanism:hydrogen", "Hydrogen", 500L)),
+                false,
+                false,
+                List.of("heat_required", "chance_based_output"),
+                "mod:create",
+                "create:mixing",
+                meta);
+
+        KnowledgeEvidenceBundle bundle = new KnowledgeEvidenceBundle(
+                "CRAFTING_RECIPE",
+                "create:brass_ingot",
+                DataFreshness.verifiedCurrent(10_000L, "test"),
+                CompletenessInfo.complete(1),
+                List.of(),
+                List.of(richRecipe),
+                List.of(new ItemUsageEntry(
+                        "create:mixing/brass_ingot",
+                        "create:mixing",
+                        "create",
+                        RecipeSupportLevel.PARTIAL,
+                        "TOOL",
+                        List.of(RecipeOutputSpec.fluid("minecraft:lava", "Lava", 1000L)),
+                        List.of("heat_required"))),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                false,
+                List.of("heat_required"),
+                List.of("player_machine_ownership_unknown"),
+                List.of());
+
+        NativeTurnRequest req = turnRequest("req-j32-wire", "Does brass need heating?", ITEM_BRASS_HAND, false)
+                .withKnowledgeEvidence(bundle);
+        provider.generateReply(req, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        JsonObject sent = JsonParser.parseString(lastRequestBody.get()).getAsJsonObject();
+        JsonObject ctx = JsonParser.parseString(
+                        sent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+        JsonObject ke = ctx.getAsJsonObject("knowledge_evidence");
+        JsonObject recipeObj = ke.getAsJsonArray("recipes").get(0).getAsJsonObject();
+
+        assertEquals("create:mixing", recipeObj.get("serializer_id").getAsString());
+        JsonObject pm = recipeObj.getAsJsonObject("process_metadata");
+        assertEquals("HEATED", pm.get("heat_requirement").getAsString());
+        assertEquals(200, pm.get("processing_time_ticks").getAsInt());
+        assertEquals(2, pm.get("stage_count").getAsInt());
+        assertEquals(3, pm.get("loops").getAsInt());
+
+        JsonArray inputs = recipeObj.getAsJsonArray("inputs");
+        assertEquals("FLUID", inputs.get(0).getAsJsonObject().get("kind").getAsString());
+        assertEquals(1000L, inputs.get(0).getAsJsonObject().get("exact_amount").getAsLong());
+        assertTrue(inputs.get(0).getAsJsonObject().get("per_tick_usage").getAsBoolean());
+        assertEquals("CHEMICAL", inputs.get(1).getAsJsonObject().get("kind").getAsString());
+        assertEquals("TOOL", inputs.get(2).getAsJsonObject().get("ingredient_role").getAsString());
+
+        JsonArray outputs = recipeObj.getAsJsonArray("outputs");
+        assertEquals(0.75d, outputs.get(1).getAsJsonObject().get("chance").getAsDouble(), 1e-6);
+        assertEquals("CHANCE", outputs.get(1).getAsJsonObject().get("probability_kind").getAsString());
+        assertEquals("CHEMICAL", outputs.get(2).getAsJsonObject().get("resource_kind").getAsString());
+        assertEquals(500L, outputs.get(2).getAsJsonObject().get("amount").getAsLong());
+
+        JsonObject usageOut = ke.getAsJsonArray("usages").get(0).getAsJsonObject()
+                .getAsJsonArray("outputs").get(0).getAsJsonObject();
+        assertEquals("FLUID", usageOut.get("resource_kind").getAsString());
+        assertEquals(1000L, usageOut.get("amount").getAsLong());
     }
 
     private static NativeTurnRequest turnRequest(

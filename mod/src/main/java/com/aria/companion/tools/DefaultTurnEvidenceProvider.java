@@ -21,7 +21,10 @@ import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.ProgressionEntry;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeOutputSpec;
+import com.aria.companion.protocol.RecipeProcessMetadata;
 import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RecipeStageSpec;
+import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnEvidenceProvider;
 import com.aria.companion.protocol.TurnGameContextCapture;
@@ -61,7 +64,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 SessionContext session, String playerMessage, TurnGameContextCapture gameContext);
     }
 
-    private static final int MAX_RECIPES_FOR_SHORTFALL = 2;
+    private static final int MAX_RECIPES_FOR_SHORTFALL = 4;
 
     private final ModpackKnowledgePort knowledgePort;
     private final InventoryAwarenessPort inventoryPort;
@@ -136,6 +139,10 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             case MATERIAL_SHORTFALL -> resolveCraftingOrShortfall(session, ctx, analysis, acc, false);
             case ITEM_COUNT -> resolveItemCount(session, ctx, analysis, acc);
             case CHEST_CONTENTS -> resolveChestContents(session, ctx, acc);
+            case MACHINE_PROCESSING -> resolveMachineProcessing(session, ctx, analysis, acc);
+            case PROCESS_HEATING -> resolveProcessHeating(session, ctx, playerMessage, analysis, acc);
+            case OUTPUT_PROBABILITY -> resolveOutputProbability(session, ctx, analysis, acc);
+            case RECIPE_DIAGNOSIS -> resolveRecipeDiagnosis(session, ctx, analysis, acc);
             case GENERAL_MODPACK -> resolveGeneral(session, ctx, analysis, acc);
         }
 
@@ -240,16 +247,584 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
 
         ModpackKnowledgePort.RecipeQueryResult recipeRes = knowledgePort.findRecipes(
                 resolvedId, true, KnowledgeEvidenceBundle.MAX_RECIPES);
-        absorbRecipeResult(recipeRes, acc);
+        if (recipeRes.recipes().isEmpty() && knowledgePort instanceof LocalModpackKnowledgeService svc) {
+            RecipeRecord byId = svc.findRecipeById(resolvedId);
+            if (byId != null) {
+                acc.addRecipe(byId);
+                acc.unsupportedMechanicsNotes.addAll(byId.unsupportedMechanics());
+                acc.markVerified(ctx.capturedAtMs(), "local_modpack_index");
+            }
+        }
+        absorbRecipeResultSorted(recipeRes, acc, craftingPreferenceFor(resolvedId));
 
-        if (!recipeRes.recipes().isEmpty()) {
+        List<RecipeRecord> activeRecipes = List.copyOf(acc.recipes.values());
+        if (!activeRecipes.isEmpty()) {
             ShortfallMissingTargets missingTargets =
-                    computeAndAttachShortfalls(session, ctx, recipeRes.recipes(), acc);
+                    computeAndAttachShortfalls(session, ctx, activeRecipes, acc);
             if (!primaryRecipeFocus && acc.relevantContainers.isEmpty()) {
                 attachContainersHoldingShortfallMaterials(session, ctx, missingTargets, acc);
             }
+            attachProcessAndPhase6Context(activeRecipes, acc, false);
         } else if (knowledgePort.getMetrics().indexReady()) {
             acc.contextNotices.add("当前已加载配方中未找到「" + resolvedId + "」的合成或加工配方。");
+        }
+    }
+
+    private void resolveMachineProcessing(
+            SessionContext session,
+            TurnGameContextCapture ctx,
+            QuestionAnalysis analysis,
+            EvidenceAccumulator acc) {
+        String subject = resolveSubjectPreferringTarget(ctx, analysis, acc);
+        if (subject.isEmpty()) {
+            return;
+        }
+        String resolvedId = lookupAndResolvePrimarySubject(subject, acc);
+        acc.resolvedSubjectId = resolvedId;
+
+        int totalMatched = 0;
+        if (knowledgePort instanceof LocalModpackKnowledgeService svc) {
+            ModpackKnowledgePort.RecipeQueryResult res = svc.findRecipesByMachineOrProcess(
+                    subject, true, KnowledgeEvidenceBundle.MAX_RECIPES);
+            if (res.recipes().isEmpty() && !resolvedId.equals(subject)) {
+                res = svc.findRecipesByMachineOrProcess(
+                        resolvedId, true, KnowledgeEvidenceBundle.MAX_RECIPES);
+            }
+            absorbRecipeResult(res, acc);
+            totalMatched = res.completeness().totalCount();
+        } else {
+            ModpackKnowledgePort.UsageQueryResult usageRes = knowledgePort.findItemUses(
+                    resolvedId, true, KnowledgeEvidenceBundle.MAX_USAGES);
+            absorbUsageResult(usageRes, acc);
+            totalMatched = usageRes.completeness().totalCount();
+        }
+
+        // Phase 6 Concept 5 & 6: machine ownership, placement, power/SU, and executability remain UNKNOWN.
+        acc.unknownReasons.add("machine_ownership_and_runtime_state_unknown");
+        List<RecipeRecord> matched = List.copyOf(acc.recipes.values());
+        if (matched.isEmpty()) {
+            if (knowledgePort.getMetrics().indexReady()) {
+                acc.contextNotices.add("未在已加载配方中找到机器「" + resolvedId + "」对应的加工配方。");
+            }
+            return;
+        }
+        acc.contextNotices.add("已查到机器/工序「" + resolvedId + "」的配方结构（共 "
+                + Math.max(totalMatched, matched.size()) + " 条，展示前 " + matched.size() + " 条）。");
+        attachProcessAndPhase6Context(matched, acc, false);
+    }
+
+    private void resolveProcessHeating(
+            SessionContext session,
+            TurnGameContextCapture ctx,
+            String playerMessage,
+            QuestionAnalysis analysis,
+            EvidenceAccumulator acc) {
+        List<RecipeRecord> matched = resolveRecipesForProcessQuestion(ctx, analysis, acc, HEATING_RECIPE_PREFERENCE);
+        if (matched.isEmpty()) {
+            if (knowledgePort.getMetrics().indexReady()) {
+                acc.unknownReasons.add("recipe_not_found_for_heat_check");
+                acc.contextNotices.add("未找到匹配的加工配方，无法确认是否需要加热。");
+            }
+            return;
+        }
+
+        boolean anyUnknownHeat = false;
+        boolean anySuperheated = false;
+        boolean anyHeated = false;
+        boolean anyHeatSource = false;
+        boolean anyModdedOrPartial = false;
+        for (RecipeRecord recipe : matched) {
+            if (recipe.supportLevel() != RecipeSupportLevel.SUPPORTED || !recipe.recipeType().startsWith("minecraft:")) {
+                anyModdedOrPartial = true;
+            }
+            RecipeProcessMetadata meta = recipe.processMetadata();
+            if (RecipeProcessMetadata.METHOD_FALLBACK_MIXED.equals(meta.extractionMethod())
+                    || RecipeProcessMetadata.METHOD_UNSUPPORTED_SCHEMA.equals(meta.extractionMethod())
+                    || meta.unknownRequirements().contains("heat_requirement")) {
+                anyUnknownHeat = true;
+            }
+            String heat = meta.heatRequirement();
+            if (RecipeProcessMetadata.HEAT_SUPERHEATED.equals(heat)) {
+                anySuperheated = true;
+            } else if (RecipeProcessMetadata.HEAT_HEATED.equals(heat)) {
+                anyHeated = true;
+            } else if (RecipeProcessMetadata.HEAT_BLOCK_SOURCE.equals(heat)) {
+                anyHeatSource = true;
+            }
+            for (RecipeStageSpec stage : meta.stages()) {
+                String sh = stage.heatRequirement();
+                if (RecipeProcessMetadata.HEAT_SUPERHEATED.equals(sh)) {
+                    anySuperheated = true;
+                } else if (RecipeProcessMetadata.HEAT_HEATED.equals(sh)) {
+                    anyHeated = true;
+                } else if (RecipeProcessMetadata.HEAT_BLOCK_SOURCE.equals(sh)) {
+                    anyHeatSource = true;
+                }
+            }
+        }
+
+        if (anyUnknownHeat && !anySuperheated && !anyHeated && !anyHeatSource) {
+            acc.unknownReasons.add("heat_requirement_unknown");
+            acc.contextNotices.add("部分配方未能解析热源字段，热源需求为 UNKNOWN。");
+        } else if (anySuperheated) {
+            acc.unknownReasons.add("machine_runtime_heat_state_unknown");
+            acc.contextNotices.add("该配方需要超级加热（SUPERHEATED，例如烈焰蛋糕供给烈焰人燃烧室）。当前热源状态与燃料为 UNKNOWN。");
+        } else if (anyHeated) {
+            acc.unknownReasons.add("machine_runtime_heat_state_unknown");
+            acc.contextNotices.add("该配方需要加热（HEATED，例如 Create 烈焰人燃烧室 KINDLED 状态）。当前热源状态与燃料为 UNKNOWN。");
+        } else if (anyHeatSource) {
+            acc.unknownReasons.add("machine_runtime_heat_state_unknown");
+            acc.contextNotices.add("该配方需要下方热源方块（HEAT_SOURCE_REQUIRED，如厨锅下方炉灶/营火）。当前热源摆放状态为 UNKNOWN。");
+        } else {
+            acc.contextNotices.add("已检索配方的热源需求为 NONE（配方结构未要求额外加热条件）。");
+        }
+        if (anyModdedOrPartial) {
+            acc.unknownReasons.add("machine_ownership_and_runtime_state_unknown");
+        }
+        if (asksCraftingOrMaterials(playerMessage)) {
+            computeAndAttachShortfalls(session, ctx, matched, acc);
+        }
+    }
+
+    private static boolean asksCraftingOrMaterials(String playerMessage) {
+        if (playerMessage == null || playerMessage.isBlank()) {
+            return false;
+        }
+        String low = playerMessage.toLowerCase(Locale.ROOT);
+        return low.contains("how do i make")
+                || low.contains("how to make")
+                || low.contains("how do i craft")
+                || low.contains("how to craft")
+                || low.contains("how do i get")
+                || low.contains("how to get")
+                || low.contains("missing")
+                || low.contains("shortfall")
+                || low.contains("怎么做")
+                || low.contains("怎么合成")
+                || low.contains("还差")
+                || low.contains("缺什么");
+    }
+
+    private void resolveOutputProbability(
+            SessionContext session,
+            TurnGameContextCapture ctx,
+            QuestionAnalysis analysis,
+            EvidenceAccumulator acc) {
+        List<RecipeRecord> matched = resolveRecipesForProcessQuestion(ctx, analysis, acc, PROBABILITY_RECIPE_PREFERENCE);
+        if (matched.isEmpty()) {
+            if (knowledgePort.getMetrics().indexReady()) {
+                acc.unknownReasons.add("recipe_not_found_for_probability_check");
+                acc.contextNotices.add("未找到匹配配方，无法确认产物是否为必出或概率产出。");
+            }
+            return;
+        }
+
+        boolean anyModdedOrPartial = false;
+        boolean anyUnknownProb = false;
+        for (RecipeRecord recipe : matched) {
+            if (recipe.supportLevel() != RecipeSupportLevel.SUPPORTED || !recipe.recipeType().startsWith("minecraft:")) {
+                anyModdedOrPartial = true;
+            }
+        }
+        RecipeRecord primary = matched.get(0);
+        for (RecipeOutputSpec out : primary.outputs()) {
+            if (out == null) {
+                continue;
+            }
+            if (out.dynamicOrEmpty() || RecipeOutputSpec.PROB_UNKNOWN.equals(out.probabilityKind())) {
+                anyUnknownProb = true;
+                acc.contextNotices.add("产物「" + (out.displayName().isEmpty() ? primary.recipeId() : out.displayName())
+                        + "」概率未知（DYNAMIC/UNKNOWN）。");
+            } else if (out.isGuaranteed()) {
+                acc.contextNotices.add("产物「" + out.itemId() + "」为必出（GUARANTEED, 100%）。");
+            } else if (RecipeOutputSpec.PROB_WEIGHTED_RESULT.equals(out.probabilityKind())) {
+                long pct = Math.round(out.chance() * 100.0d);
+                acc.contextNotices.add("产物「" + out.itemId() + "」为加权结果池产物（WEIGHTED_RESULT, 归一化权重 "
+                        + pct + "%），非必出。");
+            } else {
+                long pct = Math.round(out.chance() * 100.0d);
+                acc.contextNotices.add("产物「" + out.itemId() + "」为独立概率副产物（CHANCE, 概率 "
+                        + pct + "%），非必出。");
+            }
+        }
+        if (anyUnknownProb) {
+            acc.unknownReasons.add("output_probability_unknown");
+        }
+        if (anyModdedOrPartial) {
+            acc.unknownReasons.add("machine_ownership_and_runtime_state_unknown");
+        }
+    }
+
+    private void resolveRecipeDiagnosis(
+            SessionContext session,
+            TurnGameContextCapture ctx,
+            QuestionAnalysis analysis,
+            EvidenceAccumulator acc) {
+        List<RecipeRecord> matched = resolveRecipesForProcessQuestion(ctx, analysis, acc, CRAFTING_RECIPE_PREFERENCE);
+        if (matched.isEmpty()) {
+            if (knowledgePort.getMetrics().indexReady()) {
+                acc.unknownReasons.add("recipe_not_found_for_diagnosis");
+                acc.contextNotices.add("未找到匹配配方；请检查数据包是否移除/覆盖该配方或使用了未支持的自定义序列化器。");
+            }
+            return;
+        }
+        ShortfallMissingTargets missingTargets = computeAndAttachShortfalls(session, ctx, matched, acc);
+        if (acc.relevantContainers.isEmpty()) {
+            attachContainersHoldingShortfallMaterials(session, ctx, missingTargets, acc);
+        }
+        attachProcessAndPhase6Context(matched, acc, true);
+    }
+
+    private List<RecipeRecord> resolveRecipesForProcessQuestion(
+            TurnGameContextCapture ctx,
+            QuestionAnalysis analysis,
+            EvidenceAccumulator acc,
+            Comparator<RecipeRecord> preferenceComparator) {
+        String subject = resolveSubjectQuery(ctx, analysis, acc);
+        if (subject.isEmpty()) {
+            return List.of();
+        }
+        String normSubject = KnowledgeTextNormalizer.normalizeId(subject);
+        if (knowledgePort instanceof LocalModpackKnowledgeService svc) {
+            RecipeRecord byId = svc.findRecipeById(normSubject);
+            if (byId != null) {
+                acc.resolvedSubjectId = byId.recipeId();
+                acc.addRecipe(byId);
+                acc.unsupportedMechanicsNotes.addAll(byId.unsupportedMechanics());
+                acc.markVerified(ctx.capturedAtMs(), "local_modpack_index");
+                return List.of(byId);
+            }
+        }
+
+        String resolvedId = lookupAndResolvePrimarySubject(subject, acc);
+        acc.resolvedSubjectId = resolvedId;
+
+        ModpackKnowledgePort.RecipeQueryResult byOutput = knowledgePort.findRecipes(
+                resolvedId, true, KnowledgeEvidenceBundle.MAX_RECIPES);
+        if (byOutput.recipes().size() > 1 && subject.contains(" ")) {
+            String[] words = KnowledgeTextNormalizer.normalizeLookup(subject).split("\\s+");
+            if (words.length >= 2) {
+                List<RecipeRecord> narrowed = byOutput.recipes().stream()
+                        .filter(r -> matchesAllSubjectWords(r, words))
+                        .toList();
+                if (!narrowed.isEmpty()) {
+                    absorbFreshnessAndCompleteness(byOutput.freshness(), byOutput.completeness(), acc);
+                    List<RecipeRecord> sorted = sortWithPreference(narrowed, preferenceComparator);
+                    for (RecipeRecord r : sorted) {
+                        acc.addRecipe(r);
+                        acc.unsupportedMechanicsNotes.addAll(r.unsupportedMechanics());
+                    }
+                    return List.copyOf(acc.recipes.values());
+                }
+            }
+        }
+        absorbRecipeResultSorted(byOutput, acc, preferenceComparator);
+        if (!acc.recipes.isEmpty()) {
+            return List.copyOf(acc.recipes.values());
+        }
+
+        if (knowledgePort instanceof LocalModpackKnowledgeService svc) {
+            ModpackKnowledgePort.RecipeQueryResult byProc = svc.findRecipesByMachineOrProcess(
+                    subject, true, KnowledgeEvidenceBundle.MAX_RECIPES);
+            if (byProc.recipes().isEmpty() && !resolvedId.equals(subject)) {
+                byProc = svc.findRecipesByMachineOrProcess(
+                        resolvedId, true, KnowledgeEvidenceBundle.MAX_RECIPES);
+            }
+            absorbRecipeResultSorted(byProc, acc, preferenceComparator);
+            if (!acc.recipes.isEmpty()) {
+                return List.copyOf(acc.recipes.values());
+            }
+
+            // Multi-word fallback e.g. "brass mixing" -> filter recipes matching output + process words
+            String[] words = KnowledgeTextNormalizer.normalizeLookup(subject).split("\\s+");
+            if (words.length >= 2) {
+                for (String w : words) {
+                    if (w.length() < 2) {
+                        continue;
+                    }
+                    ModpackKnowledgePort.RecipeQueryResult subRes =
+                            knowledgePort.findRecipes(w, true, KnowledgeEvidenceBundle.MAX_RECIPES);
+                    if (!subRes.recipes().isEmpty()) {
+                        List<RecipeRecord> narrowed = subRes.recipes().stream()
+                                .filter(r -> matchesAnyExtraWord(r, words, w))
+                                .toList();
+                        if (!narrowed.isEmpty()) {
+                            absorbFreshnessAndCompleteness(subRes.freshness(), subRes.completeness(), acc);
+                            List<RecipeRecord> sorted = sortWithPreference(narrowed, preferenceComparator);
+                            for (RecipeRecord r : sorted) {
+                                acc.addRecipe(r);
+                                acc.unsupportedMechanicsNotes.addAll(r.unsupportedMechanics());
+                            }
+                            return List.copyOf(acc.recipes.values());
+                        }
+                        absorbRecipeResultSorted(subRes, acc, preferenceComparator);
+                        return List.copyOf(acc.recipes.values());
+                    }
+                }
+            }
+
+            // Input usage fallback when player asks about an input item/process
+            ModpackKnowledgePort.UsageQueryResult usages = knowledgePort.findItemUses(
+                    resolvedId, true, KnowledgeEvidenceBundle.MAX_RECIPES);
+            List<RecipeRecord> usageRecipes = new ArrayList<>();
+            for (ItemUsageEntry usage : usages.usages()) {
+                RecipeRecord rec = svc.findRecipeById(usage.recipeId());
+                if (rec != null) {
+                    usageRecipes.add(rec);
+                }
+            }
+            List<RecipeRecord> sorted = sortWithPreference(usageRecipes, preferenceComparator);
+            for (RecipeRecord rec : sorted) {
+                acc.addRecipe(rec);
+                acc.unsupportedMechanicsNotes.addAll(rec.unsupportedMechanics());
+            }
+            absorbFreshnessAndCompleteness(usages.freshness(), usages.completeness(), acc);
+        }
+        return List.copyOf(acc.recipes.values());
+    }
+
+    private static final Comparator<RecipeRecord> CRAFTING_RECIPE_PREFERENCE =
+            craftingPreferenceFor("");
+
+    private static Comparator<RecipeRecord> craftingPreferenceFor(String targetItemId) {
+        return (a, b) -> {
+            int cmp = Boolean.compare(isTrivialStorageConversion(a), isTrivialStorageConversion(b));
+            if (cmp != 0) {
+                return cmp;
+            }
+            cmp = Boolean.compare(
+                    producesItemGuaranteed(b, targetItemId),
+                    producesItemGuaranteed(a, targetItemId));
+            if (cmp != 0) {
+                return cmp;
+            }
+            return Boolean.compare(
+                    isPrimaryOutput(b, targetItemId),
+                    isPrimaryOutput(a, targetItemId));
+        };
+    }
+
+    private static boolean producesItemGuaranteed(RecipeRecord recipe, String targetItemId) {
+        if (recipe == null) {
+            return false;
+        }
+        if (targetItemId == null || targetItemId.isEmpty()) {
+            RecipeOutputSpec first = recipe.outputs().isEmpty() ? null : recipe.outputs().get(0);
+            return first != null && !first.dynamicOrEmpty() && first.isGuaranteed();
+        }
+        for (RecipeOutputSpec out : recipe.outputs()) {
+            if (out != null && !out.dynamicOrEmpty() && targetItemId.equals(out.itemId()) && out.isGuaranteed()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isPrimaryOutput(RecipeRecord recipe, String targetItemId) {
+        if (recipe == null || recipe.outputs().isEmpty() || targetItemId == null || targetItemId.isEmpty()) {
+            return false;
+        }
+        RecipeOutputSpec first = recipe.outputs().get(0);
+        return first != null && targetItemId.equals(first.itemId());
+    }
+
+    private static final Comparator<RecipeRecord> HEATING_RECIPE_PREFERENCE = (a, b) -> {
+        int cmp = Integer.compare(maxHeatRank(b), maxHeatRank(a));
+        if (cmp != 0) {
+            return cmp;
+        }
+        return Boolean.compare(isTrivialStorageConversion(a), isTrivialStorageConversion(b));
+    };
+
+    private static final Comparator<RecipeRecord> PROBABILITY_RECIPE_PREFERENCE = (a, b) -> {
+        int cmp = Boolean.compare(hasProbabilisticOrDynamicOutput(b), hasProbabilisticOrDynamicOutput(a));
+        if (cmp != 0) {
+            return cmp;
+        }
+        return Boolean.compare(isTrivialStorageConversion(a), isTrivialStorageConversion(b));
+    };
+
+    private static boolean isTrivialStorageConversion(RecipeRecord recipe) {
+        if (recipe == null) {
+            return false;
+        }
+        String id = recipe.recipeId();
+        return id.contains("_from_compacting")
+                || id.contains("_from_decompacting")
+                || id.endsWith("_from_nuggets")
+                || id.endsWith("_from_block")
+                || id.matches(".*_from_[a-z0-9_]+_block$")
+                || id.matches(".*_from_[a-z0-9_]+_nuggets$");
+    }
+
+    private static int maxHeatRank(RecipeRecord recipe) {
+        if (recipe == null) {
+            return 0;
+        }
+        int best = heatRank(recipe.processMetadata().heatRequirement());
+        for (RecipeStageSpec stage : recipe.processMetadata().stages()) {
+            if (stage != null) {
+                best = Math.max(best, heatRank(stage.heatRequirement()));
+            }
+        }
+        return best;
+    }
+
+    private static int heatRank(String heatRequirement) {
+        if (heatRequirement == null || heatRequirement.isEmpty()) {
+            return 0;
+        }
+        return switch (heatRequirement) {
+            case RecipeProcessMetadata.HEAT_SUPERHEATED -> 3;
+            case RecipeProcessMetadata.HEAT_HEATED -> 2;
+            case RecipeProcessMetadata.HEAT_BLOCK_SOURCE -> 1;
+            default -> 0;
+        };
+    }
+
+    private static boolean hasProbabilisticOrDynamicOutput(RecipeRecord recipe) {
+        if (recipe == null) {
+            return false;
+        }
+        for (RecipeOutputSpec out : recipe.outputs()) {
+            if (out != null && (out.dynamicOrEmpty() || !out.isGuaranteed())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<RecipeRecord> sortWithPreference(
+            List<RecipeRecord> source, Comparator<RecipeRecord> preferenceComparator) {
+        if (source == null || source.size() <= 1 || preferenceComparator == null) {
+            return source == null ? List.of() : source;
+        }
+        List<RecipeRecord> copy = new ArrayList<>(source);
+        copy.sort(preferenceComparator);
+        return copy;
+    }
+
+    private void absorbRecipeResultSorted(
+            ModpackKnowledgePort.RecipeQueryResult result,
+            EvidenceAccumulator acc,
+            Comparator<RecipeRecord> preferenceComparator) {
+        absorbFreshnessAndCompleteness(result.freshness(), result.completeness(), acc);
+        for (RecipeRecord recipe : sortWithPreference(result.recipes(), preferenceComparator)) {
+            acc.addRecipe(recipe);
+        }
+        acc.unsupportedMechanicsNotes.addAll(result.unsupportedMechanics());
+    }
+
+    private static boolean matchesAllSubjectWords(RecipeRecord r, String[] words) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(r.recipeId()).append(' ')
+                .append(r.recipeType()).append(' ')
+                .append(r.categoryLabel()).append(' ')
+                .append(r.processMetadata().machineCategory());
+        for (RecipeOutputSpec out : r.outputs()) {
+            if (out != null) {
+                sb.append(' ').append(out.itemId()).append(' ').append(out.displayName());
+            }
+        }
+        String combined = KnowledgeTextNormalizer.normalizeLookup(sb.toString());
+        for (String w : words) {
+            if (w.length() >= 2 && !combined.contains(w)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchesAnyExtraWord(RecipeRecord r, String[] words, String usedWord) {
+        String combined = (r.recipeId() + " " + r.recipeType() + " " + r.categoryLabel()
+                + " " + r.processMetadata().machineCategory()).toLowerCase(Locale.ROOT);
+        for (String w : words) {
+            if (!w.equals(usedWord) && w.length() >= 2 && combined.contains(w)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String resolveSubjectPreferringTarget(
+            TurnGameContextCapture ctx,
+            QuestionAnalysis analysis,
+            EvidenceAccumulator acc) {
+        if (!analysis.explicitSubjectQuery().isEmpty()) {
+            return analysis.explicitSubjectQuery();
+        }
+        if (!ctx.targetId().isEmpty()) {
+            return KnowledgeTextNormalizer.normalizeId(ctx.targetId());
+        }
+        MainHandCaptureResult mainHand = ctx.mainHand();
+        if (mainHand.isPresent() && !mainHand.mainHandItem().empty()) {
+            return KnowledgeTextNormalizer.normalizeId(mainHand.mainHandItem().itemId());
+        }
+        if (mainHand.isUnknown()) {
+            acc.unknownReasons.add("main_hand_unknown");
+            acc.unknownReasons.addAll(mainHand.unknownFields());
+            acc.forceUnknown("main_hand_capture", "main_hand_unknown");
+        } else {
+            acc.unknownReasons.add("no_machine_specified");
+            acc.contextNotices.add("未指定或对准机器，且主手未持有机器物品。");
+        }
+        return "";
+    }
+
+    private static void attachProcessAndPhase6Context(
+            List<RecipeRecord> recipes,
+            EvidenceAccumulator acc,
+            boolean includeFullDiagnosis) {
+        if (recipes == null || recipes.isEmpty()) {
+            return;
+        }
+        RecipeRecord primary = recipes.get(0);
+        RecipeProcessMetadata meta = primary.processMetadata();
+        boolean isStandardVanilla = primary.supportLevel() == RecipeSupportLevel.SUPPORTED
+                && primary.recipeType().startsWith("minecraft:")
+                && !meta.requiresHeating()
+                && !meta.isMultiStage()
+                && !meta.hasUnknownRequirements();
+        if (isStandardVanilla && !includeFullDiagnosis) {
+            return;
+        }
+
+        if (primary.supportLevel() != RecipeSupportLevel.SUPPORTED || !primary.recipeType().startsWith("minecraft:")) {
+            acc.unknownReasons.add("machine_ownership_and_runtime_state_unknown");
+        }
+        if (includeFullDiagnosis && primary.supportLevel() != RecipeSupportLevel.SUPPORTED) {
+            acc.unknownReasons.add("recipe_executability_unverified");
+        }
+
+        if (meta.requiresHeating()) {
+            acc.unknownReasons.add("machine_runtime_heat_state_unknown");
+            acc.contextNotices.add("热源条件：" + meta.heatRequirement()
+                    + "（实时热源/燃料状态为 UNKNOWN）。");
+        }
+        if (meta.isMultiStage()) {
+            acc.contextNotices.add("多阶段工序：" + meta.stageCount() + " 步 x " + meta.loops()
+                    + " 轮（含半成品/步骤约束）。");
+        }
+        for (RecipeOutputSpec out : primary.outputs()) {
+            if (out != null && !out.dynamicOrEmpty() && !out.isGuaranteed()) {
+                long pct = Math.round(out.chance() * 100.0d);
+                acc.contextNotices.add("非必出产物：" + out.itemId() + " (" + out.probabilityKind() + ", " + pct + "%)。");
+                break;
+            }
+        }
+        if (includeFullDiagnosis) {
+            if (primary.supportLevel() == RecipeSupportLevel.UNSUPPORTED) {
+                acc.contextNotices.add("配方结构为 UNSUPPORTED（动态/不透明机制）："
+                        + String.join(", ", primary.unsupportedMechanics()) + "。");
+            } else {
+                String unkReq = meta.unknownRequirements().isEmpty()
+                        ? "机器放置/供能/转速/热源/侧面配置/机器归属"
+                        : String.join(", ", meta.unknownRequirements());
+                acc.contextNotices.add("Phase6诊断：配方结构与消耗品已校验；机器归属、可执行性与运行时条件（"
+                        + unkReq + "）为 UNKNOWN。");
+            }
+        } else if (primary.supportLevel() != RecipeSupportLevel.SUPPORTED) {
+            acc.contextNotices.add("机器归属、供电/转速(RPM/SU)、放置拓扑与槽位状态为 UNKNOWN，不能仅凭配方判定可执行。");
         }
     }
 
@@ -494,6 +1069,12 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 if (ing.customOrUnsupported) {
                     continue;
                 }
+                if (ing.isFluidOrChemical()) {
+                    acc.unknownReasons.add(RecipeIngredientSpec.KIND_CHEMICAL.equals(ing.kind)
+                            ? "chemical_tank_state_unknown"
+                            : "fluid_tank_state_unknown");
+                    continue;
+                }
                 if (ing.tagId != null) {
                     queryTargets.add("#" + ing.tagId);
                     ModpackKnowledgePort.TagMembershipResolution tagRes = tagResolutions.computeIfAbsent(
@@ -566,7 +1147,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 acc.shortfalls.add(shortfall);
 
                 GroupedIngredient ing = entry.getValue().get(i);
-                if (!ing.customOrUnsupported
+                if (!ing.customOrUnsupported && !ing.isFluidOrChemical()
                         && (shortfall.missingFromCarried() == null || shortfall.missingFromCarried() > 0)) {
                     recordMissingTarget(ing, tagResolutions, neededTargets, neededTagMembers);
                 }
@@ -634,7 +1215,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             List<AggregatedItemCount> counts,
             InventoryPools pools) {
         MaterialShortfallEntry[] results = new MaterialShortfallEntry[grouped.size()];
-        List<ResolvableGroup> resolvable = new ArrayList<>();
+        List<ResolvableGroup> consumableResolvable = new ArrayList<>();
 
         for (int i = 0; i < grouped.size(); i++) {
             GroupedIngredient ing = grouped.get(i);
@@ -654,62 +1235,83 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                         "custom_ingredient_unsupported:" + ing.unsupportedReason);
                 continue;
             }
-            if (ing.tagId != null) {
+            if (ing.isFluidOrChemical()) {
+                String prefix = RecipeIngredientSpec.KIND_CHEMICAL.equals(ing.kind)
+                        ? "chemical_tank_unknown:"
+                        : "fluid_tank_unknown:";
+                String rate = ing.perTickUsage ? " per_tick" : "";
+                results[i] = new MaterialShortfallEntry(
+                        recipeId,
+                        outputId,
+                        outputCount,
+                        ing.label,
+                        ing.requiredKey,
+                        ing.requiredCount,
+                        null,
+                        null,
+                        null,
+                        null,
+                        true,
+                        prefix + ing.exactAmount + " " + ing.unit + rate);
+                continue;
+            }
+
+            ResolvableGroup resolvedGroup = buildResolvableGroup(i, ing, tagResolutions);
+            if (resolvedGroup == null) {
                 ModpackKnowledgePort.TagMembershipResolution tagRes = tagResolutions.get(ing.tagId);
-                if (tagRes == null || !tagRes.resolved()) {
-                    String reason = (tagRes != null && !tagRes.unknownReason().isEmpty())
-                            ? tagRes.unknownReason()
-                            : "unresolved_tag:#" + ing.tagId;
-                    results[i] = new MaterialShortfallEntry(
-                            recipeId,
-                            outputId,
-                            outputCount,
-                            ing.label,
-                            ing.requiredKey,
-                            ing.requiredCount,
-                            null,
-                            null,
-                            null,
-                            null,
-                            true,
-                            reason);
-                    continue;
-                }
-                boolean hasReqComponents = hasAnyRequiredComponents(ing);
-                String incompleteReason = tagRes.complete()
-                        ? ""
-                        : (tagRes.unknownReason().isEmpty()
-                                ? "tag_membership_incomplete:#" + ing.tagId
-                                : tagRes.unknownReason());
-                resolvable.add(new ResolvableGroup(
-                        i,
-                        ing,
-                        tagRes.memberItemIds(),
-                        hasReqComponents,
-                        !tagRes.complete(),
-                        incompleteReason));
+                String reason = (tagRes != null && !tagRes.unknownReason().isEmpty())
+                        ? tagRes.unknownReason()
+                        : "unresolved_tag:#" + ing.tagId;
+                results[i] = new MaterialShortfallEntry(
+                        recipeId,
+                        outputId,
+                        outputCount,
+                        ing.label,
+                        ing.requiredKey,
+                        ing.requiredCount,
+                        null,
+                        null,
+                        null,
+                        null,
+                        true,
+                        reason);
+                continue;
+            }
+
+            if (ing.isToolOrCatalyst()) {
+                // TOOL and CATALYST are unconsumed; never pass them into P1-001 Dinic consumable allocation.
+                MaterialShortfallEntry baseEntry = computeDisjointGroupShortfall(
+                        recipeId, outputId, outputCount, resolvedGroup, counts, pools);
+                String roleNote = RecipeIngredientSpec.ROLE_TOOL.equals(ing.ingredientRole)
+                        ? "tool_not_consumed"
+                        : "catalyst_not_consumed";
+                String mergedNote = baseEntry.note().isEmpty()
+                        ? roleNote
+                        : baseEntry.note() + "; " + roleNote;
+                results[i] = new MaterialShortfallEntry(
+                        baseEntry.recipeId(),
+                        baseEntry.outputItemId(),
+                        baseEntry.outputCount(),
+                        baseEntry.ingredientLabel(),
+                        baseEntry.requiredItemOrTag(),
+                        baseEntry.requiredCount(),
+                        baseEntry.verifiedCarriedCount(),
+                        baseEntry.verifiedAccessibleCount(),
+                        baseEntry.historicalObservedCount(),
+                        baseEntry.missingFromCarried(),
+                        baseEntry.hasUnknownStorage(),
+                        mergedNote);
             } else {
-                Set<String> allowedIds = new LinkedHashSet<>();
-                for (IngredientAlternative alt : ing.alternatives) {
-                    if (alt != null && !alt.itemId().isEmpty()) {
-                        allowedIds.add(alt.itemId());
-                    }
-                }
-                resolvable.add(new ResolvableGroup(
-                        i,
-                        ing,
-                        Set.copyOf(allowedIds),
-                        hasAnyRequiredComponents(ing),
-                        false,
-                        ""));
+                consumableResolvable.add(resolvedGroup);
             }
         }
 
-        if (resolvable.isEmpty()) {
+        if (consumableResolvable.isEmpty()) {
             return Arrays.asList(results);
         }
 
-        List<List<ResolvableGroup>> components = partitionConnectedComponents(resolvable);
+        // P1-001 Dinic max-flow ONLY on CONSUMABLE item stacks.
+        List<List<ResolvableGroup>> components = partitionConnectedComponents(consumableResolvable);
         for (List<ResolvableGroup> component : components) {
             if (component.size() == 1) {
                 ResolvableGroup single = component.get(0);
@@ -722,6 +1324,44 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         }
 
         return Arrays.asList(results);
+    }
+
+    private static ResolvableGroup buildResolvableGroup(
+            int index,
+            GroupedIngredient ing,
+            Map<String, ModpackKnowledgePort.TagMembershipResolution> tagResolutions) {
+        if (ing.tagId != null) {
+            ModpackKnowledgePort.TagMembershipResolution tagRes = tagResolutions.get(ing.tagId);
+            if (tagRes == null || !tagRes.resolved()) {
+                return null;
+            }
+            boolean hasReqComponents = hasAnyRequiredComponents(ing);
+            String incompleteReason = tagRes.complete()
+                    ? ""
+                    : (tagRes.unknownReason().isEmpty()
+                            ? "tag_membership_incomplete:#" + ing.tagId
+                            : tagRes.unknownReason());
+            return new ResolvableGroup(
+                    index,
+                    ing,
+                    tagRes.memberItemIds(),
+                    hasReqComponents,
+                    !tagRes.complete(),
+                    incompleteReason);
+        }
+        Set<String> allowedIds = new LinkedHashSet<>();
+        for (IngredientAlternative alt : ing.alternatives) {
+            if (alt != null && !alt.itemId().isEmpty()) {
+                allowedIds.add(alt.itemId());
+            }
+        }
+        return new ResolvableGroup(
+                index,
+                ing,
+                Set.copyOf(allowedIds),
+                hasAnyRequiredComponents(ing),
+                false,
+                "");
     }
 
     private static List<List<ResolvableGroup>> partitionConnectedComponents(List<ResolvableGroup> groups) {
@@ -1329,14 +1969,41 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 String key = "unsupported#" + (unsupportedIndex++);
                 String label = spec.rawSummary().isEmpty() ? "不支持的自定义原料" : spec.rawSummary();
                 GroupedIngredientBuilder b = new GroupedIngredientBuilder(
-                        key, null, List.of(), label, true, spec.unsupportedReason());
+                        key, null, List.of(), label, true, spec.unsupportedReason(),
+                        spec.kind(), spec.ingredientRole(), spec.unit(), spec.perTickUsage());
                 b.count = spec.count();
+                b.exactAmount = spec.exactAmount();
                 grouped.put(key, b);
                 continue;
             }
+            if (spec.isFluidOrChemical()) {
+                String reqKey = (spec.tagId() != null && !spec.tagId().isBlank())
+                        ? "#" + spec.tagId()
+                        : canonicalIngredientGroupKey(spec);
+                String key = spec.kind() + "|" + reqKey + "|" + spec.perTickUsage();
+                String prefix = RecipeIngredientSpec.KIND_CHEMICAL.equals(spec.kind()) ? "[化学品] " : "[流体] ";
+                String baseLabel = buildIngredientLabel(spec);
+                String label = prefix + (spec.tagId() != null && !spec.tagId().isBlank() ? "#" + spec.tagId() : baseLabel);
+                GroupedIngredientBuilder b = grouped.computeIfAbsent(key, ignored ->
+                        new GroupedIngredientBuilder(
+                                reqKey,
+                                spec.tagId(),
+                                spec.alternatives(),
+                                label,
+                                false,
+                                "",
+                                spec.kind(),
+                                spec.ingredientRole(),
+                                spec.unit(),
+                                spec.perTickUsage()));
+                b.exactAmount = Math.min(1_000_000_000L, b.exactAmount + spec.exactAmount());
+                b.count = (int) Math.min(Integer.MAX_VALUE, b.exactAmount);
+                continue;
+            }
+            String rolePrefix = "role:" + spec.ingredientRole() + "|";
             if (RecipeIngredientSpec.KIND_TAG.equals(spec.kind()) && spec.tagId() != null) {
                 String compKey = canonicalAlternativesDeduplicationKey(spec.alternatives());
-                String key = compKey.isEmpty() ? ("tag:" + spec.tagId()) : ("tag:" + spec.tagId() + "|" + compKey);
+                String key = rolePrefix + (compKey.isEmpty() ? ("tag:" + spec.tagId()) : ("tag:" + spec.tagId() + "|" + compKey));
                 GroupedIngredientBuilder b = grouped.computeIfAbsent(key, ignored ->
                         new GroupedIngredientBuilder(
                                 "#" + spec.tagId(),
@@ -1344,11 +2011,21 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                                 spec.alternatives(),
                                 "#" + spec.tagId(),
                                 false,
-                                ""));
-                b.count += spec.count();
+                                "",
+                                spec.kind(),
+                                spec.ingredientRole(),
+                                spec.unit(),
+                                spec.perTickUsage()));
+                if (spec.isToolOrCatalyst()) {
+                    b.count = Math.max(b.count, spec.count());
+                    b.exactAmount = Math.max(b.exactAmount, spec.exactAmount());
+                } else {
+                    b.count += spec.count();
+                    b.exactAmount += spec.exactAmount();
+                }
                 continue;
             }
-            String dedupKey = canonicalGroupDeduplicationKey(spec);
+            String dedupKey = rolePrefix + canonicalGroupDeduplicationKey(spec);
             String reqKey = canonicalIngredientGroupKey(spec);
             String label = buildIngredientLabel(spec);
             GroupedIngredientBuilder b = grouped.computeIfAbsent(dedupKey, ignored ->
@@ -1358,8 +2035,18 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                             spec.alternatives(),
                             label,
                             false,
-                            ""));
-            b.count += spec.count();
+                            "",
+                            spec.kind(),
+                            spec.ingredientRole(),
+                            spec.unit(),
+                            spec.perTickUsage()));
+            if (spec.isToolOrCatalyst()) {
+                b.count = Math.max(b.count, spec.count());
+                b.exactAmount = Math.max(b.exactAmount, spec.exactAmount());
+            } else {
+                b.count += spec.count();
+                b.exactAmount += spec.exactAmount();
+            }
         }
 
         List<GroupedIngredient> out = new ArrayList<>(grouped.size());
@@ -1892,7 +2579,25 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             String label,
             int requiredCount,
             boolean customOrUnsupported,
-            String unsupportedReason) {}
+            String unsupportedReason,
+            String kind,
+            String ingredientRole,
+            long exactAmount,
+            String unit,
+            boolean perTickUsage) {
+
+        boolean isFluidOrChemical() {
+            return RecipeIngredientSpec.KIND_FLUID.equals(kind)
+                    || RecipeIngredientSpec.KIND_CHEMICAL.equals(kind);
+        }
+
+        boolean isToolOrCatalyst() {
+            return !customOrUnsupported
+                    && !isFluidOrChemical()
+                    && (RecipeIngredientSpec.ROLE_TOOL.equals(ingredientRole)
+                            || RecipeIngredientSpec.ROLE_CATALYST.equals(ingredientRole));
+        }
+    }
 
     private static final class GroupedIngredientBuilder {
         final String requiredKey;
@@ -1901,7 +2606,12 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         final String label;
         final boolean customOrUnsupported;
         final String unsupportedReason;
+        final String kind;
+        final String ingredientRole;
+        final String unit;
+        final boolean perTickUsage;
         int count = 0;
+        long exactAmount = 0L;
 
         GroupedIngredientBuilder(
                 String requiredKey,
@@ -1909,18 +2619,37 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 List<IngredientAlternative> alternatives,
                 String label,
                 boolean customOrUnsupported,
-                String unsupportedReason) {
+                String unsupportedReason,
+                String kind,
+                String ingredientRole,
+                String unit,
+                boolean perTickUsage) {
             this.requiredKey = requiredKey;
             this.tagId = tagId;
             this.alternatives = alternatives == null ? List.of() : List.copyOf(alternatives);
             this.label = label;
             this.customOrUnsupported = customOrUnsupported;
             this.unsupportedReason = unsupportedReason;
+            this.kind = kind == null ? RecipeIngredientSpec.KIND_ITEM : kind;
+            this.ingredientRole = ingredientRole == null ? RecipeIngredientSpec.ROLE_CONSUMABLE : ingredientRole;
+            this.unit = unit == null ? RecipeIngredientSpec.UNIT_ITEM : unit;
+            this.perTickUsage = perTickUsage;
         }
 
         GroupedIngredient build() {
             return new GroupedIngredient(
-                    requiredKey, tagId, alternatives, label, Math.max(1, count), customOrUnsupported, unsupportedReason);
+                    requiredKey,
+                    tagId,
+                    alternatives,
+                    label,
+                    Math.max(1, count),
+                    customOrUnsupported,
+                    unsupportedReason,
+                    kind,
+                    ingredientRole,
+                    Math.max(1L, exactAmount),
+                    unit,
+                    perTickUsage);
         }
     }
 

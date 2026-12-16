@@ -1,0 +1,1717 @@
+{
+  "baseline": {
+    "contract": "j3_1",
+    "total_recipes": 4947,
+    "registered_items": 2749,
+    "indexed_tags": 708,
+    "supported": 2867,
+    "partial": 31,
+    "unsupported": 2049
+  },
+  "after": {
+    "contract": "j3_2_t1",
+    "total_recipes": 4947,
+    "registered_items": 2749,
+    "indexed_tags": 708,
+    "supported": 2867,
+    "partial": 1946,
+    "unsupported": 134
+  },
+  "transitions": {
+    "UNSUPPORTED_TO_PARTIAL": 1915,
+    "UNSUPPORTED_TO_SUPPORTED": 0,
+    "PARTIAL_TO_SUPPORTED": 0,
+    "SUPPORTED_TO_PARTIAL": 0,
+    "SUPPORTED_TO_UNSUPPORTED": 0,
+    "PARTIAL_TO_UNSUPPORTED": 0,
+    "newly_discovered": 0,
+    "removed": 0,
+    "unchanged_supported": 2867,
+    "unchanged_partial": 31,
+    "unchanged_unsupported": 134
+  },
+  "by_namespace": {
+    "apotheosis": {
+      "after_PARTIAL": 3,
+      "after_SUPPORTED": 58,
+      "after_UNSUPPORTED": 74,
+      "before_PARTIAL": 3,
+      "before_SUPPORTED": 58,
+      "before_UNSUPPORTED": 74
+    },
+    "apothic_enchanting": {
+      "after_SUPPORTED": 40,
+      "after_UNSUPPORTED": 19,
+      "before_SUPPORTED": 40,
+      "before_UNSUPPORTED": 19
+    },
+    "artifacts": {
+      "after_SUPPORTED": 3,
+      "before_SUPPORTED": 3
+    },
+    "create": {
+      "UNSUPPORTED -> PARTIAL": 538,
+      "after_PARTIAL": 538,
+      "after_SUPPORTED": 1013,
+      "after_UNSUPPORTED": 2,
+      "before_SUPPORTED": 1013,
+      "before_UNSUPPORTED": 540
+    },
+    "farmersdelight": {
+      "UNSUPPORTED -> PARTIAL": 117,
+      "after_PARTIAL": 145,
+      "after_SUPPORTED": 169,
+      "after_UNSUPPORTED": 2,
+      "before_PARTIAL": 28,
+      "before_SUPPORTED": 169,
+      "before_UNSUPPORTED": 119
+    },
+    "mekanism": {
+      "UNSUPPORTED -> PARTIAL": 1260,
+      "after_PARTIAL": 1260,
+      "after_SUPPORTED": 325,
+      "after_UNSUPPORTED": 5,
+      "before_SUPPORTED": 325,
+      "before_UNSUPPORTED": 1265
+    },
+    "minecraft": {
+      "after_SUPPORTED": 1259,
+      "after_UNSUPPORTED": 32,
+      "before_SUPPORTED": 1259,
+      "before_UNSUPPORTED": 32
+    }
+  },
+  "by_recipe_type": {
+    "apotheosis:gem_cutting": {
+      "after_UNSUPPORTED": 5,
+      "before_UNSUPPORTED": 5
+    },
+    "apotheosis:reforging": {
+      "after_UNSUPPORTED": 5,
+      "before_UNSUPPORTED": 5
+    },
+    "apotheosis:salvaging": {
+      "after_UNSUPPORTED": 28,
+      "before_UNSUPPORTED": 28
+    },
+    "apothic_enchanting:infusion": {
+      "after_UNSUPPORTED": 23,
+      "before_UNSUPPORTED": 23
+    },
+    "apothic_spawners:spawner_modifier": {
+      "after_UNSUPPORTED": 26,
+      "before_UNSUPPORTED": 26
+    },
+    "create:compacting": {
+      "UNSUPPORTED -> PARTIAL": 7,
+      "after_PARTIAL": 7,
+      "before_UNSUPPORTED": 7
+    },
+    "create:crushing": {
+      "UNSUPPORTED -> PARTIAL": 67,
+      "after_PARTIAL": 67,
+      "before_UNSUPPORTED": 67
+    },
+    "create:cutting": {
+      "UNSUPPORTED -> PARTIAL": 143,
+      "after_PARTIAL": 143,
+      "before_UNSUPPORTED": 143
+    },
+    "create:deploying": {
+      "UNSUPPORTED -> PARTIAL": 167,
+      "after_PARTIAL": 167,
+      "before_UNSUPPORTED": 167
+    },
+    "create:emptying": {
+      "UNSUPPORTED -> PARTIAL": 3,
+      "after_PARTIAL": 3,
+      "before_UNSUPPORTED": 3
+    },
+    "create:filling": {
+      "UNSUPPORTED -> PARTIAL": 12,
+      "after_PARTIAL": 12,
+      "before_UNSUPPORTED": 12
+    },
+    "create:haunting": {
+      "UNSUPPORTED -> PARTIAL": 21,
+      "after_PARTIAL": 21,
+      "before_UNSUPPORTED": 21
+    },
+    "create:item_application": {
+      "UNSUPPORTED -> PARTIAL": 8,
+      "after_PARTIAL": 8,
+      "before_UNSUPPORTED": 8
+    },
+    "create:mechanical_crafting": {
+      "UNSUPPORTED -> PARTIAL": 4,
+      "after_PARTIAL": 4,
+      "before_UNSUPPORTED": 4
+    },
+    "create:milling": {
+      "UNSUPPORTED -> PARTIAL": 55,
+      "after_PARTIAL": 55,
+      "before_UNSUPPORTED": 55
+    },
+    "create:mixing": {
+      "UNSUPPORTED -> PARTIAL": 14,
+      "after_PARTIAL": 14,
+      "before_UNSUPPORTED": 14
+    },
+    "create:pressing": {
+      "UNSUPPORTED -> PARTIAL": 8,
+      "after_PARTIAL": 8,
+      "before_UNSUPPORTED": 8
+    },
+    "create:sandpaper_polishing": {
+      "UNSUPPORTED -> PARTIAL": 1,
+      "after_PARTIAL": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "create:sequenced_assembly": {
+      "UNSUPPORTED -> PARTIAL": 3,
+      "after_PARTIAL": 3,
+      "before_UNSUPPORTED": 3
+    },
+    "create:splashing": {
+      "UNSUPPORTED -> PARTIAL": 37,
+      "after_PARTIAL": 37,
+      "before_UNSUPPORTED": 37
+    },
+    "farmersdelight:cooking": {
+      "after_PARTIAL": 28,
+      "before_PARTIAL": 28
+    },
+    "farmersdelight:cutting": {
+      "UNSUPPORTED -> PARTIAL": 105,
+      "after_PARTIAL": 105,
+      "before_UNSUPPORTED": 105
+    },
+    "mekanism:activating": {
+      "UNSUPPORTED -> PARTIAL": 1,
+      "after_PARTIAL": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "mekanism:centrifuging": {
+      "UNSUPPORTED -> PARTIAL": 2,
+      "after_PARTIAL": 2,
+      "before_UNSUPPORTED": 2
+    },
+    "mekanism:chemical_conversion": {
+      "UNSUPPORTED -> PARTIAL": 24,
+      "after_PARTIAL": 24,
+      "before_UNSUPPORTED": 24
+    },
+    "mekanism:chemical_infusing": {
+      "UNSUPPORTED -> PARTIAL": 4,
+      "after_PARTIAL": 4,
+      "before_UNSUPPORTED": 4
+    },
+    "mekanism:combining": {
+      "UNSUPPORTED -> PARTIAL": 82,
+      "after_PARTIAL": 82,
+      "before_UNSUPPORTED": 82
+    },
+    "mekanism:compressing": {
+      "UNSUPPORTED -> PARTIAL": 2,
+      "after_PARTIAL": 2,
+      "before_UNSUPPORTED": 2
+    },
+    "mekanism:crushing": {
+      "UNSUPPORTED -> PARTIAL": 200,
+      "after_PARTIAL": 200,
+      "before_UNSUPPORTED": 200
+    },
+    "mekanism:crystallizing": {
+      "UNSUPPORTED -> PARTIAL": 10,
+      "after_PARTIAL": 10,
+      "before_UNSUPPORTED": 10
+    },
+    "mekanism:dissolution": {
+      "UNSUPPORTED -> PARTIAL": 23,
+      "after_PARTIAL": 23,
+      "before_UNSUPPORTED": 23
+    },
+    "mekanism:energy_conversion": {
+      "after_UNSUPPORTED": 2,
+      "before_UNSUPPORTED": 2
+    },
+    "mekanism:enriching": {
+      "UNSUPPORTED -> PARTIAL": 169,
+      "after_PARTIAL": 169,
+      "before_UNSUPPORTED": 169
+    },
+    "mekanism:evaporating": {
+      "UNSUPPORTED -> PARTIAL": 2,
+      "after_PARTIAL": 2,
+      "before_UNSUPPORTED": 2
+    },
+    "mekanism:injecting": {
+      "UNSUPPORTED -> PARTIAL": 91,
+      "after_PARTIAL": 91,
+      "before_UNSUPPORTED": 91
+    },
+    "mekanism:metallurgic_infusing": {
+      "UNSUPPORTED -> PARTIAL": 30,
+      "after_PARTIAL": 30,
+      "before_UNSUPPORTED": 30
+    },
+    "mekanism:nucleosynthesizing": {
+      "UNSUPPORTED -> PARTIAL": 21,
+      "after_PARTIAL": 21,
+      "before_UNSUPPORTED": 21
+    },
+    "mekanism:oxidizing": {
+      "UNSUPPORTED -> PARTIAL": 25,
+      "after_PARTIAL": 25,
+      "before_UNSUPPORTED": 25
+    },
+    "mekanism:painting": {
+      "UNSUPPORTED -> PARTIAL": 176,
+      "after_PARTIAL": 176,
+      "before_UNSUPPORTED": 176
+    },
+    "mekanism:pigment_extracting": {
+      "UNSUPPORTED -> PARTIAL": 178,
+      "after_PARTIAL": 178,
+      "before_UNSUPPORTED": 178
+    },
+    "mekanism:pigment_mixing": {
+      "UNSUPPORTED -> PARTIAL": 16,
+      "after_PARTIAL": 16,
+      "before_UNSUPPORTED": 16
+    },
+    "mekanism:purifying": {
+      "UNSUPPORTED -> PARTIAL": 28,
+      "after_PARTIAL": 28,
+      "before_UNSUPPORTED": 28
+    },
+    "mekanism:reaction": {
+      "UNSUPPORTED -> PARTIAL": 14,
+      "after_PARTIAL": 14,
+      "before_UNSUPPORTED": 14
+    },
+    "mekanism:rotary": {
+      "UNSUPPORTED -> PARTIAL": 17,
+      "after_PARTIAL": 17,
+      "before_UNSUPPORTED": 17
+    },
+    "mekanism:sawing": {
+      "UNSUPPORTED -> PARTIAL": 136,
+      "after_PARTIAL": 136,
+      "before_UNSUPPORTED": 136
+    },
+    "mekanism:separating": {
+      "UNSUPPORTED -> PARTIAL": 2,
+      "after_PARTIAL": 2,
+      "before_UNSUPPORTED": 2
+    },
+    "mekanism:washing": {
+      "UNSUPPORTED -> PARTIAL": 7,
+      "after_PARTIAL": 7,
+      "before_UNSUPPORTED": 7
+    },
+    "minecraft:blasting": {
+      "after_SUPPORTED": 54,
+      "before_SUPPORTED": 54
+    },
+    "minecraft:campfire_cooking": {
+      "after_SUPPORTED": 18,
+      "before_SUPPORTED": 18
+    },
+    "minecraft:crafting": {
+      "after_PARTIAL": 3,
+      "after_SUPPORTED": 2036,
+      "after_UNSUPPORTED": 21,
+      "before_PARTIAL": 3,
+      "before_SUPPORTED": 2036,
+      "before_UNSUPPORTED": 21
+    },
+    "minecraft:smelting": {
+      "after_SUPPORTED": 119,
+      "before_SUPPORTED": 119
+    },
+    "minecraft:smithing": {
+      "after_SUPPORTED": 43,
+      "after_UNSUPPORTED": 24,
+      "before_SUPPORTED": 43,
+      "before_UNSUPPORTED": 24
+    },
+    "minecraft:smoking": {
+      "after_SUPPORTED": 20,
+      "before_SUPPORTED": 20
+    },
+    "minecraft:stonecutting": {
+      "after_SUPPORTED": 577,
+      "before_SUPPORTED": 577
+    }
+  },
+  "by_serializer": {
+    "apotheosis:add_sockets": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "apotheosis:malice": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "apotheosis:potion_charm_crafting": {
+      "after_SUPPORTED": 1,
+      "before_SUPPORTED": 1
+    },
+    "apotheosis:potion_charm_infusion": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "apotheosis:purity_upgrade": {
+      "after_UNSUPPORTED": 5,
+      "before_UNSUPPORTED": 5
+    },
+    "apotheosis:reforging": {
+      "after_UNSUPPORTED": 5,
+      "before_UNSUPPORTED": 5
+    },
+    "apotheosis:salvaging": {
+      "after_UNSUPPORTED": 28,
+      "before_UNSUPPORTED": 28
+    },
+    "apotheosis:sized_upgrade_recipe": {
+      "after_SUPPORTED": 27,
+      "before_SUPPORTED": 27
+    },
+    "apotheosis:socketing": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "apotheosis:supremacy": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "apotheosis:unnaming": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "apotheosis:withdrawal": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "apothic_enchanting:infusion": {
+      "after_UNSUPPORTED": 20,
+      "before_UNSUPPORTED": 20
+    },
+    "apothic_enchanting:keep_nbt_infusion": {
+      "after_UNSUPPORTED": 2,
+      "before_UNSUPPORTED": 2
+    },
+    "apothic_spawners:spawner_modifier": {
+      "after_UNSUPPORTED": 26,
+      "before_UNSUPPORTED": 26
+    },
+    "create:compacting": {
+      "UNSUPPORTED -> PARTIAL": 7,
+      "after_PARTIAL": 7,
+      "before_UNSUPPORTED": 7
+    },
+    "create:crushing": {
+      "UNSUPPORTED -> PARTIAL": 67,
+      "after_PARTIAL": 67,
+      "before_UNSUPPORTED": 67
+    },
+    "create:cutting": {
+      "UNSUPPORTED -> PARTIAL": 143,
+      "after_PARTIAL": 143,
+      "before_UNSUPPORTED": 143
+    },
+    "create:deploying": {
+      "UNSUPPORTED -> PARTIAL": 167,
+      "after_PARTIAL": 167,
+      "before_UNSUPPORTED": 167
+    },
+    "create:emptying": {
+      "UNSUPPORTED -> PARTIAL": 3,
+      "after_PARTIAL": 3,
+      "before_UNSUPPORTED": 3
+    },
+    "create:filling": {
+      "UNSUPPORTED -> PARTIAL": 12,
+      "after_PARTIAL": 12,
+      "before_UNSUPPORTED": 12
+    },
+    "create:haunting": {
+      "UNSUPPORTED -> PARTIAL": 21,
+      "after_PARTIAL": 21,
+      "before_UNSUPPORTED": 21
+    },
+    "create:item_application": {
+      "UNSUPPORTED -> PARTIAL": 8,
+      "after_PARTIAL": 8,
+      "before_UNSUPPORTED": 8
+    },
+    "create:item_copying": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "create:mechanical_crafting": {
+      "UNSUPPORTED -> PARTIAL": 4,
+      "after_PARTIAL": 4,
+      "before_UNSUPPORTED": 4
+    },
+    "create:milling": {
+      "UNSUPPORTED -> PARTIAL": 55,
+      "after_PARTIAL": 55,
+      "before_UNSUPPORTED": 55
+    },
+    "create:mixing": {
+      "UNSUPPORTED -> PARTIAL": 14,
+      "after_PARTIAL": 14,
+      "before_UNSUPPORTED": 14
+    },
+    "create:pressing": {
+      "UNSUPPORTED -> PARTIAL": 8,
+      "after_PARTIAL": 8,
+      "before_UNSUPPORTED": 8
+    },
+    "create:sandpaper_polishing": {
+      "UNSUPPORTED -> PARTIAL": 1,
+      "after_PARTIAL": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "create:sequenced_assembly": {
+      "UNSUPPORTED -> PARTIAL": 3,
+      "after_PARTIAL": 3,
+      "before_UNSUPPORTED": 3
+    },
+    "create:splashing": {
+      "UNSUPPORTED -> PARTIAL": 37,
+      "after_PARTIAL": 37,
+      "before_UNSUPPORTED": 37
+    },
+    "create:toolbox_dyeing": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "farmersdelight:cooking": {
+      "after_PARTIAL": 28,
+      "before_PARTIAL": 28
+    },
+    "farmersdelight:cutting": {
+      "UNSUPPORTED -> PARTIAL": 105,
+      "after_PARTIAL": 105,
+      "before_UNSUPPORTED": 105
+    },
+    "farmersdelight:dough": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "farmersdelight:food_serving": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "mekanism:activating": {
+      "UNSUPPORTED -> PARTIAL": 1,
+      "after_PARTIAL": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "mekanism:bin_extract": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "mekanism:bin_insert": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "mekanism:centrifuging": {
+      "UNSUPPORTED -> PARTIAL": 2,
+      "after_PARTIAL": 2,
+      "before_UNSUPPORTED": 2
+    },
+    "mekanism:chemical_conversion": {
+      "UNSUPPORTED -> PARTIAL": 24,
+      "after_PARTIAL": 24,
+      "before_UNSUPPORTED": 24
+    },
+    "mekanism:chemical_infusing": {
+      "UNSUPPORTED -> PARTIAL": 4,
+      "after_PARTIAL": 4,
+      "before_UNSUPPORTED": 4
+    },
+    "mekanism:clear_configuration": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "mekanism:combining": {
+      "UNSUPPORTED -> PARTIAL": 82,
+      "after_PARTIAL": 82,
+      "before_UNSUPPORTED": 82
+    },
+    "mekanism:compressing": {
+      "UNSUPPORTED -> PARTIAL": 2,
+      "after_PARTIAL": 2,
+      "before_UNSUPPORTED": 2
+    },
+    "mekanism:crushing": {
+      "UNSUPPORTED -> PARTIAL": 200,
+      "after_PARTIAL": 200,
+      "before_UNSUPPORTED": 200
+    },
+    "mekanism:crystallizing": {
+      "UNSUPPORTED -> PARTIAL": 10,
+      "after_PARTIAL": 10,
+      "before_UNSUPPORTED": 10
+    },
+    "mekanism:dissolution": {
+      "UNSUPPORTED -> PARTIAL": 23,
+      "after_PARTIAL": 23,
+      "before_UNSUPPORTED": 23
+    },
+    "mekanism:energy_conversion": {
+      "after_UNSUPPORTED": 2,
+      "before_UNSUPPORTED": 2
+    },
+    "mekanism:enriching": {
+      "UNSUPPORTED -> PARTIAL": 169,
+      "after_PARTIAL": 169,
+      "before_UNSUPPORTED": 169
+    },
+    "mekanism:evaporating": {
+      "UNSUPPORTED -> PARTIAL": 2,
+      "after_PARTIAL": 2,
+      "before_UNSUPPORTED": 2
+    },
+    "mekanism:injecting": {
+      "UNSUPPORTED -> PARTIAL": 91,
+      "after_PARTIAL": 91,
+      "before_UNSUPPORTED": 91
+    },
+    "mekanism:mek_data": {
+      "after_SUPPORTED": 85,
+      "before_SUPPORTED": 85
+    },
+    "mekanism:metallurgic_infusing": {
+      "UNSUPPORTED -> PARTIAL": 30,
+      "after_PARTIAL": 30,
+      "before_UNSUPPORTED": 30
+    },
+    "mekanism:nucleosynthesizing": {
+      "UNSUPPORTED -> PARTIAL": 21,
+      "after_PARTIAL": 21,
+      "before_UNSUPPORTED": 21
+    },
+    "mekanism:oxidizing": {
+      "UNSUPPORTED -> PARTIAL": 25,
+      "after_PARTIAL": 25,
+      "before_UNSUPPORTED": 25
+    },
+    "mekanism:painting": {
+      "UNSUPPORTED -> PARTIAL": 176,
+      "after_PARTIAL": 176,
+      "before_UNSUPPORTED": 176
+    },
+    "mekanism:pigment_extracting": {
+      "UNSUPPORTED -> PARTIAL": 178,
+      "after_PARTIAL": 178,
+      "before_UNSUPPORTED": 178
+    },
+    "mekanism:pigment_mixing": {
+      "UNSUPPORTED -> PARTIAL": 16,
+      "after_PARTIAL": 16,
+      "before_UNSUPPORTED": 16
+    },
+    "mekanism:purifying": {
+      "UNSUPPORTED -> PARTIAL": 28,
+      "after_PARTIAL": 28,
+      "before_UNSUPPORTED": 28
+    },
+    "mekanism:reaction": {
+      "UNSUPPORTED -> PARTIAL": 14,
+      "after_PARTIAL": 14,
+      "before_UNSUPPORTED": 14
+    },
+    "mekanism:rotary": {
+      "UNSUPPORTED -> PARTIAL": 17,
+      "after_PARTIAL": 17,
+      "before_UNSUPPORTED": 17
+    },
+    "mekanism:sawing": {
+      "UNSUPPORTED -> PARTIAL": 136,
+      "after_PARTIAL": 136,
+      "before_UNSUPPORTED": 136
+    },
+    "mekanism:separating": {
+      "UNSUPPORTED -> PARTIAL": 2,
+      "after_PARTIAL": 2,
+      "before_UNSUPPORTED": 2
+    },
+    "mekanism:washing": {
+      "UNSUPPORTED -> PARTIAL": 7,
+      "after_PARTIAL": 7,
+      "before_UNSUPPORTED": 7
+    },
+    "minecraft:blasting": {
+      "after_SUPPORTED": 54,
+      "before_SUPPORTED": 54
+    },
+    "minecraft:campfire_cooking": {
+      "after_SUPPORTED": 18,
+      "before_SUPPORTED": 18
+    },
+    "minecraft:crafting_decorated_pot": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_shaped": {
+      "after_PARTIAL": 3,
+      "after_SUPPORTED": 1309,
+      "before_PARTIAL": 3,
+      "before_SUPPORTED": 1309
+    },
+    "minecraft:crafting_shapeless": {
+      "after_SUPPORTED": 641,
+      "before_SUPPORTED": 641
+    },
+    "minecraft:crafting_special_armordye": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_bannerduplicate": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_bookcloning": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_firework_rocket": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_firework_star": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_firework_star_fade": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_mapcloning": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_mapextending": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_repairitem": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_shielddecoration": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_shulkerboxcoloring": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_suspiciousstew": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:crafting_special_tippedarrow": {
+      "after_UNSUPPORTED": 1,
+      "before_UNSUPPORTED": 1
+    },
+    "minecraft:smelting": {
+      "after_SUPPORTED": 119,
+      "before_SUPPORTED": 119
+    },
+    "minecraft:smithing_transform": {
+      "after_SUPPORTED": 16,
+      "before_SUPPORTED": 16
+    },
+    "minecraft:smithing_trim": {
+      "after_UNSUPPORTED": 18,
+      "before_UNSUPPORTED": 18
+    },
+    "minecraft:smoking": {
+      "after_SUPPORTED": 20,
+      "before_SUPPORTED": 20
+    },
+    "minecraft:stonecutting": {
+      "after_SUPPORTED": 577,
+      "before_SUPPORTED": 577
+    }
+  },
+  "unsupported_reasons_before": {
+    "dynamic_special_crafting": 1944,
+    "energy_required": 1262,
+    "kinetic_energy": 550,
+    "gas_or_chemical_mechanics": 443,
+    "machine_specific:mekanism:crushing": 200,
+    "machine_specific:mekanism:pigment_extracting": 178,
+    "machine_specific:mekanism:painting": 176,
+    "chance_based_output": 175,
+    "machine_specific:mekanism:enriching": 169,
+    "machine_specific:create:deploying": 167,
+    "machine_specific:create:cutting": 143,
+    "machine_specific:mekanism:sawing": 136,
+    "fluid_mechanics": 127,
+    "machine_specific:farmersdelight:cutting": 105,
+    "tool_action_required": 105,
+    "machine_specific:mekanism:injecting": 91,
+    "modded_altar_or_enchanting_mechanics": 87,
+    "machine_specific:mekanism:combining": 82,
+    "machine_specific:create:crushing": 67,
+    "dynamic_or_non_item_output": 64,
+    "machine_specific:create:milling": 55,
+    "multiblock": 42,
+    "machine_specific:create:splashing": 37,
+    "machine_specific:mekanism:metallurgic_infusing": 30,
+    "machine_specific:apotheosis:salvaging": 28,
+    "machine_specific:mekanism:purifying": 28,
+    "machine_specific:apothic_spawners:spawner_modifier": 26,
+    "machine_specific:mekanism:oxidizing": 25,
+    "machine_specific:mekanism:chemical_conversion": 24,
+    "custom_machine_inputs_unextractable": 23,
+    "machine_specific:apothic_enchanting:infusion": 23,
+    "machine_specific:mekanism:dissolution": 23,
+    "machine_specific:create:haunting": 21,
+    "machine_specific:mekanism:nucleosynthesizing": 21,
+    "dynamic_armor_trim_output": 18,
+    "machine_specific:mekanism:rotary": 17,
+    "machine_specific:mekanism:pigment_mixing": 16,
+    "machine_specific:create:mixing": 14,
+    "machine_specific:mekanism:reaction": 14,
+    "machine_specific:create:filling": 12,
+    "machine_specific:mekanism:crystallizing": 10,
+    "machine_specific:create:item_application": 8,
+    "machine_specific:create:pressing": 8,
+    "machine_specific:create:compacting": 7,
+    "machine_specific:mekanism:washing": 7,
+    "heat_required": 6,
+    "machine_specific:apotheosis:gem_cutting": 5,
+    "machine_specific:apotheosis:reforging": 5,
+    "machine_specific:create:mechanical_crafting": 4,
+    "machine_specific:mekanism:chemical_infusing": 4,
+    "machine_specific:create:emptying": 3,
+    "machine_specific:create:sequenced_assembly": 3,
+    "machine_specific:mekanism:centrifuging": 2,
+    "machine_specific:mekanism:compressing": 2,
+    "machine_specific:mekanism:energy_conversion": 2,
+    "machine_specific:mekanism:evaporating": 2,
+    "machine_specific:mekanism:separating": 2,
+    "machine_specific:create:sandpaper_polishing": 1,
+    "machine_specific:mekanism:activating": 1
+  },
+  "unsupported_reasons_after": {
+    "modded_altar_or_enchanting_mechanics": 87,
+    "opaque_unverified_serializer": 87,
+    "dynamic_special_crafting": 27,
+    "dynamic_armor_trim_output": 18,
+    "dynamic_smithing_modifier": 6,
+    "machine_specific:mekanism:energy_conversion": 2
+  },
+  "changed_buckets": [
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:crushing",
+      "serializer": "mekanism:crushing",
+      "count": 200,
+      "samples": [
+        "mekanism:crushing/andesite/from_polished",
+        "mekanism:crushing/andesite/slab_from_polished_slab",
+        "mekanism:crushing/andesite/stairs_from_polished_stairs"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:pigment_extracting",
+      "serializer": "mekanism:pigment_extracting",
+      "count": 178,
+      "samples": [
+        "mekanism:pigment_extracting/banner/black",
+        "mekanism:pigment_extracting/banner/blue",
+        "mekanism:pigment_extracting/banner/brown"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:painting",
+      "serializer": "mekanism:painting",
+      "count": 176,
+      "samples": [
+        "mekanism:painting/banner/black",
+        "mekanism:painting/banner/blue",
+        "mekanism:painting/banner/brown"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:enriching",
+      "serializer": "mekanism:enriching",
+      "count": 169,
+      "samples": [
+        "mekanism:enriching/charcoal",
+        "mekanism:enriching/charcoal_dust",
+        "mekanism:enriching/clay_ball"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:deploying",
+      "serializer": "create:deploying",
+      "count": 167,
+      "samples": [
+        "create:deploying/chiseled_copper_from_deoxidising",
+        "create:deploying/chiseled_copper_from_removing_wax",
+        "create:deploying/cogwheel"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:cutting",
+      "serializer": "create:cutting",
+      "count": 143,
+      "samples": [
+        "create:cutting/andesite_alloy",
+        "create:cutting/bamboo_planks",
+        "create:cutting/runtime_generated/compat/minecraft/acacia_log_to_stripped_acacia_log"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:sawing",
+      "serializer": "mekanism:sawing",
+      "count": 136,
+      "samples": [
+        "mekanism:compat/farmersdelight/sawing/chicken_cuts",
+        "mekanism:compat/farmersdelight/sawing/cod_slice",
+        "mekanism:compat/farmersdelight/sawing/ham_processing"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "farmersdelight",
+      "recipe_type": "farmersdelight:cutting",
+      "serializer": "farmersdelight:cutting",
+      "count": 105,
+      "samples": [
+        "farmersdelight:cutting/acacia_log",
+        "farmersdelight:cutting/acacia_wood",
+        "farmersdelight:cutting/allium"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:injecting",
+      "serializer": "mekanism:injecting",
+      "count": 91,
+      "samples": [
+        "mekanism:injecting/brick_to_clay_ball",
+        "mekanism:injecting/concrete/black",
+        "mekanism:injecting/concrete/blue"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:combining",
+      "serializer": "mekanism:combining",
+      "count": 82,
+      "samples": [
+        "mekanism:combining/dye/black_to_light_gray",
+        "mekanism:combining/dye/cyan",
+        "mekanism:combining/dye/gray_to_light_gray"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:crushing",
+      "serializer": "create:crushing",
+      "count": 67,
+      "samples": [
+        "create:crushing/amethyst_block",
+        "create:crushing/amethyst_cluster",
+        "create:crushing/asurine"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:milling",
+      "serializer": "create:milling",
+      "count": 47,
+      "samples": [
+        "create:milling/allium",
+        "create:milling/andesite",
+        "create:milling/azure_bluet"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:splashing",
+      "serializer": "create:splashing",
+      "count": 37,
+      "samples": [
+        "create:splashing/crushed_raw_copper",
+        "create:splashing/crushed_raw_gold",
+        "create:splashing/crushed_raw_iron"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:metallurgic_infusing",
+      "serializer": "mekanism:metallurgic_infusing",
+      "count": 30,
+      "samples": [
+        "mekanism:control_circuit/basic",
+        "mekanism:control_circuit/infused_advanced",
+        "mekanism:control_circuit/infused_elite"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:purifying",
+      "serializer": "mekanism:purifying",
+      "count": 28,
+      "samples": [
+        "mekanism:processing/copper/clump/from_ore",
+        "mekanism:processing/copper/clump/from_raw_block",
+        "mekanism:processing/copper/clump/from_raw_ore"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:oxidizing",
+      "serializer": "mekanism:oxidizing",
+      "count": 25,
+      "samples": [
+        "mekanism:oxidizing/bio/from_bio_fuel",
+        "mekanism:oxidizing/bio/from_bio_fuel_block",
+        "mekanism:oxidizing/brine"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:chemical_conversion",
+      "serializer": "mekanism:chemical_conversion",
+      "count": 24,
+      "samples": [
+        "mekanism:chemical_conversion/bio/from_bio_fuel",
+        "mekanism:chemical_conversion/bio/from_bio_fuel_block",
+        "mekanism:chemical_conversion/carbon/from_charcoal"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:dissolution",
+      "serializer": "mekanism:dissolution",
+      "count": 23,
+      "samples": [
+        "mekanism:processing/copper/slurry/dirty/from_ore",
+        "mekanism:processing/copper/slurry/dirty/from_raw_block",
+        "mekanism:processing/copper/slurry/dirty/from_raw_ore"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:haunting",
+      "serializer": "create:haunting",
+      "count": 21,
+      "samples": [
+        "create:haunting/blackstone",
+        "create:haunting/compat/farmersdelight/rotten_tomato",
+        "create:haunting/crimson_fungus"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:nucleosynthesizing",
+      "serializer": "mekanism:nucleosynthesizing",
+      "count": 21,
+      "samples": [
+        "mekanism:nucleosynthesizing/chorus_flower",
+        "mekanism:nucleosynthesizing/crossbow",
+        "mekanism:nucleosynthesizing/crying_obsidian"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:rotary",
+      "serializer": "mekanism:rotary",
+      "count": 17,
+      "samples": [
+        "mekanism:rotary/brine",
+        "mekanism:rotary/chlorine",
+        "mekanism:rotary/ethene"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:pigment_mixing",
+      "serializer": "mekanism:pigment_mixing",
+      "count": 16,
+      "samples": [
+        "mekanism:pigment_mixing/aqua_yellow_to_lime",
+        "mekanism:pigment_mixing/black_red_to_dark_red",
+        "mekanism:pigment_mixing/black_white_to_gray"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:reaction",
+      "serializer": "mekanism:reaction",
+      "count": 14,
+      "samples": [
+        "mekanism:processing/lategame/plutonium_pellet/from_reaction",
+        "mekanism:processing/lategame/polonium_pellet/from_reaction",
+        "mekanism:reaction/coal_gasification/blocks_coals"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:filling",
+      "serializer": "create:filling",
+      "count": 11,
+      "samples": [
+        "create:filling/blaze_cake",
+        "create:filling/builders_tea",
+        "create:filling/chocolate_glazed_berries"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:mixing",
+      "serializer": "create:mixing",
+      "count": 11,
+      "samples": [
+        "create:mixing/andesite_alloy",
+        "create:mixing/andesite_alloy_from_zinc",
+        "create:mixing/brass_ingot"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:crystallizing",
+      "serializer": "mekanism:crystallizing",
+      "count": 10,
+      "samples": [
+        "mekanism:crystallizing/lithium",
+        "mekanism:crystallizing/salt",
+        "mekanism:processing/copper/crystal/from_slurry"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:item_application",
+      "serializer": "create:item_application",
+      "count": 8,
+      "samples": [
+        "create:item_application/andesite_casing_from_log",
+        "create:item_application/andesite_casing_from_wood",
+        "create:item_application/bound_cardboard_inworld"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:pressing",
+      "serializer": "create:pressing",
+      "count": 8,
+      "samples": [
+        "create:pressing/brass_ingot",
+        "create:pressing/cardboard",
+        "create:pressing/copper_ingot"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "farmersdelight",
+      "recipe_type": "create:milling",
+      "serializer": "create:milling",
+      "count": 8,
+      "samples": [
+        "farmersdelight:integration/create/milling/rice_panicle",
+        "farmersdelight:integration/create/milling/wild_beetroots",
+        "farmersdelight:integration/create/milling/wild_cabbages"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:compacting",
+      "serializer": "create:compacting",
+      "count": 7,
+      "samples": [
+        "create:compacting/andesite_from_flint",
+        "create:compacting/blaze_cake",
+        "create:compacting/chocolate"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:washing",
+      "serializer": "mekanism:washing",
+      "count": 7,
+      "samples": [
+        "mekanism:processing/copper/slurry/clean",
+        "mekanism:processing/gold/slurry/clean",
+        "mekanism:processing/iron/slurry/clean"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:mechanical_crafting",
+      "serializer": "create:mechanical_crafting",
+      "count": 4,
+      "samples": [
+        "create:mechanical_crafting/crushing_wheel",
+        "create:mechanical_crafting/extendo_grip",
+        "create:mechanical_crafting/potato_cannon"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:chemical_infusing",
+      "serializer": "mekanism:chemical_infusing",
+      "count": 4,
+      "samples": [
+        "mekanism:chemical_infusing/hydrogen_chloride",
+        "mekanism:chemical_infusing/sulfur_trioxide",
+        "mekanism:chemical_infusing/sulfuric_acid"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:emptying",
+      "serializer": "create:emptying",
+      "count": 3,
+      "samples": [
+        "create:emptying/builders_tea",
+        "create:emptying/compat/farmersdelight/milk_bottle",
+        "create:emptying/honey_bottle"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:sequenced_assembly",
+      "serializer": "create:sequenced_assembly",
+      "count": 3,
+      "samples": [
+        "create:sequenced_assembly/precision_mechanism",
+        "create:sequenced_assembly/sturdy_sheet",
+        "create:sequenced_assembly/track"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "farmersdelight",
+      "recipe_type": "create:mixing",
+      "serializer": "create:mixing",
+      "count": 3,
+      "samples": [
+        "farmersdelight:integration/create/mixing/cabbage_slice_from_mixing",
+        "farmersdelight:integration/create/mixing/pie_crust_from_mixing",
+        "farmersdelight:integration/create/mixing/tomato_sauce_from_mixing"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:centrifuging",
+      "serializer": "mekanism:centrifuging",
+      "count": 2,
+      "samples": [
+        "mekanism:processing/lategame/plutonium",
+        "mekanism:processing/uranium/fissile_fuel"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:compressing",
+      "serializer": "mekanism:compressing",
+      "count": 2,
+      "samples": [
+        "mekanism:processing/refined_glowstone/ingot/from_dust",
+        "mekanism:processing/refined_obsidian/ingot/from_dust"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:evaporating",
+      "serializer": "mekanism:evaporating",
+      "count": 2,
+      "samples": [
+        "mekanism:evaporating/brine",
+        "mekanism:evaporating/lithium"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:separating",
+      "serializer": "mekanism:separating",
+      "count": 2,
+      "samples": [
+        "mekanism:separator/brine",
+        "mekanism:separator/water"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "create",
+      "recipe_type": "create:sandpaper_polishing",
+      "serializer": "create:sandpaper_polishing",
+      "count": 1,
+      "samples": [
+        "create:sandpaper_polishing/rose_quartz"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "farmersdelight",
+      "recipe_type": "create:filling",
+      "serializer": "create:filling",
+      "count": 1,
+      "samples": [
+        "farmersdelight:integration/create/filling/chocolate_pie"
+      ]
+    },
+    {
+      "transition": "UNSUPPORTED -> PARTIAL",
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:activating",
+      "serializer": "mekanism:activating",
+      "count": 1,
+      "samples": [
+        "mekanism:processing/lategame/polonium"
+      ]
+    }
+  ],
+  "unchanged_unsupported_buckets": [
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "apotheosis:salvaging",
+      "serializer": "apotheosis:salvaging",
+      "primary_reason": "opaque_unverified_serializer",
+      "count": 28,
+      "samples": [
+        "apotheosis:salvaging/affix_item/common",
+        "apotheosis:salvaging/affix_item/epic",
+        "apotheosis:salvaging/affix_item/mythic"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "apothic_spawners:spawner_modifier",
+      "serializer": "apothic_spawners:spawner_modifier",
+      "primary_reason": "opaque_unverified_serializer",
+      "count": 26,
+      "samples": [
+        "apotheosis:spawner_modifiers/_inverse/burning",
+        "apotheosis:spawner_modifiers/_inverse/echoing",
+        "apotheosis:spawner_modifiers/_inverse/ignore_conditions"
+      ]
+    },
+    {
+      "namespace": "apothic_enchanting",
+      "recipe_type": "apothic_enchanting:infusion",
+      "serializer": "apothic_enchanting:infusion",
+      "primary_reason": "opaque_unverified_serializer",
+      "count": 18,
+      "samples": [
+        "apothic_enchanting:infusion/budding_amethyst",
+        "apothic_enchanting:infusion/carrot",
+        "apothic_enchanting:infusion/deepshelf"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:smithing",
+      "serializer": "minecraft:smithing_trim",
+      "primary_reason": "dynamic_armor_trim_output",
+      "count": 18,
+      "samples": [
+        "minecraft:bolt_armor_trim_smithing_template_smithing_trim",
+        "minecraft:coast_armor_trim_smithing_template_smithing_trim",
+        "minecraft:dune_armor_trim_smithing_template_smithing_trim"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "apotheosis:gem_cutting",
+      "serializer": "apotheosis:purity_upgrade",
+      "primary_reason": "opaque_unverified_serializer",
+      "count": 5,
+      "samples": [
+        "apotheosis:gem_cutting/chipped",
+        "apotheosis:gem_cutting/cracked",
+        "apotheosis:gem_cutting/flawed"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "apotheosis:reforging",
+      "serializer": "apotheosis:reforging",
+      "primary_reason": "opaque_unverified_serializer",
+      "count": 5,
+      "samples": [
+        "apotheosis:reforging/common",
+        "apotheosis:reforging/epic",
+        "apotheosis:reforging/mythic"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "apothic_enchanting:infusion",
+      "serializer": "apothic_enchanting:infusion",
+      "primary_reason": "opaque_unverified_serializer",
+      "count": 2,
+      "samples": [
+        "apotheosis:god_fused_pearl",
+        "apotheosis:infused_spawner_rune"
+      ]
+    },
+    {
+      "namespace": "mekanism",
+      "recipe_type": "mekanism:energy_conversion",
+      "serializer": "mekanism:energy_conversion",
+      "primary_reason": "machine_specific:mekanism:energy_conversion",
+      "count": 2,
+      "samples": [
+        "mekanism:energy_conversion/redstone",
+        "mekanism:energy_conversion/redstone_block"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "apothic_enchanting:infusion",
+      "serializer": "apotheosis:potion_charm_infusion",
+      "primary_reason": "opaque_unverified_serializer",
+      "count": 1,
+      "samples": [
+        "apotheosis:infusion/potion_charm"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "apothic_enchanting:infusion",
+      "serializer": "apothic_enchanting:keep_nbt_infusion",
+      "primary_reason": "opaque_unverified_serializer",
+      "count": 1,
+      "samples": [
+        "apotheosis:infusion/ender_gem_case"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "minecraft:smithing",
+      "serializer": "apotheosis:add_sockets",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "apotheosis:sigil_add_sockets"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "minecraft:smithing",
+      "serializer": "apotheosis:malice",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "apotheosis:malice"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "minecraft:smithing",
+      "serializer": "apotheosis:socketing",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "apotheosis:socketing"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "minecraft:smithing",
+      "serializer": "apotheosis:supremacy",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "apotheosis:supremacy"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "minecraft:smithing",
+      "serializer": "apotheosis:unnaming",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "apotheosis:unnaming"
+      ]
+    },
+    {
+      "namespace": "apotheosis",
+      "recipe_type": "minecraft:smithing",
+      "serializer": "apotheosis:withdrawal",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "apotheosis:widthdrawal"
+      ]
+    },
+    {
+      "namespace": "apothic_enchanting",
+      "recipe_type": "apothic_enchanting:infusion",
+      "serializer": "apothic_enchanting:keep_nbt_infusion",
+      "primary_reason": "opaque_unverified_serializer",
+      "count": 1,
+      "samples": [
+        "apothic_enchanting:infusion/ender_library"
+      ]
+    },
+    {
+      "namespace": "create",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "create:item_copying",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "create:crafting/curiosities/item_copying"
+      ]
+    },
+    {
+      "namespace": "create",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "create:toolbox_dyeing",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "create:crafting/curiosities/toolbox_dyeing"
+      ]
+    },
+    {
+      "namespace": "farmersdelight",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "farmersdelight:dough",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "farmersdelight:wheat_dough_from_water"
+      ]
+    },
+    {
+      "namespace": "farmersdelight",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "farmersdelight:food_serving",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "farmersdelight:food_serving"
+      ]
+    },
+    {
+      "namespace": "mekanism",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "mekanism:bin_extract",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "mekanism:bin_extract"
+      ]
+    },
+    {
+      "namespace": "mekanism",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "mekanism:bin_insert",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "mekanism:bin_insert"
+      ]
+    },
+    {
+      "namespace": "mekanism",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "mekanism:clear_configuration",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "mekanism:clear_configuration"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_decorated_pot",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:decorated_pot"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_armordye",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:armor_dye"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_bannerduplicate",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:banner_duplicate"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_bookcloning",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:book_cloning"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_firework_rocket",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:firework_rocket"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_firework_star",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:firework_star"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_firework_star_fade",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:firework_star_fade"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_mapcloning",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:map_cloning"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_mapextending",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:map_extending"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_repairitem",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:repair_item"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_shielddecoration",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:shield_decoration"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_shulkerboxcoloring",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:shulker_box_coloring"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_suspiciousstew",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:suspicious_stew"
+      ]
+    },
+    {
+      "namespace": "minecraft",
+      "recipe_type": "minecraft:crafting",
+      "serializer": "minecraft:crafting_special_tippedarrow",
+      "primary_reason": "dynamic_special_crafting",
+      "count": 1,
+      "samples": [
+        "minecraft:tipped_arrow"
+      ]
+    }
+  ]
+}

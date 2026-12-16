@@ -28,7 +28,9 @@ import com.aria.companion.protocol.ProgressionEntry;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeOutputSpec;
+import com.aria.companion.protocol.RecipeProcessMetadata;
 import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RecipeStageSpec;
 import com.aria.companion.protocol.VisibilityLevel;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -1324,10 +1326,65 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         if (!recipe.modNamespace().isEmpty()) {
             obj.addProperty("mod_namespace", sanitizeSingleLine(recipe.modNamespace(), 64));
         }
+        if (!recipe.serializerId().isEmpty()) {
+            obj.addProperty("serializer_id", sanitizeSingleLine(recipe.serializerId(), 96));
+        }
         obj.addProperty("support_level", recipe.supportLevel().name());
         obj.addProperty("datapack_modified_or_added", recipe.datapackModifiedOrAdded());
         obj.addProperty("overrides_vanilla", recipe.overridesVanilla());
         addStringArrayIfNonEmpty(obj, "unsupported_mechanics", recipe.unsupportedMechanics(), 6, 96);
+
+        RecipeProcessMetadata meta = recipe.processMetadata();
+        if (meta != null && !RecipeProcessMetadata.NONE.equals(meta)) {
+            JsonObject metaObj = new JsonObject();
+            if (!meta.extractionMethod().isEmpty()) {
+                metaObj.addProperty("extraction_method", sanitizeSingleLine(meta.extractionMethod(), 32));
+            }
+            if (!meta.machineCategory().isEmpty()) {
+                metaObj.addProperty("machine_category", sanitizeSingleLine(meta.machineCategory(), 64));
+            }
+            if (meta.processingTimeTicks() != null) {
+                metaObj.addProperty("processing_time_ticks", meta.processingTimeTicks());
+            }
+            if (!meta.heatRequirement().isEmpty()) {
+                metaObj.addProperty("heat_requirement", sanitizeSingleLine(meta.heatRequirement(), 32));
+            }
+            if (meta.perTickConsumption() != null) {
+                metaObj.addProperty("per_tick_consumption", meta.perTickConsumption());
+            }
+            if (meta.stageCount() > 1) {
+                metaObj.addProperty("stage_count", meta.stageCount());
+            }
+            if (meta.loops() > 1) {
+                metaObj.addProperty("loops", meta.loops());
+            }
+            if (!meta.stages().isEmpty()) {
+                JsonArray stagesArr = new JsonArray();
+                int stageCap = Math.min(meta.stages().size(), compact ? 3 : 6);
+                for (int s = 0; s < stageCap; s++) {
+                    RecipeStageSpec stage = meta.stages().get(s);
+                    JsonObject stObj = new JsonObject();
+                    stObj.addProperty("step_index", stage.stepIndex());
+                    if (!stage.stepType().isEmpty()) {
+                        stObj.addProperty("step_type", sanitizeSingleLine(stage.stepType(), 64));
+                    }
+                    if (!stage.transitionalItemId().isEmpty()) {
+                        stObj.addProperty("transitional_item_id", sanitizeSingleLine(stage.transitionalItemId(), 96));
+                    }
+                    if (!stage.heatRequirement().isEmpty()) {
+                        stObj.addProperty("heat_requirement", sanitizeSingleLine(stage.heatRequirement(), 32));
+                    }
+                    stObj.addProperty("inputs_count", stage.inputs().size());
+                    stagesArr.add(stObj);
+                }
+                metaObj.add("stages", stagesArr);
+            }
+            addStringArrayIfNonEmpty(metaObj, "known_requirements", meta.knownRequirements(), 6, 80);
+            addStringArrayIfNonEmpty(metaObj, "unknown_requirements", meta.unknownRequirements(), 6, 80);
+            if (!metaObj.isEmpty()) {
+                obj.add("process_metadata", metaObj);
+            }
+        }
 
         JsonArray inputs = new JsonArray();
         int inputCap = Math.min(recipe.inputs().size(), 12);
@@ -1340,6 +1397,16 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 inObj.addProperty("tag_id", sanitizeSingleLine(in.tagId(), 96));
             }
             inObj.addProperty("count", in.count());
+            if (in.isFluidOrChemical() || in.exactAmount() != in.count()) {
+                inObj.addProperty("exact_amount", in.exactAmount());
+                inObj.addProperty("unit", sanitizeSingleLine(in.unit(), 16));
+            }
+            if (!RecipeIngredientSpec.ROLE_CONSUMABLE.equals(in.ingredientRole())) {
+                inObj.addProperty("ingredient_role", sanitizeSingleLine(in.ingredientRole(), 24));
+            }
+            if (in.perTickUsage()) {
+                inObj.addProperty("per_tick_usage", true);
+            }
             inObj.addProperty("custom_or_unsupported", in.customOrUnsupported());
             if (!in.unsupportedReason().isEmpty()) {
                 inObj.addProperty("unsupported_reason", sanitizeSingleLine(in.unsupportedReason(), 96));
@@ -1378,6 +1445,17 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             }
             outObj.addProperty("count", outSpec.count());
             outObj.addProperty("dynamic_or_empty", outSpec.dynamicOrEmpty());
+            if (!RecipeOutputSpec.RESOURCE_ITEM.equals(outSpec.resourceKind())) {
+                outObj.addProperty("resource_kind", sanitizeSingleLine(outSpec.resourceKind(), 24));
+            }
+            if (outSpec.isFluidOrChemical() || outSpec.amount() != outSpec.count()) {
+                outObj.addProperty("amount", outSpec.amount());
+                outObj.addProperty("unit", sanitizeSingleLine(outSpec.unit(), 16));
+            }
+            if (!outSpec.dynamicOrEmpty() && !outSpec.isGuaranteed()) {
+                outObj.addProperty("chance", outSpec.chance());
+                outObj.addProperty("probability_kind", sanitizeSingleLine(outSpec.probabilityKind(), 24));
+            }
             if (!outSpec.components().isEmpty()) {
                 outObj.addProperty("components", sanitizeSingleLine(outSpec.components().toString(), 120));
             }
@@ -1405,6 +1483,20 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                     outObj.addProperty("display_name", sanitizeSingleLine(outSpec.displayName(), 80));
                 }
                 outObj.addProperty("count", outSpec.count());
+                if (!RecipeOutputSpec.RESOURCE_ITEM.equals(outSpec.resourceKind())) {
+                    outObj.addProperty("resource_kind", sanitizeSingleLine(outSpec.resourceKind(), 24));
+                }
+                if (outSpec.isFluidOrChemical() || outSpec.amount() != outSpec.count()) {
+                    outObj.addProperty("amount", outSpec.amount());
+                    outObj.addProperty("unit", sanitizeSingleLine(outSpec.unit(), 16));
+                }
+                if (!outSpec.dynamicOrEmpty() && !outSpec.isGuaranteed()) {
+                    outObj.addProperty("chance", outSpec.chance());
+                    outObj.addProperty("probability_kind", sanitizeSingleLine(outSpec.probabilityKind(), 24));
+                }
+                if (!outSpec.components().isEmpty()) {
+                    outObj.addProperty("components", sanitizeSingleLine(outSpec.components().toString(), 96));
+                }
                 outs.add(outObj);
             }
             obj.add("outputs", outs);
@@ -1496,12 +1588,12 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 continue;
             }
             for (RecipeOutputSpec out : recipe.outputs()) {
-                if (out != null && !out.itemId().isEmpty() && !out.dynamicOrEmpty()) {
+                if (out != null && out.isItemOutput()) {
                     allowed.add(out.itemId().toLowerCase(Locale.ROOT));
                 }
             }
             for (RecipeIngredientSpec in : recipe.inputs()) {
-                if (in == null) {
+                if (in == null || in.isFluidOrChemical()) {
                     continue;
                 }
                 if (in.tagId() != null && !in.tagId().isBlank()) {

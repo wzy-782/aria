@@ -12,7 +12,9 @@ import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeOutputSpec;
+import com.aria.companion.protocol.RecipeProcessMetadata;
 import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RecipeStageSpec;
 import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import java.util.ArrayList;
@@ -65,6 +67,149 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             "minecraft:smithing",
             "minecraft:smithing_transform",
             "minecraft:smithing_trim");
+
+    private static final Map<String, List<String>> KNOWN_MACHINE_TO_RECIPE_TYPES = buildKnownMachineMap();
+
+    private static Map<String, List<String>> buildKnownMachineMap() {
+        Map<String, List<String>> map = new LinkedHashMap<>();
+        // Create machines
+        map.put("create:mechanical_mixer", List.of("create:mixing"));
+        map.put("mechanical mixer", List.of("create:mixing"));
+        map.put("动力搅拌器", List.of("create:mixing"));
+        map.put("搅拌器", List.of("create:mixing"));
+        map.put("create:basin", List.of("create:mixing", "create:compacting"));
+        map.put("工作盆", List.of("create:mixing", "create:compacting"));
+        map.put("create:blaze_burner", List.of("create:mixing", "create:compacting"));
+        map.put("烈焰人燃烧室", List.of("create:mixing", "create:compacting"));
+        map.put("create:mechanical_press", List.of("create:pressing", "create:compacting"));
+        map.put("mechanical press", List.of("create:pressing", "create:compacting"));
+        map.put("动力压路机", List.of("create:pressing", "create:compacting"));
+        map.put("动力辊压机", List.of("create:pressing", "create:compacting"));
+        map.put("create:crushing_wheel", List.of("create:crushing"));
+        map.put("crushing wheel", List.of("create:crushing"));
+        map.put("粉碎轮", List.of("create:crushing"));
+        map.put("create:millstone", List.of("create:milling"));
+        map.put("millstone", List.of("create:milling"));
+        map.put("石磨", List.of("create:milling"));
+        map.put("create:mechanical_saw", List.of("create:cutting"));
+        map.put("mechanical saw", List.of("create:cutting"));
+        map.put("动力锯", List.of("create:cutting"));
+        map.put("create:deployer", List.of("create:deploying"));
+        map.put("deployer", List.of("create:deploying"));
+        map.put("机械手", List.of("create:deploying"));
+        map.put("create:spout", List.of("create:filling"));
+        map.put("spout", List.of("create:filling"));
+        map.put("注液器", List.of("create:filling"));
+        map.put("create:item_drain", List.of("create:emptying"));
+        map.put("item drain", List.of("create:emptying"));
+        map.put("分液池", List.of("create:emptying"));
+        map.put("create:mechanical_crafter", List.of("create:mechanical_crafting"));
+        map.put("mechanical crafter", List.of("create:mechanical_crafting"));
+        map.put("动力合成器", List.of("create:mechanical_crafting"));
+        map.put("create:sand_paper", List.of("create:sandpaper_polishing"));
+        map.put("create:red_sand_paper", List.of("create:sandpaper_polishing"));
+        map.put("sandpaper", List.of("create:sandpaper_polishing"));
+        map.put("砂纸", List.of("create:sandpaper_polishing"));
+        map.put("create:encased_fan", List.of("create:splashing", "create:haunting", "minecraft:smelting", "minecraft:smoking", "minecraft:blasting"));
+        map.put("encased fan", List.of("create:splashing", "create:haunting", "minecraft:smelting", "minecraft:smoking", "minecraft:blasting"));
+        map.put("鼓风机", List.of("create:splashing", "create:haunting", "minecraft:smelting", "minecraft:smoking", "minecraft:blasting"));
+        // Mekanism machines
+        map.put("mekanism:metallurgic_infuser", List.of("mekanism:metallurgic_infusing"));
+        map.put("metallurgic infuser", List.of("mekanism:metallurgic_infusing"));
+        map.put("冶金灌注机", List.of("mekanism:metallurgic_infusing"));
+        map.put("mekanism:enrichment_chamber", List.of("mekanism:enriching"));
+        map.put("enrichment chamber", List.of("mekanism:enriching"));
+        map.put("富集仓", List.of("mekanism:enriching"));
+        map.put("mekanism:crusher", List.of("mekanism:crushing"));
+        map.put("粉碎机", List.of("mekanism:crushing"));
+        map.put("mekanism:osmium_compressor", List.of("mekanism:compressing"));
+        map.put("osmium compressor", List.of("mekanism:compressing"));
+        map.put("锇压缩机", List.of("mekanism:compressing"));
+        map.put("mekanism:combiner", List.of("mekanism:combining"));
+        map.put("合成机", List.of("mekanism:combining"));
+        map.put("mekanism:purification_chamber", List.of("mekanism:purifying"));
+        map.put("purification chamber", List.of("mekanism:purifying"));
+        map.put("提纯仓", List.of("mekanism:purifying"));
+        map.put("mekanism:chemical_injection_chamber", List.of("mekanism:injecting"));
+        map.put("chemical injection chamber", List.of("mekanism:injecting"));
+        map.put("化学压射室", List.of("mekanism:injecting"));
+        map.put("mekanism:precision_sawmill", List.of("mekanism:sawing"));
+        map.put("precision sawmill", List.of("mekanism:sawing"));
+        map.put("精密锯木机", List.of("mekanism:sawing"));
+        map.put("mekanism:chemical_oxidizer", List.of("mekanism:oxidizing"));
+        map.put("chemical oxidizer", List.of("mekanism:oxidizing"));
+        map.put("化学氧化机", List.of("mekanism:oxidizing"));
+        map.put("mekanism:chemical_infuser", List.of("mekanism:chemical_infusing"));
+        map.put("chemical infuser", List.of("mekanism:chemical_infusing"));
+        map.put("化学灌注机", List.of("mekanism:chemical_infusing"));
+        map.put("mekanism:chemical_dissolution_chamber", List.of("mekanism:dissolution"));
+        map.put("chemical dissolution chamber", List.of("mekanism:dissolution"));
+        map.put("化学溶解室", List.of("mekanism:dissolution"));
+        map.put("mekanism:chemical_washer", List.of("mekanism:washing"));
+        map.put("chemical washer", List.of("mekanism:washing"));
+        map.put("化学清洗机", List.of("mekanism:washing"));
+        map.put("mekanism:chemical_crystallizer", List.of("mekanism:crystallizing"));
+        map.put("chemical crystallizer", List.of("mekanism:crystallizing"));
+        map.put("化学结晶器", List.of("mekanism:crystallizing"));
+        map.put("mekanism:pressurized_reaction_chamber", List.of("mekanism:reaction"));
+        map.put("pressurized reaction chamber", List.of("mekanism:reaction"));
+        map.put("加压反应室", List.of("mekanism:reaction"));
+        map.put("mekanism:rotary_condensentrator", List.of("mekanism:rotary"));
+        map.put("rotary condensentrator", List.of("mekanism:rotary"));
+        map.put("回转式气液转换机", List.of("mekanism:rotary"));
+        map.put("mekanism:electrolytic_separator", List.of("mekanism:separating"));
+        map.put("electrolytic separator", List.of("mekanism:separating"));
+        map.put("电解分离器", List.of("mekanism:separating"));
+        map.put("mekanism:solar_neutron_activator", List.of("mekanism:activating"));
+        map.put("solar neutron activator", List.of("mekanism:activating"));
+        map.put("太阳能中子活化器", List.of("mekanism:activating"));
+        map.put("mekanism:isotopic_centrifuge", List.of("mekanism:centrifuging"));
+        map.put("isotopic centrifuge", List.of("mekanism:centrifuging"));
+        map.put("同位素离心机", List.of("mekanism:centrifuging"));
+        map.put("mekanism:thermal_evaporation_controller", List.of("mekanism:evaporating"));
+        map.put("thermal evaporation controller", List.of("mekanism:evaporating"));
+        map.put("mekanism:antiprotonic_nucleosynthesizer", List.of("mekanism:nucleosynthesizing"));
+        map.put("antiprotonic nucleosynthesizer", List.of("mekanism:nucleosynthesizing"));
+        map.put("反质子核合成器", List.of("mekanism:nucleosynthesizing"));
+        map.put("mekanism:painting_machine", List.of("mekanism:painting"));
+        map.put("painting machine", List.of("mekanism:painting"));
+        map.put("喷漆机", List.of("mekanism:painting"));
+        map.put("mekanism:pigment_extractor", List.of("mekanism:pigment_extracting"));
+        map.put("pigment extractor", List.of("mekanism:pigment_extracting"));
+        map.put("mekanism:pigment_mixer", List.of("mekanism:pigment_mixing"));
+        map.put("pigment mixer", List.of("mekanism:pigment_mixing"));
+        map.put("mekanism:energized_smelter", List.of("mekanism:smelting", "minecraft:smelting"));
+        map.put("energized smelter", List.of("mekanism:smelting", "minecraft:smelting"));
+        map.put("电力熔炉", List.of("mekanism:smelting", "minecraft:smelting"));
+        // Farmer's Delight
+        map.put("farmersdelight:cutting_board", List.of("farmersdelight:cutting"));
+        map.put("cutting board", List.of("farmersdelight:cutting"));
+        map.put("砧板", List.of("farmersdelight:cutting"));
+        map.put("farmersdelight:cooking_pot", List.of("farmersdelight:cooking"));
+        map.put("cooking pot", List.of("farmersdelight:cooking"));
+        map.put("厨锅", List.of("farmersdelight:cooking"));
+        // Vanilla stations
+        map.put("minecraft:furnace", List.of("minecraft:smelting"));
+        map.put("furnace", List.of("minecraft:smelting"));
+        map.put("熔炉", List.of("minecraft:smelting"));
+        map.put("minecraft:blast_furnace", List.of("minecraft:blasting"));
+        map.put("blast furnace", List.of("minecraft:blasting"));
+        map.put("高炉", List.of("minecraft:blasting"));
+        map.put("minecraft:smoker", List.of("minecraft:smoking"));
+        map.put("smoker", List.of("minecraft:smoking"));
+        map.put("烟熏炉", List.of("minecraft:smoking"));
+        map.put("minecraft:campfire", List.of("minecraft:campfire_cooking"));
+        map.put("minecraft:soul_campfire", List.of("minecraft:campfire_cooking"));
+        map.put("campfire", List.of("minecraft:campfire_cooking"));
+        map.put("营火", List.of("minecraft:campfire_cooking"));
+        map.put("minecraft:stonecutter", List.of("minecraft:stonecutting"));
+        map.put("stonecutter", List.of("minecraft:stonecutting"));
+        map.put("切石机", List.of("minecraft:stonecutting"));
+        map.put("minecraft:smithing_table", List.of("minecraft:smithing_transform"));
+        map.put("smithing table", List.of("minecraft:smithing_transform"));
+        map.put("锻造台", List.of("minecraft:smithing_transform"));
+        return Map.copyOf(map);
+    }
 
     private static final Comparator<RecipeRecord> RECIPE_PRIORITY_COMPARATOR = (a, b) -> {
         int cmp = Boolean.compare(b.overridesVanilla(), a.overridesVanilla());
@@ -367,6 +512,95 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             }
             return RECIPE_PRIORITY_COMPARATOR.compare(a, b);
         });
+
+        List<RecipeRecord> filtered = new ArrayList<>();
+        LinkedHashSet<String> mechanics = new LinkedHashSet<>();
+        int omittedUnsupportedCount = 0;
+        for (RecipeRecord recipe : allMatches) {
+            mechanics.addAll(recipe.unsupportedMechanics());
+            if (!includePartialAndUnsupported && recipe.supportLevel() != RecipeSupportLevel.SUPPORTED) {
+                omittedUnsupportedCount++;
+                continue;
+            }
+            filtered.add(recipe);
+        }
+
+        int cap = clampCap(maxRecipes, HARD_MAX_RECIPE_RESULTS);
+        List<RecipeRecord> bounded = filtered.size() <= cap ? List.copyOf(filtered) : List.copyOf(filtered.subList(0, cap));
+        List<String> omittedReasons = new ArrayList<>();
+        if (omittedUnsupportedCount > 0) {
+            omittedReasons.add("partial_or_unsupported_recipes_excluded:" + omittedUnsupportedCount);
+        }
+        if (bounded.size() < filtered.size()) {
+            omittedReasons.add("bounded_by_max_recipes");
+        }
+        return new RecipeQueryResult(
+                freshness,
+                CompletenessInfo.bounded(
+                        allMatches.size(),
+                        bounded.size(),
+                        omittedReasons,
+                        List.copyOf(mechanics)),
+                bounded,
+                List.copyOf(mechanics));
+    }
+
+    /**
+     * Direct O(1) indexed lookup for a specific recipe by its canonical {@code namespace:path} ID.
+     */
+    public RecipeRecord findRecipeById(String recipeId) {
+        IndexSnapshot snap = snapshotRef.get();
+        if (!snap.indexReady || recipeId == null || recipeId.isBlank()) {
+            return null;
+        }
+        return snap.recipesById.get(KnowledgeTextNormalizer.normalizeId(recipeId));
+    }
+
+    /**
+     * Resolves active {@code recipeType} IDs associated with a machine item ID, EN/ZH machine name,
+     * or process query without scanning the full recipe registry.
+     */
+    public List<String> resolveMachineRecipeTypes(String machineOrProcessQuery) {
+        IndexSnapshot snap = snapshotRef.get();
+        if (!snap.indexReady || machineOrProcessQuery == null || machineOrProcessQuery.isBlank()) {
+            return List.of();
+        }
+        return List.copyOf(resolveMachineRecipeTypesInternal(snap, machineOrProcessQuery));
+    }
+
+    /**
+     * Indexed machine/process recipe query ("What does this machine process?", "create:mixing",
+     * "create:mechanical_mixer", "metallurgic infuser", "cutting board") avoiding full scans.
+     */
+    public RecipeQueryResult findRecipesByMachineOrProcess(
+            String machineOrProcessQuery, boolean includePartialAndUnsupported, int maxRecipes) {
+        IndexSnapshot snap = snapshotRef.get();
+        if (!snap.indexReady) {
+            return new RecipeQueryResult(
+                    DataFreshness.unknown("local_modpack_index", snap.invalidationReason),
+                    CompletenessInfo.bounded(0, 0, List.of(snap.invalidationReason), List.of()),
+                    List.of(),
+                    List.of());
+        }
+        DataFreshness freshness = effectiveFreshness(snap);
+        String query = machineOrProcessQuery == null ? "" : machineOrProcessQuery.trim();
+        if (query.isEmpty()) {
+            return new RecipeQueryResult(
+                    freshness,
+                    CompletenessInfo.bounded(0, 0, List.of("blank_query"), List.of()),
+                    List.of(),
+                    List.of());
+        }
+
+        LinkedHashSet<String> candidateRecipeIds = collectCandidateRecipeIdsForProcess(snap, query);
+        List<RecipeRecord> allMatches = new ArrayList<>();
+        for (String recipeId : candidateRecipeIds) {
+            RecipeRecord recipe = snap.recipesById.get(recipeId);
+            if (recipe != null) {
+                allMatches.add(recipe);
+            }
+        }
+        allMatches.sort(RECIPE_PRIORITY_COMPARATOR);
 
         List<RecipeRecord> filtered = new ArrayList<>();
         LinkedHashSet<String> mechanics = new LinkedHashSet<>();
@@ -732,9 +966,10 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             if (existing == null || RECIPE_PRIORITY_COMPARATOR.compare(normalized, existing) < 0) {
                 recipesById.put(key, normalized);
             }
-            // Fallback tag membership only if capture didn't declare that tag at all.
+            // Fallback tag membership only if capture didn't declare that tag at all (items only, never fluids/chemicals).
             for (RecipeIngredientSpec ing : normalized.inputs()) {
                 if (ing != null
+                        && !ing.isFluidOrChemical()
                         && ing.tagId() != null
                         && !ing.tagId().isBlank()
                         && !tagMembersBuilder.containsKey(ing.tagId())
@@ -760,6 +995,9 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         Map<String, Set<String>> outputTokenToRecipeIds = new HashMap<>();
         Map<String, Set<String>> inputItemToRecipeIds = new HashMap<>();
         Map<String, Set<String>> inputTagToRecipeIds = new HashMap<>();
+        Map<String, Set<String>> recipeTypeToRecipeIds = new HashMap<>();
+        Map<String, Set<String>> processTokenToRecipeIds = new HashMap<>();
+        Map<String, Set<String>> machineItemToRecipeTypes = new HashMap<>();
         Map<String, Integer> unsupportedCounts = new TreeMap<>();
 
         int supportedCount = 0;
@@ -783,6 +1021,12 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 unsupportedCounts.merge("unsupported_recipe", 1, Integer::sum);
             }
 
+            if (!recipe.recipeType().isEmpty()) {
+                recipeTypeToRecipeIds.computeIfAbsent(recipe.recipeType(), k -> new LinkedHashSet<>())
+                        .add(recipe.recipeId());
+            }
+            indexProcessTokens(recipe, processTokenToRecipeIds);
+
             for (RecipeOutputSpec out : recipe.outputs()) {
                 if (out == null || out.dynamicOrEmpty() || out.itemId().isEmpty()) {
                     continue;
@@ -794,24 +1038,25 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             }
 
             for (RecipeIngredientSpec ing : recipe.inputs()) {
-                if (ing == null || ing.customOrUnsupported() || RecipeIngredientSpec.KIND_EMPTY.equals(ing.kind())) {
+                indexIngredientIntoRecipeMaps(
+                        ing, recipe.recipeId(), frozenTagToItems, inputItemToRecipeIds, inputTagToRecipeIds);
+            }
+            for (RecipeStageSpec stage : recipe.processMetadata().stages()) {
+                if (stage == null) {
                     continue;
                 }
-                if (ing.tagId() != null && !ing.tagId().isBlank()) {
-                    inputTagToRecipeIds.computeIfAbsent(ing.tagId(), k -> new LinkedHashSet<>()).add(recipe.recipeId());
-                    List<String> members = frozenTagToItems.getOrDefault(ing.tagId(), List.of());
-                    for (String member : members) {
-                        inputItemToRecipeIds.computeIfAbsent(member, k -> new LinkedHashSet<>()).add(recipe.recipeId());
-                    }
+                if (!stage.transitionalItemId().isEmpty()) {
+                    inputItemToRecipeIds.computeIfAbsent(stage.transitionalItemId(), k -> new LinkedHashSet<>())
+                            .add(recipe.recipeId());
                 }
-                for (IngredientAlternative alt : ing.alternatives()) {
-                    if (alt != null && !alt.itemId().isEmpty()) {
-                        inputItemToRecipeIds.computeIfAbsent(alt.itemId(), k -> new LinkedHashSet<>())
-                                .add(recipe.recipeId());
-                    }
+                for (RecipeIngredientSpec stageIng : stage.inputs()) {
+                    indexIngredientIntoRecipeMaps(
+                            stageIng, recipe.recipeId(), frozenTagToItems, inputItemToRecipeIds, inputTagToRecipeIds);
                 }
             }
         }
+
+        populateMachineMappings(itemsById, recipeTypeToRecipeIds, machineItemToRecipeTypes);
 
         for (String cat : capture.unsupportedCategories()) {
             String normCat = KnowledgeTextNormalizer.normalizeId(cat);
@@ -842,10 +1087,107 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 freezeSetMap(outputTokenToRecipeIds),
                 freezeSetMap(inputItemToRecipeIds),
                 freezeSetMap(inputTagToRecipeIds),
+                freezeSetMap(recipeTypeToRecipeIds),
+                freezeSetMap(processTokenToRecipeIds),
+                freezeSetMap(machineItemToRecipeTypes),
                 supportedCount,
                 partialCount,
                 unsupportedCount,
                 Map.copyOf(unsupportedCounts));
+    }
+
+    private static void indexIngredientIntoRecipeMaps(
+            RecipeIngredientSpec ing,
+            String recipeId,
+            Map<String, List<String>> frozenTagToItems,
+            Map<String, Set<String>> inputItemToRecipeIds,
+            Map<String, Set<String>> inputTagToRecipeIds) {
+        if (ing == null || ing.customOrUnsupported() || RecipeIngredientSpec.KIND_EMPTY.equals(ing.kind())) {
+            return;
+        }
+        if (ing.tagId() != null && !ing.tagId().isBlank()) {
+            inputTagToRecipeIds.computeIfAbsent(ing.tagId(), k -> new LinkedHashSet<>()).add(recipeId);
+            if (!ing.isFluidOrChemical()) {
+                List<String> members = frozenTagToItems.getOrDefault(ing.tagId(), List.of());
+                for (String member : members) {
+                    inputItemToRecipeIds.computeIfAbsent(member, k -> new LinkedHashSet<>()).add(recipeId);
+                }
+            }
+        }
+        for (IngredientAlternative alt : ing.alternatives()) {
+            if (alt != null && !alt.itemId().isEmpty()) {
+                inputItemToRecipeIds.computeIfAbsent(alt.itemId(), k -> new LinkedHashSet<>()).add(recipeId);
+            }
+        }
+    }
+
+    private static void indexProcessTokens(
+            RecipeRecord recipe, Map<String, Set<String>> processTokenToRecipeIds) {
+        LinkedHashSet<String> tokens = new LinkedHashSet<>();
+        if (!recipe.recipeType().isEmpty()) {
+            tokens.add(recipe.recipeType());
+            tokens.addAll(KnowledgeTextNormalizer.indexTokens(recipe.recipeType()));
+        }
+        if (!recipe.categoryLabel().isEmpty()) {
+            tokens.addAll(KnowledgeTextNormalizer.indexTokens(recipe.categoryLabel()));
+        }
+        if (!recipe.serializerId().isEmpty()) {
+            tokens.add(recipe.serializerId());
+            tokens.addAll(KnowledgeTextNormalizer.indexTokens(recipe.serializerId()));
+        }
+        RecipeProcessMetadata meta = recipe.processMetadata();
+        if (!meta.machineCategory().isEmpty()) {
+            tokens.add(meta.machineCategory());
+            tokens.addAll(KnowledgeTextNormalizer.indexTokens(meta.machineCategory()));
+        }
+        for (RecipeStageSpec stage : meta.stages()) {
+            if (stage != null && !stage.stepType().isEmpty()) {
+                tokens.add(stage.stepType());
+                tokens.addAll(KnowledgeTextNormalizer.indexTokens(stage.stepType()));
+            }
+        }
+        for (String token : tokens) {
+            if (!token.isEmpty()) {
+                processTokenToRecipeIds.computeIfAbsent(token, k -> new LinkedHashSet<>()).add(recipe.recipeId());
+            }
+        }
+    }
+
+    private static void populateMachineMappings(
+            Map<String, ItemIdentity> itemsById,
+            Map<String, Set<String>> recipeTypeToRecipeIds,
+            Map<String, Set<String>> machineItemToRecipeTypes) {
+        for (Map.Entry<String, List<String>> entry : KNOWN_MACHINE_TO_RECIPE_TYPES.entrySet()) {
+            String key = entry.getKey();
+            LinkedHashSet<String> activeTypes = new LinkedHashSet<>();
+            for (String rt : entry.getValue()) {
+                if (recipeTypeToRecipeIds.containsKey(rt)) {
+                    activeTypes.add(rt);
+                }
+            }
+            if (activeTypes.isEmpty()) {
+                continue;
+            }
+            machineItemToRecipeTypes.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(activeTypes);
+            String normLookup = KnowledgeTextNormalizer.normalizeLookup(key);
+            if (!normLookup.isEmpty()) {
+                machineItemToRecipeTypes.computeIfAbsent(normLookup, k -> new LinkedHashSet<>()).addAll(activeTypes);
+            }
+            ItemIdentity item = itemsById.get(key);
+            if (item != null && !item.displayName().isBlank()) {
+                String dispNorm = KnowledgeTextNormalizer.normalizeLookup(item.displayName());
+                if (!dispNorm.isEmpty()) {
+                    machineItemToRecipeTypes.computeIfAbsent(dispNorm, k -> new LinkedHashSet<>()).addAll(activeTypes);
+                }
+                String dispId = KnowledgeTextNormalizer.normalizeId(item.displayName());
+                if (!dispId.isEmpty()) {
+                    machineItemToRecipeTypes.computeIfAbsent(dispId, k -> new LinkedHashSet<>()).addAll(activeTypes);
+                }
+            }
+        }
+        for (String recipeType : recipeTypeToRecipeIds.keySet()) {
+            machineItemToRecipeTypes.computeIfAbsent(recipeType, k -> new LinkedHashSet<>()).add(recipeType);
+        }
     }
 
     private static void indexItemTokens(
@@ -874,7 +1216,14 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
 
         String type = raw.recipeType();
         boolean standardType = STANDARD_RECIPE_TYPES.contains(type);
-        boolean specialDynamic = type.startsWith("minecraft:crafting_special");
+        boolean isVanillaType = type.isEmpty() ? "minecraft".equals(raw.modNamespace()) : type.startsWith("minecraft:");
+        RecipeProcessMetadata meta = raw.processMetadata();
+        boolean specialDynamic = type.startsWith("minecraft:crafting_special")
+                || "minecraft:smithing_trim".equals(type)
+                || RecipeProcessMetadata.METHOD_REJECTED_DYNAMIC.equals(meta.extractionMethod())
+                || mechanics.contains("dynamic_special_crafting")
+                || mechanics.contains("dynamic_armor_trim_output")
+                || mechanics.contains("dynamic_special_recipe");
         if (specialDynamic) {
             mechanics.add("dynamic_special_recipe");
         } else if (!type.isEmpty() && !standardType) {
@@ -883,6 +1232,10 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
 
         int usableInputs = 0;
         boolean hasUnsupportedIngredient = false;
+        boolean hasFluidIo = false;
+        boolean hasChemicalIo = false;
+        boolean hasTool = false;
+        boolean hasCatalyst = false;
         for (RecipeIngredientSpec ing : raw.inputs()) {
             if (ing == null || RecipeIngredientSpec.KIND_EMPTY.equals(ing.kind())) {
                 continue;
@@ -895,11 +1248,26 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 mechanics.add(reason);
             } else {
                 usableInputs++;
+                if (RecipeIngredientSpec.KIND_FLUID.equals(ing.kind())) {
+                    hasFluidIo = true;
+                    mechanics.add("fluid_mechanics");
+                } else if (RecipeIngredientSpec.KIND_CHEMICAL.equals(ing.kind())) {
+                    hasChemicalIo = true;
+                    mechanics.add("gas_or_chemical_mechanics");
+                }
+                if (RecipeIngredientSpec.ROLE_TOOL.equals(ing.ingredientRole())) {
+                    hasTool = true;
+                    mechanics.add("tool_action_required");
+                } else if (RecipeIngredientSpec.ROLE_CATALYST.equals(ing.ingredientRole())) {
+                    hasCatalyst = true;
+                    mechanics.add("catalyst_required");
+                }
             }
         }
 
         int concreteOutputs = 0;
         boolean hasDynamicOutput = false;
+        boolean hasChanceOutput = false;
         for (RecipeOutputSpec out : raw.outputs()) {
             if (out == null) {
                 continue;
@@ -909,32 +1277,52 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 mechanics.add("dynamic_or_empty_output");
             } else {
                 concreteOutputs++;
+                if (RecipeOutputSpec.RESOURCE_FLUID.equals(out.resourceKind())) {
+                    hasFluidIo = true;
+                    mechanics.add("fluid_mechanics");
+                } else if (RecipeOutputSpec.RESOURCE_CHEMICAL.equals(out.resourceKind())) {
+                    hasChemicalIo = true;
+                    mechanics.add("gas_or_chemical_mechanics");
+                }
+                if (!out.isGuaranteed()) {
+                    hasChanceOutput = true;
+                    mechanics.add("chance_based_output");
+                }
             }
+        }
+
+        if (meta.requiresHeating()) {
+            mechanics.add("heat_required");
+        }
+        if (meta.isMultiStage()) {
+            mechanics.add("multiblock_or_process_mechanics");
         }
 
         RecipeSupportLevel effective = raw.supportLevel();
         if (specialDynamic
                 || concreteOutputs == 0
                 || raw.inputs().isEmpty()
-                || (usableInputs == 0 && hasUnsupportedIngredient)) {
+                || (usableInputs == 0 && hasUnsupportedIngredient)
+                || raw.supportLevel() == RecipeSupportLevel.UNSUPPORTED) {
             effective = RecipeSupportLevel.UNSUPPORTED;
-        } else if ((!mechanics.isEmpty() || !standardType || hasUnsupportedIngredient || hasDynamicOutput)
+        } else if ((!mechanics.isEmpty()
+                || !standardType
+                || !isVanillaType
+                || hasUnsupportedIngredient
+                || hasDynamicOutput
+                || hasFluidIo
+                || hasChemicalIo
+                || hasTool
+                || hasCatalyst
+                || hasChanceOutput
+                || meta.requiresHeating()
+                || meta.isMultiStage()
+                || meta.hasUnknownRequirements())
                 && effective == RecipeSupportLevel.SUPPORTED) {
             effective = RecipeSupportLevel.PARTIAL;
         }
 
-        return new RecipeRecord(
-                raw.recipeId(),
-                raw.recipeType(),
-                raw.modNamespace(),
-                raw.categoryLabel(),
-                effective,
-                raw.inputs(),
-                raw.outputs(),
-                raw.datapackModifiedOrAdded(),
-                raw.overridesVanilla(),
-                List.copyOf(mechanics),
-                raw.source());
+        return raw.withNormalizedSupport(effective, List.copyOf(mechanics));
     }
 
     private static void inferUnsupportedMachineMechanics(
@@ -994,17 +1382,39 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         if (snap.itemsById.containsKey(normId)) {
             candidateIds.add(normId);
         }
-        for (ItemIdentity pathMatch : snap.itemsByPath.getOrDefault(normId, List.of())) {
-            candidateIds.add(pathMatch.itemId());
-        }
-        for (ItemIdentity nsMatch : snap.itemsByNamespace.getOrDefault(normId, List.of())) {
-            candidateIds.add(nsMatch.itemId());
-        }
+        int colonIdx = normId.indexOf(':');
+        boolean namespacedSingleId = colonIdx > 0 && !normId.contains(" ");
+        if (namespacedSingleId) {
+            String reqNs = normId.substring(0, colonIdx);
+            String reqPath = normId.substring(colonIdx + 1);
+            for (ItemIdentity pathMatch : snap.itemsByPath.getOrDefault(reqPath, List.of())) {
+                if (reqNs.equals(pathMatch.namespace())) {
+                    candidateIds.add(pathMatch.itemId());
+                }
+            }
+            for (String token : KnowledgeTextNormalizer.queryTokens(reqPath)) {
+                Set<String> hits = snap.tokenToItemIds.get(token);
+                if (hits != null) {
+                    for (String hitId : hits) {
+                        if (hitId.startsWith(reqNs + ":")) {
+                            candidateIds.add(hitId);
+                        }
+                    }
+                }
+            }
+        } else {
+            for (ItemIdentity pathMatch : snap.itemsByPath.getOrDefault(normId, List.of())) {
+                candidateIds.add(pathMatch.itemId());
+            }
+            for (ItemIdentity nsMatch : snap.itemsByNamespace.getOrDefault(normId, List.of())) {
+                candidateIds.add(nsMatch.itemId());
+            }
 
-        for (String token : KnowledgeTextNormalizer.queryTokens(rawQuery)) {
-            Set<String> hits = snap.tokenToItemIds.get(token);
-            if (hits != null) {
-                candidateIds.addAll(hits);
+            for (String token : KnowledgeTextNormalizer.queryTokens(rawQuery)) {
+                Set<String> hits = snap.tokenToItemIds.get(token);
+                if (hits != null) {
+                    candidateIds.addAll(hits);
+                }
             }
         }
 
@@ -1015,6 +1425,9 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 continue;
             }
             int score = KnowledgeTextNormalizer.scoreItemMatch(rawQuery, item);
+            if (namespacedSingleId && !item.itemId().equals(normId) && score < 540) {
+                continue;
+            }
             if (score > 0) {
                 scored.add(new ScoredItem(item, score));
             }
@@ -1123,13 +1536,16 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             return new ArrayList<>(bestByRecipeId.values());
         }
 
-        // Exact item ID hit (direct input + tag membership)
+        // Exact item/fluid/chemical ID hit (direct input + tag membership)
         addUsagesForItemId(snap, normId, 1000, bestByRecipeId);
 
-        // Also match items by name/path/token
-        for (ItemIdentity item : findMatchingItems(snap, rawQuery)) {
-            int score = item.itemId().equals(normId) ? 1000 : 750;
-            addUsagesForItemId(snap, item.itemId(), score, bestByRecipeId);
+        boolean namespacedSingleId = normId.contains(":") && !normId.contains(" ");
+        if (!namespacedSingleId || bestByRecipeId.isEmpty() || snap.itemsById.containsKey(normId)) {
+            // Also match items by name/path/token
+            for (ItemIdentity item : findMatchingItems(snap, rawQuery)) {
+                int score = item.itemId().equals(normId) ? 1000 : 750;
+                addUsagesForItemId(snap, item.itemId(), score, bestByRecipeId);
+            }
         }
 
         // If query matched a tag directly without leading '#'
@@ -1137,10 +1553,92 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         for (String rid : snap.inputTagToRecipeIds.getOrDefault(bareTag, Set.of())) {
             RecipeRecord rec = snap.recipesById.get(rid);
             if (rec != null) {
-                bestByRecipeId.putIfAbsent(rid, new UsageCandidate(rec, "TAG_INGREDIENT", 700));
+                String tagRole = determineRoleForTag(rec, bareTag);
+                bestByRecipeId.putIfAbsent(rid, new UsageCandidate(rec, tagRole, 700));
             }
         }
         return new ArrayList<>(bestByRecipeId.values());
+    }
+
+    private static Set<String> resolveMachineRecipeTypesInternal(IndexSnapshot snap, String query) {
+        String normId = KnowledgeTextNormalizer.normalizeId(query);
+        String normLookup = KnowledgeTextNormalizer.normalizeLookup(query);
+        LinkedHashSet<String> resolved = new LinkedHashSet<>();
+
+        if (snap.recipeTypeToRecipeIds.containsKey(normId)) {
+            resolved.add(normId);
+        }
+        Set<String> direct = snap.machineItemToRecipeTypes.get(normId);
+        if (direct != null) {
+            resolved.addAll(direct);
+        }
+        Set<String> lookupDirect = snap.machineItemToRecipeTypes.get(normLookup);
+        if (lookupDirect != null) {
+            resolved.addAll(lookupDirect);
+        }
+        if (resolved.isEmpty()) {
+            for (ItemIdentity matched : findMatchingItems(snap, query)) {
+                if (KnowledgeTextNormalizer.scoreItemMatch(query, matched) < 620) {
+                    continue;
+                }
+                Set<String> itemTypes = snap.machineItemToRecipeTypes.get(matched.itemId());
+                if (itemTypes != null) {
+                    resolved.addAll(itemTypes);
+                }
+                if (resolved.size() >= 6) {
+                    break;
+                }
+            }
+        }
+        return resolved;
+    }
+
+    private static LinkedHashSet<String> collectCandidateRecipeIdsForProcess(IndexSnapshot snap, String query) {
+        LinkedHashSet<String> recipeIds = new LinkedHashSet<>();
+        String normId = KnowledgeTextNormalizer.normalizeId(query);
+
+        RecipeRecord exactRecipe = snap.recipesById.get(normId);
+        if (exactRecipe != null) {
+            recipeIds.add(exactRecipe.recipeId());
+            return recipeIds;
+        }
+
+        Set<String> machineTypes = resolveMachineRecipeTypesInternal(snap, query);
+        for (String rt : machineTypes) {
+            Set<String> ids = snap.recipeTypeToRecipeIds.get(rt);
+            if (ids != null) {
+                recipeIds.addAll(ids);
+            }
+        }
+        if (!recipeIds.isEmpty()) {
+            return recipeIds;
+        }
+
+        List<String> tokens = KnowledgeTextNormalizer.queryTokens(query);
+        if (tokens.isEmpty()) {
+            return recipeIds;
+        }
+        Map<String, Integer> hitCounts = new LinkedHashMap<>();
+        int significantTokens = 0;
+        for (String tok : tokens) {
+            if (tok.length() < 2 && !KnowledgeTextNormalizer.isCjk(tok.charAt(0))) {
+                continue;
+            }
+            significantTokens++;
+            Set<String> hits = snap.processTokenToRecipeIds.get(tok);
+            if (hits != null) {
+                for (String rid : hits) {
+                    hitCounts.merge(rid, 1, Integer::sum);
+                }
+            }
+        }
+        int minHits = significantTokens <= 1 ? 1 : Math.max(1, (significantTokens + 1) / 2);
+        for (Map.Entry<String, Integer> entry : hitCounts.entrySet()) {
+            if (entry.getValue() >= minHits) {
+                recipeIds.add(entry.getKey());
+            }
+        }
+        return recipeIds;
     }
 
     private static void addUsagesForItemId(
@@ -1158,7 +1656,9 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 continue;
             }
             String role = determineRoleForItem(rec, itemId, snap.itemToTags.getOrDefault(itemId, Set.of()));
-            int score = "INGREDIENT".equals(role) ? baseScore : Math.max(0, baseScore - 20);
+            int score = ("TAG_INGREDIENT".equals(role) || "TRANSITIONAL_ITEM".equals(role))
+                    ? Math.max(0, baseScore - 20)
+                    : baseScore;
             UsageCandidate prev = out.get(rid);
             if (prev == null || score > prev.directMatchScore) {
                 out.put(rid, new UsageCandidate(rec, role, score));
@@ -1170,30 +1670,107 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 if (rec == null) {
                     continue;
                 }
+                String tagRole = determineRoleForTag(rec, tag);
                 int score = Math.max(0, baseScore - 20);
                 UsageCandidate prev = out.get(rid);
                 if (prev == null || score > prev.directMatchScore) {
-                    out.put(rid, new UsageCandidate(rec, "TAG_INGREDIENT", score));
+                    out.put(rid, new UsageCandidate(rec, tagRole, score));
                 }
             }
         }
     }
 
     private static String determineRoleForItem(RecipeRecord recipe, String itemId, Set<String> itemTags) {
+        String tagFallback = null;
         for (RecipeIngredientSpec ing : recipe.inputs()) {
             if (ing == null) {
                 continue;
             }
             for (IngredientAlternative alt : ing.alternatives()) {
                 if (alt != null && itemId.equals(alt.itemId())) {
-                    return RecipeIngredientSpec.KIND_TAG.equals(ing.kind()) ? "TAG_INGREDIENT" : "INGREDIENT";
+                    return roleLabelForIngredient(ing);
                 }
             }
-            if (ing.tagId() != null && itemTags.contains(ing.tagId())) {
-                return "TAG_INGREDIENT";
+            if (ing.tagId() != null && itemTags.contains(ing.tagId()) && tagFallback == null) {
+                tagFallback = roleLabelForTagIngredient(ing);
+            }
+        }
+        if (tagFallback != null) {
+            return tagFallback;
+        }
+        for (RecipeStageSpec stage : recipe.processMetadata().stages()) {
+            if (stage == null) {
+                continue;
+            }
+            for (RecipeIngredientSpec stageIng : stage.inputs()) {
+                if (stageIng == null) {
+                    continue;
+                }
+                for (IngredientAlternative alt : stageIng.alternatives()) {
+                    if (alt != null && itemId.equals(alt.itemId())) {
+                        return roleLabelForIngredient(stageIng);
+                    }
+                }
+                if (stageIng.tagId() != null && itemTags.contains(stageIng.tagId())) {
+                    return roleLabelForTagIngredient(stageIng);
+                }
+            }
+            if (itemId.equals(stage.transitionalItemId())) {
+                return "TRANSITIONAL_ITEM";
             }
         }
         return "INGREDIENT";
+    }
+
+    private static String determineRoleForTag(RecipeRecord recipe, String tagId) {
+        for (RecipeIngredientSpec ing : recipe.inputs()) {
+            if (ing != null && tagId.equals(ing.tagId())) {
+                return roleLabelForTagIngredient(ing);
+            }
+        }
+        for (RecipeStageSpec stage : recipe.processMetadata().stages()) {
+            if (stage == null) {
+                continue;
+            }
+            for (RecipeIngredientSpec stageIng : stage.inputs()) {
+                if (stageIng != null && tagId.equals(stageIng.tagId())) {
+                    return roleLabelForTagIngredient(stageIng);
+                }
+            }
+        }
+        return "TAG_INGREDIENT";
+    }
+
+    private static String roleLabelForIngredient(RecipeIngredientSpec ing) {
+        if (RecipeIngredientSpec.ROLE_TOOL.equals(ing.ingredientRole())) {
+            return RecipeIngredientSpec.ROLE_TOOL;
+        }
+        if (RecipeIngredientSpec.ROLE_CATALYST.equals(ing.ingredientRole())) {
+            return RecipeIngredientSpec.ROLE_CATALYST;
+        }
+        if (RecipeIngredientSpec.KIND_FLUID.equals(ing.kind())) {
+            return RecipeIngredientSpec.KIND_FLUID;
+        }
+        if (RecipeIngredientSpec.KIND_CHEMICAL.equals(ing.kind())) {
+            return RecipeIngredientSpec.KIND_CHEMICAL;
+        }
+        return RecipeIngredientSpec.KIND_TAG.equals(ing.kind()) ? "TAG_INGREDIENT" : "INGREDIENT";
+    }
+
+    private static String roleLabelForTagIngredient(RecipeIngredientSpec ing) {
+        if (RecipeIngredientSpec.ROLE_TOOL.equals(ing.ingredientRole())) {
+            return RecipeIngredientSpec.ROLE_TOOL;
+        }
+        if (RecipeIngredientSpec.ROLE_CATALYST.equals(ing.ingredientRole())) {
+            return RecipeIngredientSpec.ROLE_CATALYST;
+        }
+        if (RecipeIngredientSpec.KIND_FLUID.equals(ing.kind())) {
+            return RecipeIngredientSpec.KIND_FLUID;
+        }
+        if (RecipeIngredientSpec.KIND_CHEMICAL.equals(ing.kind())) {
+            return RecipeIngredientSpec.KIND_CHEMICAL;
+        }
+        return "TAG_INGREDIENT";
     }
 
     private static boolean hasExactOutputId(RecipeRecord recipe, String normQuery) {
@@ -1226,12 +1803,28 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             String reason = spec.unsupportedReason().isEmpty() ? "unsupported" : spec.unsupportedReason();
             return "[不支持的原料] " + label + " (" + reason + ")";
         }
+        if (spec.isFluidOrChemical()) {
+            String prefix = RecipeIngredientSpec.KIND_CHEMICAL.equals(spec.kind()) ? "[化学品] " : "[流体] ";
+            String target = spec.tagId() != null && !spec.tagId().isBlank()
+                    ? "#" + spec.tagId()
+                    : (!spec.alternatives().isEmpty()
+                            ? spec.alternatives().get(0).itemId()
+                            : (spec.rawSummary().isEmpty() ? "unknown" : spec.rawSummary()));
+            String rate = spec.perTickUsage() ? "/tick" : "";
+            return prefix + target + " " + spec.exactAmount() + " " + spec.unit() + rate;
+        }
+        String roleSuffix = "";
+        if (RecipeIngredientSpec.ROLE_TOOL.equals(spec.ingredientRole())) {
+            roleSuffix = " [工具/不消耗]";
+        } else if (RecipeIngredientSpec.ROLE_CATALYST.equals(spec.ingredientRole())) {
+            roleSuffix = " [催化剂/不消耗]";
+        }
         if (RecipeIngredientSpec.KIND_TAG.equals(spec.kind()) && spec.tagId() != null) {
-            return "#" + spec.tagId() + " x" + spec.count();
+            return "#" + spec.tagId() + " x" + spec.count() + roleSuffix;
         }
         if (spec.alternatives().isEmpty()) {
             String raw = spec.rawSummary().isEmpty() ? "unknown" : spec.rawSummary();
-            return raw + " x" + spec.count();
+            return raw + " x" + spec.count() + roleSuffix;
         }
         List<String> labels = new ArrayList<>();
         int shown = Math.min(3, spec.alternatives().size());
@@ -1247,7 +1840,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         if (spec.alternatives().size() > shown) {
             joined += " 等" + spec.alternatives().size() + "种";
         }
-        return joined + " x" + spec.count();
+        return joined + " x" + spec.count() + roleSuffix;
     }
 
     private static String formatOutputSummary(RecipeOutputSpec out) {
@@ -1255,11 +1848,25 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             String label = out.displayName().isEmpty() ? "dynamic_output" : out.displayName();
             return "[动态产物] " + label;
         }
+        String probSuffix = "";
+        if (!out.isGuaranteed()) {
+            long pct = Math.round(out.chance() * 100.0d);
+            probSuffix = RecipeOutputSpec.PROB_WEIGHTED_RESULT.equals(out.probabilityKind())
+                    ? " [权重 " + pct + "%]"
+                    : " [概率 " + pct + "%]";
+        }
+        if (out.isFluidOrChemical()) {
+            String prefix = RecipeOutputSpec.RESOURCE_CHEMICAL.equals(out.resourceKind()) ? "[化学品] " : "[流体] ";
+            String base = out.displayName().isEmpty() || out.displayName().equals(out.itemId())
+                    ? out.itemId()
+                    : out.displayName() + " (" + out.itemId() + ")";
+            return prefix + base + " " + out.amount() + " " + out.unit() + probSuffix;
+        }
         String base = out.displayName().isEmpty()
                 ? out.itemId()
                 : out.displayName() + " (" + out.itemId() + ")";
         String comp = KnowledgeTextNormalizer.formatComponentBrief(out.components());
-        return (comp.isEmpty() ? base : base + " " + comp) + " x" + out.count();
+        return (comp.isEmpty() ? base : base + " " + comp) + " x" + out.count() + probSuffix;
     }
 
     private static Map<String, Integer> collectInventoryMatchScores(InventoryEvidenceSnapshot inventory) {
@@ -1377,6 +1984,9 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         final Map<String, Set<String>> outputTokenToRecipeIds;
         final Map<String, Set<String>> inputItemToRecipeIds;
         final Map<String, Set<String>> inputTagToRecipeIds;
+        final Map<String, Set<String>> recipeTypeToRecipeIds;
+        final Map<String, Set<String>> processTokenToRecipeIds;
+        final Map<String, Set<String>> machineItemToRecipeTypes;
         final int supportedRecipeCount;
         final int partialRecipeCount;
         final int unsupportedRecipeCount;
@@ -1403,6 +2013,9 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 Map<String, Set<String>> outputTokenToRecipeIds,
                 Map<String, Set<String>> inputItemToRecipeIds,
                 Map<String, Set<String>> inputTagToRecipeIds,
+                Map<String, Set<String>> recipeTypeToRecipeIds,
+                Map<String, Set<String>> processTokenToRecipeIds,
+                Map<String, Set<String>> machineItemToRecipeTypes,
                 int supportedRecipeCount,
                 int partialRecipeCount,
                 int unsupportedRecipeCount,
@@ -1427,6 +2040,9 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
             this.outputTokenToRecipeIds = outputTokenToRecipeIds;
             this.inputItemToRecipeIds = inputItemToRecipeIds;
             this.inputTagToRecipeIds = inputTagToRecipeIds;
+            this.recipeTypeToRecipeIds = recipeTypeToRecipeIds;
+            this.processTokenToRecipeIds = processTokenToRecipeIds;
+            this.machineItemToRecipeTypes = machineItemToRecipeTypes;
             this.supportedRecipeCount = supportedCount(supportedRecipeCount);
             this.partialRecipeCount = partialRecipeCount;
             this.unsupportedRecipeCount = unsupportedRecipeCount;
@@ -1447,6 +2063,9 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                     List.of(),
                     0L,
                     reason,
+                    Map.of(),
+                    Map.of(),
+                    Map.of(),
                     Map.of(),
                     Map.of(),
                     Map.of(),

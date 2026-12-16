@@ -145,6 +145,7 @@ public final class J3ModpackAndVisibilityGameTests {
                             server.registryAccess(),
                             server.getResourceManager());
             writeStandaloneJsonReport("j3_recipe_coverage.json", coverageReport);
+            exportPerRecipeBaselineIfAbsent(server, capture);
 
             long qStartNs = System.nanoTime();
             ModpackKnowledgePort.ItemLookupResult brassLookup = service.inspectItem("create:brass_hand", 8);
@@ -1051,6 +1052,117 @@ public final class J3ModpackAndVisibilityGameTests {
                     // Best effort cleanup.
                 }
             });
+        }
+    }
+
+    private static synchronized void exportPerRecipeBaselineIfAbsent(
+            MinecraftServer server, RuntimeKnowledgeCapture capture) {
+        try {
+            Path repoRoot = Path.of("").toAbsolutePath().normalize();
+            while (repoRoot != null
+                    && !(Files.exists(repoRoot.resolve("AGENTS.md"))
+                            && Files.isDirectory(repoRoot.resolve("mod")))) {
+                repoRoot = repoRoot.getParent();
+            }
+            if (repoRoot == null) {
+                return;
+            }
+            Path outPath = repoRoot.resolve("reports").resolve("gametest").resolve("j3_1_per_recipe_baseline.json");
+            if (Files.exists(outPath)) {
+                return;
+            }
+            Files.createDirectories(outPath.getParent());
+
+            Map<String, net.minecraft.world.item.crafting.RecipeHolder<?>> holderById = new LinkedHashMap<>();
+            for (var h : server.getRecipeManager().getRecipes()) {
+                if (h != null && h.id() != null) {
+                    holderById.put(h.id().toString().toLowerCase(Locale.ROOT), h);
+                }
+            }
+
+            List<Map<String, Object>> recipesOut = new ArrayList<>(capture.loadedRecipes().size());
+            for (RecipeRecord rec : capture.loadedRecipes()) {
+                var holder = holderById.get(rec.recipeId());
+                String serializerId = "unknown";
+                boolean isSpecial = false;
+                boolean isCustomRecipe = false;
+                if (holder != null && holder.value() != null) {
+                    var recipe = holder.value();
+                    isSpecial = recipe.isSpecial();
+                    isCustomRecipe = recipe instanceof net.minecraft.world.item.crafting.CustomRecipe;
+                    try {
+                        ResourceLocation serKey = BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
+                        serializerId = serKey == null
+                                ? recipe.getClass().getSimpleName()
+                                : serKey.toString().toLowerCase(Locale.ROOT);
+                    } catch (Throwable ignored) {
+                        serializerId = recipe.getClass().getSimpleName();
+                    }
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("recipeId", rec.recipeId());
+                row.put("namespace", rec.modNamespace());
+                row.put("recipeType", rec.recipeType());
+                row.put("serializer", serializerId);
+                row.put("isSpecial", isSpecial);
+                row.put("isCustomRecipe", isCustomRecipe);
+                row.put("supportLevel", rec.supportLevel().name());
+                row.put("unsupportedReasons", rec.unsupportedMechanics());
+
+                List<Map<String, Object>> inRows = new ArrayList<>(rec.inputs().size());
+                for (var in : rec.inputs()) {
+                    Map<String, Object> inMap = new LinkedHashMap<>();
+                    inMap.put("slotIndex", in.slotIndex());
+                    inMap.put("kind", in.kind());
+                    if (in.tagId() != null) {
+                        inMap.put("tagId", in.tagId());
+                    }
+                    inMap.put("count", in.count());
+                    inMap.put("alternativesCount", in.alternatives().size());
+                    if (!in.alternatives().isEmpty()) {
+                        inMap.put("firstAltItemId", in.alternatives().get(0).itemId());
+                    }
+                    inMap.put("customOrUnsupported", in.customOrUnsupported());
+                    if (!in.unsupportedReason().isEmpty()) {
+                        inMap.put("unsupportedReason", in.unsupportedReason());
+                    }
+                    inRows.add(inMap);
+                }
+                List<Map<String, Object>> outRows = new ArrayList<>(rec.outputs().size());
+                for (var out : rec.outputs()) {
+                    Map<String, Object> outMap = new LinkedHashMap<>();
+                    outMap.put("itemId", out.itemId());
+                    outMap.put("count", out.count());
+                    outMap.put("dynamicOrEmpty", out.dynamicOrEmpty());
+                    if (!out.components().isEmpty()) {
+                        outMap.put("components", out.components());
+                    }
+                    outRows.add(outMap);
+                }
+                Map<String, Object> extracted = new LinkedHashMap<>();
+                extracted.put("categoryLabel", rec.categoryLabel());
+                extracted.put("source", rec.source());
+                extracted.put("datapackModifiedOrAdded", rec.datapackModifiedOrAdded());
+                extracted.put("overridesVanilla", rec.overridesVanilla());
+                extracted.put("inputs", inRows);
+                extracted.put("outputs", outRows);
+                row.put("extracted", extracted);
+                recipesOut.add(row);
+            }
+
+            Map<String, Object> root = new LinkedHashMap<>();
+            root.put("baselineContract", "j3_1");
+            root.put("registeredItemCount", capture.registeredItems().size());
+            root.put("indexedTagCount", capture.tagToItemIds().size());
+            root.put("totalRecipes", recipesOut.size());
+            root.put("recipes", recipesOut);
+            Files.writeString(
+                    outPath,
+                    new com.google.gson.GsonBuilder().disableHtmlEscaping().create().toJson(root),
+                    StandardCharsets.UTF_8);
+            LOGGER.info("[ARIA_J3_1_BASELINE] Exported {} per-recipe rows to {}", recipesOut.size(), outPath);
+        } catch (Throwable ex) {
+            LOGGER.warn("Failed exporting j3_1_per_recipe_baseline.json: {}", ex.getMessage());
         }
     }
 
