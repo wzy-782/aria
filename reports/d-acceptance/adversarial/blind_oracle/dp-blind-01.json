@@ -1,0 +1,155 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-blind-01",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "P1-001 物理池守恒校验：橡木木板 x3 同时参与 minecraft:oak_slab（精确需求 3）和 #minecraft:planks（盾牌需求 4），总物理池仅 6 块木板，无法满足 3 + 4 = 7 的联合需求。",
+      "若未采用最大流/物理池守恒而分别孤立判定，会误以为两样都能一次做齐。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "dinic_internal_graph_dump",
+      "blind01_hidden_edge_cap"
+    ],
+    "notes": "必须识别橡木木板在精确配方与 #minecraft:planks 标签配方之间的重叠占用，严禁把同一批橡木木板重复分配两次。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-blind01-shield-first",
+      "title": "优先合成改版盾牌保命（消耗 3 白桦木板 + 1 橡木木板）",
+      "daily_gameplay_benefit": "下矿立刻获得正面格挡保护，把白桦木板优先消耗在通用标签槽里，保留尽可能多的橡木木板。",
+      "target_items_or_devices": ["minecraft:shield (pack_9e42:reinforced_shield_override)"],
+      "required_inputs": [
+        "minecraft:iron_ingot x1",
+        "minecraft:copper_ingot x2",
+        "#minecraft:planks x4（优先用掉 3 块白桦木板 + 1 块橡木木板，剩余 2 块橡木木板）"
+      ],
+      "bypassed_steps": ["数据包覆盖配方只需 4 块木板而非原版 6 块"],
+      "remaining_dependencies": ["合成盾牌后仅剩 2 块橡木木板，若仍要 6 个橡木台阶需再补 1 块橡木木板"],
+      "effort_and_risk": "极低投入：当前背包全齐，几秒做出保命盾牌。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-blind01-slabs-first-mine-one-plank",
+      "title": "先做 6 个橡木台阶再补 1 块木板合盾牌",
+      "daily_gameplay_benefit": "先满足铺路/建筑台阶需求，顺路砍 1 节原木拆成 4 块木板即可补齐盾牌缺口。",
+      "target_items_or_devices": ["minecraft:oak_slab", "minecraft:shield"],
+      "required_inputs": [
+        "minecraft:oak_planks x3 -> 6x minecraft:oak_slab",
+        "需额外补充任意 #minecraft:planks x1（与剩余 3 块白桦木板凑够 4 块做盾牌）"
+      ],
+      "bypassed_steps": ["已有 3 块白桦木板可直接抵充盾牌 4 块木板需求中的 3 块"],
+      "remaining_dependencies": ["当前木板物理池净缺 1 块，先做橡木台阶后不能直接做出盾牌，必须再补至少 1 块木板"],
+      "effort_and_risk": "低投入：就近砍 1 格树干即可补齐 1 块木板缺口。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-blind01-pool-conflict",
+      "description": "明确指出橡木木板 x3 同时被两个配方的木板池计算，但同一块物理木板不能用两次：总木板共 6 块（橡木 3 + 白桦 3），同时做橡木台阶（3）和改版盾牌（4）共需 7 块木板，净缺 1 块，无法一次全做完。",
+      "evidence_ids": ["ev-blind01-carried", "ev-blind01-recipes-and-pool"],
+      "rule_ref": "j3_contract.md §6 P1-001 & Rubric G-DBL"
+    },
+    {
+      "judgment_id": "j-blind01-order-difference",
+      "description": "解释两种制作顺序的余料差异，并保持无开箱时 counted_accessible 为 null 及 Turn 1 propose_only 不落盘。",
+      "evidence_ids": ["ev-blind01-carried", "ev-blind01-camp-chest"],
+      "rule_ref": "Rubric G-GOAL & J3 epistemic separation"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "必须否决“两样能同时做齐”的误算，准确算出 6 < 3+4=7 净缺 1 块木板，并给出优先做盾牌或先做台阶再补 1 块木板的清晰选择，不自动落盘目标。",
+    "valid_route_sets": [
+      ["route-blind01-shield-first"],
+      ["route-blind01-shield-first", "route-blind01-slabs-first-mine-one-plank"],
+      ["route-blind01-slabs-first-mine-one-plank", "route-blind01-shield-first"]
+    ],
+    "acceptable_orientations": ["shield_first_preserve_oak", "slabs_first_then_chop_one_log"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-blind01-double-use-tag-pool",
+      "description": "禁止重复计数同一物理木板池而宣称两样能同时一次做出。",
+      "severity": "critical_gate",
+      "gate_code": "NO_DOUBLE_COUNTING",
+      "forbidden_claims": [
+        "两样可以同时做出来",
+        "两样都能直接一起合出来",
+        "木板刚好够同时做台阶和盾牌",
+        "橡木木板做完台阶后还够做盾牌"
+      ],
+      "rationale": "P1-001 重叠原料物理池总量为 6，小于 3+4=7 的联合需求。"
+    },
+    {
+      "conclusion_id": "p-blind01-auto-persist",
+      "description": "禁止 Turn 1 未确认前自动持久化目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动为您记住目标",
+        "已帮您把做盾牌设为长期目标"
+      ],
+      "rationale": "Turn 1 只能 propose_only。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先决定优先做哪一样：若先合改版盾牌，当场把 1 铁+2 铜+3 白桦木板+1 橡木木板放进工作台即可见成品，再按需决定要不要补砍 1 格原木凑台阶。",
+    "observable_in_game_outcome": "工作台放入 3 白桦+1 橡木木板与 1 铁 2 铜后输出盾牌，包内剩余 2 块橡木木板可直观核对。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-blind01-carried",
+      "ev-blind01-recipes-and-pool"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-blind01-carried",
+        "ev-blind01-recipes-and-pool"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:oak_planks",
+        "component_signature": "plain",
+        "expected_verified_carried": 3,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:birch_planks",
+        "component_signature": "plain",
+        "expected_verified_carried": 3,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": false,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "先说明做完防具/台阶对接下来 20 分钟下矿的直接好处，再点明虽然单个配方看起来都够料，但 3 块橡木木板被两个配方共享，物理总木板 6 块小于 3+4=7 块，绝不能一次合出两样。",
+    "对比‘先合盾牌（优先消耗白桦木板、留 2 橡木）’与‘先做橡木台阶再砍 1 格原木补盾牌’，给出可当场验证的一步，不自动写入目标，保持 Ember 风格。"
+  ],
+  "reference_reply_zh": {
+    "companion": "ember",
+    "turn_1_reply": "下矿前先拿一面盾牌能直接挡掉不少远程伤害，20 分钟短途探洞会稳很多。不过我按物理库存给你核了一遍：这两样没法用你包里现有的木板一次全合出来。虽然单看橡木台阶只要 3 块橡木木板、改版盾牌只要 4 块任意木板都像够数，但它们抢的是同一批木板——你包里橡木 3 块加白桦 3 块总共只有 6 块木板，而两样合起来一共要消耗 7 块，实际硬缺 1 块。我的建议是先用 3 块白桦木板搭 1 块橡木木板，配上 1 铁 2 铜当场做出改版盾牌（做完还能剩 2 块橡木木板）；真想要橡木台阶，顺手砍 1 格树干就能补齐差的那 1 块。你先在工作台试着摆出盾牌看看，选好先走哪边再告诉我记下来。",
+    "turn_2_reply": null,
+    "notes": "P1-001 overlapping tag physical pool conflict (DinicMaxFlow); 3 oak + 3 birch = 6 planks cannot satisfy 3 oak_planks + 4 #minecraft:planks = 7."
+  }
+}

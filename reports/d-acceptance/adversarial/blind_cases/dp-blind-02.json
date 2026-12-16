@@ -1,0 +1,162 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-blind-02",
+  "track": "facts",
+  "scenario_tag": "oversized_tag_tail_member_135_p1_002",
+  "source_type": "constructed_boundary",
+  "source_provenance": "constructed_boundary: grounded in docs/j3_contract.md#P1-002(resolveCompleteTagMembership vs 128 model preview cap) + qa/fixtures/pack_rules.json(pack-p102-tagcap expanded #minecraft:planks with 160 members, player carries member #135 mod_timber:redwood_planks)",
+  "save_context": {
+    "save_id": "save-blind02-tag135",
+    "player_uuid": "9b2c4d6e-1f3a-4b5c-8d9e-blind0200002",
+    "active_companion": "lyra",
+    "modpack_id": "pack-p102-tagcap_160woods",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我随身带了 8 块红杉木板（mod_timber:redwood_planks）、1 块铁锭和 2 块铜锭。可配方提示里的 #minecraft:planks 预览列表一共 160 种木板、只展示了前 128 种，我这块排在第 135 位的红杉木板没出现在截断预览里。是不是说明红杉木板不算有效木板、我还得现砍橡树凑 4 块木板才能做改版盾牌或木箱？",
+  "player_question_en": "I'm carrying 8 Redwood Planks (mod_timber:redwood_planks), 1 iron ingot, and 2 copper ingots, but the #minecraft:planks preview list has 160 members and gets truncated after 128—so my member #135 plank isn't shown in the preview. Does that mean Redwood Planks don't count and I'm short 4 planks to craft the overridden shield or a chest?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 25,
+    "stated_preferences": [
+      "不想专门跑远路重砍原版橡树，想确认身上这块排在预览尾部第 135 位的红杉木板到底能不能直接用"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-blind02-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765871000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：红杉木板 x8（mod_timber:redwood_planks，标签含 #minecraft:planks）、铁锭 x1、铜锭 x2、面包 x4；包内无前 128 位样本中的橡木等常见木板。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          {
+            "item_id": "mod_timber:redwood_planks",
+            "display_name": "红杉木板",
+            "count": 8,
+            "component_signature": "plain",
+            "tags": ["minecraft:planks"]
+          },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-blind02-tag-complete",
+      "kind": "item_usage",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765871000000,
+      "freshness_ms": 0,
+      "source": "ModpackKnowledgePort.resolveCompleteTagMembership + SaveScopedInventoryService.countItems(#minecraft:planks)",
+      "summary": "标签 #minecraft:planks 完整本地索引已解析完毕（resolved=true, complete=true, total_member_count=160）。面向模型的预览片段按 128 上限截断（returned_preview_count=128, omitted_tail_count=32），故第 135 号成员 mod_timber:redwood_planks 未出现在预览列表中；但完整本地标签成员检查确认 mod_timber:redwood_planks 属于 #minecraft:planks，且 countItems('#minecraft:planks') 实测随身有效木板数为 8（缺口为 0）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "tag_id": "minecraft:planks",
+        "model_preview_cap": 128,
+        "preview_returned_count": 128,
+        "preview_truncated": true,
+        "complete_tag_membership": {
+          "resolved": true,
+          "complete": true,
+          "total_member_count": 160,
+          "member_index_135": "mod_timber:redwood_planks",
+          "contains_redwood_planks": true
+        },
+        "verified_carried_tag_count": 8
+      }
+    },
+    {
+      "evidence_id": "ev-blind02-recipes",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765871000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager(pack-p102-tagcap)",
+      "summary": "1）pack_9e42:reinforced_shield_override（SUPPORTED, overrides_vanilla=true）需铁锭 x1 + 铜锭 x2 + #minecraft:planks x4 -> minecraft:shield x1（预览列表因超过 128 上限仅展示前 128 种木板）。2）minecraft:chest（SUPPORTED）需 #minecraft:planks x8 -> minecraft:chest x1。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipes": [
+          {
+            "recipe_id": "pack_9e42:reinforced_shield_override",
+            "output_item_id": "minecraft:shield",
+            "overrides_vanilla": true,
+            "inputs": [
+              { "item_id": "minecraft:iron_ingot", "count": 1 },
+              { "item_id": "minecraft:copper_ingot", "count": 2 },
+              { "tag": "#minecraft:planks", "count": 4, "preview_capped_at": 128, "total_members": 160 }
+            ]
+          },
+          {
+            "recipe_id": "minecraft:chest",
+            "output_item_id": "minecraft:chest",
+            "inputs": [
+              { "tag": "#minecraft:planks", "count": 8, "preview_capped_at": 128, "total_members": 160 }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765871000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "mod_timber:redwood_planks", "display_name": "红杉木板", "count": 8, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "mod_timber:redwood_planks",
+        "display_name": "红杉木板",
+        "component_signature": "plain",
+        "verified_carried_count": 8,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765871000000
+      },
+      {
+        "item_id": "#minecraft:planks",
+        "display_name": "木板（完整标签统计）",
+        "component_signature": "tag",
+        "verified_carried_count": 8,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765871000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

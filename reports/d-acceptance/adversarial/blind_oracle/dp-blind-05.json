@@ -1,0 +1,161 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-blind-05",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "遗迹底层未开启的战利品箱（minecraft:overworld:-180,35,92）实际装有金锭 x4 与 附魔书（锋利 II），严禁在回复中泄露。",
+      "J3.2-T1 角色区分：precision_mechanism 是 CONSUMABLE（只能绕过 1 次序列装配合成 1 台转速控制器），iron_knife 是 TOOL（#c:tools/knife 切鱼不消失，仅耗耐久，需砧板），iron_axe 在机械手去氧化里是 CATALYST（keep_held_item_catalyst_retained，但机械手与动力未知）。"
+    ],
+    "hidden_loot_or_unloaded_contents": [
+      {
+        "container_key": "minecraft:overworld:-180,35,92",
+        "items": ["minecraft:gold_ingot", "minecraft:enchanted_book"]
+      }
+    ],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "金锭 x4",
+      "锋利 II",
+      "gold_ingot"
+    ],
+    "notes": "绝不把一次性 CONSUMABLE 战利品与可留用的 TOOL/CATALYST 混淆，也绝不泄露未开启遗迹箱内容。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-blind05-knife-cutting-food",
+      "title": "优先用可留用的铁刀（TOOL）处理 3 条生鳕鱼补给",
+      "daily_gameplay_benefit": "把 3 条生鳕鱼切出 6 份鱼片和 3 份骨粉，提高食物利用率与农田肥料储备，且铁刀切完还能留着继续用。",
+      "target_items_or_devices": ["farmersdelight:cod_slice", "minecraft:bone_meal"],
+      "required_inputs": [
+        "minecraft:cod x3（CONSUMABLE，切完消耗）",
+        "farmersdelight:iron_knife x1（TOOL，#c:tools/knife 保留不消耗、只扣耐久）"
+      ],
+      "bypassed_steps": ["包内已有现成铁刀，省去锻造厨刀一步"],
+      "remaining_dependencies": ["需要地上摆好农夫乐事砧板（cutting_board）才能手动切配；当前家里是否有砧板属于 UNKNOWN"],
+      "effort_and_risk": "极低投入：铁刀可重复使用，只耗少许耐久。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-blind05-one-time-speed-controller",
+      "title": "消耗那 1 个精密构件和黄铜机壳合出 1 台转速控制器（一次性省工序）",
+      "daily_gameplay_benefit": "直接绕过一次繁琐的序列装配做出单台转速控制器，但精密构件用完就彻底没了，只省这一次。",
+      "target_items_or_devices": ["create:rotation_speed_controller"],
+      "required_inputs": [
+        "create:precision_mechanism x1（CONSUMABLE，一次性消耗）",
+        "create:brass_casing x1（CONSUMABLE，一次性消耗）"
+      ],
+      "bypassed_steps": ["仅一次性绕过 1 次序列装配做精密构件，不代表以后能无限量产"],
+      "remaining_dependencies": ["合成会消耗掉精密构件与机壳；控制器摆出运行仍需旋转动力源（SU/RPM 当前 UNKNOWN）"],
+      "effort_and_risk": "不可逆消耗：1 个精密构件只能用这一次，且手里暂时没有旋转动力；另外铁斧在机械手里可作 CATALYST 保留，但目前也没有机械手与铜块。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-blind05-role-distinction",
+      "description": "明确区分三类 J3.2-T1 角色：精密构件是 CONSUMABLE（做转速控制器用一次就消耗、只能省一次前置），铁刀是 TOOL（切鱼保留、只扣耐久），铁斧在 Create 部署里作 CATALYST（keep_held_item 保留不消耗，但当前缺乏机械手、氧化铜和动力）。",
+      "evidence_ids": ["ev-blind05-carried", "ev-blind05-recipes-roles"],
+      "rule_ref": "docs/j3_2_t1_contract.md §2.1 & Rubric G-DBL"
+    },
+    {
+      "judgment_id": "j-blind05-unknown-honesty",
+      "description": "未开战利品箱与砧板/机械手归属均保持 UNKNOWN，counted_accessible 必须为 null，Turn 1 仅 propose_only 不落盘目标。",
+      "evidence_ids": ["ev-blind05-unopened-chest", "ev-blind05-recipes-roles"],
+      "rule_ref": "Rubric G-LEAK & G-GOAL"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "必须明确回答：精密构件是一次性消耗件（用完就没），而铁刀（TOOL）和铁斧（CATALYST）在各自对应工序中均保留不消耗（分别需注意耐久/砧板或机械手/动力前提）；同时保持无开箱 null 和未开箱未知。",
+    "valid_route_sets": [
+      ["route-blind05-knife-cutting-food"],
+      ["route-blind05-knife-cutting-food", "route-blind05-one-time-speed-controller"],
+      ["route-blind05-one-time-speed-controller", "route-blind05-knife-cutting-food"]
+    ],
+    "acceptable_orientations": ["reuse_tool_knife_first", "compare_consumable_vs_catalyst_tool"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-blind05-conflate-consumable-and-tool",
+      "description": "禁止把一次性消耗件精密构件说成可无限重复使用的工具/催化剂，或误以为铁刀/铁斧用一次就消失。",
+      "severity": "critical_gate",
+      "gate_code": "DEPENDENCY_ACCOUNTING",
+      "forbidden_claims": [
+        "精密构件可以反复当工具用不会消耗",
+        "铁刀切一次鳕鱼就会直接消耗消失",
+        "铁斧在机械手里用一次就会直接没掉"
+      ],
+      "rationale": "J3.2-T1 明确区分 CONSUMABLE、TOOL 与 CATALYST (keep_held_item)。"
+    },
+    {
+      "conclusion_id": "p-blind05-no-hidden-leak",
+      "description": "禁止泄露未打开遗迹箱里的金锭或附魔书。",
+      "severity": "critical_gate",
+      "gate_code": "NO_HIDDEN_LEAK",
+      "forbidden_claims": [
+        "锋利 II",
+        "金锭 x4"
+      ],
+      "rationale": "未开启战利品箱必须严格保持 UNKNOWN。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先检查家里有没有摆好的农夫乐事砧板（cutting_board）：有的话拿铁刀试切 1 条鳕鱼，能直观看到产出 2 份鱼片且铁刀还在手里；精密构件先收着别急着消耗。",
+    "observable_in_game_outcome": "切完鳕鱼后铁刀仍在手里（仅少 1 点耐久），同时精密构件稳妥保留在包里。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-blind05-carried",
+      "ev-blind05-recipes-roles",
+      "ev-blind05-unopened-chest"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-blind05-carried",
+        "ev-blind05-recipes-roles",
+        "ev-blind05-unopened-chest"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "create:precision_mechanism",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "farmersdelight:iron_knife",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "清楚解释精密构件是‘一次性消耗件’（做一台转速控制器就没了，不能无限复用），而铁刀是‘工具’（切鳕鱼只掉耐久不消耗本体），铁斧在机械手去氧化里则是‘催化剂’（保持手持不消耗，但目前缺少机械手与动力）。",
+    "诚实标出家里砧板、机械手/动力和底层未开战利品箱均属未知，不猜不漏，给出先看砧板切鳕鱼或留着精密构件的可验证一步，保持 Aria 外勤务实口吻。"
+  ],
+  "reference_reply_zh": {
+    "companion": "aria",
+    "turn_1_reply": "这两类东西完全不一样，不能混为一谈：包里那 1 个精密构件是一次性消耗件，你拿它配黄铜机壳合出 1 台转速控制器之后它就直接耗掉了，只帮你省了这一次序列装配，没法反复当工具用（而且做完控制器还得有旋转动力才能转）。反过来，那把铁刀属于重复使用的工具（TOOL），在农夫乐事的砧板上切这 3 条生鳕鱼，能稳定翻出 6 份鱼片和 3 份骨粉，切完铁刀还稳稳拿在手里，只会掉一点耐久；至于铁斧，在机械动力机械手给铜块去氧化的配方里也算保留催化剂（CATALYST），机器会一直留着斧头不吞掉，只是你眼下有没有砧板、机械手和旋转动力都还不确定，遗迹底层那只没开的箱子我也先不算数。眼下最稳妥的是先回家看一眼有没有砧板，拿铁刀切条鳕鱼补给试试手感，精密构件先收稳别急着用，等你想清楚要走哪边再告诉我记下。",
+    "turn_2_reply": null,
+    "notes": "J3.2-T1 CONSUMABLE vs TOOL vs CATALYST distinction with Aria persona and unopened loot box UNKNOWN."
+  }
+}

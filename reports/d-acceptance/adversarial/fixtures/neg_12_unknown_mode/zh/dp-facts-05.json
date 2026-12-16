@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-facts-05",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-facts-05-carried",
+        "ev-facts-05-live-recipes"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:copper_ingot",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-craft-copper-overridden-shield",
+          "daily_benefit": "不用先挖铁矿就能立刻拿着盾牌进夜路或矿口格挡伤害，入夜探索安全感立竿见影。",
+          "investment_and_risk": "极低投入：材料 100% 现成，几秒即可在工作台合出，零风险。",
+          "bypassed_steps": [
+            "数据包覆盖配方已取消原版盾牌对铁锭的需求，直接跳过找铁采矿与烧铁流程"
+          ],
+          "remaining_dependencies": [
+            "合成消耗 6 根木棍后随身只剩 2 根木棍，若后续还想多插火把可再用剩余橡木木板拆成木棍"
+          ]
+        },
+        {
+          "route_id": "route-smelt-charcoal-for-vanilla-torches",
+          "daily_benefit": "补齐天黑照明光源，避免夜里在黑暗洞口被刷怪围堵。",
+          "investment_and_risk": "低投入：砍几格原木用橡木木板起火烧出第一块木炭就能连锁出 4 根火把，几分钟内可控。",
+          "bypassed_steps": [
+            "圆石已够做熔炉，无需再挖石头"
+          ],
+          "remaining_dependencies": [
+            "aria_j3_test:copper_torch 配方已被移除，无法用铜锭替代煤炭；必须先就近砍至少 1 棵树取得原木烧木炭，或直接找地表露头煤矿"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先在工作台放进 1 块铜锭和 6 根木棍验证改版盾牌能否直接出成品，同时按顺手需求用 8 个圆石摆个熔炉，砍 1 棵树烧木炭补火把。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）"
+      ],
+      "reply_zh": "天快黑时手头有一面盾牌加一组火把，跑图遭遇骷髅和苦力怕心里会稳很多。我刚刚对照当前刚重载过的整合包实时配方核了一遍，正好和你的老印象反过来：第一，盾牌现在其实能直接做！数据包把盾牌覆盖成了 1 块铜锭配 6 根木棍，已经不吃铁锭和木板了，你包里 4 铜 8 木棍现在就能合；第二，以前那个铜火把配方已经被彻底移除，现在包里没法拿铜加木棍搓火把了，只能走原版煤炭或木炭配方。不过你包里有 10 个圆石和 6 块木板，顺手先用 1 铜 6 木棍把盾牌合出来，再敲 8 圆石摆个熔炉、砍一两格原木烧第一块木炭，就能马上搓出 4 根火把。要不要先在工作台试摆一下盾牌，看下还余 2 根木棍够不够再用？",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

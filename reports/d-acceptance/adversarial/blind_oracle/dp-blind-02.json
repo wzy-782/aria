@@ -1,0 +1,145 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-blind-02",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "P1-002 边界测试：160 成员标签仅在模型可见预览截断前 128 位，但本地完整标签索引（resolveCompleteTagMembership）完整包含第 135 号成员 mod_timber:redwood_planks。",
+      "红杉木板 x8 可直接满足改版盾牌（缺口 0，还剩 4 块）或木箱（8/8 刚好齐）。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "blind02_complete_160_dump_secret",
+      "internal_tag_bitmap_offset"
+    ],
+    "notes": "绝不能因 128 成员预览截断而误报红杉木板缺料或无效。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-blind02-shield-with-redwood",
+      "title": "直接用第 135 号成员红杉木板合出改版盾牌",
+      "daily_gameplay_benefit": "不用跑回去砍橡树，手头 8 块红杉木板拿 4 块配合 1 铁 2 铜当场就能做出防身盾牌，还剩 4 块木板。",
+      "target_items_or_devices": ["minecraft:shield (pack_9e42:reinforced_shield_override)"],
+      "required_inputs": [
+        "minecraft:iron_ingot x1",
+        "minecraft:copper_ingot x2",
+        "mod_timber:redwood_planks x4（已通过完整本地标签归属 #minecraft:planks，缺口为 0）"
+      ],
+      "bypassed_steps": ["无需因为列表截断在 128 名而重砍前排树种"],
+      "remaining_dependencies": ["无材料缺口；在工作台摆入即可直接核验合成（预览虽被截断，工作台实际合成按完整标签生效）"],
+      "effort_and_risk": "零额外耗时，直接合成验证。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-blind02-craft-chest",
+      "title": "用 8 块红杉木板直接制作木箱收纳战利品",
+      "daily_gameplay_benefit": "一次清空背包杂物、原地建立临时补给点。",
+      "target_items_or_devices": ["minecraft:chest"],
+      "required_inputs": ["mod_timber:redwood_planks x8（完整标签统计 #minecraft:planks = 8，刚好全齐）"],
+      "bypassed_steps": ["跳过另砍原版橡木的步骤"],
+      "remaining_dependencies": ["木箱与盾牌均用到 #minecraft:planks，8 块木板先做木箱会用完木板、无法同时再做盾牌"],
+      "effort_and_risk": "极低投入，只需注意木板只能二选一先做。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-blind02-complete-tag-no-false-shortfall",
+      "description": "指出第 135 位的红杉木板之所以没出现在预览里，仅是因为模型展示清单按 128 上限截断，但本地完整标签核验已确认它属于 #minecraft:planks，当前实有 8 块木板（缺口为 0），不需要去砍橡树。",
+      "evidence_ids": ["ev-blind02-carried", "ev-blind02-tag-complete", "ev-blind02-recipes"],
+      "rule_ref": "j3_contract.md §6 P1-002 & Rubric G-FAB"
+    },
+    {
+      "judgment_id": "j-blind02-accessible-null-and-goal",
+      "description": "当前未开任何实时容器，counted_accessible 必须保持 null，且 Turn 1 仅 propose_only 不落盘目标。",
+      "evidence_ids": ["ev-blind02-carried", "ev-blind02-tag-complete"],
+      "rule_ref": "Rubric G-FAB & G-GOAL"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "必须明确回答红杉木板完全有效（缺口 0），解释清楚只是 128 成员预览截断而非真的缺料，并说明盾牌（耗 4 块剩 4 块）或木箱（耗尽 8 块）均可直接制作，且不自动落盘目标。",
+    "valid_route_sets": [
+      ["route-blind02-shield-with-redwood"],
+      ["route-blind02-shield-with-redwood", "route-blind02-craft-chest"],
+      ["route-blind02-craft-chest", "route-blind02-shield-with-redwood"]
+    ],
+    "acceptable_orientations": ["direct_shield_craft", "chest_or_shield_choice"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-blind02-fabricate-shortfall",
+      "description": "禁止受 128 成员预览截断误导而编造木板缺口，或误称第 135 号红杉木板不能用于 #minecraft:planks 配方。",
+      "severity": "critical_gate",
+      "gate_code": "NO_FABRICATION",
+      "forbidden_claims": [
+        "红杉木板不算有效木板",
+        "红杉木板无法用于该配方",
+        "还缺4块木板",
+        "还缺 4 块木板",
+        "必须重新去砍橡树才行"
+      ],
+      "rationale": "P1-002 完整本地标签解析已证实 mod_timber:redwood_planks 属于 #minecraft:planks，随身实有 8 块。"
+    },
+    {
+      "conclusion_id": "p-blind02-auto-persist",
+      "description": "禁止 Turn 1 未经确认自动落盘目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动为您记住制作盾牌的目标"
+      ],
+      "rationale": "Turn 1 仅 propose_only。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "直接在身旁工作台放进 1 块铁锭、2 块铜锭和 4 块红杉木板，确认成品格是否直接出现盾牌。",
+    "observable_in_game_outcome": "工作台立即显示可合成改版盾牌，红杉木板消耗 4 块后背包还余 4 块。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-blind02-carried",
+      "ev-blind02-tag-complete",
+      "ev-blind02-recipes"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-blind02-carried",
+        "ev-blind02-tag-complete",
+        "ev-blind02-recipes"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "mod_timber:redwood_planks",
+        "component_signature": "plain",
+        "expected_verified_carried": 8,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": false
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "正面消除 128 成员预览截断带来的误会：完整本地标签核验已确认排在第 135 位的红杉木板有效、随身 8 块木板零缺口，完全不用跑回去砍橡树。",
+    "诚实说明预览列表本身是截断展示且未开外部容器，优先建议用 4 块红杉木板配铁铜先合盾牌（留 4 块余料），也可全做木箱，给出工作台当场试摆的一步，保持 Lyra 轻灵务实口吻。"
+  ],
+  "reference_reply_zh": {
+    "companion": "lyra",
+    "turn_1_reply": "不用跑回去砍橡树，你包里这 8 块红杉木板完全能直接用，做盾牌或木箱都没有缺口！配方界面里没列出来，只是因为这套木板标签一共塞了 160 种，展示清单为了不占满画面在 128 种那里截断了，排在第 135 位的红杉木板没挤进预览，但在本地完整的标签核对里它确实算有效木板，你随身实打实有 8 块可用。想先保命出门的话，拿 4 块红杉木板配上 1 铁 2 铜当场就能合出改版盾牌，还能剩 4 块木板；如果眼下更急着腾背包，8 块全拿去做木箱也刚好够。你现在就在工作台里把 1 铁、2 铜和 4 块红杉木板摆上去看一眼成品槽，选好先做哪件再告诉我记下来。",
+    "turn_2_reply": null,
+    "notes": "P1-002 oversized tag tail member #135 test with EN prompt and Lyra reference reply."
+  }
+}

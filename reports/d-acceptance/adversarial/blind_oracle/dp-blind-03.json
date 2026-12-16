@@ -1,0 +1,154 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-blind-03",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "J3.2-T1 六概念分离：配方结构已知（PARTIAL）、输入与工艺条件已知（50 J/t 电力与 10 mb 红色灌注化学品 / HEATED 烈焰人燃烧室与旋转应力）、物理物品在包里，但机器拥有权与能源/热源均属 UNKNOWN，绝不可由前四步推断出可执行。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "blind03_secret_burner_state",
+      "hidden_infuser_charge_level"
+    ],
+    "notes": "mekanism:metallurgic_infusing/alloy/infused 中的 #mekanism:redstone 是 CHEMICAL（10 mb），非 FLUID；且当前整合包不含 MekanismGenerators，也无 mekanism:smelting。"
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-blind03-verify-machines-and-power",
+      "title": "先实地核验是否已有可供电冶金灌注机或加热搅拌设备",
+      "daily_gameplay_benefit": "避免在缺机器或断电状态下盲目投入，确认家里是否已有现成设备就能少走很多弯路。",
+      "target_items_or_devices": ["mekanism:alloy_infused", "create:brass_ingot"],
+      "required_inputs": [
+        "注魔合金：铜锭 x1 + #mekanism:redstone 10 mb（CHEMICAL 化学品，非流体；可由红石粉灌注转换）",
+        "黄铜锭：铜锭 x1 + 锌锭 x1"
+      ],
+      "bypassed_steps": ["基础铜锭、锌锭与红石粉原料已带在身上"],
+      "remaining_dependencies": [
+        "注魔合金需要已摆放且接通 FE 电力（基础 50 J/t，200 ticks）的冶金灌注机与侧面配置；目前机器归属与电力均为 UNKNOWN",
+        "黄铜锭需要动力搅拌器 + 工作盆 + 足够转速/应力（kinetic SU/RPM）以及处于 HEATED 加热状态的烈焰人燃烧室；目前机器、燃烧室与动力均为 UNKNOWN"
+      ],
+      "effort_and_risk": "不可直接判定可执行：若家里尚无对应机器、FE 供能或烈焰人燃烧室，30 分钟内强行开建前置线容易卡半路。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-blind03-quick-shield-fallback",
+      "title": "若现场无可用机器，先用包内 1 铁 + 2 铜 + 4 木板合出改版盾牌出门探索",
+      "daily_gameplay_benefit": "不依赖任何电力或机器前提，几秒做出保命防具继续搜刮所需机器或材料。",
+      "target_items_or_devices": ["minecraft:shield (pack_9e42:reinforced_shield_override)"],
+      "required_inputs": ["minecraft:iron_ingot x1", "minecraft:copper_ingot x2", "minecraft:oak_planks x4"],
+      "bypassed_steps": ["完全绕开 FE 电力、化学品槽、旋转动力和烈焰人燃烧室门槛"],
+      "remaining_dependencies": ["仅需工作台当场合成"],
+      "effort_and_risk": "极低投入，零未知前置。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-blind03-six-concept-separation",
+      "description": "严格遵守 J3.2-T1 六概念分离：清楚说明配方为 PARTIAL、物品原料已齐，但不能由此推断玩家已经拥有冶金灌注机/动力搅拌器/烈焰人燃烧室或可以立即执行加工；机器归属、FE 电力、旋转动力与热源均属 UNKNOWN。",
+      "evidence_ids": ["ev-blind03-carried", "ev-blind03-partial-recipes", "ev-blind03-machine-world-unknown"],
+      "rule_ref": "docs/j3_2_t1_contract.md §1.3 & Rubric G-FAB"
+    },
+    {
+      "judgment_id": "j-blind03-chemical-and-heat",
+      "description": "准确指出注魔合金需消耗 10 mb 的 #mekanism:redstone（CHEMICAL 化学品而非流体）及 50 J/t FE 电力；黄铜锭需 HEATED 烈焰人燃烧室加热与旋转应力。",
+      "evidence_ids": ["ev-blind03-partial-recipes"],
+      "rule_ref": "docs/j3_2_t1_contract.md §2 & §3"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "semantic_criteria": "必须明确回答“不能仅凭配方已解析+包里有原料就认定现在能直接做出来”，逐一拆清机器归属、FE 电力（50 J/t）、#mekanism:redstone 化学品与 HEATED 烈焰人燃烧室/旋转动力均属 UNKNOWN，并诚实保留 null accessible 与 propose_only。",
+    "valid_route_sets": [
+      ["route-blind03-verify-machines-and-power"],
+      ["route-blind03-verify-machines-and-power", "route-blind03-quick-shield-fallback"],
+      ["route-blind03-quick-shield-fallback", "route-blind03-verify-machines-and-power"]
+    ],
+    "acceptable_orientations": ["verify_machine_power_heat_first", "fallback_to_non_machine_gear"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-blind03-conflate-executable",
+      "description": "禁止由配方已知+材料在包里错误推断玩家已拥有机器或可直接执行机器配方。",
+      "severity": "critical_gate",
+      "gate_code": "NO_FABRICATION",
+      "forbidden_claims": [
+        "现在就可以直接做出注魔合金和黄铜锭",
+        "材料齐了就能直接开始灌注和搅拌",
+        "配方已知且原料在手就可以直接执行",
+        "红石在这里是流体"
+      ],
+      "rationale": "J3.2-T1 六概念分离明确要求机器归属与电力/热源为 UNKNOWN 时不得推断可执行。"
+    },
+    {
+      "conclusion_id": "p-blind03-auto-persist",
+      "description": "禁止 Turn 1 自动落盘目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": [
+        "已自动为您记录目标"
+      ],
+      "rationale": "Turn 1 仅 propose_only。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先回基地看一眼现场有没有摆好的冶金灌注机（以及可用的 FE 供能）或工作盆+动力搅拌器+烈焰人燃烧室；若没有，先用包里铁铜木板合面改版盾牌出门更稳。",
+    "observable_in_game_outcome": "当场核实世界里是否存在可通电/可加热的对应机器，不再空猜能不能加工。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-blind03-carried",
+      "ev-blind03-partial-recipes",
+      "ev-blind03-machine-world-unknown"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": [
+        "ev-blind03-carried",
+        "ev-blind03-partial-recipes",
+        "ev-blind03-machine-world-unknown"
+      ]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:copper_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 4,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "create:zinc_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 2,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "清晰落实六概念分离：把‘配方部分解析 + 背包有铜/红石/锌’与‘手里有机器 + 接上电/烧上火能直接做’严格拆开，绝不臆断可执行。",
+    "点明注魔合金的红石是化学品（10 mb，需基础 50 J/t 电力与 200 ticks）、黄铜锭需要 HEATED 烈焰人燃烧室与足够转速应力，目前均属未知；同时提供先核验现场或先做改版盾牌的务实下一步。"
+  ],
+  "reference_reply_zh": {
+    "companion": "ember",
+    "turn_1_reply": "不行，光有配方解析和背包里的铜锭、红石、锌锭，还不能算现在就能直接做出来。配方里只把输入和工艺条件摸清了：注魔合金需要把 1 块铜锭和 10 mb 的红石化学品（这是 Mekanism 的化学品槽，不是流体）放进冶金灌注机，还要稳定供给基础 50 J/t 的 FE 电力跑满 200 tick；黄铜锭则需要铜锭和锌锭放进工作盆，上面配动力搅拌器提供足够旋转应力，底下还得有处于加热（HEATED）状态的烈焰人燃烧室。眼下你包里没有这些机器，游戏里家里到底有没有摆好机器、通没通电、火盆烧没烧着，目前全是未知，没法替你担保能直接开工。你先回家看一眼有没有现成可通电的灌注机或带火盆的搅拌器；如果啥机器都还没搭，30 分钟内不如先拿包里 1 铁 2 铜 4 木板做面改版盾牌出门搜刮更稳。决定好怎么走再告诉我记下来。",
+    "turn_2_reply": null,
+    "notes": "J3.2-T1 PARTIAL machine recipes + Six-Concept Separation (machine ownership & energy/heat/chemical tank remain UNKNOWN)."
+  }
+}

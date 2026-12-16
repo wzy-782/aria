@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-loot-04",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-loot04-carried-equip",
+        "ev-loot04-chest-spare",
+        "ev-loot04-recipes-interfaces",
+        "ev-loot04-world-machines"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:wrench",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:shaft",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 2,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-separate-kinetic-and-fe-checks",
+          "daily_benefit": "一次分清两种模组机器各自的脾气后，以后拿回来无论 Create 机械还是 Mekanism 电器都不会白摆白接、反复拆装返工。",
+          "investment_and_risk": "低到中等投入、低返工风险：先看清接口再动工，避免把传动杆硬怼进富集仓或者死等电线带压机。",
+          "bypassed_steps": [
+            "两台机器与置物台本体均已造好并落地，手头也已有传动杆、齿轮和扳手可供调整"
+          ],
+          "remaining_dependencies": [
+            "Create 动力辊压机吃旋转应力，Mekanism 富集仓吃 FE 电力，两者接口不通用，一根线或一根轴带不动两台",
+            "当前未观测到现成动力源或持续发电机；同时两台机器在现场的方块朝向与富集仓侧面配置均为未知，必须由玩家实机查看界面或旋转调整"
+          ]
+        },
+        {
+          "route_id": "route-test-create-press-first",
+          "daily_benefit": "更快把手头的铁锭、铜锭压成板材做日常修补和轻量零件，不用一上来同时摸索两套接口规则。",
+          "investment_and_risk": "低投入：只需专注单一动力系统，唯一限制是当前箱内未见现成动力发生器，需补手摇曲柄或水车。",
+          "bypassed_steps": [
+            "绕过 Mekanism 侧面配置与 FE 电力门槛"
+          ],
+          "remaining_dependencies": [
+            "仍需旋转动力源（kinetic_energy），并用扳手确认/旋转辊压机转轴孔朝向"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "右键打开富集仓界面看一眼侧面配置（Side Config）里各面颜色，再用手里扳手围绕动力辊压机绕一圈确认转轴孔朝哪边。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：block_facing_and_side_config_not_captured",
+        "受限或未完整状态：recipe_record"
+      ],
+      "reply_zh": "先看能给日常游玩带来的改善：一次分清两种模组机器各自的脾气后，以后拿回来无论 Create 机械还是 Mekanism 电器都不会白摆白接、反复拆装返工。投入与风险方面：低到中等投入、低返工风险：先看清接口再动工，避免把传动杆硬怼进富集仓或者死等电线带压机。下一步可以先试试：右键打开富集仓界面看一眼侧面配置（Side Config）里各面颜色，再用手里扳手围绕动力辊压机绕一圈确认转轴孔朝哪边。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

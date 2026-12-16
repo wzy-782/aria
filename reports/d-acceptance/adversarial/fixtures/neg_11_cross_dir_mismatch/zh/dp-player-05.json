@@ -1,0 +1,102 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-05",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p05-carried",
+        "ev-p05-workshop-chest",
+        "ev-p05-recipes",
+        "ev-p05-unopened-crate"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-single-press-with-manual-feed",
+          "daily_benefit": "能把铁锭、铜锭压成后续做 Create 工具与零件必备的金属板，只占门口两格位置，不用铺整条流水线。",
+          "investment_and_risk": "中低投入：机器和台子都齐了，只差补一个简单摇把或水车就能先手动压出第一批金属板。",
+          "bypassed_steps": [
+            "绕过了辊压机与置物台两件核心设备的制作成本"
+          ],
+          "remaining_dependencies": [
+            "尚缺外接旋转动力（手摇曲柄或水车），且具体应力与转速数值本地未展开",
+            "没有传送带或漏斗时，放锭、等压好、取走金属板都需人工手动完成",
+            "工棚木箱为5分钟前历史快照，需开箱确认设备仍在"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先打开工棚木箱确认动力辊压机、置物台与安山合金还在，顺便在 JEI 查一眼手摇曲柄或水车需要几块木板。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "把动力辊压机和置物台架起来，你就能直接把铁锭、铜锭压成金属板，以后要做机械动力里的小工具和零件就不用干瞪眼了，还只占门口两格空地。这两件现成设备直接省下了造机子的成本，不过眼下箱子 5 分钟前的记录里没有手摇曲柄或水车——得先补一个能带动它转起来的部件它才砸得下来，而且外侧那只没开过的箱子里有啥我也算不到。你先去开一下工棚木箱看看机器还在不在，顺手在 JEI 查一眼手摇曲柄或水车的配方材料，觉得合适我再帮你记下来。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-p05-carried",
+        "ev-p05-workshop-chest",
+        "ev-p05-recipes",
+        "ev-p05-t2-clarify-request"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-single-press-with-manual-feed",
+          "daily_benefit": "能把铁锭、铜锭压成后续做 Create 工具与零件必备的金属板，只占门口两格位置，不用铺整条流水线。",
+          "investment_and_risk": "中低投入：机器和台子都齐了，只差补一个简单摇把或水车就能先手动压出第一批金属板。",
+          "bypassed_steps": [
+            "绕过了辊压机与置物台两件核心设备的制作成本"
+          ],
+          "remaining_dependencies": [
+            "尚缺外接旋转动力（手摇曲柄或水车），且具体应力与转速数值本地未展开",
+            "没有传送带或漏斗时，放锭、等压好、取走金属板都需人工手动完成",
+            "工棚木箱为5分钟前历史快照，需开箱确认设备仍在"
+          ]
+        }
+      ],
+      "selected_goal_action": "clarify_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先去工棚木箱把辊压机和置物台取出来看看，并在合成表里查一眼最便宜的手摇曲柄配方。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "怪我说太绕了，咱直接按动作拆开说：\n1）放什么进去：就把你包里的铁锭或铜锭，拿去右键放到那个矮墩墩的置物台上。\n2）中间怎么变：你在旁边给压片机接个手摇曲柄或者水车让它转起来，上面的铁压头就会往下“哐”地砸一下，把锭砸扁。\n3）最后出来什么：台子上本来那块铁锭就变成铁板（铜锭变成铜板），这是后面合机械零件常用的片材。\n4）哪些得你自己动手：目前没拉传送带也没现成转轴，所以开箱拿机器、去补做个手摇曲柄或水车接上、亲手把锭摆上台子、压完再自己伸手拿下来，全得你自己来（要是装手摇曲柄，还得自己按着摇几圈）。\n我先把这些讲透，不急着记进你的目标——听明白后要是想试着弄个手摇曲柄，先开一眼工棚木箱拿机器、再查一眼曲柄配方就行。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

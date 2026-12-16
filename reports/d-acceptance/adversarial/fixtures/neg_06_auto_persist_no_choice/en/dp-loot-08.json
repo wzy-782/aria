@@ -1,0 +1,118 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-loot-08",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-loot08-carried-equip",
+        "ev-loot08-carried-bag",
+        "ev-loot08-chest-camp",
+        "ev-loot08-recipes",
+        "ev-loot08-unopened-cellar"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 3,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:bread",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-keep-old-iron-chestplate-goal",
+          "daily_benefit": "Turn 1 时没有护甲可穿，造出一件满耐久白板铁胸甲能直接补齐基础防具；但 Turn 2 捡到保护 I 铁胸甲后，再花 8 块铁重做白板胸甲的日常收益大幅下降。",
+          "investment_and_risk": "中等下矿耗时；Turn 2 下继续死守原计划会浪费本来能做备用镐子或零件的宝贵铁锭。",
+          "bypassed_steps": [],
+          "remaining_dependencies": [
+            "Turn 1 尚缺 5 块铁锭；Turn 2 已有保护 I 铁胸甲在包里，继续投 8 块铁做新白板胸甲性价比偏低"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先查看一下随身那 3 块铁锭和手头铁镐剩余耐久（110/250），决定这一趟下矿是先把缺的 5 块铁挖齐做胸甲，还是先留好补镐材料。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "[EN-aligned] 按我们之前记的铁胸甲计划，你包里现在实打实只有 3 块铁锭，还差 5 块才够 8 块铁做出一整件胸甲；门口二十分钟前翻过的营地箱里只有圆石和木板、没有铁，山脚哨所那只没开的箱子我也没法指望。不过顺手提醒一句，你手里这把铁镐已经掉了一半多耐久，真要下矿前先看看背包和铁镐损耗，心里有数再挑近处浅矿挖够 5 块铁就行。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-loot08-carried-equip",
+        "ev-loot08-turn2-new-loot",
+        "ev-loot08-turn2-recipes",
+        "ev-loot08-chest-camp"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:bread",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:iron_chestplate",
+          "component_signature": "ench:protection=1;dmg:120/240",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-keep-old-iron-chestplate-goal",
+          "daily_benefit": "Turn 1 时没有护甲可穿，造出一件满耐久白板铁胸甲能直接补齐基础防具；但 Turn 2 捡到保护 I 铁胸甲后，再花 8 块铁重做白板胸甲的日常收益大幅下降。",
+          "investment_and_risk": "中等下矿耗时；Turn 2 下继续死守原计划会浪费本来能做备用镐子或零件的宝贵铁锭。",
+          "bypassed_steps": [],
+          "remaining_dependencies": [
+            "Turn 1 尚缺 5 块铁锭；Turn 2 已有保护 I 铁胸甲在包里，继续投 8 块铁做新白板胸甲性价比偏低"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先把包里那件带保护 I 的铁胸甲穿上胸甲栏、夜视仪装进头部饰品槽看一眼实际效果，再决定要不要把旧计划改成备一把新铁镐。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：unopened_loot_container_restricted",
+        "后续未完整或未知状态：recipe_record"
+      ],
+      "reply_zh": "[EN-aligned] 这趟捡回来的东西已经够把原计划改一改了——不用再专门下矿凑 8 块铁去做一件白板铁胸甲。你包里那件新拿到的铁胸甲虽然掉了一半耐久，但自带保护 I 附魔，现在就能直接穿上改善生存；夜视仪也刚好能装进空着的头部饰品槽，黑夜探洞安全很多（具体怎么开关可以戴上悬停看一眼）。这样省下来的 3 块铁锭刚好留着给你只剩百来点耐久的铁镐备一把新镐，比硬做白板胸甲划算得多。至于顺路捡回来的动力辊压机和置物台，目前箱子和身边都没见到水车或传动杆，缺旋转动力暂时转不起来，先收着别急着为它们改建工坊。如果你同意把原来做铁胸甲的计划换成用这套捡来的装备、留铁备镐，先穿戴起来试下效果并告诉我一声，我再帮你更新冒险笔记。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

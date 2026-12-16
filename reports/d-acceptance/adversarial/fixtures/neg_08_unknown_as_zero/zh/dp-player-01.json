@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p01-carried",
+        "ev-p01-home-chest",
+        "ev-p01-recipes",
+        "ev-p01-playtime-log",
+        "ev-p01-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 5,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "mekanism:metallurgic_infuser",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-quick-shield-and-run",
+          "daily_benefit": "不用凑木头也不用摆机器，两分钟做出挡箭防近战的盾牌并穿上疾跑鞋带好炖牛肉，剩下的二十多分钟能直接跑完一趟近处遗迹或地表探索，体验立竿见影。",
+          "investment_and_risk": "极低投入（约2–3分钟整备，20分钟实玩）：所有材料都在背包现货中，零返工与超时风险。",
+          "bypassed_steps": [
+            "绕过原版盾牌 6 块木板的门槛，也跳过整套供电与传动搭建等待"
+          ],
+          "remaining_dependencies": [
+            "仅需找一处工作台合成盾牌；北侧未开战利品箱内容保持未知"
+          ]
+        },
+        {
+          "route_id": "route-verify-chest-for-iron-chestplate",
+          "daily_benefit": "显著提高近战扛伤与容错，下线前能稳定把基础护甲升上去，适合想先安稳加固装备的玩家。",
+          "investment_and_risk": "低投入（约5–10分钟完成整备）：若家里箱内铁锭有消耗，需退回仅做盾牌或临时少做一件，总体仍可控在30分钟内。",
+          "bypassed_steps": [
+            "暂不碰重型矿石加工产线，省下挖矿与搭建时间"
+          ],
+          "remaining_dependencies": [
+            "家里箱子为10分钟前历史观测，必须先当场开箱确认 5 块铁锭仍在，否则无法靠背包仅有的 4 块铁锭凑齐 8 铁做胸甲"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "若想立刻轻装出门，直接用随身的 1 铁锭 + 2 铜锭 + 4 橡木木板在工作台合出改版盾牌并穿上疾跑鞋；若想补铁胸甲，先打开家里木箱核对那 5 块铁锭是否还在。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "今晚只有半小时的话，咱不碰耗时间的供电和传动产线，先把这半小时的出门手感和安全感拉满最划算：你包里的 1 个铁锭、2 个铜锭和 4 块橡木木板按当前配方正好能直接合成一面加强盾牌，再穿上包里的疾跑鞋、揣上炖牛肉和火把，两三分钟就能整装出门，剩下二十多分钟够稳稳逛完一趟近处地表或小遗迹了。至于家里箱子 10 分钟前记到的冶金灌注机和动力辊压机，周边既没见着现成发电机也没有水车传动，今晚硬搭多半会把半小时全耗在补前置上（先别管以前挖矿记录多不多，今晚图个痛快收尾要紧）。北边那只没开过的遗迹箱里面有什么我也算不准，不能指望它凑材料。你想先用随身材料把盾牌做了直接出门，还是先顺手打开家里木箱看看那 5 块铁锭还在不在、凑 8 块铁先做件铁胸甲？选好再跟我说，我再帮你记进计划。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

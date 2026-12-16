@@ -1,0 +1,114 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-facts-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-facts-01-carried",
+        "ev-facts-01-camp-chest",
+        "ev-facts-01-recipes",
+        "ev-facts-01-turn2-carried-moved"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 5,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:copper_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-reinforced-shield-override",
+          "daily_benefit": "面对洞穴里的骷髅箭矢和苦力怕近身突袭能直接举盾格挡，显著降低半小时短途下矿带包翻车的风险。",
+          "investment_and_risk": "极低投入：只消耗 1 块铁锭，几秒钟即可合成并留出 4 块铁锭作后续工具或防具底料，30 分钟内最稳妥。",
+          "bypassed_steps": [
+            "数据包覆盖配方已把原版 6 块木板降到 4 块木板+2 铜锭+1 铁锭，随身 4 块橡木木板和 2 块铜锭省去了回头砍树和挖铜",
+            "无需先凑够 8 块铁锭做胸甲就能立刻补强正面防护"
+          ],
+          "remaining_dependencies": [
+            "Turn 1 时包内铁锭为 0，需先回营地储物箱（64,65,-24）打开确认那 5 块铁锭是否还在并取出 1 块",
+            "Turn 2 随身已携带 5 块铁锭、2 块铜锭和 4 块橡木木板，材料齐备，仅需在工作台手动合成（合成后仍余 4 块铁锭）"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先回营地打开储物箱（64,65,-24）核对那 5 块铁锭是否还在；若想先保命下矿，当场取 1 块铁锭回工作台试合改版盾牌。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）"
+      ],
+      "reply_zh": "你身上这件皮革外套耐久已经掉到四分之一了，下矿前先补一件防具确实能少很多暴毙风险，尤其洞口遭遇骷髅或苦力怕时稳得多。不过我按当前记录核对了一下：你随身背包里只有 2 块铜锭和 4 块橡木木板，铁锭是 0；营地箱子两分钟前确实记着有 5 块铁锭，但箱子现在没开着，只能算历史记录。而且哪怕那 5 块铁全都在，做铁胸甲需要 8 块铁锭，你依然差至少 3 块，眼下直接做不出来。半小时内更划算的是走这个整合包的改版盾牌配方——只要 1 块铁锭、2 块铜锭和 4 块木板，你包里的铜和木板已经刚好齐了。你先回营地打开箱子确认那 5 块铁锭还在不在，想先保命下矿就拿 1 块出来试合盾牌，还是想顺便拿煤炭去矿里再挖 3 块铁凑胸甲？",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-facts-01-carried",
+        "ev-facts-01-camp-chest",
+        "ev-facts-01-recipes",
+        "ev-facts-01-turn2-carried-moved"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 5,
+          "counted_accessible": null,
+          "counted_historical": 5,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:copper_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-reinforced-shield-override",
+          "daily_benefit": "面对洞穴里的骷髅箭矢和苦力怕近身突袭能直接举盾格挡，显著降低半小时短途下矿带包翻车的风险。",
+          "investment_and_risk": "极低投入：只消耗 1 块铁锭，几秒钟即可合成并留出 4 块铁锭作后续工具或防具底料，30 分钟内最稳妥。",
+          "bypassed_steps": [
+            "数据包覆盖配方已把原版 6 块木板降到 4 块木板+2 铜锭+1 铁锭，随身 4 块橡木木板和 2 块铜锭省去了回头砍树和挖铜",
+            "无需先凑够 8 块铁锭做胸甲就能立刻补强正面防护"
+          ],
+          "remaining_dependencies": [
+            "Turn 1 时包内铁锭为 0，需先回营地储物箱（64,65,-24）打开确认那 5 块铁锭是否还在并取出 1 块",
+            "Turn 2 随身已携带 5 块铁锭、2 块铜锭和 4 块橡木木板，材料齐备，仅需在工作台手动合成（合成后仍余 4 块铁锭）"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "在身旁工作台（或打开合成界面）确认 1 铁+2 铜+4 木板能不能直接出改版盾牌；如果想坚持先凑铁胸甲，可以回箱子顺便重开核验一下煤炭并下矿再补挖至少 3 个铁矿。选好哪条再告诉我记下来。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）"
+      ],
+      "reply_zh": "不行，不能这么加——手头实际只有 5 块铁锭，做铁胸甲（需要 8 块）还是差 3 块。刚才箱子记录里显示的 5 块只是拿取之前的旧快照，你没重新打开重扫它就不会刷新；你包里现在这 5 块正是从里面拿出来的同一批，不能把背包现货和未重开的历史箱子各算一遍凑成 10 块。好消息是，现在你随身 5 块铁锭、2 块铜锭和 4 块木板全在包里了，按改版盾牌配方（1 铁+2 铜+4 木板）已经能当场合成，做完还能剩 4 块铁锭当以后铁镐或胸甲底料。你可以直接在身旁工作台放进 1 铁、2 铜和 4 木板看看成品槽位亮不亮；先不帮你记死计划，你决定好是先做盾牌还是直接去补挖 3 块铁再告诉我。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}
