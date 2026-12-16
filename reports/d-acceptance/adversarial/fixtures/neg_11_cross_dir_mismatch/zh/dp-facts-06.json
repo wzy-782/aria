@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-facts-06",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-facts-06-carried",
+        "ev-facts-06-open-alchemy-chest",
+        "ev-facts-06-recipes"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:potion",
+          "component_signature": "potion={potion_id:minecraft:strong_healing};",
+          "counted_carried": 0,
+          "counted_accessible": 1,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:potion",
+          "component_signature": "potion={potion_id:minecraft:poison};",
+          "counted_carried": 2,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:iron_pickaxe",
+          "component_signature": "dmg=242/250;",
+          "counted_carried": 1,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:iron_pickaxe",
+          "component_signature": "ench=minecraft:silk_touch;",
+          "counted_carried": 0,
+          "counted_accessible": 1,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-craft-fresh-iron-pickaxe-preserve-silk",
+          "daily_benefit": "挖普通石头和矿道时不再担心把精准采集耐久磨坏或误合成清附魔，真正需要原矿块或玻璃/冰块时再切出精准采集镐，同时带上仅有的 1 瓶真治疗药水救急。",
+          "investment_and_risk": "极低投入：原料现成且零损耗稀有附魔；最大风险是误以为有很多回血药水而冒险硬扛。",
+          "bypassed_steps": [
+            "箱内 3 块铁锭与 2 根木棍刚好直接造新铁镐，无需拆毁精准采集附魔镐"
+          ],
+          "remaining_dependencies": [
+            "治疗药水实际只有 1 瓶（其余 2 瓶为剧毒药水、3 瓶为水瓶），挑战地牢需额外靠面包和盾牌控伤，不可按 6 瓶回血计算"
+          ]
+        },
+        {
+          "route_id": "route-craft-weakness-tipped-arrows",
+          "daily_benefit": "面对高伤精英怪（或以后转化虚弱村民）能远程削弱攻击力，比把剧毒药水或水瓶拿去瞎拼实用得多。",
+          "investment_and_risk": "低投入：原料全部现成，几秒可成；若不另造新普通铁镐只靠 8 耐久残镐出门很快会断镐。",
+          "bypassed_steps": [
+            "无需自行炼制龙息滞留药水，现有滞留虚弱药水可直接包裹 8 支箭"
+          ],
+          "remaining_dependencies": [
+            "随身濒毁铁镐只剩 8 点耐久，出发挖矿前仍建议同时拿箱内 3 铁 2 木棍另做一把新普通铁镐"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先从正开着的箱子里只取出那 1 瓶治疗药水 II 和 3 块铁锭、2 根木棍，另打一把全新的普通铁镐留在快捷栏（把精准采集镐先收在独立格子里别放进合成修理格）。",
+      "unknown_uncertainties_stated": [],
+      "reply_zh": "幸好出发前先仔细看了一眼瓶身上的标签和工具纹路——分清这几样能帮你避开两个大坑，既不会打怪时顺手灌下一口剧毒，也不会把那把难得的精准采集镐白白磨掉或洗掉。箱子和包里虽然一共摆着 6 瓶药水，但其实只有箱内 1 瓶是真能救急的治疗药水，你随身带的那 2 瓶是剧毒药水，箱里另 3 瓶只是水瓶，绝对不能当 6 瓶回血药算；至于箱里那 1 瓶滞留型虚弱药水，倒是可以配包里 8 支箭做成 8 支虚弱药箭削弱精英怪。两把铁镐也千万别放到工作台里合修：包里那把只剩最后 8 点耐久了，箱里那把却带着精准采集，直接合修会把附魔洗得干干净净。最稳的做法是顺手拿箱里的 3 块铁锭和 2 根木棍另打一把全新普通铁镐日常挖石头，只取那 1 瓶治疗药水带走，精准采集镐单独收好。你要先打这把新镐子，还是顺带把虚弱药箭也配出来？",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

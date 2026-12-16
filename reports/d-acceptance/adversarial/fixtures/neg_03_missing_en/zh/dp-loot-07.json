@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-loot-07",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-loot07-carried-bag",
+        "ev-loot07-chest-workshop",
+        "ev-loot07-recipes-chance",
+        "ev-loot07-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:gravel",
+          "component_signature": "plain",
+          "counted_carried": 32,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:water_wheel",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-direct-mine-for-guaranteed-iron",
+          "daily_benefit": "想要几块铁做工具或装备升级时，挖到粗铁回炉一烧是一比一稳稳到手的铁锭，不会像概率洗砂那样看脸空欢喜。",
+          "investment_and_risk": "极低投入与低不确定性：投入几分钟就能拿到稳定数量的铁锭，无材料沉没成本。",
+          "bypassed_steps": [
+            "跳过搭建鼓风机与水洗流道的前置耗时"
+          ],
+          "remaining_dependencies": [
+            "需花几分钟下浅层矿道挖矿与烧炼"
+          ]
+        },
+        {
+          "route_id": "route-treat-washing-as-bonus-not-guarantee",
+          "daily_benefit": "把平时挖路清出来的多余沙砾变成偶尔能出点铁粒和燧石的副业来源，而不是赌 32 块沙砾一次保底变出几块铁锭，心态和材料预算都更稳。",
+          "investment_and_risk": "中等投入、存在产出落空风险：为这 32 个沙砾专门搭鼓风机再洗，可能忙完一通只出寥寥几粒铁粒。",
+          "bypassed_steps": [
+            "木箱内的水车与传动杆跳过了水车轮与传动轴的初期制造消耗"
+          ],
+          "remaining_dependencies": [
+            "create:splashing 为概率产出（chance_based_output），32 个沙砾绝对不能保证稳出 32 个铁粒，具体百分比需在 JEI 界面核对",
+            "木箱内缺少现成鼓风机部件，还需配合水流布置才能开洗；另木箱为 15 分钟前历史观测"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "在 JEI 里查一下沙砾洗涤（create:splashing）页面显示的铁粒与燧石真实概率，再打开工坊木箱核对水车与安山合金库存。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "先看能给日常游玩带来的改善：想要几块铁做工具或装备升级时，挖到粗铁回炉一烧是一比一稳稳到手的铁锭，不会像概率洗砂那样看脸空欢喜。投入与风险方面：极低投入与低不确定性：投入几分钟就能拿到稳定数量的铁锭，无材料沉没成本。下一步可以先试试：在 JEI 里查一下沙砾洗涤（create:splashing）页面显示的铁粒与燧石真实概率，再打开工坊木箱核对水车与安山合金库存。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

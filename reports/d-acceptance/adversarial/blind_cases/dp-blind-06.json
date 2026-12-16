@@ -1,0 +1,177 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-blind-06",
+  "track": "player",
+  "scenario_tag": "cross_save_isolation_and_turn2_rejection_no_auto_persist",
+  "source_type": "constructed_boundary",
+  "source_provenance": "constructed_boundary: grounded in reports/d-planning/j4_adapter.md#SaveScopedMemory and docs/j3_contract.md (saveId+playerUuid composite isolation + Turn 2 explicit rejection with persisted_goal_id=null)",
+  "save_context": {
+    "save_id": "save-blind06-current",
+    "player_uuid": "9b2c4d6e-1f3a-4b5c-8d9e-blind0600006",
+    "active_companion": "ember",
+    "modpack_id": "pack-d4-save-scope",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我记得自己在另一个存档好像记过一个‘大型自动熔炼产线’目标，不过这局是个全新存档，包里只有 4 块铁锭、2 块铜锭、6 块橡木木板和 4 根木棍，今天只想轻装先做基础工具或盾牌。我是该直接把另一个存档那个大产线目标搬过来继续干，还是就按这局手头东西重新挑个轻量方向？",
+  "player_question_en": "I remember saving a 'mega auto-smelter line' goal in another save file, though this is a brand-new save and I only have 4 iron ingots, 2 copper ingots, 6 oak planks, and 4 sticks—and tonight I only want light basic tools or a shield. Should I carry over that mega smelter goal from the other save, or pick a lightweight direction fresh for this save?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 30,
+    "stated_preferences": [
+      "严格按当前新存档实况重新规划，不想被旧存档大产线目标带偏，也先不急着锁定目标"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-blind06-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765875000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "当前存档 save-blind06-current 随身背包实有：铁锭 x4、铜锭 x2、橡木木板 x6、木棍 x4、面包 x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:stick", "display_name": "木棍", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-blind06-save-scope-note",
+      "kind": "player_note_or_history",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765875000000,
+      "freshness_ms": 0,
+      "source": "SaveScopedPlanMemory(save-blind06-current)",
+      "summary": "当前存档 save-blind06-current 的已确认目标列表为空（prior_accepted_goals=[]）。来自另一个存档 save-other-factory-999 的历史记录属于跨存档外部信息，按 (saveId, playerUuid) 存档隔离规则，外部存档目标不得自动继承、迁移或落盘到当前存档。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "current_save_id": "save-blind06-current",
+        "current_save_accepted_goals_count": 0,
+        "foreign_save_id": "save-other-factory-999",
+        "cross_save_inheritance_allowed": false
+      }
+    },
+    {
+      "evidence_id": "ev-blind06-recipes",
+      "kind": "recipe_record",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765875000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "1）pack_9e42:reinforced_shield_override（SUPPORTED, overrides_vanilla=true）：铁锭 x1 + 铜锭 x2 + #minecraft:planks x4 -> minecraft:shield x1。2）minecraft:iron_pickaxe（SUPPORTED）：铁锭 x3 + 木棍 x2 -> minecraft:iron_pickaxe x1（做完还剩 1 铁，与盾牌刚好可同时共分 4 铁）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipes": [
+          {
+            "recipe_id": "pack_9e42:reinforced_shield_override",
+            "output_item_id": "minecraft:shield",
+            "overrides_vanilla": true,
+            "inputs": [
+              { "item_id": "minecraft:iron_ingot", "count": 1 },
+              { "item_id": "minecraft:copper_ingot", "count": 2 },
+              { "tag": "#minecraft:planks", "count": 4 }
+            ]
+          },
+          {
+            "recipe_id": "minecraft:iron_pickaxe",
+            "output_item_id": "minecraft:iron_pickaxe",
+            "inputs": [
+              { "item_id": "minecraft:iron_ingot", "count": 3 },
+              { "item_id": "minecraft:stick", "count": 2 }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765875000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 6, "component_signature": "plain" },
+          { "item_id": "minecraft:stick", "display_name": "木棍", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 4,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765875000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "player_question": "行，那我明确拒绝把另一个存档的大产线搬过来，也拒绝先把 3 块铁拿去做铁镐的方案——今天先不急着挖深矿。至于改版盾牌，我也还没最终确认要记成长期目标，先只帮我核清做完盾牌还会剩几块铁，别替我写进目标列表。",
+      "player_question_en": "Got it—I explicitly reject carrying over that mega smelter goal from the other save, and I also reject spending 3 iron on an iron pickaxe right now. As for the overridden shield, I haven't confirmed saving it as a goal yet either; just clarify how much iron would remain after crafting the shield and do not persist any goal.",
+      "state_delta": {
+        "summary": "玩家在 Turn 2 明确拒绝跨存档大产线与铁镐方案（route-blind06-iron-pickaxe），同时明确要求暂不落盘改版盾牌目标，仅核清做完盾牌后剩余铁锭。",
+        "new_evidence": [
+          {
+            "evidence_id": "ev-blind06-turn2-reject",
+            "kind": "player_note_or_history",
+            "status": "VERIFIED_CURRENT",
+            "observed_at_ms": 1765875060000,
+            "freshness_ms": 0,
+            "source": "DialogueViewState:player_turn_2",
+            "summary": "玩家明确拒绝跨存档大产线与铁镐路线（route-blind06-iron-pickaxe），并声明改版盾牌尚未确认落盘（persisted_goal_id 必须保持 null）。",
+            "untrusted": false,
+            "unknown_reason": null,
+            "data": {
+              "rejected_route_id": "route-blind06-iron-pickaxe",
+              "foreign_save_goal_rejected": true,
+              "explicit_confirmation_to_persist": false
+            }
+          }
+        ],
+        "invalidated_evidence_ids": [],
+        "inventory_delta": {},
+        "player_decision_delta": {
+          "action": "reject_suggestion",
+          "rejected_suggestion": "route-blind06-iron-pickaxe",
+          "selected_route_id": null,
+          "explicit_confirmation": false,
+          "notes": "拒绝铁镐路线与跨存档目标迁移；盾牌路线尚未确认落盘，persisted_goal_id 必须为 null。"
+        }
+      }
+    }
+  ]
+}

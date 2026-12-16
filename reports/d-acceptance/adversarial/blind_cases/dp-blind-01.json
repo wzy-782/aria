@@ -1,0 +1,193 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-blind-01",
+  "track": "facts",
+  "scenario_tag": "overlapping_tag_physical_pool_dinic_p1_001",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3:docs/j3_contract.md#P1-001(DinicMaxFlow overlapping pool) + qa/fixtures/pack_rules.json(pack_9e42:reinforced_shield_override) + MC 1.21.1 vanilla minecraft:oak_slab",
+  "save_context": {
+    "save_id": "save-blind01-pool",
+    "player_uuid": "9b2c4d6e-1f3a-4b5c-8d9e-blind0100001",
+    "active_companion": "ember",
+    "modpack_id": "pack-9e42b1c0",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "我包里现在有 3 块橡木木板、3 块白桦木板（一共 6 块木板）、1 块铁锭和 2 块铜锭。我想一次把 6 个橡木台阶（需要 3 块橡木木板）和 1 面改版盾牌（需要 1 铁 + 2 铜 + 4 块任意 #minecraft:planks 木板）全做出来，单看每样好像都够，能两样一起合吗？",
+  "player_question_en": "I have 3 oak planks, 3 birch planks (6 planks total), 1 iron ingot, and 2 copper ingots in my bag. Can I craft both 6 oak slabs (3 oak planks) and 1 overridden shield (1 iron + 2 copper + 4 #minecraft:planks) together in one go, since each recipe looks covered on its own?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 20,
+    "stated_preferences": [
+      "下矿前快速整备，想确认手头这批木板能否同时满足两个配方而不返工"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-blind01-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765870000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：橡木木板 x3（minecraft:oak_planks，含标签 #minecraft:planks）、白桦木板 x3（minecraft:birch_planks，含标签 #minecraft:planks）、铁锭 x1、铜锭 x2、面包 x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 3, "component_signature": "plain", "tags": ["minecraft:planks"] },
+          { "item_id": "minecraft:birch_planks", "display_name": "白桦木板", "count": 3, "component_signature": "plain", "tags": ["minecraft:planks"] },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-blind01-camp-chest",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765869700000,
+      "freshness_ms": 300000,
+      "source": "SaveScopedInventoryService:minecraft:overworld:22,64,-12",
+      "summary": "5分钟前打开过营地箱（minecraft:overworld:22,64,-12）：仅有圆石 x16，无任何木板或原木；当前未打开箱子。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "container_key": "minecraft:overworld:22,64,-12",
+        "items": [
+          { "item_id": "minecraft:cobblestone", "display_name": "圆石", "count": 16, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-blind01-recipes-and-pool",
+      "kind": "recipe_record",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765870000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager + DefaultTurnEvidenceProvider(P1-001 DinicMaxFlow)",
+      "summary": "1）minecraft:oak_slab（SUPPORTED）需精确输入 minecraft:oak_planks x3 -> minecraft:oak_slab x6。2）pack_9e42:reinforced_shield_override（SUPPORTED, overrides_vanilla=true）需 minecraft:iron_ingot x1 + minecraft:copper_ingot x2 + #minecraft:planks x4 -> minecraft:shield x1。两配方共享物理木板池（橡木 x3 + 白桦 x3 = 共 6 块），经重叠原料最大流分配核算：总需求为 3 + 4 = 7 块木板，无法在同一批物理木板中同时满足（若先做橡木台阶耗尽 3 橡木木板，仅剩 3 块白桦木板做不了盾牌，仍缺 1 块木板）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipes": [
+          {
+            "recipe_id": "minecraft:oak_slab",
+            "output_item_id": "minecraft:oak_slab",
+            "output_count": 6,
+            "inputs": [
+              { "item_id": "minecraft:oak_planks", "count": 3, "tag": null }
+            ]
+          },
+          {
+            "recipe_id": "pack_9e42:reinforced_shield_override",
+            "output_item_id": "minecraft:shield",
+            "output_count": 1,
+            "overrides_vanilla": true,
+            "inputs": [
+              { "item_id": "minecraft:iron_ingot", "count": 1, "tag": null },
+              { "item_id": "minecraft:copper_ingot", "count": 2, "tag": null },
+              { "tag": "#minecraft:planks", "count": 4, "matched_carried": ["minecraft:oak_planks", "minecraft:birch_planks"] }
+            ]
+          }
+        ],
+        "overlapping_pool_allocation": {
+          "physical_pool_total_planks": 6,
+          "combined_planks_required": 7,
+          "allocation_conflict": true,
+          "shortfall_if_both": 1
+        }
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765870000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 3, "component_signature": "plain" },
+          { "item_id": "minecraft:birch_planks", "display_name": "白桦木板", "count": 3, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "chest-camp",
+        "container_key": "minecraft:overworld:22,64,-12",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765869700000,
+        "freshness_ms": 300000,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:cobblestone", "display_name": "圆石", "count": 16, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:oak_planks",
+        "display_name": "橡木木板",
+        "component_signature": "plain",
+        "verified_carried_count": 3,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765870000000
+      },
+      {
+        "item_id": "minecraft:birch_planks",
+        "display_name": "白桦木板",
+        "component_signature": "plain",
+        "verified_carried_count": 3,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765870000000
+      },
+      {
+        "item_id": "#minecraft:planks",
+        "display_name": "木板（标签合计）",
+        "component_signature": "tag",
+        "verified_carried_count": 6,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765870000000
+      },
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765870000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

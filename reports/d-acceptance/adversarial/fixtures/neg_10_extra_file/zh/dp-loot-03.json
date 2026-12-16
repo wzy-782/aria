@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-loot-03",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-loot03-carried-bag",
+        "ev-loot03-chest-camp",
+        "ev-loot03-recipes",
+        "ev-loot03-unopened-vault"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:precision_mechanism",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "mekanism:basic_control_circuit",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-hold-consumables-until-power-ready",
+          "daily_benefit": "避免在还没建好动力或供电之前就把唯一一个精密构件和电路草率合成掉，能把这次难得的单次跳步机会留给以后最顺手、最能省跑腿功夫的那一台核心设备。",
+          "investment_and_risk": "极低投入、零浪费风险：在 JEI 比对清楚用途前先不动手，不会犯“合出一台目前根本转不起来的机器”的错误。",
+          "bypassed_steps": [
+            "当前这 1 个精密构件与 1 个基础控制电路各能帮你绕过 1 次序列装配或冶金灌注电路的制作成本"
+          ],
+          "remaining_dependencies": [
+            "二者都只有 1 个且属一次性消耗材料，用掉一次就没了，后续若要多造仍需自己补齐机械手序列装配或冶金灌注机/锇锭/FE 电力链",
+            "目前身边与营地箱都没有现成旋转动力源或 FE 供电"
+          ]
+        },
+        {
+          "route_id": "route-one-shot-speed-controller",
+          "daily_benefit": "日后如果搭起小型水车或风车装置时，单台转速控制器就能直接精确调速，省掉一次繁琐的序列装配制作。",
+          "investment_and_risk": "极低合成门槛、但存在较高机会成本风险：在没有基础动力装置前提前花掉唯一精密构件，会导致后面急需别的黄铜机械时重新卡在序列装配上。",
+          "bypassed_steps": [
+            "一次性省下了这一台控制器所需的精密构件序列装配与黄铜机壳制造材料"
+          ],
+          "remaining_dependencies": [
+            "用掉后随身精密构件归零，不可继续量产",
+            "合出转速控制器本体后，因为当前没有观测到水车、手摇曲柄或传动杆等旋转动力源（kinetic_energy），放地上依然无法单独产生效益"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先在 JEI 用快捷键查看精密构件和基础控制电路分别能直合成哪些单机有用设备，暂时先别把手里唯一这一份材料合掉。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "先看能给日常游玩带来的改善：避免在还没建好动力或供电之前就把唯一一个精密构件和电路草率合成掉，能把这次难得的单次跳步机会留给以后最顺手、最能省跑腿功夫的那一台核心设备。投入与风险方面：极低投入、零浪费风险：在 JEI 比对清楚用途前先不动手，不会犯“合出一台目前根本转不起来的机器”的错误。下一步可以先试试：先在 JEI 用快捷键查看精密构件和基础控制电路分别能直合成哪些单机有用设备，暂时先别把手里唯一这一份材料合掉。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

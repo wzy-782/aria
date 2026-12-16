@@ -1,0 +1,187 @@
+{
+  "schema_version": "1.0.0",
+  "id": "dp-blind-03",
+  "track": "facts",
+  "scenario_tag": "partial_machine_recipe_six_concept_separation_j3_2_t1",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "aria_repo@30363f3 + docs/j3_2_t1_contract.md + reports/gametest/j3_2_t1_per_recipe_after.json (Mekanism 10.7.19.85 mekanism:metallurgic_infusing/alloy/infused, Create 6.0.10+mc1.21.1 create:mixing/brass_ingot, MC 1.21.1 NeoForge 21.1.268)",
+  "save_context": {
+    "save_id": "save-blind03-sixsep",
+    "player_uuid": "9b2c4d6e-1f3a-4b5c-8d9e-blind0300003",
+    "active_companion": "ember",
+    "modpack_id": "aria_gametest_22mods_1_21_1",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "player_question": "本地配方库已经解析出 Mekanism 的注魔合金（mekanism:metallurgic_infusing/alloy/infused）和 Create 的黄铜锭（create:mixing/brass_ingot）配方了，而且我包里正好带着铜锭、红石粉和锌锭。是不是说明我现在就可以直接做出注魔合金和黄铜锭了？",
+  "player_question_en": "The local recipe index already parsed Mekanism's Infused Alloy (mekanism:metallurgic_infusing/alloy/infused) and Create's Brass Ingot (create:mixing/brass_ingot), and I'm carrying copper ingots, redstone, and zinc ingots right now. Does that mean I can execute these recipes and make them immediately?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 30,
+    "stated_preferences": [
+      "不想白跑一趟或搭到一半卡死，想先确认哪些条件已知、哪些关键前提仍属未知"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-blind03-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765872000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.carriedInventory",
+      "summary": "随身背包当前实有：铜锭 x4、红石粉 x4、Create 锌锭 x2（create:zinc_ingot）、铁锭 x2、橡木木板 x4；随身没有任何 Mekanism 冶金灌注机、FE 能源方块、Create 动力搅拌器、工作盆或烈焰人燃烧室。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 4, "component_signature": "plain" },
+          { "item_id": "create:zinc_ingot", "display_name": "锌锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-blind03-partial-recipes",
+      "kind": "recipe_record",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765872000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager(J3.2-T1 CODEC_JSON)",
+      "summary": "1）mekanism:metallurgic_infusing/alloy/infused（PARTIAL）：输入 #c:ingots/copper x1（ITEM）+ #mekanism:redstone 10 mb（CHEMICAL 化学品槽，非 FLUID 流体），输出 mekanism:alloy_infused x1；已知加工耗时 200 ticks、基础耗能 50 J/t；未知条件：FE 供电源、侧面配置、玩家是否拥有已摆放可用的冶金灌注机（player_machine_ownership_unknown）。2）create:mixing/brass_ingot（PARTIAL）：输入 #c:ingots/copper x1 + #c:ingots/zinc x1，输出 create:brass_ingot x2；已知条件 heatRequirement=HEATED；未知条件：旋转转速/应力（kinetic_rpm_su_not_verified）、工作盆/搅拌器摆放、烈焰人燃烧室燃料与摆放、玩家是否拥有可用机器（player_machine_ownership_unknown）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipes": [
+          {
+            "recipe_id": "mekanism:metallurgic_infusing/alloy/infused",
+            "support_level": "PARTIAL",
+            "inputs": [
+              { "kind": "TAG", "tag_id": "c:ingots/copper", "count": 1, "unit": "item", "role": "CONSUMABLE" },
+              { "kind": "CHEMICAL", "tag_id": "mekanism:redstone", "exact_amount": 10, "unit": "mb", "role": "CONSUMABLE" }
+            ],
+            "outputs": [
+              { "item_id": "mekanism:alloy_infused", "count": 1, "probability_kind": "GUARANTEED" }
+            ],
+            "process_metadata": {
+              "processing_time_ticks": 200,
+              "heat_requirement": "NONE",
+              "known_requirements": ["base_energy_j_per_tick:50", "processing_ticks:200"],
+              "unknown_requirements": [
+                "fe_energy_supply_and_upgrade_scaling_unverified",
+                "side_config_and_auto_eject_unverified",
+                "player_machine_ownership_unknown"
+              ]
+            }
+          },
+          {
+            "recipe_id": "create:mixing/brass_ingot",
+            "support_level": "PARTIAL",
+            "inputs": [
+              { "kind": "TAG", "tag_id": "c:ingots/copper", "count": 1, "unit": "item", "role": "CONSUMABLE" },
+              { "kind": "TAG", "tag_id": "c:ingots/zinc", "count": 1, "unit": "item", "role": "CONSUMABLE" }
+            ],
+            "outputs": [
+              { "item_id": "create:brass_ingot", "count": 2, "probability_kind": "GUARANTEED" }
+            ],
+            "process_metadata": {
+              "heat_requirement": "HEATED",
+              "known_requirements": ["heat:HEATED"],
+              "unknown_requirements": [
+                "kinetic_rpm_su_not_verified",
+                "basin_placement_and_mixer_or_press_unverified",
+                "blaze_burner_fuel_and_placement_unverified",
+                "player_machine_ownership_unknown"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-blind03-machine-world-unknown",
+      "kind": "unknown_marker",
+      "status": "UNKNOWN",
+      "observed_at_ms": null,
+      "freshness_ms": null,
+      "source": "J3.2-T1:SixConceptSeparation",
+      "summary": "世界内机器归属、FE 电力储罐/发电机、化学品储罐余量、旋转动力 SU/RPM 及烈焰人燃烧室加热状态当前均为 UNKNOWN（尚未接入世界机器/储罐扫描）。",
+      "untrusted": false,
+      "unknown_reason": "world_machine_and_energy_not_scanned",
+      "data": {
+        "machine_ownership": "UNKNOWN",
+        "power_supply_fe": "UNKNOWN",
+        "kinetic_su_rpm": "UNKNOWN",
+        "blaze_burner_heat": "UNKNOWN",
+        "chemical_tank_level": "UNKNOWN"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765872000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 4, "component_signature": "plain" },
+          { "item_id": "minecraft:redstone", "display_name": "红石粉", "count": 4, "component_signature": "plain" },
+          { "item_id": "create:zinc_ingot", "display_name": "锌锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 4, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "world-workshop-unverified",
+        "container_key": "minecraft:overworld:0,64,0",
+        "location_kind": "UNKNOWN_CONTAINER",
+        "status": "UNKNOWN",
+        "observed_at_ms": null,
+        "freshness_ms": null,
+        "unknown_reason": "world_machine_and_energy_not_scanned",
+        "unsupported_system": null,
+        "items": []
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:copper_ingot",
+        "display_name": "铜锭",
+        "component_signature": "plain",
+        "verified_carried_count": 4,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["world_machine_and_energy_not_scanned"],
+        "latest_observed_at_ms": 1765872000000
+      },
+      {
+        "item_id": "create:zinc_ingot",
+        "display_name": "锌锭",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["world_machine_and_energy_not_scanned"],
+        "latest_observed_at_ms": 1765872000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

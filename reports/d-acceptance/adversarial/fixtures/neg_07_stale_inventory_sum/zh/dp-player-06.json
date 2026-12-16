@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-06",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p06-carried",
+        "ev-p06-study-chest",
+        "ev-p06-recipes",
+        "ev-p06-unopened-sanctum"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:bookshelf",
+          "component_signature": "plain",
+          "counted_carried": 6,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "apotheosis:gem",
+          "component_signature": "custom:apotheosis_gem_uninspected",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-curios-passive-antidote",
+          "daily_benefit": "用红石打比方，它就像一个插上就一直亮着的常驻滤波开关——不用拉线也不用喂燃料，出门中毒或饥饿时会自动大幅缩减负面时间，对不爱折腾魔法系统的人来说最省心。",
+          "investment_and_risk": "极低投入：开箱取出戴上立刻生效，几乎零学习成本和失误风险。",
+          "bypassed_steps": [
+            "完全跳过附魔经验消耗、书架摆放与宝石镶嵌学习成本"
+          ],
+          "remaining_dependencies": [
+            "书房木箱为10分钟前历史观测且当前无实时开箱（accessible=null），需先打开箱子确认饰品还在"
+          ]
+        },
+        {
+          "route_id": "route-bookshelf-enchanting-threshold",
+          "daily_benefit": "打比方说，附魔台就是按“输入阈值”给铁剑加词条的强化工作站：周围放的书架相当于抬高信号强度上限，青金石和经验等级则是单次触发按钮的耗材，能让随身铁剑伤害或耐久更耐用。",
+          "investment_and_risk": "低到中等投入：基础摆法简单（附魔台隔一格摆书架），但不必一开始硬学整套高阶魔法灌注与宝石切割。",
+          "bypassed_steps": [
+            "省下了制作附魔台的黑曜石与钻石成本，且随身已经备好了 6 个书架和 6 块青金石"
+          ],
+          "remaining_dependencies": [
+            "需开书房木箱核对附魔台仍在，并确认自身当前经验等级够不够第一档触发",
+            "整合包里的 Apothic Enchanting 扩充了书架档位与魔法数值，且 Apotheosis 宝石的具体词条与重铸配方在本地数据中未展开，需要在游戏界面直接鼠标悬停查看"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先打开书房木箱核对解毒容器、附魔台和那颗宝石是否还在，顺便把鼠标移到宝石上直接看一眼游戏里显示的具体词条。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "别被“魔法”这两个字吓到，按你熟悉的红石逻辑来理解其实一点不绕：\n- 最省心的是 10 分钟前书房箱里记着的那件解毒容器：把它想成一个“插上就常亮、不用拉线也不用喂燃料的被动减负开关”。挂到空着的腰带饰品位上之后，平时出门不小心中毒或中了饥饿效果，它会自动把负面持续时间压短很多，省事又稳定。\n- 至于附魔台，就把它看成一块“按档位输出加成的强化台”：周围隔一格放你包里那 6 个书架，就像用比较器调信号阈值一样能把可选档位往上抬；真要给包里的铁剑加词条时，塞青金石和你的经验等级就是按下触发按钮的单次耗材。不过这包里的魔法系统改动了高阶灌注规则，而且书房箱里那颗 Apotheosis 宝石究竟带了哪条属性、怎么切割镶嵌，手头数据没展开具体明细，我不敢瞎猜数值。\n- 密室尽头那只没开过的战利品箱里面有啥目前也是未知数。\n眼下最稳的一步，就是先去开一眼书房木箱确认解毒容器和附魔台都在不在，顺便把鼠标停在那颗宝石上看清它写的具体属性，再决定先戴饰品还是顺手摆附魔台？你想好告诉我，我再记进笔记。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-loot-02",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-loot02-carried-bag",
+        "ev-loot02-chest-workshop",
+        "ev-loot02-recipes-energy",
+        "ev-loot02-unopened-tower"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mekanism:metallurgic_infuser",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:redstone",
+          "component_signature": "plain",
+          "counted_carried": 12,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:furnace",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-vanilla-furnace-and-jei-power-check",
+          "daily_benefit": "日常烧铁烧矿一点不耽误，手里 16 块煤配原版熔炉就能立刻开烧，不会因为高阶电力熔炼炉没电而卡住整趟日常节奏。",
+          "investment_and_risk": "极低投入、几乎零风险：用成熟烧煤熔炉兜底，不会把珍贵红石全烧在基础熔炼上。",
+          "bypassed_steps": [
+            "避开电力熔炼炉当前无持续 FE 供电的门槛"
+          ],
+          "remaining_dependencies": [
+            "工坊木箱为 8 分钟前历史观测，需先确认熔炉还在；长期若想启用电力熔炼炉，仍需在 JEI 查询当前 22-mod 环境里实际可用的 FE 供电方案"
+          ]
+        },
+        {
+          "route_id": "route-single-infuser-redstone-buffer",
+          "daily_benefit": "想做少量高级机械部件或工具配件时，单台冶金灌注机不用先等发电站落成就能先试着压出一批灌注合金，把战利品机器变成能立刻帮上手的单机工作台。",
+          "investment_and_risk": "低到中等投入、存在红石耗尽停机风险：只能作小批量应急启动，不能替代长期供电来源。",
+          "bypassed_steps": [
+            "直接省下了冶金灌注机本体（铁锭、熔炉、红石与锇锭）的造机投入"
+          ],
+          "remaining_dependencies": [
+            "机器仍需 FE 电力才能运行，不能靠塞煤炭直接烧；当前整合包未加载独立 Mekanism 发电机扩展，红石通过 mekanism:energy_conversion 只够作一次性应急蓄电且与灌注耗材互相抢占红石库存",
+            "单次红石换算 FE 容量与灌注合金配方耗电细节在本地索引为 PARTIAL，需摆机或查 JEI 核实"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先在游戏内打开 JEI 查一下本整合包里哪些方块能产生或中转 FE 电力，同时去工坊木箱核对原版熔炉还在不在。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "捡到这两台机器确实省下了不少造机材料，真要转起来，以后做合金部件和批量处理矿石都会快一截。不过现在摆在屋里还不能直接拿煤炭开烧——冶金灌注机和电力熔炼炉吃的都是 FE 电力，煤炭放进去不会像原版熔炉那样直接发热，而你屋里和箱子记录里暂时既没有现成供电设备也没有线缆。按当前整合包能查到的配方，这里面并没有配独立发电扩展包，唯一现成可试的是把红石粉塞进机器的电量槽做一次性应急转化，但这会直接消耗你包里那 12 份红石，和灌注合金所需的红石耗材撞在一起，单机能耗和转换比例也还要摆出来看界面才能核准。相比之下，平时烧铁烧矿更稳妥的做法还是先用工坊木箱里记录的那台原版熔炉配 16 块煤顶上，别拿珍贵红石去硬烧普通矿；另外提醒一下，工坊木箱是八分钟前的旧记录，高塔地下室那只没开的箱子内容更是未知数。你先去 JEI 查一眼本包到底有哪些能产电或转电的配方，顺手开木箱确认原版熔炉还在不在，决定好要应急试灌注还是先稳妥烧矿再告诉我。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

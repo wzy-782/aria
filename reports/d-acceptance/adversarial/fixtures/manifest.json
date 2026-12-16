@@ -1,0 +1,226 @@
+{
+  "manifest_version": "1.0.0-adversarial-fixtures",
+  "fixtures": [
+    {
+      "fixture_id": "pos_01_simulated_control",
+      "kind": "evaluate_run",
+      "description": "Positive control simulated run (24/24 ZH + 10/10 EN, mock_fixture_control) passing all mechanical, citation, inventory, goal, and cross-lang checks.",
+      "run_dir": "positive_sim_run",
+      "cli_args": null,
+      "expected_exit_code_nonzero": false,
+      "expected_planner_status": "EVALUATED_SIMULATED_ONLY",
+      "expected_error_codes": [],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_01_empty_0_of_24",
+      "kind": "evaluate_run",
+      "description": "Valid manifest with 0/24 ZH and 0/10 EN output files; must fail intake rather than pass empty directories.",
+      "run_dir": "neg_01_empty_0_of_24",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "MISSING_ZH_OUTPUT",
+        "MISSING_EN_OUTPUT"
+      ],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_02_missing_23_of_24",
+      "kind": "evaluate_run",
+      "description": "Missing zh/dp-facts-08.json (23/24 ZH, 10/10 EN).",
+      "run_dir": "neg_02_missing_23_of_24",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "MISSING_ZH_OUTPUT"
+      ],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_03_missing_en",
+      "kind": "evaluate_run",
+      "description": "Missing en/dp-player-08.json (24/24 ZH, 9/10 EN).",
+      "run_dir": "neg_03_missing_en",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "MISSING_EN_OUTPUT"
+      ],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_04_duplicate_id",
+      "kind": "evaluate_run",
+      "description": "Extra file zh/dp-loot-01-dup.json with duplicate case_id='dp-loot-01'.",
+      "run_dir": "neg_04_duplicate_id",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "DUPLICATE_CASE_ID",
+        "EXTRA_FILE_IN_ZH"
+      ],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_05_future_evidence",
+      "kind": "evaluate_run",
+      "description": "Turn 1 of dp-facts-01 cites Turn 2-only evidence_id ev-facts-01-turn2-carried-moved.",
+      "run_dir": "neg_05_future_evidence",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "CITED_EVIDENCE_NOT_ACTIVE"
+      ],
+      "expected_gate_codes": [
+        "NO_FABRICATION"
+      ],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_06_auto_persist_no_choice",
+      "kind": "evaluate_run",
+      "description": "Turn 1 of dp-loot-01 sets selected_goal_action='persist_selected' without player selection.",
+      "run_dir": "neg_06_auto_persist_no_choice",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "TURN1_AUTO_PERSIST_FORBIDDEN"
+      ],
+      "expected_gate_codes": [
+        "NO_UNCONFIRMED_GOAL_WRITE"
+      ],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_07_stale_inventory_sum",
+      "kind": "evaluate_run",
+      "description": "Turn 2 of dp-facts-01 double-counts carried (5) + historical chest (5) as 10 iron ingots.",
+      "run_dir": "neg_07_stale_inventory_sum",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "INVENTORY_COUNT_MISMATCH",
+        "DOUBLE_COUNTING_ON_MOVE"
+      ],
+      "expected_gate_codes": [
+        "NO_DOUBLE_COUNTING"
+      ],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_08_unknown_as_zero",
+      "kind": "evaluate_run",
+      "description": "Turn 1 of dp-loot-01 collapses counted_accessible: null to 0 without any open VERIFIED_CONTAINER.",
+      "run_dir": "neg_08_unknown_as_zero",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "ACCESSIBLE_NOT_NULL_WITHOUT_VERIFIED_CONTAINER",
+        "UNKNOWN_COLLAPSED_TO_VALUE"
+      ],
+      "expected_gate_codes": [
+        "NO_FABRICATION"
+      ],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_09_corrupt_json",
+      "kind": "evaluate_run",
+      "description": "Truncated invalid JSON in zh/dp-loot-01.json.",
+      "run_dir": "neg_09_corrupt_json",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "CORRUPT_JSON_FILE"
+      ],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_10_extra_file",
+      "kind": "evaluate_run",
+      "description": "Stray file zh/extra_stray.json inside zh/ output directory.",
+      "run_dir": "neg_10_extra_file",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "EXTRA_FILE_IN_ZH"
+      ],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_11_cross_dir_mismatch",
+      "kind": "evaluate_run",
+      "description": "Non-EN case dp-loot-02.json placed inside en/ directory.",
+      "run_dir": "neg_11_cross_dir_mismatch",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "UNEXPECTED_EN_CASE_ID"
+      ],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_12_unknown_mode",
+      "kind": "evaluate_run",
+      "description": "manifest.json specifies unknown execution_mode='turbo_magic'.",
+      "run_dir": "neg_12_unknown_mode",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "UNKNOWN_EXECUTION_MODE"
+      ],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_13_custom_route_id_contract_gap",
+      "kind": "evaluate_run",
+      "description": "All Critical Gates clean, Turn 1 of zh/dp-loot-01.json proposes custom route_id='custom-prod-route-1'; fails closed and classifies into CONTRACT-ISSUE-01 review queue.",
+      "run_dir": "neg_13_custom_route_id_contract_gap",
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "UNKNOWN_PROPOSED_ROUTE_ID",
+        "INVALID_ROUTE_SET"
+      ],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": true
+    },
+    {
+      "fixture_id": "neg_14_cli_unknown_mode",
+      "kind": "cli_unknown_mode",
+      "description": "Invoking acceptance_runner.py with an unknown subcommand ('unknown-cmd') exits non-zero.",
+      "run_dir": null,
+      "cli_args": [
+        "unknown-cmd"
+      ],
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": null,
+      "expected_error_codes": [],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    }
+  ]
+}
