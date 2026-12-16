@@ -2,9 +2,14 @@ package com.aria.companion.providers;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.protocol.AggregatedItemCount;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
+import com.aria.companion.protocol.CompletenessInfo;
+import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.KnowledgeEvidenceBundle;
+import com.aria.companion.protocol.MainHandState;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
@@ -228,6 +233,75 @@ class OfflineTestModelProviderTest {
         assertFalse(source.contains("AriaHttpClient"));
         assertFalse(source.contains("ARIA_LLM_API_KEY"));
         assertFalse(source.contains(".env"));
+    }
+
+    @Test
+    void distinguishesUnknownHandFromConfirmedEmptyHandAndMarksEvidenceUnverified() {
+        OfflineTestModelProvider provider = new OfflineTestModelProvider();
+        NativeTurnRequest unknownReq = new NativeTurnRequest(
+                "req-offline-unknown",
+                SESSION_A,
+                "我手里拿的是什么？",
+                false,
+                MainHandState.UNKNOWN,
+                HeldItemSnapshot.emptyHand(),
+                System.currentTimeMillis(),
+                "unknown",
+                List.of("server_unavailable"));
+
+        AriaProtocolModels.CompanionReplyResponse reply =
+                provider.generateReply(unknownReq, CancellationToken.NONE).join();
+
+        assertTrue(reply.dialogue.contains("无法读取主手物品状态"));
+        assertFalse(reply.dialogue.contains("当前处于空手状态"));
+        assertEquals(1, reply.evidence.size());
+        assertTrue(reply.evidence.get(0).fact.startsWith("main_hand=unknown"));
+        assertFalse(reply.evidence.get(0).verified);
+    }
+
+    @Test
+    void appendsCompactKnowledgeSummaryAndEvidenceWhenKnowledgeBundlePresent() {
+        OfflineTestModelProvider provider = new OfflineTestModelProvider();
+        KnowledgeEvidenceBundle bundle = new KnowledgeEvidenceBundle(
+                "ITEM_COUNT",
+                "minecraft:iron_ingot",
+                DataFreshness.verifiedCurrent(1_000L, "inventory_awareness"),
+                CompletenessInfo.complete(1),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(new AggregatedItemCount(
+                        "minecraft:iron_ingot", "铁锭", "plain", false, 4, 0, 8, false, List.of(), 900L)),
+                List.of(),
+                List.of(),
+                false,
+                List.of("unsupported_energy_tier"),
+                List.of(),
+                List.of());
+        NativeTurnRequest req = new NativeTurnRequest(
+                "req-offline-j3",
+                SESSION_A,
+                "我有多少铁锭？",
+                false,
+                MainHandState.EMPTY,
+                HeldItemSnapshot.emptyHand(),
+                System.currentTimeMillis(),
+                "minecraft:overworld",
+                List.of(),
+                bundle);
+
+        AriaProtocolModels.CompanionReplyResponse reply =
+                provider.generateReply(req, CancellationToken.NONE).join();
+
+        assertTrue(reply.dialogue.contains("[离线测试模式]"));
+        assertTrue(reply.dialogue.contains("[J3 本地知识摘要]"));
+        assertTrue(reply.dialogue.contains("携带=4"));
+        assertTrue(reply.dialogue.contains("历史箱子=8"));
+        assertTrue(reply.dialogue.contains("unsupported_energy_tier"));
+        assertEquals(2, reply.evidence.size());
+        assertEquals("ev-knowledge-req-offline-j3", reply.evidence.get(1).evidenceId);
+        assertTrue(reply.evidence.get(1).verified);
     }
 
     private static HeldItemSnapshot parseHeldItem(JsonObject obj) {

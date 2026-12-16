@@ -5,10 +5,14 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.aria.companion.client.dialogue.DialogueViewState;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.CompletenessInfo;
 import com.aria.companion.protocol.ConnectionState;
+import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.DialogueUiCallback;
 import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandCaptureResult;
+import com.aria.companion.protocol.MainHandState;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnHandle;
@@ -16,6 +20,7 @@ import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.NativeTurnRuntimePort;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.TurnGameContextCapture;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -59,7 +64,7 @@ class AriaBridgeServiceNativeTest {
         }
     }
 
-    private static final class ControllableMainHandBridge implements GameThreadBridge {
+    private static class ControllableMainHandBridge implements GameThreadBridge {
         final AtomicReference<SessionContext> liveSession = new AtomicReference<>(SESSION_ALPHA);
         final AtomicReference<HeldItemSnapshot> heldItem = new AtomicReference<>(ITEM_COMPASS);
         final AtomicReference<String> dimension = new AtomicReference<>("minecraft:overworld");
@@ -752,6 +757,68 @@ class AriaBridgeServiceNativeTest {
         assertTrue(spyUi.replyLatch.await(3, TimeUnit.SECONDS));
         assertEquals(1, spyUi.replies.size());
         assertFalse(viewState.isPending());
+    }
+
+    @Test
+    void turnEvidenceProviderRunsOffCaptureThreadAndDegradesSafelyOnFailure() throws Exception {
+        AtomicReference<String> captureThreadName = new AtomicReference<>("");
+        AtomicReference<String> resolveThreadName = new AtomicReference<>("");
+        ControllableMainHandBridge gameBridge = new ControllableMainHandBridge() {
+            @Override
+            public CompletableFuture<TurnGameContextCapture> captureTurnContextAsync(SessionContext session) {
+                captureThreadName.set("server-main-thread-sim");
+                MainHandCaptureResult mh = new MainHandCaptureResult(
+                        MainHandState.PRESENT, ITEM_COMPASS, "minecraft:overworld", 1_000L, List.of());
+                return CompletableFuture.completedFuture(TurnGameContextCapture.fromMainHand(mh));
+            }
+        };
+        RecordingNativeRuntime runtime = new RecordingNativeRuntime(
+                NativeRuntimeMode.JAVA_OFFLINE_TEST,
+                req -> new RecordingHandle(req.requestId(), req.session(), CompletableFuture.completedFuture(buildOfflineReply(req))));
+        RecordingUiCallback spyUi = new RecordingUiCallback();
+
+        service = new AriaBridgeService(runtime, gameBridge, Runnable::run);
+        service.setTurnEvidenceProvider((session, msg, ctx) -> {
+            resolveThreadName.set(Thread.currentThread().getName());
+            return new KnowledgeEvidenceBundle(
+                    "ITEM_INSPECT",
+                    "minecraft:compass",
+                    DataFreshness.verifiedCurrent(1_000L, "test_knowledge"),
+                    CompletenessInfo.complete(1),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    false,
+                    List.of(),
+                    List.of(),
+                    List.of());
+        });
+        service.setUiCallback(spyUi);
+        service.onSessionStarted(SESSION_ALPHA);
+
+        spyUi.replyLatch = new CountDownLatch(1);
+        service.sendMessage("这个有什么用？", false);
+        assertTrue(spyUi.replyLatch.await(3, TimeUnit.SECONDS));
+
+        assertNotEquals(captureThreadName.get(), resolveThreadName.get());
+        assertTrue(resolveThreadName.get().contains("aria-bridge"), "Expected worker thread, got: " + resolveThreadName.get());
+        assertEquals(1, runtime.submittedRequests.size());
+        assertNotNull(runtime.submittedRequests.get(0).knowledgeEvidence());
+        assertEquals("minecraft:compass", runtime.submittedRequests.get(0).knowledgeEvidence().resolvedSubjectId());
+
+        // Provider exception must fail open to base request rather than aborting turn.
+        service.setTurnEvidenceProvider((s, m, c) -> {
+            throw new IllegalStateException("simulated knowledge error");
+        });
+        spyUi.replyLatch = new CountDownLatch(1);
+        service.sendMessage("再次询问", false);
+        assertTrue(spyUi.replyLatch.await(3, TimeUnit.SECONDS));
+        assertEquals(2, runtime.submittedRequests.size());
+        assertNull(runtime.submittedRequests.get(1).knowledgeEvidence());
     }
 
     private static void drainTasks(ConcurrentLinkedQueue<Runnable> queue) {

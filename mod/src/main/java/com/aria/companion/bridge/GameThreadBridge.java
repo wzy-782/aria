@@ -5,6 +5,7 @@ import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.TurnGameContextCapture;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -32,19 +33,71 @@ public interface GameThreadBridge {
         if (session == null) {
             return CompletableFuture.completedFuture(MainHandCaptureResult.unavailable("session_null"));
         }
-        return captureSnapshotAsync(session).thenApply(snapshot -> {
+        CompletableFuture<AriaProtocolModels.WorldSnapshot> raw = captureSnapshotAsync(session);
+        CompletableFuture<MainHandCaptureResult> wrapped = raw.thenApply(snapshot -> {
             if (snapshot == null) {
                 return MainHandCaptureResult.unavailable("snapshot_null");
             }
-            HeldItemSnapshot held = (snapshot.equipment == null)
-                    ? HeldItemSnapshot.emptyHand()
-                    : HeldItemSnapshot.fromSummary(snapshot.equipment.mainHand);
+            if (snapshot.equipment == null) {
+                return new com.aria.companion.protocol.MainHandCaptureResult(
+                        com.aria.companion.protocol.MainHandState.UNKNOWN,
+                        HeldItemSnapshot.emptyHand(),
+                        snapshot.dimension,
+                        snapshot.capturedAtMs,
+                        snapshot.unknownFields == null || snapshot.unknownFields.isEmpty()
+                                ? java.util.List.of("equipment_unavailable")
+                                : snapshot.unknownFields);
+            }
+            HeldItemSnapshot held = HeldItemSnapshot.fromSummary(snapshot.equipment.mainHand);
+            if (!held.empty()) {
+                return new MainHandCaptureResult(
+                        com.aria.companion.protocol.MainHandState.PRESENT,
+                        held,
+                        snapshot.dimension,
+                        snapshot.capturedAtMs,
+                        snapshot.unknownFields);
+            }
+            boolean hasCaptureUnavailableMarker = snapshot.unknownFields != null && snapshot.unknownFields.stream()
+                    .anyMatch(f -> "server_unavailable".equals(f)
+                            || "player_offline".equals(f)
+                            || "snapshot_null".equals(f)
+                            || "main_hand_unavailable".equals(f)
+                            || "main_hand_capture_error".equals(f)
+                            || "main_hand_capture_failed".equals(f)
+                            || "session_stale".equals(f)
+                            || "session_null".equals(f));
+            com.aria.companion.protocol.MainHandState state = hasCaptureUnavailableMarker
+                    ? com.aria.companion.protocol.MainHandState.UNKNOWN
+                    : com.aria.companion.protocol.MainHandState.EMPTY;
             return new MainHandCaptureResult(
-                    held,
+                    state,
+                    HeldItemSnapshot.emptyHand(),
                     snapshot.dimension,
                     snapshot.capturedAtMs,
                     snapshot.unknownFields);
         });
+        wrapped.whenComplete((ignored, err) -> {
+            if (wrapped.isCancelled()) {
+                raw.cancel(true);
+            }
+        });
+        return wrapped;
+    }
+
+    /**
+     * Captures the player's main-hand item plus J3 inventory/equipment/target/open-container context
+     * on the Minecraft server thread into an immutable {@link TurnGameContextCapture}.
+     * Defaults to wrapping {@link #captureMainHandAsync(SessionContext)} for backward compatibility.
+     */
+    default CompletableFuture<TurnGameContextCapture> captureTurnContextAsync(SessionContext session) {
+        CompletableFuture<MainHandCaptureResult> raw = captureMainHandAsync(session);
+        CompletableFuture<TurnGameContextCapture> wrapped = raw.thenApply(TurnGameContextCapture::fromMainHand);
+        wrapped.whenComplete((ignored, err) -> {
+            if (wrapped.isCancelled()) {
+                raw.cancel(true);
+            }
+        });
+        return wrapped;
     }
 
     ApplyOutcome applyCompanionActionOnServerThread(SessionContext session, AllowedActionType action, String reason);
@@ -76,6 +129,12 @@ public interface GameThreadBridge {
         @Override
         public CompletableFuture<MainHandCaptureResult> captureMainHandAsync(SessionContext session) {
             return CompletableFuture.completedFuture(MainHandCaptureResult.unavailable("server_unavailable"));
+        }
+
+        @Override
+        public CompletableFuture<TurnGameContextCapture> captureTurnContextAsync(SessionContext session) {
+            return CompletableFuture.completedFuture(
+                    TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("server_unavailable")));
         }
 
         @Override

@@ -2,17 +2,16 @@
 
 **Aria** 是一位面向单人 Minecraft Java Edition（`1.21.1` / NeoForge）的旅行制图师同伴。她不是照本宣科的固定攻略机器人，也不是会越权执行指令的自动化外挂，而是记住当前存档里真正发生过的发现、翻车和约定，在玩家问出 **“我们接下来干嘛？”** 时结合眼下处境商量下一步的同行者。
 
-> **状态说明（纯 Java 迁移进行中 — J0/J1/J2 已验收，待启动 J3）**：Aria 已正式转向**纯 Java 单人 NeoForge 1.21.1 模组架构**，默认运行模式为 **`JAVA_LIVE`**（零 Python / 零 Node.js / 零外置 HTTP 服务前置；内建原生 Java 异步 OpenAI 兼容云端接入与游戏内简体中文设置界面；显式指定 `-Daria.runtime.mode=java_offline_test` 可运行纯 Java 离线测试模式；`JAVA_LIVE` 在未配置云端 API Key 时严格 fail-closed，绝不静默伪造答复）。旧版 Python 后端与评测框架（`backend/`、`eval/`、`scripts/`）仅作为迁移对照与开发评测工具保留，详见 [docs/java_migration_plan.md](docs/java_migration_plan.md)、[docs/j2_contract.md](docs/j2_contract.md)、[STATUS.md](STATUS.md) 与 [TESTING.md](TESTING.md)。
+> **状态说明（纯 Java 迁移进行中 — J0/J1/J2/J3 已验收，下一步 J4）**：Aria 已全面转向**纯 Java 单人 NeoForge 1.21.1 模组架构**，默认运行模式为 **`JAVA_LIVE`**（零 Python / 零 Node.js / 零外置 MCP 或本地 HTTP 服务前置；内建原生 Java 异步 OpenAI 兼容云端接入、游戏内简体中文设置界面、整合包物品/配方/标签本地索引、存档与玩家隔离背包/容器感知，以及隐藏任务/未开战利品防泄露可见性过滤；显式指定 `-Daria.runtime.mode=java_offline_test` 可运行纯 Java 离线测试模式；`JAVA_LIVE` 在未配置云端 API Key 时严格 fail-closed，绝不静默伪造答复）。旧版 Python 后端与评测框架（`backend/`、`eval/`、`scripts/`）仅作为迁移对照与开发评测工具保留，详见 [docs/java_migration_plan.md](docs/java_migration_plan.md)、[docs/j2_contract.md](docs/j2_contract.md)、[docs/j3_contract.md](docs/j3_contract.md)、[STATUS.md](STATUS.md) 与 [TESTING.md](TESTING.md)。
 
 ---
 
 ## 1. 环境要求
 
 - **操作系统**：Windows 11（默认实机运行环境；同时支持 Linux 无头开发与测试）
-- **Minecraft / 加载器**：Minecraft Java Edition `1.21.1` + NeoForge `21.1.x`（当前构建与实测基线 `21.1.268`）
-- **Java**：JDK `21`（运行游戏或从源码编译模组所需；仓库已附带 `mod/gradlew.bat`）
-- **纯 Java 运行路径（默认 `JAVA_LIVE` / 显式 `JAVA_OFFLINE_TEST`）**：**无需** Python、Node.js、外置 MCP 或本地 HTTP 服务；云端推理仅需玩家在游戏内「设置」面板配置 OpenAI 兼容服务商、模型名与本次会话 API Key（默认掩码隐藏、仅存进程内存、绝不写入存档/日志/整合包配置）。
-- **旧版 Python 参考与开发评测工具（可选，仅开发者使用）**：Python `3.11+`（项目内 `.venv`）及可选 Node.js `22.12+`（仅用于运行 `backend/` 历史参考桥接、`eval/` 基准评测或 `McInsightMCP` 探测）。
+- **纯 Java 模组核心能力（J1–J3 已实装）**：
+  - **J1/J2**：原生 `DialogueViewState` / `AriaDialogueScreen` 与 `AriaSettingsScreen` 简体中文界面；会话内存绑定端点的掩码 API Key 管理（不写入存档/日志）；无阻塞本地回环校验、零自动重试、零空闲后台调用。
+  - **J3（整合包理解、背包感知与信息可见性）**：服务端启动与数据包/标签重载时自动采集注册物品（`2,749`+）、标签（`708`+）与运行时 `RecipeManager` 配方（`4,947`+），在独立后台线程增量重建只读本地倒排索引（支持数据包配方覆盖与删除失效）；按 `(saveId, playerUuid)` 隔离随身携带、`VERIFIED_CURRENT` 当前开启容器、`HISTORICAL_OBSERVATION`（保留时间戳）、`INCOMPLETE` 与 `UNKNOWN`（绝不将未知悄悄算成 `0` 或空手），自动规范化双箱坐标避免重复计数并排除玩家自身格子泄露；未打开战利品箱、未加载区块（绝不强加载）及隐藏任务/奖励在构造模型上下文前严格剥离；受支持原版/标准配方给出确切材料缺口，含流体/气体/能量/多方块/自定义机器及 AE2/Refined Storage 存储的配方与容器则诚实标示边界与不支持项。
 
 ---
 
@@ -40,9 +39,12 @@
 # Windows 11 PowerShell — 编译纯 Java 模组 JAR（需要 JDK 21）
 .\scripts\build_mod.ps1
 
-# 运行 Java 21 工具链检查、J1/J2 纯 Java 黑盒测试与单测（118 项，零 Python/Node，仅本地模拟 HTTP）
+# 运行 Java 21 工具链检查、J1/J2/J3 纯 Java 黑盒测试与单测（195 项，零 Python/Node，仅本地模拟 HTTP）
 cd mod
 .\gradlew.bat verifyJavaToolchain test --no-daemon
+
+# 运行真实 NeoForge 1.21.1 服务端 GameTest（10 项，加载 22 个真实隔离模组，含数据包重载、双箱去重与端到端链路）
+.\gradlew.bat runGameTestServer --no-daemon
 ```
 
 将 `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` 放入独立 MC 1.21.1 NeoForge 实例的 `mods/` 目录后启动游戏：
@@ -231,5 +233,5 @@ $env:ARIA_LLM_API_KEY       = "你的真实API_Key"
 | Python 后端运行时、规划器、SQLite 存档级记忆、McInsightMCP 适配与安全防御 | 已实现 & 已验证 | `backend/tests/`（98/98）+ `qa/run_qa.py --strict`（32/32）+ 真实 `mcinsight-mcp-server@0.1.0-beta.5` stdio 发现 12/12 工具 | 付费云端对话质量需显式 `--live` 实测 |
 | L3 真实 Minecraft 1.21.1 NeoForge GameTest（含真实第三方模组） | 已实现 & 真实 MC 服务端实测 | `./gradlew verifyJavaToolchain test runGameTestServer`（31 JUnit + **4/4 真实 `@GameTest` 通过**）：22 真实模组、2,749 注册物品（2,748/2,748 识别、90/90 耐久、97/97 属性、126/126 食物、188/188 非原版组件键、3/3 真实 Curios+Artifacts 饰品、4,947 配方/54 配方类型、0 序列化失败）；报告见 [reports/gametest/summary.md](reports/gametest/summary.md) | 166 个仅依赖模组流体/气体自定义输入的配方需客户端 McInsight 解析；McInsight 服务端不启 HTTP（仅 `Dist.CLIENT` 启动） |
 | L4 动态冒险规划基准评测框架（60 场景 / 20 类别 / 15 指标 / 多模型对比 / 可选 Judge） | 已实现 & 离线演练验证 | `eval/tests/`（19/19）+ `eval.cli validate`（60 场景全过）+ `eval.cli dry-run` 生成 JSON/CSV/MD（明确标注 `is_real_model_evaluation=false`）；见 [reports/evaluation/summary.md](reports/evaluation/summary.md) | 本会话零付费 API 调用；真实云端模型智能水平须由用户使用 `--live` 评测 |
-| NeoForge `1.21.1`（`21.1.268`）模组打包与跨进程桥接 | 已编译 & 跨进程实测 | `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`（198 KB，已审计零 GameTest/第三方模组残留）+ `verify_bridge_roundtrip.py` 通过 | Windows 11 真实 3D 渲染、寻路、右键交互、中文 IME 选词与 GUI 缩放待实机按 [qa/live_checklist.md](qa/live_checklist.md) 验收 |
-| 独立 QA 审查与完整复现文档 | 已交付 | [reports/verification/audit_report.md](reports/verification/audit_report.md)（7 项实测缺陷发现并闭环复测，210/210 全绿）、[TESTING.md](TESTING.md)、[STATUS.md](STATUS.md) | 可直接按 [TESTING.md](TESTING.md) 复现全部层级 |
+| NeoForge `1.21.1`（`21.1.268`）纯 Java 模组与 J3 实测验证（J1 + J2 + J3 全量验收） | 已实现、已构建 & 独立 QA 验收通过（`APPROVED`） | `./gradlew verifyJavaToolchain test --rerun-tasks`（**195/195 JUnit 5**，含 J3 黑盒 26/26、J2 21/21、J1 7/7、L1 单测 141/141）；`./gradlew runGameTestServer`（**10/10 真实 `@GameTest`**，22 模组 / 2,749 物品 / 4,947 配方：2,867 SUPPORTED / 31 PARTIAL / 2,049 UNSUPPORTED，真实数据包覆盖删除 gen `2->3->4`，双箱去重/战利品/拆箱/未加载区块，`0` `RuntimeDistCleaner` 报错）；`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`（550,210 B，187/187 Java 21 类）；详见 [docs/j3_contract.md](docs/j3_contract.md) 与 [qa/j3_verification.md](qa/j3_verification.md) | 1) 真实付费云端模型对话质量尚未实测（仅本地 `127.0.0.1` mock HTTP）；<br>2) Windows 11 OpenGL 客户端渲染、IME 选词及客户端 McInsight 待桌面实机验收；<br>3) AE2 / Refined Storage / 跨维网络存储暂标记 `UNKNOWN` 且未纳入本次 22 模组测试实例 |
+| 独立 QA 审查与完整复现文档 | 已交付 | [qa/j1_verification.md](qa/j1_verification.md)、[qa/j2_verification.md](qa/j2_verification.md)、[qa/j3_verification.md](qa/j3_verification.md)、[TESTING.md](TESTING.md)、[STATUS.md](STATUS.md) | 可直接按 [STATUS.md](STATUS.md) 与 [docs/j3_contract.md](docs/j3_contract.md) 推进 **J4 动态冒险规划** |

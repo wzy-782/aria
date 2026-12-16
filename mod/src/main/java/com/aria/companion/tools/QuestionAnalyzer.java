@@ -1,0 +1,205 @@
+package com.aria.companion.tools;
+
+import com.aria.companion.protocol.ItemIdentity;
+import com.aria.companion.protocol.ModpackKnowledgePort;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Deterministic EN + ZH question classifier and item-subject extractor for J3 turn evidence resolution.
+ */
+final class QuestionAnalyzer {
+    private static final Pattern EXPLICIT_RESOURCE_PATTERN =
+            Pattern.compile("(#[a-z0-9_.-]+:[a-z0-9_.-/]+|[a-z0-9_.-]+:[a-z0-9_.-/]+)");
+
+    private static final Pattern EN_WRAPPER_PATTERN = Pattern.compile(
+            "(?i)\\b(what|am|i|holding|in|my|main|hand|is|this|that|it|item|used|for|use|uses|of|"
+                    + "how|do|to|craft|make|build|recipe|materials|material|missing|lack|need|needed|"
+                    + "have|enough|can|many|much|count|useful|items|are|the|chest|container|barrel|shulker|"
+                    + "a|an|some|any|please|tell|me|could|you|currently|got|there|inventory|backpack|pocket|left|total)\\b");
+
+    private static final Pattern ZH_PHRASE_PATTERN = Pattern.compile(
+            "(请问|帮我|告诉我|我目前|我现在|我手里|我背包里|背包里|我包里|包里|我身上|身上|"
+                    + "手里|手上|主手|拿着|拿的是|拿了|这是|这个东西|这个|这东西|那个|它|"
+                    + "有什么用|用来干嘛|干嘛用|干什么用|用途|能做什么|可以做什么|能合成什么|"
+                    + "怎么合成|怎么做|怎么造|如何合成|如何制作|合成表|配方|制作方法|"
+                    + "还差什么材料|缺什么材料|还差多少|缺多少|缺少|还差|材料够不够|够不够|能合成吗|材料|"
+                    + "我有多少个|我有多少|我有几个|有多少个|有多少|有几个|带了多少|带了几个|存了多少|还剩多少|数量|"
+                    + "这个箱子里|箱子里|容器里|木桶里|潜影盒里|里面有什么|有什么有用的东西|有用的东西|好东西|"
+                    + "什么东西|什么|怎么|多少|几个|一个)");
+
+    private static final Pattern ZH_EDGE_PARTICLES =
+            Pattern.compile("^(我|你|请|做|拿|合成|制作|造|用|把|将|个|一些|的|吗|呢|啊|吧)+|(吗|呢|啊|吧|嘛|呀|的|了|个)+$");
+
+    private static final Set<String> STOPWORD_TOKENS = Set.of(
+            "what", "this", "that", "item", "items", "chest", "container", "barrel", "shulker",
+            "hand", "holding", "craft", "recipe", "missing", "materials", "many", "much", "have",
+            "我", "你", "什么", "这个", "箱子", "容器", "手里", "主手", "材料", "配方", "数量", "有用", "东西", "做", "拿");
+
+    private QuestionAnalyzer() {}
+
+    static QuestionAnalysis analyze(String playerMessage, ModpackKnowledgePort knowledgePort) {
+        String clean = KnowledgeTextNormalizer.sanitizeSingleLine(playerMessage, 400);
+        String lower = clean.toLowerCase(Locale.ROOT);
+
+        boolean asksUsesToo = containsAny(
+                lower,
+                "used for", "use for", "uses of", "what can i make with", "what can i craft with",
+                "有什么用", "用来干嘛", "干嘛用", "干什么用", "用途", "能做什么", "能合成什么", "可以做什么");
+        boolean deictic = containsAny(
+                lower,
+                "this", "that", "holding", "in my hand", "in my main hand",
+                "这个", "这东西", "手里", "手上", "主手", "拿着");
+
+        QuestionAnalysis.QueryKind kind = classifyKind(lower, asksUsesToo);
+        String explicitSubject = extractSubject(clean, lower, kind, knowledgePort);
+        return new QuestionAnalysis(kind, explicitSubject, deictic, asksUsesToo);
+    }
+
+    private static QuestionAnalysis.QueryKind classifyKind(String lower, boolean asksUsesToo) {
+        boolean mentionsContainer = containsAny(
+                lower,
+                "this chest", "in the chest", "this container", "in this chest", "in this barrel",
+                "in this shulker", "useful items",
+                "箱子里", "这个箱子", "容器里", "木桶里", "潜影盒里", "里面有什么", "有什么有用的");
+        boolean asksCount = containsAny(
+                lower,
+                "how many", "how much", "count of", "有多少", "有几个", "带了多少", "带了几个", "存了多少", "还剩多少");
+
+        if (mentionsContainer && !asksCount) {
+            return QuestionAnalysis.QueryKind.CHEST_CONTENTS;
+        }
+        if (containsAny(
+                lower,
+                "missing", "shortfall", "do i have enough", "can i craft", "materials needed",
+                "what do i need", "还差", "缺什么", "缺少", "缺多少", "材料够", "够不够", "能做", "能合成吗")) {
+            return QuestionAnalysis.QueryKind.MATERIAL_SHORTFALL;
+        }
+        if (asksCount || (containsAny(lower, "do i have") && !containsAny(lower, "do i have enough"))) {
+            return QuestionAnalysis.QueryKind.ITEM_COUNT;
+        }
+        if (containsAny(
+                lower,
+                "how do i craft", "how to craft", "how do i make", "how to make", "recipe for",
+                "recipe of", "how to build", "怎么合成", "怎么做", "怎么造", "如何合成", "如何制作", "合成表", "配方")) {
+            return QuestionAnalysis.QueryKind.CRAFTING_RECIPE;
+        }
+        if (containsAny(
+                lower,
+                "what am i holding", "in my hand", "in my main hand", "held item",
+                "我在拿什么", "我手里", "手上拿", "拿的是什么", "拿着什么", "主手是什么", "主手拿")) {
+            return QuestionAnalysis.QueryKind.HELD_ITEM;
+        }
+        if (asksUsesToo) {
+            return QuestionAnalysis.QueryKind.ITEM_USES;
+        }
+        if (containsAny(lower, "what is this", "这是什么", "这个是什么", "手里是什么")) {
+            return QuestionAnalysis.QueryKind.HELD_ITEM;
+        }
+        return QuestionAnalysis.QueryKind.GENERAL_MODPACK;
+    }
+
+    private static String extractSubject(
+            String clean,
+            String lower,
+            QuestionAnalysis.QueryKind kind,
+            ModpackKnowledgePort knowledgePort) {
+        Matcher idMatcher = EXPLICIT_RESOURCE_PATTERN.matcher(lower);
+        if (idMatcher.find()) {
+            return idMatcher.group(1);
+        }
+
+        String stripped = clean
+                .replaceAll("[?？!！。，,、\"'“”‘’()（）\\[\\]{}]", " ")
+                .trim();
+
+        String enStripped = EN_WRAPPER_PATTERN.matcher(stripped).replaceAll(" ");
+        String zhStripped = ZH_PHRASE_PATTERN.matcher(enStripped).replaceAll(" ");
+        String candidate = zhStripped.replaceAll("\\s+", " ").trim();
+        candidate = ZH_EDGE_PARTICLES.matcher(candidate).replaceAll("").trim();
+
+        if (!candidate.isEmpty() && !STOPWORD_TOKENS.contains(candidate.toLowerCase(Locale.ROOT))) {
+            String resolved = probeKnownItemOrSingular(candidate, knowledgePort);
+            if (!resolved.isEmpty()) {
+                return resolved;
+            }
+            if (kind == QuestionAnalysis.QueryKind.ITEM_COUNT
+                    || kind == QuestionAnalysis.QueryKind.CRAFTING_RECIPE
+                    || kind == QuestionAnalysis.QueryKind.ITEM_USES
+                    || kind == QuestionAnalysis.QueryKind.MATERIAL_SHORTFALL) {
+                return candidate;
+            }
+        }
+
+        if (knowledgePort != null) {
+            List<String> probes = generateCandidateProbes(candidate.isEmpty() ? stripped : candidate);
+            for (String probe : probes) {
+                ModpackKnowledgePort.ItemLookupResult hit = knowledgePort.inspectItem(probe, 1);
+                if (!hit.items().isEmpty()) {
+                    ItemIdentity top = hit.items().get(0);
+                    if (KnowledgeTextNormalizer.scoreItemMatch(probe, top) >= 700) {
+                        return top.itemId();
+                    }
+                }
+            }
+        }
+        return "";
+    }
+
+    private static String probeKnownItemOrSingular(String candidate, ModpackKnowledgePort knowledgePort) {
+        if (knowledgePort == null) {
+            return candidate;
+        }
+        if (!knowledgePort.inspectItem(candidate, 1).items().isEmpty()) {
+            return candidate;
+        }
+        String lower = candidate.toLowerCase(Locale.ROOT);
+        if (lower.endsWith("es") && lower.length() > 3) {
+            String noEs = candidate.substring(0, candidate.length() - 2);
+            if (!knowledgePort.inspectItem(noEs, 1).items().isEmpty()) {
+                return noEs;
+            }
+        }
+        if (lower.endsWith("s") && !lower.endsWith("ss") && lower.length() > 2) {
+            String singular = candidate.substring(0, candidate.length() - 1);
+            if (!knowledgePort.inspectItem(singular, 1).items().isEmpty()) {
+                return singular;
+            }
+        }
+        return candidate;
+    }
+
+    private static List<String> generateCandidateProbes(String stripped) {
+        List<String> probes = new ArrayList<>();
+        String[] words = stripped.split("\\s+");
+        for (int len = Math.min(3, words.length); len >= 1; len--) {
+            for (int i = 0; i + len <= words.length; i++) {
+                StringBuilder sb = new StringBuilder();
+                for (int j = 0; j < len; j++) {
+                    if (j > 0) {
+                        sb.append(' ');
+                    }
+                    sb.append(words[i + j]);
+                }
+                String phrase = sb.toString().trim();
+                if (phrase.length() >= 2 && !STOPWORD_TOKENS.contains(phrase.toLowerCase(Locale.ROOT))) {
+                    probes.add(phrase);
+                }
+            }
+        }
+        return probes;
+    }
+
+    private static boolean containsAny(String haystack, String... needles) {
+        for (String needle : needles) {
+            if (haystack.contains(needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

@@ -183,3 +183,76 @@ if (config.runtimeMode().isNativeJava()) {
   - Lead wiring in `McRegistrationHooks.java`, full `./gradlew test build`, and `runGameTestServer` with live `ServerPlayer` / `MinecraftServer.submit(...)` execution of `captureMainHandOnServerThread(player)`.
   - Interactive Windows/OpenGL Minecraft client dialogue GUI rendering and Chinese IME input.
 - **Interface gaps**: None — all frozen J1 `com.aria.companion.protocol.*` types (`HeldItemSnapshot`, `MainHandCaptureResult`, `NativeTurnRequest`, `NativeTurnRuntimePort`, `NativeTurnHandle`, `NativeTurnException`, `NativeRuntimeMode`) matched cleanly with zero changes needed.
+
+---
+
+# J3 Pure-Java Migration Report — Modpack Registry/Recipe Capture & Inventory Context (`v1.5.0-java-j3`)
+
+- **Date**: 2026-12-16
+- **Contract revision**: `v1.5.0-java-j3` (`docs/j3_contract.md`, Coordinator rulings #7/#10, TOOLS alignment #12)
+- **Target toolchain**: JDK 21 (`.tools/jdk-21`), Minecraft `1.21.1`, NeoForge `21.1.268`
+
+## Changed Paths (Exclusive MC J3 Scope)
+
+### Production Sources
+- `mod/src/main/java/com/aria/companion/game/RuntimeRegistryAndRecipeCapture.java` *(NEW)*
+  - Server-thread-guarded (`server.isSameThread()`) extractor producing deeply immutable `RuntimeKnowledgeCapture` snapshots with zero `net.minecraft.client.*` imports.
+  - Captures all `BuiltInRegistries.ITEM` entries (`itemId`, `namespace`, `path`, sanitized `displayName`, common-safe `description` via guarded `Item.appendHoverText` + `DataComponents.LORE` + food/durability summary, `Holder` tags) and deterministic `tagToItemIds` map.
+  - Captures all loaded runtime recipes from `RecipeManager.getRecipes()` (`ShapedRecipe`, `ShapelessRecipe`, `AbstractCookingRecipe`, `StonecutterRecipe`, `SmithingTransformRecipe` via `Recipe.CODEC`/safe fallback, `SmithingTrimRecipe`, `CustomRecipe`, and modded recipes):
+    - Preserves `#tag` ingredients (`RecipeIngredientSpec.tag`) while filtering NeoForge's synthetic `minecraft:barrier` (`"Empty Tag: ..."`) placeholder so empty tags remain `alternatives = []` instead of fabricating barrier inputs.
+    - Preserves multi-alternative ingredients (`KIND_ALTERNATIVES`), NeoForge `CompoundIngredient` / `DataComponentIngredient`, component-sensitive `IngredientAlternative.requiredComponents` and `RecipeOutputSpec.components` (via `SnapshotCapture.summarizeStackComponentsForRecipe`), and collapses repeated identical ingredient slots into compact counts.
+    - Inspects `ResourceManager` (`FileToIdConverter.json("recipe").listMatchingResourceStacks(...)`) and `PackSource` (`PackSource.WORLD`, `PackSource.SERVER`, `"vanilla"`, `"mod/"`) to mark `datapackModifiedOrAdded`, `overridesVanilla`, and `source` accurately; reload captures reflect datapack removals/replacements cleanly.
+    - Classifies `RecipeSupportLevel` honestly: vanilla standard crafting/cooking/stonecutting/smithing transform -> `SUPPORTED`; modded machine recipes with extractable item inputs (plus safe probes for fluids, heat, tools, chance outputs) -> `PARTIAL` with explicit `unsupportedMechanics`; `CustomRecipe`/`isSpecial()`, `SmithingTrimRecipe`, dynamic/empty outputs, unextractable custom ingredients, and opaque modded machine recipes (e.g. Mekanism custom-input recipes) -> `UNSUPPORTED` with explicit reasons.
+- `mod/src/main/java/com/aria/companion/game/SnapshotCapture.java` *(MODIFIED)*
+  - Added `summarizeItemStackData(ItemStack)` and `summarizeStackComponentsForRecipe(ItemStack)` (returns empty map when matching default item components; extracts sanitized differences without leaking raw `custom_data` values or book bodies).
+  - Added server-thread `captureTurnContextOnServerThread(ServerPlayer, SessionContext)` returning `TurnGameContextCapture`: `MainHandCaptureResult`, disjoint `offHandItem` and `equipmentAndAccessories` (armor + optional Curios), all 36 `player.getInventory().items` slots (`carriedStatus = VERIFIED_CURRENT`), raycast target (`clipLoadedBlocksOnly` checking `level.isLoaded(pos)` before every block/BE access so chunks are NEVER force-loaded), `targetContainerIdentity` (single or double chest, never inspecting `RandomizableContainer` slots when `getLootTable() != null`), and live `openContainerNow` via shared `captureOpenContainerOnServerThread`.
+  - Added `captureOpenContainerOnServerThread(...)`, `resolveContainerIdentityAt(...)`, `probeRestrictedOrUnloadedContainerAt(...)`, `isUnopenedLootContainer(...)`, `buildDeterministicDoubleIdentity(...)`, and `isPlayerOrTransientSlot(...)`:
+    - Resolves double chests deterministically via `CompoundContainer.contains(Container)` + `ChestBlock.TYPE` / `ChestBlock.getConnectedDirection` (plus loaded horizontal neighbor fallback) into `ContainerIdentity.doubleChest(...)` regardless of which half is opened.
+    - Excludes player carried inventory slots (`slot.container == player.getInventory()`, `PlayerInvWrapper`, `PlayerMainInvWrapper`, `PlayerArmorInvWrapper`, `PlayerOffhandInvWrapper`, `InvWrapper(player.getInventory())`) and transient crafting/result/workstation UIs.
+    - Refuses unopened loot containers (`RandomizableContainer.getLootTable() != null`) BEFORE touching `slot.getItem()` / `isEmpty()`, returning `ObservedContainerRecord.unknown(..., "unopened_loot_container_restricted", ...)`.
+    - Marks unloaded chunks (`!level.isLoaded(pos)`) as `ObservedContainerRecord.unknown(..., "chunk_unloaded", ...)` without force-loading, and flags unsupported storage networks (`ae2`, `appeng`, `refinedstorage`, `toms_storage`, `storagenetwork`).
+  - Added `level.isLoaded(...)` checks in legacy `captureTarget` and `captureNearbySummary`.
+- `mod/src/main/java/com/aria/companion/game/GameEventCapture.java` *(MODIFIED)*
+  - Overrode `LiveGameThreadBridge.captureTurnContextAsync(SessionContext)` returning `TurnGameContextCapture` on the server thread (with `session_null`, `server_unavailable`, `session_stale`, `player_offline`, `turn_context_capture_error` -> `MainHandState.UNKNOWN` + `EvidenceStatus.UNKNOWN`), syncing live open container / unopened loot restriction / unloaded target state to optional `InventoryAwarenessPort`.
+  - Upgraded `PlayerContainerEvent.Open` / `Close` via `SnapshotCapture.captureOpenContainerOnServerThread` (`VERIFIED_CURRENT` on open, `HISTORICAL_OBSERVATION` on close, guarding `be.isRemoved()` so destroyed chests are never re-recorded on close), dispatching to optional `InventoryAwarenessPort` and deduplicating overlapping single-chest entries in legacy `observedContainersByPlayer`.
+  - Added `BlockEvent.BreakEvent` (`EventPriority.LOWEST`) container invalidation removing matching single/double entries via `ContainerIdentity.occupiesBlock(...)` and calling `inventoryAwarenessPort.invalidateContainerAt(..., "container_destroyed")`.
+  - Added `ServerStartedEvent`, `OnDatapackSyncEvent` (`getPlayer() == null` reload path, skipping per-player login sync unless uninitialized), `TagsUpdatedEvent` (`UpdateCause.SERVER_DATA_LOAD`, deduplicated on same tick/RecipeManager), and `ServerStoppingEvent` lifecycle hooks bumping `knowledgeGeneration` and notifying optional `ModpackKnowledgePort` / `Consumer<RuntimeKnowledgeCapture>` with zero per-tick scanning and zero cloud calls.
+  - Added optional Lead wiring setters/accessors: `setInventoryAwarenessPort`, `getInventoryAwarenessPort`, `setModpackKnowledgePort`, `getModpackKnowledgePort`, `setKnowledgeCaptureListener`, `getKnowledgeGeneration`, `getLatestKnowledgeCapture`, `recaptureKnowledgeAsync`.
+
+### JUnit 5 Tests
+- `mod/src/test/java/com/aria/companion/game/RuntimeRegistryAndRecipeCaptureTest.java` *(NEW)* — zero client import check, full `BuiltInRegistries.ITEM` + tag + `tagToItemIds` + `appendHoverText` description check, recipe classification (`SUPPORTED` shaped/shapeless/smelting/stonecutting/smithing transform, `PARTIAL` modded machine & empty-tag barrier-placeholder filtering, `UNSUPPORTED` special/armor-trim/opaque fluid/Mekanism custom input), component-sensitive `DataComponentIngredient` & potion output, and datapack override/addition/removal across generations.
+- `mod/src/test/java/com/aria/companion/game/TurnContextAndContainerCaptureTest.java` *(NEW)* — `LiveGameThreadBridge` & `NO_OP` unavailable/null `captureTurnContextAsync`, double-chest left/right canonical symmetry, unopened loot chest non-unpacking guard, player/wrapper slot exclusion, component signature & sanitization, and reload/break hook dispatch with zero cloud calls.
+
+## Verification & Honest Boundaries
+
+- **Verified locally (including `OBS-J3-001` dedicated-server dist guard)**:
+  1. **OBS-J3-001 Fix**: `RuntimeRegistryAndRecipeCapture.shouldInvokeAppendHoverText(itemNamespace, isDedicatedServerDist())` skips `item.appendHoverText(...)` for non-`minecraft` third-party items when `FMLEnvironment.dist.isDedicatedServer()` is true (avoiding `RuntimeDistCleaner/DISTXFORM` `LocalPlayer` `ERROR` logs on `Dist.DEDICATED_SERVER` / `GameTestServer`), while preserving vanilla `minecraft` `appendHoverText` tooltips and `DataComponents.LORE` / `FoodProperties` / durability extraction across all items.
+  2. **Client-isolation grep**: verified 0 non-comment `net.minecraft.client.*` imports/references in `RuntimeRegistryAndRecipeCapture.java`, `SnapshotCapture.java`, and `GameEventCapture.java`.
+  3. **Targeted Gradle JUnit 5 suite (`com.aria.companion.game.*`)**:
+     - `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew test --tests "com.aria.companion.game.*" --no-daemon`
+     - **Outcome**: `BUILD SUCCESSFUL in 13s`, **20/20 PASSED (0 skipped, 0 failures, 0 errors)**:
+       - `AriaWorldDataAndGuardTest`: `4/4`
+       - `MainHandCaptureTest`: `5/5`
+       - `RuntimeRegistryAndRecipeCaptureTest`: `5/5` (includes new `dedicatedServerSkipsModdedAppendHoverTextWhileKeepingVanillaTooltips`)
+       - `TurnContextAndContainerCaptureTest`: `6/6`
+- **Deferred to QA Stage B**:
+  - Full integrated `./gradlew verifyJavaToolchain test`, `runGameTestServer` re-run confirming zero `RuntimeDistCleaner/DISTXFORM` errors in server logs after `OBS-J3-001`, and `./gradlew build` JAR verification.
+
+## Integration Hooks for Lead (`McRegistrationHooks.java` / `AriaBridgeService.java`)
+
+1. **Wire J3 ports onto `GameEventCapture` inside `McRegistrationHooks.registerCommon(...)`**:
+   ```java
+   GameEventCapture capture = new GameEventCapture(service);
+   capture.setInventoryAwarenessPort(inventoryPort);       // SaveScopedInventoryService
+   capture.setModpackKnowledgePort(modpackKnowledgePort);  // LocalModpackKnowledgeService
+   // Optional direct capture listener:
+   // capture.setKnowledgeCaptureListener(cap -> ...);
+   capture.register(gameEventBus);
+   ```
+   - `setModpackKnowledgePort` / `setKnowledgeCaptureListener` automatically replay `latestKnowledgeCapture` if called after `ServerStartedEvent`, and `ServerStoppingEvent` calls `modpackKnowledgePort.invalidate("server_stopping")` and `inventoryAwarenessPort.onSessionEnded(...)`.
+2. **`AriaBridgeService.sendMessageNative`**:
+   - Switch from `bridge.captureMainHandAsync(session)` to `bridge.captureTurnContextAsync(session)` (returning `TurnGameContextCapture`, which includes `mainHand()`, `offHandItem()`, `equipmentAndAccessories()`, 36-slot `carriedInventory()`, `carriedStatus()`, `targetContainerIdentity()`, and `openContainerNow()`), then pass `TurnGameContextCapture` into `TurnEvidenceProvider.resolveEvidence(session, playerMessage, gameContext)` off-thread to attach `KnowledgeEvidenceBundle` to `NativeTurnRequest`.
+3. **Important semantic notes**:
+   - `TurnGameContextCapture.carriedInventory()` contains all 36 `player.getInventory().items` slots (matching `SnapshotCapture`); `offHandItem()` and `equipmentAndAccessories()` (armor + Curios) are strictly disjoint. `InventoryAwarenessPort` must not double-add `mainHand` on top of `carriedInventory` (Coordinator ruling #10).
+   - `OnDatapackSyncEvent` ignores per-player login syncs (`event.getPlayer() != null`) and only captures on full datapack reload (`getPlayer() == null`), deduplicated with `TagsUpdatedEvent(SERVER_DATA_LOAD)` on the same tick/RecipeManager.
+

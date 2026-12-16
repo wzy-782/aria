@@ -166,4 +166,120 @@ class ProtocolContractTest {
         assertEquals(CloudErrorCategory.RATE_LIMITED, CloudErrorCategory.fromErrorCode("rate_limited"));
         assertEquals(CloudErrorCategory.MISSING_CREDENTIALS, CloudErrorCategory.fromErrorCode("missing_api_key"));
     }
+
+    @Test
+    void validatesLoopbackLiteralsWithoutBlockingDnsAndDistinguishesMainHandStates() throws Exception {
+        // Valid strict loopback literals for http://
+        for (String okHost : List.of(
+                "127.0.0.1", "127.0.1.1", "localhost", "LOCALHOST", "::1", "[::1]", "0:0:0:0:0:0:0:1", "[0:0:0:0:0:0:0:1]")) {
+            assertTrue(CloudProviderConfig.isLoopbackHost(okHost), "Expected loopback: " + okHost);
+        }
+        // Non-loopback, obfuscated octal/integer IP, or arbitrary hostnames must be rejected instantly with zero DNS
+        long startNanos = System.nanoTime();
+        for (String badHost : List.of(
+                "0.0.0.0",
+                "192.168.1.1",
+                "10.0.0.1",
+                "0177.0.0.1",
+                "2130706433",
+                "127.1",
+                "127.0.0.1.evil.com",
+                "localhost.evil.com",
+                "slow-nonexistent-dns-check.invalid",
+                "[localhost]",
+                "::",
+                "fe80::1")) {
+            assertFalse(CloudProviderConfig.isLoopbackHost(badHost), "Expected non-loopback: " + badHost);
+        }
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        assertTrue(elapsedMs < 200L, "Loopback check must never perform slow DNS resolution, took " + elapsedMs + "ms");
+
+        String cfgSource = Files.readString(
+                Path.of("src/main/java/com/aria/companion/protocol/CloudProviderConfig.java"), StandardCharsets.UTF_8);
+        assertFalse(cfgSource.contains("InetAddress"), "CloudProviderConfig must not call InetAddress.getByName");
+
+        // Explicit PRESENT / EMPTY / UNKNOWN state distinction
+        HeldItemSnapshot compass = HeldItemSnapshot.of("minecraft:compass", "指南针", 1, 0, 0, List.of(), Map.of());
+        MainHandCaptureResult present = MainHandCaptureResult.of(compass, "minecraft:overworld", 100L);
+        MainHandCaptureResult empty = MainHandCaptureResult.empty("minecraft:overworld", 100L);
+        MainHandCaptureResult unknown = MainHandCaptureResult.unavailable("server_unavailable");
+
+        assertEquals(MainHandState.PRESENT, present.captureState());
+        assertEquals(MainHandState.EMPTY, empty.captureState());
+        assertEquals(MainHandState.UNKNOWN, unknown.captureState());
+
+        SessionContext sess = new SessionContext("sess-p0", "save-p0", "11111111-2222-3333-4444-555555555555");
+        assertEquals(MainHandState.UNKNOWN,
+                NativeTurnRequest.fromCapture("r1", sess, "我在拿什么？", false, unknown).mainHandState());
+        assertEquals(MainHandState.EMPTY,
+                NativeTurnRequest.fromCapture("r2", sess, "我在拿什么？", false, empty).mainHandState());
+        assertEquals(MainHandState.PRESENT,
+                NativeTurnRequest.fromCapture("r3", sess, "我在拿什么？", false, present).mainHandState());
+    }
+
+    @Test
+    void validatesFrozenJ3ContractsImmutabilityFreshnessAndVisibilitySafety() {
+        // 1. Double-chest ContainerIdentity canonicalizes identically from either half.
+        ContainerIdentity leftOpen = ContainerIdentity.doubleChest(
+                "save-1", "player-1", "minecraft:overworld", 10, 64, 20, 11, 64, 20, "minecraft:chest", "矿石箱");
+        ContainerIdentity rightOpen = ContainerIdentity.doubleChest(
+                "save-1", "player-1", "minecraft:overworld", 11, 64, 20, 10, 64, 20, "minecraft:chest", "矿石箱");
+        assertEquals(leftOpen.canonicalKey(), rightOpen.canonicalKey());
+        assertTrue(leftOpen.occupiesBlock("minecraft:overworld", 10, 64, 20));
+        assertTrue(leftOpen.occupiesBlock("minecraft:overworld", 11, 64, 20));
+
+        // 2. ObservedContainerRecord UNKNOWN clears stacks and preserves non-zero unknown reason.
+        ObservedContainerRecord unknownChest = ObservedContainerRecord.unknown(
+                leftOpen, 1_765_800_000_000L, "chunk_unloaded", List.of());
+        assertEquals(EvidenceStatus.UNKNOWN, unknownChest.status());
+        assertTrue(unknownChest.stacks().isEmpty());
+        assertEquals("chunk_unloaded", unknownChest.unknownReason());
+
+        // 3. ItemStackData distinguishes component-sensitive variants.
+        ItemStackData healingPotion = ItemStackData.of(
+                "minecraft:potion", "治疗药水", 1, 0, 0, List.of(), Map.of("potion", Map.of("potion_id", "minecraft:strong_healing")));
+        ItemStackData poisonPotion = ItemStackData.of(
+                "minecraft:potion", "剧毒药水", 1, 0, 0, List.of(), Map.of("potion", Map.of("potion_id", "minecraft:poison")));
+        assertNotEquals(healingPotion.componentSignature(), poisonPotion.componentSignature());
+        assertNotEquals(healingPotion.variantKey(), poisonPotion.variantKey());
+
+        // 4. ProgressionEntry & KnowledgeEvidenceBundle strip HIDDEN/UNKNOWN spoilers defensively.
+        ProgressionEntry hiddenAttempt = new ProgressionEntry(
+                "q-secret", "ftbquests", "SECRET BOSS TITLE", "Secret summary",
+                VisibilityLevel.HIDDEN, false, List.of("minecraft:nether_star"), List.of("Kill secret boss"), "");
+        assertEquals("", hiddenAttempt.title());
+        assertTrue(hiddenAttempt.visibleRewards().isEmpty());
+        assertTrue(hiddenAttempt.visibleRequirements().isEmpty());
+
+        ProgressionEntry publicQuest = ProgressionEntry.publicEntry(
+                "q-1", "ftbquests", "入门机械动力", "制作水车并产生应力", false,
+                List.of("create:wrench"), List.of("create:water_wheel"));
+        ProgressionEntry unknownQuest = ProgressionEntry.unknown("q-2", "ftbquests", "dependency_missing");
+        KnowledgeEvidenceBundle bundle = new KnowledgeEvidenceBundle(
+                "CRAFTING_RECIPE",
+                "create:water_wheel",
+                DataFreshness.verifiedCurrent(1000L, "test"),
+                CompletenessInfo.complete(1),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(publicQuest, hiddenAttempt, unknownQuest),
+                false,
+                List.of(),
+                List.of(),
+                List.of());
+        assertEquals(1, bundle.publicProgression().size());
+        assertEquals("q-1", bundle.publicProgression().get(0).entryId());
+        assertTrue(bundle.hasUnknownVisibilityProgression());
+
+        // 5. Unknown shortfall never silently becomes 0.
+        MaterialShortfallEntry unknownShortfall = new MaterialShortfallEntry(
+                "minecraft:shield", "minecraft:shield", 1, "铁锭", "minecraft:iron_ingot", 1,
+                null, null, null, null, true, "carried_inventory_unknown");
+        assertNull(unknownShortfall.verifiedCarriedCount());
+        assertNull(unknownShortfall.missingFromCarried());
+    }
 }

@@ -2,18 +2,35 @@ package com.aria.companion.providers;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.protocol.AggregatedItemCount;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CloudErrorCategory;
 import com.aria.companion.protocol.CloudProviderConfig;
 import com.aria.companion.protocol.CloudProviderPreset;
+import com.aria.companion.protocol.CompletenessInfo;
+import com.aria.companion.protocol.ContainerIdentity;
+import com.aria.companion.protocol.DataFreshness;
+import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.ItemIdentity;
+import com.aria.companion.protocol.ItemStackData;
+import com.aria.companion.protocol.KnowledgeEvidenceBundle;
+import com.aria.companion.protocol.MainHandState;
+import com.aria.companion.protocol.MaterialShortfallEntry;
 import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnRequest;
+import com.aria.companion.protocol.ObservedContainerRecord;
+import com.aria.companion.protocol.ProgressionEntry;
 import com.aria.companion.protocol.ProtocolConstants;
+import com.aria.companion.protocol.RecipeIngredientSpec;
+import com.aria.companion.protocol.RecipeOutputSpec;
+import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.SessionContext;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
@@ -240,9 +257,13 @@ class OpenAiCompatibleCloudProviderTest {
                 provider.generateReply(emptyReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
 
         assertTrue(lastRequestBody.get().contains("空手"));
+        assertTrue(lastRequestBody.get().contains("\\\"state\\\":\\\"EMPTY\\\""));
         assertTrue(reply1.dialogue.contains("Your main hand is empty right now."));
         assertFalse(reply1.dialogue.contains(apiKey), "Echoed secret must be redacted even in model output");
         assertTrue(reply1.dialogue.contains("[REDACTED]"));
+        assertEquals(1, reply1.evidence.size());
+        assertEquals("main_hand=empty", reply1.evidence.get(0).fact);
+        assertTrue(reply1.evidence.get(0).verified);
         assertNotNull(reply1.overheadBubble);
         assertEquals("NONE", reply1.action.type);
         assertFalse(reply1.usage.providerReported);
@@ -643,9 +664,270 @@ class OpenAiCompatibleCloudProviderTest {
                 "CloudConfigManager.java")) {
             Path src = Path.of("src/main/java/com/aria/companion/providers/" + name);
             String text = Files.readString(src, StandardCharsets.UTF_8);
-            assertFalse(text.contains("ARIA_LLM_API_KEY"), name + " must never reference ARIA_LLM_API_KEY");
+        assertFalse(text.contains("ARIA_LLM_API_KEY"), name + " must never reference ARIA_LLM_API_KEY");
             assertFalse(text.contains(".env"), name + " must never read .env");
         }
+    }
+
+    @Test
+    void preservesUnknownMainHandDistinctFromEmptyThroughContextAndEvidence() throws Exception {
+        String apiKey = "sk-unknown-hand-key-12345";
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential(apiKey, baseUrl());
+        AtomicReference<CloudProviderConfig> cfg = new AtomicReference<>(configWith(baseUrl(), "gpt-4.1-mini", 5_000));
+        OpenAiCompatibleCloudProvider provider = createProvider(cfg, store);
+
+        activeHandler.set((ex, body) -> sendJson(ex, 200, """
+                {
+                  "model": "gpt-4.1-mini",
+                  "choices": [
+                    { "message": { "role": "assistant", "content": "当前无法确认主手物品状态。" } }
+                  ]
+                }
+                """));
+
+        NativeTurnRequest unknownReq = new NativeTurnRequest(
+                "req-unknown-hand",
+                SESSION,
+                "我手里拿的是什么？",
+                false,
+                MainHandState.UNKNOWN,
+                HeldItemSnapshot.emptyHand(),
+                System.currentTimeMillis(),
+                "unknown",
+                List.of("server_unavailable"));
+
+        AriaProtocolModels.CompanionReplyResponse reply =
+                provider.generateReply(unknownReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        JsonObject sent = JsonParser.parseString(lastRequestBody.get()).getAsJsonObject();
+        String userContent = sent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString();
+        JsonObject ctx = JsonParser.parseString(userContent).getAsJsonObject();
+        JsonObject handObj = ctx.getAsJsonObject("main_hand_item");
+
+        assertEquals("UNKNOWN", handObj.get("state").getAsString());
+        assertFalse(handObj.get("known").getAsBoolean());
+        assertFalse(handObj.has("empty"), "UNKNOWN hand must never serialize empty=true");
+        assertFalse(handObj.get("status").getAsString().contains("未持有物品"));
+
+        assertEquals(1, reply.evidence.size());
+        assertEquals("main_hand_snapshot", reply.evidence.get(0).source);
+        assertTrue(reply.evidence.get(0).fact.startsWith("main_hand=unknown"));
+        assertFalse(reply.evidence.get(0).verified, "Unavailable main-hand capture must NEVER be marked verified=true");
+    }
+
+    @Test
+    void serializesBoundedKnowledgeEvidenceRespectingVisibilityHistoricalAndUnknownNullSemantics() throws Exception {
+        String apiKey = "sk-j3-visibility-001";
+        CloudProviderConfig config = configWith(baseUrl(), "gpt-4.1-mini", 5_000);
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential(apiKey, baseUrl());
+        OpenAiCompatibleCloudProvider provider = createProvider(new AtomicReference<>(config), store);
+
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "id": "chatcmpl-j3-01",
+                  "choices": [{
+                    "index": 0,
+                    "message": { "role": "assistant", "content": "{\\"dialogue\\":\\"已知箱子为历史记录，隐藏任务不可见。\\",\\"overhead_bubble\\":\\"已核查本地证据\\"}" }
+                  }]
+                }
+                """));
+
+        ContainerIdentity chestId = ContainerIdentity.single(
+                SESSION.saveId(), SESSION.playerUuid(), "minecraft:overworld", 10, 64, 12, "chest", "铁矿储物箱");
+        ContainerIdentity lootId = ContainerIdentity.single(
+                SESSION.saveId(), SESSION.playerUuid(), "minecraft:overworld", 99, 30, 99, "chest", "地牢奖励箱");
+
+        KnowledgeEvidenceBundle bundle = new KnowledgeEvidenceBundle(
+                "RECIPE_AND_SHORTFALL",
+                "minecraft:iron_pickaxe",
+                new DataFreshness(EvidenceStatus.INCOMPLETE, 50_000L, 12_000L, "local_modpack_knowledge", "unsupported_machine"),
+                CompletenessInfo.bounded(2, 1, List.of("machine_fluid_unsupported"), List.of("fluid", "energy")),
+                List.of(new ItemIdentity(
+                        "minecraft:iron_pickaxe", "minecraft", "iron_pickaxe", "铁镐", "工具", List.of("minecraft:pickaxes"), true)),
+                List.of(new RecipeRecord(
+                        "mekanism:metallurgic_infusing/alloy",
+                        "mekanism:metallurgic_infusing",
+                        "mekanism",
+                        "machine",
+                        RecipeSupportLevel.UNSUPPORTED,
+                        List.of(RecipeIngredientSpec.unsupported(0, "gas_infusion_unsupported", "mekanism:redstone_gas")),
+                        List.of(RecipeOutputSpec.of("mekanism:alloy_infused", "注魔合金", 1)),
+                        false,
+                        false,
+                        List.of("chemical_gas_handling", "fe_energy"),
+                        "minecraft_recipe_manager")),
+                List.of(),
+                List.of(new MaterialShortfallEntry(
+                        "minecraft:iron_pickaxe",
+                        "minecraft:iron_pickaxe",
+                        1,
+                        "铁锭",
+                        "minecraft:iron_ingot",
+                        3,
+                        null,
+                        null,
+                        5,
+                        null,
+                        true,
+                        "carried_inventory_unknown")),
+                List.of(new AggregatedItemCount(
+                        "minecraft:iron_ingot",
+                        "铁锭",
+                        "plain",
+                        false,
+                        null,
+                        null,
+                        5,
+                        true,
+                        List.of("chunk_unloaded"),
+                        50_000L)),
+                List.of(
+                        ObservedContainerRecord.historical(
+                                chestId,
+                                50_000L,
+                                List.of(ItemStackData.of("minecraft:iron_ingot", "铁锭", 5, 0, 0, List.of(), Map.of()))),
+                        ObservedContainerRecord.unknown(lootId, null, "unopened_loot_container_restricted", List.of())),
+                List.of(
+                        ProgressionEntry.publicEntry("quest:public_iron", "ftbquests", "炼铁入门", "熔炼第一块铁锭", true, List.of("面包 x4"), List.of("收集铁矿石")),
+                        new ProgressionEntry("quest:secret_boss", "ftbquests", "SECRET_TITAN_BOSS", "SECRET_BOSS_SPOILER", com.aria.companion.protocol.VisibilityLevel.HIDDEN, false, List.of("SECRET_REWARD"), List.of("SECRET_UNLOCK"), "")),
+                true,
+                List.of("unsupported:chemical_gas_handling"),
+                List.of("unopened_loot_container_restricted"),
+                List.of("historical_chest_may_be_stale"));
+
+        NativeTurnRequest req = turnRequest("req-j3-vis-1", "我现在够做铁镐吗？还有什么任务？", ITEM_BRASS_HAND, false)
+                .withKnowledgeEvidence(bundle);
+
+        AriaProtocolModels.CompanionReplyResponse reply =
+                provider.generateReply(req, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        String sentRaw = lastRequestBody.get();
+        JsonObject sent = JsonParser.parseString(sentRaw).getAsJsonObject();
+        JsonObject ctx = JsonParser.parseString(
+                        sent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+
+        assertTrue(ctx.has("knowledge_evidence"));
+        JsonObject ke = ctx.getAsJsonObject("knowledge_evidence");
+
+        // Secret/hidden quest fields must NEVER appear in outbound HTTP body.
+        assertFalse(sentRaw.contains("SECRET_TITAN_BOSS"));
+        assertFalse(sentRaw.contains("SECRET_BOSS_SPOILER"));
+        assertFalse(sentRaw.contains("SECRET_REWARD"));
+        assertFalse(sentRaw.contains("SECRET_UNLOCK"));
+        assertFalse(sentRaw.contains("quest:secret_boss"));
+        assertTrue(sentRaw.contains("炼铁入门"));
+        assertTrue(ke.get("has_unknown_visibility_progression").getAsBoolean());
+
+        // Unknown counts MUST be explicit JSON null rather than silently becoming 0.
+        JsonObject shortfall = ke.getAsJsonArray("shortfalls").get(0).getAsJsonObject();
+        assertTrue(shortfall.get("verified_carried_count").isJsonNull());
+        assertTrue(shortfall.get("missing_from_carried").isJsonNull());
+        JsonObject countObj = ke.getAsJsonArray("relevant_item_counts").get(0).getAsJsonObject();
+        assertTrue(countObj.get("verified_carried_count").isJsonNull());
+        assertEquals(5, countObj.get("historical_observed_storage_count").getAsInt());
+
+        // Container UNKNOWN (unopened loot) has no stacks and explicit reason; HISTORICAL retains timestamp.
+        JsonArray containers = ke.getAsJsonArray("relevant_containers");
+        assertEquals("HISTORICAL_OBSERVATION", containers.get(0).getAsJsonObject().get("status").getAsString());
+        assertEquals(50_000L, containers.get(0).getAsJsonObject().get("observed_at_ms").getAsLong());
+        JsonObject lootJson = containers.get(1).getAsJsonObject();
+        assertEquals("UNKNOWN", lootJson.get("status").getAsString());
+        assertFalse(lootJson.has("stacks"));
+        assertEquals("unopened_loot_container_restricted", lootJson.get("unknown_reason").getAsString());
+
+        // Response EvidenceRefs preserve unverified flags on incomplete knowledge, historical storage & boundaries.
+        assertEquals(4, reply.evidence.size());
+        assertFalse(reply.evidence.get(1).verified);
+        assertFalse(reply.evidence.get(2).verified);
+        assertFalse(reply.evidence.get(3).verified);
+    }
+
+    @Test
+    void boundsOversizedKnowledgeEvidenceWithinMaxRequestBytes() throws Exception {
+        CloudProviderConfig config = configWith(baseUrl(), "gpt-4.1-mini", 5_000);
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-j3-cap-001", baseUrl());
+        OpenAiCompatibleCloudProvider provider = createProvider(new AtomicReference<>(config), store);
+
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {"choices":[{"index":0,"message":{"role":"assistant","content":"{\\"dialogue\\":\\"收到\\",\\"overhead_bubble\\":\\"收到\\"}"}}]}
+                """));
+
+        List<ItemStackData> bigStacks = new ArrayList<>();
+        for (int i = 0; i < 27; i++) {
+            bigStacks.add(ItemStackData.of(
+                    "mod_very_long_namespace:very_long_item_identifier_" + i,
+                    "超长测试物品名称_".repeat(8) + i,
+                    64,
+                    i,
+                    500,
+                    List.of("minecraft:unbreaking:3", "minecraft:fortune:3"),
+                    Map.of("custom", "val_" + i)));
+        }
+        ContainerIdentity cid = ContainerIdentity.single(
+                SESSION.saveId(), SESSION.playerUuid(), "minecraft:overworld", 1, 64, 1, "chest", "BigChest");
+        List<ObservedContainerRecord> bigContainers = List.of(
+                ObservedContainerRecord.verifiedCurrent(cid, 1_000L, bigStacks),
+                ObservedContainerRecord.verifiedCurrent(cid, 1_000L, bigStacks),
+                ObservedContainerRecord.verifiedCurrent(cid, 1_000L, bigStacks),
+                ObservedContainerRecord.verifiedCurrent(cid, 1_000L, bigStacks));
+
+        List<RecipeRecord> bigRecipes = new ArrayList<>();
+        for (int r = 0; r < 8; r++) {
+            List<RecipeIngredientSpec> ins = new ArrayList<>();
+            for (int s = 0; s < 9; s++) {
+                ins.add(RecipeIngredientSpec.tag(
+                        s,
+                        "minecraft:planks",
+                        List.of(
+                                com.aria.companion.protocol.IngredientAlternative.of("minecraft:oak_planks", "橡木木板"),
+                                com.aria.companion.protocol.IngredientAlternative.of("minecraft:birch_planks", "白桦木板"),
+                                com.aria.companion.protocol.IngredientAlternative.of("minecraft:spruce_planks", "云杉木板"),
+                                com.aria.companion.protocol.IngredientAlternative.of("minecraft:jungle_planks", "丛林木板"),
+                                com.aria.companion.protocol.IngredientAlternative.of("minecraft:acacia_planks", "金合欢木板"),
+                                com.aria.companion.protocol.IngredientAlternative.of("minecraft:dark_oak_planks", "深色橡木木板")),
+                        1));
+            }
+            bigRecipes.add(new RecipeRecord(
+                    "modpack:oversized_recipe_" + r,
+                    "minecraft:crafting",
+                    "modpack",
+                    "crafting",
+                    RecipeSupportLevel.SUPPORTED,
+                    ins,
+                    List.of(RecipeOutputSpec.of("modpack:output_" + r, "产物" + r, 1)),
+                    true,
+                    false,
+                    List.of(),
+                    "minecraft_recipe_manager"));
+        }
+
+        KnowledgeEvidenceBundle hugeBundle = new KnowledgeEvidenceBundle(
+                "RECIPE_LOOKUP",
+                "modpack:output_0",
+                DataFreshness.verifiedCurrent(1_000L, "local_modpack_knowledge"),
+                CompletenessInfo.complete(8),
+                List.of(),
+                bigRecipes,
+                List.of(),
+                List.of(),
+                List.of(),
+                bigContainers,
+                List.of(),
+                false,
+                List.of(),
+                List.of(),
+                List.of());
+
+        NativeTurnRequest req = turnRequest("req-j3-cap-1", "怎么合成？", ITEM_BRASS_HAND, false)
+                .withKnowledgeEvidence(hugeBundle);
+        provider.generateReply(req, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        int sentBytes = lastRequestBody.get().getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(sentBytes > 0 && sentBytes <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES);
     }
 
     private static NativeTurnRequest turnRequest(

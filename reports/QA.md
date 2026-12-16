@@ -137,3 +137,45 @@
 
 - **Real External Cloud LLM Endpoints**: All J2 automated checks ran strictly against local `127.0.0.1` mock OpenAI HTTP servers with `ARIA_LLM_API_KEY` unset; real vendor TLS/proxy paths, live rate-limit/billing behavior, and real LLM Minecraft modpack reasoning quality remain unverified until live user testing with a user-supplied key.
 - **Windows 11 Interactive OpenGL Client GUI & Chinese IME**: Headless Linux container lacks `DISPLAY`/OpenGL runtime; live `AriaSettingsScreen` / `AriaDialogueScreen` rendering, masked `EditBox` clipboard/narrator behavior, and Chinese IME composition remain manual Windows 11 acceptance items.
+
+
+---
+
+# J3 Pure-Java Modpack Data, Inventory Awareness & Visibility — Independent QA Acceptance Addendum (`v1.5.0-java-j3`)
+
+- **Role**: QA (Independent black-box verification, outbound payload leak audit & JAR isolation auditor)
+- **Contract Revision**: `v1.5.0-java-j3` ([docs/j3_contract.md](file:///home/wangziyi_google_com/aria/docs/j3_contract.md))
+- **Exclusive Paths Added/Updated in J3**:
+  - `qa/j3_test_plan.md` (Stage A 26-scenario matrix, leak audit, and L3 GameTest plan)
+  - `mod/src/test/java/com/aria/companion/qa/J3ModpackAndVisibilityBlackBoxTest.java` (26 independent L2 black-box scenarios + serialized HTTP leak inspection + scale performance benchmark; `J1NativeJavaBlackBoxTest.java` & `J2CloudIntegrationBlackBoxTest.java` untouched)
+  - `qa/j3_verification.md` (complete 26-scenario verification matrix, exact per-class JUnit counts, real L3 GameTest & L2 benchmark metrics, and JAR audit)
+  - `reports/QA.md` (this J3 addendum; historical Stage 2/3, J1, and J2 records preserved verbatim above)
+- **J3 Independent Verdict**: **APPROVED** (`0` open blocking defects; `1` defect caught & verified closed: `DEF-J3-001`; `1` dedicated-server log observation caught & verified closed: `OBS-J3-001`; `0` `.env` reads; `ARIA_LLM_API_KEY` unset across all runs; `0` external network requests; `0` Python/Node processes; `2` minor non-blocking cosmetic observations logged in [qa/j3_verification.md](file:///home/wangziyi_google_com/aria/qa/j3_verification.md) §5)
+
+## J3 Verification Commands & Exact Layer-Separated Results (2026-12-16)
+
+1. **Java 21 Toolchain + Full JUnit 5 Suite (`L1 单测 + L2 纯 Java 黑盒集成`, Zero Python / Zero Node / Port 8765 Closed)**
+   - Command: `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test --rerun-tasks --no-daemon`
+   - Outcome: **PASS (`BUILD SUCCESSFUL in 29s`)** — **195/195 passed, 0 failed, 0 errors, 0 skipped**
+   - Layer split:
+     - **L2 纯 Java 黑盒集成 (New J3 QA)**: `J3ModpackAndVisibilityBlackBoxTest` **26/26** (`01..26`: EN/ZH item lookup & strict `#tag` lookup; shaped/shapeless/smelting/stonecutting/smithing; datapack override precedence & reload removal + atomic gen swap; bounded `MAX_RECIPES=8`/`MAX_USAGES=10`; component-sensitive variants; honest `SUPPORTED`/`PARTIAL`/`UNSUPPORTED` modded machine classification; multi-stack summation + variant separation; double-chest canonicalization & single-chest supersede; chest-to-pocket movement dedup; carried vs live open vs historical vs unknown separation; unloaded chunks & `BlockEvent.BreakEvent` invalidation; `UNKNOWN` -> JSON `null` never `0`; AE2/RS/Ender unsupported storage reporting; strict `(saveId, playerUuid)` isolation; hidden quests/rewards & unopened loot chests blocked pre-LLM; untrusted book/label sanitization & `action.type == "NONE"`; 3,000-item/5,000-recipe/200-chest bounded context `<= 65,536B`; zero web search/Python/Node/port `8765` closed; all 6 EN+ZH player question archetypes; deterministic shortfall math; zero passive cloud calls & fail-closed `JAVA_LIVE`; concurrent reload/cancel/save-switch safety; scale benchmark; common/client & pure-Java source isolation).
+     - **L1 单测 (New J3 & Phase 0)**: `SaveScopedInventoryServiceTest` **17/17**, `LocalModpackKnowledgeServiceTest` **6/6**, `DefaultTurnEvidenceProviderTest` **4/4**, `DefaultInformationVisibilityPolicyTest` **3/3**, `TurnContextAndContainerCaptureTest` **6/6**, `RuntimeRegistryAndRecipeCaptureTest` **5/5**, plus **10** Phase 0/J3 tests in `OpenAiCompatibleCloudProviderTest` (+3), `OfflineTestModelProviderTest` (+2), `ProtocolContractTest` (+2), `AriaBridgeServiceNativeTest` (+1), `CloudConfigManagerTest` (+1), `SessionCredentialStoreTest` (+1) = **51** new L1 tests (**77** new J3 tests total with QA L2).
+     - **Preserved J1/J2/Legacy Zero Regression**: `J2CloudIntegrationBlackBoxTest` **21/21** + `J1NativeJavaBlackBoxTest` **7/7** + **90** preserved L1 tests = **118/118** passed.
+2. **Real Headless Minecraft 1.21.1 + NeoForge 21.1.268 GameTest Server (`L3 真实 MC GameTest`)**
+   - Command: `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew runGameTestServer --no-daemon`
+   - Outcome: **PASS (`BUILD SUCCESSFUL in 22s`)** — **10/10 real `@GameTest` passed in `4.336 s`** (`0` `RuntimeDistCleaner` / `LocalPlayer` / `[Server thread/ERROR]` hits after `OBS-J3-001` fix).
+   - Verified 22 real loaded mods (`2,749` items, `2,748` tested ok, `100%` recognition/durability/attribute/food/custom-component, `708` tags, `4,947` recipes across `7` vanilla + `47` modded `RecipeType`s: `2,867` `SUPPORTED`, `31` `PARTIAL`, `2,049` `UNSUPPORTED`), real temporary world datapack override/add/removal reload (`gen 2 -> 3 -> 4`), real double-chest left/right dedup (`17+25=42`), unopened `RandomizableContainerBlockEntity` loot chest staying `UNKNOWN`/empty, `BlockEvent.BreakEvent` invalidation, `!level.isLoaded(pos)` without force-load, and full `ServerPlayer` + `create:brass_hand` end-to-end J3 mock HTTP turn (`serverThreadCaptureMicros=626`, `outboundHttpRequestBytes=13,584`, `fullTurnLatencyMs=43`, hidden quest stripped).
+3. **Production Mod JAR Build & Security/Isolation Audit (`产物与安全隔离审计`)**
+   - Command: `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew jar --no-daemon` + JDK 21 `javap -v` & ZIP/bytecode scans
+   - Artifact: `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` (**`550,210` bytes**, SHA-256 `a1fec4506e20ca06021de9080132605a379f39a2fe28a46dc220369bf6b03113`, `210` entries / `192` files)
+   - Outcome: **PASS** — All **187/187** `.class` files compiled to Java 21 (`major version: 65`), all J3 `tools/*`, `inventory/*`, `game/*`, and `protocol/*` classes present, `0` gametest classes, `0` third-party mods/JARs, `0` secrets/scripts, `0` client-class references across all **`164`** common classes, and `0` `net.minecraft.*`/`net.neoforged.*`/`java.net.http` references across `tools/*` & `inventory/*`.
+
+## J3 Benchmark Summary & Unverified Boundaries (`未验证项`)
+
+- **Measured L3 Real Modpack & L2 Scale Performance**:
+  - Real 22-modpack (`2,749` items, `708` tags, `4,947` recipes): registry/recipe capture **`186 ms`**, off-thread index build **`59 ms`**, 3-query sample **`27.13 ms`**, server-thread turn capture **`626 µs`**, outbound HTTP payload **`13,584 B`**.
+  - Synthetic L2 scale (`3,000` items, `5,000` recipes, `504` tags, `100` containers / `2,700` stacks): index build **`82 ms`** wall (`61 ms` service), GC-settled JVM heap delta **`80.50 MB`**, 3-query lookup **P50 `7.48 ms` / P95 `11.42 ms`**, `TurnEvidenceProvider` **P50 `5.50 ms` / P95 `9.94 ms`**, bundle JSON **`4,567 B`**.
+- **Unverified Boundaries**:
+  1. **Real External Cloud LLM Inference Quality**: Paid external APIs excluded by QA policy; only protocol compliance, context bounds, visibility filtering, and local `127.0.0.1` mock HTTP round-trips were verified.
+  2. **Windows 11 Interactive OpenGL GUI & Chinese IME / Client McInsight HTTP (`Dist.CLIENT`)**: Headless Linux container lacks `DISPLAY`/OpenGL runtime.
+  3. **Live AE2 / Refined Storage Modded Runtime Block Entities**: Not installed in the 22-mod GameTest pack; verified via explicit unsupported-system boundaries and `UNKNOWN` markers.

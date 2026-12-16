@@ -214,4 +214,91 @@ class CloudConfigManagerTest {
         assertFalse(manager.hasCredentialForCurrentEndpoint(), "Disk api_key field must ALWAYS be ignored");
         assertEquals("", manager.credentialBoundEndpointKey());
     }
+
+    @Test
+    void testsWithUnsavedOrStaleCredentialsCannotOverwriteSavedCredentialStatus() throws Exception {
+        String validSavedKey = "sk-saved-valid-111111";
+        String badUnsavedKey = "sk-unsaved-bad-999999";
+        String goodUnsavedKey = "sk-unsaved-good-888888";
+        String rotatedSavedKey = "sk-saved-rotated-222222";
+
+        java.util.concurrent.CountDownLatch holdSlowFirstTest = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch slowFirstTestStarted = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean delayFirstRequest = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        mockServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mockServer.createContext("/", ex -> {
+            String auth = ex.getRequestHeaders().getFirst("Authorization");
+            if (delayFirstRequest.compareAndSet(true, false)) {
+                slowFirstTestStarted.countDown();
+                try {
+                    holdSlowFirstTest.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (("Bearer " + validSavedKey).equals(auth)
+                    || ("Bearer " + goodUnsavedKey).equals(auth)
+                    || ("Bearer " + rotatedSavedKey).equals(auth)) {
+                byte[] body = "{\"model\":\"mock-gpt\",\"choices\":[{\"message\":{\"content\":\"OK\"}}]}"
+                        .getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                ex.sendResponseHeaders(200, body.length);
+                try (OutputStream os = ex.getResponseBody()) {
+                    os.write(body);
+                }
+            } else {
+                byte[] body = "{\"error\":{\"message\":\"unauthorized\"}}".getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                ex.sendResponseHeaders(401, body.length);
+                try (OutputStream os = ex.getResponseBody()) {
+                    os.write(body);
+                }
+            }
+        });
+        mockServer.start();
+        String endpoint = "http://127.0.0.1:" + mockServer.getAddress().getPort() + "/v1";
+
+        manager = CloudConfigManager.forInMemory(NativeRuntimeMode.JAVA_LIVE);
+        CloudProviderConfig cfg = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI_COMPATIBLE, endpoint, "mock-gpt", 5_000, 256);
+
+        // 1. Save validSavedKey and run test against saved key -> CONNECTED_LIVE + success status detail.
+        manager.saveConfiguration(cfg, validSavedKey, false);
+        CloudConnectionTestResult savedOk = manager.testConnectionAsync(cfg, null).get(5, TimeUnit.SECONDS);
+        assertTrue(savedOk.success());
+        assertEquals(ConnectionState.CONNECTED_LIVE, manager.currentConnectionState());
+        String savedOkDetail = manager.currentStatusDetail();
+        assertTrue(savedOkDetail.contains("连接测试成功"));
+
+        // 2. Test with failing unsaved key for the SAME endpoint/model -> must NOT overwrite saved status!
+        CloudConnectionTestResult unsavedFail = manager.testConnectionAsync(cfg, badUnsavedKey).get(5, TimeUnit.SECONDS);
+        assertFalse(unsavedFail.success());
+        assertEquals(ConnectionState.CONNECTED_LIVE, manager.currentConnectionState(),
+                "Failing test with unsaved candidate key must NEVER degrade unrelated saved credential");
+        assertEquals(savedOkDetail, manager.currentStatusDetail());
+
+        // 3. Test when saved key fails (DEGRADED) and an unsaved good key succeeds -> must NOT turn CONNECTED_LIVE!
+        manager.saveConfiguration(cfg, badUnsavedKey, false);
+        CloudConnectionTestResult savedFail = manager.testConnectionAsync(cfg, null).get(5, TimeUnit.SECONDS);
+        assertFalse(savedFail.success());
+        assertEquals(ConnectionState.DEGRADED, manager.currentConnectionState());
+
+        CloudConnectionTestResult unsavedGood = manager.testConnectionAsync(cfg, goodUnsavedKey).get(5, TimeUnit.SECONDS);
+        assertTrue(unsavedGood.success());
+        assertEquals(ConnectionState.DEGRADED, manager.currentConnectionState(),
+                "Passing test with unsaved candidate key must NEVER overwrite failing saved credential status");
+
+        // 4. Stale in-flight test from old credential revision must NOT overwrite newly saved credential.
+        delayFirstRequest.set(true);
+        var inFlightRevOld = manager.testConnectionAsync(cfg, null);
+        assertTrue(slowFirstTestStarted.await(5, TimeUnit.SECONDS));
+        manager.saveConfiguration(cfg, rotatedSavedKey, false);
+        assertEquals(ConnectionState.CONNECTED_LIVE, manager.currentConnectionState());
+        holdSlowFirstTest.countDown();
+        CloudConnectionTestResult staleResult = inFlightRevOld.get(5, TimeUnit.SECONDS);
+        assertFalse(staleResult.success());
+        assertEquals(ConnectionState.CONNECTED_LIVE, manager.currentConnectionState(),
+                "Stale test result from prior credential revision must NEVER overwrite newer credential");
+    }
 }

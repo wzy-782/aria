@@ -1,6 +1,5 @@
 package com.aria.companion.protocol;
 
-import java.net.InetAddress;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Optional;
@@ -136,22 +135,138 @@ public record CloudProviderConfig(
         }
     }
 
+    /**
+     * Validates strictly local loopback host literals without performing any blocking DNS resolution.
+     * Supports {@code localhost}, strict decimal IPv4 {@code 127.0.0.0/8} literals, and strict IPv6
+     * {@code ::1} / {@code 0:0:0:0:0:0:0:1} loopback literals (optionally bracketed).
+     */
     public static boolean isLoopbackHost(String host) {
         if (host == null || host.isBlank()) {
             return false;
         }
         String cleaned = host.trim().toLowerCase(Locale.ROOT);
         if (cleaned.startsWith("[") && cleaned.endsWith("]")) {
-            cleaned = cleaned.substring(1, cleaned.length() - 1);
+            String inner = cleaned.substring(1, cleaned.length() - 1);
+            if (!inner.contains(":")) {
+                return false;
+            }
+            cleaned = inner;
         }
-        if ("localhost".equals(cleaned) || "127.0.0.1".equals(cleaned) || "::1".equals(cleaned)) {
+        if ("localhost".equals(cleaned)) {
             return true;
         }
-        try {
-            return InetAddress.getByName(cleaned).isLoopbackAddress();
-        } catch (Exception ex) {
+        return isStrictIpv4Loopback(cleaned) || isStrictIpv6Loopback(cleaned);
+    }
+
+    private static boolean isStrictIpv4Loopback(String host) {
+        String[] parts = host.split("\\.", -1);
+        if (parts.length != 4) {
             return false;
         }
+        int[] octets = new int[4];
+        for (int i = 0; i < 4; i++) {
+            String part = parts[i];
+            if (part.isEmpty() || part.length() > 3) {
+                return false;
+            }
+            if (part.length() > 1 && part.charAt(0) == '0') {
+                return false;
+            }
+            int value = 0;
+            for (int j = 0; j < part.length(); j++) {
+                char ch = part.charAt(j);
+                if (ch < '0' || ch > '9') {
+                    return false;
+                }
+                value = value * 10 + (ch - '0');
+            }
+            if (value < 0 || value > 255) {
+                return false;
+            }
+            octets[i] = value;
+        }
+        return octets[0] == 127;
+    }
+
+    private static boolean isStrictIpv6Loopback(String host) {
+        if (!host.contains(":") || host.indexOf('%') >= 0 || host.indexOf('.') >= 0) {
+            return false;
+        }
+        int firstDoubleColon = host.indexOf("::");
+        if (firstDoubleColon >= 0) {
+            if (host.indexOf("::", firstDoubleColon + 2) >= 0) {
+                return false;
+            }
+            String left = host.substring(0, firstDoubleColon);
+            String right = host.substring(firstDoubleColon + 2);
+            String[] leftParts = left.isEmpty() ? new String[0] : left.split(":", -1);
+            String[] rightParts = right.isEmpty() ? new String[0] : right.split(":", -1);
+            int explicitGroups = leftParts.length + rightParts.length;
+            if (explicitGroups >= 8) {
+                return false;
+            }
+            int zeroPad = 8 - explicitGroups;
+            int[] hextets = new int[8];
+            int idx = 0;
+            for (String p : leftParts) {
+                int val = parseHexGroup(p);
+                if (val < 0) {
+                    return false;
+                }
+                hextets[idx++] = val;
+            }
+            idx += zeroPad;
+            for (String p : rightParts) {
+                int val = parseHexGroup(p);
+                if (val < 0) {
+                    return false;
+                }
+                hextets[idx++] = val;
+            }
+            return isLoopbackHextets(hextets);
+        }
+        String[] parts = host.split(":", -1);
+        if (parts.length != 8) {
+            return false;
+        }
+        int[] hextets = new int[8];
+        for (int i = 0; i < 8; i++) {
+            int val = parseHexGroup(parts[i]);
+            if (val < 0) {
+                return false;
+            }
+            hextets[i] = val;
+        }
+        return isLoopbackHextets(hextets);
+    }
+
+    private static int parseHexGroup(String group) {
+        if (group.isEmpty() || group.length() > 4) {
+            return -1;
+        }
+        int value = 0;
+        for (int i = 0; i < group.length(); i++) {
+            char ch = group.charAt(i);
+            int digit;
+            if (ch >= '0' && ch <= '9') {
+                digit = ch - '0';
+            } else if (ch >= 'a' && ch <= 'f') {
+                digit = 10 + (ch - 'a');
+            } else {
+                return -1;
+            }
+            value = (value << 4) | digit;
+        }
+        return value;
+    }
+
+    private static boolean isLoopbackHextets(int[] hextets) {
+        for (int i = 0; i < 7; i++) {
+            if (hextets[i] != 0) {
+                return false;
+            }
+        }
+        return hextets[7] == 1;
     }
 
     private static String sanitizeModelId(String raw) {

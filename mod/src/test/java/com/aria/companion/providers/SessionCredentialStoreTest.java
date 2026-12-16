@@ -73,5 +73,35 @@ class SessionCredentialStoreTest {
         store.setSessionCredential("sk-valid-654321", "   ");
         assertFalse(store.hasCredentialFor("https://api.deepseek.com/v1"));
         assertEquals("", store.boundEndpointKey());
+        assertEquals(0L, store.revisionFor("https://api.deepseek.com/v1"));
+    }
+
+    @Test
+    void tracksOpaqueRevisionsAndMatchesCandidateCredentialsWithoutExposingRawKeys() {
+        SessionCredentialStore store = new SessionCredentialStore();
+        String url = "https://api.openai.com/v1";
+
+        assertEquals(0L, store.revisionFor(url));
+        assertEquals(0L, store.matchingRevisionFor(url, null));
+        assertEquals(0L, store.matchingRevisionFor(url, "sk-unsaved-123"));
+
+        store.setSessionCredential("sk-first-secret-111", url);
+        long rev1 = store.revisionFor(url);
+        assertTrue(rev1 > 0L);
+        assertEquals(rev1, store.matchingRevisionFor(url, null));
+        assertEquals(rev1, store.matchingRevisionFor(url, "   "));
+        assertEquals(rev1, store.matchingRevisionFor(url, "sk-first-secret-111"));
+        assertEquals(0L, store.matchingRevisionFor(url, "sk-different-unsaved-222"));
+        assertEquals(0L, store.matchingRevisionFor("https://other.example.com/v1", "sk-first-secret-111"));
+
+        store.setSessionCredential("sk-second-secret-222", url);
+        long rev2 = store.revisionFor(url);
+        assertTrue(rev2 > rev1);
+        assertEquals(0L, store.matchingRevisionFor(url, "sk-first-secret-111"));
+        assertEquals(rev2, store.matchingRevisionFor(url, "sk-second-secret-222"));
+
+        store.clear();
+        assertEquals(0L, store.revisionFor(url));
+        assertEquals(0L, store.matchingRevisionFor(url, null));
     }
 }

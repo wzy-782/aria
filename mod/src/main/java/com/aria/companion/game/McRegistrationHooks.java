@@ -3,6 +3,7 @@ package com.aria.companion.game;
 import com.aria.companion.AriaConfig;
 import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.AriaHttpClient;
+import com.aria.companion.inventory.SaveScopedInventoryService;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CloudProviderConfig;
@@ -10,11 +11,23 @@ import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.CredentialStorageMode;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
+import com.aria.companion.protocol.InformationVisibilityPolicy;
+import com.aria.companion.protocol.IngredientAlternative;
+import com.aria.companion.protocol.InventoryEvidenceSnapshot;
+import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.RecipeIngredientSpec;
+import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.TurnEvidenceProvider;
 import com.aria.companion.providers.CloudConfigManager;
 import com.aria.companion.runtime.JavaTurnRuntime;
+import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
+import com.aria.companion.tools.DefaultTurnEvidenceProvider;
+import com.aria.companion.tools.LocalModpackKnowledgeService;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -35,6 +48,10 @@ public final class McRegistrationHooks {
     private static volatile CloudConfigManager cloudConfigManager;
     private static volatile CloudConnectionTestResult.CloudConfigPort wrappedCloudConfigPort;
     private static volatile GameEventCapture eventCapture;
+    private static volatile InformationVisibilityPolicy visibilityPolicy;
+    private static volatile LocalModpackKnowledgeService knowledgeService;
+    private static volatile SaveScopedInventoryService inventoryService;
+    private static volatile TurnEvidenceProvider turnEvidenceProvider;
     private static volatile Runnable dialogueOpenHandler = () -> {};
     private static volatile BiConsumer<String, Long> clientBubbleListener = (text, durationMs) -> {};
     private static volatile DialogueUiCallback rawUiCallback;
@@ -54,6 +71,8 @@ public final class McRegistrationHooks {
         AriaEntities.register(modEventBus);
         AriaBridgeService service = getOrCreateBridgeService();
         GameEventCapture capture = new GameEventCapture(service);
+        capture.setInventoryAwarenessPort(getOrCreateInventoryService());
+        capture.setModpackKnowledgePort(new AsyncIndexingKnowledgePort(getOrCreateKnowledgeService()));
         capture.register(gameEventBus);
         eventCapture = capture;
     }
@@ -76,12 +95,65 @@ public final class McRegistrationHooks {
      * async Java HTTP provider + session-only endpoint-bound credentials, zero Python/Node/startup probes).
      */
     public static AriaBridgeService createBridgeService(AriaConfig config, CloudConfigManager configManager) {
+        return createBridgeService(config, configManager, TurnEvidenceProvider.NONE);
+    }
+
+    /**
+     * J3 production factory wiring AriaBridgeService to a live {@link CloudConfigManager} and
+     * an off-thread {@link TurnEvidenceProvider} for local modpack knowledge, inventory awareness,
+     * and visibility filtering.
+     */
+    public static AriaBridgeService createBridgeService(
+            AriaConfig config, CloudConfigManager configManager, TurnEvidenceProvider evidenceProvider) {
         Objects.requireNonNull(config, "config");
         Objects.requireNonNull(configManager, "configManager");
+        AriaBridgeService service;
         if (config.runtimeMode().isNativeJava()) {
-            return new AriaBridgeService(configManager.createRuntime());
+            service = new AriaBridgeService(configManager.createRuntime());
+        } else {
+            service = new AriaBridgeService(new AriaHttpClient(config));
         }
-        return new AriaBridgeService(new AriaHttpClient(config));
+        if (evidenceProvider != null) {
+            service.setTurnEvidenceProvider(evidenceProvider);
+        }
+        return service;
+    }
+
+    public static synchronized InformationVisibilityPolicy getOrCreateVisibilityPolicy() {
+        if (visibilityPolicy == null) {
+            visibilityPolicy = new DefaultInformationVisibilityPolicy();
+        }
+        return visibilityPolicy;
+    }
+
+    public static synchronized LocalModpackKnowledgeService getOrCreateKnowledgeService() {
+        if (knowledgeService == null) {
+            knowledgeService = new LocalModpackKnowledgeService();
+            LocalModpackKnowledgeService ref = knowledgeService;
+            Runtime.getRuntime().addShutdownHook(new Thread(ref::shutdown, "aria-knowledge-shutdown"));
+        }
+        return knowledgeService;
+    }
+
+    public static synchronized SaveScopedInventoryService getOrCreateInventoryService() {
+        if (inventoryService == null) {
+            inventoryService = new SaveScopedInventoryService(getOrCreateVisibilityPolicy());
+        }
+        return inventoryService;
+    }
+
+    public static synchronized TurnEvidenceProvider getOrCreateTurnEvidenceProvider() {
+        if (turnEvidenceProvider == null) {
+            turnEvidenceProvider = new DefaultTurnEvidenceProvider(
+                    getOrCreateKnowledgeService(),
+                    getOrCreateInventoryService(),
+                    getOrCreateVisibilityPolicy());
+        }
+        return turnEvidenceProvider;
+    }
+
+    public static GameEventCapture getEventCapture() {
+        return eventCapture;
     }
 
     public static synchronized CloudConfigManager getOrCreateCloudConfigManager() {
@@ -105,7 +177,8 @@ public final class McRegistrationHooks {
     public static synchronized AriaBridgeService getOrCreateBridgeService() {
         if (bridgeService == null) {
             AriaConfig config = AriaConfig.fromEnvironment();
-            bridgeService = createBridgeService(config, getOrCreateCloudConfigManager());
+            bridgeService = createBridgeService(
+                    config, getOrCreateCloudConfigManager(), getOrCreateTurnEvidenceProvider());
             if (rawUiCallback != null) {
                 bridgeService.setUiCallback(wrapUiCallback(rawUiCallback));
             }
@@ -288,5 +361,80 @@ public final class McRegistrationHooks {
                 delegate.onSessionChanged(newSession);
             }
         };
+    }
+
+    /**
+     * Ensures runtime knowledge capture callbacks invoked on the Minecraft server thread offload
+     * inverted-index construction asynchronously rather than blocking ticks or resource reloads.
+     */
+    private static final class AsyncIndexingKnowledgePort implements ModpackKnowledgePort {
+        private final LocalModpackKnowledgeService delegate;
+
+        private AsyncIndexingKnowledgePort(LocalModpackKnowledgeService delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void updateFromCapture(RuntimeKnowledgeCapture capture) {
+            delegate.updateFromCaptureAsync(capture);
+        }
+
+        @Override
+        public void invalidate(String reason) {
+            delegate.invalidate(reason);
+        }
+
+        @Override
+        public long currentGeneration() {
+            return delegate.currentGeneration();
+        }
+
+        @Override
+        public ItemLookupResult inspectItem(String queryOrItemId, int maxResults) {
+            return delegate.inspectItem(queryOrItemId, maxResults);
+        }
+
+        @Override
+        public RecipeQueryResult findRecipes(
+                String outputItemOrQuery, boolean includePartialAndUnsupported, int maxRecipes) {
+            return delegate.findRecipes(outputItemOrQuery, includePartialAndUnsupported, maxRecipes);
+        }
+
+        @Override
+        public UsageQueryResult findItemUses(
+                String inputItemOrQuery, boolean includePartialAndUnsupported, int maxUsages) {
+            return delegate.findItemUses(inputItemOrQuery, includePartialAndUnsupported, maxUsages);
+        }
+
+        @Override
+        public IngredientResolutionResult resolveIngredient(RecipeIngredientSpec ingredient, int maxAlternatives) {
+            return delegate.resolveIngredient(ingredient, maxAlternatives);
+        }
+
+        @Override
+        public List<String> getRecipeInputsSummary(RecipeRecord recipe, int maxInputs) {
+            return delegate.getRecipeInputsSummary(recipe, maxInputs);
+        }
+
+        @Override
+        public List<String> getRecipeOutputsSummary(RecipeRecord recipe, int maxOutputs) {
+            return delegate.getRecipeOutputsSummary(recipe, maxOutputs);
+        }
+
+        @Override
+        public List<IngredientAlternative> getAvailableAlternatives(
+                RecipeIngredientSpec ingredient, InventoryEvidenceSnapshot inventoryOrNull, int maxAlternatives) {
+            return delegate.getAvailableAlternatives(ingredient, inventoryOrNull, maxAlternatives);
+        }
+
+        @Override
+        public List<String> resolveTagMembers(String tagId, int maxMembers) {
+            return delegate.resolveTagMembers(tagId, maxMembers);
+        }
+
+        @Override
+        public KnowledgeMetrics getMetrics() {
+            return delegate.getMetrics();
+        }
     }
 }

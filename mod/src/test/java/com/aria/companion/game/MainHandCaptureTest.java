@@ -8,6 +8,7 @@ import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.MainHandCaptureResult;
+import com.aria.companion.protocol.MainHandState;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.NativeTurnHandle;
 import com.aria.companion.protocol.NativeTurnRequest;
@@ -190,6 +191,7 @@ class MainHandCaptureTest {
         nested.put("tier", "mutated");
 
         assertFalse(result.mainHandItem().empty());
+        assertEquals(MainHandState.PRESENT, result.captureState());
         assertEquals("create:brass_hand", result.mainHandItem().itemId());
         assertEquals("黄铜手部零件", result.mainHandItem().displayName());
         assertEquals(2, result.mainHandItem().count());
@@ -200,16 +202,23 @@ class MainHandCaptureTest {
         assertEquals(List.of("curios_not_installed"), result.unknownFields());
         assertThrows(UnsupportedOperationException.class, () -> result.unknownFields().add("x"));
 
-        // Null session degrades safely to unavailable without throwing.
+        // Null session degrades safely to UNKNOWN without throwing.
         MainHandCaptureResult nullSessionResult = legacyBridge.captureMainHandAsync(null).join();
         assertTrue(nullSessionResult.mainHandItem().empty());
+        assertEquals(MainHandState.UNKNOWN, nullSessionResult.captureState());
         assertTrue(nullSessionResult.unknownFields().contains("session_null"));
 
-        // NO_OP bridge also reports server_unavailable cleanly.
+        // NO_OP bridge also reports UNKNOWN (server_unavailable) cleanly, distinct from confirmed EMPTY.
         MainHandCaptureResult noopResult = GameThreadBridge.NO_OP.captureMainHandAsync(SESSION_ALPHA).join();
         assertTrue(noopResult.mainHandItem().empty());
+        assertEquals(MainHandState.UNKNOWN, noopResult.captureState());
         assertEquals("unknown", noopResult.dimension());
         assertTrue(noopResult.unknownFields().contains("server_unavailable"));
+
+        // Confirmed empty hand returns EMPTY, not UNKNOWN.
+        MainHandCaptureResult confirmedEmpty = MainHandCaptureResult.empty("minecraft:overworld", 1_765_793_500_000L);
+        assertEquals(MainHandState.EMPTY, confirmedEmpty.captureState());
+        assertTrue(confirmedEmpty.mainHandItem().empty());
     }
 
     @Test
@@ -243,11 +252,13 @@ class MainHandCaptureTest {
 
             MainHandCaptureResult noServer = liveBridge.captureMainHandAsync(SESSION_ALPHA).join();
             assertTrue(noServer.mainHandItem().empty());
+            assertEquals(MainHandState.UNKNOWN, noServer.captureState());
             assertEquals("unknown", noServer.dimension());
             assertTrue(noServer.unknownFields().contains("server_unavailable"));
 
             MainHandCaptureResult nullSession = liveBridge.captureMainHandAsync(null).join();
             assertTrue(nullSession.mainHandItem().empty());
+            assertEquals(MainHandState.UNKNOWN, nullSession.captureState());
             assertTrue(nullSession.unknownFields().contains("session_null"));
 
             assertFalse(liveBridge.isSessionStillCurrent(SESSION_ALPHA));

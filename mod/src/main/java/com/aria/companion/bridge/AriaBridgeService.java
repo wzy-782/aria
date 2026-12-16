@@ -6,6 +6,7 @@ import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
+import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.NativeTurnException;
@@ -14,6 +15,8 @@ import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.NativeTurnRuntimePort;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.TurnEvidenceProvider;
+import com.aria.companion.protocol.TurnGameContextCapture;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -56,6 +59,7 @@ public final class AriaBridgeService implements DialogueActionPort {
     private volatile GameThreadBridge gameBridge;
     private volatile DialogueUiCallback uiCallback;
     private volatile Executor uiExecutor;
+    private volatile TurnEvidenceProvider turnEvidenceProvider = TurnEvidenceProvider.NONE;
 
     private final AtomicReference<SessionContext> activeSession = new AtomicReference<>(null);
     private final AtomicReference<ActiveTurn> activeTurn = new AtomicReference<>(null);
@@ -186,6 +190,10 @@ public final class AriaBridgeService implements DialogueActionPort {
 
     public void setUiExecutor(Executor uiExecutor) {
         this.uiExecutor = uiExecutor == null ? Runnable::run : uiExecutor;
+    }
+
+    public void setTurnEvidenceProvider(TurnEvidenceProvider turnEvidenceProvider) {
+        this.turnEvidenceProvider = turnEvidenceProvider == null ? TurnEvidenceProvider.NONE : turnEvidenceProvider;
     }
 
     public void onSessionStarted(SessionContext newSession) {
@@ -478,17 +486,17 @@ public final class AriaBridgeService implements DialogueActionPort {
         }
 
         GameThreadBridge bridge = this.gameBridge;
-        CompletableFuture<MainHandCaptureResult> captureFuture;
+        CompletableFuture<TurnGameContextCapture> captureFuture;
         try {
-            captureFuture = bridge.captureMainHandAsync(session);
+            captureFuture = bridge.captureTurnContextAsync(session);
             if (captureFuture == null) {
                 captureFuture = CompletableFuture.completedFuture(
-                        MainHandCaptureResult.unavailable("capture_null"));
+                        TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("capture_null")));
             }
         } catch (Exception ex) {
-            LOGGER.debug("Main-hand capture threw synchronously: {}", ex.getMessage());
+            LOGGER.debug("Turn context capture threw synchronously: {}", ex.getMessage());
             captureFuture = CompletableFuture.completedFuture(
-                    MainHandCaptureResult.unavailable("main_hand_capture_error"));
+                    TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("main_hand_capture_error")));
         }
 
         turn.inFlightFuture = captureFuture;
@@ -502,8 +510,8 @@ public final class AriaBridgeService implements DialogueActionPort {
             if (!isTurnStillActive(turn)) {
                 return;
             }
-            MainHandCaptureResult effectiveCapture = (captureErr != null || capture == null)
-                    ? MainHandCaptureResult.unavailable("main_hand_capture_failed")
+            TurnGameContextCapture effectiveCapture = (captureErr != null || capture == null)
+                    ? TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("main_hand_capture_failed"))
                     : capture;
             dispatchTurnNative(turn, effectiveCapture, detailRequested);
         });
@@ -546,11 +554,14 @@ public final class AriaBridgeService implements DialogueActionPort {
     }
 
     private void dispatchTurnNative(
-            ActiveTurn turn, MainHandCaptureResult capture, boolean detailRequested) {
+            ActiveTurn turn, TurnGameContextCapture gameContext, boolean detailRequested) {
         if (shutdownFlag.get() || !isTurnStillActive(turn)) {
             return;
         }
-        NativeTurnRequest req = NativeTurnRequest.fromCapture(
+        MainHandCaptureResult capture = gameContext == null
+                ? MainHandCaptureResult.unavailable("main_hand_capture_failed")
+                : gameContext.mainHand();
+        NativeTurnRequest baseReq = NativeTurnRequest.fromCapture(
                 turn.requestId,
                 turn.session,
                 turn.playerMessage,
@@ -562,6 +573,19 @@ public final class AriaBridgeService implements DialogueActionPort {
                 if (shutdownFlag.get() || !isTurnStillActive(turn)) {
                     return;
                 }
+                KnowledgeEvidenceBundle evidence = null;
+                TurnEvidenceProvider evidenceProvider = this.turnEvidenceProvider;
+                if (evidenceProvider != null) {
+                    try {
+                        evidence = evidenceProvider.resolveEvidence(turn.session, turn.playerMessage, gameContext);
+                    } catch (Throwable ex) {
+                        LOGGER.warn("TurnEvidenceProvider failed cleanly: {}", ex.getMessage());
+                    }
+                }
+                if (shutdownFlag.get() || !isTurnStillActive(turn)) {
+                    return;
+                }
+                NativeTurnRequest req = evidence == null ? baseReq : baseReq.withKnowledgeEvidence(evidence);
                 NativeTurnHandle handle;
                 try {
                     handle = nativeRuntime.submitTurn(req);

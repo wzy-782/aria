@@ -157,3 +157,40 @@ PYTHONPATH=backend .venv/bin/python -m aria.tools.probe --simulated --json
 #    Verifies Node >=22.12, MCP initialize + tools/list (12 tools), and checks if live Minecraft McInsight mod responds
 PYTHONPATH=backend .venv/bin/python -m aria.tools.probe --live-mcp --timeout 25 --json
 ```
+
+---
+
+## 7. J3 Pure-Java Local Modpack Knowledge & Visibility (`v1.5.0-java-j3`)
+
+- **Updated**: 2026-12-16
+- **Contract revision**: `v1.5.0-java-j3` (`docs/j3_contract.md`)
+- **Execution Mode**: Pure Java 21 inside the NeoForge mod (`com.aria.companion.tools.*`). Zero `net.minecraft.*` imports inside `tools/`, zero Python, zero Node.js, zero external MCP daemon, and zero network/internet search (J5 web lookup remains disabled/unimplemented in J3).
+
+### 7.1 Local Knowledge Engine (`LocalModpackKnowledgeService` -> `ModpackKnowledgePort`)
+
+- **Input**: Consumes immutable `RuntimeKnowledgeCapture` snapshots generated on the Minecraft server thread on startup and datapack reload.
+- **Inverted Indexing & Concurrency**:
+  - Builds immutable inverted indexes (`itemsById`, `itemsByNamespace`, `itemsByPath`, `tokenToItemIds` with EN + CJK n-gram tokenization, `tagToItems`, `outputItemToRecipeIds`, `outputTokenToRecipeIds`, `inputItemToRecipeIds`, `inputTagToRecipeIds`) off-thread (`updateFromCaptureAsync`) or deterministically (`updateFromCapture`) and performs lock-free atomic snapshot swaps (`AtomicReference`).
+  - `invalidate(reason)` clears active readiness (`indexReady = false`) so stale pre-reload recipes are never served as `VERIFIED_CURRENT`; strictly older `generation` captures are ignored.
+  - `KnowledgeMetrics` records real build duration (`lastBuildDurationMs`), item/tag/recipe counts, support-level counts, and `unsupportedCategoryCounts`.
+- **Recipe Precedence & Honest Support Classification**:
+  - Prioritizes `overridesVanilla` > `datapackModifiedOrAdded` > `RecipeSupportLevel` (`SUPPORTED` > `PARTIAL` > `UNSUPPORTED`) > `recipeId`.
+  - Standard crafting/smelting/blasting/smoking/campfire cooking/stonecutting/smithing recipes with extractable item/tag inputs and concrete outputs are classified `SUPPORTED`.
+  - Non-standard modded machine recipe types (e.g., Create mixing/assembly, Mekanism infusing/chemical machines, Thermal/AE2 machines) are **never** falsely reported as fully understood (`SUPPORTED`): even if upstream inputs/outputs are partially readable, they are downgraded to `PARTIAL` or `UNSUPPORTED` with explicit fluid, gas/chemical, energy/stress, multiblock/process, or machine-specific mechanic tags.
+  - Custom unsupported ingredients (`RecipeIngredientSpec.customOrUnsupported()`) and dynamic/special outputs (`minecraft:crafting_special_*`, `dynamicOutput`) are surfaced explicitly.
+
+### 7.2 Information Visibility & Spoiler Boundary (`DefaultInformationVisibilityPolicy`)
+
+- **Progression & Quest Filtering**: Only `VisibilityLevel.PUBLIC` entries with valid public metadata pass into model context. `HIDDEN` progression/rewards/secret unlock conditions/unexplored structures are stripped prior to `KnowledgeEvidenceBundle` construction without leaking secret titles or existence. `UNKNOWN` or undeterminable visibility sets `hasUnknownVisibilityProgression = true` conservatively and never exposes hidden fields.
+- **Container Access Policy**:
+  - Unopened loot containers (`unopenedLootContainer == true`) and unauthorized storage (`playerAuthorized == false`) classify as `VisibilityLevel.HIDDEN` and are excluded from `relevantContainers` (stacks never exposed).
+  - Unloaded chunks (`chunkLoaded == false`) and undeterminable visibility classify as `VisibilityLevel.UNKNOWN` (never collapsed to `0` or confirmed empty).
+
+### 7.3 Bounded Question-Relevant Turn Evidence (`DefaultTurnEvidenceProvider`)
+
+- Combines `ModpackKnowledgePort`, `InventoryAwarenessPort`, `InformationVisibilityPolicy`, and an optional progression supplier to resolve EN & ZH questions (`HELD_ITEM`, `ITEM_USES`, `CRAFTING_RECIPE`, `MATERIAL_SHORTFALL`, `ITEM_COUNT`, `CHEST_CONTENTS`, `GENERAL_MODPACK`).
+- Enforces `KnowledgeEvidenceBundle` hard caps (`MAX_MATCHED_ITEMS=8`, `MAX_RECIPES=8`, `MAX_USAGES=10`, `MAX_SHORTFALLS=16`, `MAX_ITEM_COUNTS=12`, `MAX_RELEVANT_CONTAINERS=4`, `MAX_PUBLIC_PROGRESSION=6`) and never dumps full registries, recipe tables, or unrelated containers.
+- Computes recipe shortfalls and tag-aggregated material counts deterministically in Java while preserving `VERIFIED_CURRENT` carried inventory vs. `VERIFIED_CURRENT` open storage vs. `HISTORICAL_OBSERVATION` (timestamped) vs. `INCOMPLETE` vs. `UNKNOWN` (`null` counts never silently collapse to `0`).
+- **J3 Explicit Non-Scope / Limitations**:
+  - In-game FTB Quests / Patchouli / Advancement visibility extraction hooks depend on Lead/mod-specific progression suppliers; without a bound progression supplier, progression list defaults to empty (no guessed quests).
+  - Modded fluid/gas/energy/multiblock internal mechanics remain explicitly marked unsupported (`PARTIAL`/`UNSUPPORTED`) without external web/guide lookup (deferred to J5).

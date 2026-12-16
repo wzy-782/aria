@@ -11,10 +11,12 @@ public record NativeTurnRequest(
         SessionContext session,
         String playerMessage,
         boolean detailRequested,
+        MainHandState mainHandState,
         HeldItemSnapshot mainHandItem,
         long capturedAtMs,
         String dimension,
-        List<String> unknownFields) {
+        List<String> unknownFields,
+        KnowledgeEvidenceBundle knowledgeEvidence) {
 
     public NativeTurnRequest {
         if (requestId == null || requestId.isBlank()) {
@@ -26,10 +28,79 @@ public record NativeTurnRequest(
         }
         requestId = requestId.trim();
         playerMessage = playerMessage.trim();
-        mainHandItem = mainHandItem == null ? HeldItemSnapshot.emptyHand() : mainHandItem;
+        HeldItemSnapshot safeItem = mainHandItem == null ? HeldItemSnapshot.emptyHand() : mainHandItem;
+        MainHandState safeState = mainHandState;
+        if (safeState == null) {
+            safeState = safeItem.empty() ? MainHandState.EMPTY : MainHandState.PRESENT;
+        } else if (safeState == MainHandState.PRESENT && safeItem.empty()) {
+            safeState = MainHandState.EMPTY;
+        } else if (safeState != MainHandState.PRESENT) {
+            safeItem = HeldItemSnapshot.emptyHand();
+        }
+        mainHandState = safeState;
+        mainHandItem = safeItem;
         capturedAtMs = capturedAtMs <= 0L ? System.currentTimeMillis() : capturedAtMs;
         dimension = (dimension == null || dimension.isBlank()) ? "unknown" : dimension.trim();
         unknownFields = unknownFields == null ? List.of() : List.copyOf(unknownFields);
+    }
+
+    public NativeTurnRequest(
+            String requestId,
+            SessionContext session,
+            String playerMessage,
+            boolean detailRequested,
+            MainHandState mainHandState,
+            HeldItemSnapshot mainHandItem,
+            long capturedAtMs,
+            String dimension,
+            List<String> unknownFields) {
+        this(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                null);
+    }
+
+    public NativeTurnRequest(
+            String requestId,
+            SessionContext session,
+            String playerMessage,
+            boolean detailRequested,
+            HeldItemSnapshot mainHandItem,
+            long capturedAtMs,
+            String dimension,
+            List<String> unknownFields) {
+        this(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                (mainHandItem == null || mainHandItem.empty()) ? MainHandState.EMPTY : MainHandState.PRESENT,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                null);
+    }
+
+    public NativeTurnRequest withKnowledgeEvidence(KnowledgeEvidenceBundle evidence) {
+        return new NativeTurnRequest(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                evidence);
     }
 
     public static NativeTurnRequest fromCapture(
@@ -44,9 +115,11 @@ public record NativeTurnRequest(
                 session,
                 playerMessage,
                 detailRequested,
+                safe.captureState(),
                 safe.mainHandItem(),
                 safe.capturedAtMs(),
                 safe.dimension(),
-                safe.unknownFields());
+                safe.unknownFields(),
+                null);
     }
 }

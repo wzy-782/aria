@@ -62,6 +62,7 @@ public final class CloudConfigManager implements CloudConnectionTestResult.Cloud
     private volatile CloudProviderConfig currentConfig;
     private volatile CloudConnectionTestResult lastTestResult;
     private volatile String lastTestConfigSignature = "";
+    private volatile long lastTestCredentialRevision = 0L;
 
     public CloudConfigManager(NativeRuntimeMode runtimeMode, Path nonSecretConfigFile) {
         this(runtimeMode, nonSecretConfigFile, new SessionCredentialStore(), null);
@@ -233,6 +234,7 @@ public final class CloudConfigManager implements CloudConnectionTestResult.Cloud
             if (configChanged || credentialMutated) {
                 this.lastTestResult = null;
                 this.lastTestConfigSignature = "";
+                this.lastTestCredentialRevision = 0L;
             }
             writeNonSecretConfigQuietly(config);
         }
@@ -245,6 +247,7 @@ public final class CloudConfigManager implements CloudConnectionTestResult.Cloud
             this.currentConfig = CloudProviderConfig.defaults();
             this.lastTestResult = null;
             this.lastTestConfigSignature = "";
+            this.lastTestCredentialRevision = 0L;
             deleteOrResetNonSecretConfigQuietly(this.currentConfig);
         }
     }
@@ -252,15 +255,23 @@ public final class CloudConfigManager implements CloudConnectionTestResult.Cloud
     @Override
     public CompletableFuture<CloudConnectionTestResult> testConnectionAsync(
             CloudProviderConfig candidateConfig, String candidateApiKeyOrNull) {
+        final long testedCredentialRevision = candidateConfig == null
+                ? 0L
+                : credentialStore.matchingRevisionFor(candidateConfig.baseUrl(), candidateApiKeyOrNull);
         return cloudProvider.testConnectionAsync(candidateConfig, candidateApiKeyOrNull)
                 .whenComplete((result, err) -> {
-                    if (err != null || result == null || candidateConfig == null) {
+                    if (err != null || result == null || candidateConfig == null || testedCredentialRevision <= 0L) {
                         return;
                     }
                     synchronized (lock) {
-                        if (signatureFor(candidateConfig).equals(signatureFor(this.currentConfig))) {
+                        CloudProviderConfig active = this.currentConfig;
+                        long activeRevision = active == null ? 0L : credentialStore.revisionFor(active.baseUrl());
+                        if (active != null
+                                && testedCredentialRevision == activeRevision
+                                && signatureFor(candidateConfig).equals(signatureFor(active))) {
                             this.lastTestResult = result;
                             this.lastTestConfigSignature = signatureFor(candidateConfig);
+                            this.lastTestCredentialRevision = testedCredentialRevision;
                         }
                     }
                 });
@@ -269,6 +280,10 @@ public final class CloudConfigManager implements CloudConnectionTestResult.Cloud
     private CloudConnectionTestResult matchingLastTestResult(CloudProviderConfig cfg) {
         CloudConnectionTestResult test = this.lastTestResult;
         if (test == null || cfg == null) {
+            return null;
+        }
+        long currentRevision = credentialStore.revisionFor(cfg.baseUrl());
+        if (currentRevision <= 0L || currentRevision != this.lastTestCredentialRevision) {
             return null;
         }
         return signatureFor(cfg).equals(this.lastTestConfigSignature) ? test : null;

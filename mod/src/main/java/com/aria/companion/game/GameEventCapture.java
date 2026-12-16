@@ -4,9 +4,17 @@ import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.GameThreadBridge;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.ContainerIdentity;
+import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.InventoryAwarenessPort;
+import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.MainHandCaptureResult;
+import com.aria.companion.protocol.ModpackKnowledgePort;
+import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.ProtocolConstants;
+import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.TurnGameContextCapture;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -21,28 +29,34 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.Container;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MerchantMenu;
-import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.trading.MerchantOffer;
-import net.minecraft.world.level.block.entity.BlockEntity;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -79,19 +93,101 @@ public final class GameEventCapture {
     private final Map<UUID, Deque<String>> recentChangesByPlayer = new ConcurrentHashMap<>();
     private final Map<UUID, Map<String, AriaProtocolModels.ObservedContainer>> observedContainersByPlayer =
             new ConcurrentHashMap<>();
+    private final Map<UUID, Map<String, ContainerIdentity>> observedContainerIdentitiesByPlayer =
+            new ConcurrentHashMap<>();
     private final Map<UUID, List<AriaProtocolModels.ObservedTrade>> observedTradesByPlayer =
             new ConcurrentHashMap<>();
+    private final AtomicLong knowledgeGeneration = new AtomicLong(0L);
 
     private volatile MinecraftServer activeServer;
+    private volatile InventoryAwarenessPort inventoryAwarenessPort;
+    private volatile ModpackKnowledgePort modpackKnowledgePort;
+    private volatile Consumer<RuntimeKnowledgeCapture> knowledgeCaptureListener;
+    private volatile RuntimeKnowledgeCapture latestKnowledgeCapture;
+    private volatile RecipeManager lastCapturedRecipeManager;
+    private volatile int lastCapturedTick = -1;
+    private volatile String lastCaptureCause = "";
     private int tickCounter = 0;
 
     public GameEventCapture(AriaBridgeService bridgeService) {
         this.bridgeService = Objects.requireNonNull(bridgeService, "bridgeService");
     }
 
+    /**
+     * Optional Lead integration hook for J3 save/player-scoped inventory awareness.
+     */
+    public void setInventoryAwarenessPort(InventoryAwarenessPort inventoryAwarenessPort) {
+        this.inventoryAwarenessPort = inventoryAwarenessPort;
+    }
+
+    public InventoryAwarenessPort getInventoryAwarenessPort() {
+        return inventoryAwarenessPort;
+    }
+
+    /**
+     * Optional Lead integration hook for J3 local modpack knowledge indexing.
+     * Immediately replays the latest captured {@link RuntimeKnowledgeCapture} if available.
+     */
+    public void setModpackKnowledgePort(ModpackKnowledgePort modpackKnowledgePort) {
+        this.modpackKnowledgePort = modpackKnowledgePort;
+        RuntimeKnowledgeCapture latest = this.latestKnowledgeCapture;
+        if (modpackKnowledgePort != null && latest != null && latest.complete()) {
+            safeUpdateKnowledgePort(modpackKnowledgePort, latest);
+        }
+    }
+
+    public ModpackKnowledgePort getModpackKnowledgePort() {
+        return modpackKnowledgePort;
+    }
+
+    /**
+     * Optional listener notified on server start, datapack reload/tag update, and server stop.
+     * Immediately receives the latest capture if already populated.
+     */
+    public void setKnowledgeCaptureListener(Consumer<RuntimeKnowledgeCapture> listener) {
+        this.knowledgeCaptureListener = listener;
+        RuntimeKnowledgeCapture latest = this.latestKnowledgeCapture;
+        if (listener != null && latest != null) {
+            safeNotifyKnowledgeListener(listener, latest);
+        }
+    }
+
+    public long getKnowledgeGeneration() {
+        return knowledgeGeneration.get();
+    }
+
+    public Optional<RuntimeKnowledgeCapture> getLatestKnowledgeCapture() {
+        return Optional.ofNullable(latestKnowledgeCapture);
+    }
+
+    /**
+     * Triggers an on-demand server-thread registry & recipe recapture (never invoked per-tick).
+     */
+    public CompletableFuture<RuntimeKnowledgeCapture> recaptureKnowledgeAsync() {
+        MinecraftServer server = activeServer;
+        if (server == null) {
+            long gen = knowledgeGeneration.get();
+            return CompletableFuture.completedFuture(
+                    RuntimeKnowledgeCapture.empty(gen, "server_unavailable"));
+        }
+        try {
+            if (server.isSameThread()) {
+                return CompletableFuture.completedFuture(
+                        captureAndDispatchKnowledge(server, "manual_recapture"));
+            }
+            return server.submit(() -> captureAndDispatchKnowledge(server, "manual_recapture"));
+        } catch (Exception ex) {
+            long gen = knowledgeGeneration.get();
+            return CompletableFuture.completedFuture(
+                    RuntimeKnowledgeCapture.empty(gen, "server_unavailable"));
+        }
+    }
+
     public void register(IEventBus gameEventBus) {
         gameEventBus.addListener(this::onServerStarted);
         gameEventBus.addListener(this::onServerStopping);
+        gameEventBus.addListener(this::onDatapackSync);
+        gameEventBus.addListener(this::onTagsUpdated);
         gameEventBus.addListener(this::onPlayerLoggedIn);
         gameEventBus.addListener(this::onPlayerLoggedOut);
         gameEventBus.addListener(this::onPlayerChangedDimension);
@@ -99,25 +195,160 @@ public final class GameEventCapture {
         gameEventBus.addListener(this::onLivingDeath);
         gameEventBus.addListener(this::onContainerOpen);
         gameEventBus.addListener(this::onContainerClose);
+        gameEventBus.addListener(EventPriority.LOWEST, this::onBlockBreak);
         gameEventBus.addListener(this::onServerTickPost);
         gameEventBus.addListener(this::onRegisterCommands);
     }
 
     private void onServerStarted(ServerStartedEvent event) {
-        this.activeServer = event.getServer();
+        MinecraftServer server = event.getServer();
+        this.activeServer = server;
         this.bridgeService.setGameBridge(new LiveGameThreadBridge());
-        LOGGER.info("Aria server game bridge attached");
+        captureAndDispatchKnowledge(server, "ServerStartedEvent");
+        LOGGER.info("Aria server game bridge attached (knowledgeGen={})", knowledgeGeneration.get());
     }
 
     private void onServerStopping(ServerStoppingEvent event) {
+        InventoryAwarenessPort invPort = this.inventoryAwarenessPort;
+        if (invPort != null) {
+            for (SessionContext session : playerSessions.values()) {
+                try {
+                    invPort.onSessionEnded(session);
+                } catch (Throwable ex) {
+                    LOGGER.debug("InventoryAwarenessPort onSessionEnded failed on stop: {}", ex.getMessage());
+                }
+            }
+        }
+
+        long stopGen = knowledgeGeneration.incrementAndGet();
+        RuntimeKnowledgeCapture emptyStop = RuntimeKnowledgeCapture.empty(stopGen, "server_stopping");
+        this.latestKnowledgeCapture = emptyStop;
+        this.lastCapturedRecipeManager = null;
+        this.lastCapturedTick = -1;
+        this.lastCaptureCause = "ServerStoppingEvent";
+
+        ModpackKnowledgePort knowledgePort = this.modpackKnowledgePort;
+        if (knowledgePort != null) {
+            try {
+                knowledgePort.invalidate("server_stopping");
+            } catch (Throwable ex) {
+                LOGGER.debug("ModpackKnowledgePort invalidate failed on stop: {}", ex.getMessage());
+            }
+        }
+        Consumer<RuntimeKnowledgeCapture> listener = this.knowledgeCaptureListener;
+        if (listener != null) {
+            safeNotifyKnowledgeListener(listener, emptyStop);
+        }
+
         this.bridgeService.onSessionEnded();
         this.bridgeService.setGameBridge(GameThreadBridge.NO_OP);
         this.playerSessions.clear();
         this.recentChangesByPlayer.clear();
         this.observedContainersByPlayer.clear();
+        this.observedContainerIdentitiesByPlayer.clear();
         this.observedTradesByPlayer.clear();
         this.activeServer = null;
         this.tickCounter = 0;
+    }
+
+    private void onDatapackSync(OnDatapackSyncEvent event) {
+        MinecraftServer server = this.activeServer;
+        if (server == null || !server.isSameThread()) {
+            return;
+        }
+        // Per-player login sync (event.getPlayer() != null) is NOT a datapack reload;
+        // only lazily initialize if we have no capture yet.
+        if (event.getPlayer() != null) {
+            if (this.latestKnowledgeCapture == null) {
+                captureAndDispatchKnowledge(server, "OnDatapackSyncEvent.initial");
+            }
+            return;
+        }
+        // Full datapack reload (getPlayer() == null): avoid duplicate rebuild if TagsUpdatedEvent
+        // already captured the exact same RecipeManager instance on this server tick.
+        if (server.getRecipeManager() == this.lastCapturedRecipeManager
+                && server.getTickCount() == this.lastCapturedTick
+                && "TagsUpdatedEvent".equals(this.lastCaptureCause)) {
+            return;
+        }
+        captureAndDispatchKnowledge(server, "OnDatapackSyncEvent.reload");
+    }
+
+    private void onTagsUpdated(TagsUpdatedEvent event) {
+        if (event.getUpdateCause() != TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) {
+            return;
+        }
+        handleServerTagsReload();
+    }
+
+    void handleServerTagsReload() {
+        MinecraftServer server = this.activeServer;
+        if (server != null && server.isSameThread()) {
+            captureAndDispatchKnowledge(server, "TagsUpdatedEvent");
+        } else if (server == null) {
+            long gen = knowledgeGeneration.incrementAndGet();
+            ModpackKnowledgePort port = this.modpackKnowledgePort;
+            if (port != null) {
+                try {
+                    port.invalidate("tags_updated_before_server_start");
+                } catch (Throwable ignored) {
+                    // Safe fallback.
+                }
+            }
+            Consumer<RuntimeKnowledgeCapture> listener = this.knowledgeCaptureListener;
+            if (listener != null) {
+                safeNotifyKnowledgeListener(
+                        listener, RuntimeKnowledgeCapture.empty(gen, "tags_updated_before_server_start"));
+            }
+        }
+    }
+
+    private RuntimeKnowledgeCapture captureAndDispatchKnowledge(MinecraftServer server, String cause) {
+        long nextGen = knowledgeGeneration.incrementAndGet();
+        RuntimeKnowledgeCapture capture;
+        try {
+            capture = RuntimeRegistryAndRecipeCapture.captureOnServerThread(server, nextGen);
+        } catch (Throwable ex) {
+            LOGGER.warn("Runtime registry/recipe capture failed ({}): {}", cause, ex.getMessage());
+            capture = RuntimeKnowledgeCapture.empty(nextGen, "runtime_capture_failed:" + ex.getClass().getSimpleName());
+        }
+        this.latestKnowledgeCapture = capture;
+        this.lastCapturedRecipeManager = server.getRecipeManager();
+        this.lastCapturedTick = server.getTickCount();
+        this.lastCaptureCause = cause;
+        dispatchKnowledgeCapture(capture);
+        return capture;
+    }
+
+    void dispatchKnowledgeCapture(RuntimeKnowledgeCapture capture) {
+        if (capture == null) {
+            return;
+        }
+        ModpackKnowledgePort knowledgePort = this.modpackKnowledgePort;
+        if (knowledgePort != null) {
+            safeUpdateKnowledgePort(knowledgePort, capture);
+        }
+        Consumer<RuntimeKnowledgeCapture> listener = this.knowledgeCaptureListener;
+        if (listener != null) {
+            safeNotifyKnowledgeListener(listener, capture);
+        }
+    }
+
+    private static void safeUpdateKnowledgePort(ModpackKnowledgePort port, RuntimeKnowledgeCapture capture) {
+        try {
+            port.updateFromCapture(capture);
+        } catch (Throwable ex) {
+            LOGGER.warn("ModpackKnowledgePort.updateFromCapture failed: {}", ex.getMessage());
+        }
+    }
+
+    private static void safeNotifyKnowledgeListener(
+            Consumer<RuntimeKnowledgeCapture> listener, RuntimeKnowledgeCapture capture) {
+        try {
+            listener.accept(capture);
+        } catch (Throwable ex) {
+            LOGGER.warn("KnowledgeCaptureListener threw: {}", ex.getMessage());
+        }
     }
 
     private void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
@@ -134,6 +365,7 @@ public final class GameEventCapture {
         playerSessions.put(player.getUUID(), session);
         recentChangesByPlayer.remove(player.getUUID());
         observedContainersByPlayer.remove(player.getUUID());
+        observedContainerIdentitiesByPlayer.remove(player.getUUID());
         observedTradesByPlayer.remove(player.getUUID());
         bridgeService.onSessionStarted(session);
 
@@ -158,9 +390,20 @@ public final class GameEventCapture {
         SessionContext removed = playerSessions.remove(player.getUUID());
         recentChangesByPlayer.remove(player.getUUID());
         observedContainersByPlayer.remove(player.getUUID());
+        observedContainerIdentitiesByPlayer.remove(player.getUUID());
         observedTradesByPlayer.remove(player.getUUID());
-        if (removed != null && bridgeService.getActiveSession().map(removed::equals).orElse(false)) {
-            bridgeService.onSessionEnded();
+        if (removed != null) {
+            InventoryAwarenessPort invPort = this.inventoryAwarenessPort;
+            if (invPort != null) {
+                try {
+                    invPort.onSessionEnded(removed);
+                } catch (Throwable ex) {
+                    LOGGER.debug("InventoryAwarenessPort onSessionEnded failed on logout: {}", ex.getMessage());
+                }
+            }
+            if (bridgeService.getActiveSession().map(removed::equals).orElse(false)) {
+                bridgeService.onSessionEnded();
+            }
         }
     }
 
@@ -280,14 +523,107 @@ public final class GameEventCapture {
     }
 
     private void onContainerOpen(PlayerContainerEvent.Open event) {
-        captureObservedMenu(event.getEntity(), event.getContainer());
+        captureObservedMenu(event.getEntity(), event.getContainer(), false);
     }
 
     private void onContainerClose(PlayerContainerEvent.Close event) {
-        captureObservedMenu(event.getEntity(), event.getContainer());
+        captureObservedMenu(event.getEntity(), event.getContainer(), true);
     }
 
-    private void captureObservedMenu(Entity entity, AbstractContainerMenu menu) {
+    private void onBlockBreak(BlockEvent.BreakEvent event) {
+        if (event == null || event.isCanceled()) {
+            return;
+        }
+        if (!(event.getLevel() instanceof ServerLevel level)) {
+            return;
+        }
+        BlockPos pos = event.getPos();
+        if (pos == null) {
+            return;
+        }
+        String dim = level.dimension() == null ? "minecraft:overworld" : level.dimension().location().toString();
+        UUID breakerUuid = event.getPlayer() != null ? event.getPlayer().getUUID() : null;
+        String fallbackSaveId = null;
+        if (breakerUuid != null && playerSessions.get(breakerUuid) == null && level.getServer() != null) {
+            try {
+                fallbackSaveId = AriaWorldData.get(level.getServer()).getSaveId();
+            } catch (Throwable ignored) {
+                fallbackSaveId = null;
+            }
+        }
+        handleBlockBreakInvalidation(dim, pos.getX(), pos.getY(), pos.getZ(), breakerUuid, fallbackSaveId);
+    }
+
+    void handleBlockBreakInvalidation(
+            String dimension,
+            int x,
+            int y,
+            int z,
+            UUID breakerUuidOrNull,
+            String fallbackSaveIdOrNull) {
+        String normDim = dimension == null ? "minecraft:overworld" : dimension.trim().toLowerCase(Locale.ROOT);
+        String singleKey = normDim + ":" + x + "," + y + "," + z;
+
+        for (Map.Entry<UUID, Map<String, AriaProtocolModels.ObservedContainer>> entry :
+                observedContainersByPlayer.entrySet()) {
+            UUID playerUuid = entry.getKey();
+            Map<String, AriaProtocolModels.ObservedContainer> cache = entry.getValue();
+            Map<String, ContainerIdentity> idCache = observedContainerIdentitiesByPlayer.get(playerUuid);
+            synchronized (cache) {
+                cache.remove(singleKey);
+                if (idCache != null) {
+                    idCache.remove(singleKey);
+                    List<String> matchingKeys = new ArrayList<>();
+                    for (Map.Entry<String, ContainerIdentity> idEntry : idCache.entrySet()) {
+                        if (idEntry.getValue().occupiesBlock(normDim, x, y, z)) {
+                            matchingKeys.add(idEntry.getKey());
+                        }
+                    }
+                    for (String k : matchingKeys) {
+                        cache.remove(k);
+                        idCache.remove(k);
+                    }
+                }
+            }
+        }
+
+        InventoryAwarenessPort invPort = this.inventoryAwarenessPort;
+        if (invPort != null) {
+            Map<String, SessionContext> dedupTargets = new LinkedHashMap<>();
+            for (SessionContext s : playerSessions.values()) {
+                if (s != null) {
+                    dedupTargets.putIfAbsent(s.saveId() + "|" + s.playerUuid(), s);
+                }
+            }
+            bridgeService.getActiveSession().ifPresent(s ->
+                    dedupTargets.putIfAbsent(s.saveId() + "|" + s.playerUuid(), s));
+            if (breakerUuidOrNull != null && fallbackSaveIdOrNull != null && !fallbackSaveIdOrNull.isBlank()) {
+                String fallbackKey = fallbackSaveIdOrNull.trim() + "|" + breakerUuidOrNull;
+                dedupTargets.putIfAbsent(
+                        fallbackKey,
+                        new SessionContext(
+                                "sess-break-" + breakerUuidOrNull,
+                                fallbackSaveIdOrNull.trim(),
+                                breakerUuidOrNull.toString()));
+            }
+            for (SessionContext session : dedupTargets.values()) {
+                try {
+                    invPort.invalidateContainerAt(
+                            session.saveId(),
+                            session.playerUuid(),
+                            normDim,
+                            x,
+                            y,
+                            z,
+                            "container_destroyed");
+                } catch (Throwable ex) {
+                    LOGGER.debug("InventoryAwarenessPort invalidateContainerAt failed: {}", ex.getMessage());
+                }
+            }
+        }
+    }
+
+    private void captureObservedMenu(Entity entity, AbstractContainerMenu menu, boolean closing) {
         if (!(entity instanceof ServerPlayer player) || menu == null || menu == player.inventoryMenu) {
             return;
         }
@@ -333,67 +669,114 @@ public final class GameEventCapture {
             return;
         }
 
-        // Capture non-player container slots strictly separately from carried inventory.
-        Container externalContainer = null;
-        List<AriaProtocolModels.ItemStackSummary> items = new ArrayList<>();
-        for (Slot slot : menu.slots) {
-            if (slot.container == player.getInventory()) {
-                continue;
-            }
-            if (externalContainer == null) {
-                externalContainer = slot.container;
-            }
-            ItemStack stack = slot.getItem();
-            if (!stack.isEmpty() && items.size() < 128) {
-                AriaProtocolModels.ItemStackSummary summary = SnapshotCapture.summarizeItemStack(stack);
-                if (summary != null) {
-                    items.add(summary);
-                }
-            }
-        }
-        if (externalContainer == null) {
+        SessionContext session = resolveSessionForPlayer(player);
+        ObservedContainerRecord record = SnapshotCapture.captureOpenContainerOnServerThread(
+                player, session, menu, now, closing);
+        if (record == null) {
             return;
         }
 
-        String dim = player.serverLevel().dimension().location().toString();
-        AriaProtocolModels.Position3D pos;
-        String containerId;
-        String label = menu.getClass().getSimpleName();
-        if (externalContainer instanceof BlockEntity be) {
-            pos = new AriaProtocolModels.Position3D(
-                    be.getBlockPos().getX(), be.getBlockPos().getY(), be.getBlockPos().getZ());
-            containerId = dim + ":" + be.getBlockPos().getX() + "," + be.getBlockPos().getY() + "," + be.getBlockPos().getZ();
-            ResourceLocation beKey = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType());
-            if (beKey != null) {
-                label = beKey.toString();
+        InventoryAwarenessPort invPort = this.inventoryAwarenessPort;
+        if (invPort != null) {
+            try {
+                invPort.recordContainerObservation(session, record);
+                if (record.status() == EvidenceStatus.UNKNOWN
+                        && record.unknownReason().startsWith("unsupported_storage_network")) {
+                    invPort.recordUnsupportedStorage(
+                            session.saveId(),
+                            session.playerUuid(),
+                            record.identity(),
+                            record.identity().containerType(),
+                            record.unknownReason());
+                }
+            } catch (Throwable ex) {
+                LOGGER.debug("InventoryAwarenessPort container dispatch failed: {}", ex.getMessage());
             }
-        } else {
-            pos = new AriaProtocolModels.Position3D(
-                    SnapshotCapture.round2(player.getX()),
-                    SnapshotCapture.round2(player.getY()),
-                    SnapshotCapture.round2(player.getZ()));
-            containerId = dim + ":near:" + player.blockPosition().toShortString();
         }
-
-        AriaProtocolModels.ObservedContainer observed = new AriaProtocolModels.ObservedContainer();
-        observed.containerId = SnapshotCapture.truncate(containerId, 128);
-        observed.label = SnapshotCapture.truncate(label, 200);
-        observed.dimension = dim;
-        observed.position = pos;
-        observed.items = items;
-        observed.observedAtMs = now;
-        observed.provenance = "observed_container";
 
         Map<String, AriaProtocolModels.ObservedContainer> cache = observedContainersByPlayer.computeIfAbsent(
                 player.getUUID(), ignored -> new LinkedHashMap<>());
+        Map<String, ContainerIdentity> idCache = observedContainerIdentitiesByPlayer.computeIfAbsent(
+                player.getUUID(), ignored -> new LinkedHashMap<>());
+
+        String canonicalKey = record.identity().canonicalKey();
         synchronized (cache) {
-            cache.remove(observed.containerId);
+            // Never leak restricted/unknown container contents into legacy ObservedContainer snapshots.
+            if (record.status() == EvidenceStatus.UNKNOWN) {
+                cache.remove(canonicalKey);
+                idCache.remove(canonicalKey);
+                return;
+            }
+            // Supersede any overlapping single-chest entry when a double chest is observed.
+            if (record.identity().doubleContainer()
+                    && record.identity().secondaryX() != null
+                    && record.identity().secondaryY() != null
+                    && record.identity().secondaryZ() != null) {
+                String singleA = record.identity().dimension() + ":" + record.identity().x() + ","
+                        + record.identity().y() + "," + record.identity().z();
+                String singleB = record.identity().secondaryDimension() + ":" + record.identity().secondaryX()
+                        + "," + record.identity().secondaryY() + "," + record.identity().secondaryZ();
+                cache.remove(singleA);
+                cache.remove(singleB);
+                idCache.remove(singleA);
+                idCache.remove(singleB);
+            }
+
+            AriaProtocolModels.ObservedContainer observed = toLegacyObservedContainer(record);
+            cache.remove(canonicalKey);
+            idCache.remove(canonicalKey);
             while (cache.size() >= MAX_OBSERVED_CONTAINERS) {
                 String oldestKey = cache.keySet().iterator().next();
                 cache.remove(oldestKey);
+                idCache.remove(oldestKey);
             }
-            cache.put(observed.containerId, observed);
+            cache.put(canonicalKey, observed);
+            idCache.put(canonicalKey, record.identity());
         }
+    }
+
+    private SessionContext resolveSessionForPlayer(ServerPlayer player) {
+        SessionContext session = playerSessions.get(player.getUUID());
+        if (session != null) {
+            return session;
+        }
+        Optional<SessionContext> active = bridgeService.getActiveSession();
+        String playerUuidStr = player.getUUID().toString();
+        if (active.isPresent() && playerUuidStr.equals(active.get().playerUuid())) {
+            return active.get();
+        }
+        String saveId = "save-unknown";
+        try {
+            MinecraftServer server = player.serverLevel().getServer();
+            if (server != null) {
+                saveId = AriaWorldData.get(server).getSaveId();
+            }
+        } catch (Throwable ignored) {
+            // Fallback safely if server data storage is unavailable.
+        }
+        return new SessionContext("sess-" + playerUuidStr, saveId, playerUuidStr);
+    }
+
+    private static AriaProtocolModels.ObservedContainer toLegacyObservedContainer(ObservedContainerRecord record) {
+        ContainerIdentity id = record.identity();
+        AriaProtocolModels.ObservedContainer observed = new AriaProtocolModels.ObservedContainer();
+        observed.containerId = SnapshotCapture.truncate(id.canonicalKey(), 128);
+        observed.label = SnapshotCapture.truncate(
+                id.label().isBlank() ? id.containerType() : id.label(), 200);
+        observed.dimension = id.dimension();
+        observed.position = new AriaProtocolModels.Position3D(id.x(), id.y(), id.z());
+        observed.observedAtMs = record.observedAtMs() != null ? record.observedAtMs() : System.currentTimeMillis();
+        observed.provenance = "observed_container";
+        for (ItemStackData stack : record.stacks()) {
+            if (observed.items.size() >= 128) {
+                break;
+            }
+            AriaProtocolModels.ItemStackSummary sum = stack.toHeldItemSnapshot().toItemStackSummary();
+            if (sum != null) {
+                observed.items.add(sum);
+            }
+        }
+        return observed;
     }
 
     private void onServerTickPost(ServerTickEvent.Post event) {
@@ -624,6 +1007,71 @@ public final class GameEventCapture {
             } catch (Exception ex) {
                 LOGGER.debug("Main-hand capture submission skipped: {}", ex.getMessage());
                 return CompletableFuture.completedFuture(MainHandCaptureResult.unavailable("server_unavailable"));
+            }
+        }
+
+        @Override
+        public CompletableFuture<TurnGameContextCapture> captureTurnContextAsync(SessionContext session) {
+            if (session == null) {
+                return CompletableFuture.completedFuture(
+                        TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("session_null")));
+            }
+            MinecraftServer server = activeServer;
+            if (server == null) {
+                return CompletableFuture.completedFuture(
+                        TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("server_unavailable")));
+            }
+            try {
+                return server.submit(() -> {
+                    try {
+                        if (!isSessionStillCurrent(session)) {
+                            return TurnGameContextCapture.fromMainHand(
+                                    MainHandCaptureResult.unavailable("session_stale"));
+                        }
+                        ServerPlayer player = resolveOnlinePlayer(server, session);
+                        if (player == null || player.isRemoved()) {
+                            return TurnGameContextCapture.fromMainHand(
+                                    MainHandCaptureResult.unavailable("player_offline"));
+                        }
+                        TurnGameContextCapture captured =
+                                SnapshotCapture.captureTurnContextOnServerThread(player, session);
+                        InventoryAwarenessPort invPort = inventoryAwarenessPort;
+                        if (invPort != null) {
+                            try {
+                                if (captured.targetContainerIdentity() != null) {
+                                    if (captured.unknownFields().contains("unopened_loot_container_restricted")) {
+                                        invPort.recordContainerObservation(
+                                                session,
+                                                ObservedContainerRecord.unknown(
+                                                        captured.targetContainerIdentity(),
+                                                        null,
+                                                        "unopened_loot_container_restricted",
+                                                        List.of()));
+                                    } else if (captured.unknownFields().contains("chunk_unloaded")) {
+                                        invPort.markContainerUnloaded(
+                                                session.saveId(),
+                                                session.playerUuid(),
+                                                captured.targetContainerIdentity());
+                                    }
+                                }
+                                if (captured.openContainerNow() != null) {
+                                    invPort.recordContainerObservation(session, captured.openContainerNow());
+                                }
+                            } catch (Throwable ex) {
+                                LOGGER.debug("InventoryAwarenessPort turn sync skipped: {}", ex.getMessage());
+                            }
+                        }
+                        return captured;
+                    } catch (Throwable ex) {
+                        LOGGER.warn("Turn context capture failed safely on server thread: {}", ex.getMessage());
+                        return TurnGameContextCapture.fromMainHand(
+                                MainHandCaptureResult.unavailable("turn_context_capture_error"));
+                    }
+                });
+            } catch (Exception ex) {
+                LOGGER.debug("Turn context capture submission skipped: {}", ex.getMessage());
+                return CompletableFuture.completedFuture(
+                        TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("server_unavailable")));
             }
         }
 

@@ -1,0 +1,625 @@
+package com.aria.companion.tools;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.aria.companion.protocol.AggregatedItemCount;
+import com.aria.companion.protocol.ContainerIdentity;
+import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.IngredientAlternative;
+import com.aria.companion.protocol.InventoryAwarenessPort;
+import com.aria.companion.protocol.InventoryEvidenceSnapshot;
+import com.aria.companion.protocol.ItemIdentity;
+import com.aria.companion.protocol.ItemStackData;
+import com.aria.companion.protocol.KnowledgeEvidenceBundle;
+import com.aria.companion.protocol.MainHandCaptureResult;
+import com.aria.companion.protocol.MaterialShortfallEntry;
+import com.aria.companion.protocol.ObservedContainerRecord;
+import com.aria.companion.protocol.ProgressionEntry;
+import com.aria.companion.protocol.RecipeIngredientSpec;
+import com.aria.companion.protocol.RecipeOutputSpec;
+import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RecipeSupportLevel;
+import com.aria.companion.protocol.RuntimeKnowledgeCapture;
+import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.TurnGameContextCapture;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class DefaultTurnEvidenceProviderTest {
+
+    private static final SessionContext SESSION =
+            new SessionContext("sess-t1", "save-alpha", "player-uuid-1");
+
+    private LocalModpackKnowledgeService knowledgeService;
+    private StubInventoryService inventoryService;
+    private DefaultInformationVisibilityPolicy visibilityPolicy;
+
+    @BeforeEach
+    void setUp() {
+        List<ItemIdentity> items = new ArrayList<>();
+        items.add(new ItemIdentity("minecraft:iron_ingot", "minecraft", "iron_ingot", "铁锭", "", List.of("c:ingots/iron"), true));
+        items.add(new ItemIdentity("minecraft:oak_planks", "minecraft", "oak_planks", "橡木木板", "", List.of("minecraft:planks"), true));
+        items.add(new ItemIdentity("minecraft:birch_planks", "minecraft", "birch_planks", "白桦木板", "", List.of("minecraft:planks"), true));
+        items.add(new ItemIdentity("minecraft:shield", "minecraft", "shield", "盾牌", "", List.of(), true));
+        items.add(new ItemIdentity("minecraft:potion", "minecraft", "potion", "治疗药水", "", List.of(), true));
+        items.add(new ItemIdentity("create:brass_hand", "create", "brass_hand", "黄铜手部零件", "", List.of(), true));
+        items.add(new ItemIdentity("create:deployer", "create", "deployer", "机械手", "", List.of(), true));
+        // Add 100 extra items to prove bounded context never dumps full registry
+        for (int i = 0; i < 100; i++) {
+            items.add(new ItemIdentity("extra:item_" + i, "extra", "item_" + i, "Extra " + i, "", List.of(), true));
+        }
+
+        RecipeRecord shieldRecipe = new RecipeRecord(
+                "minecraft:shield",
+                "minecraft:crafting_shaped",
+                "minecraft",
+                "crafting",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(
+                        RecipeIngredientSpec.tag(0, "minecraft:planks",
+                                List.of(
+                                        IngredientAlternative.of("minecraft:oak_planks", "橡木木板"),
+                                        IngredientAlternative.of("minecraft:birch_planks", "白桦木板")),
+                                1),
+                        RecipeIngredientSpec.tag(1, "minecraft:planks",
+                                List.of(
+                                        IngredientAlternative.of("minecraft:oak_planks", "橡木木板"),
+                                        IngredientAlternative.of("minecraft:birch_planks", "白桦木板")),
+                                5),
+                        RecipeIngredientSpec.item(2, "minecraft:iron_ingot", "铁锭", 1)),
+                List.of(RecipeOutputSpec.of("minecraft:shield", "盾牌", 1)),
+                false,
+                false,
+                List.of(),
+                "minecraft_recipe_manager");
+
+        RecipeRecord deployerRecipe = new RecipeRecord(
+                "create:crafting/kinetics/deployer",
+                "minecraft:crafting_shaped",
+                "create",
+                "crafting",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(RecipeIngredientSpec.item(0, "create:brass_hand", "黄铜手部零件", 1)),
+                List.of(RecipeOutputSpec.of("create:deployer", "机械手", 1)),
+                false,
+                false,
+                List.of(),
+                "minecraft_recipe_manager");
+
+        knowledgeService = new LocalModpackKnowledgeService(new RuntimeKnowledgeCapture(
+                1L,
+                1_765_800_000_000L,
+                items,
+                Map.of("minecraft:planks", List.of("minecraft:oak_planks", "minecraft:birch_planks")),
+                List.of(shieldRecipe, deployerRecipe),
+                List.of(),
+                true,
+                List.of()));
+        inventoryService = new StubInventoryService();
+        visibilityPolicy = new DefaultInformationVisibilityPolicy();
+    }
+
+    @AfterEach
+    void tearDown() {
+        knowledgeService.shutdown();
+    }
+
+    @Test
+    void answersAllRepresentativeQuestionsInEnglishAndChineseWithBoundedEvidence() {
+        DefaultTurnEvidenceProvider provider = new DefaultTurnEvidenceProvider(
+                knowledgeService,
+                inventoryService,
+                visibilityPolicy,
+                (sess, msg, ctx) -> List.of(
+                        ProgressionEntry.publicEntry("q-pub", "ftbquests", "制作盾牌", "保护自己", false, List.of("minecraft:bread"), List.of()),
+                        ProgressionEntry.hidden("q-secret", "ftbquests"),
+                        ProgressionEntry.unknown("q-unk", "ftbquests", "secret_chapter_locked")));
+
+        // Carried: 2 oak_planks + 3 birch_planks (5 planks total), 0 iron_ingot, 1 brass_hand in main hand, 2 distinct potions
+        ItemStackData heldBrassHand = ItemStackData.of("create:brass_hand", "黄铜手部零件", 1, 0, 0, List.of(), Map.of());
+        ItemStackData healingPotion = ItemStackData.of(
+                "minecraft:potion", "治疗药水", 1, 0, 0, List.of(),
+                Map.of("potion", Map.of("potion_id", "minecraft:strong_healing")));
+        ItemStackData poisonPotion = ItemStackData.of(
+                "minecraft:potion", "剧毒药水", 2, 0, 0, List.of(),
+                Map.of("potion", Map.of("potion_id", "minecraft:poison")));
+
+        ContainerIdentity histChestId = ContainerIdentity.single(
+                SESSION.saveId(), SESSION.playerUuid(), "minecraft:overworld", 10, 64, 10, "minecraft:chest", "矿石箱");
+        ObservedContainerRecord histChest = ObservedContainerRecord.historical(
+                histChestId, 1_765_799_000_000L,
+                List.of(ItemStackData.of("minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of())));
+        inventoryService.putContainer(histChest);
+
+        TurnGameContextCapture ctx = new TurnGameContextCapture(
+                MainHandCaptureResult.of(heldBrassHand.toHeldItemSnapshot(), "minecraft:overworld", 1_765_800_001_000L),
+                null,
+                List.of(),
+                List.of(
+                        heldBrassHand,
+                        ItemStackData.of("minecraft:oak_planks", "橡木木板", 2, 0, 0, List.of(), Map.of()),
+                        ItemStackData.of("minecraft:birch_planks", "白桦木板", 3, 0, 0, List.of(), Map.of()),
+                        healingPotion,
+                        poisonPotion),
+                EvidenceStatus.VERIFIED_CURRENT,
+                "block",
+                "minecraft:chest",
+                "矿石箱",
+                10, 64, 10,
+                histChestId,
+                null,
+                1_765_800_001_000L,
+                "minecraft:overworld",
+                List.of());
+
+        // 1. "What am I holding?" / "我在拿什么？"
+        KnowledgeEvidenceBundle heldEn = provider.resolveEvidence(SESSION, "What am I holding?", ctx);
+        assertEquals("HELD_ITEM", heldEn.queryKind());
+        assertEquals("create:brass_hand", heldEn.resolvedSubjectId());
+        assertEquals(1, heldEn.publicProgression().size());
+        assertTrue(heldEn.hasUnknownVisibilityProgression());
+
+        // 2. "What is this item used for?" / "这个有什么用？"
+        KnowledgeEvidenceBundle usesZh = provider.resolveEvidence(SESSION, "这个有什么用？", ctx);
+        assertEquals("ITEM_USES", usesZh.queryKind());
+        assertEquals("create:brass_hand", usesZh.resolvedSubjectId());
+        assertFalse(usesZh.usages().isEmpty());
+        assertEquals("create:crafting/kinetics/deployer", usesZh.usages().get(0).recipeId());
+
+        // 3. "How do I craft minecraft:shield?" & 4. "做盾牌还差什么材料？"
+        KnowledgeEvidenceBundle craftZh = provider.resolveEvidence(SESSION, "做盾牌还差什么材料？", ctx);
+        assertEquals("MATERIAL_SHORTFALL", craftZh.queryKind());
+        assertEquals("minecraft:shield", craftZh.resolvedSubjectId());
+        assertEquals(2, craftZh.shortfalls().size());
+
+        MaterialShortfallEntry planksShortfall = craftZh.shortfalls().stream()
+                .filter(s -> "#minecraft:planks".equals(s.requiredItemOrTag()))
+                .findFirst().orElseThrow();
+        assertEquals(6, planksShortfall.requiredCount());
+        assertEquals(5, planksShortfall.verifiedCarriedCount());
+        assertEquals(1, planksShortfall.missingFromCarried());
+
+        MaterialShortfallEntry ironShortfall = craftZh.shortfalls().stream()
+                .filter(s -> "minecraft:iron_ingot".equals(s.requiredItemOrTag()))
+                .findFirst().orElseThrow();
+        assertEquals(1, ironShortfall.requiredCount());
+        // Historical chest has 4 iron_ingot, but verified carried is 0 -> missingFromCarried MUST be 1!
+        assertEquals(0, ironShortfall.verifiedCarriedCount());
+        assertEquals(4, ironShortfall.historicalObservedCount());
+        assertEquals(1, ironShortfall.missingFromCarried());
+
+        // 5. "How many iron ingots do I have?" / "我有多少个治疗药水？"
+        KnowledgeEvidenceBundle countEn = provider.resolveEvidence(SESSION, "How many iron ingots do I have?", ctx);
+        assertEquals("ITEM_COUNT", countEn.queryKind());
+        assertEquals("minecraft:iron_ingot", countEn.resolvedSubjectId());
+        assertFalse(countEn.relevantItemCounts().isEmpty());
+        assertEquals(0, countEn.relevantItemCounts().get(0).verifiedCarriedCount());
+        assertEquals(4, countEn.relevantItemCounts().get(0).historicalObservedStorageCount());
+
+        KnowledgeEvidenceBundle potionCount = provider.resolveEvidence(SESSION, "我有多少个治疗药水？", ctx);
+        assertEquals(2, potionCount.relevantItemCounts().size(), "Component-sensitive potions must remain distinct");
+
+        // 6. "What useful items are in this chest?" (historical chest preserves HISTORICAL_OBSERVATION)
+        KnowledgeEvidenceBundle chestEn = provider.resolveEvidence(SESSION, "What useful items are in this chest?", ctx);
+        assertEquals("CHEST_CONTENTS", chestEn.queryKind());
+        assertEquals(EvidenceStatus.HISTORICAL_OBSERVATION, chestEn.dataFreshness().status());
+        assertEquals(1, chestEn.relevantContainers().size());
+
+        // Verify strict caps: 100 extra items never dumped
+        assertTrue(heldEn.matchedItems().size() <= KnowledgeEvidenceBundle.MAX_MATCHED_ITEMS);
+        assertTrue(craftZh.recipes().size() <= KnowledgeEvidenceBundle.MAX_RECIPES);
+    }
+
+    @Test
+    void blocksUnopenedLootChestAndPreservesUnknownShortfallsWithoutCollapsingToZero() {
+        DefaultTurnEvidenceProvider provider = new DefaultTurnEvidenceProvider(
+                knowledgeService, inventoryService, visibilityPolicy);
+
+        ContainerIdentity lootId = ContainerIdentity.single(
+                SESSION.saveId(), SESSION.playerUuid(), "minecraft:overworld", 99, 40, 99, "minecraft:chest", "Loot");
+        // Even if someone stored an observed container with loot restriction, unopened loot must never expose stacks
+        ObservedContainerRecord unopenedLoot = ObservedContainerRecord.unknown(
+                lootId, null, "unopened_loot_container_restricted", List.of());
+        inventoryService.putContainer(unopenedLoot);
+
+        TurnGameContextCapture unknownCtx = new TurnGameContextCapture(
+                MainHandCaptureResult.unavailable("server_unavailable"),
+                null,
+                List.of(),
+                List.of(),
+                EvidenceStatus.UNKNOWN,
+                "block",
+                "minecraft:chest",
+                "Loot",
+                99, 40, 99,
+                lootId,
+                null,
+                1_765_800_002_000L,
+                "minecraft:overworld",
+                List.of("carried_inventory_unavailable", "unopened_loot_container_restricted"));
+
+        KnowledgeEvidenceBundle lootBundle = provider.resolveEvidence(
+                SESSION, "这个箱子里有什么有用的东西？", unknownCtx);
+        assertEquals(EvidenceStatus.UNKNOWN, lootBundle.dataFreshness().status());
+        assertTrue(lootBundle.relevantContainers().isEmpty(), "Unopened loot chest must be filtered out");
+        assertTrue(lootBundle.relevantItemCounts().isEmpty());
+        assertTrue(lootBundle.unknownReasons().contains("unopened_loot_container_restricted"));
+
+        // Unknown carried inventory must NEVER silently collapse missingFromCarried to 0!
+        KnowledgeEvidenceBundle unknownShortfall = provider.resolveEvidence(
+                SESSION, "How do I craft minecraft:shield?", unknownCtx);
+        assertFalse(unknownShortfall.shortfalls().isEmpty());
+        for (MaterialShortfallEntry entry : unknownShortfall.shortfalls()) {
+            assertNull(entry.verifiedCarriedCount());
+            assertNull(entry.missingFromCarried());
+            assertTrue(entry.hasUnknownStorage());
+        }
+
+        // Held item when main hand is UNKNOWN must report UNKNOWN, never EMPTY
+        KnowledgeEvidenceBundle unknownHeld = provider.resolveEvidence(SESSION, "我在拿什么？", unknownCtx);
+        assertEquals(EvidenceStatus.UNKNOWN, unknownHeld.dataFreshness().status());
+        assertTrue(unknownHeld.unknownReasons().contains("main_hand_unknown"));
+    }
+
+    @Test
+    void separatesOpenVerifiedStorageFromHistoricalAndHandlesEmptyHandAndUnloadedChunk() {
+        DefaultTurnEvidenceProvider provider = new DefaultTurnEvidenceProvider(
+                knowledgeService,
+                inventoryService,
+                visibilityPolicy);
+
+        ContainerIdentity openChestId = ContainerIdentity.doubleChest(
+                SESSION.saveId(), SESSION.playerUuid(), "minecraft:overworld",
+                20, 64, 20, 21, 64, 20, "minecraft:chest", "工坊双箱");
+        ObservedContainerRecord openChest = ObservedContainerRecord.verifiedCurrent(
+                openChestId, 2_000_000L,
+                List.of(
+                        ItemStackData.of("minecraft:iron_ingot", "铁锭", 2, 0, 0, List.of(), Map.of()),
+                        ItemStackData.of("minecraft:iron_ingot", "铁锭", 1, 0, 0, List.of(), Map.of())));
+
+        ContainerIdentity histChestId = ContainerIdentity.single(
+                SESSION.saveId(), SESSION.playerUuid(), "minecraft:overworld",
+                10, 64, 10, "minecraft:chest", "矿石箱");
+        ObservedContainerRecord histChest = ObservedContainerRecord.historical(
+                histChestId, 1_500_000L,
+                List.of(ItemStackData.of("minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of())));
+        inventoryService.putContainer(histChest);
+
+        // Player carries only 1 iron ingot, empty main hand, looking into openChest
+        TurnGameContextCapture openCtx = new TurnGameContextCapture(
+                MainHandCaptureResult.empty("minecraft:overworld", 2_000_000L),
+                null,
+                List.of(),
+                List.of(ItemStackData.of("minecraft:iron_ingot", "铁锭", 1, 0, 0, List.of(), Map.of())),
+                EvidenceStatus.VERIFIED_CURRENT,
+                "block",
+                "minecraft:chest",
+                "工坊双箱",
+                20, 64, 20,
+                openChestId,
+                openChest,
+                2_000_000L,
+                "minecraft:overworld",
+                List.of());
+
+        // 1. Confirmed empty main hand stays VERIFIED_CURRENT and notifies empty
+        KnowledgeEvidenceBundle emptyHandBundle = provider.resolveEvidence(SESSION, "What am I holding?", openCtx);
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, emptyHandBundle.dataFreshness().status());
+        assertTrue(emptyHandBundle.contextNotices().stream().anyMatch(n -> n.contains("空手")));
+
+        // 2. Throwing progression supplier degrades safely without breaking held-item check
+        DefaultTurnEvidenceProvider failingProgProvider = new DefaultTurnEvidenceProvider(
+                knowledgeService,
+                inventoryService,
+                visibilityPolicy,
+                (s, m, c) -> {
+                    throw new IllegalStateException("ftbquests_bridge_error");
+                });
+        KnowledgeEvidenceBundle degradedBundle = failingProgProvider.resolveEvidence(SESSION, "What am I holding?", openCtx);
+        assertEquals(EvidenceStatus.INCOMPLETE, degradedBundle.dataFreshness().status());
+        assertTrue(degradedBundle.hasUnknownVisibilityProgression());
+        assertTrue(degradedBundle.unknownReasons().contains("progression_query_failed"));
+
+        // 3. Shortfall separates carried (1), verified open accessible (3), historical (4), missingFromCarried (0!)
+        KnowledgeEvidenceBundle craftShield = provider.resolveEvidence(SESSION, "How do I craft minecraft:shield?", openCtx);
+        MaterialShortfallEntry ironEntry = craftShield.shortfalls().stream()
+                .filter(s -> "minecraft:iron_ingot".equals(s.requiredItemOrTag()))
+                .findFirst().orElseThrow();
+        assertEquals(1, ironEntry.verifiedCarriedCount());
+        assertEquals(3, ironEntry.verifiedAccessibleCount());
+        assertEquals(4, ironEntry.historicalObservedCount());
+        assertEquals(0, ironEntry.missingFromCarried());
+
+        // 3. Live open chest contents query returns VERIFIED_CURRENT
+        KnowledgeEvidenceBundle openChestBundle = provider.resolveEvidence(SESSION, "这个箱子里有什么有用的东西？", openCtx);
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, openChestBundle.dataFreshness().status());
+        assertEquals(1, openChestBundle.relevantContainers().size());
+        assertEquals(1, openChestBundle.relevantItemCounts().size());
+        assertEquals(3, openChestBundle.relevantItemCounts().get(0).verifiedAccessibleStorageCount());
+
+        // 4. Unloaded chunk chest stays UNKNOWN with empty stacks
+        ContainerIdentity unloadedId = ContainerIdentity.single(
+                SESSION.saveId(), SESSION.playerUuid(), "minecraft:overworld",
+                900, 64, 900, "minecraft:chest", "远方箱子");
+        inventoryService.putContainer(ObservedContainerRecord.unknown(unloadedId, 1_000_000L, "chunk_unloaded", List.of()));
+        TurnGameContextCapture unloadedCtx = new TurnGameContextCapture(
+                MainHandCaptureResult.empty("minecraft:overworld", 2_000_000L),
+                null, List.of(), List.of(), EvidenceStatus.VERIFIED_CURRENT,
+                "block", "minecraft:chest", "远方箱子", 900, 64, 900,
+                unloadedId, null, 2_000_000L, "minecraft:overworld", List.of());
+        KnowledgeEvidenceBundle unloadedBundle = provider.resolveEvidence(SESSION, "What useful items are in this chest?", unloadedCtx);
+        assertEquals(EvidenceStatus.UNKNOWN, unloadedBundle.dataFreshness().status());
+        assertTrue(unloadedBundle.unknownReasons().contains("chunk_unloaded"));
+        assertEquals(1, unloadedBundle.relevantContainers().size());
+        assertTrue(unloadedBundle.relevantContainers().get(0).stacks().isEmpty());
+
+        // 5. Tag count query (#minecraft:planks) and component-sensitive shortfall accuracy
+        KnowledgeEvidenceBundle tagCountBundle = provider.resolveEvidence(
+                SESSION, "How many #minecraft:planks do I have?",
+                new TurnGameContextCapture(
+                        MainHandCaptureResult.empty("minecraft:overworld", 2_000_000L),
+                        null, List.of(),
+                        List.of(
+                                ItemStackData.of("minecraft:oak_planks", "橡木木板", 2, 0, 0, List.of(), Map.of()),
+                                ItemStackData.of("minecraft:birch_planks", "白桦木板", 3, 0, 0, List.of(), Map.of())),
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        "none", "", "", null, null, null, null, null, 2_000_000L, "minecraft:overworld", List.of()));
+        assertEquals("ITEM_COUNT", tagCountBundle.queryKind());
+        assertEquals("#minecraft:planks", tagCountBundle.resolvedSubjectId());
+        assertEquals(1, tagCountBundle.relevantItemCounts().size());
+        assertEquals(5, tagCountBundle.relevantItemCounts().get(0).verifiedCarriedCount());
+
+        // 6. Null session degrades cleanly to UNKNOWN
+        KnowledgeEvidenceBundle nullSessionBundle = provider.resolveEvidence(null, "What am I holding?", openCtx);
+        assertEquals(EvidenceStatus.UNKNOWN, nullSessionBundle.dataFreshness().status());
+        assertTrue(nullSessionBundle.unknownReasons().contains("session_null"));
+    }
+
+    @Test
+    void enforcesComponentSensitiveMatchingInRecipeShortfalls() {
+        RecipeRecord elixirRecipe = new RecipeRecord(
+                "mod:healing_elixir",
+                "minecraft:crafting_shapeless",
+                "mod",
+                "crafting",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(new RecipeIngredientSpec(
+                        0, RecipeIngredientSpec.KIND_ITEM, null,
+                        List.of(new IngredientAlternative(
+                                "minecraft:potion",
+                                "治疗药水",
+                                Map.of("potion", Map.of("potion_id", "minecraft:strong_healing")))),
+                        1, false, "", "strong_healing")),
+                List.of(RecipeOutputSpec.of("mod:healing_elixir", "治疗灵药", 1)),
+                false, false, List.of(), "minecraft_recipe_manager");
+
+        LocalModpackKnowledgeService potionKnowledge = new LocalModpackKnowledgeService(new RuntimeKnowledgeCapture(
+                1L, 1_000_000L,
+                List.of(
+                        new ItemIdentity("mod:healing_elixir", "mod", "healing_elixir", "治疗灵药", "", List.of(), true),
+                        new ItemIdentity("minecraft:potion", "minecraft", "potion", "药水", "", List.of(), true)),
+                Map.of(), List.of(elixirRecipe), List.of(), true, List.of()));
+        try {
+            DefaultTurnEvidenceProvider provider = new DefaultTurnEvidenceProvider(
+                    potionKnowledge, inventoryService, visibilityPolicy);
+            // Player carries 2 POISON potions, 0 STRONG_HEALING potions -> missingFromCarried MUST be 1!
+            TurnGameContextCapture ctx = new TurnGameContextCapture(
+                    MainHandCaptureResult.empty("minecraft:overworld", 1_000_000L),
+                    null, List.of(),
+                    List.of(ItemStackData.of(
+                            "minecraft:potion", "剧毒药水", 2, 0, 0, List.of(),
+                            Map.of("potion", Map.of("potion_id", "minecraft:poison")))),
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    "none", "", "", null, null, null, null, null, 1_000_000L, "minecraft:overworld", List.of());
+
+            KnowledgeEvidenceBundle bundle = provider.resolveEvidence(SESSION, "怎么做mod:healing_elixir？", ctx);
+            assertEquals(1, bundle.shortfalls().size());
+            MaterialShortfallEntry entry = bundle.shortfalls().get(0);
+            assertEquals(0, entry.verifiedCarriedCount());
+            assertEquals(1, entry.missingFromCarried());
+        } finally {
+            potionKnowledge.shutdown();
+        }
+    }
+
+    /**
+     * Minimal compliant test double for InventoryAwarenessPort following Coordinator Ruling #10.
+     */
+    private static final class StubInventoryService implements InventoryAwarenessPort {
+        private final Map<String, ObservedContainerRecord> containers = new LinkedHashMap<>();
+
+        void putContainer(ObservedContainerRecord record) {
+            containers.put(record.identity().canonicalKey(), record);
+        }
+
+        @Override
+        public void recordContainerObservation(SessionContext session, ObservedContainerRecord observation) {
+            putContainer(observation);
+        }
+
+        @Override
+        public void invalidateContainerAt(
+                String saveId, String playerUuid, String dimension, int x, int y, int z, String reason) {}
+
+        @Override
+        public void markContainerUnloaded(String saveId, String playerUuid, ContainerIdentity identity) {}
+
+        @Override
+        public void recordUnsupportedStorage(
+                String saveId, String playerUuid, ContainerIdentity identity, String systemName, String reason) {}
+
+        @Override
+        public void onSessionEnded(SessionContext session) {}
+
+        @Override
+        public Optional<ObservedContainerRecord> inspectContainer(
+                SessionContext session,
+                ContainerIdentity identity,
+                ObservedContainerRecord liveOpenContainerOrNull) {
+            if (liveOpenContainerOrNull != null && liveOpenContainerOrNull.identity().equals(identity)) {
+                return Optional.of(liveOpenContainerOrNull);
+            }
+            return Optional.ofNullable(containers.get(identity.canonicalKey()));
+        }
+
+        @Override
+        public InventoryEvidenceSnapshot inspectInventory(
+                SessionContext session,
+                TurnGameContextCapture gameContext,
+                String itemFilterOrNull,
+                ContainerIdentity containerFilterOrNull,
+                int maxContainers,
+                int maxItems) {
+            List<ObservedContainerRecord> matchedContainers = new ArrayList<>();
+            if (gameContext.openContainerNow() != null
+                    && (containerFilterOrNull == null
+                            || gameContext.openContainerNow().identity().equals(containerFilterOrNull))) {
+                matchedContainers.add(gameContext.openContainerNow());
+            }
+            for (ObservedContainerRecord c : containers.values()) {
+                if (containerFilterOrNull != null && !c.identity().equals(containerFilterOrNull)) {
+                    continue;
+                }
+                if (matchedContainers.stream().noneMatch(m -> m.identity().equals(c.identity()))) {
+                    matchedContainers.add(c);
+                }
+            }
+            List<AggregatedItemCount> counts = itemFilterOrNull == null
+                    ? summarizeContainer(matchedContainers)
+                    : countItems(session, gameContext, List.of(itemFilterOrNull), Map.of());
+            return new InventoryEvidenceSnapshot(
+                    session.saveId(), session.playerUuid(), gameContext.capturedAtMs(),
+                    gameContext.carriedStatus(), gameContext.equipmentAndAccessories(),
+                    gameContext.carriedInventory(), matchedContainers, counts, List.of(), List.of());
+        }
+
+        private List<AggregatedItemCount> summarizeContainer(List<ObservedContainerRecord> list) {
+            List<AggregatedItemCount> out = new ArrayList<>();
+            for (ObservedContainerRecord c : list) {
+                for (ItemStackData s : c.stacks()) {
+                    out.add(new AggregatedItemCount(
+                            s.itemId(), s.displayName(), s.componentSignature(), s.isComponentSensitive(),
+                            null,
+                            c.status() == EvidenceStatus.VERIFIED_CURRENT ? s.count() : null,
+                            c.status() == EvidenceStatus.HISTORICAL_OBSERVATION ? s.count() : null,
+                            c.status() == EvidenceStatus.UNKNOWN,
+                            c.unknownReason().isEmpty() ? List.of() : List.of(c.unknownReason()),
+                            c.observedAtMs()));
+                }
+            }
+            return out;
+        }
+
+        @Override
+        public List<AggregatedItemCount> countItems(
+                SessionContext session,
+                TurnGameContextCapture gameContext,
+                Collection<String> targetItemIdsOrTags,
+                Map<String, Set<String>> tagMembers) {
+            boolean carriedOk = gameContext.carriedStatus() == EvidenceStatus.VERIFIED_CURRENT;
+            List<AggregatedItemCount> out = new ArrayList<>();
+            for (String target : targetItemIdsOrTags) {
+                if (target.startsWith("#")) {
+                    String normTag = ItemIdentity.normalizeTagId(target);
+                    Set<String> members = tagMembers.getOrDefault(normTag, Set.of());
+                    int carried = 0;
+                    if (carriedOk) {
+                        for (ItemStackData s : gameContext.carriedInventory()) {
+                            if (members.contains(s.itemId())) {
+                                carried += s.count();
+                            }
+                        }
+                    }
+                    boolean hasOpenContainer = gameContext.openContainerNow() != null
+                            && gameContext.openContainerNow().status() == EvidenceStatus.VERIFIED_CURRENT;
+                    int openCount = 0;
+                    if (hasOpenContainer) {
+                        for (ItemStackData s : gameContext.openContainerNow().stacks()) {
+                            if (members.contains(s.itemId())) {
+                                openCount += s.count();
+                            }
+                        }
+                    }
+                    int hist = 0;
+                    for (ObservedContainerRecord c : containers.values()) {
+                        if (c.status() == EvidenceStatus.HISTORICAL_OBSERVATION) {
+                            for (ItemStackData s : c.stacks()) {
+                                if (members.contains(s.itemId())) {
+                                    hist += s.count();
+                                }
+                            }
+                        }
+                    }
+                    out.add(new AggregatedItemCount(
+                            "#" + normTag, "#" + normTag, "tag", false,
+                            carriedOk ? carried : null, hasOpenContainer ? openCount : null, hist > 0 ? hist : null,
+                            !carriedOk, !carriedOk ? List.of("carried_inventory_unknown") : List.of(), null));
+                } else {
+                    String id = target.toLowerCase();
+                    Map<String, Integer> carriedByVariant = new LinkedHashMap<>();
+                    Map<String, Integer> openByVariant = new LinkedHashMap<>();
+                    Map<String, ItemStackData> sampleByVariant = new LinkedHashMap<>();
+                    if (carriedOk) {
+                        for (ItemStackData s : gameContext.carriedInventory()) {
+                            if (id.equals(s.itemId())) {
+                                carriedByVariant.merge(s.componentSignature(), s.count(), Integer::sum);
+                                sampleByVariant.putIfAbsent(s.componentSignature(), s);
+                            }
+                        }
+                    }
+                    boolean hasOpenContainer = gameContext.openContainerNow() != null
+                            && gameContext.openContainerNow().status() == EvidenceStatus.VERIFIED_CURRENT;
+                    if (hasOpenContainer) {
+                        for (ItemStackData s : gameContext.openContainerNow().stacks()) {
+                            if (id.equals(s.itemId())) {
+                                openByVariant.merge(s.componentSignature(), s.count(), Integer::sum);
+                                sampleByVariant.putIfAbsent(s.componentSignature(), s);
+                            }
+                        }
+                    }
+                    Map<String, Integer> histByVariant = new LinkedHashMap<>();
+                    for (ObservedContainerRecord c : containers.values()) {
+                        if (c.status() == EvidenceStatus.HISTORICAL_OBSERVATION) {
+                            for (ItemStackData s : c.stacks()) {
+                                if (id.equals(s.itemId())) {
+                                    histByVariant.merge(s.componentSignature(), s.count(), Integer::sum);
+                                    sampleByVariant.putIfAbsent(s.componentSignature(), s);
+                                }
+                            }
+                        }
+                    }
+                    if (sampleByVariant.isEmpty()) {
+                        out.add(new AggregatedItemCount(
+                                id, id, "plain", false,
+                                carriedOk ? 0 : null, hasOpenContainer ? 0 : null, null,
+                                !carriedOk, !carriedOk ? List.of("carried_inventory_unknown") : List.of(), null));
+                    } else {
+                        for (Map.Entry<String, ItemStackData> entry : sampleByVariant.entrySet()) {
+                            String sig = entry.getKey();
+                            ItemStackData sample = entry.getValue();
+                            Integer h = histByVariant.get(sig);
+                            out.add(new AggregatedItemCount(
+                                    id, sample.displayName(), sig, sample.isComponentSensitive(),
+                                    carriedOk ? carriedByVariant.getOrDefault(sig, 0) : null,
+                                    hasOpenContainer ? openByVariant.getOrDefault(sig, 0) : null,
+                                    h,
+                                    !carriedOk,
+                                    !carriedOk ? List.of("carried_inventory_unknown") : List.of(),
+                                    null));
+                        }
+                    }
+                }
+            }
+            return out;
+        }
+    }
+}

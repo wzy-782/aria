@@ -1,10 +1,15 @@
 package com.aria.companion.game;
 
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.ContainerIdentity;
+import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.MainHandCaptureResult;
+import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.TurnGameContextCapture;
 import com.google.common.collect.Multimap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import java.lang.reflect.Constructor;
@@ -24,6 +29,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentMap;
@@ -36,6 +42,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.CompoundContainer;
+import net.minecraft.world.Container;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.Nameable;
+import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -45,11 +56,24 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.CartographyTableMenu;
+import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraft.world.inventory.EnchantmentMenu;
+import net.minecraft.world.inventory.ItemCombinerMenu;
+import net.minecraft.world.inventory.LoomMenu;
+import net.minecraft.world.inventory.MerchantMenu;
+import net.minecraft.world.inventory.PlayerEnderChestContainer;
+import net.minecraft.world.inventory.ResultContainer;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.inventory.StonecutterMenu;
+import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.component.ItemLore;
@@ -61,16 +85,29 @@ import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.SlotItemHandler;
+import net.neoforged.neoforge.items.wrapper.InvWrapper;
+import net.neoforged.neoforge.items.wrapper.PlayerArmorInvWrapper;
+import net.neoforged.neoforge.items.wrapper.PlayerInvWrapper;
+import net.neoforged.neoforge.items.wrapper.PlayerMainInvWrapper;
+import net.neoforged.neoforge.items.wrapper.PlayerOffhandInvWrapper;
 
 /**
  * Captures immutable AriaProtocolModels.WorldSnapshot instances on the Minecraft server thread.
@@ -280,6 +317,866 @@ public final class SnapshotCapture {
         String dimension = level.dimension() == null ? "unknown" : level.dimension().location().toString();
         HeldItemSnapshot mainHand = summarizeMainHand(player.getMainHandItem());
         return MainHandCaptureResult.of(mainHand, dimension, capturedAtMs);
+    }
+
+    /**
+     * Converts a live {@link ItemStack} into a deeply immutable {@link ItemStackData}, returning
+     * {@code null} for null or empty stacks.
+     */
+    public static ItemStackData summarizeItemStackData(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return null;
+        }
+        return ItemStackData.fromSummary(summarizeItemStack(stack));
+    }
+
+    /**
+     * Extracts bounded, sanitized component metadata for component-sensitive recipe inputs/outputs.
+     * Returns an empty map when {@code stack} matches the plain default stack for its item.
+     */
+    public static Map<String, Object> summarizeStackComponentsForRecipe(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            ItemStack defaultStack = new ItemStack(stack.getItem());
+            if (ItemStack.isSameItemSameComponents(stack, defaultStack)) {
+                return Map.of();
+            }
+        } catch (Throwable ignored) {
+            // Fall through and inspect components defensively.
+        }
+        AriaProtocolModels.ItemStackSummary summary = summarizeItemStack(stack);
+        if (summary == null) {
+            return Map.of();
+        }
+        Map<String, Object> out = new LinkedHashMap<>(summary.components);
+        if (!summary.enchantments.isEmpty()) {
+            out.put("enchantments", List.copyOf(summary.enchantments));
+        }
+        if (summary.damage > 0) {
+            out.put("damage", summary.damage);
+        }
+        if (Boolean.TRUE.equals(summary.components.get("has_custom_name"))
+                && summary.displayName != null && !summary.displayName.isBlank()) {
+            out.put("custom_name", summary.displayName);
+        }
+        try {
+            DyedItemColor dyed = stack.get(DataComponents.DYED_COLOR);
+            if (dyed != null) {
+                out.put("dyed_color", String.format(Locale.ROOT, "#%06X", dyed.rgb() & 0xFFFFFF));
+            }
+            if (stack.has(DataComponents.FIREWORK_EXPLOSION) || stack.has(DataComponents.FIREWORKS)) {
+                out.put("has_firework_data", true);
+            }
+            if (stack.has(DataComponents.TRIM)) {
+                out.put("has_armor_trim", true);
+            }
+        } catch (Throwable ignored) {
+            // Keep safe on modded items.
+        }
+        return out.isEmpty() ? Map.of() : Map.copyOf(out);
+    }
+
+    /**
+     * Captures the J3 server-thread turn context into an immutable {@link TurnGameContextCapture}:
+     * main hand, offhand, armor + Curios equipment, all 36 {@code Inventory.items} slots,
+     * targeted block/entity/container identity (checking {@code level.isLoaded} and never inspecting
+     * unopened loot chests), and any currently open external container menu.
+     */
+    public static TurnGameContextCapture captureTurnContextOnServerThread(
+            ServerPlayer player, SessionContext session) {
+        Objects.requireNonNull(player, "player");
+        Objects.requireNonNull(session, "session");
+        ServerLevel level = player.serverLevel();
+        MinecraftServer server = level == null ? null : level.getServer();
+        if (server == null || !server.isSameThread()) {
+            throw new IllegalStateException(
+                    "SnapshotCapture.captureTurnContextOnServerThread must run on the server thread");
+        }
+
+        long capturedAtMs = System.currentTimeMillis();
+        String dimension = level.dimension() == null ? "unknown" : level.dimension().location().toString();
+        List<String> unknownFields = new ArrayList<>();
+
+        MainHandCaptureResult mainHand = captureMainHandOnServerThread(player);
+        ItemStackData offHandItem = summarizeItemStackData(player.getItemBySlot(EquipmentSlot.OFFHAND));
+
+        List<ItemStackData> equipmentAndAccessories = new ArrayList<>();
+        for (EquipmentSlot slot : new EquipmentSlot[] {
+                EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+            ItemStackData piece = summarizeItemStackData(player.getItemBySlot(slot));
+            if (piece != null) {
+                equipmentAndAccessories.add(piece);
+            }
+        }
+        List<AriaProtocolModels.ItemStackSummary> rawAccessories = new ArrayList<>();
+        captureCuriosAccessories(player, rawAccessories, unknownFields);
+        for (AriaProtocolModels.ItemStackSummary acc : rawAccessories) {
+            ItemStackData data = ItemStackData.fromSummary(acc);
+            if (data != null) {
+                equipmentAndAccessories.add(data);
+            }
+        }
+
+        // Per J3 contract: carriedInventory captures all 36 player.getInventory().items slots
+        // (verified current) while offHandItem & equipmentAndAccessories remain strictly disjoint.
+        List<ItemStackData> carriedInventory = new ArrayList<>(36);
+        for (ItemStack stack : player.getInventory().items) {
+            ItemStackData data = summarizeItemStackData(stack);
+            if (data != null) {
+                carriedInventory.add(data);
+            }
+        }
+
+        String targetKind = "none";
+        String targetId = "";
+        String targetDisplayName = "";
+        Integer targetBlockX = null;
+        Integer targetBlockY = null;
+        Integer targetBlockZ = null;
+        ContainerIdentity targetContainerIdentity = null;
+
+        try {
+            Vec3 eyePos = player.getEyePosition();
+            Vec3 lookVec = player.getViewVector(1.0F);
+            Vec3 endPos = eyePos.add(lookVec.scale(TARGET_REACH_BLOCKS));
+
+            boolean[] hitUnloaded = new boolean[] {false};
+            BlockHitResult blockHit = clipLoadedBlocksOnly(level, player, eyePos, endPos, hitUnloaded);
+            double maxEntityDistSqr = blockHit.getType() != HitResult.Type.MISS
+                    ? blockHit.getLocation().distanceToSqr(eyePos)
+                    : TARGET_REACH_BLOCKS * TARGET_REACH_BLOCKS;
+
+            AABB searchBox = player.getBoundingBox().expandTowards(lookVec.scale(TARGET_REACH_BLOCKS)).inflate(1.0D);
+            EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
+                    player,
+                    eyePos,
+                    endPos,
+                    searchBox,
+                    candidate -> !candidate.isSpectator() && candidate.isPickable(),
+                    maxEntityDistSqr);
+
+            if (entityHit != null) {
+                Entity entity = entityHit.getEntity();
+                ResourceLocation typeKey = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+                targetKind = "entity";
+                targetId = typeKey == null ? "unknown" : truncate(typeKey.toString(), 160);
+                targetDisplayName = sanitizeUntrustedInline(entity.getDisplayName().getString(), 200);
+            } else if (hitUnloaded[0]) {
+                BlockPos unloadedPos = blockHit.getBlockPos();
+                targetKind = "block";
+                targetId = "unknown";
+                targetBlockX = unloadedPos.getX();
+                targetBlockY = unloadedPos.getY();
+                targetBlockZ = unloadedPos.getZ();
+                addUnknownField(unknownFields, "chunk_unloaded");
+            } else if (blockHit.getType() == HitResult.Type.BLOCK) {
+                BlockPos pos = blockHit.getBlockPos();
+                if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+                    targetKind = "block";
+                    targetId = "unknown";
+                    targetBlockX = pos.getX();
+                    targetBlockY = pos.getY();
+                    targetBlockZ = pos.getZ();
+                    addUnknownField(unknownFields, "chunk_unloaded");
+                } else {
+                    BlockState state = level.getBlockState(pos);
+                    Block block = state.getBlock();
+                    ResourceLocation blockKey = BuiltInRegistries.BLOCK.getKey(block);
+                    targetKind = "block";
+                    targetId = blockKey == null ? "unknown" : truncate(blockKey.toString(), 160);
+                    targetDisplayName = sanitizeUntrustedInline(block.getName().getString(), 200);
+                    targetBlockX = pos.getX();
+                    targetBlockY = pos.getY();
+                    targetBlockZ = pos.getZ();
+
+                    BlockEntity be = state.hasBlockEntity() ? level.getBlockEntity(pos) : null;
+                    if (be != null && !be.isRemoved()) {
+                        ContainerResolution resolution = resolveContainerAtBlock(
+                                level, pos, state, be, session.saveId(), session.playerUuid());
+                        targetContainerIdentity = resolution.identity();
+                        if (resolution.unloadedPartner()) {
+                            addUnknownField(unknownFields, "chunk_unloaded");
+                        }
+                        if (resolution.unopenedLoot()) {
+                            // Never read getItem()/isEmpty() on an unopened RandomizableContainer!
+                            addUnknownField(unknownFields, "unopened_loot_container_restricted");
+                        }
+                        if (resolution.unsupportedNetworkReason() != null) {
+                            addUnknownField(unknownFields, resolution.unsupportedNetworkReason());
+                        }
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            addUnknownField(unknownFields, "target");
+        }
+
+        ObservedContainerRecord openContainerNow = null;
+        if (player.containerMenu != null && player.containerMenu != player.inventoryMenu) {
+            openContainerNow = captureOpenContainerOnServerThread(
+                    player, session, player.containerMenu, capturedAtMs, false);
+        }
+
+        return new TurnGameContextCapture(
+                mainHand,
+                offHandItem,
+                equipmentAndAccessories,
+                carriedInventory,
+                EvidenceStatus.VERIFIED_CURRENT,
+                targetKind,
+                targetId,
+                targetDisplayName,
+                targetBlockX,
+                targetBlockY,
+                targetBlockZ,
+                targetContainerIdentity,
+                openContainerNow,
+                capturedAtMs,
+                dimension,
+                unknownFields);
+    }
+
+    /**
+     * Resolves the {@link ContainerIdentity} of a block at {@code pos} without force-loading
+     * unloaded chunks and without ever unpacking/reading {@link RandomizableContainer} loot slots.
+     */
+    public static ContainerIdentity resolveContainerIdentityAt(
+            ServerLevel level, BlockPos pos, String saveId, String playerUuid) {
+        if (level == null || pos == null || !level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+            return null;
+        }
+        BlockState state = level.getBlockState(pos);
+        if (!state.hasBlockEntity()) {
+            return null;
+        }
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be == null || be.isRemoved()) {
+            return null;
+        }
+        return resolveContainerAtBlock(level, pos, state, be, saveId, playerUuid).identity();
+    }
+
+    /**
+     * Safely probes whether a block at {@code pos} is unloaded or an unopened loot container
+     * without force-loading chunks or unpacking loot tables. Returns empty if the block is loaded
+     * and does not have an unopened loot table restriction.
+     */
+    public static Optional<ObservedContainerRecord> probeRestrictedOrUnloadedContainerAt(
+            ServerLevel level, BlockPos pos, String saveId, String playerUuid) {
+        if (level == null || pos == null) {
+            return Optional.empty();
+        }
+        String dim = level.dimension() == null ? "minecraft:overworld" : level.dimension().location().toString();
+        if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+            ContainerIdentity unknownId = ContainerIdentity.single(
+                    saveId, playerUuid, dim, pos.getX(), pos.getY(), pos.getZ(), "container", "");
+            return Optional.of(ObservedContainerRecord.unknown(unknownId, null, "chunk_unloaded", List.of()));
+        }
+        BlockState state = level.getBlockState(pos);
+        if (!state.hasBlockEntity()) {
+            return Optional.empty();
+        }
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be == null || be.isRemoved()) {
+            return Optional.empty();
+        }
+        ContainerResolution res = resolveContainerAtBlock(level, pos, state, be, saveId, playerUuid);
+        if (res.identity() == null) {
+            return Optional.empty();
+        }
+        if (res.unloadedPartner()) {
+            return Optional.of(ObservedContainerRecord.unknown(res.identity(), null, "chunk_unloaded", List.of()));
+        }
+        if (res.unopenedLoot()) {
+            return Optional.of(ObservedContainerRecord.unknown(
+                    res.identity(), null, "unopened_loot_container_restricted", List.of()));
+        }
+        if (res.unsupportedNetworkReason() != null) {
+            return Optional.of(ObservedContainerRecord.unknown(
+                    res.identity(), null, res.unsupportedNetworkReason(),
+                    List.of(res.unsupportedNetworkReason())));
+        }
+        return Optional.empty();
+    }
+
+    public static boolean isUnopenedLootContainer(BlockEntity be) {
+        return be instanceof RandomizableContainer rc && rc.getLootTable() != null;
+    }
+
+    /**
+     * Captures a player's open (or just-closed) external container menu into an immutable
+     * {@link ObservedContainerRecord}. Resolves double chests deterministically via
+     * {@link CompoundContainer#contains(Container)} + {@link ChestBlock#TYPE} /
+     * {@link ChestBlock#getConnectedDirection(BlockState)}, excludes player carried slots,
+     * refuses unopened loot containers, and never force-loads chunks.
+     */
+    public static ObservedContainerRecord captureOpenContainerOnServerThread(
+            ServerPlayer player,
+            SessionContext session,
+            AbstractContainerMenu menu,
+            long observedAtMs,
+            boolean closing) {
+        if (player == null || session == null || menu == null || menu == player.inventoryMenu) {
+            return null;
+        }
+        if (menu instanceof MerchantMenu
+                || menu instanceof CraftingMenu
+                || menu instanceof StonecutterMenu
+                || menu instanceof LoomMenu
+                || menu instanceof CartographyTableMenu
+                || menu instanceof EnchantmentMenu
+                || menu instanceof ItemCombinerMenu) {
+            return null;
+        }
+
+        ServerLevel level = player.serverLevel();
+        if (level == null || level.getServer() == null || !level.getServer().isSameThread()) {
+            throw new IllegalStateException(
+                    "SnapshotCapture.captureOpenContainerOnServerThread must run on the server thread");
+        }
+        String dim = level.dimension() == null ? "minecraft:overworld" : level.dimension().location().toString();
+
+        Container externalContainer = null;
+        IItemHandler externalHandler = null;
+        boolean hasExternalSlot = false;
+        for (Slot slot : menu.slots) {
+            if (isPlayerOrTransientSlot(player, slot)) {
+                continue;
+            }
+            hasExternalSlot = true;
+            if (slot instanceof SlotItemHandler sih) {
+                if (externalHandler == null) {
+                    externalHandler = sih.getItemHandler();
+                }
+            } else if (externalContainer == null && slot.container != null) {
+                externalContainer = slot.container;
+            }
+        }
+        if (!hasExternalSlot) {
+            return null;
+        }
+
+        ContainerIdentity identity = null;
+        if (externalContainer instanceof CompoundContainer compound) {
+            BlockPos halfPosA = findCompoundHalfPos(player, level, compound);
+            if (halfPosA == null || !level.isInWorldBounds(halfPosA) || !level.isLoaded(halfPosA)) {
+                ContainerIdentity unknownId = ContainerIdentity.single(
+                        session.saveId(),
+                        session.playerUuid(),
+                        dim,
+                        player.blockPosition().getX(),
+                        player.blockPosition().getY(),
+                        player.blockPosition().getZ(),
+                        "minecraft:chest",
+                        "");
+                return ObservedContainerRecord.unknown(unknownId, null, "chunk_unloaded", List.of());
+            }
+            BlockState stateA = level.getBlockState(halfPosA);
+            BlockEntity beA = level.getBlockEntity(halfPosA);
+            if (beA == null || beA.isRemoved()) {
+                return null;
+            }
+            BlockPos halfPosB = findCompoundPartnerPos(level, halfPosA, stateA, compound);
+            if (halfPosB != null) {
+                if (!level.isInWorldBounds(halfPosB) || !level.isLoaded(halfPosB)) {
+                    ContainerIdentity dblUnknown = ContainerIdentity.doubleChest(
+                            session.saveId(),
+                            session.playerUuid(),
+                            dim,
+                            halfPosA.getX(),
+                            halfPosA.getY(),
+                            halfPosA.getZ(),
+                            halfPosB.getX(),
+                            halfPosB.getY(),
+                            halfPosB.getZ(),
+                            blockEntityTypeId(beA),
+                            resolveBlockContainerLabel(stateA, beA, null));
+                    return ObservedContainerRecord.unknown(dblUnknown, null, "chunk_unloaded", List.of());
+                }
+                BlockState stateB = level.getBlockState(halfPosB);
+                BlockEntity beB = level.getBlockEntity(halfPosB);
+                if (beB == null || beB.isRemoved()) {
+                    return null;
+                }
+                identity = buildDeterministicDoubleIdentity(
+                        session.saveId(),
+                        session.playerUuid(),
+                        dim,
+                        halfPosA,
+                        stateA,
+                        beA,
+                        halfPosB,
+                        stateB,
+                        beB);
+                if (isUnopenedLootContainer(beA) || isUnopenedLootContainer(beB)) {
+                    return ObservedContainerRecord.unknown(
+                            identity, null, "unopened_loot_container_restricted", List.of());
+                }
+            } else {
+                if (closing) {
+                    // Partner block missing/broken while closing; let break invalidation handle it.
+                    return null;
+                }
+                identity = resolveContainerAtBlock(
+                        level, halfPosA, stateA, beA, session.saveId(), session.playerUuid()).identity();
+                if (isUnopenedLootContainer(beA)) {
+                    return ObservedContainerRecord.unknown(
+                            identity, null, "unopened_loot_container_restricted", List.of());
+                }
+            }
+        } else if (externalContainer instanceof BlockEntity be) {
+            BlockPos pos = be.getBlockPos();
+            if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+                ContainerIdentity unknownId = ContainerIdentity.single(
+                        session.saveId(),
+                        session.playerUuid(),
+                        dim,
+                        pos.getX(),
+                        pos.getY(),
+                        pos.getZ(),
+                        blockEntityTypeId(be),
+                        "");
+                return ObservedContainerRecord.unknown(unknownId, null, "chunk_unloaded", List.of());
+            }
+            if (be.isRemoved() || level.getBlockEntity(pos) != be) {
+                return null;
+            }
+            BlockState state = level.getBlockState(pos);
+            ContainerResolution res = resolveContainerAtBlock(
+                    level, pos, state, be, session.saveId(), session.playerUuid());
+            identity = res.identity();
+            if (res.unloadedPartner()) {
+                return ObservedContainerRecord.unknown(identity, null, "chunk_unloaded", List.of());
+            }
+            if (res.unopenedLoot()) {
+                return ObservedContainerRecord.unknown(
+                        identity, null, "unopened_loot_container_restricted", List.of());
+            }
+            if (res.unsupportedNetworkReason() != null) {
+                return ObservedContainerRecord.unknown(
+                        identity, null, res.unsupportedNetworkReason(), List.of(res.unsupportedNetworkReason()));
+            }
+        } else if (externalContainer instanceof PlayerEnderChestContainer) {
+            identity = new ContainerIdentity(
+                    session.saveId(),
+                    session.playerUuid(),
+                    "ender_chest",
+                    0,
+                    0,
+                    0,
+                    null,
+                    null,
+                    null,
+                    null,
+                    "ender_chest:" + session.playerUuid(),
+                    "minecraft:ender_chest",
+                    "末影箱",
+                    false);
+        } else {
+            // Try matching a targeted or nearby modded BlockEntity (e.g. SlotItemHandler-backed storage).
+            BlockPos matchedPos = findExternalHandlerBlockPos(player, level, externalHandler);
+            if (matchedPos != null) {
+                if (!level.isLoaded(matchedPos)) {
+                    ContainerIdentity unknownId = ContainerIdentity.single(
+                            session.saveId(),
+                            session.playerUuid(),
+                            dim,
+                            matchedPos.getX(),
+                            matchedPos.getY(),
+                            matchedPos.getZ(),
+                            "container",
+                            "");
+                    return ObservedContainerRecord.unknown(unknownId, null, "chunk_unloaded", List.of());
+                }
+                BlockState state = level.getBlockState(matchedPos);
+                BlockEntity be = level.getBlockEntity(matchedPos);
+                if (be == null || be.isRemoved()) {
+                    return null;
+                }
+                ContainerResolution res = resolveContainerAtBlock(
+                        level, matchedPos, state, be, session.saveId(), session.playerUuid());
+                identity = res.identity();
+                if (res.unopenedLoot()) {
+                    return ObservedContainerRecord.unknown(
+                            identity, null, "unopened_loot_container_restricted", List.of());
+                }
+                if (res.unsupportedNetworkReason() != null) {
+                    return ObservedContainerRecord.unknown(
+                            identity, null, res.unsupportedNetworkReason(),
+                            List.of(res.unsupportedNetworkReason()));
+                }
+            }
+            if (identity == null) {
+                String menuType = BuiltInRegistries.MENU.getKey(menu.getType()) != null
+                        ? String.valueOf(BuiltInRegistries.MENU.getKey(menu.getType()))
+                        : menu.getClass().getSimpleName();
+                if (isUnsupportedNetworkId(menuType)) {
+                    ContainerIdentity netId = ContainerIdentity.single(
+                            session.saveId(),
+                            session.playerUuid(),
+                            dim,
+                            player.blockPosition().getX(),
+                            player.blockPosition().getY(),
+                            player.blockPosition().getZ(),
+                            menuType,
+                            menuType);
+                    return ObservedContainerRecord.unknown(
+                            netId, null, "unsupported_storage_network", List.of("unsupported_storage:" + menuType));
+                }
+                identity = ContainerIdentity.single(
+                        session.saveId(),
+                        session.playerUuid(),
+                        dim,
+                        player.blockPosition().getX(),
+                        player.blockPosition().getY(),
+                        player.blockPosition().getZ(),
+                        menuType,
+                        menu.getClass().getSimpleName());
+            }
+        }
+
+        if (identity == null) {
+            return null;
+        }
+
+        // Safely extract ONLY external container slots (never player inventory slots).
+        List<ItemStackData> stacks = new ArrayList<>();
+        for (Slot slot : menu.slots) {
+            if (isPlayerOrTransientSlot(player, slot)) {
+                continue;
+            }
+            if (externalContainer != null && !(slot instanceof SlotItemHandler) && slot.container != externalContainer) {
+                continue;
+            }
+            ItemStack stack;
+            try {
+                stack = slot.getItem();
+            } catch (Throwable ignored) {
+                continue;
+            }
+            if (stack != null && !stack.isEmpty() && stacks.size() < MAX_INVENTORY_ENTRIES) {
+                ItemStackData data = summarizeItemStackData(stack);
+                if (data != null) {
+                    stacks.add(data);
+                }
+            }
+        }
+
+        return closing
+                ? ObservedContainerRecord.historical(identity, observedAtMs, stacks)
+                : ObservedContainerRecord.verifiedCurrent(identity, observedAtMs, stacks);
+    }
+
+    static boolean isPlayerOrTransientSlot(ServerPlayer player, Slot slot) {
+        if (slot == null) {
+            return true;
+        }
+        Container c = slot.container;
+        net.minecraft.world.entity.player.Inventory playerInv = player == null ? null : player.getInventory();
+        if ((c instanceof net.minecraft.world.entity.player.Inventory && (playerInv == null || c == playerInv))
+                || (playerInv != null && c == playerInv)
+                || c instanceof ResultContainer
+                || c instanceof TransientCraftingContainer) {
+            return true;
+        }
+        if (slot instanceof SlotItemHandler sih) {
+            IItemHandler handler = sih.getItemHandler();
+            if (handler instanceof PlayerInvWrapper
+                    || handler instanceof PlayerMainInvWrapper
+                    || handler instanceof PlayerArmorInvWrapper
+                    || handler instanceof PlayerOffhandInvWrapper) {
+                return true;
+            }
+            if (handler instanceof InvWrapper iw) {
+                Container wrappedInv = iw.getInv();
+                if ((wrappedInv instanceof net.minecraft.world.entity.player.Inventory
+                                && (playerInv == null || wrappedInv == playerInv))
+                        || (playerInv != null && wrappedInv == playerInv)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static ContainerIdentity buildDeterministicDoubleIdentity(
+            String saveId,
+            String playerUuid,
+            String dim,
+            BlockPos posA,
+            BlockState stateA,
+            BlockEntity beA,
+            BlockPos posB,
+            BlockState stateB,
+            BlockEntity beB) {
+        boolean swap = compareBlockPos(posA, posB) > 0;
+        BlockPos minPos = swap ? posB : posA;
+        BlockPos maxPos = swap ? posA : posB;
+        BlockState minState = swap ? stateB : stateA;
+        BlockEntity minBe = swap ? beB : beA;
+        BlockEntity maxBe = swap ? beA : beB;
+        return ContainerIdentity.doubleChest(
+                saveId,
+                playerUuid,
+                dim,
+                minPos.getX(),
+                minPos.getY(),
+                minPos.getZ(),
+                maxPos.getX(),
+                maxPos.getY(),
+                maxPos.getZ(),
+                blockEntityTypeId(minBe),
+                resolveBlockContainerLabel(minState, minBe, maxBe));
+    }
+
+    private static int compareBlockPos(BlockPos a, BlockPos b) {
+        int c = Integer.compare(a.getX(), b.getX());
+        if (c != 0) {
+            return c;
+        }
+        c = Integer.compare(a.getY(), b.getY());
+        if (c != 0) {
+            return c;
+        }
+        return Integer.compare(a.getZ(), b.getZ());
+    }
+
+    private static BlockPos findCompoundHalfPos(
+            ServerPlayer player, ServerLevel level, CompoundContainer compound) {
+        try {
+            Vec3 eyePos = player.getEyePosition();
+            Vec3 lookVec = player.getViewVector(1.0F);
+            Vec3 endPos = eyePos.add(lookVec.scale(8.0D));
+            boolean[] unloaded = new boolean[] {false};
+            BlockHitResult hit = clipLoadedBlocksOnly(level, player, eyePos, endPos, unloaded);
+            if (!unloaded[0] && hit.getType() == HitResult.Type.BLOCK) {
+                BlockPos hitPos = hit.getBlockPos();
+                if (level.isLoaded(hitPos)) {
+                    BlockEntity be = level.getBlockEntity(hitPos);
+                    if (be instanceof Container c && compound.contains(c)) {
+                        return hitPos;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // Fall back to bounded loaded nearby scan.
+        }
+        BlockPos origin = player.blockPosition();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dy = -6; dy <= 6; dy++) {
+                for (int dz = -8; dz <= 8; dz++) {
+                    cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
+                    if (!level.isInWorldBounds(cursor) || !level.isLoaded(cursor)) {
+                        continue;
+                    }
+                    BlockState state = level.getBlockState(cursor);
+                    if (!state.hasBlockEntity()) {
+                        continue;
+                    }
+                    BlockEntity be = level.getBlockEntity(cursor);
+                    if (be instanceof Container c && compound.contains(c)) {
+                        return cursor.immutable();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static BlockPos findCompoundPartnerPos(
+            ServerLevel level, BlockPos halfPosA, BlockState stateA, CompoundContainer compound) {
+        if (stateA.hasProperty(ChestBlock.TYPE) && stateA.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
+            Direction connectedDir = ChestBlock.getConnectedDirection(stateA);
+            return halfPosA.relative(connectedDir);
+        }
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            BlockPos neighbor = halfPosA.relative(dir);
+            if (!level.isInWorldBounds(neighbor) || !level.isLoaded(neighbor)) {
+                continue;
+            }
+            BlockEntity be = level.getBlockEntity(neighbor);
+            if (be instanceof Container c && compound.contains(c)) {
+                return neighbor;
+            }
+        }
+        return null;
+    }
+
+    private static BlockPos findExternalHandlerBlockPos(
+            ServerPlayer player, ServerLevel level, IItemHandler targetHandler) {
+        if (targetHandler == null) {
+            return null;
+        }
+        try {
+            Vec3 eyePos = player.getEyePosition();
+            Vec3 lookVec = player.getViewVector(1.0F);
+            Vec3 endPos = eyePos.add(lookVec.scale(8.0D));
+            boolean[] unloaded = new boolean[] {false};
+            BlockHitResult hit = clipLoadedBlocksOnly(level, player, eyePos, endPos, unloaded);
+            if (!unloaded[0] && hit.getType() == HitResult.Type.BLOCK) {
+                BlockPos hitPos = hit.getBlockPos();
+                if (level.isLoaded(hitPos)) {
+                    BlockState state = level.getBlockState(hitPos);
+                    BlockEntity be = state.hasBlockEntity() ? level.getBlockEntity(hitPos) : null;
+                    if (be != null) {
+                        IItemHandler blockHandler = level.getCapability(
+                                Capabilities.ItemHandler.BLOCK, hitPos, state, be, null);
+                        if (blockHandler == targetHandler) {
+                            return hitPos;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // Fall through safely.
+        }
+        return null;
+    }
+
+    private record ContainerResolution(
+            ContainerIdentity identity,
+            boolean unloadedPartner,
+            boolean unopenedLoot,
+            String unsupportedNetworkReason) {}
+
+    private static ContainerResolution resolveContainerAtBlock(
+            ServerLevel level,
+            BlockPos pos,
+            BlockState state,
+            BlockEntity be,
+            String saveId,
+            String playerUuid) {
+        String dim = level.dimension() == null ? "minecraft:overworld" : level.dimension().location().toString();
+        String beTypeId = blockEntityTypeId(be);
+        String unsupportedNetwork = isUnsupportedNetworkId(beTypeId)
+                ? "unsupported_storage_network:" + beTypeId
+                : null;
+
+        boolean isContainer = be instanceof Container
+                || be instanceof MenuProvider
+                || be instanceof RandomizableContainer
+                || level.getCapability(Capabilities.ItemHandler.BLOCK, pos, state, be, null) != null;
+        if (!isContainer) {
+            return new ContainerResolution(null, false, false, null);
+        }
+
+        if (state.hasProperty(ChestBlock.TYPE) && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
+            Direction connectedDir = ChestBlock.getConnectedDirection(state);
+            BlockPos otherPos = pos.relative(connectedDir);
+            if (!level.isInWorldBounds(otherPos) || !level.isLoaded(otherPos)) {
+                ContainerIdentity dblId = ContainerIdentity.doubleChest(
+                        saveId,
+                        playerUuid,
+                        dim,
+                        pos.getX(),
+                        pos.getY(),
+                        pos.getZ(),
+                        otherPos.getX(),
+                        otherPos.getY(),
+                        otherPos.getZ(),
+                        beTypeId,
+                        resolveBlockContainerLabel(state, be, null));
+                return new ContainerResolution(dblId, true, isUnopenedLootContainer(be), unsupportedNetwork);
+            }
+            BlockState otherState = level.getBlockState(otherPos);
+            BlockEntity otherBe = otherState.hasBlockEntity() ? level.getBlockEntity(otherPos) : null;
+            if (otherBe != null && !otherBe.isRemoved() && state.getBlock() == otherState.getBlock()) {
+                ContainerIdentity dblId = buildDeterministicDoubleIdentity(
+                        saveId, playerUuid, dim, pos, state, be, otherPos, otherState, otherBe);
+                boolean loot = isUnopenedLootContainer(be) || isUnopenedLootContainer(otherBe);
+                return new ContainerResolution(dblId, false, loot, unsupportedNetwork);
+            }
+        }
+
+        ContainerIdentity singleId = ContainerIdentity.single(
+                saveId,
+                playerUuid,
+                dim,
+                pos.getX(),
+                pos.getY(),
+                pos.getZ(),
+                beTypeId,
+                resolveBlockContainerLabel(state, be, null));
+        return new ContainerResolution(singleId, false, isUnopenedLootContainer(be), unsupportedNetwork);
+    }
+
+    private static String blockEntityTypeId(BlockEntity be) {
+        if (be == null) {
+            return "container";
+        }
+        ResourceLocation key = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType());
+        return key == null ? "container" : truncate(key.toString(), 120);
+    }
+
+    private static String resolveBlockContainerLabel(
+            BlockState state, BlockEntity primaryBe, BlockEntity secondaryBe) {
+        // Never leak custom loot chest labels before the player opens an unopened loot chest.
+        if (!isUnopenedLootContainer(primaryBe) && !isUnopenedLootContainer(secondaryBe)) {
+            if (primaryBe instanceof Nameable nameable && nameable.hasCustomName() && nameable.getCustomName() != null) {
+                return sanitizeUntrustedInline(nameable.getCustomName().getString(), 200);
+            }
+            if (secondaryBe instanceof Nameable nameable && nameable.hasCustomName() && nameable.getCustomName() != null) {
+                return sanitizeUntrustedInline(nameable.getCustomName().getString(), 200);
+            }
+        }
+        if (state != null) {
+            return sanitizeUntrustedInline(state.getBlock().getName().getString(), 200);
+        }
+        if (primaryBe instanceof Nameable nameable) {
+            return sanitizeUntrustedInline(nameable.getDisplayName().getString(), 200);
+        }
+        return "";
+    }
+
+    private static boolean isUnsupportedNetworkId(String id) {
+        if (id == null || id.isBlank()) {
+            return false;
+        }
+        String lower = id.toLowerCase(Locale.ROOT);
+        return lower.startsWith("ae2:")
+                || lower.startsWith("appeng:")
+                || lower.startsWith("refinedstorage:")
+                || lower.startsWith("toms_storage:")
+                || lower.startsWith("storagenetwork:");
+    }
+
+    private static BlockHitResult clipLoadedBlocksOnly(
+            ServerLevel level, ServerPlayer player, Vec3 eyePos, Vec3 endPos, boolean[] hitUnloadedOut) {
+        ClipContext ctx = new ClipContext(
+                eyePos, endPos, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player);
+        return BlockGetter.traverseBlocks(
+                eyePos,
+                endPos,
+                ctx,
+                (clipCtx, pos) -> {
+                    if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+                        if (hitUnloadedOut != null && hitUnloadedOut.length > 0) {
+                            hitUnloadedOut[0] = true;
+                        }
+                        return BlockHitResult.miss(endPos, Direction.UP, pos.immutable());
+                    }
+                    BlockState blockState = level.getBlockState(pos);
+                    FluidState fluidState = level.getFluidState(pos);
+                    Vec3 from = clipCtx.getFrom();
+                    Vec3 to = clipCtx.getTo();
+                    VoxelShape blockShape = clipCtx.getBlockShape(blockState, level, pos);
+                    BlockHitResult blockHit = level.clipWithInteractionOverride(from, to, pos, blockShape, blockState);
+                    VoxelShape fluidShape = clipCtx.getFluidShape(fluidState, level, pos);
+                    BlockHitResult fluidHit = fluidShape.clip(from, to, pos);
+                    double blockDist = blockHit == null ? Double.MAX_VALUE : from.distanceToSqr(blockHit.getLocation());
+                    double fluidDist = fluidHit == null ? Double.MAX_VALUE : from.distanceToSqr(fluidHit.getLocation());
+                    return blockDist <= fluidDist ? blockHit : fluidHit;
+                },
+                clipCtx -> {
+                    Vec3 delta = clipCtx.getFrom().subtract(clipCtx.getTo());
+                    return BlockHitResult.miss(
+                            clipCtx.getTo(),
+                            Direction.getNearest(delta.x, delta.y, delta.z),
+                            BlockPos.containing(clipCtx.getTo()));
+                });
     }
 
     public static AriaProtocolModels.ItemStackSummary summarizeItemStack(ItemStack stack) {
@@ -1070,8 +1967,8 @@ public final class SnapshotCapture {
             Vec3 lookVec = player.getViewVector(1.0F);
             Vec3 endPos = eyePos.add(lookVec.scale(TARGET_REACH_BLOCKS));
 
-            BlockHitResult blockHit = level.clip(new ClipContext(
-                    eyePos, endPos, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+            boolean[] hitUnloaded = new boolean[] {false};
+            BlockHitResult blockHit = clipLoadedBlocksOnly(level, player, eyePos, endPos, hitUnloaded);
             double maxEntityDistSqr = blockHit.getType() != HitResult.Type.MISS
                     ? blockHit.getLocation().distanceToSqr(eyePos)
                     : TARGET_REACH_BLOCKS * TARGET_REACH_BLOCKS;
@@ -1093,15 +1990,26 @@ public final class SnapshotCapture {
                 snap.target.displayName = sanitizeUntrustedInline(entity.getDisplayName().getString(), 200);
                 snap.target.position = new AriaProtocolModels.Position3D(
                         round2(entity.getX()), round2(entity.getY()), round2(entity.getZ()));
+            } else if (hitUnloaded[0]) {
+                snap.target.kind = "none";
+                snap.target.id = "";
+                snap.target.displayName = "";
+                snap.target.position = null;
+                addUnknownField(snap, "chunk_unloaded");
             } else if (blockHit.getType() == HitResult.Type.BLOCK) {
                 BlockPos pos = blockHit.getBlockPos();
-                BlockState state = level.getBlockState(pos);
-                Block block = state.getBlock();
-                ResourceLocation blockKey = BuiltInRegistries.BLOCK.getKey(block);
-                snap.target.kind = "block";
-                snap.target.id = blockKey == null ? "unknown" : truncate(blockKey.toString(), 160);
-                snap.target.displayName = sanitizeUntrustedInline(block.getName().getString(), 200);
-                snap.target.position = new AriaProtocolModels.Position3D(pos.getX(), pos.getY(), pos.getZ());
+                if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+                    snap.target.kind = "none";
+                    addUnknownField(snap, "chunk_unloaded");
+                } else {
+                    BlockState state = level.getBlockState(pos);
+                    Block block = state.getBlock();
+                    ResourceLocation blockKey = BuiltInRegistries.BLOCK.getKey(block);
+                    snap.target.kind = "block";
+                    snap.target.id = blockKey == null ? "unknown" : truncate(blockKey.toString(), 160);
+                    snap.target.displayName = sanitizeUntrustedInline(block.getName().getString(), 200);
+                    snap.target.position = new AriaProtocolModels.Position3D(pos.getX(), pos.getY(), pos.getZ());
+                }
             } else {
                 snap.target.kind = "none";
                 snap.target.id = "";
@@ -1144,6 +2052,9 @@ public final class SnapshotCapture {
             for (int dy = -NEARBY_BLOCK_Y_RADIUS; dy <= NEARBY_BLOCK_Y_RADIUS && blocksOfInterest.size() < MAX_NEARBY_ENTRIES; dy++) {
                 for (int dz = -NEARBY_BLOCK_RADIUS; dz <= NEARBY_BLOCK_RADIUS && blocksOfInterest.size() < MAX_NEARBY_ENTRIES; dz++) {
                     cursor.set(origin.getX() + dx, origin.getY() + dy, origin.getZ() + dz);
+                    if (!level.isInWorldBounds(cursor) || !level.isLoaded(cursor)) {
+                        continue;
+                    }
                     BlockState state = level.getBlockState(cursor);
                     if (state.isAir()) {
                         continue;

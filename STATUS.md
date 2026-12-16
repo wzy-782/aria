@@ -1,13 +1,37 @@
 # Aria Project Status
 
 - **Last updated**: 2026-12-16
-- **Active Track**: **Pure-Java Migration (`J0–J7`) — `J0`, `J1`, and `J2` Verified Complete; Stopped Before `J3`** *(Historical Python-bridge "Complete" records below do **not** mean the pure-Java target `J0–J7` is complete.)*
-- **Git Baseline**: `main` @ `6dd8373` (J2 changes kept local; nothing pushed/published, zero paid API credentials used)
-- **Authoritative Migration Docs**: `docs/java_migration_plan.md` (roadmap & J0–J7 queue), `docs/j1_contract.md` (`v1.3.0-java-j1`), `docs/j2_contract.md` (`v1.4.0-java-j2`), `qa/j1_verification.md`, `qa/j2_verification.md`
+- **Active Track**: **Pure-Java Migration (`J0–J7`) — `J3` Verified Complete (QA APPROVED); Ready for `J4` Dynamic Adventure Planning** *(Historical Python-bridge "Complete" records below do **not** mean the pure-Java target `J0–J7` is complete.)*
+- **Git Baseline**: `main` @ `62e9046` (J2 + J3 changes kept local; nothing pushed/published, zero paid API credentials used)
+- **Authoritative Migration Docs**: `docs/java_migration_plan.md` (roadmap & J0–J7 queue), `docs/j1_contract.md` (`v1.3.0-java-j1`), `docs/j2_contract.md` (`v1.4.0-java-j2`), `docs/j3_contract.md` (`v1.5.0-java-j3`), `qa/j1_verification.md`, `qa/j2_verification.md`, `qa/j3_verification.md`
 
 ---
 
 ## Pure-Java Migration Queue (`J0–J7`) — Active Track
+
+### Batch `J3` — Modpack Data Understanding, Inventory Awareness & Information Visibility (Verified Complete; QA APPROVED)
+
+| Phase / Role | Actual Worker / ID | Exclusive Scope | State | Verified Evidence / Notes |
+|---|---|---|---|---|
+| **J3 Phase 0** | Lead (`coordinator`) | `MainHandState.java`, `MainHandCaptureResult.java`, `NativeTurnRequest.java`, `GameThreadBridge.java`, `OpenAiCompatibleCloudProvider.java`, `OfflineTestModelProvider.java`, `SessionCredentialStore.java`, `CloudConfigManager.java`, `CloudProviderConfig.java`, `AriaConfig.java`, regression tests | **verified** | Fixed all 3 J2 review findings (`PRESENT`/`EMPTY`/`UNKNOWN` main-hand capture + context/evidence, opaque credential-revision test result binding, DNS-free strict loopback host validation) + unit regression tests |
+| **J3 Phase 1** | Lead (`coordinator`) | `docs/j3_contract.md`, `com.aria.companion.protocol.*`, `ProtocolContractTest.java` | **verified** | Froze `v1.5.0-java-j3` shared contracts before parallel implementation (`VERIFIED_CURRENT`/`HISTORICAL_OBSERVATION`/`INCOMPLETE`/`UNKNOWN`, item/recipe/container/visibility/evidence types & ports) |
+| **J3 MC** | `mc` (`550edc01-7788-4a7f-8c1b-14c2c9e67f6c`) | `com.aria.companion.game.*` (excl. `McRegistrationHooks`), `bridge/GameThreadBridge.java`, `game/` tests, `reports/MC.md` | **verified** | `RuntimeRegistryAndRecipeCapture` (`OBS-J3-001` resolved: skips third-party `appendHoverText` on `Dist.DEDICATED_SERVER` while retaining vanilla tooltips & DataComponents/lore/food), `SnapshotCapture` turn-context & double-chest/loot/chunk-unload capture, `GameEventCapture` hooks (`20/20` `game/` JUnit passed) |
+| **J3 TOOLS** | `tools` (`5c62436e-f9dd-411d-a1c3-1e99dde42eb9`) | `com.aria.companion.tools.*`, `tools/` tests, `docs/integrations.md`, `reports/TOOLS.md` | **verified** | `LocalModpackKnowledgeService` & `KnowledgeTextNormalizer` (`DEF-J3-001` fixed for strict `#tag` queries), `DefaultInformationVisibilityPolicy`, `DefaultTurnEvidenceProvider`, `QuestionAnalyzer` (`13/13` `tools/` JUnit passed) |
+| **J3 INVENTORY** | `inventory` (`bc95d8de-5e53-477b-9b52-c06401aaf5b3`) | `com.aria.companion.inventory.*`, `inventory/` tests, `reports/INVENTORY.md` | **verified** | `SaveScopedInventoryService`, `InventoryScopeStore`, `InventoryContainerSanitizer` (fixed `unopenedLoot` polarity bug against `DefaultInformationVisibilityPolicy` + added regression test), `UnsupportedStorageCatalog` (`17/17` `inventory/` JUnit passed) |
+| **J3 Integration & GameTests** | Lead (`coordinator`) | `AriaBridgeService.java`, `GameThreadBridge.java`, `OpenAiCompatibleCloudProvider.java`, `OfflineTestModelProvider.java`, `McRegistrationHooks.java`, `J3ModpackAndVisibilityGameTests.java`, bridge/provider tests | **verified** | Wired off-thread `TurnEvidenceProvider`, async `AsyncIndexingKnowledgePort`, `CONTEXT_GSON.serializeNulls()` + 18KB/65KB bounded `knowledge_evidence`, pre-LLM visibility stripping, `GameThreadBridge` backward cancel propagation; **4/4** new J3 real NeoForge `@GameTest`s passed alongside 6 preserved J1/J2 GameTests |
+| **J3 QA** | `qa` (`eacd00ee-c9f4-4131-8cce-4aa0b25fc385`) | `qa/j3_test_plan.md`, `qa/j3_verification.md`, `mod/src/test/java/com/aria/companion/qa/J3ModpackAndVisibilityBlackBoxTest.java`, `reports/QA.md` | **verified (APPROVED)** | **195/195** JUnit 5 passed (`26/26` J3 black-box + `51/51` J3/Phase 0 L1 + `21/21` J2 + `7/7` J1 + `90/90` preserved L1), **10/10** real NeoForge `@GameTest`s passed (`0` `RuntimeDistCleaner` errors), clean Java 21 JAR audit (`550,210 B`) |
+
+### J3 Verified Commands, Performance & Remaining Gaps
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test --rerun-tasks --no-daemon` -> **195 / 195 passed** (`0` failures, `0` skipped; zero Python/Node/port 8765)
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew runGameTestServer --no-daemon` -> **10 / 10 real `@GameTest`s passed** in `4.490 s` (`22` mods, `2,749` items, `708` tags, `4,947` recipes: `2,867` `SUPPORTED` / `31` `PARTIAL` / `2,049` `UNSUPPORTED`; `0` `RuntimeDistCleaner` errors; real metrics in `reports/gametest/j3_gametest_metrics.json`: `193 ms` capture, `68 ms` index build, `29.65 ms` 3-query sample, `831 us` server turn capture, `48 ms` E2E mock turn, `13,584 B` outbound HTTP payload)
+- L2 Synthetic Scale Benchmark (`3,000` items / `5,000` recipes / `504` tags / `100` containers = `2,700` stacks): index build `82 ms` wall (`61 ms` service), GC-settled heap delta `80.50 MB`, 3-query P50 `7.48 ms` / P95 `11.42 ms`, `DefaultTurnEvidenceProvider` P50 `5.50 ms` / P95 `9.94 ms`, bundle JSON `4,567 B`
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test build --rerun-tasks --no-daemon` -> `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` (`550,210` B, SHA-256 `16b0998478cc25159eeb697b5866afade43a390546c7b9e324484cc5bdc5ff4b`, `187` Java classes, `192` files; 0 gametest/py/js/secret entries)
+- **Remaining compatibility gaps & non-blocking observations (`qa/j3_verification.md` §4–5, `docs/j3_contract.md` §5)**:
+  - Unsupported recipe mechanics (`PARTIAL` / `UNSUPPORTED`: gas/chemical, FE/kinetic energy, fluid, chance output, dynamic/special, multiblock/altar) and unsupported networked storage (`AE2 ME Networks`, `Refined Storage Grids`, dimensional/Ender mod storage) explicitly report `UNKNOWN` / limitations without fabrication.
+  - Non-blocking cosmetic observations: `OBS-J2-001` (`J1`/`J2` strings in unconfigured fallback messages) and `OBS-J3-002` (parallel `machine_specific:` vs `machine_specific_mechanics:` category prefix keys in telemetry).
+  - Unverified boundaries: external paid cloud LLM answer quality/TLS, interactive Windows 11 OpenGL GUI/IME rendering & client `McInsight`, and live AE2/RS modpack JARs.
+- **Next Runnable Entry Point (`J4` — Not Started)**:
+  - Start **Batch `J4` — Dynamic Adventure Planning** (`Lead`, `PLAN`, `TOOLS`, `QA` per `docs/java_migration_plan.md` §4 & `roles/{PLAN,TOOLS,QA}.md`): design & freeze J4 route-planning and player-confirmed persistent memory contracts additive to `v1.5.0-java-j3` (`com.aria.companion.planning.*` & `memory.*`), skipping only verified steps while keeping energy dependencies intact and enforcing strict world/save/restart isolation.
 
 ### Batch `J2` — Cloud LLM Integration & In-Game Settings UI (Verified Complete; QA APPROVED)
 

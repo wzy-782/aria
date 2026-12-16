@@ -1,12 +1,11 @@
 package com.aria.companion;
 
+import com.aria.companion.protocol.CloudProviderConfig;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import java.io.IOException;
-import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Locale;
 
 /**
  * Local client configuration for Aria's runtime mode and optional legacy Python loopback bridge.
@@ -53,18 +52,7 @@ public final class AriaConfig {
     }
 
     public static boolean isLoopback(String host) {
-        if (host == null || host.isBlank()) {
-            return false;
-        }
-        String normalized = host.trim().toLowerCase(Locale.ROOT);
-        if ("localhost".equals(normalized) || "127.0.0.1".equals(normalized) || "::1".equals(normalized)) {
-            return true;
-        }
-        try {
-            return InetAddress.getByName(normalized).isLoopbackAddress();
-        } catch (Exception ex) {
-            return false;
-        }
+        return CloudProviderConfig.isLoopbackHost(host);
     }
 
     public static AriaConfig fromEnvironment() {

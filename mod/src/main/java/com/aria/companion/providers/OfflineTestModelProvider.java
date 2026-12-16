@@ -1,9 +1,15 @@
 package com.aria.companion.providers;
 
+import com.aria.companion.protocol.AggregatedItemCount;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
+import com.aria.companion.protocol.DataFreshness;
+import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.KnowledgeEvidenceBundle;
+import com.aria.companion.protocol.MainHandState;
+import com.aria.companion.protocol.MaterialShortfallEntry;
 import com.aria.companion.protocol.NativeModelProvider;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.ProtocolConstants;
@@ -57,12 +63,22 @@ public final class OfflineTestModelProvider implements NativeModelProvider {
 
         long nowMs = System.currentTimeMillis();
         HeldItemSnapshot item = request.mainHandItem();
+        MainHandState handState = request.mainHandState();
         String question = sanitizeText(request.playerMessage(), MAX_QUESTION_ECHO_LEN);
 
-        String dialogue = item.empty()
-                ? buildEmptyHandReply(question)
-                : buildHeldItemReply(item, question);
-        String bubble = buildOverheadBubble(item);
+        String dialogue;
+        if (handState == MainHandState.UNKNOWN) {
+            dialogue = buildUnknownHandReply(question, request.unknownFields());
+        } else if (handState == MainHandState.EMPTY || item.empty()) {
+            dialogue = buildEmptyHandReply(question);
+        } else {
+            dialogue = buildHeldItemReply(item, question);
+        }
+        KnowledgeEvidenceBundle knowledge = request.knowledgeEvidence();
+        if (knowledge != null) {
+            dialogue = appendKnowledgeSummary(dialogue, knowledge);
+        }
+        String bubble = buildOverheadBubble(handState, item);
 
         AriaProtocolModels.CompanionReplyResponse response = new AriaProtocolModels.CompanionReplyResponse();
         response.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
@@ -94,14 +110,66 @@ public final class OfflineTestModelProvider implements NativeModelProvider {
         AriaProtocolModels.EvidenceRef evidence = new AriaProtocolModels.EvidenceRef();
         evidence.evidenceId = "ev-main-hand-" + request.requestId();
         evidence.source = "main_hand_snapshot";
-        evidence.fact = item.empty()
-                ? "main_hand=empty"
-                : "main_hand=" + sanitizeText(item.itemId(), MAX_DISPLAY_TEXT_LEN) + " x" + item.count();
+        if (handState == MainHandState.UNKNOWN) {
+            String reason = request.unknownFields().isEmpty()
+                    ? "capture_unavailable"
+                    : sanitizeText(String.join(",", request.unknownFields()), 96);
+            evidence.fact = "main_hand=unknown (" + reason + ")";
+            evidence.verified = false;
+        } else if (handState == MainHandState.EMPTY || item.empty()) {
+            evidence.fact = "main_hand=empty";
+            evidence.verified = true;
+        } else {
+            evidence.fact = "main_hand=" + sanitizeText(item.itemId(), MAX_DISPLAY_TEXT_LEN) + " x" + item.count();
+            evidence.verified = true;
+        }
         evidence.freshnessMs = Math.max(0L, nowMs - request.capturedAtMs());
-        evidence.verified = true;
         response.evidence.add(evidence);
 
+        if (knowledge != null) {
+            DataFreshness df = knowledge.dataFreshness();
+            AriaProtocolModels.EvidenceRef kRef = new AriaProtocolModels.EvidenceRef();
+            kRef.evidenceId = "ev-knowledge-" + request.requestId();
+            kRef.source = df.source().isEmpty() ? "local_modpack_knowledge" : sanitizeText(df.source(), 64);
+            kRef.verified = df.status() == EvidenceStatus.VERIFIED_CURRENT;
+            kRef.freshnessMs = df.freshnessMs();
+            kRef.fact = "query=" + sanitizeText(knowledge.queryKind(), 40)
+                    + ", status=" + df.status().name()
+                    + ", recipes=" + knowledge.recipes().size()
+                    + ", counts=" + knowledge.relevantItemCounts().size();
+            response.evidence.add(kRef);
+        }
+
         return CompletableFuture.completedFuture(response);
+    }
+
+    private static String appendKnowledgeSummary(String baseDialogue, KnowledgeEvidenceBundle bundle) {
+        StringBuilder sb = new StringBuilder(baseDialogue.length() + 256);
+        sb.append(baseDialogue);
+        sb.append("\n[J3 本地知识摘要] 状态=").append(bundle.dataFreshness().status().name())
+                .append("，配方数=").append(bundle.recipes().size())
+                .append("，用途数=").append(bundle.usages().size());
+        if (!bundle.relevantItemCounts().isEmpty()) {
+            AggregatedItemCount first = bundle.relevantItemCounts().get(0);
+            sb.append("；物品统计(").append(sanitizeText(first.itemId(), 64)).append("): 携带=")
+                    .append(first.verifiedCarriedCount() == null ? "未知" : first.verifiedCarriedCount())
+                    .append(", 可达存储=")
+                    .append(first.verifiedAccessibleStorageCount() == null ? "未知" : first.verifiedAccessibleStorageCount())
+                    .append(", 历史箱子=")
+                    .append(first.historicalObservedStorageCount() == null ? "未知" : first.historicalObservedStorageCount());
+        }
+        if (!bundle.shortfalls().isEmpty()) {
+            MaterialShortfallEntry sf = bundle.shortfalls().get(0);
+            sb.append("；材料缺口(").append(sanitizeText(sf.requiredItemOrTag(), 64)).append("): 缺 ")
+                    .append(sf.missingFromCarried() == null ? "未知" : sf.missingFromCarried());
+        }
+        if (!bundle.unsupportedMechanicsNotes().isEmpty()) {
+            sb.append("；不支持机制：").append(sanitizeText(bundle.unsupportedMechanicsNotes().get(0), 80));
+        }
+        if (!bundle.unknownReasons().isEmpty()) {
+            sb.append("；未知原因：").append(sanitizeText(bundle.unknownReasons().get(0), 80));
+        }
+        return sb.toString();
     }
 
     private static String buildHeldItemReply(HeldItemSnapshot item, String question) {
@@ -158,9 +226,28 @@ public final class OfflineTestModelProvider implements NativeModelProvider {
         return sb.toString();
     }
 
-    private static String buildOverheadBubble(HeldItemSnapshot item) {
+    private static String buildUnknownHandReply(String question, List<String> unknownFields) {
+        StringBuilder sb = new StringBuilder(180);
+        sb.append(OFFLINE_TEST_BANNER)
+                .append(" 当前无法读取主手物品状态（采集结果未知，不能确认是否为空手）");
+        if (unknownFields != null && !unknownFields.isEmpty()) {
+            sb.append("（原因：").append(sanitizeText(String.join(", ", unknownFields), 80)).append("）");
+        }
+        sb.append("。");
+        if (!question.isEmpty()) {
+            sb.append("\n关于你的提问「").append(question).append("」：");
+        } else {
+            sb.append('\n');
+        }
+        sb.append("当前为纯 Java 离线测试占位回复，请确认处于有效存档后重试。");
+        return sb.toString();
+    }
+
+    private static String buildOverheadBubble(MainHandState handState, HeldItemSnapshot item) {
         String raw;
-        if (item.empty()) {
+        if (handState == MainHandState.UNKNOWN) {
+            raw = OFFLINE_TEST_BANNER + " 主手状态未知，请稍后重试";
+        } else if (handState == MainHandState.EMPTY || item.empty()) {
             raw = OFFLINE_TEST_BANNER + " 当前空手，请手持物品再问";
         } else {
             String displayName = sanitizeText(item.displayName(), 40);

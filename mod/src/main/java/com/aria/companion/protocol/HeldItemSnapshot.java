@@ -40,7 +40,7 @@ public record HeldItemSnapshot(
             damage = Math.max(0, damage);
             maxDamage = Math.max(0, maxDamage);
             enchantments = enchantments == null ? List.of() : List.copyOf(enchantments);
-            components = freezeMap(components);
+            components = ImmutableValueSupport.freezeMap(components);
         }
     }
 
@@ -86,68 +86,7 @@ public record HeldItemSnapshot(
         summary.damage = damage;
         summary.maxDamage = maxDamage;
         summary.enchantments = new ArrayList<>(enchantments);
-        summary.components = thawMap(components);
+        summary.components = ImmutableValueSupport.thawMap(components);
         return summary;
-    }
-
-    private static Map<String, Object> freezeMap(Map<String, Object> source) {
-        if (source == null || source.isEmpty()) {
-            return Map.of();
-        }
-        Map<String, Object> copy = new LinkedHashMap<>(source.size());
-        for (Map.Entry<String, Object> entry : source.entrySet()) {
-            if (entry.getKey() != null && entry.getValue() != null) {
-                copy.put(entry.getKey(), freezeValue(entry.getValue()));
-            }
-        }
-        return Collections.unmodifiableMap(copy);
-    }
-
-    private static Object freezeValue(Object value) {
-        if (value instanceof Map<?, ?> rawMap) {
-            Map<String, Object> copy = new LinkedHashMap<>(rawMap.size());
-            for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
-                if (entry.getKey() != null && entry.getValue() != null) {
-                    copy.put(String.valueOf(entry.getKey()), freezeValue(entry.getValue()));
-                }
-            }
-            return Collections.unmodifiableMap(copy);
-        }
-        if (value instanceof List<?> rawList) {
-            List<Object> copy = new ArrayList<>(rawList.size());
-            for (Object item : rawList) {
-                if (item != null) {
-                    copy.add(freezeValue(item));
-                }
-            }
-            return Collections.unmodifiableList(copy);
-        }
-        return value;
-    }
-
-    private static Map<String, Object> thawMap(Map<String, Object> source) {
-        Map<String, Object> copy = new LinkedHashMap<>(source.size());
-        for (Map.Entry<String, Object> entry : source.entrySet()) {
-            copy.put(entry.getKey(), thawValue(entry.getValue()));
-        }
-        return copy;
-    }
-
-    private static Object thawValue(Object value) {
-        if (value instanceof Map<?, ?> rawMap) {
-            Map<String, Object> copy = new LinkedHashMap<>(rawMap.size());
-            for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
-                copy.put(String.valueOf(entry.getKey()), thawValue(entry.getValue()));
-            }
-            return copy;
-        }
-        if (value instanceof List<?> rawList) {
-            List<Object> copy = new ArrayList<>(rawList.size());
-            for (Object item : rawList) {
-                copy.add(thawValue(item));
-            }
-            return copy;
-        }
-        return value;
     }
 }
