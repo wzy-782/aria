@@ -47,3 +47,21 @@ For each failure capture a minimal reproducer, expected and actual results, seve
 A worker handoff is ready for review only with changed paths, contract revision, exact commands, outcomes, evidence, limits and integration instructions. A worker saying “done” does not close a milestone. Inspect and rerun. Reassign abandoned work only after its previous owner stops writing.
 
 Release when the core loop passes all feasible checks and remaining blockers are documented. Deliver the SPEC.md artifacts, six role reports and a status table with actual execution mode, test counts, build output, live checks and blocked checks. Distinguish a working offline demo from verified gameplay and model quality. Provide exact PowerShell commands for first launch, a five-minute manual acceptance route and any missing user-only steps. If incomplete, label the release partial and name the first failing step.
+
+---
+
+## Pure-Java Migration Addendum (`J0–J7`)
+
+Beginning with batch `J0`, Aria transitions from a local Python HTTP sidecar to a **pure-Java single-player NeoForge mod** (`com.aria.companion.*`) with zero Python, Node.js, external MCP, or local HTTP server prerequisites for players. The legacy Python implementation (`backend/`, `eval/`, `scripts/`) is preserved strictly as a migration reference and developer benchmark tool.
+
+- **Authoritative Roadmap & Queue**: `docs/java_migration_plan.md` (`J0–J7` scope, product boundaries, baseline record, and acceptance criteria).
+- **Frozen J1 Contract**: `docs/j1_contract.md` and `contracts/fixtures/j1_offline_item_qa.json`.
+- **Pure-Java Exclusive Ownership** (under `mod/src/main/java/com/aria/companion/` + matching tests under `mod/src/test/java/com/aria/companion/`):
+  - **Lead**: Root files, `docs/`, `roles/`, `contracts/`, `STATUS.md`, Gradle build & metadata, `AriaMod`, `AriaClientMod`, `AriaConfig`, `protocol/*`, `game/McRegistrationHooks`, `mod/src/gametest/`, release artifacts.
+  - **MC**: `game/*` (except `McRegistrationHooks`), `bridge/*`, matching tests, entity textures, `reports/MC.md`.
+  - **BE**: `runtime/*`, `providers/*`, matching tests, `reports/BE.md`.
+  - **PLAN** (`J4+`): `planning/*`, `memory/*`, matching tests, `reports/PLAN.md`.
+  - **TOOLS** (`J3/J5+`): `tools/*`, matching tests, assigned `docs/integrations/`, `reports/TOOLS.md`.
+  - **UX** (`J2/J6+`): `client/dialogue/*`, UI assets, `character/`, `skills/`, matching tests, `reports/UX.md`.
+  - **QA**: `qa/`, `mod/src/test/java/com/aria/companion/qa/`, `reports/QA.md` (independent verification; never edits production logic).
+- **Dispatch & Verification Rules**: Spawn only the roles needed for the active `J` batch. Lead freezes shared contracts first, resolves cross-module dependencies, performs full Gradle integration builds (`verifyJavaToolchain`, `test`, `runGameTestServer`, `build`), and solely updates `STATUS.md`. Historical `Stage 0–3` "Complete" status never implies `J0–J7` pure-Java targets are complete.

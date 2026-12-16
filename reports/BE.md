@@ -95,3 +95,78 @@ No contract changes required; all BE interfaces strictly match `contracts v1.0.0
      `.venv/bin/python -m aria.main --mode fake demo --fixture contracts/fixtures/chinese_dialogue_roundtrip.json`
    - Start loopback HTTP server:
      `.venv/bin/python -m aria.main serve`
+
+
+---
+
+# J1 Pure-Java Migration Update — Native Turn Runtime & Offline Test Provider (`v1.3.0-java-j1`)
+
+- **Role**: BE (Pure-Java AI runtime & provider engineer)
+- **Contract revision**: `v1.3.0-java-j1` (`docs/j1_contract.md`, `contracts/fixtures/j1_offline_item_qa.json`)
+- **Status**: Implemented & verified via JDK 21 JUnit 5 (`18/18` passing, zero network / zero legacy Python HTTP / zero external dependencies)
+
+## Changed Paths (Exclusive J1 BE Scope Only)
+
+- `mod/src/main/java/com/aria/companion/providers/OfflineTestModelProvider.java` (new)
+- `mod/src/main/java/com/aria/companion/runtime/JavaTurnRuntime.java` (new)
+- `mod/src/test/java/com/aria/companion/providers/OfflineTestModelProviderTest.java` (new)
+- `mod/src/test/java/com/aria/companion/runtime/JavaTurnRuntimeTest.java` (new)
+- `reports/BE.md` (appended J1 section; preserved historical records above)
+
+No shared contracts (`com.aria.companion.protocol.*`), `AriaConfig.java`, `AriaMod.java`, `AriaClientMod.java`, `game/`, `bridge/`, `client/`, `STATUS.md`, or `backend/` files were modified.
+
+## Implemented Components & Behavior
+
+1. **`com.aria.companion.providers.OfflineTestModelProvider` (implements `NativeModelProvider`)**:
+   - Declares `providerId() = "offline_test_provider"`, `modeTag() = "java_offline_test"`, `isTestProvider() = true`.
+   - Pure in-memory offline execution: zero `HttpClient`, zero `java.net.*`, zero `127.0.0.1:8765` access, zero `.env` / API key reads.
+   - Immediately returns a cancelled `CompletableFuture` if `cancellationToken.isCancelled()` before execution.
+   - Produces deterministic Simplified Chinese `[离线测试模式]` replies populating full `CompanionReplyResponse` (`schemaVersion`, `requestId`, `sessionId`, `saveId`, `playerUuid`, `timestampMs`, `status="ok"`, `speaker="Aria"`, `mode="java_offline_test"`, `action.type="NONE"`, `usage.providerReported=false` with `null` token fields, `evidence` from `main_hand_snapshot`, concise `overheadBubble`).
+   - Held-item replies cleanly include `displayName` (when non-blank and distinct from `itemId`), `itemId`, `count`, optional durability (`remaining/maxDamage`), and optional enchantment summary, plus an explicit placeholder notice stating it is an offline test reply rather than real LLM reasoning. Untrusted item/question text is sanitized of `§` formatting codes and control characters.
+   - Empty-hand replies explicitly state `空手` and prompt the player to hold the item in their main hand before asking.
+
+2. **`com.aria.companion.runtime.JavaTurnRuntime` (implements `NativeTurnRuntimePort`)**:
+   - Constructors & factories:
+     - `new JavaTurnRuntime(NativeRuntimeMode mode, NativeModelProvider provider, long defaultTimeoutMs)`
+     - `new JavaTurnRuntime(NativeRuntimeMode mode, NativeModelProvider provider, long defaultTimeoutMs, int maxWorkerThreads, int maxQueueCapacity)`
+     - `JavaTurnRuntime.forOfflineTest(long timeoutMs)`
+     - `JavaTurnRuntime.forLiveUnconfigured(long timeoutMs)`
+     - `JavaTurnRuntime.fromMode(NativeRuntimeMode mode, long timeoutMs)`
+   - Rejects `NativeRuntimeMode.LEGACY_PYTHON_HTTP` with `IllegalArgumentException`.
+   - **Fail-Closed `JAVA_LIVE` Red Line**: when `mode == JAVA_LIVE` and (`provider == null` or `provider.isTestProvider()`), `submitTurn(request)` never invokes the provider and never fabricates a reply; it immediately returns a failed `NativeTurnHandle` carrying `NativeTurnException("live_provider_not_configured", "当前为正式模式，云端模型接口尚未在 J1 接入，不会伪造答复。如需离线联调请显式启用 java_offline_test 模式。", false)`.
+   - **Async Bounded Execution & Timeout**: bounded daemon `ThreadPoolExecutor` (`aria-java-runtime-*`, default 2 threads / 16 queue capacity, `runtime_busy` on saturation) + single-thread daemon `ScheduledThreadPoolExecutor` (`aria-java-timeout`, `removeOnCancelPolicy=true`). Timeout triggers `CancellationToken`, cancels the provider future, removes the in-flight slot, and fails the external handle with `NativeTurnException("timeout", ..., true)`.
+   - **Explicit Cancellation, Session Rotation & Late-Reply Suppression**: supports `handle.cancel(reason)`, `runtime.cancel(requestId, reason)`, direct `handle.future().cancel(true)`, and `runtime.onSessionChanged(newSessionOrNull)` (immediately cancels all in-flight turns whose session differs from `newSessionOrNull`, using an atomic session epoch to prevent concurrent submit races). Any late provider reply after cancel/timeout/session-change is completely discarded.
+   - **Validation & Exception Recovery**: verifies non-null response and exact `requestId` + `SessionContext` match (`sessionId`, `saveId`, `playerUuid`), converting nulls/mismatches/sync throws/async failures into `NativeTurnException("provider_error", ...)` while releasing the in-flight slot and clearing worker interrupt state so subsequent turns succeed cleanly.
+   - `shutdown()` cancels all in-flight turns, clears slots, shuts down executors, and rejects subsequent `submitTurn` calls with `NativeTurnException("runtime_stopped", ..., false)`.
+
+## Exact Commands Run & Test Outcomes
+
+1. `flock /tmp/aria_j1_gradle.lock bash -c 'cd /home/wangziyi_google_com/aria/mod && JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew test --tests "com.aria.companion.runtime.*" --tests "com.aria.companion.providers.*" --rerun-tasks --no-daemon'`
+   - **Outcome**: `BUILD SUCCESSFUL in 13s` — **18/18 tests passed** (`0` skipped, `0` failures, `0` errors):
+     - `OfflineTestModelProviderTest`: `6/6` passed (identity, frozen `j1_offline_item_qa.json` cases for `minecraft:compass` / `create:brass_hand` / empty hand, durability & enchantments & sanitization, blank display name, pre-cancelled token, zero network/legacy/secret references).
+     - `JavaTurnRuntimeTest`: `12/12` passed (async offline test items & empty hand, daemon worker thread non-blocking execution, slow-provider timeout + token cancel + late-reply suppression, `handle.cancel` + `runtime.cancel` + post-cancel listener invocation, late-reply drop after `onSessionChanged(sessionB)` and after explicit `handle.cancel` + `handle.future().cancel(true)`, `onSessionChanged(null)` vs same-session preservation, sync/async/null/mismatched-ID/mismatched-session error recovery, `JAVA_LIVE` fail-closed for `null` & `OfflineTestModelProvider` + `LEGACY_PYTHON_HTTP` constructor rejection, bounded queue `runtime_busy` + `shutdown()`/`runtime_stopped`, `JAVA_LIVE` non-test provider J2 readiness, zero network/legacy/secret references).
+
+## Integration Hooks for Lead (`McRegistrationHooks`)
+
+No shared contract changes or interface gaps found; all BE implementations conform directly to frozen `com.aria.companion.protocol.*` (`v1.3.0-java-j1`).
+
+```java
+AriaConfig config = AriaConfig.fromEnvironment();
+if (config.runtimeMode().isNativeJava()) {
+    NativeTurnRuntimePort runtime = JavaTurnRuntime.fromMode(
+            config.runtimeMode(), config.requestTimeoutMs());
+    bridgeService = new AriaBridgeService(runtime);
+} else {
+    AriaHttpClient httpClient = new AriaHttpClient(config);
+    bridgeService = new AriaBridgeService(httpClient);
+}
+```
+(Alternatively use explicit factories `JavaTurnRuntime.forOfflineTest(config.requestTimeoutMs())` and `JavaTurnRuntime.forLiveUnconfigured(config.requestTimeoutMs())`.)
+
+## Verified vs. Unverified Scope
+
+- **Verified (automated JDK 21 JUnit 5)**: `OfflineTestModelProvider` and `JavaTurnRuntime` behavior across all normal, timeout, cancel, late-reply, session-change, error-recovery, queue-saturation, shutdown, and fail-closed `JAVA_LIVE` scenarios, with zero Python/Node/HTTP dependencies.
+- **Unverified by BE (owned by Lead / MC / QA / J2)**:
+  - End-to-end wiring inside `McRegistrationHooks` + `AriaBridgeService` + `DialogueViewState` (Lead integration & QA verification).
+  - Real Minecraft JAR build / `runGameTestServer` regression after Lead wiring.
+  - Real cloud LLM providers and client API key storage (deferred to J2; J1 intentionally remains offline/fail-closed).

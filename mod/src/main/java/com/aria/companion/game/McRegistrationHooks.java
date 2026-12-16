@@ -8,6 +8,7 @@ import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.runtime.JavaTurnRuntime;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -47,11 +48,23 @@ public final class McRegistrationHooks {
         eventCapture = capture;
     }
 
+    /**
+     * Stateless production factory wiring AriaBridgeService for the configured {@link AriaConfig#runtimeMode()}.
+     * Pure-Java modes ({@code JAVA_OFFLINE_TEST}, {@code JAVA_LIVE}) instantiate {@link JavaTurnRuntime}
+     * directly with zero {@link AriaHttpClient} or Python/Node dependencies.
+     */
+    public static AriaBridgeService createBridgeService(AriaConfig config) {
+        Objects.requireNonNull(config, "config");
+        if (config.runtimeMode().isNativeJava()) {
+            JavaTurnRuntime runtime = JavaTurnRuntime.fromMode(config.runtimeMode(), config.requestTimeoutMs());
+            return new AriaBridgeService(runtime);
+        }
+        return new AriaBridgeService(new AriaHttpClient(config));
+    }
+
     public static synchronized AriaBridgeService getOrCreateBridgeService() {
         if (bridgeService == null) {
-            AriaConfig config = AriaConfig.fromEnvironment();
-            AriaHttpClient httpClient = new AriaHttpClient(config);
-            bridgeService = new AriaBridgeService(httpClient);
+            bridgeService = createBridgeService(AriaConfig.fromEnvironment());
             if (rawUiCallback != null) {
                 bridgeService.setUiCallback(wrapUiCallback(rawUiCallback));
             }

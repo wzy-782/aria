@@ -1,9 +1,24 @@
 package com.aria.companion.gametest;
 
+import com.aria.companion.AriaConfig;
+import com.aria.companion.bridge.AriaBridgeService;
+import com.aria.companion.bridge.GameThreadBridge;
+import com.aria.companion.client.dialogue.DialogueViewState;
+import com.aria.companion.client.dialogue.OverheadBubbleState;
+import com.aria.companion.game.McRegistrationHooks;
 import com.aria.companion.game.SnapshotCapture;
+import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.ConnectionState;
+import com.aria.companion.protocol.DialogueUiCallback;
+import com.aria.companion.protocol.MainHandCaptureResult;
+import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import com.mojang.authlib.GameProfile;
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -1026,6 +1041,235 @@ public final class AriaItemRegistryGameTests {
             return Paths.get(prop);
         }
         return reportDir.resolve("mod_inventory.json");
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void j1PureJavaHeldItemQaEndToEnd(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerPlayer player = FakePlayerFactory.get(
+                helper.getLevel(),
+                new GameProfile(UUID.fromString("33333333-4444-5555-6666-777777777777"), "AriaJ1Tester"));
+        SessionContext saveA = new SessionContext(
+                "sess-gametest-j1-a", "save-gametest-j1-a", player.getUUID().toString());
+        SessionContext saveB = new SessionContext(
+                "sess-gametest-j1-b", "save-gametest-j1-b", player.getUUID().toString());
+
+        AriaBridgeService offlineBridge = McRegistrationHooks.createBridgeService(
+                AriaConfig.forNativeMode(NativeRuntimeMode.JAVA_OFFLINE_TEST, 5_000));
+        AriaBridgeService liveBridge = McRegistrationHooks.createBridgeService(
+                AriaConfig.forNativeMode(NativeRuntimeMode.JAVA_LIVE, 5_000));
+
+        try {
+            if (!offlineBridge.isNativeJavaMode()
+                    || offlineBridge.getRuntimeMode() != NativeRuntimeMode.JAVA_OFFLINE_TEST) {
+                helper.fail("Expected JAVA_OFFLINE_TEST native bridge");
+                return;
+            }
+            GameThreadBridge realServerCaptureBridge = new GameThreadBridge() {
+                @Override
+                public void runOnServerThread(Runnable task) {
+                    if (server.isSameThread()) {
+                        task.run();
+                    } else {
+                        server.execute(task);
+                    }
+                }
+
+                @Override
+                public CompletableFuture<MainHandCaptureResult> captureMainHandAsync(SessionContext session) {
+                    if (server.isSameThread()) {
+                        return CompletableFuture.completedFuture(SnapshotCapture.captureMainHandOnServerThread(player));
+                    }
+                    return server.submit(() -> SnapshotCapture.captureMainHandOnServerThread(player));
+                }
+
+                @Override
+                public CompletableFuture<AriaProtocolModels.WorldSnapshot> captureSnapshotAsync(SessionContext session) {
+                    return GameThreadBridge.NO_OP.captureSnapshotAsync(session);
+                }
+
+                @Override
+                public ApplyOutcome applyCompanionActionOnServerThread(
+                        SessionContext session, AllowedActionType action, String reason) {
+                    return ApplyOutcome.APPLIED;
+                }
+
+                @Override
+                public boolean summonOrCallCompanion(SessionContext session) {
+                    return true;
+                }
+
+                @Override
+                public void showOverheadBubbleOnCompanion(SessionContext session, String bubbleText, long durationMs) {}
+
+                @Override
+                public boolean isSessionStillCurrent(SessionContext session) {
+                    return true;
+                }
+            };
+
+            offlineBridge.setGameBridge(realServerCaptureBridge);
+            offlineBridge.setUiExecutor(Runnable::run);
+
+            DialogueViewState viewState = new DialogueViewState(new OverheadBubbleState());
+            AtomicReference<CountDownLatch> latchRef = new AtomicReference<>(new CountDownLatch(1));
+            AtomicReference<AriaProtocolModels.CompanionReplyResponse> lastReply = new AtomicReference<>();
+            AtomicReference<String> lastError = new AtomicReference<>("");
+
+            offlineBridge.setUiCallback(new DialogueUiCallback() {
+                @Override
+                public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply) {
+                    viewState.onReplyReceived(reply);
+                    lastReply.set(reply);
+                    latchRef.get().countDown();
+                }
+
+                @Override
+                public void onError(String requestId, String errorCode, String userMessage) {
+                    viewState.onError(requestId, errorCode, userMessage);
+                    lastError.set(errorCode + ":" + userMessage);
+                    latchRef.get().countDown();
+                }
+
+                @Override
+                public void onPendingChanged(boolean pending, String activeRequestId) {
+                    viewState.onPendingChanged(pending, activeRequestId);
+                }
+
+                @Override
+                public void onConnectionStateChanged(ConnectionState state, String detail) {
+                    viewState.onConnectionStateChanged(state, detail);
+                }
+
+                @Override
+                public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {
+                    viewState.onOverheadBubble(speaker, bubbleText, durationMs);
+                }
+
+                @Override
+                public void onSessionChanged(SessionContext newSession) {
+                    viewState.onSessionChanged(newSession);
+                }
+            });
+
+            // 1. Item A: Real Minecraft vanilla Compass
+            offlineBridge.onSessionStarted(saveA);
+            viewState.syncFromActionPort(offlineBridge);
+            player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COMPASS, 1));
+            latchRef.set(new CountDownLatch(1));
+            viewState.setDraftInput("这个有什么用？");
+            DialogueViewState.SubmitOutcome outA = viewState.submitDraft(offlineBridge, false);
+            if (outA != DialogueViewState.SubmitOutcome.SENT) {
+                helper.fail("Item A submit failed: " + outA);
+                return;
+            }
+            if (!latchRef.get().await(5, TimeUnit.SECONDS)) {
+                helper.fail("Timed out waiting for J1 Item A reply");
+                return;
+            }
+            AriaProtocolModels.CompanionReplyResponse replyA = lastReply.get();
+            if (replyA == null || !replyA.dialogue.contains("minecraft:compass") || !replyA.dialogue.contains("离线测试")) {
+                helper.fail("Unexpected J1 Item A reply: " + (replyA == null ? lastError.get() : replyA.dialogue));
+                return;
+            }
+
+            // 2. Item B: Real Create modded item (or Diamond Sword fallback if mod absent)
+            ResourceLocation brassHandId = ResourceLocation.parse("create:brass_hand");
+            Item itemB = BuiltInRegistries.ITEM.containsKey(brassHandId)
+                    ? BuiltInRegistries.ITEM.get(brassHandId)
+                    : Items.DIAMOND_SWORD;
+            String itemBKey = BuiltInRegistries.ITEM.getKey(itemB).toString();
+            player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(itemB, 2));
+            latchRef.set(new CountDownLatch(1));
+            lastReply.set(null);
+            viewState.setDraftInput("这个有什么用？");
+            DialogueViewState.SubmitOutcome outB = viewState.submitDraft(offlineBridge, false);
+            if (outB != DialogueViewState.SubmitOutcome.SENT || !latchRef.get().await(5, TimeUnit.SECONDS)) {
+                helper.fail("Item B submit/wait failed: " + outB);
+                return;
+            }
+            AriaProtocolModels.CompanionReplyResponse replyB = lastReply.get();
+            if (replyB == null || !replyB.dialogue.contains(itemBKey) || replyB.dialogue.contains("minecraft:compass")) {
+                helper.fail("Item B reply not distinguishable from Item A: " + (replyB == null ? lastError.get() : replyB.dialogue));
+                return;
+            }
+
+            // 3. Empty hand
+            player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            latchRef.set(new CountDownLatch(1));
+            lastReply.set(null);
+            viewState.setDraftInput("这个有什么用？");
+            DialogueViewState.SubmitOutcome outEmpty = viewState.submitDraft(offlineBridge, false);
+            if (outEmpty != DialogueViewState.SubmitOutcome.SENT || !latchRef.get().await(5, TimeUnit.SECONDS)) {
+                helper.fail("Empty hand submit/wait failed: " + outEmpty);
+                return;
+            }
+            AriaProtocolModels.CompanionReplyResponse replyEmpty = lastReply.get();
+            if (replyEmpty == null || !replyEmpty.dialogue.contains("空手")) {
+                helper.fail("Empty hand reply missing 空手: " + (replyEmpty == null ? lastError.get() : replyEmpty.dialogue));
+                return;
+            }
+
+            // 4. Session switch resets dialogue cleanly (no save A bleed into save B)
+            offlineBridge.onSessionStarted(saveB);
+            if (!viewState.getEntries().isEmpty()) {
+                helper.fail("Expected save switch to clear Save A dialogue history");
+                return;
+            }
+
+            // 5. JAVA_LIVE mode fails closed with live_provider_not_configured (never fabricates)
+            liveBridge.setGameBridge(realServerCaptureBridge);
+            liveBridge.setUiExecutor(Runnable::run);
+            CountDownLatch liveErrLatch = new CountDownLatch(1);
+            AtomicReference<String> liveErrCode = new AtomicReference<>("");
+            AtomicReference<AriaProtocolModels.CompanionReplyResponse> liveReply = new AtomicReference<>();
+            liveBridge.setUiCallback(new DialogueUiCallback() {
+                @Override
+                public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply) {
+                    liveReply.set(reply);
+                    liveErrLatch.countDown();
+                }
+
+                @Override
+                public void onError(String requestId, String errorCode, String userMessage) {
+                    liveErrCode.set(errorCode);
+                    liveErrLatch.countDown();
+                }
+
+                @Override
+                public void onPendingChanged(boolean pending, String activeRequestId) {}
+
+                @Override
+                public void onConnectionStateChanged(ConnectionState state, String detail) {}
+
+                @Override
+                public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {}
+
+                @Override
+                public void onSessionChanged(SessionContext newSession) {}
+            });
+            liveBridge.onSessionStarted(saveB);
+            player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.COMPASS, 1));
+            liveBridge.sendMessage("这个有什么用？", false);
+            if (!liveErrLatch.await(5, TimeUnit.SECONDS)) {
+                helper.fail("Timed out waiting for JAVA_LIVE fail-closed error");
+                return;
+            }
+            if (liveReply.get() != null || !"live_provider_not_configured".equals(liveErrCode.get())) {
+                helper.fail("JAVA_LIVE must fail closed without fake reply; got code=" + liveErrCode.get());
+                return;
+            }
+
+            LOGGER.info("[ARIA_J1_GAMETEST] Verified pure-Java held-item Q&A on real MC 1.21.1 ServerPlayer (compass, {}, empty, save-switch, live-fail-closed)", itemBKey);
+            helper.succeed();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            helper.fail("Interrupted during J1 GameTest: " + ex.getMessage());
+        } finally {
+            player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            offlineBridge.shutdown();
+            liveBridge.shutdown();
+        }
     }
 
     private static String truncate(String raw, int maxLen) {

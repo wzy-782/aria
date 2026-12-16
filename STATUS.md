@@ -1,7 +1,46 @@
 # Aria Project Status
 
-- **Last updated**: 2026-12-15
-- **Release state**: **Complete (Offline/Headless Verified; Live Windows 11 GUI Client & Opt-In Cloud Eval Ready for User Verification)**
+- **Last updated**: 2026-12-16
+- **Active Track**: **Pure-Java Migration (`J0–J7`) — `J0` & `J1` Verified Complete; Stopped Before `J2`** *(Historical Python-bridge "Complete" records below do **not** mean the pure-Java target `J0–J7` is complete.)*
+- **Git Baseline**: `main` @ `cb66a258b075270d0d17092d3285e07d8dd279f2` (all local uncommitted changes from prior GPT-6 benchmark sprint preserved; nothing pushed/published)
+- **Authoritative Migration Docs**: `docs/java_migration_plan.md` (J0 baseline, pure-Java product boundaries, role ownership, J1–J7 queue), `docs/j1_contract.md` (`v1.3.0-java-j1`), `contracts/fixtures/j1_offline_item_qa.json`, `qa/j1_verification.md`
+
+---
+
+## Pure-Java Migration Queue (`J0–J7`) — Active Track
+
+### Batch Progress & Role Execution Table (`J0` & `J1`)
+
+| Batch | Role | Actual Worker / ID | Exclusive Scope | State | Verified Evidence (Pure-Java & Real MC) | Unverified / Notes |
+|---|---|---|---|---|---|---|
+| **J0** | Lead | `coordinator` | `docs/{java_migration_plan,j1_contract}.md`, `contracts/fixtures/j1_offline_item_qa.json`, `ORCHESTRATION.md`, `roles/*.md`, `com.aria.companion.protocol.*` (9 frozen J1 files), `AriaConfig.java`, `ProtocolContractTest.java`, `STATUS.md` | **verified** | Baseline `./gradlew verifyJavaToolchain test --rerun-tasks` (`31/31`, JDK `21.0.13.1+2-LTS`, `release=21`); `./gradlew runGameTestServer` (`4/4` real `@GameTest`s, 22 mods / 2,749 items); frozen `v1.3.0-java-j1` compiled & tested (`32/32`) | Latest official MC/NeoForge (`1.21.11` / `26.x`) recorded in `docs/java_migration_plan.md` §2.2; upgrade deferred to **J7** |
+| **J1** | BE | `be` (`4a3786fc-19be-4459-9480-a06ba3fe9342`) | `com.aria.companion.runtime.JavaTurnRuntime`, `com.aria.companion.providers.OfflineTestModelProvider`, tests in `runtime/` & `providers/`, `reports/BE.md` | **verified** | `18/18` JUnit 5 passed (`OfflineTestModelProviderTest` 6 + `JavaTurnRuntimeTest` 12): item A/B/empty, timeout, cancel, late-reply drop, session switch, error recovery, queue saturation, `JAVA_LIVE` fail-closed (`live_provider_not_configured`), zero network/HTTP/key access | Real cloud HTTP providers & client key storage deferred to **J2** |
+| **J1** | MC | `mc` (`7c483001-5882-44db-af5a-f5a3d38630dc`) | `SnapshotCapture.java`, `GameEventCapture.java`, `GameThreadBridge.java`, `AriaBridgeService.java`, tests in `game/` & `bridge/`, `reports/MC.md` | **verified** | `29/29` JUnit 5 passed (`MainHandCaptureTest` 5 + `AriaBridgeServiceNativeTest` 6 + retained 18): server-thread immutable `HeldItemSnapshot`, empty hand, item switch, world leave/session rotation, zero HTTP/provider calls on game events, `CLIENT_ISOLATION_OK`, legacy HTTP path preserved | Windows/OpenGL interactive GUI & Chinese IME unverified (headless Linux) |
+| **J1** | Lead | `coordinator` | `McRegistrationHooks.createBridgeService`, `AriaMod.java`, `AriaItemRegistryGameTests.j1PureJavaHeldItemQaEndToEnd` | **verified** | Wired pure-Java `JavaTurnRuntime` into `McRegistrationHooks` (`JAVA_LIVE` safe default, `JAVA_OFFLINE_TEST` explicit, `LEGACY_PYTHON_HTTP` reference); built `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` (`238,125` B); real NeoForge `runGameTestServer` **5/5 `@GameTest`s passed** | `dist/` historical JAR left untouched until J7 release candidate |
+| **J1** | QA | `qa` (`52385281-fda7-4df6-84d2-ada870501208`) | `mod/src/test/java/com/aria/companion/qa/J1NativeJavaBlackBoxTest.java`, `qa/j1_verification.md`, `reports/QA.md` | **verified (APPROVED)** | **68/68** Java JUnit 5 (`7/7` new L2 pure-Java black-box w/o Python/Node/port 8765 + `30/30` J1 L1 + `31/31` legacy Java L1); **5/5** real MC GameTest (`j1PureJavaHeldItemQaEndToEnd` on real `ServerPlayer` + `minecraft:compass` + `create:brass_hand` + empty + save switch + `JAVA_LIVE` fail-closed); JAR audit clean (`0` gametest/third-party/secrets); legacy Python `verify_bridge_roundtrip.py` PASS (labeled legacy reference only) | Recorded 3 non-blocking observations (`OBS-J1-001..003`) for J2/J7 polish |
+
+### J1 Verified Commands & Outcomes (Zero Paid Calls, `ARIA_LLM_API_KEY` Unset)
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test --rerun-tasks --no-daemon` -> **68/68 passed** (L1 unit + L2 pure-Java black-box, zero Python/Node/HTTP)
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew runGameTestServer --no-daemon` -> **5/5 real NeoForge 1.21.1 `@GameTest`s passed** (incl. `j1PureJavaHeldItemQaEndToEnd` on real `ServerPlayer` & 22 loaded mods)
+- `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew build --no-daemon` -> **`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`** (`238,125` B, SHA-256 `7f7c441369b431367c312e6c56b6108b47cfd5a1c593adbf7730e6d5d7ece111`)
+- `env -u ARIA_LLM_API_KEY .venv/bin/python scripts/verify_bridge_roundtrip.py` -> **PASS** *(legacy Python reference bridge check ONLY; not J1 pure-Java evidence)*
+
+### J1 Key Decisions, Non-Blocking Observations & Next Runnable Step (`J2`)
+- **Decisions**: Keep `MC 1.21.1 + NeoForge 21.1.268` through J1–J6 (upgrade in J7); default `AriaConfig.runtimeMode()` to `JAVA_LIVE` (fail-closed `live_provider_not_configured` in J1, never fabricating test replies); require explicit `aria.runtime.mode=java_offline_test` for `OfflineTestModelProvider`; retain `LEGACY_PYTHON_HTTP` and `backend/` strictly as migration reference.
+- **Non-blocking observations for J2/J7 (`qa/j1_verification.md` §5)**:
+  - `OBS-J1-001`: Update `mod/gradle.properties` `mod_description` (still mentions local Python bridge) in J2/J7.
+  - `OBS-J1-002`: `j1PureJavaHeldItemQaEndToEnd` uses `Runnable::run` for UI executor inside headless server GameTest (production client uses `McClientHooks` -> `Minecraft.getInstance()::execute`).
+  - `OBS-J1-003`: `AriaBridgeService.handleNativeTurnFailure` emits `onPendingChanged(false)` before `onError("timeout")`, which skips `DialogueViewState`'s automatic draft restoration on transient timeout errors; align callback ordering in J2 when real HTTP timeouts/rate-limits are wired.
+- **Unverified boundaries**: Interactive Windows 11 OpenGL GUI / Chinese IME / right-click NPC panel (headless Linux host), and real cloud LLM intelligence + client API key storage (**J2**).
+- **Next runnable step (J2 — NOT started)**: Design Java client API key storage (never in saves/logs/modpack configs/fixtures) + provider/model config + mock-HTTP cloud call path (`BE`, `UX`, `QA`). Resume using the prompt in `docs/java_migration_plan.md` §5.
+
+---
+
+## Historical Verification Archive (Python-Bridge Era: Stage 0–3, Phase 2 Validation, Phase 3 GPT-6 Live Benchmark)
+
+> **Archive Notice**: The sections below preserve the verified historical record of the Python-bridge architecture (`Stage 0–3`), L1–L4 fidelity/GameTest framework (`Phase 2`), and real OpenAI GPT-6 benchmark sprint (`Phase 3`). They are kept strictly as migration reference and do **not** represent completion of the pure-Java `J0–J7` release target.
+
+- **Original Release state (Python-bridge v0.1.0)**: Complete (Offline/Headless Verified; Live Windows 11 GUI Client & Opt-In Cloud Eval Ready for User Verification)
 - **Contract revision**: `v1.0.0` (`contracts/README.md`, `contracts/schemas/v1_bundle.json`, `contracts/fixtures/*.json`)
 - **Host environment**: Linux x86_64 (Ubuntu 22.04), headless (`DISPLAY` unset; live GUI Minecraft client cannot run on this host)
 - **Project-local toolchains** (no global settings modified):
@@ -74,3 +113,28 @@
 - **Total automated checks**: `210 / 210` passed (`backend/tests/` 98 + `qa/run_qa.py --strict` 32 + `eval/tests/` 19 + `qa/verification/` 26 + Gradle JUnit 5 31 + Real NeoForge GameTestServer 4) + cross-process Java↔Python bridge E2E + CLI smoke/demo/probe.
 - **Updated local distributable JAR**: `dist/aria-neoforge-1.21.1-0.1.0.jar` (198 KB, clean of third-party mods & GameTest classes; kept strictly local, not pushed or released remotely).
 - **Remaining unverified boundaries**: Windows 11 live GUI rendering/IME, client-side McInsight HTTP (`Dist.CLIENT`), and opt-in paid cloud model evaluation (`eval.cli run --live`).
+
+---
+
+## OpenAI GPT-6 Live Benchmark & Optimization Sprint (Phase 3 — Live Executed, Optimized & Independently Verified)
+
+- **Contract extension**: `contracts/LIVE_BENCHMARK_CONTRACT.md` (v1.2.0-additive: `UsageStats` `cached_input_tokens`/`reasoning_tokens`/`inference_requests`/`retry_count`/`estimated_cost_usd`, `AriaConfig` `provider_api_style`/`provider_reasoning_effort`/`provider_structured_output`/budget limits)
+- **Frozen Dataset & Rubric**: `eval/datasets/scenarios_v1.json` (60 scenarios, raw SHA-256 `e729214feee83a9416068c2ab78b3261335ea260695f49ada45858bacddc60b0`, canonical SHA-256 `7b806fbfbf61ee34ad234fbd5c86ab1bc63132dde835dc8734d7a13ae7a419de`, strictly untouched) & `eval/metrics.py` (strictly untouched)
+- **Live OpenAI Execution & Spend Status**: **`live_completed`** (`is_real_model_evaluation=true`, `transport_is_mock=false`, OpenAI Responses API `/v1/responses`, `reasoning_effort=low`, `max_output_tokens=1200`)
+  - **Authorized Budget**: `$10.00` immutable hard limit / `$9.00` operational ceiling in `reports/live_benchmark/budget_ledger.json`
+  - **Total Cumulative Spend**: **`$1.649773`** across **`604`** real requests (`0` retries, `$0.00` ambiguous retained, **`$7.350227`** remaining under `$9.00` ceiling; single-run post-optimization 180-scenario eval cost **`$0.875028`**)
+  - **Live Baseline (`live_baseline_scenario_results.json`) -> Live Post-Optimization (`scenario_results.json`)**:
+    - `gpt-6-luna`: `48/60 (80.0%)` -> **`55/60 (91.7%)`** (`+11.7pp`, McNemar `p=0.065430`, `0` hard gates, `0.0%` hallucination, `100%` persona, P50 `3,421ms`, cache `72.59%`, `$0.030863`/run, `$0.000396`/turn, calibrated moderate 30h/mo `$0.36`)
+    - `gpt-6.1-terra`: `48/60 (80.0%)` -> **`59/60 (98.3%)`** (`+18.3pp`, McNemar `p=0.000977`, `0` hard gates, `0.0%` hallucination, `100%` persona, P50 `5,169ms`, cache `73.62%`, `$0.281785`/run, `$0.003613`/turn, calibrated moderate 30h/mo `$3.25`)
+    - `gpt-6.2-sol`: `44/60 (73.3%)` -> **`60/60 (100.0%)`** (`+26.7pp`, McNemar `p=0.000031`, `0` hard gates, `0.0%` hallucination, `100%` persona, P50 `4,660ms`, cache `73.90%`, `$0.562381`/run, `$0.007210`/turn, calibrated moderate 30h/mo `$6.49`)
+- **All Sprint Swarm Workers Verified & Retired**:
+  - Offline infra & pre-live opt: `@provider`, `@budget`, `@benchmark`, `@analysis`, `@optimizer`, `@eval-verifier` (all verified; caught & closed 13 defects `METH-001..004`, `PRV-001..004`, `BDG-001..002`, `BMK-001..002`, `OPT-001`, plus `CONF-1..7` offline `42/60 -> 48/60`, `-28%` outbound context, `0/117` memory truncations)
+  - Live analysis, optimization & independent verification:
+    - `@live-analysis` (`f3ea4a9b-f19a-4a2a-ba1b-138b72cf3938`): **verified** — Full 40-failure live baseline + 6-failure post-opt 9-category root-cause analysis, single-run vs cumulative cost separation, live-calibrated hourly/monthly projections, `--live-baseline` support, 7 XML-valid live SVG charts (`45/45` `eval/tests/`)
+    - `@live-optimizer` (`a8765d8a-7a2e-4e79-89ea-26d82fb27f5f`): **verified** — Implemented non-overfitting `LIVE-CONF-1..4` (`query_recipes` runtime override & shortfall restoration, `choose_silence` restricted to proactive ticks, concrete item naming & `1. 2. 3.` on-demand steps, `snapshot_fallback.py` space/underscore normalization) + 4 new unseen regressions (`13/13` unseen E2E + `26/26` optimization tests)
+    - `@live-verifier` (`b3a57442-870d-4cd6-a679-75e33decfd9c`): **verified (APPROVED)** — Independently audited all 11 requirements, recomputed all 604 ledger entries (`max_diff < 2e-18`), verified 0 secret leaks across 147 files (`.env` git-ignored), verified 0 overfitting, manually reviewed all 6 remaining failures & 7 flipped scenarios, ran **328/328** passing automated checks (`backend/tests/` 165 + `qa/run_qa.py --strict` 32 + `eval/tests/` 45 + `qa/verification/` 26 + `qa/live_verification/` 29 + Java `./gradlew test --rerun-tasks` 31; `eval.cli validate` OK)
+- **All 9 Deliverables + 7 Live Charts Ready**: `reports/live_benchmark/{executive_summary.md,model_comparison.csv,scenario_results.json,live_baseline_model_comparison.csv,live_baseline_scenario_results.json,failure_analysis.md,latency_analysis.md,cost_analysis.md,budget_ledger.json,optimization_report.md,verification_report.md}` + `reports/live_benchmark/charts/*.svg`.
+- **Remaining Boundaries & Next Runnable Step**:
+  - Local changes kept strictly local (not pushed/published, live Minecraft saves untouched).
+  - Unverified host boundaries remain unchanged: Windows 11 live Minecraft GUI rendering/IME and client-side McInsight HTTP (`Dist.CLIENT`), plus `reasoning_effort="medium"` live cloud runs (projected as upper bound only).
+  - Recommended default model in `.env` / `AriaConfig`: `gpt-6-luna` (Responses API, `reasoning_effort=low`) for `$0.36/mo` moderate play, with `gpt-6.1-terra` or `gpt-6.2-sol` as opt-in high-precision alternatives.

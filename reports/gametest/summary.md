@@ -1,7 +1,7 @@
 # Aria Real Minecraft GameTest Validation Summary
 
 - **Execution Mode**: `real_minecraft_gametest` (real NeoForge GameTestServer, zero synthetic fixture counts mixed in)
-- **Timestamp (UTC)**: `2026-12-15T11:39:59.757641384Z`
+- **Timestamp (UTC)**: `2026-12-16T05:43:06.106813974Z`
 - **Minecraft / NeoForge**: `1.21.1` / `21.1.268`
 - **Runtime JVM**: `21.0.13.1 (Eclipse Adoptium)`
 - **Compiler (`javac`)**: `21.0.13.1+2-LTS (Eclipse Temurin)`
@@ -86,7 +86,7 @@ None — all requested compatible mods loaded cleanly inside headless `runGameTe
 ## 7. Scenario & Integration Checks
 
 - **special_components**: `{   "sword_enchantments_ok": true,   "stored_enchantments_ok": true,   "chinese_utf8_roundtrip_ok": true,   "unbreakable_ok": true,   "has_custom_name_ok": true,   "lore_ok": true,   "custom_attribute_modifiers_ok": true,   "custom_data_keys_safe_no_raw_dump": true,   "identical_id_different_potions_distinct": true,   "shulker_container_summary_ok": true,   "untrusted_book_body_isolated": true,   "modded_item_probes": {     "create:wrench": true,     "create:mechanical_press": true,     "mekanism:atomic_disassembler": true,     "mekanism:metallurgic_infuser": true,     "farmersdelight:iron_knife": true,     "farmersdelight:beef_stew": true,     "apotheosis:gem": true,     "artifacts:running_shoes": true   },   "null_and_empty_stack_safe": true,   "all_passed": true }`
-- **full_36_slot_snapshot_and_curios**: `{   "curios_mod_loaded": true,   "curios_equipped_in_test": {     "head": "artifacts:anglers_hat",     "belt": "artifacts:antidote_vessel",     "feet": "artifacts:aqua_dashers"   },   "inventory_entries_captured": 36,   "potion_entries_captured": 2,   "accessories_captured_count": 3,   "accessories_captured_ids": [     "artifacts:anglers_hat@head",     "artifacts:antidote_vessel@belt",     "artifacts:aqua_dashers@feet"   ],   "unknown_fields": [],   "local_fallback_recipes_count": 64,   "local_fallback_has_shield": true,   "snapshot_json_bytes": 31253,   "within_max_request_bytes": true,   "snapshot_roundtrip_ok": true,   "all_passed": true }`
+- **full_36_slot_snapshot_and_curios**: `{   "curios_mod_loaded": true,   "curios_equipped_in_test": {     "head": "artifacts:anglers_hat",     "belt": "artifacts:antidote_vessel",     "feet": "artifacts:aqua_dashers"   },   "inventory_entries_captured": 36,   "potion_entries_captured": 2,   "accessories_captured_count": 3,   "accessories_captured_ids": [     "artifacts:anglers_hat@head",     "artifacts:antidote_vessel@belt",     "artifacts:aqua_dashers@feet"   ],   "unknown_fields": [],   "local_fallback_recipes_count": 64,   "local_fallback_has_shield": true,   "snapshot_json_bytes": 31257,   "within_max_request_bytes": true,   "snapshot_roundtrip_ok": true,   "all_passed": true }`
 
 ## 8. Failure & Unsupported Categories
 

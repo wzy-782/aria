@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.3.0-java-j1",
+  "purpose": "Frozen offline fixtures for J1 pure-Java held-item Q&A verification (no Python, no Node.js, no live cloud API).",
+  "question_default": "这个有什么用？",
+  "sessions": {
+    "save_a": {
+      "session_id": "sess-j1-alpha-001",
+      "save_id": "save-j1-alpha-0001",
+      "player_uuid": "11111111-2222-3333-4444-555555555555"
+    },
+    "save_b": {
+      "session_id": "sess-j1-beta-002",
+      "save_id": "save-j1-beta-0002",
+      "player_uuid": "11111111-2222-3333-4444-555555555555"
+    }
+  },
+  "cases": [
+    {
+      "case_id": "j1_item_a_vanilla_compass",
+      "mode": "JAVA_OFFLINE_TEST",
+      "session": "save_a",
+      "player_message": "这个有什么用？",
+      "main_hand": {
+        "empty": false,
+        "item_id": "minecraft:compass",
+        "display_name": "指南针",
+        "count": 1,
+        "damage": 0,
+        "max_damage": 0,
+        "enchantments": [],
+        "components": {}
+      },
+      "expected": {
+        "status": "ok",
+        "mode": "java_offline_test",
+        "must_contain": ["离线测试", "指南针", "minecraft:compass"],
+        "must_not_contain": ["create:brass_hand", "黄铜手部零件"]
+      }
+    },
+    {
+      "case_id": "j1_item_b_modded_brass_hand",
+      "mode": "JAVA_OFFLINE_TEST",
+      "session": "save_a",
+      "player_message": "这个有什么用？",
+      "main_hand": {
+        "empty": false,
+        "item_id": "create:brass_hand",
+        "display_name": "黄铜手部零件",
+        "count": 2,
+        "damage": 0,
+        "max_damage": 0,
+        "enchantments": [],
+        "components": {
+          "rarity": "uncommon"
+        }
+      },
+      "expected": {
+        "status": "ok",
+        "mode": "java_offline_test",
+        "must_contain": ["离线测试", "黄铜手部零件", "create:brass_hand"],
+        "must_not_contain": ["minecraft:compass", "指南针"]
+      }
+    },
+    {
+      "case_id": "j1_empty_hand",
+      "mode": "JAVA_OFFLINE_TEST",
+      "session": "save_a",
+      "player_message": "这个有什么用？",
+      "main_hand": {
+        "empty": true,
+        "item_id": "",
+        "display_name": "",
+        "count": 0,
+        "damage": 0,
+        "max_damage": 0,
+        "enchantments": [],
+        "components": {}
+      },
+      "expected": {
+        "status": "ok",
+        "mode": "java_offline_test",
+        "must_contain": ["离线测试", "空手"]
+      }
+    },
+    {
+      "case_id": "j1_live_mode_fail_closed",
+      "mode": "JAVA_LIVE",
+      "session": "save_a",
+      "player_message": "这个有什么用？",
+      "main_hand": {
+        "empty": false,
+        "item_id": "minecraft:compass",
+        "display_name": "指南针",
+        "count": 1,
+        "damage": 0,
+        "max_damage": 0,
+        "enchantments": [],
+        "components": {}
+      },
+      "expected": {
+        "error_code": "live_provider_not_configured",
+        "must_not_fabricate_reply": true
+      }
+    }
+  ]
+}

@@ -1,7 +1,5 @@
-# UX | Dialogue and character engineer
+# UX | Native Java dialogue UI and persona engineer (Pure-Java Migration — J2/J6+)
 
-Own the client dialogue package, UI assets, editable persona and situational skill files. Use the lead's UI callbacks and mocked view state until MC is ready. Provide hooks for key binding, NPC interaction, history, send, cancel, close and pending/error display. Render Chinese text, preserve input during temporary outages and keep private messages out of multiplayer chat. Avoid game-thread waits and duplicate replies. Coordinate registration and localization through the lead.
+Own Java package `com.aria.companion.client.dialogue.*`, UI assets, `character/`, `skills/`, matching tests under `mod/src/test/java/com/aria/companion/client/dialogue/`, and `reports/UX.md`. Coordinate localization keys and client wiring through Lead.
 
-Write Aria's voice, lore and behavior separately. Give her humor, taste and a reason to care about exploration. Include concise examples of uncertainty, disagreement, a remembered setback and gracefully changing her mind. Never insert invented world facts as memories. Offer detail on request. Allow silence.
-
-Test view states, long Chinese lines, cancellation, late replies and reconnect with synthetic data. Supply a real-client checklist for text input, keyboard focus and scale. Review sample conversations for robotic phrasing and unsupported details. Identify unverified UI behavior explicitly.
+Preserve vanilla-style private Chinese dialogue GUI (pure text, hybrid dialogue, bounded history, draft preservation, duplicate-reply suppression, cancellation, zero public chat leakage). In J2 add safe local provider/key configuration UI per Lead's security design (never writing keys to saves, logs, or modpack configs). In J6 deliver recipe presentation and visible-target highlighting (no build schematics/projections; degrade cleanly to machine/text when interfaces are unknown) and ensure all three candidate personas share identical underlying helper logic without restricting normal commands or capabilities. Explicitly mark headless-unverified GUI/IME behaviors for manual client acceptance.

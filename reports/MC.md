@@ -109,3 +109,77 @@ Run in an isolated NeoForge 1.21.1 development world (both with backend offline 
    - Save and quit to title, then rejoin the **same** world.
    - Verify `/aria status` shows the **exact same** `save_id`, persisted `stay` mode, persisted bookmark count, and **still only one** Aria entity (no duplicate spawn).
    - Switch to a **second** isolated world: verify a **different** `save_id` is generated and no reply/memory from World 1 leaks into World 2.
+
+
+---
+
+# J1 Pure-Java Migration Report — Minecraft Main-Hand Capture & Native Bridge (`v1.3.0-java-j1`)
+
+- **Date**: 2026-12-16
+- **Baseline**: `main` @ `cb66a258b075270d0d17092d3285e07d8dd279f2` + Lead frozen J1 contract (`docs/j1_contract.md`, `contracts/fixtures/j1_offline_item_qa.json`)
+- **Target toolchain**: JDK 21 (`.tools/jdk-21`), Minecraft `1.21.1`, NeoForge `21.1.268`
+
+## Changed Paths (Exclusive MC J1 Scope)
+
+### Production Sources
+- `mod/src/main/java/com/aria/companion/game/SnapshotCapture.java`
+  - Added `public static HeldItemSnapshot summarizeMainHand(ItemStack stack)` reusing `summarizeItemStack` and freezing into deeply immutable `HeldItemSnapshot` (null / empty / `minecraft:air` -> `HeldItemSnapshot.emptyHand()`).
+  - Added `public static MainHandCaptureResult captureMainHandOnServerThread(ServerPlayer player)` enforcing `server.isSameThread()`, reading `player.getMainHandItem()`, current dimension, and timestamp into immutable `MainHandCaptureResult`.
+- `mod/src/main/java/com/aria/companion/bridge/GameThreadBridge.java`
+  - Added backward-compatible `default CompletableFuture<MainHandCaptureResult> captureMainHandAsync(SessionContext session)` delegating to `captureSnapshotAsync(session)`.
+  - Overrode `captureMainHandAsync` on `GameThreadBridge.NO_OP` to return `MainHandCaptureResult.unavailable("server_unavailable")`.
+- `mod/src/main/java/com/aria/companion/game/GameEventCapture.java`
+  - Overrode `LiveGameThreadBridge.captureMainHandAsync(SessionContext session)` using `server.submit(...)` to revalidate `isSessionStillCurrent(session)` and online `ServerPlayer` state on the server thread (returning `MainHandCaptureResult.unavailable("session_stale" / "player_offline" / "server_unavailable" / "main_hand_capture_error")` safely without throwing or blocking the game thread) before calling `SnapshotCapture.captureMainHandOnServerThread(player)`.
+  - Guarded ordinary game-event hooks (`onPlayerChangedDimension`, `onItemPickupPost`, `onLivingDeath`, `executeBookmark`, `onServerTickPost`) so native pure-Java mode (`bridgeService.isNativeJavaMode()`) performs zero `NativeTurnRuntimePort` inference and zero HTTP event flushes.
+- `mod/src/main/java/com/aria/companion/bridge/AriaBridgeService.java`
+  - Preserved all legacy `AriaHttpClient` constructors and `LEGACY_PYTHON_HTTP` path intact (`AriaBridgeServiceTest` and `AriaHttpClientTest` zero regression).
+  - Added native pure-Java constructors:
+    - `public AriaBridgeService(NativeTurnRuntimePort nativeRuntime)`
+    - `public AriaBridgeService(NativeTurnRuntimePort nativeRuntime, GameThreadBridge gameBridge, Executor uiExecutor)`
+    - Plus `isNativeJavaMode()` / `getRuntimeMode()` inspection helpers; rejects `LEGACY_PYTHON_HTTP` in native constructors.
+  - Enforced zero `AriaHttpClient` / zero HTTP / zero network calls in native modes (`httpClient == null`; skips `fetchHealth`, `postTurnAsync`, `postCancel`, `postEvents`, `postActionResult`).
+  - Wired session lifecycle (`onSessionStarted` -> cancel old turn, `nativeRuntime.onSessionChanged(newSession)`, `cb.onSessionChanged(newSession)`, `CONNECTED_FAKE` for `JAVA_OFFLINE_TEST` / `DEGRADED` for `JAVA_LIVE`; `onSessionEnded` -> cancel turn, clear session, `nativeRuntime.onSessionChanged(null)`, `cb.onSessionChanged(null)`, `DISCONNECTED`).
+  - Migrated `sendMessage` on native path: keeps direct local commands (`FOLLOW`/`STAY`) immediate with zero provider calls; captures main hand via `gameBridge.captureMainHandAsync(session)`; drops stale/cancelled/superseded captures before `nativeRuntime.submitTurn(NativeTurnRequest.fromCapture(...))`; dispatches `submitTurn` off the caller/server thread; cancels `handle.cancel(reason)` before `future.cancel(true)` + `nativeRuntime.cancel(...)` so exact domain cancel reasons (`player_cancelled`, `session_rotated`, `session_ended`, `superseded_by_new_message`, `shutdown`) reach `JavaTurnRuntime`; enforces single delivery (`activeTurn.compareAndSet` + per-turn `terminalDelivered`); sanitizes actions via `ActionAllowlist`; surfaces typed `NativeTurnException` (`live_provider_not_configured`, `timeout`, `provider_error`) cleanly via `cb.onError` without fabricating replies; makes `flushEventsAsync()` a no-op and calls `nativeRuntime.shutdown()` in `shutdown()`.
+
+### JUnit 5 Tests (New & Retained)
+- `mod/src/test/java/com/aria/companion/game/MainHandCaptureTest.java` (5 tests)
+- `mod/src/test/java/com/aria/companion/bridge/AriaBridgeServiceNativeTest.java` (6 tests)
+- Retained and verified green: `AriaBridgeServiceTest` (6), `AriaHttpClientTest` (3), `AriaWorldDataAndGuardTest` (4), `SnapshotCaptureFidelityTest` (5)
+
+## Wiring Points for Lead (`McRegistrationHooks.getOrCreateBridgeService()`)
+
+```java
+AriaConfig config = AriaConfig.fromEnvironment();
+if (config.runtimeMode().isNativeJava()) {
+    NativeTurnRuntimePort runtime = JavaTurnRuntime.fromMode(
+            config.runtimeMode(), config.requestTimeoutMs());
+    bridgeService = new AriaBridgeService(runtime);
+} else {
+    AriaHttpClient httpClient = new AriaHttpClient(config);
+    bridgeService = new AriaBridgeService(httpClient);
+}
+```
+- `GameEventCapture` attaches `LiveGameThreadBridge` on `ServerStartedEvent` via `bridgeService.setGameBridge(...)` unchanged.
+- `McRegistrationHooks.setUiCallback(...)` and `setClientThreadExecutor(...)` remain unchanged.
+
+## Commands Executed & Outcomes
+
+1. **Client Isolation Check**:
+   - `grep -rn "net\.minecraft\.client\|neoforge\.client" mod/src/main/java/com/aria/companion/bridge/ mod/src/main/java/com/aria/companion/game/SnapshotCapture.java mod/src/main/java/com/aria/companion/game/GameEventCapture.java`
+   - Outcome: `CLIENT_ISOLATION_OK` (0 matches).
+2. **Locked Gradle JUnit 5 Suite (Clean Rerun)**:
+   - `flock /tmp/aria_j1_gradle.lock bash -c 'cd /home/wangziyi_google_com/aria/mod && JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew test --tests "com.aria.companion.bridge.*" --tests "com.aria.companion.game.*" --tests "com.aria.companion.fidelity.*" --rerun-tasks --no-daemon'`
+   - Outcome: **`BUILD SUCCESSFUL in 15s`**, **29/29 PASSED (0 failed, 0 skipped)**:
+     - `AriaBridgeServiceNativeTest`: 6/6
+     - `AriaBridgeServiceTest`: 6/6
+     - `AriaHttpClientTest`: 3/3
+     - `MainHandCaptureTest`: 5/5
+     - `AriaWorldDataAndGuardTest`: 4/4
+     - `SnapshotCaptureFidelityTest`: 5/5
+
+## Unverified Items & Interface Gaps
+
+- **Unverified (left for Lead integration / QA / live client)**:
+  - Lead wiring in `McRegistrationHooks.java`, full `./gradlew test build`, and `runGameTestServer` with live `ServerPlayer` / `MinecraftServer.submit(...)` execution of `captureMainHandOnServerThread(player)`.
+  - Interactive Windows/OpenGL Minecraft client dialogue GUI rendering and Chinese IME input.
+- **Interface gaps**: None — all frozen J1 `com.aria.companion.protocol.*` types (`HeldItemSnapshot`, `MainHandCaptureResult`, `NativeTurnRequest`, `NativeTurnRuntimePort`, `NativeTurnHandle`, `NativeTurnException`, `NativeRuntimeMode`) matched cleanly with zero changes needed.

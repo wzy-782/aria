@@ -1,0 +1,18 @@
+package com.aria.companion.protocol;
+
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Model-boundary SPI implemented by BE (e.g., {@code OfflineTestModelProvider} in J1,
+ * cloud HTTP providers in J2+). Only this boundary is mocked in J1 offline tests.
+ */
+public interface NativeModelProvider {
+    String providerId();
+
+    String modeTag();
+
+    boolean isTestProvider();
+
+    CompletableFuture<AriaProtocolModels.CompanionReplyResponse> generateReply(
+            NativeTurnRequest request, CancellationToken cancellationToken);
+}

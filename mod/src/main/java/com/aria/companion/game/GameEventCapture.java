@@ -4,6 +4,7 @@ import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.GameThreadBridge;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -175,15 +176,17 @@ public final class GameEventCapture {
         String toDim = event.getTo().location().toString();
         long now = System.currentTimeMillis();
 
-        AriaProtocolModels.GameEvent evt = newBaseEvent(player, session, now);
-        evt.eventType = "dimension_change";
-        evt.dedupKey = "dim:" + fromDim + "->" + toDim + ":" + (now / 5_000L);
-        evt.summary = "Changed dimension from " + fromDim + " to " + toDim;
-        evt.importance = "medium";
-        evt.untrusted = false;
-        evt.payload.put("from_dimension", fromDim);
-        evt.payload.put("to_dimension", toDim);
-        bridgeService.enqueueEvent(evt);
+        if (!bridgeService.isNativeJavaMode()) {
+            AriaProtocolModels.GameEvent evt = newBaseEvent(player, session, now);
+            evt.eventType = "dimension_change";
+            evt.dedupKey = "dim:" + fromDim + "->" + toDim + ":" + (now / 5_000L);
+            evt.summary = "Changed dimension from " + fromDim + " to " + toDim;
+            evt.importance = "medium";
+            evt.untrusted = false;
+            evt.payload.put("from_dimension", fromDim);
+            evt.payload.put("to_dimension", toDim);
+            bridgeService.enqueueEvent(evt);
+        }
         recordRecentChange(player.getUUID(), "entered " + toDim);
 
         MinecraftServer server = player.serverLevel().getServer();
@@ -211,16 +214,18 @@ public final class GameEventCapture {
         String itemId = itemKey == null ? "unknown:item" : itemKey.toString();
         long now = System.currentTimeMillis();
 
-        AriaProtocolModels.GameEvent evt = newBaseEvent(player, session, now);
-        evt.eventType = "pickup";
-        evt.dedupKey = "pickup:" + itemId + ":" + (now / 10_000L);
-        evt.summary = "Picked up " + itemId + " x" + pickedCount;
-        evt.importance = classifyPickupImportance(itemId);
-        evt.untrusted = true;
-        evt.payload.put("item_id", itemId);
-        evt.payload.put("display_name", SnapshotCapture.truncate(original.getHoverName().getString(), 120));
-        evt.payload.put("count", pickedCount);
-        bridgeService.enqueueEvent(evt);
+        if (!bridgeService.isNativeJavaMode()) {
+            AriaProtocolModels.GameEvent evt = newBaseEvent(player, session, now);
+            evt.eventType = "pickup";
+            evt.dedupKey = "pickup:" + itemId + ":" + (now / 10_000L);
+            evt.summary = "Picked up " + itemId + " x" + pickedCount;
+            evt.importance = classifyPickupImportance(itemId);
+            evt.untrusted = true;
+            evt.payload.put("item_id", itemId);
+            evt.payload.put("display_name", SnapshotCapture.truncate(original.getHoverName().getString(), 120));
+            evt.payload.put("count", pickedCount);
+            bridgeService.enqueueEvent(evt);
+        }
         recordRecentChange(player.getUUID(), "picked up " + itemId + " x" + pickedCount);
     }
 
@@ -254,21 +259,23 @@ public final class GameEventCapture {
             }
         }
 
-        AriaProtocolModels.GameEvent evt = newBaseEvent(player, session, now);
-        evt.eventType = "death";
-        evt.dedupKey = "death:" + player.getUUID() + ":" + (now / 2_000L);
-        evt.summary = "Player died (" + msgId + "): " + localizedCause;
-        evt.importance = "high";
-        evt.untrusted = true;
-        evt.payload.put("damage_msg_id", msgId);
-        evt.payload.put("death_message", localizedCause);
-        if (!attackerType.isEmpty()) {
-            evt.payload.put("attacker_entity_type", attackerType);
+        if (!bridgeService.isNativeJavaMode()) {
+            AriaProtocolModels.GameEvent evt = newBaseEvent(player, session, now);
+            evt.eventType = "death";
+            evt.dedupKey = "death:" + player.getUUID() + ":" + (now / 2_000L);
+            evt.summary = "Player died (" + msgId + "): " + localizedCause;
+            evt.importance = "high";
+            evt.untrusted = true;
+            evt.payload.put("damage_msg_id", msgId);
+            evt.payload.put("death_message", localizedCause);
+            if (!attackerType.isEmpty()) {
+                evt.payload.put("attacker_entity_type", attackerType);
+            }
+            if (!directEntityType.isEmpty()) {
+                evt.payload.put("direct_entity_type", directEntityType);
+            }
+            bridgeService.enqueueEvent(evt);
         }
-        if (!directEntityType.isEmpty()) {
-            evt.payload.put("direct_entity_type", directEntityType);
-        }
-        bridgeService.enqueueEvent(evt);
         recordRecentChange(player.getUUID(), "died from " + msgId);
     }
 
@@ -390,6 +397,9 @@ public final class GameEventCapture {
     }
 
     private void onServerTickPost(ServerTickEvent.Post event) {
+        if (bridgeService.isNativeJavaMode()) {
+            return;
+        }
         if (++tickCounter >= EVENT_FLUSH_INTERVAL_TICKS) {
             tickCounter = 0;
             bridgeService.flushEventsAsync();
@@ -472,7 +482,7 @@ public final class GameEventCapture {
                 player.getUUID(), label, dim, player.getX(), player.getY(), player.getZ(), now);
 
         SessionContext session = playerSessions.get(player.getUUID());
-        if (session != null) {
+        if (session != null && !bridgeService.isNativeJavaMode()) {
             AriaProtocolModels.GameEvent evt = newBaseEvent(player, session, now);
             evt.eventType = "location_bookmark";
             evt.dedupKey = "bookmark:" + label.toLowerCase(Locale.ROOT);
@@ -572,7 +582,7 @@ public final class GameEventCapture {
         return "medium";
     }
 
-    private final class LiveGameThreadBridge implements GameThreadBridge {
+    final class LiveGameThreadBridge implements GameThreadBridge {
         @Override
         public void runOnServerThread(Runnable task) {
             MinecraftServer server = activeServer;
@@ -583,6 +593,37 @@ public final class GameEventCapture {
                 task.run();
             } else {
                 server.execute(task);
+            }
+        }
+
+        @Override
+        public CompletableFuture<MainHandCaptureResult> captureMainHandAsync(SessionContext session) {
+            if (session == null) {
+                return CompletableFuture.completedFuture(MainHandCaptureResult.unavailable("session_null"));
+            }
+            MinecraftServer server = activeServer;
+            if (server == null) {
+                return CompletableFuture.completedFuture(MainHandCaptureResult.unavailable("server_unavailable"));
+            }
+            try {
+                return server.submit(() -> {
+                    try {
+                        if (!isSessionStillCurrent(session)) {
+                            return MainHandCaptureResult.unavailable("session_stale");
+                        }
+                        ServerPlayer player = resolveOnlinePlayer(server, session);
+                        if (player == null || player.isRemoved()) {
+                            return MainHandCaptureResult.unavailable("player_offline");
+                        }
+                        return SnapshotCapture.captureMainHandOnServerThread(player);
+                    } catch (Throwable ex) {
+                        LOGGER.warn("Main-hand capture failed safely on server thread: {}", ex.getMessage());
+                        return MainHandCaptureResult.unavailable("main_hand_capture_error");
+                    }
+                });
+            } catch (Exception ex) {
+                LOGGER.debug("Main-hand capture submission skipped: {}", ex.getMessage());
+                return CompletableFuture.completedFuture(MainHandCaptureResult.unavailable("server_unavailable"));
             }
         }
 

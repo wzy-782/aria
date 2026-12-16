@@ -8,6 +8,10 @@ import com.google.gson.JsonParser;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class ProtocolContractTest {
@@ -71,5 +75,53 @@ class ProtocolContractTest {
         assertFalse(AriaConfig.isLoopback("0.0.0.0"));
         assertThrows(IllegalArgumentException.class,
                 () -> new AriaConfig("0.0.0.0", 8765, Path.of("secret.token"), 5000));
+    }
+
+    @Test
+    void validatesFrozenJ1NativeContractAndOfflineFixtures() throws Exception {
+        String raw = Files.readString(fixturesDir().resolve("j1_offline_item_qa.json"), StandardCharsets.UTF_8);
+        JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
+        assertEquals("1.3.0-java-j1", root.get("schema_version").getAsString());
+        assertEquals(4, root.getAsJsonArray("cases").size());
+
+        // Mode parsing keeps JAVA_LIVE as safe default.
+        assertEquals(NativeRuntimeMode.JAVA_LIVE, NativeRuntimeMode.parseOrDefault("", NativeRuntimeMode.JAVA_LIVE));
+        assertEquals(
+                NativeRuntimeMode.JAVA_OFFLINE_TEST,
+                NativeRuntimeMode.parseOrDefault("java_offline_test", NativeRuntimeMode.JAVA_LIVE));
+        assertEquals(
+                NativeRuntimeMode.LEGACY_PYTHON_HTTP,
+                NativeRuntimeMode.parseOrDefault("legacy_python_http", NativeRuntimeMode.JAVA_LIVE));
+
+        // HeldItemSnapshot deeply freezes mutable summary collections.
+        AriaProtocolModels.ItemStackSummary summary = new AriaProtocolModels.ItemStackSummary();
+        summary.itemId = "create:brass_hand";
+        summary.displayName = "黄铜手部零件";
+        summary.count = 2;
+        summary.enchantments = new ArrayList<>(List.of("minecraft:unbreaking:1"));
+        Map<String, Object> nested = new HashMap<>();
+        nested.put("tier", "brass");
+        summary.components = new HashMap<>();
+        summary.components.put("meta", nested);
+
+        HeldItemSnapshot snap = HeldItemSnapshot.fromSummary(summary);
+        summary.enchantments.add("mutated");
+        nested.put("tier", "mutated");
+
+        assertFalse(snap.empty());
+        assertEquals("create:brass_hand", snap.itemId());
+        assertEquals(List.of("minecraft:unbreaking:1"), snap.enchantments());
+        assertEquals("brass", ((Map<?, ?>) snap.components().get("meta")).get("tier"));
+        assertThrows(UnsupportedOperationException.class, () -> snap.enchantments().add("x"));
+        assertThrows(UnsupportedOperationException.class, () -> snap.components().put("k", "v"));
+
+        assertTrue(HeldItemSnapshot.fromSummary(null).empty());
+        assertEquals(HeldItemSnapshot.emptyHand(), HeldItemSnapshot.of("minecraft:air", "空气", 1, 0, 0, List.of(), Map.of()));
+
+        SessionContext sess = new SessionContext("sess-1", "save-1", "11111111-2222-3333-4444-555555555555");
+        NativeTurnRequest req = NativeTurnRequest.fromCapture(
+                "req-j1-1", sess, "这个有什么用？", false, MainHandCaptureResult.of(snap, "minecraft:overworld", 100L));
+        assertEquals("req-j1-1", req.requestId());
+        assertEquals(snap, req.mainHandItem());
     }
 }

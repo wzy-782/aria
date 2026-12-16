@@ -6,6 +6,12 @@ import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
+import com.aria.companion.protocol.MainHandCaptureResult;
+import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.NativeTurnException;
+import com.aria.companion.protocol.NativeTurnHandle;
+import com.aria.companion.protocol.NativeTurnRequest;
+import com.aria.companion.protocol.NativeTurnRuntimePort;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
 import java.util.ArrayList;
@@ -16,6 +22,7 @@ import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
@@ -39,6 +46,7 @@ public final class AriaBridgeService implements DialogueActionPort {
     private static final int WORKER_QUEUE_CAPACITY = 32;
 
     private final AriaHttpClient httpClient;
+    private final NativeTurnRuntimePort nativeRuntime;
     private final EventCoalescer eventCoalescer;
     private final ThreadPoolExecutor backgroundExecutor;
 
@@ -59,7 +67,11 @@ public final class AriaBridgeService implements DialogueActionPort {
         final String playerMessage;
         final AllowedActionType directLocalAction;
         final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final AtomicBoolean nativeCancelDispatched = new AtomicBoolean(false);
+        final AtomicBoolean terminalDelivered = new AtomicBoolean(false);
+        volatile String cancelReason = "";
         volatile CompletableFuture<?> inFlightFuture;
+        volatile NativeTurnHandle nativeHandle;
 
         ActiveTurn(
                 String requestId,
@@ -82,7 +94,38 @@ public final class AriaBridgeService implements DialogueActionPort {
             GameThreadBridge gameBridge,
             Executor uiExecutor,
             EventCoalescer eventCoalescer) {
-        this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
+        this(
+                Objects.requireNonNull(httpClient, "httpClient"),
+                null,
+                gameBridge,
+                uiExecutor,
+                Objects.requireNonNull(eventCoalescer, "eventCoalescer"));
+    }
+
+    public AriaBridgeService(NativeTurnRuntimePort nativeRuntime) {
+        this(nativeRuntime, GameThreadBridge.NO_OP, Runnable::run);
+    }
+
+    public AriaBridgeService(
+            NativeTurnRuntimePort nativeRuntime,
+            GameThreadBridge gameBridge,
+            Executor uiExecutor) {
+        this(
+                null,
+                validateNativeRuntime(nativeRuntime),
+                gameBridge,
+                uiExecutor,
+                new EventCoalescer());
+    }
+
+    private AriaBridgeService(
+            AriaHttpClient httpClient,
+            NativeTurnRuntimePort nativeRuntime,
+            GameThreadBridge gameBridge,
+            Executor uiExecutor,
+            EventCoalescer eventCoalescer) {
+        this.httpClient = httpClient;
+        this.nativeRuntime = nativeRuntime;
         this.gameBridge = gameBridge == null ? GameThreadBridge.NO_OP : gameBridge;
         this.uiExecutor = uiExecutor == null ? Runnable::run : uiExecutor;
         this.eventCoalescer = Objects.requireNonNull(eventCoalescer, "eventCoalescer");
@@ -103,6 +146,24 @@ public final class AriaBridgeService implements DialogueActionPort {
         this.backgroundExecutor.allowCoreThreadTimeOut(true);
     }
 
+    private static NativeTurnRuntimePort validateNativeRuntime(NativeTurnRuntimePort nativeRuntime) {
+        Objects.requireNonNull(nativeRuntime, "nativeRuntime");
+        NativeRuntimeMode mode = nativeRuntime.mode();
+        if (mode == null || !mode.isNativeJava()) {
+            throw new IllegalArgumentException(
+                    "Native AriaBridgeService requires JAVA_LIVE or JAVA_OFFLINE_TEST mode, got: " + mode);
+        }
+        return nativeRuntime;
+    }
+
+    public boolean isNativeJavaMode() {
+        return nativeRuntime != null;
+    }
+
+    public NativeRuntimeMode getRuntimeMode() {
+        return nativeRuntime != null ? nativeRuntime.mode() : NativeRuntimeMode.LEGACY_PYTHON_HTTP;
+    }
+
     public void setGameBridge(GameThreadBridge gameBridge) {
         this.gameBridge = gameBridge == null ? GameThreadBridge.NO_OP : gameBridge;
     }
@@ -120,6 +181,12 @@ public final class AriaBridgeService implements DialogueActionPort {
         cancelTurnInternal("session_rotated", false);
         eventCoalescer.clear();
         activeSession.set(newSession);
+        if (nativeRuntime != null) {
+            safeNotifyNativeSessionChanged(newSession);
+            notifyUi(cb -> cb.onSessionChanged(newSession));
+            updateNativeConnectionState();
+            return;
+        }
         httpClient.resetBackoff();
         notifyUi(cb -> cb.onSessionChanged(newSession));
         probeHealthAsync();
@@ -129,11 +196,21 @@ public final class AriaBridgeService implements DialogueActionPort {
         cancelTurnInternal("session_ended", false);
         activeSession.set(null);
         eventCoalescer.clear();
+        if (nativeRuntime != null) {
+            safeNotifyNativeSessionChanged(null);
+        }
+        notifyUi(cb -> cb.onSessionChanged(null));
         updateConnectionState(ConnectionState.DISCONNECTED, "已离开世界存档");
     }
 
     public void probeHealthAsync() {
         if (shutdownFlag.get()) {
+            return;
+        }
+        if (nativeRuntime != null) {
+            if (activeSession.get() != null) {
+                updateNativeConnectionState();
+            }
             return;
         }
         updateConnectionState(ConnectionState.CONNECTING, "正在连接本地 Aria 服务…");
@@ -185,6 +262,14 @@ public final class AriaBridgeService implements DialogueActionPort {
 
         if (directAction != null) {
             applyDirectLocalActionAsync(session, directAction, "direct_player_message");
+        }
+
+        if (nativeRuntime != null) {
+            if (directAction != null) {
+                deliverLocalDirectReply(requestId, session, directAction);
+                return requestId;
+            }
+            return sendMessageNative(requestId, session, trimmed, detailRequested);
         }
 
         // If this is a direct local control AND backend is currently offline in backoff,
@@ -292,7 +377,7 @@ public final class AriaBridgeService implements DialogueActionPort {
     }
 
     public void flushEventsAsync() {
-        if (shutdownFlag.get()) {
+        if (shutdownFlag.get() || nativeRuntime != null) {
             return;
         }
         SessionContext session = activeSession.get();
@@ -349,7 +434,274 @@ public final class AriaBridgeService implements DialogueActionPort {
         shutdownFlag.set(true);
         cancelTurnInternal("shutdown", false);
         eventCoalescer.clear();
+        if (nativeRuntime != null) {
+            try {
+                nativeRuntime.shutdown();
+            } catch (Exception ex) {
+                LOGGER.debug("Native runtime shutdown threw: {}", ex.getMessage());
+            }
+        }
         backgroundExecutor.shutdownNow();
+    }
+
+    private String sendMessageNative(
+            String requestId, SessionContext session, String trimmed, boolean detailRequested) {
+        ActiveTurn turn = new ActiveTurn(requestId, session, trimmed, null);
+        activeTurn.set(turn);
+        notifyUi(cb -> cb.onPendingChanged(true, requestId));
+
+        GameThreadBridge bridge = this.gameBridge;
+        CompletableFuture<MainHandCaptureResult> captureFuture;
+        try {
+            captureFuture = bridge.captureMainHandAsync(session);
+            if (captureFuture == null) {
+                captureFuture = CompletableFuture.completedFuture(
+                        MainHandCaptureResult.unavailable("capture_null"));
+            }
+        } catch (Exception ex) {
+            LOGGER.debug("Main-hand capture threw synchronously: {}", ex.getMessage());
+            captureFuture = CompletableFuture.completedFuture(
+                    MainHandCaptureResult.unavailable("main_hand_capture_error"));
+        }
+
+        turn.inFlightFuture = captureFuture;
+        if (turn.cancelled.get()) {
+            captureFuture.cancel(true);
+            return requestId;
+        }
+
+        captureFuture.whenComplete((capture, captureErr) -> {
+            if (!isTurnStillActive(turn)) {
+                return;
+            }
+            MainHandCaptureResult effectiveCapture = (captureErr != null || capture == null)
+                    ? MainHandCaptureResult.unavailable("main_hand_capture_failed")
+                    : capture;
+            dispatchTurnNative(turn, effectiveCapture, detailRequested);
+        });
+        return requestId;
+    }
+
+    private void dispatchTurnNative(
+            ActiveTurn turn, MainHandCaptureResult capture, boolean detailRequested) {
+        if (shutdownFlag.get() || !isTurnStillActive(turn)) {
+            return;
+        }
+        NativeTurnRequest req = NativeTurnRequest.fromCapture(
+                turn.requestId,
+                turn.session,
+                turn.playerMessage,
+                detailRequested,
+                capture);
+
+        try {
+            backgroundExecutor.execute(() -> {
+                if (shutdownFlag.get() || !isTurnStillActive(turn)) {
+                    return;
+                }
+                NativeTurnHandle handle;
+                try {
+                    handle = nativeRuntime.submitTurn(req);
+                } catch (Throwable ex) {
+                    handleNativeTurnFailure(turn, ex);
+                    return;
+                }
+                if (handle == null) {
+                    handleNativeTurnFailure(
+                            turn,
+                            new NativeTurnException("provider_error", "原生运行时返回了空句柄，已安全忽略。", false));
+                    return;
+                }
+                turn.nativeHandle = handle;
+                CompletableFuture<AriaProtocolModels.CompanionReplyResponse> replyFuture;
+                try {
+                    replyFuture = handle.future();
+                } catch (Throwable ex) {
+                    handleNativeTurnFailure(turn, ex);
+                    return;
+                }
+                if (replyFuture == null) {
+                    handleNativeTurnFailure(
+                            turn,
+                            new NativeTurnException("provider_error", "原生运行时返回了空异步结果，已安全忽略。", false));
+                    return;
+                }
+                turn.inFlightFuture = replyFuture;
+
+                if (turn.cancelled.get() || !isTurnStillActive(turn)) {
+                    String reason = (turn.cancelReason == null || turn.cancelReason.isBlank())
+                            ? "turn_no_longer_active"
+                            : turn.cancelReason;
+                    cancelNativeHandleOnce(turn, reason);
+                    replyFuture.cancel(true);
+                    return;
+                }
+
+                replyFuture.whenComplete((reply, err) -> {
+                    if (err != null) {
+                        handleNativeTurnFailure(turn, err);
+                        return;
+                    }
+                    handleNativeTurnReply(turn, reply);
+                });
+            });
+        } catch (RejectedExecutionException ex) {
+            if (activeTurn.compareAndSet(turn, null) && turn.terminalDelivered.compareAndSet(false, true)) {
+                notifyUi(cb -> cb.onPendingChanged(false, null));
+                notifyUi(cb -> cb.onError(turn.requestId, "bridge_busy", "请求队列已满，请稍后再试。"));
+            }
+        }
+    }
+
+    private void handleNativeTurnReply(ActiveTurn turn, AriaProtocolModels.CompanionReplyResponse reply) {
+        if (reply == null) {
+            handleNativeTurnFailure(
+                    turn,
+                    new NativeTurnException("provider_error", "本地运行时返回了空回复，已安全忽略。", false));
+            return;
+        }
+        SessionContext currentSession = activeSession.get();
+        boolean matchesSession = currentSession != null
+                && currentSession.equals(turn.session)
+                && currentSession.matches(reply.sessionId, reply.saveId, reply.playerUuid);
+        boolean matchesTurn = !turn.cancelled.get()
+                && activeTurn.get() == turn
+                && Objects.equals(turn.requestId, reply.requestId);
+
+        if (!matchesSession || !matchesTurn) {
+            LOGGER.debug(
+                    "Discarded stale native Aria reply (req={}, replySession={})",
+                    reply.requestId,
+                    reply.sessionId);
+            return;
+        }
+        if (!activeTurn.compareAndSet(turn, null)) {
+            return;
+        }
+        if (!turn.terminalDelivered.compareAndSet(false, true)) {
+            return;
+        }
+        notifyUi(cb -> cb.onPendingChanged(false, null));
+
+        if (nativeRuntime.mode() == NativeRuntimeMode.JAVA_OFFLINE_TEST) {
+            updateConnectionState(ConnectionState.CONNECTED_FAKE, "纯 Java 离线测试模式（无外部后端）");
+        } else if ("java_live".equalsIgnoreCase(reply.mode) || "live".equalsIgnoreCase(reply.mode)) {
+            updateConnectionState(ConnectionState.CONNECTED_LIVE, "纯 Java 正式模式（已连接云端模型）");
+        } else {
+            updateConnectionState(ConnectionState.DEGRADED, "纯 Java 正式模式（J2 接入云端模型）");
+        }
+
+        validateAndApplyReplyAction(turn, reply);
+
+        if (!"silent".equalsIgnoreCase(reply.status) && !"cancelled".equalsIgnoreCase(reply.status)) {
+            notifyUi(cb -> cb.onReplyReceived(reply));
+            if (reply.overheadBubble != null && !reply.overheadBubble.isBlank()) {
+                String speaker = (reply.speaker == null || reply.speaker.isBlank()) ? "Aria" : reply.speaker;
+                String bubble = truncate(reply.overheadBubble.trim(), 64);
+                notifyUi(cb -> cb.onOverheadBubble(speaker, bubble, DEFAULT_BUBBLE_DURATION_MS));
+                gameBridge.showOverheadBubbleOnCompanion(turn.session, bubble, DEFAULT_BUBBLE_DURATION_MS);
+            }
+        }
+    }
+
+    private void handleNativeTurnFailure(ActiveTurn turn, Throwable rawErr) {
+        Throwable unwrapped = unwrap(rawErr);
+        if (turn.cancelled.get()
+                || unwrapped instanceof java.util.concurrent.CancellationException
+                || (unwrapped instanceof NativeTurnException nte
+                        && "cancelled".equalsIgnoreCase(nte.errorCode()))) {
+            if (activeTurn.compareAndSet(turn, null)) {
+                notifyUi(cb -> cb.onPendingChanged(false, null));
+            }
+            return;
+        }
+        SessionContext currentSession = activeSession.get();
+        if (currentSession == null || !currentSession.equals(turn.session)) {
+            if (activeTurn.compareAndSet(turn, null)) {
+                notifyUi(cb -> cb.onPendingChanged(false, null));
+            }
+            return;
+        }
+        if (!activeTurn.compareAndSet(turn, null)) {
+            return;
+        }
+        if (!turn.terminalDelivered.compareAndSet(false, true)) {
+            return;
+        }
+        notifyUi(cb -> cb.onPendingChanged(false, null));
+
+        String errorCode;
+        String userMessage;
+        if (unwrapped instanceof NativeTurnException nte) {
+            errorCode = nte.errorCode();
+            userMessage = nte.userMessage();
+        } else {
+            errorCode = "provider_error";
+            String detail = unwrapped == null ? "" : unwrapped.getMessage();
+            userMessage = (detail == null || detail.isBlank())
+                    ? "本地推理暂时失败（provider_error），请稍后重试。"
+                    : "本地推理暂时失败：" + truncate(detail, 200);
+        }
+
+        if ("live_provider_not_configured".equals(errorCode)) {
+            updateConnectionState(ConnectionState.DEGRADED, "纯 Java 正式模式（J2 接入云端模型）");
+        }
+
+        String finalCode = errorCode;
+        String finalMsg = userMessage;
+        notifyUi(cb -> cb.onError(turn.requestId, finalCode, finalMsg));
+    }
+
+    private void updateNativeConnectionState() {
+        if (nativeRuntime == null) {
+            return;
+        }
+        if (nativeRuntime.mode() == NativeRuntimeMode.JAVA_OFFLINE_TEST) {
+            updateConnectionState(ConnectionState.CONNECTED_FAKE, "纯 Java 离线测试模式（无外部后端）");
+        } else {
+            updateConnectionState(ConnectionState.DEGRADED, "纯 Java 正式模式（J2 接入云端模型）");
+        }
+    }
+
+    private void safeNotifyNativeSessionChanged(SessionContext newSessionOrNull) {
+        if (nativeRuntime == null) {
+            return;
+        }
+        try {
+            nativeRuntime.onSessionChanged(newSessionOrNull);
+        } catch (Exception ex) {
+            LOGGER.debug("Native runtime onSessionChanged threw: {}", ex.getMessage());
+        }
+    }
+
+    private void cancelNativeHandleOnce(ActiveTurn turn, String reason) {
+        if (nativeRuntime == null || turn == null) {
+            return;
+        }
+        NativeTurnHandle handle = turn.nativeHandle;
+        if (handle == null) {
+            return;
+        }
+        if (!turn.nativeCancelDispatched.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            handle.cancel(reason);
+        } catch (Exception ex) {
+            LOGGER.debug("Native handle cancel threw for {}: {}", turn.requestId, ex.getMessage());
+        }
+        safeCancelNativeRuntime(turn.requestId, reason);
+    }
+
+    private void safeCancelNativeRuntime(String requestId, String reason) {
+        if (nativeRuntime == null || requestId == null || requestId.isBlank()) {
+            return;
+        }
+        try {
+            nativeRuntime.cancel(requestId, reason);
+        } catch (Exception ex) {
+            LOGGER.debug("Native runtime cancel threw for {}: {}", requestId, ex.getMessage());
+        }
     }
 
     private void dispatchTurnHttp(
@@ -633,16 +985,18 @@ public final class AriaBridgeService implements DialogueActionPort {
         localReply.saveId = session.saveId();
         localReply.playerUuid = session.playerUuid();
         localReply.timestampMs = System.currentTimeMillis();
-        localReply.status = "degraded";
+        localReply.status = nativeRuntime != null ? "ok" : "degraded";
         localReply.speaker = "Aria";
         localReply.dialogue = text;
         localReply.overheadBubble = text;
-        localReply.mode = "offline_fallback";
+        localReply.mode = nativeRuntime != null ? "local_command" : "offline_fallback";
         localReply.action = new AriaProtocolModels.AllowedAction();
         localReply.action.actionId = "act-local-" + UUID.randomUUID();
         localReply.action.type = action.name();
         localReply.action.requiresExplicitIntent = true;
-        localReply.action.reason = "Executed locally without backend.";
+        localReply.action.reason = nativeRuntime != null
+                ? "Executed locally on game thread without model inference."
+                : "Executed locally without backend.";
 
         notifyUi(cb -> cb.onReplyReceived(localReply));
         if (!text.isEmpty()) {
@@ -665,7 +1019,23 @@ public final class AriaBridgeService implements DialogueActionPort {
         if (existing == null) {
             return false;
         }
+        existing.cancelReason = reason == null ? "cancelled" : reason;
         existing.cancelled.set(true);
+
+        if (nativeRuntime != null) {
+            if (existing.nativeHandle != null) {
+                cancelNativeHandleOnce(existing, existing.cancelReason);
+            } else if (notifyBackend) {
+                safeCancelNativeRuntime(existing.requestId, existing.cancelReason);
+            }
+            CompletableFuture<?> future = existing.inFlightFuture;
+            if (future != null) {
+                future.cancel(true);
+            }
+            notifyUi(cb -> cb.onPendingChanged(false, null));
+            return true;
+        }
+
         CompletableFuture<?> future = existing.inFlightFuture;
         if (future != null) {
             future.cancel(true);
@@ -704,6 +1074,9 @@ public final class AriaBridgeService implements DialogueActionPort {
             String actionType,
             String outcome,
             String detail) {
+        if (nativeRuntime != null) {
+            return;
+        }
         if (shutdownFlag.get() || session == null
                 || session.sessionId() == null || session.sessionId().isBlank()
                 || session.saveId() == null || session.saveId().isBlank()
@@ -794,10 +1167,16 @@ public final class AriaBridgeService implements DialogueActionPort {
     }
 
     private static Throwable unwrap(Throwable t) {
-        if (t instanceof CompletionException && t.getCause() != null) {
-            return t.getCause();
+        Throwable current = t;
+        int depth = 0;
+        while (current != null
+                && depth < 8
+                && (current instanceof CompletionException || current instanceof ExecutionException)
+                && current.getCause() != null) {
+            current = current.getCause();
+            depth++;
         }
-        return t;
+        return current;
     }
 
     private static String truncate(String s, int maxLen) {

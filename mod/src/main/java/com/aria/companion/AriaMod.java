@@ -20,6 +20,9 @@ public final class AriaMod {
 
     public AriaMod(IEventBus modEventBus, ModContainer modContainer) {
         McRegistrationHooks.registerCommon(modEventBus, NeoForge.EVENT_BUS);
-        LOGGER.info("Aria companion common bootstrap initialized (schema v{})", ProtocolConstants.SCHEMA_VERSION);
+        LOGGER.info(
+                "Aria companion common bootstrap initialized (schema v{}, runtimeMode={})",
+                ProtocolConstants.SCHEMA_VERSION,
+                McRegistrationHooks.getOrCreateBridgeService().getRuntimeMode());
     }
 }

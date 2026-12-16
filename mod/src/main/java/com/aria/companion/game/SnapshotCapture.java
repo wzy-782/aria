@@ -1,6 +1,8 @@
 package com.aria.companion.game;
 
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
 import com.google.common.collect.Multimap;
@@ -248,6 +250,36 @@ public final class SnapshotCapture {
             }
         }
         return snap;
+    }
+
+    /**
+     * Safely summarizes a Minecraft ItemStack into a deeply immutable {@link HeldItemSnapshot}.
+     * Empty stacks and {@code minecraft:air} always normalize to {@link HeldItemSnapshot#emptyHand()}.
+     */
+    public static HeldItemSnapshot summarizeMainHand(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return HeldItemSnapshot.emptyHand();
+        }
+        AriaProtocolModels.ItemStackSummary summary = summarizeItemStack(stack);
+        return HeldItemSnapshot.fromSummary(summary);
+    }
+
+    /**
+     * Captures the player's main-hand item, current dimension, and capture timestamp strictly on the
+     * Minecraft server thread into an immutable {@link MainHandCaptureResult}.
+     */
+    public static MainHandCaptureResult captureMainHandOnServerThread(ServerPlayer player) {
+        Objects.requireNonNull(player, "player");
+        ServerLevel level = player.serverLevel();
+        MinecraftServer server = level == null ? null : level.getServer();
+        if (server == null || !server.isSameThread()) {
+            throw new IllegalStateException(
+                    "SnapshotCapture.captureMainHandOnServerThread must run on the server thread");
+        }
+        long capturedAtMs = System.currentTimeMillis();
+        String dimension = level.dimension() == null ? "unknown" : level.dimension().location().toString();
+        HeldItemSnapshot mainHand = summarizeMainHand(player.getMainHandItem());
+        return MainHandCaptureResult.of(mainHand, dimension, capturedAtMs);
     }
 
     public static AriaProtocolModels.ItemStackSummary summarizeItemStack(ItemStack stack) {

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "generated_at_utc": "2026-12-15T11:32:33.124686+00:00",
+  "generated_at_utc": "2026-12-16T05:11:03.043154+00:00",
   "minecraft_version": "1.21.1",
   "loader": "neoforge",
   "destination_dir": "mod/.gametest_mods",
@@ -367,6 +367,43 @@
       "status": "downloaded"
     },
     {
+      "slug": "placebo",
+      "mod_id": "placebo",
+      "all_mod_ids": [],
+      "name": "Placebo",
+      "version": "1.21.1-9.9.4",
+      "modrinth_project_id": "tCkE8p2N",
+      "modrinth_version_id": "B5zbSVlT",
+      "filename": "Placebo-1.21.1-9.9.4.jar",
+      "license": "MIT",
+      "license_url": null,
+      "source": "modrinth",
+      "project_url": "https://modrinth.com/mod/placebo",
+      "download_url": "https://cdn.modrinth.com/data/tCkE8p2N/versions/B5zbSVlT/Placebo-1.21.1-9.9.4.jar",
+      "sha256": "d8952c019d6e54befe37155bc9876985ec57bf73dd33872115c7a65ac6bceba0",
+      "sha512": "4f3a9c5974132f3638c262c56b0c2886df2bc58027c961aa11d06d0ae2e608b63f24f949b2f8c240989e2a1bfe303fd237c5f2d49269453ad6c2ff1f85f2c648",
+      "size_bytes": 326063,
+      "cached": true,
+      "requested_role": "required_dependency",
+      "required_by": [
+        "apotheosis"
+      ],
+      "jar_metadata": {
+        "mod_ids": [],
+        "primary_mod_id": null,
+        "toml_license": "MIT License",
+        "required_neoforge_range": "[21.1.187,)",
+        "required_minecraft_range": "[1.21.1,)",
+        "declared_required_deps": [],
+        "side_constraints": {
+          "minecraft": "BOTH",
+          "neoforge": "BOTH"
+        },
+        "jij_jars": []
+      },
+      "status": "downloaded"
+    },
+    {
       "slug": "patchouli",
       "mod_id": "patchouli",
       "all_mod_ids": [
@@ -408,22 +445,22 @@
       "status": "downloaded"
     },
     {
-      "slug": "placebo",
-      "mod_id": "placebo",
+      "slug": "apothic-attributes",
+      "mod_id": "apothic_attributes",
       "all_mod_ids": [],
-      "name": "Placebo",
-      "version": "1.21.1-9.9.4",
-      "modrinth_project_id": "tCkE8p2N",
-      "modrinth_version_id": "B5zbSVlT",
-      "filename": "Placebo-1.21.1-9.9.4.jar",
-      "license": "MIT",
+      "name": "Apothic Attributes",
+      "version": "1.21.1-2.11.0",
+      "modrinth_project_id": "DGaH8Rh0",
+      "modrinth_version_id": "64fZbLnj",
+      "filename": "ApothicAttributes-1.21.1-2.11.0.jar",
+      "license": "LicenseRef-All-Rights-Reserved",
       "license_url": null,
       "source": "modrinth",
-      "project_url": "https://modrinth.com/mod/placebo",
-      "download_url": "https://cdn.modrinth.com/data/tCkE8p2N/versions/B5zbSVlT/Placebo-1.21.1-9.9.4.jar",
-      "sha256": "d8952c019d6e54befe37155bc9876985ec57bf73dd33872115c7a65ac6bceba0",
-      "sha512": "4f3a9c5974132f3638c262c56b0c2886df2bc58027c961aa11d06d0ae2e608b63f24f949b2f8c240989e2a1bfe303fd237c5f2d49269453ad6c2ff1f85f2c648",
-      "size_bytes": 326063,
+      "project_url": "https://modrinth.com/mod/apothic-attributes",
+      "download_url": "https://cdn.modrinth.com/data/DGaH8Rh0/versions/64fZbLnj/ApothicAttributes-1.21.1-2.11.0.jar",
+      "sha256": "17c42bb6dd5c0d820fe090e1bb5959578cd5ab7b70caf98a2a59b319fcc7e1ba",
+      "sha512": "568580e68016161151fc0254fb0da949b42cf285fa2bf7c3aec1cd320405c430483e9eb990aaddef537bfac4aa4beb21db82fbff9249131e05b15063b6839611",
+      "size_bytes": 319609,
       "cached": true,
       "requested_role": "required_dependency",
       "required_by": [
@@ -433,12 +470,19 @@
         "mod_ids": [],
         "primary_mod_id": null,
         "toml_license": "MIT License",
-        "required_neoforge_range": "[21.1.187,)",
+        "required_neoforge_range": "[21.1.235,)",
         "required_minecraft_range": "[1.21.1,)",
-        "declared_required_deps": [],
+        "declared_required_deps": [
+          {
+            "mod_id": "placebo",
+            "version_range": "[9.9.0,)",
+            "side": "BOTH"
+          }
+        ],
         "side_constraints": {
           "minecraft": "BOTH",
-          "neoforge": "BOTH"
+          "neoforge": "BOTH",
+          "placebo": "BOTH"
         },
         "jij_jars": []
       },
@@ -471,50 +515,6 @@
         "primary_mod_id": null,
         "toml_license": "MIT License",
         "required_neoforge_range": "[21.1.187,)",
-        "required_minecraft_range": "[1.21.1,)",
-        "declared_required_deps": [
-          {
-            "mod_id": "placebo",
-            "version_range": "[9.9.0,)",
-            "side": "BOTH"
-          }
-        ],
-        "side_constraints": {
-          "minecraft": "BOTH",
-          "neoforge": "BOTH",
-          "placebo": "BOTH"
-        },
-        "jij_jars": []
-      },
-      "status": "downloaded"
-    },
-    {
-      "slug": "apothic-attributes",
-      "mod_id": "apothic_attributes",
-      "all_mod_ids": [],
-      "name": "Apothic Attributes",
-      "version": "1.21.1-2.11.0",
-      "modrinth_project_id": "DGaH8Rh0",
-      "modrinth_version_id": "64fZbLnj",
-      "filename": "ApothicAttributes-1.21.1-2.11.0.jar",
-      "license": "LicenseRef-All-Rights-Reserved",
-      "license_url": null,
-      "source": "modrinth",
-      "project_url": "https://modrinth.com/mod/apothic-attributes",
-      "download_url": "https://cdn.modrinth.com/data/DGaH8Rh0/versions/64fZbLnj/ApothicAttributes-1.21.1-2.11.0.jar",
-      "sha256": "17c42bb6dd5c0d820fe090e1bb5959578cd5ab7b70caf98a2a59b319fcc7e1ba",
-      "sha512": "568580e68016161151fc0254fb0da949b42cf285fa2bf7c3aec1cd320405c430483e9eb990aaddef537bfac4aa4beb21db82fbff9249131e05b15063b6839611",
-      "size_bytes": 319609,
-      "cached": true,
-      "requested_role": "required_dependency",
-      "required_by": [
-        "apotheosis"
-      ],
-      "jar_metadata": {
-        "mod_ids": [],
-        "primary_mod_id": null,
-        "toml_license": "MIT License",
-        "required_neoforge_range": "[21.1.235,)",
         "required_minecraft_range": "[1.21.1,)",
         "declared_required_deps": [
           {

@@ -63,3 +63,41 @@
 - **Not verified by offline automated tests (requires explicit user action)**:
   1. **Live cloud LLM quality** (naturalness, conversational tone, real model tool-calling & replanning): requires user-supplied `ARIA_LLM_API_KEY` and running `.venv/bin/python qa/eval_live.py --run-live`, then scoring against `qa/rubric.md`.
   2. **Live Windows 11 Minecraft 1.21.1 NeoForge GUI + live McInsight client gameplay**: headless Linux host has no GUI client; execute the 5-minute manual route in `qa/live_checklist.md` on Windows 11.
+
+---
+
+# J1 Pure-Java Offline Held-Item Q&A — Independent QA Acceptance Addendum (`v1.3.0-java-j1`)
+
+- **Role**: QA (Independent black-box verification & release package auditor)
+- **Baseline**: `main` @ `cb66a258b075270d0d17092d3285e07d8dd279f2` + BE (`#62`), MC (`#63`), and Lead wiring (`McRegistrationHooks.createBridgeService`, `AriaMod`, `j1PureJavaHeldItemQaEndToEnd`)
+- **Exclusive Paths Added/Updated in J1**:
+  - `mod/src/test/java/com/aria/companion/qa/J1NativeJavaBlackBoxTest.java` (7 independent black-box L2 JUnit 5 end-to-end scenarios)
+  - `qa/j1_verification.md` (detailed J1 layer-by-layer verification record & JAR audit)
+  - `reports/QA.md` (this J1 addendum; historical Stage 2/3 records preserved verbatim above)
+- **J1 Independent Verdict**: **APPROVED** (0 blocking defects; 0 `.env` reads; `ARIA_LLM_API_KEY` unset across all runs; 3 non-blocking observations logged in `qa/j1_verification.md` §5)
+
+## J1 Verification Commands & Exact Layer-Separated Results (2026-12-16)
+
+1. **Java 21 Toolchain + Full JUnit 5 Suite (New J1 Pure-Java L1/L2 + Pre-Existing Regressions — Zero Python / Zero Node / Zero Local HTTP)**
+   - Command: `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test --rerun-tasks --no-daemon`
+   - Outcome: **PASS (`BUILD SUCCESSFUL in 16s`)** — **68/68 passed, 0 failed, 0 errors, 0 skipped**
+   - Layer split:
+     - **L2 纯 Java 黑盒集成 (QA)**: `J1NativeJavaBlackBoxTest` **7/7** (verified port `8765` closed, Item A/B + random opaque modded items + empty hand/`minecraft:air`, single display + `requestId` replay dedup, randomized `saveA`/`saveB` switch & `onSessionEnded` zero cross-talk + late-reply drop + aborted capture, 20 ordinary events + local `FOLLOW`/`STAY` + `"跟我来"`/`"在这里等我"` = `0` provider calls, cancel/timeout/exception recovery, `JAVA_LIVE` fail-closed red line with `0` replies and `0` spy-test-provider calls).
+     - **L1 单测 (New J1)**: `JavaTurnRuntimeTest` **12/12**, `OfflineTestModelProviderTest` **6/6**, `AriaBridgeServiceNativeTest` **6/6**, `MainHandCaptureTest` **5/5**, `ProtocolContractTest` **1** new J1 test (+ **3** pre-existing) = **30** new J1 L1 tests (**37** new J1 tests total with QA L2).
+     - **L1 单测 (Pre-Existing Zero Regression)**: `DialogueViewStateTest` **10/10**, `AriaBridgeServiceTest` **6/6**, `SnapshotCaptureFidelityTest` **5/5**, `AriaWorldDataAndGuardTest` **4/4**, `AriaHttpClientTest` **3/3**, `ProtocolContractTest` **3** pre-existing = **31/31** pre-existing tests.
+2. **Real Headless Minecraft 1.21.1 + NeoForge 21.1.268 GameTest Server (`L3 真实 MC GameTest`)**
+   - Command: `cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew runGameTestServer --no-daemon`
+   - Outcome: **PASS (`BUILD SUCCESSFUL in 18s`)** — **5/5 real `@GameTest` passed in `586.6 ms`**
+   - Confirmed `AriaMod` common bootstrap initialized with safe default `runtimeMode=JAVA_LIVE`; confirmed `j1PureJavaHeldItemQaEndToEnd` passed on a real `ServerPlayer` with real vanilla `minecraft:compass`, real Create `create:brass_hand`, empty hand, save switch reset, and `JAVA_LIVE` fail-closed error (`live_provider_not_configured`); confirmed 22 mods loaded (`2,749` items, `2,748` tested ok, `4,947` recipes, `0` serialization failures).
+3. **Distributable Mod JAR & Isolation Audit**
+   - Artifact: `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` (`238,125` bytes, SHA-256 `7f7c441369b431367c312e6c56b6108b47cfd5a1c593adbf7730e6d5d7ece111`, `117` entries)
+   - Outcome: **PASS** — Contains `JavaTurnRuntime.class`, `OfflineTestModelProvider.class`, `HeldItemSnapshot.class` (all Java 21 `major version: 65`); `0` `gametest` classes; `0` third-party mod classes/JARs; `0` `.env`/credentials/scripts; `0` client-class references across `77` common classes.
+4. **Legacy Python Loopback Reference Regression *(旧版 Python 回环参考回归 — NOT J1 Pure-Java Evidence)***
+   - Command: `env -u ARIA_LLM_API_KEY .venv/bin/python scripts/verify_bridge_roundtrip.py`
+   - Outcome: **PASS (exit 0)** — `JAVA_PYTHON_BRIDGE_E2E_OK: turns=2, entries=2, bubble=好，我跟着你。, connection=CONNECTED_FAKE`. Confirms backward compatibility of preserved `LEGACY_PYTHON_HTTP` reference path only.
+
+## J1 Unverified Boundaries (`未验证项`)
+
+- **Windows 11 Interactive OpenGL GUI & Chinese IME**: Headless Linux environment lacks `DISPLAY`/OpenGL client runtime; in-game rendering, `EditBox` Chinese IME composition, and interactive right-click NPC dialogue remain manual Windows 11 acceptance items.
+- **Real Cloud LLM Intelligence & Client Key Storage**: Intentionally outside J1 scope (`JAVA_LIVE` fails closed with `live_provider_not_configured` until J2 implements cloud HTTP provider and client-side key management).
+- **Non-Blocking Observations**: `OBS-J1-001` (legacy `neoforge.mods.toml` description text), `OBS-J1-002` (`Runnable::run` UI executor inside `j1PureJavaHeldItemQaEndToEnd` GameTest helper), and `OBS-J1-003` (`onPendingChanged(false)` preceding `onError("timeout")` skips `draftInput` auto-restore). See `qa/j1_verification.md` §5 for details.
