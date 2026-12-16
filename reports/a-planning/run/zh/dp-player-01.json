@@ -1,0 +1,115 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-01",
+  "planner_mode": "j4_candidate",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p01-carried",
+        "ev-p01-home-chest",
+        "ev-p01-recipes",
+        "ev-p01-playtime-log",
+        "ev-p01-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 5,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:copper_ingot",
+          "component_signature": "plain",
+          "counted_carried": 3,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:oak_planks",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "mekanism:metallurgic_infuser",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "equip-running-shoes",
+          "daily_benefit": "立即提升日常跑图与探索机动性，无需建厂或消耗额外材料，马上就能感受到移动手感改善。",
+          "investment_and_risk": "几乎零投入与零风险；直接佩戴即可验证效果。",
+          "bypassed_steps": [
+            "已通过探索直接拿到现成「疾跑鞋」，省去继续刷遗迹或专门寻找饰品的步骤"
+          ],
+          "remaining_dependencies": []
+        },
+        {
+          "route_id": "craft-shield",
+          "daily_benefit": "立刻补齐下矿和探索时的格挡保命手段，大幅降低遭遇怪物偷袭时的翻车风险（且整合包改版配方门槛更亲民）。",
+          "investment_and_risk": "低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。 材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 4 个），不可同时做完，需二选一或补料。",
+          "bypassed_steps": [
+            "遵循当前整合包数据包覆盖配方（无需按原版旧配方多耗材料）",
+            "随身现货已覆盖全部必需材料，无需外出额外采集"
+          ],
+          "remaining_dependencies": [
+            "找到工作台直接合成并装备/使用",
+            "材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 4 个），不可同时做完，需二选一或补料。"
+          ]
+        },
+        {
+          "route_id": "organize-food-supply",
+          "daily_benefit": "立刻提升下矿和探索续航，不用在野外频繁停下来补低饱食度食物。",
+          "investment_and_risk": "零成本、低风险，马上可完成；当前只够短途补给，长期仍需补做更多食物。",
+          "bypassed_steps": [
+            "随身已有现成高饱食度食物，省去先找食材再烹煮的准备时间"
+          ],
+          "remaining_dependencies": [
+            "将食物放进顺手的快捷栏并检查工具耐久"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "立即打开装备或饰品栏，把背包里的「疾跑鞋」穿戴上并实地测试效果。",
+      "unknown_uncertainties_stated": [
+        "部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。",
+        "部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。",
+        "历史游玩频率记录仅作客观背景，不会据此推断你偏好建厂或特定玩法。",
+        "未打开的战利品箱内容按可见性规则保持未知（不猜测，也不当成 0）。",
+        "当前周边未观测到可用的电力网络（FE）或能量线缆，通电类机器尚未就绪。",
+        "当前周边未观测到水车、手摇曲柄或传动轴等旋转应力源，机械动力机器无法直接运行。"
+      ],
+      "reply_zh": "结合你当前已核实的随身物品与箱子记录，我整理了下面几条可选路线（按日常游玩体验收益优先）：\n已按你本次 30 分钟的时间上限筛选，优先给出能在时限内收尾、直接改善日常体验的路线。\n\n1. 【日常收益】立即提升日常跑图与探索机动性，无需建厂或消耗额外材料，马上就能感受到移动手感改善。\n   路线：先穿戴现成饰品「疾跑鞋」（预计约 2 分钟）\n   投入与风险：几乎零投入与零风险；直接佩戴即可验证效果。\n   已省去步骤：已通过探索直接拿到现成「疾跑鞋」，省去继续刷遗迹或专门寻找饰品的步骤\n   立即可验证一步：立即打开装备或饰品栏，把背包里的「疾跑鞋」穿戴上并实地测试效果。\n2. 【日常收益】立刻补齐下矿和探索时的格挡保命手段，大幅降低遭遇怪物偷袭时的翻车风险（且整合包改版配方门槛更亲民）。\n   路线：立即合成改版「盾牌」（预计约 5 分钟）\n   投入与风险：低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。 材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 4 个），不可同时做完，需二选一或补料。\n   已省去步骤：遵循当前整合包数据包覆盖配方（无需按原版旧配方多耗材料）；随身现货已覆盖全部必需材料，无需外出额外采集\n   仍需依赖：找到工作台直接合成并装备/使用；材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 4 个），不可同时做完，需二选一或补料。\n   立即可验证一步：打开工作台按当前已加载配方合成「盾牌」，合成后直接装备或试用。\n3. 【日常收益】立刻提升下矿和探索续航，不用在野外频繁停下来补低饱食度食物。\n   路线：整理高饱食度食物补给（「炖牛肉」）（预计约 3 分钟）\n   投入与风险：零成本、低风险，马上可完成；当前只够短途补给，长期仍需补做更多食物。\n   已省去步骤：随身已有现成高饱食度食物，省去先找食材再烹煮的准备时间\n   仍需依赖：将食物放进顺手的快捷栏并检查工具耐久\n   立即可验证一步：把背包里的「炖牛肉」移到快捷栏，检查当前装备与火把是否够一趟短途探索。\n\n待确认与未知边界：\n- 部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。\n- 部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。\n- 历史游玩频率记录仅作客观背景，不会据此推断你偏好建厂或特定玩法。\n- 未打开的战利品箱内容按可见性规则保持未知（不猜测，也不当成 0）。\n\n以上仅为候选建议，尚未保存为你的目标。直接告诉我“选第几个”，或者说说你的偏好与时间限制，确认后我再记下来。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 1,
+      "token_usage": {
+        "prompt_tokens": 2581,
+        "completion_tokens": 762,
+        "total_tokens": 3343
+      }
+    }
+  ]
+}

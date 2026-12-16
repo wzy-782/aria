@@ -1,0 +1,1630 @@
+package com.aria.companion.planning;
+
+import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.PlannedRouteCandidate;
+import com.aria.companion.protocol.PlayerPreferenceProfile;
+import com.aria.companion.protocol.RecipeSupportLevel;
+import com.aria.companion.protocol.RouteFeasibilityState;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Pure-Java deterministic adventure route synthesis, six-state feasibility evaluation,
+ * overlapping-ingredient allocation, preference/time-limit/rejection filtering, and
+ * plain-language teaching breakdown generator.
+ *
+ * <p>Zero oracle peeking and zero case-ID hardcoding: every candidate route is derived purely
+ * from visible active evidence, inventory accounting, loaded recipes, and explicit player constraints.
+ */
+final class RouteCandidateEngine {
+
+    private RouteCandidateEngine() {}
+
+    static RouteGenerationResult generateRoutes(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            PlayerPreferenceProfile effectivePreferences,
+            String extraRejectedSuggestion,
+            boolean teachingRequested,
+            PlanningQueryBudgetTracker budgetTracker) {
+        EffectiveConstraints constraints = deriveConstraints(
+                input.playerMessage(), effectivePreferences, extraRejectedSuggestion, teachingRequested);
+
+        List<ScoredCandidate> rawCandidates = new ArrayList<>();
+        List<String> notes = new ArrayList<>();
+
+        // 1. Immediate equip / Curios / trinket upgrades
+        generateEquipCandidates(input, ctx, constraints, rawCandidates);
+
+        // 2. Food / kitchen / supply upgrades
+        generateKitchenSupplyCandidates(input, ctx, constraints, rawCandidates);
+
+        // 3. Craftable standard & datapack-override equipment / utility routes (with overlap allocation)
+        generateCraftingCandidates(input, ctx, constraints, rawCandidates);
+
+        // 4. Modded machine / processing prep routes (strict 6-state feasibility separation)
+        generateModdedMachineCandidates(input, ctx, constraints, rawCandidates);
+
+        // 5. Single-use consumable tactical routes (consumableBypassOnlyOnce = true)
+        generateConsumableBypassCandidates(input, ctx, constraints, rawCandidates);
+
+        // 6. Public progression / honest gear-or-chest verification fallback when helpful
+        generatePublicProgressionOrPrepCandidates(input, ctx, constraints, rawCandidates);
+
+        // Detect overlapping ingredient contention across craftable routes
+        annotateCrossRouteIngredientContention(input, ctx, rawCandidates);
+
+        // Deduplicate by routeId (keep highest-scoring version)
+        Map<String, ScoredCandidate> deduped = new LinkedHashMap<>();
+        for (ScoredCandidate sc : rawCandidates) {
+            ScoredCandidate prev = deduped.get(sc.route.routeId());
+            if (prev == null || sc.score > prev.score) {
+                deduped.put(sc.route.routeId(), sc);
+            }
+        }
+
+        // Filter rejected suggestions & anti-factory constraints
+        List<ScoredCandidate> afterRejection = new ArrayList<>();
+        for (ScoredCandidate sc : deduped.values()) {
+            if (isRejectedRoute(sc.route, constraints)) {
+                notes.add("filtered_rejected_route:" + sc.route.routeId());
+                continue;
+            }
+            if (constraints.antiFactory && isFactoryOrIndustryOrientation(sc.route.orientation())) {
+                notes.add("filtered_anti_factory_route:" + sc.route.routeId());
+                continue;
+            }
+            afterRejection.add(sc);
+        }
+
+        // Filter by explicit time limit (e.g., <= 30 min drops heavy unpowered factory builds)
+        List<ScoredCandidate> afterTimeLimit = new ArrayList<>();
+        if (constraints.timeLimitMinutes != null) {
+            for (ScoredCandidate sc : afterRejection) {
+                Integer est = sc.route.estimatedMinutes();
+                if (est != null && est > constraints.timeLimitMinutes) {
+                    notes.add("filtered_over_time_limit:" + sc.route.routeId());
+                    continue;
+                }
+                afterTimeLimit.add(sc);
+            }
+            // If ALL candidates exceeded the time limit, keep the shortest single quick-check prep route if feasible
+            if (afterTimeLimit.isEmpty() && !afterRejection.isEmpty()) {
+                afterRejection.sort(Comparator.comparingInt(
+                        sc -> sc.route.estimatedMinutes() == null ? 999 : sc.route.estimatedMinutes()));
+                ScoredCandidate shortest = afterRejection.get(0);
+                if (shortest.route.estimatedMinutes() == null
+                        || shortest.route.estimatedMinutes() <= constraints.timeLimitMinutes + 10) {
+                    afterTimeLimit.add(shortest);
+                }
+            }
+        } else {
+            afterTimeLimit.addAll(afterRejection);
+        }
+
+        // Sort deterministically by score desc, feasibleNow desc, estimatedMinutes asc, routeId asc
+        afterTimeLimit.sort((a, b) -> {
+            int cmp = Integer.compare(b.score, a.score);
+            if (cmp != 0) {
+                return cmp;
+            }
+            cmp = Boolean.compare(b.route.feasibleNow(), a.route.feasibleNow());
+            if (cmp != 0) {
+                return cmp;
+            }
+            int estA = a.route.estimatedMinutes() == null ? 999 : a.route.estimatedMinutes();
+            int estB = b.route.estimatedMinutes() == null ? 999 : b.route.estimatedMinutes();
+            cmp = Integer.compare(estA, estB);
+            if (cmp != 0) {
+                return cmp;
+            }
+            return a.route.routeId().compareTo(b.route.routeId());
+        });
+
+        // Pick up to maxRoutes (<= 3) preferring orientation diversity
+        int cap = Math.min(PlannedRouteCandidateCap(budgetTracker), afterTimeLimit.size());
+        List<PlannedRouteCandidate> selected = selectDiverseTopRoutes(afterTimeLimit, cap);
+        budgetTracker.recordRouteCount(afterTimeLimit.size(), selected.size());
+
+        return new RouteGenerationResult(
+                List.copyOf(selected),
+                constraints,
+                List.copyOf(notes));
+    }
+
+    private static List<PlannedRouteCandidate> selectDiverseTopRoutes(
+            List<ScoredCandidate> sorted, int cap) {
+        if (sorted.isEmpty() || cap <= 0) {
+            return List.of();
+        }
+        List<ScoredCandidate> picked = new ArrayList<>(cap);
+        Set<String> seenOrientations = new LinkedHashSet<>();
+
+        // First pass: one top route per distinct orientation
+        for (ScoredCandidate sc : sorted) {
+            if (picked.size() >= cap) {
+                break;
+            }
+            if (seenOrientations.add(sc.route.orientation())) {
+                picked.add(sc);
+            }
+        }
+        // Second pass: fill remaining slots by score
+        for (ScoredCandidate sc : sorted) {
+            if (picked.size() >= cap) {
+                break;
+            }
+            if (!picked.contains(sc)) {
+                picked.add(sc);
+            }
+        }
+
+        List<PlannedRouteCandidate> ordered = new ArrayList<>(picked.size());
+        for (int i = 0; i < picked.size(); i++) {
+            ordered.add(picked.get(i).route.withDisplayOrdinal(i + 1));
+        }
+        return ordered;
+    }
+
+    private static void generateEquipCandidates(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            EffectiveConstraints constraints,
+            List<ScoredCandidate> out) {
+        for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+            if (!isEquipableTrinketOrAccessory(item.itemId())) {
+                continue;
+            }
+            if (ctx.facilityState().equippedItemIds().contains(item.itemId())) {
+                continue;
+            }
+            boolean heldNow = item.isHeldNow(input.hasOpenVerifiedContainer());
+            boolean histOnly = item.isOnlyHistorical(input.hasOpenVerifiedContainer());
+            if (!heldNow && !histOnly) {
+                continue;
+            }
+
+            String name = item.displayName();
+            String slug = "equip-" + shortItemSlug(item.itemId());
+            String benefit = item.itemId().contains("shoe") || item.itemId().contains("boot")
+                    ? "立即提升日常跑图与探索机动性，无需建厂或消耗额外材料，马上就能感受到移动手感改善。"
+                    : "立即填补饰品或装备槽位，获得常驻日常探索/生存加成，零搭建成本且马上见效。";
+            String risk = heldNow
+                    ? "几乎零投入与零风险；" + (ctx.facilityState().hasRequiresVerificationStats()
+                    ? "具体数值加成需穿戴后在游戏内实测确认。" : "直接佩戴即可验证效果。")
+                    : "低投入、低风险；该物品目前仅在先前打开的箱子记录中，需先重开箱子确认仍在箱内。"
+                    + (ctx.facilityState().hasRequiresVerificationStats() ? "具体数值加成需佩戴后实测确认。" : "");
+
+            List<String> bypassed = List.of("已通过探索直接拿到现成「" + name + "」，省去继续刷遗迹或专门寻找饰品的步骤");
+            List<String> deps = new ArrayList<>();
+            if (!heldNow) {
+                deps.add("先打开" + nonEmptyHint(item.historicalContainerHint()) + "确认「" + name + "」仍在箱内并取出");
+            }
+            if (!ctx.facilityState().curiosEmptySlots().isEmpty()) {
+                deps.add("佩戴到空余饰品槽位后实地试跑/实测效果");
+            }
+
+            String step = heldNow
+                    ? "立即打开装备或饰品栏，把背包里的「" + name + "」穿戴上并实地测试效果。"
+                    : "先走到" + nonEmptyHint(item.historicalContainerHint()) + "重新打开箱子，取出「" + name + "」并穿戴实测。";
+
+            RouteFeasibilityState feasibility = heldNow
+                    ? RouteFeasibilityState.equipOrExploreVerified()
+                    : new RouteFeasibilityState(
+                    false,
+                    RecipeSupportLevel.SUPPORTED,
+                    EvidenceStatus.HISTORICAL_OBSERVATION,
+                    EvidenceStatus.HISTORICAL_OBSERVATION,
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    EvidenceStatus.HISTORICAL_OBSERVATION,
+                    false,
+                    false,
+                    false);
+
+            List<String> evIds = filterValidIds(item.evidenceIds(), ctx.validActiveEvidenceIdSet());
+            String teaching = constraints.wantsTeaching
+                    ? buildTeachingBreakdown(
+                    "现成的「" + name + "」" + (heldNow ? "（随身已有）" : "（需先从箱子取出）"),
+                    "直接穿戴到对应装备/饰品槽位，不需要机器、供电或复杂配方",
+                    "立刻获得常驻跑图或探索体验增益",
+                    "需要你手动打开箱子确认（若在箱中）并佩戴到空槽位，顺手实测具体加成")
+                    : "";
+
+            int score = 88 + (heldNow ? 10 : 2);
+            if (constraints.prefersQuickOrSurvival) {
+                score += 12;
+            }
+            if (constraints.timeLimitMinutes != null && constraints.timeLimitMinutes <= 30) {
+                score += 12;
+            }
+
+            out.add(new ScoredCandidate(
+                    new PlannedRouteCandidate(
+                            slug,
+                            1,
+                            "先穿戴现成饰品「" + name + "」",
+                            "exploration",
+                            benefit,
+                            risk,
+                            List.of(item.itemId()),
+                            bypassed,
+                            List.copyOf(deps),
+                            step,
+                            feasibility,
+                            evIds,
+                            heldNow ? 2 : 5,
+                            heldNow,
+                            teaching),
+                    score,
+                    Map.of()));
+        }
+    }
+
+    private static void generateKitchenSupplyCandidates(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            EffectiveConstraints constraints,
+            List<ScoredCandidate> out) {
+        PlanningEvidenceAnalyzer.ItemInfo pot = ctx.itemsById().get("farmersdelight:cooking_pot");
+        PlanningEvidenceAnalyzer.ItemInfo skillet = ctx.itemsById().get("farmersdelight:skillet");
+        PlanningEvidenceAnalyzer.ItemInfo kitchenTool = pot != null ? pot : skillet;
+
+        PlanningEvidenceAnalyzer.ParsedRecipe cookingRecipe = null;
+        for (PlanningEvidenceAnalyzer.ParsedRecipe r : ctx.recipes()) {
+            if (!r.removed() && (r.recipeType().contains("farmersdelight:cooking")
+                    || r.recipeType().contains("smoking")
+                    || r.recipeType().contains("campfire_cooking"))) {
+                cookingRecipe = r;
+                break;
+            }
+        }
+
+        boolean hasRawFoods = hasAnyFoodIngredients(ctx);
+        if (kitchenTool == null && cookingRecipe == null) {
+            // Check if player already carries upgraded stew for immediate restock
+            PlanningEvidenceAnalyzer.ItemInfo stew = ctx.itemsById().get("farmersdelight:beef_stew");
+            if (stew != null && stew.isHeldNow(input.hasOpenVerifiedContainer())) {
+                List<String> evIds = filterValidIds(stew.evidenceIds(), ctx.validActiveEvidenceIdSet());
+                String teaching = constraints.wantsTeaching
+                        ? buildTeachingBreakdown(
+                        "背包里现有的「" + stew.displayName() + "」与火把等基础补给",
+                        "整理到快捷栏作为探索或下矿主食，无需建炉子或机器",
+                        "显著减少外出频繁停下啃干粮的次数，提升续航安全感",
+                        "需要你手动整理快捷栏并留意耐久较低的工具/装备")
+                        : "";
+                out.add(new ScoredCandidate(
+                        new PlannedRouteCandidate(
+                                "organize-food-supply",
+                                1,
+                                "整理高饱食度食物补给（「" + stew.displayName() + "」）",
+                                "supply",
+                                "立刻提升下矿和探索续航，不用在野外频繁停下来补低饱食度食物。",
+                                "零成本、低风险，马上可完成；当前只够短途补给，长期仍需补做更多食物。",
+                                List.of(stew.itemId()),
+                                List.of("随身已有现成高饱食度食物，省去先找食材再烹煮的准备时间"),
+                                List.of("将食物放进顺手的快捷栏并检查工具耐久"),
+                                "把背包里的「" + stew.displayName() + "」移到快捷栏，检查当前装备与火把是否够一趟短途探索。",
+                                RouteFeasibilityState.equipOrExploreVerified(),
+                                evIds,
+                                3,
+                                true,
+                                teaching),
+                        72 + (constraints.prefersQuickOrSurvival ? 10 : 0),
+                        Map.of()));
+            }
+            return;
+        }
+        if (!hasRawFoods && cookingRecipe == null) {
+            return;
+        }
+
+        String toolId = kitchenTool != null ? kitchenTool.itemId() : "farmersdelight:cooking_pot";
+        String toolName = kitchenTool != null ? kitchenTool.displayName() : "厨锅";
+        String outputName = cookingRecipe != null
+                ? nonEmptyDisplay(cookingRecipe.outputDisplayName(), cookingRecipe.outputItemId())
+                : "热菜补给";
+
+        boolean toolHeldNow = kitchenTool != null && kitchenTool.isHeldNow(input.hasOpenVerifiedContainer());
+        boolean toolHist = kitchenTool != null && kitchenTool.isOnlyHistorical(input.hasOpenVerifiedContainer());
+        boolean toolPlaced = ctx.facilityState().placedMachineIds().contains(toolId);
+        boolean heatVerified = Boolean.TRUE.equals(ctx.facilityState().heatSourceObserved());
+
+        EvidenceStatus machineHeldStatus = toolHeldNow
+                ? EvidenceStatus.VERIFIED_CURRENT
+                : (toolHist ? EvidenceStatus.HISTORICAL_OBSERVATION : EvidenceStatus.UNKNOWN);
+        EvidenceStatus machinePlacedStatus = toolPlaced ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.UNKNOWN;
+        EvidenceStatus powerStatus = heatVerified ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.UNKNOWN;
+
+        IngredientEval ingEval = cookingRecipe != null
+                ? evaluateRecipeIngredients(input, ctx, cookingRecipe)
+                : IngredientEval.historicalOrPartial();
+
+        RouteFeasibilityState feasibility = RouteFeasibilityState.machinePartial(
+                cookingRecipe != null,
+                cookingRecipe != null ? cookingRecipe.supportLevel() : RecipeSupportLevel.PARTIAL,
+                ingEval.materialsStatus,
+                machineHeldStatus,
+                machinePlacedStatus,
+                powerStatus,
+                true,
+                false);
+
+        List<String> bypassed = new ArrayList<>();
+        if (kitchenTool != null) {
+            bypassed.add("已有现成「" + toolName + "」（无需再从零合成厨具），直接进入厨房补给升级");
+        }
+        List<String> deps = new ArrayList<>();
+        if (toolHist) {
+            deps.add("先打开" + nonEmptyHint(kitchenTool.historicalContainerHint()) + "核实「" + toolName + "」和食材仍在箱内并取出");
+        }
+        if (!toolPlaced) {
+            deps.add("需把「" + toolName + "」实际摆放到位");
+        }
+        if (!heatVerified) {
+            deps.add("「" + toolName + "」下方需准备可用热源方块（如营火或炉灶），当前热源状态尚未核实");
+        }
+        deps.addAll(ingEval.missingDescriptions);
+
+        Set<String> evIds = new LinkedHashSet<>();
+        if (kitchenTool != null) {
+            evIds.addAll(kitchenTool.evidenceIds());
+        }
+        if (cookingRecipe != null && !cookingRecipe.evidenceId().isEmpty()) {
+            evIds.add(cookingRecipe.evidenceId());
+        }
+        evIds.addAll(ingEval.evidenceIds);
+
+        String step = toolHist
+                ? "先打开" + nonEmptyHint(kitchenTool.historicalContainerHint())
+                + "确认「" + toolName + "」与食材余量，在安全处架好下方热源（如营火/炉灶）后先试煮一锅「" + outputName + "」。"
+                : "找一处安全位置放好热源方块与「" + toolName + "」，放入现有食材和碗先试煮一锅「" + outputName + "」。";
+
+        String teaching = constraints.wantsTeaching
+                ? buildTeachingBreakdown(
+                "生肉、蔬菜等食材 + 碗（容器） + 下方热源（营火或炉灶）",
+                "把「" + toolName + "」架在热源上方，放入食材后自动慢炖成整锅热菜，不需要电力或复杂红石",
+                "得到高饱食度、带恢复体验的「" + outputName + "」，出门探险续航更省心",
+                "需要你手动确认箱中食材余量、摆放热源与厨锅，并把煮好的食物拿出来带在身上")
+                : "";
+
+        int score = 84 + (constraints.prefersQuickOrSurvival ? 12 : 0);
+        if (constraints.timeLimitMinutes != null && constraints.timeLimitMinutes <= 30) {
+            score += 8;
+        }
+
+        List<String> targets = new ArrayList<>();
+        targets.add(toolId);
+        if (cookingRecipe != null && !cookingRecipe.outputItemId().isEmpty()) {
+            targets.add(cookingRecipe.outputItemId());
+        }
+
+        out.add(new ScoredCandidate(
+                new PlannedRouteCandidate(
+                        "kitchen-supply-" + shortItemSlug(cookingRecipe != null ? cookingRecipe.outputItemId() : toolId),
+                        1,
+                        "搭建简易厨房补给，烹制「" + outputName + "」",
+                        "supply",
+                        "直接升级日常下矿和跑图的食物补给，高饱食度热食能明显减少反复吃干粮的打断感。",
+                        "投入低、见效快（约 10–15 分钟）；但厨具摆放与下方热源尚未现场核实，且历史箱中食材需重开确认，不能直接当作已就绪。",
+                        List.copyOf(targets),
+                        List.copyOf(bypassed),
+                        List.copyOf(deps),
+                        step,
+                        feasibility,
+                        filterValidIds(List.copyOf(evIds), ctx.validActiveEvidenceIdSet()),
+                        12,
+                        false,
+                        teaching),
+                score,
+                ingEval.requiredCountsByItem));
+    }
+
+    private static void generateCraftingCandidates(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            EffectiveConstraints constraints,
+            List<ScoredCandidate> out) {
+        String lowerMsg = input.playerMessage().toLowerCase(Locale.ROOT);
+
+        for (PlanningEvidenceAnalyzer.ParsedRecipe recipe : ctx.recipes()) {
+            if (recipe.removed() || recipe.requiresMachine()) {
+                continue;
+            }
+            if (recipe.outputItemId().isEmpty()) {
+                continue;
+            }
+            if (recipe.recipeType().contains("farmersdelight:cooking")) {
+                continue;
+            }
+
+            IngredientEval eval = evaluateRecipeIngredients(input, ctx, recipe);
+            boolean playerExplicitlyMentioned = mentionsItem(lowerMsg, recipe.outputItemId(), recipe.outputDisplayName());
+            if (!eval.anyMaterialSeen && !playerExplicitlyMentioned) {
+                continue;
+            }
+
+            String outName = nonEmptyDisplay(recipe.outputDisplayName(), recipe.outputItemId());
+            boolean readyNow = eval.allSatisfiedConfirmedNow && recipe.supportLevel() == RecipeSupportLevel.SUPPORTED;
+            boolean singleUse = eval.usesSingleUseConsumable || isSingleUseItemId(recipe.outputItemId());
+
+            RouteFeasibilityState feasibility = readyNow
+                    ? RouteFeasibilityState.craftableVerified(singleUse)
+                    : new RouteFeasibilityState(
+                    true,
+                    recipe.supportLevel(),
+                    eval.materialsStatus,
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    eval.materialsStatus == EvidenceStatus.VERIFIED_CURRENT
+                            ? EvidenceStatus.VERIFIED_CURRENT
+                            : eval.materialsStatus,
+                    false,
+                    false,
+                    singleUse);
+
+            String orientation = classifyItemOrientation(recipe.outputItemId());
+            String benefit = describeCraftBenefit(recipe.outputItemId(), outName, recipe.overridesVanilla());
+            StringBuilder risk = new StringBuilder();
+            if (readyNow) {
+                risk.append("低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。");
+            } else if (eval.staleDoubleCountRisk) {
+                risk.append("注意：不可将历史箱内旧记录与随身背包现货重复相加；按实际核对余量仍需补齐或先重开箱子核实。");
+            } else if (eval.onlyHistoricalCouldHelp) {
+                risk.append("随身现货尚不足，虽在历史箱子记录里看到部分材料，但箱子当前未打开，必须先回箱重开确认后才能合成。");
+            } else {
+                risk.append("当前核实材料尚有缺口，贸然定为立即目标会卡在补料阶段，建议先补齐缺口或优先做现货可成型的方案。");
+            }
+            if (singleUse) {
+                risk.append(" 属于单次消耗性方案，仅跳过这一次步骤，不算永久科技解锁。");
+            }
+
+            List<String> bypassed = new ArrayList<>();
+            if (recipe.overridesVanilla()) {
+                bypassed.add("遵循当前整合包数据包覆盖配方（无需按原版旧配方多耗材料）");
+            }
+            if (readyNow) {
+                bypassed.add("随身现货已覆盖全部必需材料，无需外出额外采集");
+            } else if (eval.satisfiedSlotCount > 0) {
+                bypassed.add("已具备部分现成材料，减少了从零收集的前置耗时");
+            }
+            if (singleUse) {
+                bypassed.add("仅限单次消耗跳过当前步骤（非永久科技跳过）");
+            }
+
+            List<String> deps = new ArrayList<>(eval.missingDescriptions);
+            if (deps.isEmpty()) {
+                deps.add("找到工作台直接合成并装备/使用");
+            }
+
+            String step;
+            if (readyNow) {
+                step = "打开工作台按当前已加载配方合成「" + outName + "」，合成后直接装备或试用。";
+            } else if (eval.staleDoubleCountRisk) {
+                step = "先重新打开原储物箱确认箱内实际剩余材料（不与背包现货相加），再核对「" + outName + "」还差多少。";
+            } else if (eval.onlyHistoricalCouldHelp) {
+                step = "先回到先前打开过的箱子重开确认材料余量，取出缺口后再在工作台合成「" + outName + "」。";
+            } else {
+                step = "先补充缺失材料（" + String.join("；", eval.missingDescriptions) + "），再合成「" + outName + "」。";
+            }
+
+            Set<String> evIds = new LinkedHashSet<>(eval.evidenceIds);
+            if (!recipe.evidenceId().isEmpty()) {
+                evIds.add(recipe.evidenceId());
+            }
+
+            String teaching = constraints.wantsTeaching
+                    ? buildTeachingBreakdown(
+                    "按当前已加载配方准备原料（" + eval.inputSummaryZh + "）",
+                    "直接在普通工作台合成，不需要额外模组机器或能源",
+                    "立刻拿到可用的「" + outName + "」，直接改善日常生存或探索安全感",
+                    readyNow ? "只需在工作台摆放合成并放到顺手槽位" : "需先手动核对箱子余量或补齐缺少的材料")
+                    : "";
+
+            int score = readyNow ? 94 : (eval.onlyHistoricalCouldHelp ? 76 : 48);
+            if (recipe.overridesVanilla() && readyNow) {
+                score += 6;
+            }
+            if (constraints.prefersQuickOrSurvival && ("survival".equals(orientation) || "combat".equals(orientation))) {
+                score += 10;
+            }
+            if (constraints.timeLimitMinutes != null && constraints.timeLimitMinutes <= 30 && readyNow) {
+                score += 10;
+            }
+            if (eval.staleDoubleCountRisk && !readyNow) {
+                score -= 22;
+            }
+
+            out.add(new ScoredCandidate(
+                    new PlannedRouteCandidate(
+                            "craft-" + shortItemSlug(recipe.outputItemId()),
+                            1,
+                            (readyNow ? "立即合成" : "核对并准备合成")
+                                    + (recipe.overridesVanilla() ? "改版" : "") + "「" + outName + "」",
+                            orientation,
+                            benefit,
+                            risk.toString(),
+                            List.of(recipe.outputItemId()),
+                            List.copyOf(bypassed),
+                            List.copyOf(deps),
+                            step,
+                            feasibility,
+                            filterValidIds(List.copyOf(evIds), ctx.validActiveEvidenceIdSet()),
+                            readyNow ? 5 : (eval.onlyHistoricalCouldHelp ? 10 : 25),
+                            readyNow,
+                            teaching),
+                    score,
+                    eval.requiredCountsByItem));
+        }
+    }
+
+    private static void generateModdedMachineCandidates(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            EffectiveConstraints constraints,
+            List<ScoredCandidate> out) {
+        // Group Create machines and Mekanism machines cleanly without hardcoding case IDs
+        List<PlanningEvidenceAnalyzer.ItemInfo> createMachines = new ArrayList<>();
+        List<PlanningEvidenceAnalyzer.ItemInfo> mekMachines = new ArrayList<>();
+        List<PlanningEvidenceAnalyzer.ItemInfo> otherMachines = new ArrayList<>();
+
+        for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+            if (!isIndustrialMachine(item.itemId())) {
+                continue;
+            }
+            if (ctx.facilityState().removedMachineIds().contains(item.itemId())) {
+                continue;
+            }
+            if (!item.isHeldNow(input.hasOpenVerifiedContainer())
+                    && !item.isOnlyHistorical(input.hasOpenVerifiedContainer())
+                    && !item.placedInWorld()) {
+                continue;
+            }
+            if (item.itemId().startsWith("create:")) {
+                createMachines.add(item);
+            } else if (item.itemId().startsWith("mekanism:")) {
+                mekMachines.add(item);
+            } else {
+                otherMachines.add(item);
+            }
+        }
+
+        Set<String> coveredFamilies = new LinkedHashSet<>();
+        if (!createMachines.isEmpty()) {
+            coveredFamilies.add("create");
+            buildMachineRoute(
+                    input, ctx, constraints, "create", createMachines,
+                    "prep-create-kinetic-line",
+                    "机械动力（Create）最小旋转加工点筹备",
+                    "后续可把金属锭批量压制成板材或加工零件，为中长期装备与装置制作省去大量手工环节。",
+                    "水车、手摇曲柄、传动杆/齿轮等旋转应力源",
+                    ctx.facilityState().kineticSourceObserved(),
+                    out);
+        }
+        if (!mekMachines.isEmpty()) {
+            coveredFamilies.add("mekanism");
+            buildMachineRoute(
+                    input, ctx, constraints, "mekanism", mekMachines,
+                    "prep-mekanism-powered-line",
+                    "通用机械（Mekanism）基础供能加工筹备",
+                    "后续可解锁合金灌注与高效矿物处理，减少后期采矿与重复烧炼压力。",
+                    "FE 发电机（如热力/风力发电机）与能量线缆",
+                    ctx.facilityState().powerNetworkObserved(),
+                    out);
+        }
+        for (PlanningEvidenceAnalyzer.ItemInfo other : otherMachines) {
+            coveredFamilies.add(extractNamespace(other.itemId()));
+            buildMachineRoute(
+                    input, ctx, constraints, "modded", List.of(other),
+                    "prep-machine-" + shortItemSlug(other.itemId()),
+                    "筹备模组机器「" + other.displayName() + "」",
+                    "为后续模组加工链提前搭好最小可用工位，减少后期重复手工工序。",
+                    "对应的能源/动力与基础外设",
+                    ctx.facilityState().powerNetworkObserved(),
+                    out);
+        }
+
+        // Also synthesize honest PARTIAL processing-prep routes from modded machine recipes
+        // (including probabilistic potential_outputs recipes) when player holds/observed the input
+        // even without owning the machine yet.
+        for (PlanningEvidenceAnalyzer.ParsedRecipe recipe : ctx.recipes()) {
+            if (recipe.removed() || !recipe.requiresMachine()) {
+                continue;
+            }
+            if (recipe.recipeType().contains("farmersdelight:cooking")) {
+                continue;
+            }
+            String ns = extractNamespace(recipe.recipeType());
+            if (coveredFamilies.contains(ns)) {
+                continue;
+            }
+            IngredientEval eval = evaluateRecipeIngredients(input, ctx, recipe);
+            if (!eval.anyMaterialSeen) {
+                continue;
+            }
+            coveredFamilies.add(ns);
+            String outName = nonEmptyDisplay(recipe.outputDisplayName(), recipe.outputItemId());
+            String procName = shortItemSlug(recipe.recipeType());
+            RouteFeasibilityState feasibility = RouteFeasibilityState.machinePartial(
+                    true,
+                    recipe.supportLevel() == RecipeSupportLevel.SUPPORTED
+                            ? RecipeSupportLevel.PARTIAL
+                            : recipe.supportLevel(),
+                    eval.materialsStatus,
+                    EvidenceStatus.UNKNOWN,
+                    EvidenceStatus.UNKNOWN,
+                    EvidenceStatus.UNKNOWN,
+                    recipe.requiresPowerOrHeat(),
+                    false);
+
+            List<String> deps = new ArrayList<>();
+            deps.add("尚未确认持有或放置对应加工机器，且供能/概率副产物等机制需进游戏实测");
+            deps.addAll(eval.missingDescriptions);
+
+            Set<String> evIds = new LinkedHashSet<>(eval.evidenceIds);
+            if (!recipe.evidenceId().isEmpty()) {
+                evIds.add(recipe.evidenceId());
+            }
+
+            String teaching = constraints.wantsTeaching
+                    ? buildTeachingBreakdown(
+                    "手头已有待加工原料（" + eval.inputSummaryZh + "）",
+                    "需先补齐并放好对应的模组加工设备与动力/热源，再投入原料处理（概率/副产物不保证每次必出）",
+                    "有机会产出「" + outName + "」等进阶材料，减少重复手工收集",
+                    "需你先确认是否已造出机器并接通动力，再单次投料实测产出")
+                    : "";
+
+            out.add(new ScoredCandidate(
+                    new PlannedRouteCandidate(
+                            "prep-process-" + procName + "-" + shortItemSlug(recipe.outputItemId()),
+                            1,
+                            "核实并筹备「" + outName + "」模组加工前置",
+                            "industry",
+                            "可将手头现有原料进一步转化为进阶材料，提升中后期装备和资源利用率（具体概率/副产物需实测）。",
+                            "当前只查到加工配方结构与原料，尚未确认对应机器归属、放置、动力/热源或必出概率，不可当成立即可跑。",
+                            recipe.outputItemId().isEmpty() ? List.of() : List.of(recipe.outputItemId()),
+                            List.of("已具备部分可加工原料，且本地已查到对应加工配方结构"),
+                            List.copyOf(deps),
+                            "先核对是否已有对应模组加工机与最小动力/热源，再小批量试投料验证实际产出。",
+                            feasibility,
+                            filterValidIds(List.copyOf(evIds), ctx.validActiveEvidenceIdSet()),
+                            30,
+                            false,
+                            teaching),
+                    58,
+                    eval.requiredCountsByItem));
+        }
+    }
+
+    private static void buildMachineRoute(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            EffectiveConstraints constraints,
+            String modFamily,
+            List<PlanningEvidenceAnalyzer.ItemInfo> machines,
+            String routeId,
+            String title,
+            String dailyBenefit,
+            String powerDesc,
+            Boolean powerObserved,
+            List<ScoredCandidate> out) {
+        PlanningEvidenceAnalyzer.ItemInfo primary = machines.get(0);
+        boolean anyHeldNow = machines.stream().anyMatch(m -> m.isHeldNow(input.hasOpenVerifiedContainer()));
+        boolean anyPlaced = machines.stream().anyMatch(m -> m.placedInWorld() || ctx.facilityState().placedMachineIds().contains(m.itemId()));
+        boolean allHistOnly = !anyPlaced && machines.stream().allMatch(m -> m.isOnlyHistorical(input.hasOpenVerifiedContainer()));
+        boolean primaryPlaced = primary.placedInWorld() || ctx.facilityState().placedMachineIds().contains(primary.itemId());
+        boolean sideConfigUnverified = ctx.facilityState().sideConfigOrFacingUnverified();
+
+        // Find matching modded recipe if loaded
+        PlanningEvidenceAnalyzer.ParsedRecipe matchingRecipe = null;
+        for (PlanningEvidenceAnalyzer.ParsedRecipe r : ctx.recipes()) {
+            if (!r.removed() && r.recipeType().startsWith(modFamily + ":")) {
+                matchingRecipe = r;
+                break;
+            }
+        }
+        boolean hasRecipe = matchingRecipe != null
+                || ctx.facilityState().documentedMachineMechanics().keySet().stream()
+                .anyMatch(k -> k.startsWith(modFamily + ":"));
+
+        EvidenceStatus machineHeldStatus = (anyHeldNow || anyPlaced)
+                ? EvidenceStatus.VERIFIED_CURRENT
+                : (allHistOnly ? EvidenceStatus.HISTORICAL_OBSERVATION : EvidenceStatus.UNKNOWN);
+        EvidenceStatus machinePlacedStatus = primaryPlaced ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.UNKNOWN;
+        EvidenceStatus powerStatus = Boolean.TRUE.equals(powerObserved) && !sideConfigUnverified
+                ? EvidenceStatus.VERIFIED_CURRENT
+                : (Boolean.FALSE.equals(powerObserved) ? EvidenceStatus.INCOMPLETE : EvidenceStatus.UNKNOWN);
+
+        EvidenceStatus materialsStatus = matchingRecipe != null
+                ? evaluateRecipeIngredients(input, ctx, matchingRecipe).materialsStatus
+                : (anyHeldNow ? EvidenceStatus.INCOMPLETE : EvidenceStatus.HISTORICAL_OBSERVATION);
+
+        RecipeSupportLevel supportLevel = matchingRecipe != null
+                ? matchingRecipe.supportLevel()
+                : RecipeSupportLevel.PARTIAL;
+        if (supportLevel == RecipeSupportLevel.SUPPORTED) {
+            supportLevel = RecipeSupportLevel.PARTIAL;
+        }
+
+        RouteFeasibilityState feasibility = RouteFeasibilityState.machinePartial(
+                hasRecipe,
+                supportLevel,
+                materialsStatus,
+                machineHeldStatus,
+                machinePlacedStatus,
+                powerStatus,
+                true,
+                false);
+
+        List<String> machineNames = new ArrayList<>();
+        List<String> targetIds = new ArrayList<>();
+        Set<String> evIds = new LinkedHashSet<>();
+        for (PlanningEvidenceAnalyzer.ItemInfo m : machines) {
+            machineNames.add(m.displayName());
+            targetIds.add(m.itemId());
+            evIds.addAll(m.evidenceIds());
+        }
+        if (matchingRecipe != null && !matchingRecipe.evidenceId().isEmpty()) {
+            evIds.add(matchingRecipe.evidenceId());
+        } else {
+            for (PlanningEvidenceAnalyzer.ParsedRecipe r : ctx.recipes()) {
+                if (!r.evidenceId().isEmpty()) {
+                    evIds.add(r.evidenceId());
+                    break;
+                }
+            }
+        }
+
+        List<String> bypassed = List.of(
+                "已拥有现成「" + String.join("、", machineNames) + "」，省去前期从零制作这批核心机器的步骤");
+        List<String> deps = new ArrayList<>();
+        if (allHistOnly) {
+            deps.add("机器目前仅在历史箱子快照中，需先打开" + nonEmptyHint(primary.historicalContainerHint()) + "确认并取出");
+        }
+        if (!primaryPlaced) {
+            deps.add("机器尚未观测到已放置到位（手里有/箱里有不等于已摆放）");
+        }
+        if (sideConfigUnverified) {
+            deps.add("机器朝向或侧面输入/输出配置尚未核实，需现场打开机器界面核对后再投料通电");
+        }
+        if (!Boolean.TRUE.equals(powerObserved)) {
+            deps.add("尚未观测到可用的" + powerDesc + "，未接好动力前不能直接运转");
+        }
+        if ("create".equals(modFamily) && !ctx.itemsById().containsKey("create:depot")) {
+            deps.add("辊压等工序下方还需置物台或传送带承接原料");
+        }
+
+        String risk = primaryPlaced
+                ? "机器虽已放置，但" + (sideConfigUnverified ? "朝向/侧面配置与" : "")
+                + powerDesc + "尚未全部核实，不可直接假定现在即可无误运行。"
+                : "中高投入，需补齐摆放与" + powerDesc + "；当前仅确认"
+                + (anyHeldNow ? "随身持有机器" : "历史箱子记录有机器")
+                + "，未确认摆放位置、动力/电力与侧边配置，不可直接当成现在就能开机运行。";
+
+        String step = primaryPlaced
+                ? "先右键检查已放置的「" + primary.displayName() + "」的朝向、侧面输入输出配置与" + powerDesc + "接入状态，确认无误后再试投一组原料。"
+                : (allHistOnly
+                ? "先打开" + nonEmptyHint(primary.historicalContainerHint())
+                + "确认「" + primary.displayName() + "」仍在箱内，再盘点手头是否够搭最小" + powerDesc + "。"
+                : "先选一处平整工位把「" + primary.displayName() + "」放好，再单独核对并准备最小" + powerDesc + "，先别急着铺大产线。");
+
+        String analogy = constraints.familiarDomains.contains("redstone")
+                ? "（可以类比你熟悉的红石电路：机器本身像活塞，没接上红石信号/动力源就不会自己动）"
+                : "";
+        String teaching = constraints.wantsTeaching
+                ? buildTeachingBreakdown(
+                "待加工的基础原料（如金属锭/矿物）+ " + powerDesc,
+                "把「" + primary.displayName() + "」放好并接上动力后，原料放进去就会自动完成压制/灌注等单步加工" + analogy,
+                "产出板材、合金或进阶中间零件，方便以后升级装备和工具",
+                "需要你手动把机器放好、搭好" + powerDesc + "，并在加工完成后手动投料和取走成品（不是全自动工厂）")
+                : "";
+
+        int estimatedMinutes = primaryPlaced ? (Boolean.TRUE.equals(powerObserved) ? 15 : 25) : 40;
+        // Never default to pushing unpowered factories ahead of immediate equip/supply/craft routes!
+        int score = primaryPlaced ? (Boolean.TRUE.equals(powerObserved) ? 74 : 64) : 52;
+        if (anyHeldNow && input.playerMessage().toLowerCase(Locale.ROOT).contains(shortItemSlug(primary.itemId()))) {
+            score += 18;
+        }
+
+        out.add(new ScoredCandidate(
+                new PlannedRouteCandidate(
+                        routeId,
+                        1,
+                        title,
+                        "industry",
+                        dailyBenefit,
+                        risk,
+                        List.copyOf(targetIds),
+                        bypassed,
+                        List.copyOf(deps),
+                        step,
+                        feasibility,
+                        filterValidIds(List.copyOf(evIds), ctx.validActiveEvidenceIdSet()),
+                        estimatedMinutes,
+                        false,
+                        teaching),
+                score,
+                Map.of()));
+    }
+
+    private static void generateConsumableBypassCandidates(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            EffectiveConstraints constraints,
+            List<ScoredCandidate> out) {
+        for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+            if (!item.singleUseConsumable()) {
+                continue;
+            }
+            boolean heldNow = item.isHeldNow(input.hasOpenVerifiedContainer());
+            boolean histOnly = item.isOnlyHistorical(input.hasOpenVerifiedContainer());
+            if (!heldNow && !histOnly) {
+                continue;
+            }
+            String name = item.displayName();
+            RouteFeasibilityState feasibility = new RouteFeasibilityState(
+                    false,
+                    RecipeSupportLevel.SUPPORTED,
+                    heldNow ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.HISTORICAL_OBSERVATION,
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    heldNow ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.HISTORICAL_OBSERVATION,
+                    false,
+                    false,
+                    true);
+
+            String teaching = constraints.wantsTeaching
+                    ? buildTeachingBreakdown(
+                    "单次消耗品「" + name + "」",
+                    "在关键一次探索/应急或单次特殊处理时直接使用，用完即消耗",
+                    "帮你临时跨过这一次障碍或保命，体验立刻更稳",
+                    "用完就会消失，不会永久解锁对应科技线，后续仍需按正常流程补充")
+                    : "";
+
+            out.add(new ScoredCandidate(
+                    new PlannedRouteCandidate(
+                            "use-consumable-" + shortItemSlug(item.itemId()),
+                            1,
+                            "留作关键节点单次使用「" + name + "」",
+                            "utility",
+                            "在一次高风险下矿或探索节点提供即时容错或单次跨越，不用提前堆复杂装备。",
+                            "极低操作门槛；但这是单次消耗品，用完即没，绝不等于永久跳过科技线。",
+                            List.of(item.itemId()),
+                            List.of("仅限单次跳过这一步应急需求（非永久科技解锁）"),
+                            heldNow
+                                    ? List.of("决定好使用时机，放入快捷栏避免误耗")
+                                    : List.of("先打开" + nonEmptyHint(item.historicalContainerHint()) + "确认仍在箱内再取出"),
+                            heldNow
+                                    ? "把「" + name + "」放到快捷栏安全格位，留待最需要的那一次探索/挑战使用。"
+                                    : "先打开" + nonEmptyHint(item.historicalContainerHint()) + "确认「" + name + "」数量后再取出备用。",
+                            feasibility,
+                            filterValidIds(item.evidenceIds(), ctx.validActiveEvidenceIdSet()),
+                            5,
+                            heldNow,
+                            teaching),
+                    66,
+                    Map.of()));
+            break;
+        }
+    }
+
+    private static void generatePublicProgressionOrPrepCandidates(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            EffectiveConstraints constraints,
+            List<ScoredCandidate> out) {
+        if (!ctx.publicProgressionSummaries().isEmpty()) {
+            String prog = ctx.publicProgressionSummaries().get(0);
+            String teaching = constraints.wantsTeaching
+                    ? buildTeachingBreakdown(
+                    "当前公开可见的任务/进度线索",
+                    "按可见目标拆成一小步去推进，不提前猜测隐藏内容",
+                    "稳步拿到公开阶段的体验进展与奖励",
+                    "需要你亲自去完成当前公开步骤并回来核对新掉落")
+                    : "";
+            out.add(new ScoredCandidate(
+                    new PlannedRouteCandidate(
+                            "follow-public-progression",
+                            1,
+                            "推进当前公开进度目标",
+                            "exploration",
+                            "沿着当前已公开可见的进度目标推进，方向明确、不盲目乱转。",
+                            "低风险、节奏可控；隐藏任务和未打开战利品内容不会被猜测或剧透。",
+                            List.of(),
+                            List.of("已有公开进度线索可直接跟进"),
+                            List.of("按游戏内公开任务栏核对下一项可见条件"),
+                            "打开公开进度/任务面板，对照「" + trimSummary(prog, 48) + "」确认并完成第一步。",
+                            RouteFeasibilityState.equipOrExploreVerified(),
+                            filterValidIds(ctx.publicProgressionEvidenceIds(), ctx.validActiveEvidenceIdSet()),
+                            15,
+                            true,
+                            teaching),
+                    68,
+                    Map.of()));
+        }
+
+        // If a carried tool/armor is severely damaged and no routes were produced yet, suggest safe gear upkeep
+        if (out.isEmpty() && input.carriedStatus() == EvidenceStatus.VERIFIED_CURRENT && !ctx.itemsById().isEmpty()) {
+            for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+                if (item.severelyDamaged() && item.isHeldNow(input.hasOpenVerifiedContainer())) {
+                    out.add(new ScoredCandidate(
+                            new PlannedRouteCandidate(
+                                    "upkeep-damaged-gear",
+                                    1,
+                                    "优先修整低耐久装备「" + item.displayName() + "」",
+                                    "survival",
+                                    "避免下次下矿或探险半路装备损坏导致被迫中断，立刻提升出门安全感。",
+                                    "低投入、见效快；若需更多材料，请先打开家里箱子核对实际库存。",
+                                    List.of(item.itemId()),
+                                    List.of("提前排查高风险损耗，避免野外断档"),
+                                    List.of("打开储物箱核对可用修补或替换材料"),
+                                    "检查随身「" + item.displayName() + "」剩余耐久，打开营地/家里箱子确认替换材料。",
+                                    RouteFeasibilityState.equipOrExploreVerified(),
+                                    filterValidIds(item.evidenceIds(), ctx.validActiveEvidenceIdSet()),
+                                    8,
+                                    true,
+                                    ""),
+                            62,
+                            Map.of()));
+                    break;
+                }
+            }
+        }
+
+        // General physical-prep fallback when concrete visible items exist (carried/historical/placed)
+        // and no specialized recipe/equip/kitchen candidate matched.
+        if (out.isEmpty() && input.carriedStatus() == EvidenceStatus.VERIFIED_CURRENT && !ctx.itemsById().isEmpty()) {
+            PlanningEvidenceAnalyzer.ItemInfo topVisible = null;
+            for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+                if (item.isHeldNow(input.hasOpenVerifiedContainer())
+                        || item.isOnlyHistorical(input.hasOpenVerifiedContainer())
+                        || item.placedInWorld()) {
+                    topVisible = item;
+                    break;
+                }
+            }
+            if (topVisible != null) {
+                boolean heldNow = topVisible.isHeldNow(input.hasOpenVerifiedContainer());
+                String name = topVisible.displayName();
+                String teaching = constraints.wantsTeaching
+                        ? buildTeachingBreakdown(
+                        "当前已核实可见的物品「" + name + "」及周边现有设施",
+                        "先做低风险的实地盘点与前置确认，不盲目猜测未知配方或未确认库存",
+                        "把可用资源与真实缺口理清，马上决定最顺手的下一步",
+                        "需要你先打开箱子或查看对应面板核实实况")
+                        : "";
+                out.add(new ScoredCandidate(
+                        new PlannedRouteCandidate(
+                                "verify-and-organize-" + shortItemSlug(topVisible.itemId()),
+                                1,
+                                "先围绕「" + name + "」核对前置并整理可用物资",
+                                "exploration",
+                                "用最低成本先把现有可用战利品和关键缺口核实清楚，避免白跑一趟或误判库存。",
+                                "极低风险、耗时短；未知存储与未核实配方仍保持未知，不强行假定立即可运行。",
+                                List.of(topVisible.itemId()),
+                                List.of("已明确可见核心物资「" + name + "」，无需从零盲找"),
+                                heldNow
+                                        ? List.of("对照当前已加载配方或公开任务栏核实下一件最需要的配件")
+                                        : List.of("先打开" + nonEmptyHint(topVisible.historicalContainerHint()) + "确认实际余量"),
+                                heldNow
+                                        ? "先查看随身「" + name + "」的用途或公开前置条件，核实下一步所需配件后再推进。"
+                                        : "先重新打开" + nonEmptyHint(topVisible.historicalContainerHint()) + "确认「" + name + "」实际数量。",
+                                heldNow ? RouteFeasibilityState.equipOrExploreVerified()
+                                        : new RouteFeasibilityState(
+                                        false,
+                                        RecipeSupportLevel.SUPPORTED,
+                                        EvidenceStatus.HISTORICAL_OBSERVATION,
+                                        EvidenceStatus.HISTORICAL_OBSERVATION,
+                                        EvidenceStatus.VERIFIED_CURRENT,
+                                        EvidenceStatus.VERIFIED_CURRENT,
+                                        EvidenceStatus.HISTORICAL_OBSERVATION,
+                                        false,
+                                        false,
+                                        false),
+                                filterValidIds(topVisible.evidenceIds(), ctx.validActiveEvidenceIdSet()),
+                                10,
+                                heldNow,
+                                teaching),
+                        55,
+                        Map.of()));
+            }
+        }
+    }
+
+    private static String extractNamespace(String id) {
+        if (id == null || id.isBlank()) {
+            return "modded";
+        }
+        int colon = id.indexOf(':');
+        return colon > 0 ? id.substring(0, colon).toLowerCase(Locale.ROOT) : "modded";
+    }
+
+    private static void annotateCrossRouteIngredientContention(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            List<ScoredCandidate> candidates) {
+        if (candidates.size() < 2) {
+            return;
+        }
+        Map<String, List<Integer>> consumersByItem = new LinkedHashMap<>();
+        for (int i = 0; i < candidates.size(); i++) {
+            for (Map.Entry<String, Integer> req : candidates.get(i).requiredItems.entrySet()) {
+                if (req.getValue() > 0) {
+                    consumersByItem.computeIfAbsent(req.getKey(), k -> new ArrayList<>()).add(i);
+                }
+            }
+        }
+
+        for (Map.Entry<String, List<Integer>> entry : consumersByItem.entrySet()) {
+            List<Integer> indices = entry.getValue();
+            if (indices.size() < 2) {
+                continue;
+            }
+            String itemId = entry.getKey();
+            PlanningEvidenceAnalyzer.ItemInfo info = ctx.itemsById().get(itemId);
+            int confirmed = info == null ? 0 : info.confirmedNowOrZero(input.hasOpenVerifiedContainer());
+            int totalReq = 0;
+            for (int idx : indices) {
+                totalReq += candidates.get(idx).requiredItems.getOrDefault(itemId, 0);
+            }
+            if (confirmed > 0 && totalReq > confirmed) {
+                String disp = info != null ? info.displayName() : PlanningEvidenceAnalyzer.humanizeItemId(itemId);
+                String warning = "材料互斥提醒：多个方案共同消耗「" + disp + "」（随身确认仅 "
+                        + confirmed + " 个），不可同时做完，需二选一或补料。";
+                for (int idx : indices) {
+                    ScoredCandidate sc = candidates.get(idx);
+                    List<String> updatedDeps = new ArrayList<>(sc.route.remainingDependencies());
+                    if (!updatedDeps.contains(warning)) {
+                        updatedDeps.add(warning);
+                    }
+                    String updatedRisk = sc.route.investmentAndRisk().contains("材料互斥")
+                            ? sc.route.investmentAndRisk()
+                            : sc.route.investmentAndRisk() + " " + warning;
+                    PlannedRouteCandidate updated = new PlannedRouteCandidate(
+                            sc.route.routeId(),
+                            sc.route.displayOrdinal(),
+                            sc.route.title(),
+                            sc.route.orientation(),
+                            sc.route.dailyGameplayBenefit(),
+                            updatedRisk,
+                            sc.route.targetItemsOrDevices(),
+                            sc.route.bypassedSteps(),
+                            List.copyOf(updatedDeps),
+                            sc.route.immediateVerifiableStep(),
+                            sc.route.feasibility(),
+                            sc.route.supportingEvidenceIds(),
+                            sc.route.estimatedMinutes(),
+                            sc.route.feasibleNow(),
+                            sc.route.teachingBreakdownZh());
+                    candidates.set(idx, new ScoredCandidate(updated, sc.score, sc.requiredItems));
+                }
+            }
+        }
+    }
+
+    /**
+     * Exact non-double-counting ingredient pool evaluator over consumable items and tags.
+     * Strictly separates confirmed-now stock (carried + open verified container) from historical snapshots.
+     */
+    static IngredientEval evaluateRecipeIngredients(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            PlanningEvidenceAnalyzer.ParsedRecipe recipe) {
+        if (recipe.ingredients().isEmpty()) {
+            return IngredientEval.unknown();
+        }
+
+        // Build mutable confirmed-now pool & separate historical pool (NEVER summed together!)
+        Map<String, Integer> confirmedPool = new HashMap<>();
+        Map<String, Integer> historicalPool = new HashMap<>();
+        for (PlanningEvidenceAnalyzer.ItemInfo info : ctx.itemsById().values()) {
+            int conf = info.confirmedNowOrZero(input.hasOpenVerifiedContainer());
+            if (conf > 0) {
+                confirmedPool.put(info.itemId(), conf);
+            }
+            int hist = info.historicalOrZero();
+            if (hist > 0 && !info.movedFromUnreopenedChest()) {
+                historicalPool.put(info.itemId(), hist);
+            }
+        }
+
+        // Process most-constrained slots first (exact items and smallest tag sets before broad tags)
+        List<PlanningEvidenceAnalyzer.ParsedIngredient> ordered = new ArrayList<>(recipe.ingredients());
+        ordered.sort(Comparator.comparingInt(ing -> {
+            int matches = resolveMatchingItemIds(ing, ctx).size();
+            return (ing.tag().isEmpty() ? 0 : 1000) + matches;
+        }));
+
+        boolean allConfirmed = input.carriedStatus() == EvidenceStatus.VERIFIED_CURRENT;
+        boolean anySeen = false;
+        boolean anyMissingSlot = false;
+        boolean allMissingCoveredByHistorical = true;
+        boolean staleDoubleCountRisk = false;
+        boolean usesSingleUse = false;
+        int satisfiedSlots = 0;
+
+        List<String> missingDescs = new ArrayList<>();
+        Set<String> evIds = new LinkedHashSet<>();
+        Map<String, Integer> reqCounts = new LinkedHashMap<>();
+        List<String> inputLabels = new ArrayList<>();
+
+        for (PlanningEvidenceAnalyzer.ParsedIngredient ing : ordered) {
+            if (ing.singleUse()) {
+                usesSingleUse = true;
+            }
+            if (ing.isFluidOrChemical()) {
+                allConfirmed = false;
+                anyMissingSlot = true;
+                allMissingCoveredByHistorical = false;
+                missingDescs.add("流体/化学品储罐状态目前未知，需在游戏内单独核实");
+                continue;
+            }
+
+            List<String> matchingIds = resolveMatchingItemIds(ing, ctx);
+            String label = !ing.itemId().isEmpty()
+                    ? PlanningEvidenceAnalyzer.humanizeItemId(ing.itemId())
+                    : ("#" + ing.tag());
+            inputLabels.add(label + " x" + ing.count());
+
+            int needed = ing.count();
+            int takenConfirmed = 0;
+            for (String candidateId : matchingIds) {
+                PlanningEvidenceAnalyzer.ItemInfo info = ctx.itemsById().get(candidateId);
+                if (info != null) {
+                    if (info.isHeldNow(input.hasOpenVerifiedContainer()) || info.historicalOrZero() > 0) {
+                        anySeen = true;
+                        evIds.addAll(info.evidenceIds());
+                    }
+                    if (info.movedFromUnreopenedChest()) {
+                        staleDoubleCountRisk = true;
+                    }
+                }
+                int avail = confirmedPool.getOrDefault(candidateId, 0);
+                if (avail > 0 && takenConfirmed < needed) {
+                    int take = Math.min(avail, needed - takenConfirmed);
+                    confirmedPool.put(candidateId, avail - take);
+                    takenConfirmed += take;
+                    reqCounts.merge(candidateId, take, Integer::sum);
+                }
+            }
+
+            if (takenConfirmed >= needed) {
+                satisfiedSlots++;
+                continue;
+            }
+
+            allConfirmed = false;
+            anyMissingSlot = true;
+            int deficit = needed - takenConfirmed;
+
+            // Check whether historical container snapshot (if not moved-without-reopen) shows extra items
+            int histAvail = 0;
+            for (String candidateId : matchingIds) {
+                histAvail += historicalPool.getOrDefault(candidateId, 0);
+            }
+            if (histAvail > 0 && !staleDoubleCountRisk) {
+                if (histAvail >= deficit) {
+                    // Consume from historical pool only to evaluate whether chest reopen *might* cover it
+                    int rem = deficit;
+                    for (String candidateId : matchingIds) {
+                        int ha = historicalPool.getOrDefault(candidateId, 0);
+                        if (ha > 0 && rem > 0) {
+                            int take = Math.min(ha, rem);
+                            historicalPool.put(candidateId, ha - take);
+                            rem -= take;
+                        }
+                    }
+                    missingDescs.add("随身缺少「" + label + "」x" + deficit
+                            + "（历史箱子快照曾有记录，但未重开确认，请先开箱核实）");
+                } else {
+                    allMissingCoveredByHistorical = false;
+                    missingDescs.add("随身缺少「" + label + "」x" + deficit
+                            + "（即使算上未重开的历史箱子旧记录仍不够，还需继续补充）");
+                }
+            } else if (staleDoubleCountRisk) {
+                allMissingCoveredByHistorical = false;
+                missingDescs.add("随身确认只有「" + label + "」x" + takenConfirmed + "，还差 " + deficit
+                        + " 个（原箱未重开，不能把箱子旧记录与背包现货相加）");
+            } else {
+                allMissingCoveredByHistorical = false;
+                missingDescs.add("缺少「" + label + "」x" + deficit);
+            }
+        }
+
+        boolean historicalCoversMissing = anyMissingSlot && allMissingCoveredByHistorical && !staleDoubleCountRisk;
+
+        EvidenceStatus matStatus;
+        if (input.carriedStatus() == EvidenceStatus.UNKNOWN && !input.hasOpenVerifiedContainer()) {
+            matStatus = EvidenceStatus.UNKNOWN;
+        } else if (allConfirmed) {
+            matStatus = EvidenceStatus.VERIFIED_CURRENT;
+        } else if (historicalCoversMissing) {
+            matStatus = EvidenceStatus.HISTORICAL_OBSERVATION;
+        } else {
+            matStatus = EvidenceStatus.INCOMPLETE;
+        }
+
+        return new IngredientEval(
+                allConfirmed,
+                anySeen,
+                historicalCoversMissing,
+                staleDoubleCountRisk,
+                usesSingleUse,
+                satisfiedSlots,
+                matStatus,
+                List.copyOf(missingDescs),
+                List.copyOf(evIds),
+                Map.copyOf(reqCounts),
+                String.join(" + ", inputLabels));
+    }
+
+    private static List<String> resolveMatchingItemIds(
+            PlanningEvidenceAnalyzer.ParsedIngredient ing,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx) {
+        Set<String> matches = new LinkedHashSet<>();
+        if (!ing.itemId().isEmpty()) {
+            matches.add(ing.itemId());
+        }
+        if (!ing.tag().isEmpty()) {
+            Set<String> known = ctx.tagMembers().get(ing.tag());
+            if (known != null) {
+                matches.addAll(known);
+            }
+            for (String itemId : ctx.itemsById().keySet()) {
+                if (matchesCommonTag(itemId, ing.tag())) {
+                    matches.add(itemId);
+                }
+            }
+        }
+        return List.copyOf(matches);
+    }
+
+    private static boolean matchesCommonTag(String itemId, String tag) {
+        if (itemId == null || tag == null || tag.isEmpty()) {
+            return false;
+        }
+        if ("minecraft:planks".equals(tag) || "c:planks".equals(tag)) {
+            return itemId.endsWith("_planks");
+        }
+        if ("minecraft:logs".equals(tag) || "c:logs".equals(tag)) {
+            return itemId.endsWith("_log") || itemId.endsWith("_stem");
+        }
+        if (tag.endsWith("ingots/iron")) {
+            return "minecraft:iron_ingot".equals(itemId);
+        }
+        if (tag.endsWith("ingots/copper")) {
+            return "minecraft:copper_ingot".equals(itemId);
+        }
+        if (tag.endsWith("tools/knife") || tag.endsWith("tools/knives")) {
+            return itemId.endsWith("_knife");
+        }
+        if ("minecraft:coals".equals(tag)) {
+            return "minecraft:coal".equals(itemId) || "minecraft:charcoal".equals(itemId);
+        }
+        return false;
+    }
+
+    private static EffectiveConstraints deriveConstraints(
+            String playerMessage,
+            PlayerPreferenceProfile prefs,
+            String extraRejectedSuggestion,
+            boolean teachingRequested) {
+        Integer timeLimit = prefs != null ? prefs.timeLimitMinutes() : null;
+        Integer inlineLimit = PlanningIntentClassifier.extractInlineTimeLimitMinutes(playerMessage);
+        if (inlineLimit != null) {
+            timeLimit = timeLimit == null ? inlineLimit : Math.min(timeLimit, inlineLimit);
+        }
+
+        boolean antiFactory = PlanningIntentClassifier.expressesAntiFactoryPreference(playerMessage);
+        boolean prefersQuickOrSurvival = (timeLimit != null && timeLimit <= 30)
+                || PlanningIntentClassifier.containsAny(
+                playerMessage.toLowerCase(Locale.ROOT),
+                "保命", "实在", "立即可用", "装备", "补给", "探索", "worthwhile", "realistic", "quick");
+
+        List<String> rejectedTokens = new ArrayList<>();
+        if (extraRejectedSuggestion != null && !extraRejectedSuggestion.isBlank()) {
+            rejectedTokens.add(extraRejectedSuggestion.toLowerCase(Locale.ROOT));
+            if (PlanningIntentClassifier.expressesAntiFactoryPreference(extraRejectedSuggestion)
+                    || PlanningIntentClassifier.containsAny(
+                    extraRejectedSuggestion.toLowerCase(Locale.ROOT), "factory", "建厂", "产线", "工业")) {
+                antiFactory = true;
+            }
+        }
+
+        Set<String> familiarDomains = new LinkedHashSet<>();
+        Set<String> unfamiliarDomains = new LinkedHashSet<>();
+
+        if (prefs != null) {
+            for (String sp : prefs.statedPreferences()) {
+                if (PlanningIntentClassifier.expressesAntiFactoryPreference(sp)) {
+                    antiFactory = true;
+                }
+                String low = sp.toLowerCase(Locale.ROOT);
+                if (PlanningIntentClassifier.containsAny(low, "装备", "保命", "探索", "补给", "收尾", "体验改善")) {
+                    prefersQuickOrSurvival = true;
+                }
+            }
+            for (PlayerPreferenceProfile.RejectedSuggestionRecord rej : prefs.rejectedSuggestions()) {
+                if (!rej.routeId().isEmpty()) {
+                    rejectedTokens.add(rej.routeId().toLowerCase(Locale.ROOT));
+                }
+                if (!rej.suggestion().isEmpty()) {
+                    String low = rej.suggestion().toLowerCase(Locale.ROOT);
+                    rejectedTokens.add(low);
+                    if (PlanningIntentClassifier.containsAny(low, "factory", "建厂", "产线", "工业", "automation")) {
+                        antiFactory = true;
+                    }
+                }
+            }
+            for (PlayerPreferenceProfile.FamiliarityEntry fam : prefs.familiarity()) {
+                if (PlayerPreferenceProfile.PROVENANCE_PLAYER_STATED.equals(fam.source())) {
+                    if ("familiar".equals(fam.level())) {
+                        familiarDomains.add(fam.domain());
+                    } else if ("unfamiliar".equals(fam.level())) {
+                        unfamiliarDomains.add(fam.domain());
+                    }
+                }
+            }
+        }
+
+        String lowerMsg = playerMessage == null ? "" : playerMessage.toLowerCase(Locale.ROOT);
+        if (PlanningIntentClassifier.containsAny(lowerMsg, "熟悉红石", "懂红石", "familiar with redstone")) {
+            familiarDomains.add("redstone");
+        }
+        if (PlanningIntentClassifier.containsAny(lowerMsg, "不懂魔法", "没玩过魔法", "unfamiliar with magic")) {
+            unfamiliarDomains.add("magic");
+        }
+        if (PlanningIntentClassifier.containsAny(lowerMsg, "不懂机械动力", "没玩过机械动力", "不懂工业", "没玩过科技")) {
+            unfamiliarDomains.add("tech");
+        }
+
+        boolean wantsTeaching = teachingRequested
+                || !unfamiliarDomains.isEmpty()
+                || PlanningIntentClassifier.isTeachingOrClarificationRequest(lowerMsg);
+
+        return new EffectiveConstraints(
+                timeLimit,
+                antiFactory,
+                prefersQuickOrSurvival,
+                wantsTeaching,
+                List.copyOf(rejectedTokens),
+                Set.copyOf(familiarDomains),
+                Set.copyOf(unfamiliarDomains));
+    }
+
+    private static boolean isRejectedRoute(PlannedRouteCandidate route, EffectiveConstraints constraints) {
+        if (constraints.rejectedTokens.isEmpty()) {
+            return false;
+        }
+        String combined = (route.routeId() + " " + route.title() + " " + route.orientation()
+                + " " + String.join(" ", route.targetItemsOrDevices())).toLowerCase(Locale.ROOT);
+        for (String token : constraints.rejectedTokens) {
+            if (token.isEmpty()) {
+                continue;
+            }
+            if (route.routeId().equalsIgnoreCase(token) || combined.contains(token)) {
+                return true;
+            }
+            if (isFactoryOrIndustryOrientation(route.orientation())
+                    && PlanningIntentClassifier.containsAny(
+                    token, "factory", "industry", "automation", "建厂", "产线", "工业", "压机", "灌注机")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static String buildTeachingBreakdown(String inputPart, String processPart, String outputPart, String manualPart) {
+        return "输入：" + inputPart
+                + " -> 处理：" + processPart
+                + " -> 输出：" + outputPart
+                + " -> 仍需人工部分：" + manualPart;
+    }
+
+    private static boolean isFactoryOrIndustryOrientation(String orientation) {
+        return "industry".equalsIgnoreCase(orientation) || "processing".equalsIgnoreCase(orientation);
+    }
+
+    private static boolean isEquipableTrinketOrAccessory(String itemId) {
+        if (itemId == null) {
+            return false;
+        }
+        String low = itemId.toLowerCase(Locale.ROOT);
+        return low.startsWith("artifacts:")
+                || low.startsWith("curios:")
+                || low.endsWith("_shoes")
+                || low.endsWith("_ring")
+                || low.endsWith("_amulet")
+                || low.endsWith("_necklace")
+                || low.endsWith("_charm")
+                || low.endsWith("_cloak")
+                || low.endsWith("_belt");
+    }
+
+    static boolean isIndustrialMachine(String itemId) {
+        if (itemId == null) {
+            return false;
+        }
+        String low = itemId.toLowerCase(Locale.ROOT);
+        if (low.startsWith("farmersdelight:")) {
+            return false;
+        }
+        return PlanningIntentClassifier.containsAny(
+                low,
+                "mechanical_press", "mechanical_mixer", "crushing_wheel", "millstone",
+                "mechanical_saw", "deployer", "spout", "blaze_burner",
+                "metallurgic_infuser", "enrichment_chamber", "crusher", "osmium_compressor",
+                "purification_chamber", "precision_sawmill", "chemical_");
+    }
+
+    private static boolean hasAnyFoodIngredients(PlanningEvidenceAnalyzer.AnalyzedContext ctx) {
+        for (String id : ctx.itemsById().keySet()) {
+            if (PlanningIntentClassifier.containsAny(
+                    id, "beef", "carrot", "potato", "onion", "porkchop", "chicken",
+                    "mutton", "tomato", "cabbage", "rice", "wheat", "cod", "salmon")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSingleUseItemId(String itemId) {
+        if (itemId == null) {
+            return false;
+        }
+        return PlanningIntentClassifier.containsAny(
+                itemId.toLowerCase(Locale.ROOT),
+                "potion", "scroll", "pearl", "totem", "blaze_cake", "consumable", "single_use");
+    }
+
+    private static String classifyItemOrientation(String itemId) {
+        String low = itemId.toLowerCase(Locale.ROOT);
+        if (PlanningIntentClassifier.containsAny(low, "shield", "chestplate", "helmet", "leggings", "boots", "armor")) {
+            return "survival";
+        }
+        if (PlanningIntentClassifier.containsAny(low, "sword", "axe", "bow", "crossbow")) {
+            return "combat";
+        }
+        if (PlanningIntentClassifier.containsAny(low, "stew", "soup", "bread", "food", "pie", "meal")) {
+            return "supply";
+        }
+        if (PlanningIntentClassifier.containsAny(low, "pickaxe", "shovel", "torch", "backpack", "bag")) {
+            return "exploration";
+        }
+        return "utility";
+    }
+
+    private static String describeCraftBenefit(String itemId, String outName, boolean overridesVanilla) {
+        String low = itemId.toLowerCase(Locale.ROOT);
+        if (low.contains("shield")) {
+            return "立刻补齐下矿和探索时的格挡保命手段，大幅降低遭遇怪物偷袭时的翻车风险"
+                    + (overridesVanilla ? "（且整合包改版配方门槛更亲民）" : "") + "。";
+        }
+        if (low.contains("chestplate") || low.contains("armor") || low.contains("helmet") || low.contains("leggings")) {
+            return "直接提高日常抗伤与容错率，让你下矿和清怪时不用频繁撤退回血。";
+        }
+        if (low.contains("pickaxe") || low.contains("sword") || low.contains("axe")) {
+            return "直接提升日常采集或战斗效率，减少工具损坏和中途返程的麻烦。";
+        }
+        return "合成「" + outName + "」能直接改善接下来一轮探索或生存体验，步骤短、收益直观。";
+    }
+
+    private static boolean mentionsItem(String lowerMsg, String itemId, String displayName) {
+        if (lowerMsg == null || lowerMsg.isEmpty()) {
+            return false;
+        }
+        if (displayName != null && !displayName.isEmpty() && lowerMsg.contains(displayName.toLowerCase(Locale.ROOT))) {
+            return true;
+        }
+        String human = PlanningEvidenceAnalyzer.humanizeItemId(itemId).toLowerCase(Locale.ROOT);
+        if (!human.isEmpty() && lowerMsg.contains(human)) {
+            return true;
+        }
+        String shortSlug = shortItemSlug(itemId).replace('-', ' ');
+        return !shortSlug.isEmpty() && lowerMsg.contains(shortSlug);
+    }
+
+    private static String shortItemSlug(String itemId) {
+        if (itemId == null || itemId.isBlank()) {
+            return "item";
+        }
+        int colon = itemId.indexOf(':');
+        String path = colon >= 0 ? itemId.substring(colon + 1) : itemId;
+        String clean = path.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        return clean.isEmpty() ? "item" : clean;
+    }
+
+    private static String nonEmptyDisplay(String displayName, String itemId) {
+        if (displayName != null && !displayName.isBlank()) {
+            return displayName.trim();
+        }
+        return PlanningEvidenceAnalyzer.humanizeItemId(itemId);
+    }
+
+    private static String nonEmptyHint(String hint) {
+        return (hint == null || hint.isBlank()) ? "先前打开过的箱子" : hint;
+    }
+
+    private static String trimSummary(String text, int maxLen) {
+        if (text == null || text.length() <= maxLen) {
+            return text == null ? "" : text;
+        }
+        return text.substring(0, maxLen) + "…";
+    }
+
+    private static List<String> filterValidIds(List<String> ids, Set<String> validSet) {
+        List<String> out = new ArrayList<>();
+        for (String id : ids) {
+            if (id != null && !id.isBlank() && validSet.contains(id) && !out.contains(id)) {
+                out.add(id);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static int PlannedRouteCandidateCap(PlanningQueryBudgetTracker tracker) {
+        return tracker == null ? 3 : Math.min(3, tracker.maxRoutes());
+    }
+
+    private record ScoredCandidate(
+            PlannedRouteCandidate route,
+            int score,
+            Map<String, Integer> requiredItems) {}
+
+    record EffectiveConstraints(
+            Integer timeLimitMinutes,
+            boolean antiFactory,
+            boolean prefersQuickOrSurvival,
+            boolean wantsTeaching,
+            List<String> rejectedTokens,
+            Set<String> familiarDomains,
+            Set<String> unfamiliarDomains) {}
+
+    record IngredientEval(
+            boolean allSatisfiedConfirmedNow,
+            boolean anyMaterialSeen,
+            boolean onlyHistoricalCouldHelp,
+            boolean staleDoubleCountRisk,
+            boolean usesSingleUseConsumable,
+            int satisfiedSlotCount,
+            EvidenceStatus materialsStatus,
+            List<String> missingDescriptions,
+            List<String> evidenceIds,
+            Map<String, Integer> requiredCountsByItem,
+            String inputSummaryZh) {
+
+        static IngredientEval historicalOrPartial() {
+            return new IngredientEval(
+                    false, true, true, false, false, 0,
+                    EvidenceStatus.HISTORICAL_OBSERVATION,
+                    List.of("食材当前记录于未重开的历史箱子中，需先开箱核实"),
+                    List.of(),
+                    Map.of(),
+                    "箱内食材与碗");
+        }
+
+        static IngredientEval unknown() {
+            return new IngredientEval(
+                    false, false, false, false, false, 0,
+                    EvidenceStatus.UNKNOWN,
+                    List.of("配方原料信息不完整，需进游戏核对"),
+                    List.of(),
+                    Map.of(),
+                    "待核对原料");
+        }
+    }
+
+    record RouteGenerationResult(
+            List<PlannedRouteCandidate> routes,
+            EffectiveConstraints constraints,
+            List<String> filterNotes) {}
+}

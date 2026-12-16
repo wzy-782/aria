@@ -7,12 +7,21 @@ import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
 import com.aria.companion.protocol.CompletenessInfo;
 import com.aria.companion.protocol.DataFreshness;
+import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandState;
 import com.aria.companion.protocol.NativeTurnRequest;
+import com.aria.companion.protocol.PlannedRouteCandidate;
+import com.aria.companion.protocol.PlanningEvidenceItem;
+import com.aria.companion.protocol.PlanningGoalAction;
+import com.aria.companion.protocol.PlanningQueryBudget;
+import com.aria.companion.protocol.PlanningTurnBundle;
+import com.aria.companion.protocol.PlayerPreferenceProfile;
 import com.aria.companion.protocol.ProtocolConstants;
+import com.aria.companion.protocol.RouteFeasibilityState;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.runtime.PlanningOutputVerifier;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -302,6 +311,89 @@ class OfflineTestModelProviderTest {
         assertEquals(2, reply.evidence.size());
         assertEquals("ev-knowledge-req-offline-j3", reply.evidence.get(1).evidenceId);
         assertTrue(reply.evidence.get(1).verified);
+    }
+
+    @Test
+    void formatsCleanOfflineChinesePlanningSummaryPreservingBannerAndZeroCloudUsage() {
+        OfflineTestModelProvider provider = new OfflineTestModelProvider();
+        PlannedRouteCandidate route = new PlannedRouteCandidate(
+                "route-quick-armor",
+                1,
+                "先做铁护甲",
+                "survival",
+                "提升下矿容错",
+                "低投入",
+                List.of("minecraft:iron_chestplate"),
+                List.of(),
+                List.of(),
+                "打开背包核对铁锭数量",
+                RouteFeasibilityState.craftableVerified(false),
+                List.of("ev-carried-01"),
+                10,
+                true,
+                "");
+        PlanningEvidenceItem ev = new PlanningEvidenceItem(
+                "ev-carried-01",
+                "carried_inventory",
+                EvidenceStatus.VERIFIED_CURRENT,
+                1_000L,
+                0L,
+                "inventory_awareness",
+                "铁锭 x8",
+                false,
+                "",
+                Map.of());
+        PlanningTurnBundle planning = new PlanningTurnBundle(
+                true,
+                "lyra",
+                "OPEN_LOOT_PLANNING",
+                PlanningGoalAction.PROPOSE_ONLY,
+                null,
+                false,
+                List.of(ev),
+                List.of("ev-carried-01"),
+                List.of(),
+                List.of(route),
+                List.of(),
+                PlayerPreferenceProfile.empty("lyra"),
+                "打开背包核对铁锭数量",
+                List.of(),
+                "建议先用现有铁锭补齐护甲，下矿会更安全。",
+                "推荐先做铁护甲",
+                PlanningQueryBudget.empty(),
+                0,
+                List.of(),
+                null);
+
+        NativeTurnRequest req = new NativeTurnRequest(
+                        "req-offline-j4",
+                        SESSION_A,
+                        "刷完地牢后，我现在能干嘛？",
+                        false,
+                        HeldItemSnapshot.emptyHand(),
+                        System.currentTimeMillis(),
+                        "minecraft:overworld",
+                        List.of())
+                .withPlanningContext(planning);
+
+        AriaProtocolModels.CompanionReplyResponse reply =
+                provider.generateReply(req, CancellationToken.NONE).join();
+
+        assertEquals("Lyra", reply.speaker);
+        assertEquals("NONE", reply.action.type);
+        assertEquals(0, reply.usage.inferenceRequests);
+        assertFalse(reply.usage.providerReported);
+        assertTrue(reply.dialogue.startsWith("[离线测试模式]"));
+        assertTrue(reply.dialogue.contains("建议先用现有铁锭补齐护甲"));
+        assertTrue(reply.dialogue.contains("候选路线 1 条"));
+        assertTrue(reply.dialogue.contains("打开背包核对铁锭数量"));
+        assertEquals(planning, reply.planningResult);
+
+        // Passes PlanningOutputVerifier cleanly without losing [离线测试模式] banner!
+        PlanningOutputVerifier.verify(req, reply);
+        assertTrue(reply.dialogue.startsWith("[离线测试模式]"));
+        assertEquals("NONE", reply.action.type);
+        assertEquals(List.of("ev-carried-01"), reply.planningResult.citedEvidenceIds());
     }
 
     private static HeldItemSnapshot parseHeldItem(JsonObject obj) {

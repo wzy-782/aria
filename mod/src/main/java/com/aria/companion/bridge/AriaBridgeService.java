@@ -13,10 +13,14 @@ import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnHandle;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.NativeTurnRuntimePort;
+import com.aria.companion.protocol.PlanningMemoryPort;
+import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnEvidenceProvider;
 import com.aria.companion.protocol.TurnGameContextCapture;
+import com.aria.companion.protocol.TurnPlanningProvider;
+import com.aria.companion.runtime.JavaTurnRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -60,6 +64,7 @@ public final class AriaBridgeService implements DialogueActionPort {
     private volatile DialogueUiCallback uiCallback;
     private volatile Executor uiExecutor;
     private volatile TurnEvidenceProvider turnEvidenceProvider = TurnEvidenceProvider.NONE;
+    private volatile TurnPlanningProvider turnPlanningProvider = TurnPlanningProvider.NONE;
 
     private final AtomicReference<SessionContext> activeSession = new AtomicReference<>(null);
     private final AtomicReference<ActiveTurn> activeTurn = new AtomicReference<>(null);
@@ -196,11 +201,22 @@ public final class AriaBridgeService implements DialogueActionPort {
         this.turnEvidenceProvider = turnEvidenceProvider == null ? TurnEvidenceProvider.NONE : turnEvidenceProvider;
     }
 
+    public void setTurnPlanningProvider(TurnPlanningProvider turnPlanningProvider) {
+        this.turnPlanningProvider = turnPlanningProvider == null ? TurnPlanningProvider.NONE : turnPlanningProvider;
+        if (this.nativeRuntime instanceof JavaTurnRuntime jtr) {
+            jtr.setPlanningMemoryPort(this.turnPlanningProvider.memoryPort());
+        }
+    }
+
     public void onSessionStarted(SessionContext newSession) {
         Objects.requireNonNull(newSession, "newSession");
+        SessionContext previous = activeSession.get();
         cancelTurnInternal("session_rotated", false);
         eventCoalescer.clear();
         activeSession.set(newSession);
+        if (previous != null && !previous.equals(newSession)) {
+            safeNotifyPlanningSessionEnded(previous);
+        }
         if (nativeRuntime != null) {
             safeNotifyNativeSessionChanged(newSession);
             notifyUi(cb -> cb.onSessionChanged(newSession));
@@ -213,14 +229,33 @@ public final class AriaBridgeService implements DialogueActionPort {
     }
 
     public void onSessionEnded() {
+        SessionContext previous = activeSession.get();
         cancelTurnInternal("session_ended", false);
         activeSession.set(null);
         eventCoalescer.clear();
+        if (previous != null) {
+            safeNotifyPlanningSessionEnded(previous);
+        }
         if (nativeRuntime != null) {
             safeNotifyNativeSessionChanged(null);
         }
         notifyUi(cb -> cb.onSessionChanged(null));
         updateConnectionState(ConnectionState.DISCONNECTED, "已离开世界存档");
+    }
+
+    private void safeNotifyPlanningSessionEnded(SessionContext endedSession) {
+        TurnPlanningProvider provider = this.turnPlanningProvider;
+        if (provider == null || endedSession == null) {
+            return;
+        }
+        try {
+            PlanningMemoryPort mem = provider.memoryPort();
+            if (mem != null) {
+                mem.onSessionEnded(endedSession);
+            }
+        } catch (Throwable ex) {
+            LOGGER.debug("PlanningMemoryPort.onSessionEnded failed cleanly: {}", ex.getMessage());
+        }
     }
 
     public void probeHealthAsync() {
@@ -585,7 +620,23 @@ public final class AriaBridgeService implements DialogueActionPort {
                 if (shutdownFlag.get() || !isTurnStillActive(turn)) {
                     return;
                 }
+                PlanningTurnBundle planning = null;
+                TurnPlanningProvider planningProvider = this.turnPlanningProvider;
+                if (planningProvider != null && planningProvider != TurnPlanningProvider.NONE) {
+                    try {
+                        planning = planningProvider.preparePlanningTurn(
+                                turn.requestId, turn.session, turn.playerMessage, gameContext, evidence);
+                    } catch (Throwable ex) {
+                        LOGGER.warn("TurnPlanningProvider failed cleanly: {}", ex.getMessage());
+                    }
+                }
+                if (shutdownFlag.get() || !isTurnStillActive(turn)) {
+                    return;
+                }
                 NativeTurnRequest req = evidence == null ? baseReq : baseReq.withKnowledgeEvidence(evidence);
+                if (planning != null && planning.planningActive()) {
+                    req = req.withPlanningContext(planning);
+                }
                 NativeTurnHandle handle;
                 try {
                     handle = nativeRuntime.submitTurn(req);

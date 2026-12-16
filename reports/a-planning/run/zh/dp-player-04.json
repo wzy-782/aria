@@ -1,0 +1,99 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-04",
+  "planner_mode": "j4_candidate",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p04-pantry-chest",
+        "ev-p04-carried",
+        "ev-p04-recipes",
+        "ev-p04-unopened-cellar"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:beef",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "farmersdelight:cooking_pot",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "artifacts:antidote_vessel",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "equip-antidote-vessel",
+          "daily_benefit": "立即填补饰品或装备槽位，获得常驻日常探索/生存加成，零搭建成本且马上见效。",
+          "investment_and_risk": "低投入、低风险；该物品目前仅在先前打开的箱子记录中，需先重开箱子确认仍在箱内。",
+          "bypassed_steps": [
+            "已通过探索直接拿到现成「解毒容器」，省去继续刷遗迹或专门寻找饰品的步骤"
+          ],
+          "remaining_dependencies": [
+            "先打开先前打开过的箱子确认「解毒容器」仍在箱内并取出",
+            "佩戴到空余饰品槽位后实地试跑/实测效果"
+          ]
+        },
+        {
+          "route_id": "kitchen-supply-cooking-pot",
+          "daily_benefit": "直接升级日常下矿和跑图的食物补给，高饱食度热食能明显减少反复吃干粮的打断感。",
+          "investment_and_risk": "投入低、见效快（约 10–15 分钟）；但厨具摆放与下方热源尚未现场核实，且历史箱中食材需重开确认，不能直接当作已就绪。",
+          "bypassed_steps": [
+            "已有现成「厨锅」（无需再从零合成厨具），直接进入厨房补给升级"
+          ],
+          "remaining_dependencies": [
+            "先打开先前打开过的箱子核实「厨锅」和食材仍在箱内并取出",
+            "需把「厨锅」实际摆放到位",
+            "「厨锅」下方需准备可用热源方块（如营火或炉灶），当前热源状态尚未核实",
+            "食材当前记录于未重开的历史箱子中，需先开箱核实"
+          ]
+        },
+        {
+          "route_id": "craft-cooked-beef",
+          "daily_benefit": "合成「cooked beef」能直接改善接下来一轮探索或生存体验，步骤短、收益直观。",
+          "investment_and_risk": "低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。",
+          "bypassed_steps": [
+            "随身现货已覆盖全部必需材料，无需外出额外采集"
+          ],
+          "remaining_dependencies": [
+            "找到工作台直接合成并装备/使用"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先走到先前打开过的箱子重新打开箱子，取出「解毒容器」并穿戴实测。",
+      "unknown_uncertainties_stated": [
+        "部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。",
+        "部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。",
+        "未打开的战利品箱内容按可见性规则保持未知（不猜测，也不当成 0）。"
+      ],
+      "reply_zh": "我帮你把现有物品、配方和未核实边界分开整理好了，下面这几条路线按日常体验收益优先排列：\n\n1. 【日常收益】立即填补饰品或装备槽位，获得常驻日常探索/生存加成，零搭建成本且马上见效。\n   路线：先穿戴现成饰品「解毒容器」（预计约 5 分钟）\n   投入与风险：低投入、低风险；该物品目前仅在先前打开的箱子记录中，需先重开箱子确认仍在箱内。\n   已省去步骤：已通过探索直接拿到现成「解毒容器」，省去继续刷遗迹或专门寻找饰品的步骤\n   仍需依赖：先打开先前打开过的箱子确认「解毒容器」仍在箱内并取出；佩戴到空余饰品槽位后实地试跑/实测效果\n   立即可验证一步：先走到先前打开过的箱子重新打开箱子，取出「解毒容器」并穿戴实测。\n2. 【日常收益】直接升级日常下矿和跑图的食物补给，高饱食度热食能明显减少反复吃干粮的打断感。\n   路线：搭建简易厨房补给，烹制「热菜补给」（预计约 12 分钟）\n   投入与风险：投入低、见效快（约 10–15 分钟）；但厨具摆放与下方热源尚未现场核实，且历史箱中食材需重开确认，不能直接当作已就绪。\n   已省去步骤：已有现成「厨锅」（无需再从零合成厨具），直接进入厨房补给升级\n   仍需依赖：先打开先前打开过的箱子核实「厨锅」和食材仍在箱内并取出；需把「厨锅」实际摆放到位；「厨锅」下方需准备可用热源方块（如营火或炉灶），当前热源状态尚未核实；食材当前记录于未重开的历史箱子中，需先开箱核实\n   状态区分：暂无完整配方；机器持有：仅历史箱子记录（需重开确认）；已摆放：未知（待实测）；动力/供电/热源：未知（待实测）；立即可运行：未知（待实测）\n   立即可验证一步：先打开先前打开过的箱子确认「厨锅」与食材余量，在安全处架好下方热源（如营火/炉灶）后先试煮一锅「热菜补给」。\n3. 【日常收益】合成「cooked beef」能直接改善接下来一轮探索或生存体验，步骤短、收益直观。\n   路线：立即合成「cooked beef」（预计约 5 分钟）\n   投入与风险：低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。\n   已省去步骤：随身现货已覆盖全部必需材料，无需外出额外采集\n   仍需依赖：找到工作台直接合成并装备/使用\n   立即可验证一步：打开工作台按当前已加载配方合成「cooked beef」，合成后直接装备或试用。\n\n待确认与未知边界：\n- 部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。\n- 部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。\n- 未打开的战利品箱内容按可见性规则保持未知（不猜测，也不当成 0）。\n\n以上都还是候选建议，暂未写入目标记录。想好后直接告诉我“选第几个”，或补充你的偏好和时间限制即可。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 1,
+      "token_usage": {
+        "prompt_tokens": 2380,
+        "completion_tokens": 808,
+        "total_tokens": 3188
+      }
+    }
+  ]
+}

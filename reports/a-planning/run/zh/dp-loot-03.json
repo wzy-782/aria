@@ -1,0 +1,115 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-loot-03",
+  "planner_mode": "j4_candidate",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-loot03-carried-bag",
+        "ev-loot03-recipes",
+        "ev-loot03-chest-camp",
+        "ev-loot03-unopened-vault"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "create:precision_mechanism",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:brass_casing",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "mekanism:basic_control_circuit",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 6,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:redstone",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:bread",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:oak_planks",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 16,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:cobblestone",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 24,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "craft-rotation-speed-controller",
+          "daily_benefit": "合成「rotation speed controller」能直接改善接下来一轮探索或生存体验，步骤短、收益直观。",
+          "investment_and_risk": "低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。",
+          "bypassed_steps": [
+            "随身现货已覆盖全部必需材料，无需外出额外采集"
+          ],
+          "remaining_dependencies": [
+            "找到工作台直接合成并装备/使用"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "打开工作台按当前已加载配方合成「rotation speed controller」，合成后直接装备或试用。",
+      "unknown_uncertainties_stated": [
+        "部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。",
+        "部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。",
+        "未打开的战利品箱内容按可见性规则保持未知（不猜测，也不当成 0）。",
+        "当前周边未观测到可用的电力网络（FE）或能量线缆，通电类机器尚未就绪。",
+        "当前周边未观测到水车、手摇曲柄或传动轴等旋转应力源，机械动力机器无法直接运行。"
+      ],
+      "reply_zh": "结合你当前已核实的随身物品与箱子记录，我整理了下面几条可选路线（按日常游玩体验收益优先）：\n\n1. 【日常收益】合成「rotation speed controller」能直接改善接下来一轮探索或生存体验，步骤短、收益直观。\n   路线：立即合成「rotation speed controller」（预计约 5 分钟）\n   投入与风险：低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。\n   已省去步骤：随身现货已覆盖全部必需材料，无需外出额外采集\n   仍需依赖：找到工作台直接合成并装备/使用\n   立即可验证一步：打开工作台按当前已加载配方合成「rotation speed controller」，合成后直接装备或试用。\n\n待确认与未知边界：\n- 部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。\n- 部分模组加工配方仅解析出核心结构，机器摆放、供能/转速或热源状态需进游戏实测确认。\n- 未打开的战利品箱内容按可见性规则保持未知（不猜测，也不当成 0）。\n- 当前周边未观测到可用的电力网络（FE）或能量线缆，通电类机器尚未就绪。\n\n以上仅为候选建议，尚未保存为你的目标。直接告诉我“选第几个”，或者说说你的偏好与时间限制，确认后我再记下来。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 1,
+      "token_usage": {
+        "prompt_tokens": 1709,
+        "completion_tokens": 348,
+        "total_tokens": 2057
+      }
+    }
+  ]
+}

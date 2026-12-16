@@ -12,6 +12,9 @@ import com.aria.companion.protocol.MainHandState;
 import com.aria.companion.protocol.MaterialShortfallEntry;
 import com.aria.companion.protocol.NativeModelProvider;
 import com.aria.companion.protocol.NativeTurnRequest;
+import com.aria.companion.protocol.PlanningCompanionId;
+import com.aria.companion.protocol.PlanningGoalAction;
+import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RecipeProcessMetadata;
 import com.aria.companion.protocol.RecipeRecord;
@@ -64,6 +67,11 @@ public final class OfflineTestModelProvider implements NativeModelProvider {
         }
 
         long nowMs = System.currentTimeMillis();
+        PlanningTurnBundle planning = request.planningContext();
+        if (planning != null && planning.planningActive()) {
+            return CompletableFuture.completedFuture(buildPlanningResponse(request, planning, nowMs));
+        }
+
         HeldItemSnapshot item = request.mainHandItem();
         MainHandState handState = request.mainHandState();
         String question = sanitizeText(request.playerMessage(), MAX_QUESTION_ECHO_LEN);
@@ -143,6 +151,125 @@ public final class OfflineTestModelProvider implements NativeModelProvider {
         }
 
         return CompletableFuture.completedFuture(response);
+    }
+
+    private static AriaProtocolModels.CompanionReplyResponse buildPlanningResponse(
+            NativeTurnRequest request, PlanningTurnBundle planning, long nowMs) {
+        PlanningCompanionId companion = PlanningCompanionId.fromId(planning.companionId());
+
+        AriaProtocolModels.CompanionReplyResponse response = new AriaProtocolModels.CompanionReplyResponse();
+        response.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+        response.requestId = request.requestId();
+        response.sessionId = request.session().sessionId();
+        response.saveId = request.session().saveId();
+        response.playerUuid = request.session().playerUuid();
+        response.timestampMs = nowMs;
+        response.status = "ok";
+        response.speaker = companion.displayName();
+        response.dialogue = buildPlanningDialogue(planning);
+        response.overheadBubble = buildPlanningBubble(planning);
+        response.mode = MODE_TAG;
+
+        AriaProtocolModels.AllowedAction action = new AriaProtocolModels.AllowedAction();
+        action.actionId = "";
+        action.type = AllowedActionType.NONE.name();
+        action.requiresExplicitIntent = true;
+        action.reason = "offline_test_read_only";
+        response.action = action;
+
+        AriaProtocolModels.UsageStats usage = new AriaProtocolModels.UsageStats();
+        usage.providerReported = false;
+        usage.toolCalls = 0;
+        usage.inferenceRequests = 0;
+        usage.retryCount = 0;
+        response.usage = usage;
+
+        response.planningResult = planning;
+        return response;
+    }
+
+    private static String buildPlanningDialogue(PlanningTurnBundle planning) {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append(OFFLINE_TEST_BANNER).append(' ');
+        String grounded = sanitizePreservingNewlines(planning.groundedReplyZh(), 2_000);
+        if (!grounded.isEmpty()) {
+            sb.append(grounded);
+        } else {
+            sb.append("已基于当前本地证据整理冒险规划建议。");
+        }
+        sb.append("\n（规划摘要：候选路线 ")
+                .append(planning.proposedRoutes().size())
+                .append(" 条，目标动作：")
+                .append(goalActionLabelZh(planning.goalAction()))
+                .append("）");
+        String step = sanitizeText(planning.immediateVerifiableStep(), 160);
+        if (!step.isEmpty() && !grounded.contains(step)) {
+            sb.append("\n可立即验证的下一步：").append(step);
+        }
+        return sb.toString();
+    }
+
+    private static String buildPlanningBubble(PlanningTurnBundle planning) {
+        String groundedBubble = sanitizeText(planning.groundedBubbleZh(), 48);
+        String raw = groundedBubble.isEmpty()
+                ? OFFLINE_TEST_BANNER + " 候选路线 " + planning.proposedRoutes().size() + " 条"
+                : OFFLINE_TEST_BANNER + " " + groundedBubble;
+        return truncate(raw, MAX_BUBBLE_LEN);
+    }
+
+    private static String goalActionLabelZh(PlanningGoalAction action) {
+        if (action == null) {
+            return "无变更";
+        }
+        return switch (action) {
+            case PROPOSE_ONLY -> "仅提出建议";
+            case PERSIST_SELECTED -> "已记录玩家确认目标";
+            case PAUSE -> "已暂停目标";
+            case REJECT -> "已记录拒绝并调整建议";
+            case CLARIFY_ONLY -> "需先澄清确认";
+            case NONE -> "无目标变更";
+        };
+    }
+
+    private static String sanitizePreservingNewlines(String raw, int maxLen) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(Math.min(raw.length(), maxLen));
+        boolean prevNewline = false;
+        int len = raw.length();
+        for (int i = 0; i < len && out.length() < maxLen; i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\u00A7') {
+                if (i + 1 < len) {
+                    i++;
+                }
+                continue;
+            }
+            if (ch == '\r') {
+                if (i + 1 < len && raw.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                if (!prevNewline && !out.isEmpty()) {
+                    out.append('\n');
+                    prevNewline = true;
+                }
+                continue;
+            }
+            if (ch == '\n') {
+                if (!prevNewline && !out.isEmpty()) {
+                    out.append('\n');
+                    prevNewline = true;
+                }
+                continue;
+            }
+            if (ch < 0x20 || ch == 0x7F) {
+                continue;
+            }
+            out.append(ch);
+            prevNewline = false;
+        }
+        return out.toString().trim();
     }
 
     private static String appendKnowledgeSummary(String baseDialogue, KnowledgeEvidenceBundle bundle) {
