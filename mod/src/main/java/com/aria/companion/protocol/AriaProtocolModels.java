@@ -297,8 +297,18 @@ public final class AriaProtocolModels {
         public Integer completionTokens;
         @SerializedName("total_tokens")
         public Integer totalTokens;
+        @SerializedName("cached_input_tokens")
+        public Integer cachedInputTokens;
+        @SerializedName("reasoning_tokens")
+        public Integer reasoningTokens;
         @SerializedName("tool_calls")
         public int toolCalls = 0;
+        @SerializedName("inference_requests")
+        public int inferenceRequests = 0;
+        @SerializedName("retry_count")
+        public int retryCount = 0;
+        @SerializedName("estimated_cost_usd")
+        public Double estimatedCostUsd;
         @SerializedName("provider_reported")
         public boolean providerReported = false;
     }

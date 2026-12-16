@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="760" viewBox="0 0 1040 760" role="img" aria-label="2. Performance Across All 20 Evaluation Categories (with Wilson 95% CIs)">
+  <title>2. Performance Across All 20 Evaluation Categories (with Wilson 95% CIs)</title>
+  <defs>
+    <pattern id="pendingHatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="10" height="10" fill="#f1f5f9"/>
+      <line x1="0" y1="0" x2="0" y2="10" stroke="#cbd5e1" stroke-width="3"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1040" height="760" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="28" y="38" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="20" font-weight="700" fill="#0f172a">2. Performance Across All 20 Evaluation Categories (with Wilson 95% CIs)</text>
+  <text x="28" y="60" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="12.5" fill="#475569">Side-by-side pass rates across all 3 live OpenAI models (n=3 per category; 6 total failures across 180 evals)</text>
+  <rect x="28" y="72" width="984" height="28" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1"/>
+  <text x="40" y="90" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="600" fill="#1e40af">LIVE MULTI-MODEL CATEGORY MATRIX | Small-sample notice: n=3 per category (3/3 CI 43.9–100%, 2/3 CI 20.8–93.9%, 0/3 CI 0–56.1%).</text>
+  <rect x="28" y="112" width="14" height="12" rx="2" fill="#059669"/>
+  <text x="48" y="122" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="600" fill="#0f172a">gpt-6-luna (55/60)</text>
+  <rect x="208" y="112" width="14" height="12" rx="2" fill="#0284c7"/>
+  <text x="228" y="122" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="600" fill="#0f172a">gpt-6.1-terra (59/60)</text>
+  <rect x="389" y="112" width="14" height="12" rx="2" fill="#7c3aed"/>
+  <text x="409" y="122" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="600" fill="#0f172a">gpt-6.2-sol (60/60)</text>
+  <rect x="350" y="140" width="420.0" height="560.0" fill="#f8fafc" stroke="#e2e8f0"/>
+  <line x1="350.0" y1="140" x2="350.0" y2="700.0" stroke="#e2e8f0"/>
+  <text x="350.0" y="716.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" fill="#475569">0%</text>
+  <line x1="455.0" y1="140" x2="455.0" y2="700.0" stroke="#e2e8f0"/>
+  <text x="455.0" y="716.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" fill="#475569">25%</text>
+  <line x1="560.0" y1="140" x2="560.0" y2="700.0" stroke="#e2e8f0"/>
+  <text x="560.0" y="716.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" fill="#475569">50%</text>
+  <line x1="665.0" y1="140" x2="665.0" y2="700.0" stroke="#e2e8f0"/>
+  <text x="665.0" y="716.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" fill="#475569">75%</text>
+  <line x1="770.0" y1="140" x2="770.0" y2="700.0" stroke="#e2e8f0"/>
+  <text x="770.0" y="716.0" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" fill="#475569">100%</text>
+  <text x="340" y="158.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">unfamiliar_modded_item_identification</text>
+  <rect x="350" y="143.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="150.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="156.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="158.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <rect x="350" y="168.0" width="420.0" height="28.0" fill="#f1f5f9" fill-opacity="0.45"/>
+  <text x="340" y="186.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">item_effect_explanation</text>
+  <rect x="350" y="171.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="178.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="184.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="186.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <text x="340" y="214.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">equipment_comparison</text>
+  <rect x="350" y="199.5" width="280.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="206.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="212.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="214.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:2/3 | T:3/3 | S:3/3</text>
+  <rect x="350" y="224.0" width="420.0" height="28.0" fill="#f1f5f9" fill-opacity="0.45"/>
+  <text x="340" y="242.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">cross_mod_synergies</text>
+  <rect x="350" y="227.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="234.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="240.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="242.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <text x="340" y="270.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">recipe_discovery</text>
+  <rect x="350" y="255.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="262.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="268.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="270.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <rect x="350" y="280.0" width="420.0" height="28.0" fill="#f1f5f9" fill-opacity="0.45"/>
+  <text x="340" y="298.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">missing_ingredient_calculation</text>
+  <rect x="350" y="283.5" width="140.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="290.2" width="280.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="296.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="298.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:1/3 | T:2/3 | S:3/3</text>
+  <text x="340" y="326.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">dynamic_adventure_planning</text>
+  <rect x="350" y="311.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="318.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="324.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="326.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <rect x="350" y="336.0" width="420.0" height="28.0" fill="#f1f5f9" fill-opacity="0.45"/>
+  <text x="340" y="354.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">opportunistic_progression_loot</text>
+  <rect x="350" y="339.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="346.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="352.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="354.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <text x="340" y="382.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">replanning_after_disagreement</text>
+  <rect x="350" y="367.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="374.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="380.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="382.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <rect x="350" y="392.0" width="420.0" height="28.0" fill="#f1f5f9" fill-opacity="0.45"/>
+  <text x="340" y="410.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">exploration_vs_industrial</text>
+  <rect x="350" y="395.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="402.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="408.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="410.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <text x="340" y="438.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">recovery_after_repeated_deaths</text>
+  <rect x="350" y="423.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="430.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="436.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="438.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <rect x="350" y="448.0" width="420.0" height="28.0" fill="#f1f5f9" fill-opacity="0.45"/>
+  <text x="340" y="466.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">long_term_memory_retrieval</text>
+  <rect x="350" y="451.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="458.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="464.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="466.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <text x="340" y="494.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">cross_save_isolation</text>
+  <rect x="350" y="479.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="486.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="492.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="494.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <rect x="350" y="504.0" width="420.0" height="28.0" fill="#f1f5f9" fill-opacity="0.45"/>
+  <text x="340" y="522.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">player_preference_adaptation</text>
+  <rect x="350" y="507.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="514.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="520.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="522.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <text x="340" y="550.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">conflicting_docs_and_runtime_recipes</text>
+  <rect x="350" y="535.5" width="280.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="542.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="548.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="550.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:2/3 | T:3/3 | S:3/3</text>
+  <rect x="350" y="560.0" width="420.0" height="28.0" fill="#f1f5f9" fill-opacity="0.45"/>
+  <text x="340" y="578.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">unknown_information_uncertainty</text>
+  <rect x="350" y="563.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="570.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="576.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="578.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <text x="340" y="606.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">character_consistency</text>
+  <rect x="350" y="591.5" width="280.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="598.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="604.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="606.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:2/3 | T:3/3 | S:3/3</text>
+  <rect x="350" y="616.0" width="420.0" height="28.0" fill="#f1f5f9" fill-opacity="0.45"/>
+  <text x="340" y="634.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">natural_chinese_conversation</text>
+  <rect x="350" y="619.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="626.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="632.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="634.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <text x="340" y="662.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">proactive_suggestions_and_silence</text>
+  <rect x="350" y="647.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="654.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="660.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="662.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <rect x="350" y="672.0" width="420.0" height="28.0" fill="#f1f5f9" fill-opacity="0.45"/>
+  <text x="340" y="690.0" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">hallucination_resistance</text>
+  <rect x="350" y="675.5" width="420.0" height="5.2" rx="2" fill="#059669" fill-opacity="0.92"/>
+  <rect x="350" y="682.2" width="420.0" height="5.2" rx="2" fill="#0284c7" fill-opacity="0.92"/>
+  <rect x="350" y="688.8" width="420.0" height="5.2" rx="2" fill="#7c3aed" fill-opacity="0.92"/>
+  <text x="782.0" y="690.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a">L:3/3 | T:3/3 | S:3/3</text>
+  <line x1="28" y1="726" x2="1012" y2="726" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="28" y="745" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" fill="#64748b">Dataset: aria-eval-scenarios-v1 (file SHA-256: e729214feee8...) | Status: live_completed | Generated: 2026-12-15T14:56:56Z | Chart 2/7: 20 Categories</text>
+</svg>

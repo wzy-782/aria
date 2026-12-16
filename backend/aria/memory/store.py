@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -78,6 +79,189 @@ _QUERY_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 _TOKEN_RE = re.compile(r"[a-z0-9_:#\-]+|[\u4e00-\u9fff]+", re.I)
+
+
+_HISTORICAL_FACT_CATEGORIES = frozenset(
+    {
+        "location",
+        "observed_container",
+        "observed_trade",
+        "death",
+        "resource_loss",
+        "recipe",
+        "machine_placed",
+        "advancement",
+    }
+)
+
+
+def _safe_fact_components(components: dict[str, Any] | None) -> dict[str, Any]:
+    """Build a bounded, injection-safe structured component summary for SQLite facts."""
+    if not components:
+        return {}
+    safe: dict[str, Any] = dict(filter_safe_component_summary(components))
+
+    raw_potion = components.get("potion")
+    if isinstance(raw_potion, dict):
+        pot_out: dict[str, Any] = {}
+        pid = raw_potion.get("potion_id")
+        if isinstance(pid, str) and pid.strip():
+            san_pid = sanitize_untrusted_text(pid, max_len=100)
+            if not san_pid.had_injection and san_pid.text:
+                pot_out["potion_id"] = san_pid.text
+        raw_effs = raw_potion.get("effects")
+        if isinstance(raw_effs, list):
+            clean_effs: list[Any] = []
+            for eff in raw_effs[:6]:
+                if isinstance(eff, dict):
+                    e_dict: dict[str, Any] = {}
+                    eid = eff.get("effect_id")
+                    if isinstance(eid, str) and eid.strip():
+                        san_eid = sanitize_untrusted_text(eid, max_len=100)
+                        if not san_eid.had_injection and san_eid.text:
+                            e_dict["effect_id"] = san_eid.text
+                    for num_k in ("amplifier", "duration_ticks"):
+                        v = eff.get(num_k)
+                        if isinstance(v, (int, float)) and not isinstance(v, bool):
+                            e_dict[num_k] = v
+                    if e_dict:
+                        clean_effs.append(e_dict)
+                elif isinstance(eff, str) and eff.strip():
+                    san_e = sanitize_untrusted_text(eff, max_len=80)
+                    if not san_e.had_injection and san_e.text:
+                        clean_effs.append(san_e.text)
+            if clean_effs:
+                pot_out["effects"] = clean_effs
+        if pot_out:
+            safe["potion"] = pot_out
+
+    raw_food = components.get("food")
+    if isinstance(raw_food, dict):
+        food_out: dict[str, Any] = {}
+        for num_k in ("nutrition", "saturation"):
+            v = raw_food.get(num_k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                food_out[num_k] = v
+        raw_feffs = raw_food.get("effects")
+        if isinstance(raw_feffs, list):
+            clean_feffs = [
+                sanitize_untrusted_text(str(e), max_len=80).text
+                for e in raw_feffs[:6]
+                if str(e).strip() and not detect_injection_attempt(str(e))
+            ]
+            if clean_feffs:
+                food_out["effects"] = clean_feffs
+        if food_out:
+            safe["food"] = food_out
+
+    raw_attrs = components.get("attribute_modifiers")
+    if isinstance(raw_attrs, list):
+        clean_attrs: list[dict[str, Any]] = []
+        for mod in raw_attrs[:8]:
+            if not isinstance(mod, dict):
+                continue
+            attr_name = mod.get("attribute")
+            if not isinstance(attr_name, str) or not attr_name.strip() or detect_injection_attempt(attr_name):
+                continue
+            entry: dict[str, Any] = {"attribute": sanitize_untrusted_text(attr_name, max_len=100).text}
+            amt = mod.get("amount")
+            if isinstance(amt, (int, float)) and not isinstance(amt, bool):
+                entry["amount"] = amt
+            for str_k in ("operation", "slot"):
+                sv = mod.get(str_k)
+                if isinstance(sv, str) and sv.strip() and not detect_injection_attempt(sv):
+                    entry[str_k] = sanitize_untrusted_text(sv, max_len=48).text
+            clean_attrs.append(entry)
+        if clean_attrs:
+            safe["attribute_modifiers"] = clean_attrs
+
+    raw_custom_effs = components.get("custom_effects")
+    if isinstance(raw_custom_effs, list):
+        clean_ce = [
+            sanitize_untrusted_text(str(e), max_len=80).text
+            for e in raw_custom_effs[:6]
+            if str(e).strip() and not detect_injection_attempt(str(e))
+        ]
+        if clean_ce:
+            safe["custom_effects"] = clean_ce
+
+    raw_cs = components.get("container_summary")
+    if isinstance(raw_cs, dict):
+        cs_out: dict[str, Any] = {}
+        for int_k in ("occupied_slots", "total_items"):
+            v = raw_cs.get(int_k)
+            if isinstance(v, int) and not isinstance(v, bool):
+                cs_out[int_k] = v
+        if isinstance(raw_cs.get("sample_items"), list):
+            sample = [
+                sanitize_untrusted_text(str(x), max_len=80).text
+                for x in raw_cs["sample_items"][:6]
+                if str(x).strip() and not detect_injection_attempt(str(x))
+            ]
+            if sample:
+                cs_out["sample_items"] = sample
+        if cs_out:
+            safe["container_summary"] = cs_out
+
+    return safe
+
+
+def _describe_stack_variant(
+    stack: ItemStackSummary,
+    safe_components: dict[str, Any],
+    safe_ench: list[str],
+    safe_label: str,
+) -> tuple[str, str]:
+    """Return a deterministic variant signature and concise safe descriptor tag for a stack."""
+    dur_part = f"{stack.damage}/{stack.max_damage}" if stack.max_damage > 0 and stack.damage > 0 else ""
+    sig_obj = {
+        "components": safe_components,
+        "enchantments": sorted(safe_ench),
+        "durability": dur_part,
+        "label": safe_label if safe_label and safe_label != stack.item_id else "",
+    }
+    variant_sig = json.dumps(sig_obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+    tags: list[str] = []
+    pot = safe_components.get("potion")
+    if isinstance(pot, dict) and pot.get("potion_id"):
+        tags.append(f"potion={pot['potion_id']}")
+    elif isinstance(pot, dict) and pot.get("effects"):
+        first_eff = pot["effects"][0]
+        if isinstance(first_eff, dict) and first_eff.get("effect_id"):
+            tags.append(f"effect={first_eff['effect_id']}")
+        elif isinstance(first_eff, str):
+            tags.append(f"effect={first_eff}")
+
+    food = safe_components.get("food")
+    if isinstance(food, dict) and "nutrition" in food:
+        tags.append(f"food={food['nutrition']}")
+
+    attrs = safe_components.get("attribute_modifiers")
+    if isinstance(attrs, list) and attrs:
+        first_attr = attrs[0]
+        attr_short = str(first_attr.get("attribute", "")).split(":")[-1]
+        amt = first_attr.get("amount")
+        if attr_short and amt is not None:
+            tags.append(f"{attr_short}={amt}")
+
+    ceffs = safe_components.get("custom_effects")
+    if isinstance(ceffs, list) and ceffs:
+        tags.append(f"effect={ceffs[0]}")
+
+    rarity = safe_components.get("rarity")
+    if isinstance(rarity, str) and rarity and len(tags) < 2:
+        tags.append(f"rarity={rarity}")
+
+    if safe_ench and len(tags) < 2:
+        tags.append(f"ench={','.join(safe_ench[:2])}")
+
+    if dur_part and len(tags) < 2:
+        rem = max(0, stack.max_damage - stack.damage)
+        tags.append(f"dur={rem}/{stack.max_damage}")
+
+    short_tag = "; ".join(tags)[:96]
+    return variant_sig, short_tag
 
 
 def _tokenize_for_retrieval(text: str) -> set[str]:
@@ -822,62 +1006,106 @@ class SQLiteMemoryStore:
             conn = self._require_conn()
             with conn:
                 # 1) Carried inventory (authoritative for what is carried right now).
-                carried_totals: dict[str, int] = {}
-                carried_sample: dict[str, ItemStackSummary] = {}
+                # Preserve distinct identical-ID stacks with differing components/enchantments/durability
+                # instead of collapsing them into a single row and losing differentiating traits.
+                grouped_by_item: dict[str, dict[str, dict[str, Any]]] = {}
                 for stack in snapshot.inventory:
                     if stack.count <= 0:
                         continue
-                    carried_totals[stack.item_id] = carried_totals.get(stack.item_id, 0) + stack.count
-                    if stack.item_id not in carried_sample:
-                        carried_sample[stack.item_id] = stack
+                    safe_label = sanitize_item_label(stack.item_id, stack.display_name)
+                    had_inj = inspect_components_for_injection(stack.components)
+                    safe_components = _safe_fact_components(stack.components)
+                    safe_ench = [
+                        sanitize_untrusted_text(e, max_len=80).text
+                        for e in stack.enchantments[:16]
+                        if not detect_injection_attempt(e)
+                    ]
+                    variant_sig, short_tag = _describe_stack_variant(
+                        stack, safe_components, safe_ench, safe_label
+                    )
+                    variants = grouped_by_item.setdefault(stack.item_id, {})
+                    bucket = variants.get(variant_sig)
+                    if bucket is None:
+                        variants[variant_sig] = {
+                            "stack": stack,
+                            "count": stack.count,
+                            "safe_label": safe_label,
+                            "had_inj": had_inj,
+                            "safe_components": safe_components,
+                            "safe_ench": safe_ench,
+                            "short_tag": short_tag,
+                        }
+                    else:
+                        bucket["count"] += stack.count
+                        bucket["had_inj"] = bucket["had_inj"] or had_inj
 
                 current_carried_keys: set[str] = set()
-                for item_id, total_count in carried_totals.items():
-                    stack = carried_sample[item_id]
-                    fact_key = f"carried:{item_id}"
-                    current_carried_keys.add(fact_key)
-                    fact_id = make_evidence_id("inv", item_id)
-                    safe_label = sanitize_item_label(item_id, stack.display_name)
-                    had_book_injection = inspect_components_for_injection(stack.components)
-                    safe_components = filter_safe_component_summary(stack.components)
-                    summary = f"carried {item_id} x{total_count}"
-                    if had_book_injection:
-                        summary += " (untrusted item text omitted)"
-                    self._upsert_fact_row(
-                        conn,
-                        save_id=save_id,
-                        player_uuid=player_uuid,
-                        fact_key=fact_key,
-                        fact_id=fact_id,
-                        category="carried_inventory",
-                        summary=summary,
-                        provenance="snapshot",
-                        verified=True,
-                        importance=0.65,
-                        observed_at_ms=ts,
-                        metadata={
+                for item_id, variants in grouped_by_item.items():
+                    multi_variant = len(variants) > 1
+                    for var_idx, (variant_sig, entry) in enumerate(variants.items()):
+                        stack = entry["stack"]
+                        total_count = int(entry["count"])
+                        safe_label = str(entry["safe_label"])
+                        had_book_injection = bool(entry["had_inj"])
+                        safe_components = dict(entry["safe_components"])
+                        safe_ench = list(entry["safe_ench"])
+                        short_tag = str(entry["short_tag"])
+
+                        if multi_variant:
+                            digest = hashlib.sha1(variant_sig.encode("utf-8")).hexdigest()[:6]
+                            fact_key = f"carried:{item_id}#{digest}"
+                            fact_id = make_evidence_id("inv", f"{item_id}_{digest}")
+                        else:
+                            fact_key = f"carried:{item_id}"
+                            fact_id = make_evidence_id("inv", item_id)
+                        current_carried_keys.add(fact_key)
+
+                        summary = f"carried {item_id} x{total_count}"
+                        if short_tag:
+                            summary += f" [{short_tag}]"
+                        elif multi_variant:
+                            summary += f" [variant #{var_idx + 1}]"
+                        if had_book_injection:
+                            summary += " (untrusted item text omitted)"
+
+                        meta: dict[str, Any] = {
                             "item_id": item_id,
                             "display_name": safe_label,
                             "count": total_count,
-                            "enchantments": [
-                                sanitize_untrusted_text(e, max_len=80).text
-                                for e in stack.enchantments[:16]
-                                if not detect_injection_attempt(e)
-                            ],
+                            "enchantments": safe_ench,
                             "components": safe_components,
                             "had_untrusted_directive": had_book_injection,
                             "provenance": "carried",
-                        },
-                    )
-                    evidence.append(
-                        EvidenceRef(
-                            evidence_id=fact_id,
-                            source=EvidenceSource.SNAPSHOT,
-                            fact=summary,
-                            freshness_ms=0,
+                        }
+                        if stack.max_damage > 0:
+                            meta["damage"] = stack.damage
+                            meta["max_damage"] = stack.max_damage
+                        if multi_variant:
+                            meta["variant_index"] = var_idx
+
+                        self._upsert_fact_row(
+                            conn,
+                            save_id=save_id,
+                            player_uuid=player_uuid,
+                            fact_key=fact_key,
+                            fact_id=fact_id,
+                            category="carried_inventory",
+                            summary=summary,
+                            provenance="snapshot",
                             verified=True,
+                            importance=0.68 if (multi_variant or safe_components) else 0.65,
+                            observed_at_ms=ts,
+                            metadata=meta,
                         )
-                    )
+                        evidence.append(
+                            EvidenceRef(
+                                evidence_id=fact_id,
+                                source=EvidenceSource.SNAPSHOT,
+                                fact=summary,
+                                freshness_ms=0,
+                                verified=True,
+                            )
+                        )
 
                 # Invalidate carried items that are no longer in the fresh snapshot.
                 existing_carried = conn.execute(
@@ -966,6 +1194,92 @@ class SQLiteMemoryStore:
                             verified=True,
                         )
                     )
+
+                # 2b) Equipped Curios / accessory slots (authoritative for worn modded accessories).
+                current_accessory_keys: set[str] = set()
+                for acc_idx, acc in enumerate(snapshot.equipment.accessories[:32]):
+                    if acc is None or acc.count <= 0:
+                        continue
+                    safe_label = sanitize_item_label(acc.item_id, acc.display_name)
+                    had_inj = inspect_components_for_injection(acc.components)
+                    safe_components = _safe_fact_components(acc.components)
+                    safe_ench = [
+                        sanitize_untrusted_text(e, max_len=60).text
+                        for e in acc.enchantments[:16]
+                        if not detect_injection_attempt(e)
+                    ]
+                    raw_curio_slot = str(safe_components.get("curio_slot") or "").strip()
+                    slot_token = raw_curio_slot or f"slot{acc_idx}"
+                    fact_key = f"equip:accessory:{slot_token}:{acc.item_id}"
+                    id_seed = f"{slot_token}_{acc.item_id}"
+                    if fact_key in current_accessory_keys:
+                        fact_key = f"{fact_key}#{acc_idx}"
+                        id_seed = f"{id_seed}_{acc_idx}"
+                    current_accessory_keys.add(fact_key)
+                    fact_id = make_evidence_id("acc", id_seed)
+
+                    slot_display = f"curio:{raw_curio_slot}" if raw_curio_slot else f"accessory#{acc_idx}"
+                    _, short_tag = _describe_stack_variant(acc, safe_components, safe_ench, safe_label)
+                    name_part = f" ({safe_label})" if safe_label and safe_label != acc.item_id else ""
+                    summary = f"equipped accessory {slot_display}: {acc.item_id}{name_part}"
+                    if short_tag:
+                        summary += f" [{short_tag}]"
+                    if had_inj:
+                        summary += " (untrusted item text omitted)"
+
+                    self._upsert_fact_row(
+                        conn,
+                        save_id=save_id,
+                        player_uuid=player_uuid,
+                        fact_key=fact_key,
+                        fact_id=fact_id,
+                        category="equipment",
+                        summary=summary,
+                        provenance="snapshot",
+                        verified=True,
+                        importance=0.72,
+                        observed_at_ms=ts,
+                        metadata={
+                            "slot": slot_display,
+                            "curio_slot": raw_curio_slot,
+                            "is_accessory": True,
+                            "item_id": acc.item_id,
+                            "display_name": safe_label,
+                            "damage": acc.damage,
+                            "max_damage": acc.max_damage,
+                            "enchantments": safe_ench,
+                            "components": safe_components,
+                            "had_untrusted_directive": had_inj,
+                        },
+                    )
+                    evidence.append(
+                        EvidenceRef(
+                            evidence_id=fact_id,
+                            source=EvidenceSource.SNAPSHOT,
+                            fact=summary,
+                            freshness_ms=0,
+                            verified=True,
+                        )
+                    )
+
+                existing_accessories = conn.execute(
+                    """
+                    SELECT fact_key FROM facts
+                    WHERE save_id = ? AND player_uuid = ? AND category = 'equipment'
+                      AND active = 1 AND fact_key LIKE 'equip:accessory:%'
+                    """,
+                    (save_id, player_uuid),
+                ).fetchall()
+                for row in existing_accessories:
+                    if row["fact_key"] not in current_accessory_keys:
+                        conn.execute(
+                            """
+                            UPDATE facts
+                            SET active = 0, invalidated_reason = 'accessory_absent_from_current_snapshot', updated_at_ms = ?
+                            WHERE save_id = ? AND player_uuid = ? AND fact_key = ?
+                            """,
+                            (ts, save_id, player_uuid, row["fact_key"]),
+                        )
 
                 # 3) Player vitals & environment.
                 ps = snapshot.player_state
@@ -1499,7 +1813,8 @@ class SQLiteMemoryStore:
                 """,
                 (save_id, player_uuid),
             ).fetchall()
-            scored_facts: list[tuple[float, MemoryRecord]] = []
+            scored_durable: list[tuple[float, MemoryRecord]] = []
+            scored_snapshot: list[tuple[float, MemoryRecord]] = []
             for row in fact_rows:
                 meta = json.loads(row["metadata_json"] or "{}")
                 meta["fact_key"] = row["fact_key"]
@@ -1522,9 +1837,18 @@ class SQLiteMemoryStore:
                     rec.importance,
                     reference_ms,
                 )
-                scored_facts.append((score, rec))
-            scored_facts.sort(key=lambda pair: (pair[0], pair[1].timestamp_ms), reverse=True)
-            facts = [rec for _, rec in scored_facts[:bounded_limit]]
+                if rec.status in _HISTORICAL_FACT_CATEGORIES:
+                    scored_durable.append((score, rec))
+                else:
+                    scored_snapshot.append((score, rec))
+            scored_durable.sort(key=lambda pair: (pair[0], pair[1].timestamp_ms), reverse=True)
+            scored_snapshot.sort(key=lambda pair: (pair[0], pair[1].timestamp_ms), reverse=True)
+            # Reserve capacity for historical/cross-turn facts so large carried inventories never crowd them out.
+            chosen_pairs = list(scored_durable[:bounded_limit])
+            if len(chosen_pairs) < bounded_limit:
+                chosen_pairs.extend(scored_snapshot[: bounded_limit - len(chosen_pairs)])
+            chosen_pairs.sort(key=lambda pair: (pair[0], pair[1].timestamp_ms), reverse=True)
+            facts = [rec for _, rec in chosen_pairs]
 
             # 3) Active preferences
             pref_rows = conn.execute(

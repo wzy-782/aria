@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from aria.shared.schemas import (
@@ -24,6 +25,45 @@ _RAW_BOOK_COMPONENT_KEYS = frozenset(
     }
 )
 _BLOCKED_FREE_TEXT_KEYS = frozenset({"raw_text", "command", "run_command"})
+_QUERY_SEP_RE = re.compile(r"[\s_\-/:.,'\"()\[\]{}]+")
+
+
+def _normalize_lookup_text(text: str) -> str:
+    """Normalize case and separator punctuation (spaces/underscores/hyphens/colons) for registry matching."""
+    return _QUERY_SEP_RE.sub(" ", text.strip().lower()).strip()
+
+
+def _lookup_tokens(norm_text: str) -> list[str]:
+    return [tok for tok in norm_text.split(" ") if tok]
+
+
+def _matches_normalized_query(
+    needle_raw: str,
+    needle_norm: str,
+    needle_tokens: list[str],
+    *haystacks: str,
+) -> bool:
+    """Match raw substring, normalized space/underscore/hyphen/case substring, or multi-token containment."""
+    if not needle_raw:
+        return True
+    combined_norm_parts: list[str] = []
+    for hay in haystacks:
+        if not hay:
+            continue
+        hay_low = hay.lower()
+        if needle_raw in hay_low:
+            return True
+        hay_norm = _normalize_lookup_text(hay)
+        if needle_norm and needle_norm in hay_norm:
+            return True
+        if hay_norm:
+            combined_norm_parts.append(hay_norm)
+    if len(needle_tokens) >= 2 and combined_norm_parts:
+        combined_hay = " ".join(combined_norm_parts)
+        hay_tokens = set(_lookup_tokens(combined_hay))
+        if all(tok in hay_tokens or tok in combined_hay for tok in needle_tokens):
+            return True
+    return False
 
 PRECEDENCE_ORDER: tuple[str, ...] = (
     "mcinsight_override",
@@ -570,13 +610,19 @@ class SnapshotFallbackTools:
 
             id_exact = False
             if norm_id is not None:
+                norm_id_clean = _normalize_lookup_text(norm_id)
+                norm_id_tokens = _lookup_tokens(norm_id_clean)
                 if cand_id == norm_id:
                     id_exact = True
-                elif norm_id not in cand_id:
+                elif not _matches_normalized_query(norm_id, norm_id_clean, norm_id_tokens, cand_id, cand_name):
                     continue
 
             if norm_name is not None:
-                if norm_name not in cand_name and norm_name not in raw_name:
+                norm_name_clean = _normalize_lookup_text(norm_name)
+                norm_name_tokens = _lookup_tokens(norm_name_clean)
+                if not _matches_normalized_query(
+                    norm_name, norm_name_clean, norm_name_tokens, cand_name, raw_name, cand_id
+                ):
                     continue
 
             cleaned_entry = {k: v for k, v in entry.items() if k != "raw_display_name"}
@@ -772,6 +818,8 @@ class SnapshotFallbackTools:
 
         freshness = _snapshot_freshness_ms(snapshot)
         needle = query.strip().lower()
+        needle_norm = _normalize_lookup_text(needle)
+        needle_tokens = _lookup_tokens(needle_norm)
         mod_filter = mod_id.strip().lower() if mod_id else None
 
         candidates: dict[str, dict[str, Any]] = {}
@@ -783,7 +831,9 @@ class SnapshotFallbackTools:
             if mod_filter and namespace.lower() != mod_filter:
                 return
             clean_name = sanitize_untrusted_text(display_name, max_chars=200).text
-            if needle and needle not in entry_id.lower() and needle not in clean_name.lower():
+            if needle and not _matches_normalized_query(
+                needle, needle_norm, needle_tokens, entry_id, clean_name, namespace
+            ):
                 return
             if entry_id not in candidates:
                 candidates[entry_id] = {
@@ -793,6 +843,8 @@ class SnapshotFallbackTools:
                     "kind": entry_kind,
                     "origin": origin,
                 }
+            elif clean_name and not candidates[entry_id].get("display_name"):
+                candidates[entry_id]["display_name"] = clean_name
 
         for stack in snapshot.inventory:
             _add(stack.item_id, stack.display_name, "item", "carried_inventory")
@@ -823,12 +875,18 @@ class SnapshotFallbackTools:
             _add(snapshot.target.id, snapshot.target.display_name, snapshot.target.kind, "target")
         for blk in snapshot.nearby_summary.nearby_blocks_of_interest:
             _add(blk, "", "block", "nearby")
+        for ent in snapshot.nearby_summary.nearby_entities:
+            _add(ent, "", "entity", "nearby")
 
         results = [
             row
             for row in candidates.values()
             if kind in ("all", "any", "") or row["kind"] == kind
-        ][: max(1, min(limit, 100))]
+        ]
+        if not results and kind == "item":
+            # Placed blocks in Minecraft generally have corresponding block items with the same ID.
+            results = [row for row in candidates.values() if row["kind"] == "block"]
+        results = results[: max(1, min(limit, 100))]
 
         if not results:
             return ToolResult(
@@ -891,15 +949,49 @@ class SnapshotFallbackTools:
         needle = item.strip().lower() if item else None
         mod_filter = mod_id.strip().lower() if mod_id else None
 
+        # Collect display_name aliases from the current snapshot so localized item names can also match recipes.
+        alias_ids: set[str] = set()
+        if snapshot is not None and needle:
+            n_norm = _normalize_lookup_text(needle)
+            n_tokens = _lookup_tokens(n_norm)
+            for stack in (
+                list(snapshot.inventory)
+                + [
+                    s
+                    for s in (
+                        snapshot.equipment.main_hand,
+                        snapshot.equipment.off_hand,
+                        snapshot.equipment.head,
+                        snapshot.equipment.chest,
+                        snapshot.equipment.legs,
+                        snapshot.equipment.feet,
+                    )
+                    if s is not None
+                ]
+                + list(snapshot.equipment.accessories)
+                + [it for c in snapshot.observed_containers for it in c.items]
+                + [t.output for t in snapshot.observed_trades]
+                + [inp for t in snapshot.observed_trades for inp in t.inputs]
+            ):
+                if stack.display_name and _matches_normalized_query(needle, n_norm, n_tokens, stack.display_name):
+                    alias_ids.add(stack.item_id.lower())
+            if snapshot.target.id and snapshot.target.display_name:
+                if _matches_normalized_query(needle, n_norm, n_tokens, snapshot.target.display_name):
+                    alias_ids.add(snapshot.target.id.lower())
+
         matched_candidates: list[dict[str, Any]] = []
         if snapshot is not None:
             for rec in snapshot.available_local_recipes:
                 norm = normalize_snapshot_recipe(rec)
-                if self._recipe_matches(norm, needle=needle, role=role, mod_filter=mod_filter):
+                if self._recipe_matches(
+                    norm, needle=needle, role=role, mod_filter=mod_filter, alias_ids=alias_ids
+                ):
                     matched_candidates.append(norm)
 
         for ext in extra_candidates or []:
-            if self._recipe_matches(ext, needle=needle, role=role, mod_filter=mod_filter):
+            if self._recipe_matches(
+                ext, needle=needle, role=role, mod_filter=mod_filter, alias_ids=alias_ids
+            ):
                 matched_candidates.append(dict(ext))
 
         if not matched_candidates:
@@ -1095,6 +1187,7 @@ class SnapshotFallbackTools:
         needle: str | None,
         role: str,
         mod_filter: str | None,
+        alias_ids: set[str] | None = None,
     ) -> bool:
         out_id = str(recipe.get("output_item_id") or "").lower()
         rec_id = str(recipe.get("recipe_id") or "").lower()
@@ -1113,13 +1206,18 @@ class SnapshotFallbackTools:
         if not needle:
             return True
 
+        n_norm = _normalize_lookup_text(needle)
+        n_tokens = _lookup_tokens(n_norm)
+        aliases = alias_ids or set()
+
+        def _hit(cand: str) -> bool:
+            return (
+                cand in aliases
+                or _matches_normalized_query(needle, n_norm, n_tokens, cand)
+            )
+
         if role == "output":
-            return needle == out_id or needle in out_id or needle == rec_id
+            return _hit(out_id) or _hit(rec_id)
         if role == "input":
-            return any(needle == iid or needle in iid for iid in ing_ids)
-        return (
-            needle == out_id
-            or needle in out_id
-            or needle == rec_id
-            or any(needle == iid or needle in iid for iid in ing_ids)
-        )
+            return any(_hit(iid) for iid in ing_ids)
+        return _hit(out_id) or _hit(rec_id) or any(_hit(iid) for iid in ing_ids)

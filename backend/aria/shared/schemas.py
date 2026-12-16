@@ -285,7 +285,12 @@ class UsageStats(AriaBaseModel):
     prompt_tokens: int | None = Field(default=None, ge=0)
     completion_tokens: int | None = Field(default=None, ge=0)
     total_tokens: int | None = Field(default=None, ge=0)
+    cached_input_tokens: int | None = Field(default=None, ge=0)
+    reasoning_tokens: int | None = Field(default=None, ge=0)
     tool_calls: int = Field(default=0, ge=0)
+    inference_requests: int = Field(default=0, ge=0)
+    retry_count: int = Field(default=0, ge=0)
+    estimated_cost_usd: float | None = Field(default=None, ge=0.0)
     provider_reported: bool = False
 
 

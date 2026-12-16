@@ -154,8 +154,10 @@ $env:ARIA_LLM_API_KEY       = "你的真实API_Key"
 .venv/bin/python -m eval.cli validate
 .venv/bin/python -m eval.cli dry-run --out-dir reports/evaluation
 
-# 5. 可选付费云端模型单模型 / 多模型对比评测（默认绝不自动执行，须显式传 --live 与 API Key）
-# ARIA_LLM_API_KEY=... .venv/bin/python -m eval.cli run --model gpt-4.1-mini --endpoint https://api.openai.com/v1 --api-key-env ARIA_LLM_API_KEY --live --out-dir reports/evaluation/live_run
+# 5. 可选付费云端模型单模型 / 三阶段 GPT-6 预算受控对比评测（默认绝不自动执行，须显式传 --live 与 ARIA_LLM_API_KEY）
+# 内置 $9.00 停机线 / $10.00 硬上限原子账本（支持 OpenAI Responses API: gpt-6-luna / gpt-6.1-terra / gpt-6.2-sol）：
+# ARIA_LLM_API_KEY=... .venv/bin/python -m eval.live_benchmark --stage all --live --out-dir reports/live_benchmark
+# 报告与 7 张 SVG 图表输出在 reports/live_benchmark/（详见 reports/live_benchmark/executive_summary.md 与 docs/openai_models.md）
 
 # 6. McInsightMCP 能力探测与跨进程桥接联调
 .venv/bin/python -m aria.tools.probe --simulated

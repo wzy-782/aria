@@ -2076,11 +2076,62 @@
               "default": null,
               "title": "Total Tokens"
             },
+            "cached_input_tokens": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cached Input Tokens"
+            },
+            "reasoning_tokens": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reasoning Tokens"
+            },
             "tool_calls": {
               "default": 0,
               "minimum": 0,
               "title": "Tool Calls",
               "type": "integer"
+            },
+            "inference_requests": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Inference Requests",
+              "type": "integer"
+            },
+            "retry_count": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Retry Count",
+              "type": "integer"
+            },
+            "estimated_cost_usd": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Estimated Cost Usd"
             },
             "provider_reported": {
               "default": false,
@@ -3126,11 +3177,62 @@
               "default": null,
               "title": "Total Tokens"
             },
+            "cached_input_tokens": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Cached Input Tokens"
+            },
+            "reasoning_tokens": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reasoning Tokens"
+            },
             "tool_calls": {
               "default": 0,
               "minimum": 0,
               "title": "Tool Calls",
               "type": "integer"
+            },
+            "inference_requests": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Inference Requests",
+              "type": "integer"
+            },
+            "retry_count": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Retry Count",
+              "type": "integer"
+            },
+            "estimated_cost_usd": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Estimated Cost Usd"
             },
             "provider_reported": {
               "default": false,

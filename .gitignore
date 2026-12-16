@@ -5,6 +5,8 @@
 config.json
 .aria_runtime/
 *.token
+*.lock
+!requirements.lock
 *.db
 *.db-shm
 *.db-wal

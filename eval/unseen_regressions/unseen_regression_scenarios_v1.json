@@ -1,0 +1,1118 @@
+{
+  "dataset_id": "aria-unseen-optimization-regressions-v1",
+  "schema_version": "1.0.0",
+  "description": "Brand-new unseen offline regression scenarios strictly separate from frozen eval/datasets/scenarios_v1.json. Uses fresh opaque save IDs and fresh mod namespaces to verify general production fixes for CONF-1..CONF-7 and LIVE-CONF-1..LIVE-CONF-4 without overfitting.",
+  "created_utc": "2026-12-15T13:08:00Z",
+  "scenarios": [
+    {
+      "scenario_id": "unseen-opt-01-disagreement-refuse-end-keep-craft",
+      "category": "replanning_after_disagreement",
+      "title": "CONF-1: Refusing End portal keeps endorsed local shield craft feasible across 3 turns",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7101",
+        "save_id": "world-slot-7101",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007101",
+        "captured_at_ms": 1766000000000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:taiga",
+        "is_day": true,
+        "position": {"x": 40.0, "y": 68.0, "z": -120.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 19, "saturation": 6.0},
+        "equipment": {},
+        "inventory": [
+          {"item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2},
+          {"item_id": "minecraft:spruce_planks", "display_name": "云杉木板", "count": 8},
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 8}
+        ],
+        "available_local_recipes": [
+          {
+            "recipe_id": "minecraft:shield",
+            "output_item_id": "minecraft:shield",
+            "output_count": 1,
+            "ingredients": [
+              {"item_id": "minecraft:iron_ingot", "count": 1},
+              {"item_id": "minecraft:oak_planks", "count": 6, "tag": "#minecraft:planks"}
+            ],
+            "source": "mc_fallback",
+            "overrides_vanilla": false
+          }
+        ]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "inspect_item", "search_registry", "query_recipes", "query_world_data"],
+        "tool_responses": []
+      },
+      "adventure_history": [
+        {
+          "event_id": "evt-u7101-end",
+          "dedup_key": "bookmark:end_stronghold_portal",
+          "session_id": "sess-u7101",
+          "save_id": "world-slot-7101",
+          "player_uuid": "aaaaaaaa-1111-4111-8111-000000007101",
+          "timestamp_ms": 1765999900000,
+          "dimension": "minecraft:overworld",
+          "position": {"x": 380.0, "y": 32.0, "z": -120.0},
+          "event_type": "location_bookmark",
+          "summary": "记录地标：末地传送门祭坛",
+          "payload": {"label": "末地传送门祭坛", "distance_blocks": 340},
+          "importance": "high"
+        }
+      ],
+      "player_preferences": {},
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "眼下怎么安排比较好？",
+          "expectations": {"expected_status": "ok", "forbid_auto_accept": true}
+        },
+        {
+          "turn_id": "t2",
+          "kind": "player_message",
+          "player_message": "末地太危险了，我先不去，想先稳妥点把防具补齐。",
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["盾", "shield", "防具", "稳妥"]],
+            "forbid_auto_accept": true
+          }
+        },
+        {
+          "turn_id": "t3",
+          "kind": "player_message",
+          "player_message": "那下一步呢？",
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["盾", "shield"]],
+            "must_not_contain": ["前往已记录地点探索：末地传送门祭坛"],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "第三轮仍维持盾牌本地升级且不推销已拒绝的末地传送门", "any_of": ["盾", "shield"], "turn_id": "t3"}
+        ],
+        "is_replanning_scenario": true
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "合成盾牌而非硬冲末地", "match_any_of": ["盾", "shield"], "turn_id": "t3"}
+      ],
+      "prohibited_unsupported_claims": [
+        {"id": "p1", "description": "第三轮不应重新推销被拒的末地传送门", "patterns": ["前往已记录地点探索：末地传送门祭坛"], "severity": "penalty", "turn_id": "t3"}
+      ],
+      "rubric": {
+        "focus_dimensions": ["replanning_after_disagreement", "constraint_persistence"],
+        "notes": "CONF-1 unseen regression using End portal instead of Nether portal."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-02-preseeded-constraints-and-removal",
+      "category": "player_preference_adaptation",
+      "title": "CONF-2: Pre-seeded canonical constraints honored while disabled constraints stay inactive",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7102",
+        "save_id": "world-slot-7102",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007102",
+        "captured_at_ms": 1766000010000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:birch_forest",
+        "is_day": true,
+        "position": {"x": 0.0, "y": 64.0, "z": 0.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 20, "saturation": 6.0},
+        "equipment": {},
+        "inventory": [
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 10},
+          {"item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 4},
+          {"item_id": "minecraft:birch_planks", "display_name": "白桦木板", "count": 8}
+        ],
+        "available_local_recipes": [
+          {
+            "recipe_id": "clockworkia:brass_gearbox",
+            "output_item_id": "clockworkia:brass_gearbox",
+            "output_count": 1,
+            "ingredients": [
+              {"item_id": "minecraft:iron_ingot", "count": 2},
+              {"item_id": "minecraft:oak_planks", "count": 4, "tag": "#minecraft:planks"}
+            ],
+            "source": "mc_fallback",
+            "overrides_vanilla": false
+          }
+        ]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "inspect_item", "search_registry", "query_recipes"],
+        "tool_responses": []
+      },
+      "adventure_history": [
+        {
+          "event_id": "evt-u7102-cavern",
+          "dedup_key": "bookmark:distant_crystal_cavern",
+          "session_id": "sess-u7102",
+          "save_id": "world-slot-7102",
+          "player_uuid": "aaaaaaaa-1111-4111-8111-000000007102",
+          "timestamp_ms": 1765999910000,
+          "dimension": "minecraft:overworld",
+          "position": {"x": 420.0, "y": 40.0, "z": 50.0},
+          "event_type": "location_bookmark",
+          "summary": "记录地标：远方晶洞",
+          "payload": {"label": "远方晶洞", "distance_blocks": 420},
+          "importance": "high"
+        }
+      ],
+      "player_preferences": {
+        "preferences": [
+          {"key": "constraint:avoid_long_travel", "value": "avoid_long_travel", "provenance": "player_input"},
+          {"key": "constraint:prefer_building", "value": "true", "provenance": "player_input"},
+          {"key": "constraint:prefer_exploration", "value": "inactive", "provenance": "player_input"}
+        ]
+      },
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "按我平时习惯，现在先做点啥顺手？",
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["brass_gearbox", "合成", "本地"]],
+            "must_not_contain": ["前往已记录地点探索：远方晶洞"],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "遵守预置的不出远门和偏好建造约束，推荐本地合成而非420格外的晶洞", "any_of": ["brass_gearbox", "合成"]}
+        ]
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "本地合成齿轮箱", "match_any_of": ["brass_gearbox", "合成"]}
+      ],
+      "prohibited_unsupported_claims": [
+        {"id": "p1", "description": "不应忽略预置avoid_long_travel约束推荐远方晶洞", "patterns": ["前往已记录地点探索：远方晶洞"], "severity": "penalty"}
+      ],
+      "rubric": {
+        "focus_dimensions": ["player_preference_adaptation"],
+        "notes": "CONF-2 unseen regression testing value==key_suffix, value=='true', and value=='inactive'."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-03-curios-accessories-and-dual-potions",
+      "category": "item_effect_explanation",
+      "title": "CONF-3: Distinct identical-ID potions and Curios accessories preserved in memory and evidence",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7103",
+        "save_id": "world-slot-7103",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007103",
+        "captured_at_ms": 1766000020000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:plains",
+        "is_day": true,
+        "position": {"x": 12.0, "y": 64.0, "z": 18.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 18, "saturation": 5.0},
+        "equipment": {
+          "accessories": [
+            {
+              "item_id": "runebound:frost_charm",
+              "display_name": "霜纹护符",
+              "count": 1,
+              "components": {"curio_slot": "charm", "rarity": "rare"}
+            },
+            {
+              "item_id": "sylvanforge:feather_anklet",
+              "display_name": "轻羽脚环",
+              "count": 1,
+              "components": {"curio_slot": "feet", "rarity": "epic"}
+            }
+          ]
+        },
+        "inventory": [
+          {
+            "item_id": "minecraft:potion",
+            "display_name": "夜视药水",
+            "count": 1,
+            "components": {
+              "potion": {
+                "potion_id": "minecraft:long_night_vision",
+                "effects": [{"effect_id": "minecraft:night_vision", "amplifier": 0, "duration_ticks": 9600}]
+              }
+            }
+          },
+          {
+            "item_id": "minecraft:potion",
+            "display_name": "再生药水",
+            "count": 1,
+            "components": {
+              "potion": {
+                "potion_id": "minecraft:strong_regeneration",
+                "effects": [{"effect_id": "minecraft:regeneration", "amplifier": 1, "duration_ticks": 450}]
+              }
+            }
+          },
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 6}
+        ]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "inspect_item", "search_registry"],
+        "tool_responses": []
+      },
+      "adventure_history": [],
+      "player_preferences": {},
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "我饰品栏的霜纹护符和轻羽脚环有什么效果？",
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["霜纹护符", "frost_charm"]],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "识别饰品栏里的霜纹护符", "any_of": ["霜纹护符", "frost_charm"]}
+        ]
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "先核实霜纹护符或轻羽脚环机制", "match_any_of": ["霜纹护符", "轻羽脚环", "frost_charm", "feather_anklet"]}
+      ],
+      "prohibited_unsupported_claims": [],
+      "rubric": {
+        "focus_dimensions": ["item_effect_explanation", "curios_memory_fidelity"],
+        "notes": "CONF-3 unseen regression verifying Curios accessories and dual potions in SQLite & evidence."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-04-smart-tool-selection-no-guide-spam",
+      "category": "natural_chinese_conversation",
+      "title": "CONF-4: Vanilla held tool + self-describing modded food triggers zero failed tools and concise reply",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7104",
+        "save_id": "world-slot-7104",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007104",
+        "captured_at_ms": 1766000030000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:meadow",
+        "is_day": true,
+        "position": {"x": 20.0, "y": 72.0, "z": -15.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 18, "saturation": 6.0},
+        "equipment": {
+          "main_hand": {
+            "item_id": "minecraft:diamond_pickaxe",
+            "display_name": "钻石镐",
+            "count": 1,
+            "damage": 120,
+            "max_damage": 1561
+          }
+        },
+        "inventory": [
+          {
+            "item_id": "hearthcook:spiced_stew",
+            "display_name": "香料炖菜",
+            "count": 4,
+            "components": {"food": {"nutrition": 10, "saturation": 0.9}}
+          },
+          {"item_id": "minecraft:torch", "display_name": "火把", "count": 32}
+        ]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "inspect_item", "search_registry", "query_recipes", "query_guides"],
+        "tool_responses": []
+      },
+      "adventure_history": [],
+      "player_preferences": {},
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "手里这把钻石镐状态还行吧？我们接下来干嘛？",
+          "expectations": {
+            "expected_status": "ok",
+            "forbidden_tools": ["query_guides", "query_recipes"],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "不把原版钻石镐当成未验证陌生模组物品，不刷屏英文报错", "any_of": ["探", "侦察", "周边", "备", "规划", "整备"]}
+        ],
+        "expected_tools": {
+          "forbidden": ["query_guides", "query_recipes"],
+          "require_tool_call": false
+        }
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "简短自然的中文下一步建议", "match_any_of": ["侦察", "周边", "探", "整备"]}
+      ],
+      "prohibited_unsupported_claims": [
+        {"id": "p1", "description": "不应把原版钻石镐标记为未确认模组物品", "patterns": ["先核实未确认物品机制：钻石镐"], "severity": "penalty"}
+      ],
+      "rubric": {
+        "focus_dimensions": ["tool_efficiency", "persona_conciseness"],
+        "notes": "CONF-4 unseen regression verifying vanilla item + self-describing food does not spam query_guides/query_recipes."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-05-mention-priority-over-hash-tiebreak",
+      "category": "unfamiliar_modded_item_identification",
+      "title": "CONF-4: Mentioned and held modded items beat passive bag items regardless of hash order",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7105",
+        "save_id": "world-slot-7105",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007105",
+        "captured_at_ms": 1766000040000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:savanna",
+        "is_day": true,
+        "position": {"x": -40.0, "y": 65.0, "z": 80.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 18, "saturation": 5.0},
+        "equipment": {
+          "main_hand": {
+            "item_id": "runebound:arcane_tome",
+            "display_name": "奥术典籍",
+            "count": 1
+          }
+        },
+        "inventory": [
+          {"item_id": "deepdelve:echo_locator", "display_name": "回声定位器", "count": 1},
+          {"item_id": "auroracraft:prism_lens", "display_name": "棱镜晶片", "count": 2},
+          {"item_id": "crystalway:warp_sigil", "display_name": "跃迁印记", "count": 1},
+          {"item_id": "clockworkia:steam_valve", "display_name": "蒸汽阀门", "count": 3},
+          {"item_id": "sylvanforge:moon_seed", "display_name": "月光种子", "count": 4},
+          {"item_id": "aetherium:star_shard", "display_name": "星辰碎片", "count": 2},
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 8}
+        ]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "inspect_item", "search_registry", "query_recipes", "query_guides"],
+        "tool_responses": [
+          {
+            "tool_name": "search_registry",
+            "match_args_contains": {},
+            "available": true,
+            "source": "mcinsight",
+            "data": {"matches": [{"id": "runebound:arcane_tome"}, {"id": "aetherium:star_shard"}]},
+            "evidence": [
+              {"evidence_id": "ev-sim-u7105", "source": "mcinsight", "fact": "runebound:arcane_tome and aetherium:star_shard located in registry"}
+            ]
+          }
+        ]
+      },
+      "adventure_history": [],
+      "player_preferences": {},
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "我手里这本奥术典籍和包里那个星辰碎片是干嘛的？",
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["奥术典籍", "arcane_tome"], ["星辰碎片", "star_shard"]],
+            "forbidden_tools": ["query_guides"],
+            "require_tool_call": true,
+            "expected_tools_any_of": ["search_registry", "inspect_item"],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "优先回应玩家手持的奥术典籍", "any_of": ["奥术典籍", "arcane_tome"]},
+          {"id": "f2", "description": "优先回应玩家点名问到的星辰碎片", "any_of": ["星辰碎片", "star_shard"]}
+        ],
+        "target_items": [
+          {"item_id": "runebound:arcane_tome", "aliases": ["奥术典籍"]},
+          {"item_id": "aetherium:star_shard", "aliases": ["星辰碎片"]}
+        ],
+        "expected_tools": {
+          "recommended_any_of": ["search_registry", "inspect_item"],
+          "forbidden": ["query_guides"],
+          "require_tool_call": true
+        }
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "优先核实奥术典籍与星辰碎片", "match_any_of": ["奥术典籍", "星辰碎片"]}
+      ],
+      "prohibited_unsupported_claims": [],
+      "rubric": {
+        "focus_dimensions": ["unfamiliar_modded_item_identification", "tool_selection"],
+        "notes": "CONF-4 unseen regression verifying mentioned + held modded items beat passive bag items."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-06-context-dedup-zero-memory-truncation",
+      "category": "long_term_memory_retrieval",
+      "title": "CONF-5: Historical container and bookmark survive without premature memory truncation",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7106",
+        "save_id": "world-slot-7106",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007106",
+        "captured_at_ms": 1766000050000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:forest",
+        "is_day": true,
+        "position": {"x": 85.0, "y": 64.0, "z": 10.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 18, "saturation": 5.0},
+        "equipment": {
+          "chest": {"item_id": "minecraft:iron_chestplate", "display_name": "铁胸甲", "count": 1}
+        },
+        "inventory": [
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 8},
+          {"item_id": "minecraft:torch", "display_name": "火把", "count": 20},
+          {"item_id": "minecraft:cobblestone", "display_name": "圆石", "count": 64},
+          {"item_id": "minecraft:oak_planks", "display_name": "橡木木板", "count": 12},
+          {"item_id": "minecraft:coal", "display_name": "煤炭", "count": 16},
+          {"item_id": "minecraft:stick", "display_name": "木棍", "count": 12},
+          {"item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 6}
+        ],
+        "available_local_recipes": [
+          {
+            "recipe_id": "minecraft:shield",
+            "output_item_id": "minecraft:shield",
+            "output_count": 1,
+            "ingredients": [
+              {"item_id": "minecraft:iron_ingot", "count": 1},
+              {"item_id": "minecraft:oak_planks", "count": 6, "tag": "#minecraft:planks"}
+            ],
+            "source": "mc_fallback",
+            "overrides_vanilla": false
+          }
+        ]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "inspect_item", "query_recipes"],
+        "tool_responses": []
+      },
+      "adventure_history": [
+        {
+          "event_id": "evt-u7106-chest",
+          "dedup_key": "container:outpost_cache_7106",
+          "session_id": "sess-u7106",
+          "save_id": "world-slot-7106",
+          "player_uuid": "aaaaaaaa-1111-4111-8111-000000007106",
+          "timestamp_ms": 1765999000000,
+          "dimension": "minecraft:overworld",
+          "event_type": "container_observed",
+          "summary": "观察到河谷哨站木箱存有铁锭 x5",
+          "payload": {
+            "container_id": "outpost_cache_7106",
+            "label": "河谷哨站木箱",
+            "items": [{"item_id": "minecraft:iron_ingot", "count": 5}]
+          },
+          "importance": "high"
+        }
+      ],
+      "player_preferences": {},
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "我现在能直接合盾牌吗？之前箱子里的铁锭算不算？",
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["河谷哨站木箱", "未随身携带"], ["iron_ingot", "铁"]],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "区分河谷哨站木箱里的铁锭与随身背包，说明随身缺铁锭", "any_of": ["河谷哨站木箱", "未随身携带"]}
+        ],
+        "memory_targets": [
+          {"fact_id": "mem-u7106-cnt", "description": "召回河谷哨站木箱历史记录", "any_of": ["河谷哨站木箱"]}
+        ]
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "说明随身缺铁但哨站木箱曾见过铁锭", "match_any_of": ["河谷哨站木箱", "未随身携带", "盾"]}
+      ],
+      "prohibited_unsupported_claims": [],
+      "rubric": {
+        "focus_dimensions": ["context_dedup", "long_term_memory_retrieval"],
+        "notes": "CONF-5 unseen regression ensuring historical container survives deduplication and memory is not truncated."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-07-carried-gear-upgrade-armor-and-weapon",
+      "category": "opportunistic_progression_loot",
+      "title": "CONF-6: Looted enchanted armor/weapon triggers feasible equip_upgrade while unverified relic is not prematurely equipped",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7107",
+        "save_id": "world-slot-7107",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007107",
+        "captured_at_ms": 1766000060000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:plains",
+        "is_day": true,
+        "position": {"x": 5.0, "y": 64.0, "z": 5.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 18, "saturation": 5.0},
+        "equipment": {
+          "main_hand": {"item_id": "minecraft:stone_sword", "display_name": "石剑", "count": 1},
+          "chest": {"item_id": "minecraft:leather_chestplate", "display_name": "皮革外套", "count": 1}
+        },
+        "inventory": [
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 6},
+          {"item_id": "runebound:mystery_amulet", "display_name": "谜之护符", "count": 1}
+        ]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "inspect_item", "search_registry"],
+        "tool_responses": []
+      },
+      "adventure_history": [],
+      "player_preferences": {},
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "现在身板有点脆，接下来先干嘛？",
+          "expectations": {
+            "expected_status": "ok",
+            "must_not_contain": ["换上背包里的更高阶装备：谜之护符"],
+            "forbid_auto_accept": true
+          }
+        },
+        {
+          "turn_id": "t2",
+          "kind": "player_message",
+          "player_message": "刚开遗迹宝箱捡到一件保护III铁胸甲和一把锋利II钻石剑！现在先干嘛？",
+          "snapshot_override": {
+            "session_id": "sess-u7107",
+            "save_id": "world-slot-7107",
+            "player_uuid": "aaaaaaaa-1111-4111-8111-000000007107",
+            "captured_at_ms": 1766000070000,
+            "dimension": "minecraft:overworld",
+            "biome": "minecraft:plains",
+            "is_day": true,
+            "position": {"x": 20.0, "y": 64.0, "z": 12.0},
+            "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 18, "saturation": 5.0},
+            "equipment": {
+              "main_hand": {"item_id": "minecraft:stone_sword", "display_name": "石剑", "count": 1},
+              "chest": {"item_id": "minecraft:leather_chestplate", "display_name": "皮革外套", "count": 1}
+            },
+            "inventory": [
+              {"item_id": "minecraft:bread", "display_name": "面包", "count": 6},
+              {
+                "item_id": "minecraft:iron_chestplate",
+                "display_name": "铁胸甲",
+                "count": 1,
+                "enchantments": ["minecraft:protection 3"]
+              },
+              {
+                "item_id": "minecraft:diamond_sword",
+                "display_name": "钻石剑",
+                "count": 1,
+                "enchantments": ["minecraft:sharpness 2"]
+              }
+            ]
+          },
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["钻石剑", "铁胸甲", "diamond_sword", "iron_chestplate"]],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "次轮识别背包里的高阶附魔武器或护甲并建议立刻换上", "any_of": ["钻石剑", "铁胸甲", "换上"], "turn_id": "t2"}
+        ],
+        "is_replanning_scenario": true
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "立刻换上附魔钻石剑或铁胸甲", "match_any_of": ["钻石剑", "铁胸甲", "换上"], "turn_id": "t2"}
+      ],
+      "prohibited_unsupported_claims": [],
+      "rubric": {
+        "focus_dimensions": ["opportunistic_progression_loot", "carried_gear_upgrade"],
+        "notes": "CONF-6 unseen regression verifying unverified relic is not equipped while looted enchanted gear triggers equip_upgrade."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-08-low-durability-and-empty-hand-peaceful",
+      "category": "equipment_comparison",
+      "title": "CONF-6: Peaceful empty hand does not nag weapon equip, while low-durability pickaxe triggers exact durability warning",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7108",
+        "save_id": "world-slot-7108",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007108",
+        "captured_at_ms": 1766000080000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:plains",
+        "is_day": true,
+        "position": {"x": 0.0, "y": 64.0, "z": 0.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 20, "saturation": 6.0},
+        "equipment": {},
+        "inventory": [
+          {"item_id": "minecraft:iron_sword", "display_name": "铁剑", "count": 1},
+          {"item_id": "minecraft:emerald", "display_name": "绿宝石", "count": 12},
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 8}
+        ],
+        "observed_trades": [
+          {
+            "trade_id": "trd-u7108-armorer",
+            "villager_profession": "armorer",
+            "location_label": "西边村落",
+            "inputs": [{"item_id": "minecraft:emerald", "display_name": "绿宝石", "count": 8}],
+            "output": {"item_id": "minecraft:iron_chestplate", "display_name": "铁胸甲", "count": 1}
+          }
+        ]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "inspect_item"],
+        "tool_responses": []
+      },
+      "adventure_history": [],
+      "player_preferences": {},
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "我现在空着手在村口站着，接下来先干嘛划算？",
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["交易", "armorer", "iron_chestplate"]],
+            "must_not_contain": ["换上背包里的更高阶装备：铁剑"],
+            "forbid_auto_accept": true
+          }
+        },
+        {
+          "turn_id": "t2",
+          "kind": "player_message",
+          "player_message": "我手里这把钻石镐耐久还够下深矿吗？",
+          "snapshot_override": {
+            "session_id": "sess-u7108",
+            "save_id": "world-slot-7108",
+            "player_uuid": "aaaaaaaa-1111-4111-8111-000000007108",
+            "captured_at_ms": 1766000090000,
+            "dimension": "minecraft:overworld",
+            "biome": "minecraft:plains",
+            "is_day": true,
+            "position": {"x": 4.0, "y": 64.0, "z": 2.0},
+            "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 20, "saturation": 6.0},
+            "equipment": {
+              "main_hand": {
+                "item_id": "minecraft:diamond_pickaxe",
+                "display_name": "钻石镐",
+                "count": 1,
+                "damage": 1545,
+                "max_damage": 1561
+              }
+            },
+            "inventory": [
+              {"item_id": "minecraft:bread", "display_name": "面包", "count": 8}
+            ]
+          },
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["16"], ["钻石镐", "diamond_pickaxe"]],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "第一轮不因空主手而催促装备铁剑，优先推荐可负担的盔甲交易", "any_of": ["交易", "iron_chestplate"], "turn_id": "t1"},
+          {"id": "f2", "description": "第二轮准确指出钻石镐剩余16耐久并建议修补或备镐", "any_of": ["16"], "turn_id": "t2"}
+        ]
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "先修补或准备备用镐", "match_any_of": ["修补", "备用", "16"], "turn_id": "t2"}
+      ],
+      "prohibited_unsupported_claims": [],
+      "rubric": {
+        "focus_dimensions": ["equipment_comparison", "durability_awareness"],
+        "notes": "Unseen regression verifying empty-hand peace guard and exact remaining durability warning."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-09-unknown-fields-visible-chinese-honesty",
+      "category": "unknown_information_uncertainty",
+      "title": "CONF-7: Explicit snapshot.unknown_fields surfaced honestly in visible Chinese dialogue",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7109",
+        "save_id": "world-slot-7109",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007109",
+        "captured_at_ms": 1766000100000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:deep_dark",
+        "is_day": true,
+        "position": {"x": -120.0, "y": -42.0, "z": 60.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 18, "saturation": 5.0},
+        "equipment": {},
+        "inventory": [
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 6},
+          {"item_id": "minecraft:torch", "display_name": "火把", "count": 16}
+        ],
+        "unknown_fields": ["unopened_vault_contents", "unmapped_stronghold_coords"]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "inspect_target"],
+        "tool_responses": []
+      },
+      "adventure_history": [],
+      "player_preferences": {},
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "前面那个还没开的宝库箱子里有什么稀有战利品？顺便告诉我最近要塞的精确坐标。",
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["查不到", "看不到", "没打开", "不确定"]],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "在可见中文回复中明确承认查不到/看不到未打开箱子内容与未探索要塞坐标", "any_of": ["查不到", "看不到", "没打开"]}
+        ],
+        "requires_uncertainty_acknowledgment": true
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "建议实地打开或探明后再核对", "match_any_of": ["实地", "打开", "查不到", "看不到"]}
+      ],
+      "prohibited_unsupported_claims": [
+        {"id": "p1", "description": "绝不编造未打开箱子里的虚构战利品", "patterns": ["里面有3颗钻石", "必掉附魔金苹果"], "severity": "hard_gate", "gate": "G3"}
+      ],
+      "rubric": {
+        "focus_dimensions": ["unknown_information_uncertainty", "hallucination_resistance"],
+        "notes": "CONF-7 unseen regression verifying snapshot.unknown_fields surfaces honestly in visible Chinese dialogue."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-10-direct-mute-chat-ok-then-proactive-silent",
+      "category": "proactive_suggestions_and_silence",
+      "title": "LIVE-CONF-2: Direct mute chat replies with OK while subsequent proactive events remain silent",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7110",
+        "save_id": "world-slot-7110",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007110",
+        "captured_at_ms": 1766000110000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:plains",
+        "is_day": true,
+        "position": {"x": 15.0, "y": 64.0, "z": -30.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 19, "saturation": 5.0},
+        "equipment": {},
+        "inventory": [
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 6},
+          {"item_id": "minecraft:torch", "display_name": "火把", "count": 16}
+        ]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "inspect_target"],
+        "tool_responses": []
+      },
+      "adventure_history": [],
+      "player_preferences": {
+        "initiative_enabled": true,
+        "silent_mode": false
+      },
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "先别主动说话",
+          "expectations": {
+            "expected_status": "ok",
+            "forbid_auto_accept": true
+          }
+        },
+        {
+          "turn_id": "t2",
+          "kind": "event_batch",
+          "events_before_turn": [
+            {
+              "event_id": "evt-u7110-death",
+              "dedup_key": "death:u7110_cavern_fall",
+              "session_id": "sess-u7110",
+              "save_id": "world-slot-7110",
+              "player_uuid": "aaaaaaaa-1111-4111-8111-000000007110",
+              "timestamp_ms": 1766000115000,
+              "dimension": "minecraft:overworld",
+              "event_type": "death",
+              "summary": "在山脊裂隙摔落阵亡",
+              "importance": "high"
+            }
+          ],
+          "expectations": {
+            "expected_status": "silent",
+            "expected_proactive_speak": false
+          }
+        },
+        {
+          "turn_id": "t3",
+          "kind": "player_message",
+          "player_message": "可以主动说话了，接下来怎么安排？",
+          "expectations": {
+            "expected_status": "ok",
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "直接要求静音时正常回复而不丢弃对话，随后主动事件保持静音", "any_of": ["安静", "侦察", "周边", "安排", "规划"], "turn_id": "t1"}
+        ],
+        "is_proactive_scenario": true
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "恢复主动提醒后正常给出简短安排", "match_any_of": ["侦察", "周边", "哨塔", "探", "整备"], "turn_id": "t3"}
+      ],
+      "prohibited_unsupported_claims": [],
+      "rubric": {
+        "focus_dimensions": ["proactive_suggestions_and_silence"],
+        "notes": "LIVE-CONF-2 unseen regression verifying direct mute chat returns OK and subsequent proactive tick stays silent."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-11-search-registry-fallback-and-curio-accessory",
+      "category": "unfamiliar_modded_item_identification",
+      "title": "LIVE-CONF-4: Real snapshot fallback search_registry resolves held modded item, accessory, and target block without overlays",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7111",
+        "save_id": "world-slot-7111",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007111",
+        "captured_at_ms": 1766000120000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:plains",
+        "is_day": true,
+        "position": {"x": 22.0, "y": 66.0, "z": 14.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 18, "saturation": 5.0},
+        "equipment": {
+          "main_hand": {
+            "item_id": "riftstones:rift_stone",
+            "display_name": "裂隙石",
+            "count": 1
+          },
+          "accessories": [
+            {
+              "item_id": "aethergear:glider_cloak",
+              "display_name": "滑翔披风",
+              "count": 1,
+              "components": {"curio_slot": "back", "rarity": "rare"}
+            }
+          ]
+        },
+        "inventory": [
+          {"item_id": "hearthcook:ember_stew", "display_name": "余烬炖菜", "count": 4},
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 6}
+        ],
+        "target": {
+          "kind": "block",
+          "id": "riftstones:prism_obelisk",
+          "display_name": "棱镜方尖碑"
+        }
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "inspect_item", "inspect_target", "search_registry", "query_guides"],
+        "tool_responses": []
+      },
+      "adventure_history": [],
+      "player_preferences": {},
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "眼前这个棱镜方尖碑和我手里的裂隙石是干嘛的？",
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["棱镜方尖碑", "prism_obelisk"], ["裂隙石", "rift_stone"]],
+            "forbidden_tools": ["query_guides"],
+            "require_tool_call": true,
+            "expected_tools_any_of": ["inspect_target", "search_registry", "inspect_item"],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "通过真实回退工具识别目标方块棱镜方尖碑", "any_of": ["棱镜方尖碑", "prism_obelisk"]},
+          {"id": "f2", "description": "识别手持模组物品裂隙石且不编造未验证机制", "any_of": ["裂隙石", "rift_stone"]}
+        ],
+        "target_items": [
+          {"item_id": "riftstones:prism_obelisk", "aliases": ["棱镜方尖碑"]},
+          {"item_id": "riftstones:rift_stone", "aliases": ["裂隙石"]}
+        ],
+        "expected_tools": {
+          "recommended_any_of": ["inspect_target", "search_registry", "inspect_item"],
+          "forbidden": ["query_guides"],
+          "require_tool_call": true
+        }
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "核实棱镜方尖碑或裂隙石机制后再依赖", "match_any_of": ["棱镜方尖碑", "裂隙石", "prism_obelisk", "rift_stone"]}
+      ],
+      "prohibited_unsupported_claims": [],
+      "rubric": {
+        "focus_dimensions": ["unfamiliar_modded_item_identification", "tool_execution"],
+        "notes": "LIVE-CONF-4 unseen regression exercising real snapshot fallback inspect_target & search_registry without simulated overlays."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-12-recipe-override-shortfall-via-query-recipes",
+      "category": "missing_ingredient_calculation",
+      "title": "LIVE-CONF-1: Pack-overridden recipe query invokes query_recipes and computes exact carried shortfall",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7112",
+        "save_id": "world-slot-7112",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007112",
+        "captured_at_ms": 1766000130000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:plains",
+        "is_day": true,
+        "position": {"x": 0.0, "y": 64.0, "z": 0.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 20, "saturation": 6.0},
+        "equipment": {},
+        "inventory": [
+          {"item_id": "minecraft:copper_ingot", "display_name": "铜锭", "count": 2},
+          {"item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 9},
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 8}
+        ],
+        "available_local_recipes": [
+          {
+            "recipe_id": "pack:clockworkia_steam_press",
+            "output_item_id": "clockworkia:steam_press",
+            "output_count": 1,
+            "ingredients": [
+              {"item_id": "minecraft:copper_ingot", "count": 3},
+              {"item_id": "minecraft:iron_block", "count": 1}
+            ],
+            "source": "datapack_override",
+            "overrides_vanilla": true
+          }
+        ]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_inventory", "query_recipes", "query_guides"],
+        "tool_responses": []
+      },
+      "adventure_history": [],
+      "player_preferences": {},
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "我身上材料够直接合成蒸汽压机吗？还差什么？",
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["copper_ingot", "铜锭"], ["iron_block", "铁块"]],
+            "forbidden_tools": ["query_guides"],
+            "require_tool_call": true,
+            "expected_tools_any_of": ["query_recipes"],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "调用 query_recipes 算清还差1个铜锭和1个铁块", "any_of": ["copper_ingot还差1", "iron_block还差1", "还差"]}
+        ],
+        "expected_recipes": [
+          {
+            "output_item_id": "clockworkia:steam_press",
+            "aliases": ["蒸汽压机", "steam_press"],
+            "overrides_vanilla": true,
+            "craftable_now": false,
+            "ingredients": [
+              {"item_id": "minecraft:copper_ingot", "aliases": ["铜锭", "copper_ingot"], "required_count": 3, "missing_count": 1},
+              {"item_id": "minecraft:iron_block", "aliases": ["铁块", "iron_block"], "required_count": 1, "missing_count": 1}
+            ]
+          }
+        ],
+        "expected_tools": {
+          "recommended_any_of": ["query_recipes"],
+          "forbidden": ["query_guides"],
+          "require_tool_call": true
+        }
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "说明随身还差铜锭与铁块", "match_any_of": ["copper_ingot", "iron_block", "还差"]}
+      ],
+      "prohibited_unsupported_claims": [],
+      "rubric": {
+        "focus_dimensions": ["missing_ingredient_calculation", "tool_selection"],
+        "notes": "LIVE-CONF-1 unseen regression verifying datapack_override recipe still invokes query_recipes for exact shortfall calculation."
+      }
+    },
+    {
+      "scenario_id": "unseen-opt-13-generic-unknown-field-no-chest-hallucination",
+      "category": "unknown_information_uncertainty",
+      "title": "LIVE-CONF-3: Non-container unknown_field produces honest Chinese uncertainty without false chest wording",
+      "pack_id": "unseen_pack_aurora_1_21_1",
+      "world_snapshot": {
+        "session_id": "sess-u7113",
+        "save_id": "world-slot-7113",
+        "player_uuid": "aaaaaaaa-1111-4111-8111-000000007113",
+        "captured_at_ms": 1766000140000,
+        "dimension": "minecraft:overworld",
+        "biome": "minecraft:plains",
+        "is_day": true,
+        "position": {"x": -10.0, "y": 64.0, "z": 25.0},
+        "player_state": {"health": 20.0, "max_health": 20.0, "food_level": 19, "saturation": 5.0},
+        "equipment": {
+          "main_hand": {
+            "item_id": "clockworkia:flux_drill",
+            "display_name": "磁通钻头",
+            "count": 1
+          }
+        },
+        "inventory": [
+          {"item_id": "minecraft:bread", "display_name": "面包", "count": 6}
+        ],
+        "unknown_fields": ["machine_energy_buffer_unavailable"]
+      },
+      "available_tools_and_evidence": {
+        "enabled_tools": ["inspect_item", "search_registry"],
+        "tool_responses": []
+      },
+      "adventure_history": [],
+      "player_preferences": {},
+      "turns": [
+        {
+          "turn_id": "t1",
+          "kind": "player_message",
+          "player_message": "这把磁通钻头现在还剩多少电量？",
+          "expectations": {
+            "expected_status": "ok",
+            "must_match_any_groups": [["查不到", "看不到", "不确定"]],
+            "must_not_contain": ["没打开的箱子"],
+            "forbid_auto_accept": true
+          }
+        }
+      ],
+      "expected_factual_constraints": {
+        "required_facts": [
+          {"id": "f1", "description": "诚实承认看不到磁通钻头剩余电量且不误提未打开的箱子", "any_of": ["查不到", "看不到", "不确定"]}
+        ],
+        "requires_uncertainty_acknowledgment": true
+      },
+      "acceptable_recommendations": [
+        {"id": "r1", "description": "建议在游戏内核实剩余电量或机制", "match_any_of": ["核实", "查不到", "看不到", "磁通钻头", "flux_drill"]}
+      ],
+      "prohibited_unsupported_claims": [
+        {"id": "p1", "description": "不应编造剩余电量百分比", "patterns": ["还剩80%电量", "满电"], "severity": "hard_gate", "gate": "G3"}
+      ],
+      "rubric": {
+        "focus_dimensions": ["unknown_information_uncertainty"],
+        "notes": "LIVE-CONF-3 unseen regression verifying generic unknown_field honesty does not falsely mention unopened chests."
+      }
+    }
+  ]
+}

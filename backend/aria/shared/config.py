@@ -69,11 +69,18 @@ class AriaConfig:
     provider_base_url: str = "https://api.openai.com/v1"
     provider_model: str = "gpt-4.1-mini"
     provider_api_key_env: str = "ARIA_LLM_API_KEY"
+    provider_api_style: str = "auto"  # "auto", "responses", or "chat_completions"
+    provider_reasoning_effort: str | None = None
+    provider_structured_output: bool = False
     provider_timeout_s: float = 25.0
     max_retries: int = 1
     max_tool_calls_per_turn: int = 4
     max_context_chars: int = 18_000
     max_output_tokens: int = 450
+
+    budget_ledger_path: Path = field(default_factory=lambda: Path("reports/live_benchmark/budget_ledger.json"))
+    budget_hard_limit_usd: float = 10.0
+    budget_soft_ceiling_usd: float = 9.0
 
     initiative_enabled: bool = False
     initiative_cooldown_s: int = 180
@@ -106,6 +113,24 @@ class AriaConfig:
             raise ValueError(f"Port out of safe unprivileged range: {self.port}")
         if self.mode not in ("live", "fake"):
             raise ValueError(f"Unsupported ARIA_MODE: {self.mode!r}; expected 'live' or 'fake'")
+        if self.provider_api_style not in ("auto", "responses", "chat_completions"):
+            raise ValueError(
+                f"Unsupported provider_api_style: {self.provider_api_style!r}; "
+                "expected 'auto', 'responses', or 'chat_completions'"
+            )
+        if self.provider_reasoning_effort is not None and self.provider_reasoning_effort not in (
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+        ):
+            raise ValueError(f"Unsupported provider_reasoning_effort: {self.provider_reasoning_effort!r}")
+        if self.budget_hard_limit_usd <= 0 or self.budget_soft_ceiling_usd <= 0:
+            raise ValueError("Budget limits must be positive")
+        if self.budget_soft_ceiling_usd > self.budget_hard_limit_usd:
+            raise ValueError("budget_soft_ceiling_usd cannot exceed budget_hard_limit_usd")
         if self.max_tool_calls_per_turn < 0 or self.max_tool_calls_per_turn > 12:
             raise ValueError("max_tool_calls_per_turn must be within [0, 12]")
         if self.provider_timeout_s <= 0:
@@ -186,6 +211,15 @@ class AriaConfig:
             provider_base_url=env_str("ARIA_PROVIDER_BASE_URL", "provider_base_url", "https://api.openai.com/v1"),
             provider_model=env_str("ARIA_PROVIDER_MODEL", "provider_model", "gpt-4.1-mini"),
             provider_api_key_env=env_str("ARIA_PROVIDER_API_KEY_ENV", "provider_api_key_env", "ARIA_LLM_API_KEY"),
+            provider_api_style=env_str("ARIA_PROVIDER_API_STYLE", "provider_api_style", "auto"),
+            provider_reasoning_effort=(
+                os.environ.get("ARIA_PROVIDER_REASONING_EFFORT")
+                or raw.get("provider_reasoning_effort")
+                or None
+            ),
+            provider_structured_output=env_bool(
+                "ARIA_PROVIDER_STRUCTURED_OUTPUT", "provider_structured_output", False
+            ),
             provider_timeout_s=env_float("ARIA_PROVIDER_TIMEOUT_S", "provider_timeout_s", 25.0),
             max_retries=env_int("ARIA_MAX_RETRIES", "max_retries", 1),
             max_tool_calls_per_turn=env_int("ARIA_MAX_TOOL_CALLS", "max_tool_calls_per_turn", 4),

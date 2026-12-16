@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="560" viewBox="0 0 1040 560" role="img" aria-label="7. Before vs. After Agent Optimization Comparison">
+  <title>7. Before vs. After Agent Optimization Comparison</title>
+  <defs>
+    <pattern id="pendingHatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="10" height="10" fill="#f1f5f9"/>
+      <line x1="0" y1="0" x2="0" y2="10" stroke="#cbd5e1" stroke-width="3"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1040" height="560" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="28" y="38" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="20" font-weight="700" fill="#0f172a">7. Before vs. After Agent Optimization Comparison</text>
+  <text x="28" y="60" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="12.5" fill="#475569">REAL LIVE Before vs. After (60 Frozen Scenarios) | luna: 48-&gt;55/60 (+11.7pp) | terra: 48-&gt;59/60 (+18.3pp) | sol: 44-&gt;60/60 (+26.7pp)</text>
+  <rect x="28" y="72" width="984" height="28" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1"/>
+  <text x="40" y="90" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="600" fill="#1e40af">LIVE OPTIMIZATION VERIFIED (real OpenAI runs) | Paired McNemar: luna p=0.06543 (+9/-2) | terra p=0.00098 (+11/-0) | sol p=0.00003 (+16/-0)</text>
+  <rect x="28" y="114" width="14" height="12" rx="2" fill="#64748b"/>
+  <text x="48" y="124" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="600" fill="#0f172a">Live Baseline (Before)</text>
+  <rect x="220" y="114" width="14" height="12" rx="2" fill="#059669"/>
+  <text x="240" y="124" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="600" fill="#0f172a">Live Post-Optimization (After, colored by model)</text>
+  <rect x="72" y="148" width="930" height="276" fill="#f8fafc" stroke="#e2e8f0"/>
+  <line x1="72" y1="424.0" x2="1002" y2="424.0" stroke="#e2e8f0"/>
+  <text x="62" y="428.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11" fill="#475569">0%</text>
+  <line x1="72" y1="368.8" x2="1002" y2="368.8" stroke="#e2e8f0"/>
+  <text x="62" y="372.8" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11" fill="#475569">20%</text>
+  <line x1="72" y1="313.6" x2="1002" y2="313.6" stroke="#e2e8f0"/>
+  <text x="62" y="317.6" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11" fill="#475569">40%</text>
+  <line x1="72" y1="258.4" x2="1002" y2="258.4" stroke="#e2e8f0"/>
+  <text x="62" y="262.4" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11" fill="#475569">60%</text>
+  <line x1="72" y1="203.2" x2="1002" y2="203.2" stroke="#e2e8f0"/>
+  <text x="62" y="207.2" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11" fill="#475569">80%</text>
+  <line x1="72" y1="148.0" x2="1002" y2="148.0" stroke="#e2e8f0"/>
+  <text x="62" y="152.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11" fill="#475569">100%</text>
+  <rect x="109.5" y="203.2" width="36.0" height="220.8" rx="3" fill="#64748b"/>
+  <text x="127.5" y="198.2" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#0f172a">80%</text>
+  <rect x="153.5" y="171.0" width="36.0" height="253.0" rx="3" fill="#059669"/>
+  <text x="171.5" y="166.0" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#059669">92%</text>
+  <text x="149.5" y="442" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" font-weight="600" fill="#0f172a">6-luna Pass</text>
+  <text x="149.5" y="456" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.2" fill="#475569">p=0.06543</text>
+  <text x="149.5" y="469" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.6" fill="#64748b">improved=9, regressed=2</text>
+  <rect x="264.5" y="286.0" width="36.0" height="138.0" rx="3" fill="#64748b"/>
+  <text x="282.5" y="281.0" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#0f172a">50%</text>
+  <rect x="308.5" y="167.7" width="36.0" height="256.3" rx="3" fill="#059669"/>
+  <text x="326.5" y="162.7" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#059669">93%</text>
+  <text x="304.5" y="442" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" font-weight="600" fill="#0f172a">6-luna ToolSel</text>
+  <rect x="419.5" y="203.2" width="36.0" height="220.8" rx="3" fill="#64748b"/>
+  <text x="437.5" y="198.2" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#0f172a">80%</text>
+  <rect x="463.5" y="152.6" width="36.0" height="271.4" rx="3" fill="#0284c7"/>
+  <text x="481.5" y="147.6" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#059669">98%</text>
+  <text x="459.5" y="442" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" font-weight="600" fill="#0f172a">6.1-terra Pass</text>
+  <text x="459.5" y="456" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.2" fill="#475569">p=0.00098</text>
+  <text x="459.5" y="469" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.6" fill="#64748b">improved=11, regressed=0</text>
+  <rect x="574.5" y="335.3" width="36.0" height="88.7" rx="3" fill="#64748b"/>
+  <text x="592.5" y="330.3" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#0f172a">32%</text>
+  <rect x="618.5" y="148.0" width="36.0" height="276.0" rx="3" fill="#0284c7"/>
+  <text x="636.5" y="143.0" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#059669">100%</text>
+  <text x="614.5" y="442" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" font-weight="600" fill="#0f172a">6.1-terra ToolSel</text>
+  <rect x="729.5" y="221.6" width="36.0" height="202.4" rx="3" fill="#64748b"/>
+  <text x="747.5" y="216.6" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#0f172a">73%</text>
+  <rect x="773.5" y="148.0" width="36.0" height="276.0" rx="3" fill="#7c3aed"/>
+  <text x="791.5" y="143.0" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#059669">100%</text>
+  <text x="769.5" y="442" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" font-weight="600" fill="#0f172a">6.2-sol Pass</text>
+  <text x="769.5" y="456" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.2" fill="#475569">p=0.00003</text>
+  <text x="769.5" y="469" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.6" fill="#64748b">improved=16, regressed=0</text>
+  <rect x="884.5" y="374.7" width="36.0" height="49.3" rx="3" fill="#64748b"/>
+  <text x="902.5" y="369.7" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#0f172a">18%</text>
+  <rect x="928.5" y="148.0" width="36.0" height="276.0" rx="3" fill="#7c3aed"/>
+  <text x="946.5" y="143.0" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#059669">100%</text>
+  <text x="924.5" y="442" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" font-weight="600" fill="#0f172a">6.2-sol ToolSel</text>
+  <text x="28" y="514" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.8" fill="#475569">Mean Turn Latency: luna 2734-&gt;3647ms, terra 4240-&gt;5044ms, sol 4240-&gt;4586ms | Offline ref: 42-&gt;48/60 (p=0.03125)</text>
+  <line x1="28" y1="526" x2="1012" y2="526" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="28" y="545" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" fill="#64748b">Dataset: aria-eval-scenarios-v1 (file SHA-256: e729214feee8...) | Status: live_completed | Generated: 2026-12-15T14:56:56Z | Chart 7/7: Before vs. After</text>
+</svg>

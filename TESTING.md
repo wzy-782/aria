@@ -143,6 +143,20 @@ ARIA_LLM_API_KEY="your-key" ARIA_JUDGE_API_KEY="your-judge-key" .venv/bin/python
 .venv/bin/python -m eval.cli report \
   --input reports/evaluation/eval_report.json \
   --out-dir reports/evaluation
+
+# 8. Budget-guarded 3-stage OpenAI GPT-6 live benchmark (gpt-6-luna / gpt-6.1-terra / gpt-6.2-sol)
+# Enforces $9.00 operational ceiling / $10.00 immutable hard limit via reports/live_benchmark/budget_ledger.json.
+# Without ARIA_LLM_API_KEY, exits cleanly with live_execution_status="blocked_missing_api_key" and $0.00 spend:
+.venv/bin/python -m eval.live_benchmark --stage all --out-dir reports/live_benchmark
+
+# With ARIA_LLM_API_KEY set (OPT-IN PAID RUN — all 3 models projected ~$2.09-$2.84 total after optimizations):
+ARIA_LLM_API_KEY="your-key" .venv/bin/python -m eval.live_benchmark --stage all --live --out-dir reports/live_benchmark
+
+# Regenerate failure/latency/cost reports and all 7 SVG charts under reports/live_benchmark/charts/:
+.venv/bin/python -m eval.charts \
+  --offline-optimized reports/live_benchmark/post_opt_offline/eval_report.json \
+  --live-results reports/live_benchmark/scenario_results.json \
+  --out-dir reports/live_benchmark
 ```
 
 **Generated L4 Reports**:

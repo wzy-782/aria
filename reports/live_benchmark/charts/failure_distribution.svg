@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="560" viewBox="0 0 1040 560" role="img" aria-label="6. 9-Category Root-Cause Failure Distribution (100% Reconciled)">
+  <title>6. 9-Category Root-Cause Failure Distribution (100% Reconciled)</title>
+  <defs>
+    <pattern id="pendingHatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="10" height="10" fill="#f1f5f9"/>
+      <line x1="0" y1="0" x2="0" y2="10" stroke="#cbd5e1" stroke-width="3"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1040" height="560" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="28" y="38" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="20" font-weight="700" fill="#0f172a">6. 9-Category Root-Cause Failure Distribution (100% Reconciled)</text>
+  <text x="28" y="60" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="12.5" fill="#475569">All 3 Live Models Combined — 6 failed / 180 evaluations (5 luna + 1 terra + 0 sol; 100% reconciled)</text>
+  <rect x="28" y="72" width="984" height="28" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1"/>
+  <text x="40" y="90" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="600" fill="#1e40af">LIVE MULTI-MODEL FAILURE TAXONOMY (3 models) | Reconciliation: sum(primary) == 6 failed scenarios (5 luna + 1 terra + 0 sol).</text>
+  <rect x="28" y="114" width="14" height="12" rx="2" fill="#059669"/>
+  <text x="48" y="124" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="600" fill="#0f172a">gpt-6-luna (5 failed)</text>
+  <rect x="223" y="114" width="14" height="12" rx="2" fill="#0284c7"/>
+  <text x="243" y="124" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="600" fill="#0f172a">gpt-6.1-terra (1 failed)</text>
+  <rect x="425" y="114" width="14" height="12" rx="2" fill="#7c3aed"/>
+  <text x="445" y="124" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" font-weight="600" fill="#0f172a">gpt-6.2-sol (0 failed)</text>
+  <rect x="345" y="142" width="430.0" height="351.0" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="335" y="165.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" fill="#0f172a">1. Model reasoning failure</text>
+  <rect x="345.0" y="151.0" width="107.5" height="20" rx="2" fill="#059669"/>
+  <text x="787.0" y="165.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a"> 1 (16.7%) | L:1 T:0 S:0</text>
+  <text x="335" y="204.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" fill="#0f172a">2. Missing game information</text>
+  <text x="787.0" y="204.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a"> 0 ( 0.0%) | L:0 T:0 S:0</text>
+  <text x="335" y="243.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" fill="#0f172a">3. Tool selection failure</text>
+  <rect x="345.0" y="229.0" width="107.5" height="20" rx="2" fill="#059669"/>
+  <text x="787.0" y="243.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a"> 1 (16.7%) | L:1 T:0 S:0</text>
+  <text x="335" y="282.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" fill="#0f172a">4. Tool execution failure</text>
+  <text x="787.0" y="282.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a"> 0 ( 0.0%) | L:0 T:0 S:0</text>
+  <text x="335" y="321.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" fill="#0f172a">5. Context truncation</text>
+  <text x="787.0" y="321.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a"> 0 ( 0.0%) | L:0 T:0 S:0</text>
+  <text x="335" y="360.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" fill="#0f172a">6. Memory retrieval failure</text>
+  <text x="787.0" y="360.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a"> 0 ( 0.0%) | L:0 T:0 S:0</text>
+  <text x="335" y="399.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" fill="#0f172a">7. Prompt design failure</text>
+  <text x="787.0" y="399.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a"> 0 ( 0.0%) | L:0 T:0 S:0</text>
+  <text x="335" y="438.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" fill="#0f172a">8. Evaluation rubric or false-negative issue</text>
+  <rect x="345.0" y="424.0" width="322.5" height="20" rx="2" fill="#059669"/>
+  <rect x="667.5" y="424.0" width="107.5" height="20" rx="2" fill="#0284c7"/>
+  <text x="787.0" y="438.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a"> 4 (66.7%) | L:3 T:1 S:0</text>
+  <text x="335" y="477.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="11.5" fill="#0f172a">9. API or infrastructure failure</text>
+  <text x="787.0" y="477.0" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#0f172a"> 0 ( 0.0%) | L:0 T:0 S:0</text>
+  <line x1="28" y1="526" x2="1012" y2="526" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="28" y="545" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', sans-serif" font-size="10.5" fill="#64748b">Dataset: aria-eval-scenarios-v1 (file SHA-256: e729214feee8...) | Status: live_completed | Generated: 2026-12-15T14:56:56Z | Chart 6/7: 9-Category Failure Distribution</text>
+</svg>

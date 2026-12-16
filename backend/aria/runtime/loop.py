@@ -580,12 +580,103 @@ class ActionAllowlist:
         )
 
 
+_RECIPE_MSG_RE = re.compile(
+    r"(合成|配方|怎么做|做个|做一把|能合|造|材料|还差|还缺|缺什么|缺多少|够不够做|能做吗|craft|recipe|ingredient)",
+    re.IGNORECASE,
+)
+_SNAPSHOT_DUPLICATE_FACT_STATUSES = frozenset(
+    {"carried_inventory", "equipment", "player_state", "nearby", "target"}
+)
+
+
+def _compact_candidate_dict(opt: Any, *, brief: bool = False) -> dict[str, Any]:
+    """Compact CandidateOption serialization omitting empty/null defaults."""
+    raw = asdict(opt)
+    if brief:
+        out: dict[str, Any] = {
+            "option_id": raw["option_id"],
+            "title": raw["title"],
+            "category": raw["category"],
+            "feasible": raw["feasible"],
+            "score": raw["score"],
+        }
+        if raw.get("missing_prerequisites"):
+            out["missing_prerequisites"] = raw["missing_prerequisites"]
+        if raw.get("rejected_reason"):
+            out["rejected_reason"] = raw["rejected_reason"]
+        return out
+
+    out = {
+        "option_id": raw["option_id"],
+        "title": raw["title"],
+        "category": raw["category"],
+        "summary": raw["summary"],
+        "score": raw["score"],
+        "feasible": raw["feasible"],
+    }
+    for list_k in ("missing_prerequisites", "evidence_ids", "risks", "reconsider_when"):
+        if raw.get(list_k):
+            out[list_k] = raw[list_k]
+    if raw.get("rejected_reason"):
+        out["rejected_reason"] = raw["rejected_reason"]
+    return out
+
+
+def _compact_evidence_dict(ev: Any) -> dict[str, Any]:
+    """Compact EvidenceRef serialization omitting default verified=True, freshness=0, and null URLs."""
+    d = ev.model_dump()
+    out: dict[str, Any] = {
+        "evidence_id": d["evidence_id"],
+        "source": d["source"],
+        "fact": d["fact"],
+    }
+    if d.get("freshness_ms"):
+        out["freshness_ms"] = d["freshness_ms"]
+    if d.get("verified") is False:
+        out["verified"] = False
+    if d.get("source_url"):
+        out["source_url"] = d["source_url"]
+    return out
+
+
+def _compact_memory_record(rec: Any) -> dict[str, Any]:
+    """Compact MemoryRecord serialization omitting redundant wrapper fields and empty defaults."""
+    raw = _sanitize_untrusted_obj(asdict(rec), max_str=160, neutralize_injections=True)
+    out: dict[str, Any] = {
+        "record_id": raw["record_id"],
+        "summary": raw["summary"],
+        "status": raw["status"],
+        "timestamp_ms": raw["timestamp_ms"],
+    }
+    if raw.get("provenance") and raw["provenance"] not in ("snapshot", "planner"):
+        out["provenance"] = raw["provenance"]
+    meta = raw.get("metadata")
+    if isinstance(meta, dict):
+        clean_meta: dict[str, Any] = {}
+        for k, v in meta.items():
+            if k in ("fact_key", "category", "verified") and (k != "verified" or v is True):
+                continue
+            if k == "had_untrusted_directive" and v is False:
+                continue
+            if v in (None, "", [], {}):
+                continue
+            clean_meta[k] = v
+        if clean_meta:
+            out["metadata"] = clean_meta
+    return out
+
+
 @dataclass(slots=True)
 class SessionUsageCounters:
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     total_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    reasoning_tokens: int | None = None
     tool_calls: int = 0
+    inference_requests: int = 0
+    retry_count: int = 0
+    estimated_cost_usd: float | None = None
     turns: int = 0
     initiative_calls: int = 0
     provider_reported: bool = False
@@ -596,6 +687,15 @@ class SessionUsageCounters:
         if usage is None:
             return
         self.tool_calls += max(0, usage.tool_calls)
+        req_inc = max(0, int(usage.inference_requests))
+        if req_inc == 0 and usage.provider_reported:
+            req_inc = 1
+        self.inference_requests += req_inc
+        self.retry_count += max(0, int(usage.retry_count))
+        if usage.estimated_cost_usd is not None:
+            self.estimated_cost_usd = round(
+                (self.estimated_cost_usd or 0.0) + float(usage.estimated_cost_usd), 8
+            )
         if usage.provider_reported:
             self.provider_reported = True
             if usage.prompt_tokens is not None:
@@ -604,13 +704,22 @@ class SessionUsageCounters:
                 self.completion_tokens = (self.completion_tokens or 0) + usage.completion_tokens
             if usage.total_tokens is not None:
                 self.total_tokens = (self.total_tokens or 0) + usage.total_tokens
+            if usage.cached_input_tokens is not None:
+                self.cached_input_tokens = (self.cached_input_tokens or 0) + usage.cached_input_tokens
+            if usage.reasoning_tokens is not None:
+                self.reasoning_tokens = (self.reasoning_tokens or 0) + usage.reasoning_tokens
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "total_tokens": self.total_tokens,
+            "cached_input_tokens": self.cached_input_tokens,
+            "reasoning_tokens": self.reasoning_tokens,
             "tool_calls": self.tool_calls,
+            "inference_requests": self.inference_requests,
+            "retry_count": self.retry_count,
+            "estimated_cost_usd": self.estimated_cost_usd,
             "turns": self.turns,
             "initiative_calls": self.initiative_calls,
             "provider_reported": self.provider_reported,
@@ -626,17 +735,33 @@ class _ActiveTurn:
 
 
 class _UsageAccumulator:
-    """Tracks per-turn usage; only reports tokens when supplied by the provider."""
+    """Tracks per-turn usage; preserves v1.2.0 token, cache, reasoning, request, retry, and cost counters."""
 
     def __init__(self) -> None:
         self.prompt_tokens: int | None = None
         self.completion_tokens: int | None = None
         self.total_tokens: int | None = None
+        self.cached_input_tokens: int | None = None
+        self.reasoning_tokens: int | None = None
         self.tool_calls: int = 0
+        self.inference_requests: int = 0
+        self.retry_count: int = 0
+        self.estimated_cost_usd: float | None = None
         self.provider_reported: bool = False
 
     def add_provider_usage(self, usage: UsageStats | None) -> None:
-        if usage is None or not usage.provider_reported:
+        if usage is None:
+            return
+        req_inc = max(0, int(usage.inference_requests))
+        if req_inc == 0 and usage.provider_reported:
+            req_inc = 1
+        self.inference_requests += req_inc
+        self.retry_count += max(0, int(usage.retry_count))
+        if usage.estimated_cost_usd is not None:
+            self.estimated_cost_usd = round(
+                (self.estimated_cost_usd or 0.0) + float(usage.estimated_cost_usd), 8
+            )
+        if not usage.provider_reported:
             return
         self.provider_reported = True
         if usage.prompt_tokens is not None:
@@ -645,13 +770,22 @@ class _UsageAccumulator:
             self.completion_tokens = (self.completion_tokens or 0) + usage.completion_tokens
         if usage.total_tokens is not None:
             self.total_tokens = (self.total_tokens or 0) + usage.total_tokens
+        if usage.cached_input_tokens is not None:
+            self.cached_input_tokens = (self.cached_input_tokens or 0) + usage.cached_input_tokens
+        if usage.reasoning_tokens is not None:
+            self.reasoning_tokens = (self.reasoning_tokens or 0) + usage.reasoning_tokens
 
     def build(self) -> UsageStats:
         return UsageStats(
             prompt_tokens=self.prompt_tokens if self.provider_reported else None,
             completion_tokens=self.completion_tokens if self.provider_reported else None,
             total_tokens=self.total_tokens if self.provider_reported else None,
+            cached_input_tokens=self.cached_input_tokens if self.provider_reported else None,
+            reasoning_tokens=self.reasoning_tokens if self.provider_reported else None,
             tool_calls=self.tool_calls,
+            inference_requests=self.inference_requests,
+            retry_count=self.retry_count,
+            estimated_cost_usd=self.estimated_cost_usd,
             provider_reported=self.provider_reported,
         )
 
@@ -734,13 +868,15 @@ def parse_model_draft(
     direct_local_command: AllowedActionType | None,
     allow_movement: bool,
     usage: UsageStats | None,
+    allow_silence: bool = True,
 ) -> tuple[DraftModelOutput, bool]:
     """Parse structured JSON draft output (or safe text fallback) while stripping chain-of-thought."""
     cleaned = strip_private_reasoning(raw_content)
     parsed = _extract_json_dict(cleaned)
     if parsed is not None:
         safe_obj = {k: v for k, v in parsed.items() if k.lower() not in _PRIVATE_REASONING_KEYS}
-        choose_silence = bool(safe_obj.get("choose_silence", False))
+        raw_choose_silence = bool(safe_obj.get("choose_silence", False))
+        choose_silence = raw_choose_silence if allow_silence else False
         raw_dialogue = safe_obj.get("dialogue")
         dialogue = strip_private_reasoning(str(raw_dialogue or ""))[:4000]
         raw_bubble = safe_obj.get("overhead_bubble")
@@ -773,9 +909,15 @@ def parse_model_draft(
         ][:16]
 
         if not choose_silence and not dialogue:
-            dialogue = "刚才的回复里缺了正文内容，我没法凭空补全，要不再问我一次？"
-            if "incomplete_model_json" not in missing:
-                missing.append("incomplete_model_json")
+            if raw_choose_silence and not allow_silence:
+                # Direct player chat must never be silenced into empty output.
+                dialogue = "好的，我先安静待着，有需要随时叫我。"
+                if bubble is None:
+                    bubble = "好的，有需要再叫我"
+            else:
+                dialogue = "刚才的回复里缺了正文内容，我没法凭空补全，要不再问我一次？"
+                if "incomplete_model_json" not in missing:
+                    missing.append("incomplete_model_json")
 
         return (
             DraftModelOutput(
@@ -978,20 +1120,36 @@ class ConversationRuntime:
             for item in initial_inventory_source
         ]
 
-        target_summary = _sanitize_untrusted_obj(
-            snap.target.model_dump(),
-            max_str=160,
-            max_items=24,
-            max_keys=24,
-            neutralize_injections=True,
-        )
-        nearby_summary = _sanitize_untrusted_obj(
+        if snap.target.kind == "none" and not snap.target.id:
+            target_summary: dict[str, Any] = {"kind": "none"}
+        else:
+            raw_target = _sanitize_untrusted_obj(
+                snap.target.model_dump(),
+                max_str=160,
+                max_items=24,
+                max_keys=24,
+                neutralize_injections=True,
+            )
+            target_summary = {
+                k: v for k, v in raw_target.items() if v not in (None, "", {}, []) or k == "kind"
+            }
+
+        raw_nearby = _sanitize_untrusted_obj(
             snap.nearby_summary.model_dump(),
             max_str=140,
             max_items=32,
             max_keys=16,
             neutralize_injections=True,
         )
+        nearby_summary = {
+            k: v
+            for k, v in raw_nearby.items()
+            if k in ("hostiles_nearby", "companion_present", "companion_mode") or v not in (None, [], "")
+        }
+
+        raw_ps = snap.player_state.model_dump()
+        if not raw_ps.get("active_effects"):
+            raw_ps.pop("active_effects", None)
 
         snapshot_summary: dict[str, Any] = {
             "dimension": snap.dimension,
@@ -999,7 +1157,7 @@ class ConversationRuntime:
             "time_of_day": snap.time_of_day,
             "is_day": snap.is_day,
             "position": snap.position.model_dump(),
-            "player_state": snap.player_state.model_dump(),
+            "player_state": raw_ps,
             "equipment": _build_equipment(drop_verbose=False),
             "inventory": inventory_items,
             "target": target_summary,
@@ -1013,45 +1171,99 @@ class ConversationRuntime:
             "unknown_fields": list(snap.unknown_fields[:32]),
         }
 
+        # Deduplicate planning.candidates against recommended_option and alternative_option (CONF-5).
+        top_option_ids: set[str] = set()
+        cited_top_ev_ids: set[str] = set()
+        rec_opt_dict = None
+        if planning_ctx.recommended_option is not None:
+            top_option_ids.add(planning_ctx.recommended_option.option_id)
+            cited_top_ev_ids.update(planning_ctx.recommended_option.evidence_ids)
+            rec_opt_dict = _compact_candidate_dict(planning_ctx.recommended_option, brief=False)
+        alt_opt_dict = None
+        if planning_ctx.alternative_option is not None:
+            top_option_ids.add(planning_ctx.alternative_option.option_id)
+            cited_top_ev_ids.update(planning_ctx.alternative_option.evidence_ids)
+            alt_opt_dict = _compact_candidate_dict(planning_ctx.alternative_option, brief=False)
+
+        other_candidates = [
+            _compact_candidate_dict(c, brief=True)
+            for c in planning_ctx.candidates
+            if c.option_id not in top_option_ids
+        ][:3]
+
+        # Keep cited + non-snapshot + core snapshot evidence; avoid repeating uncited inventory/recipe rows already in snapshot.
+        selected_ev_dicts: list[dict[str, Any]] = []
+        uncited_inv_kept = 0
+        for ev in planning_ctx.evidence:
+            if len(selected_ev_dicts) >= 16:
+                break
+            eid = ev.evidence_id
+            if eid.startswith("ev-rec-") and eid not in cited_top_ev_ids and ev.source != EvidenceSource.MCINSIGHT:
+                continue
+            is_uncited_plain_inv = (
+                ev.source == EvidenceSource.SNAPSHOT
+                and eid.startswith("ev-inv-")
+                and eid not in cited_top_ev_ids
+            )
+            if is_uncited_plain_inv:
+                if "[" not in ev.fact or uncited_inv_kept >= 3:
+                    continue
+                uncited_inv_kept += 1
+            selected_ev_dicts.append(_compact_evidence_dict(ev))
+
+        # Respect live MCP status when surfacing planner tool recommendations (CONF-4).
+        tool_status = self._tool_registry.status() if hasattr(self._tool_registry, "status") else {}
+        mcp_connected = bool(tool_status.get("mcp_connected", False))
+        filtered_rec_tools: list[str] = []
+        wants_recipe_msg = bool(_RECIPE_MSG_RE.search(request.message))
+        for tname in planning_ctx.recommended_tools[:6]:
+            if not mcp_connected:
+                if tname == "query_guides":
+                    continue
+                if tname == "query_recipes" and not snap.available_local_recipes and not wants_recipe_msg:
+                    continue
+            filtered_rec_tools.append(tname)
+
         planning_summary: dict[str, Any] = {
             "player_intent": _sanitize_untrusted_text(planning_ctx.player_intent, max_len=160),
             "active_constraints": [
                 _sanitize_untrusted_text(c, max_len=140) for c in planning_ctx.active_constraints[:12]
             ],
-            "recommended_option": (
-                asdict(planning_ctx.recommended_option) if planning_ctx.recommended_option else None
-            ),
-            "alternative_option": (
-                asdict(planning_ctx.alternative_option) if planning_ctx.alternative_option else None
-            ),
-            "candidates": [asdict(c) for c in planning_ctx.candidates[:5]],
-            "evidence": [ev.model_dump() for ev in planning_ctx.evidence[:20]],
+            "recommended_option": rec_opt_dict,
+            "alternative_option": alt_opt_dict,
+            "candidates": other_candidates,
+            "evidence": selected_ev_dicts,
             "missing_facts": list(planning_ctx.missing_facts[:12]),
-            "recommended_tools": list(planning_ctx.recommended_tools[:6]),
+            "recommended_tools": filtered_rec_tools,
+            "mcp_connected": mcp_connected,
             "is_disagreement": planning_ctx.is_disagreement,
             "is_acceptance": planning_ctx.is_acceptance,
             "is_deferral": planning_ctx.is_deferral,
         }
 
+        # Deduplicate memory.facts already authoritatively present in current snapshot (CONF-5).
+        snap_container_ids = {c.container_id for c in snap.observed_containers}
+        snap_trade_ids = {t.trade_id for t in snap.observed_trades}
+        snap_recipe_outputs = {r.output_item_id for r in snap.available_local_recipes}
         mem = planning_ctx.retrieved_memory
+        non_redundant_facts = []
+        for fact in mem.facts:
+            if fact.status in _SNAPSHOT_DUPLICATE_FACT_STATUSES:
+                continue
+            if fact.status == "observed_container" and fact.metadata.get("container_id") in snap_container_ids:
+                continue
+            if fact.status == "observed_trade" and fact.metadata.get("trade_id") in snap_trade_ids:
+                continue
+            if fact.status == "recipe" and fact.metadata.get("output_item_id") in snap_recipe_outputs:
+                continue
+            non_redundant_facts.append(fact)
+
         memory_summary: dict[str, Any] = {
-            "episodes": [
-                _sanitize_untrusted_obj(asdict(r), max_str=160, neutralize_injections=True) for r in mem.episodes[:8]
-            ],
-            "facts": [
-                _sanitize_untrusted_obj(asdict(r), max_str=160, neutralize_injections=True) for r in mem.facts[:10]
-            ],
-            "preferences": [
-                _sanitize_untrusted_obj(asdict(r), max_str=160, neutralize_injections=True)
-                for r in mem.preferences[:8]
-            ],
-            "goals": [
-                _sanitize_untrusted_obj(asdict(r), max_str=160, neutralize_injections=True) for r in mem.goals[:8]
-            ],
-            "recent_recommendations": [
-                _sanitize_untrusted_obj(asdict(r), max_str=160, neutralize_injections=True)
-                for r in mem.recent_recommendations[:4]
-            ],
+            "episodes": [_compact_memory_record(r) for r in mem.episodes[:8]],
+            "facts": [_compact_memory_record(r) for r in non_redundant_facts[:10]],
+            "preferences": [_compact_memory_record(r) for r in mem.preferences[:8]],
+            "goals": [_compact_memory_record(r) for r in mem.goals[:8]],
+            "recent_recommendations": [_compact_memory_record(r) for r in mem.recent_recommendations[:4]],
         }
 
         inv_total = len(snap.inventory)
@@ -1062,7 +1274,7 @@ class ConversationRuntime:
         components_trimmed = False
         memory_trimmed = (
             len(mem.episodes) > len(memory_summary["episodes"])
-            or len(mem.facts) > len(memory_summary["facts"])
+            or len(non_redundant_facts) > len(memory_summary["facts"])
             or len(mem.preferences) > len(memory_summary["preferences"])
             or len(mem.goals) > len(memory_summary["goals"])
             or len(mem.recent_recommendations) > len(memory_summary["recent_recommendations"])
@@ -1076,12 +1288,11 @@ class ConversationRuntime:
             "snapshot": snapshot_summary,
             "planning": planning_summary,
             "memory": memory_summary,
-            "initiative_topic": _sanitize_untrusted_text(initiative_topic, max_len=240)
-            if initiative_topic
-            else None,
         }
+        if initiative_topic:
+            payload["initiative_topic"] = _sanitize_untrusted_text(initiative_topic, max_len=240)
 
-        def _refresh_completeness_and_encode(*, compact_separators: bool = False) -> str:
+        def _refresh_completeness_and_encode(*, compact_separators: bool = True) -> str:
             payload["completeness"] = _build_completeness(
                 inventory_total=inv_total,
                 inventory_shown=len(payload["snapshot"]["inventory"]),
@@ -1105,7 +1316,7 @@ class ConversationRuntime:
         else:
             context_budget = max(2000, self._config.max_context_chars - 6000)
 
-        compact_sep = False
+        compact_sep = True
         encoded = _refresh_completeness_and_encode(compact_separators=compact_sep)
 
         # Stage 1: Switch to compact JSON separators and trim lower-priority memory & planning duplicates.
@@ -1784,12 +1995,14 @@ class ConversationRuntime:
                     usage=turn_usage,
                 )
 
+            is_proactive_turn = initiative_topic is not None
             draft, structured_ok = parse_model_draft(
                 final_content,
                 player_message=request.message,
                 direct_local_command=request.direct_local_command,
                 allow_movement=allow_movement,
                 usage=turn_usage,
+                allow_silence=is_proactive_turn,
             )
             if tool_cap_reached and "tool_call_limit_reached" not in draft.missing_facts:
                 draft.missing_facts.append("tool_call_limit_reached")
@@ -1797,14 +2010,25 @@ class ConversationRuntime:
             if cancel_event.is_set():
                 return self._cancelled_reply(request, turn_usage)
 
-            reply = self._planner.validate_and_commit_turn(
-                request,
-                planning_ctx,
-                draft,
-                collected_tool_results,
-                self._memory_store,
-                runtime_mode=self._runtime_mode_literal(),
-            )
+            if getattr(self._planner, "_supports_allow_silence", False):
+                reply = self._planner.validate_and_commit_turn(
+                    request,
+                    planning_ctx,
+                    draft,
+                    collected_tool_results,
+                    self._memory_store,
+                    runtime_mode=self._runtime_mode_literal(),
+                    allow_silence=is_proactive_turn,
+                )
+            else:
+                reply = self._planner.validate_and_commit_turn(
+                    request,
+                    planning_ctx,
+                    draft,
+                    collected_tool_results,
+                    self._memory_store,
+                    runtime_mode=self._runtime_mode_literal(),
+                )
 
             # Defense-in-depth post-validation on the committed reply.
             safe_action = ActionAllowlist.validate(
@@ -1824,6 +2048,10 @@ class ConversationRuntime:
             safe_error_msg = self._redact(reply.error_message)[:400] if reply.error_message else None
 
             reply_status = reply.status
+            if not is_proactive_turn and reply_status == ReplyStatus.SILENT:
+                reply_status = ReplyStatus.OK
+                if not safe_dialogue:
+                    safe_dialogue = "好的，我先安静待着，有需要随时叫我。"
             if not structured_ok and "malformed_model_output" in draft.missing_facts and reply_status == ReplyStatus.OK:
                 reply_status = ReplyStatus.DEGRADED
 

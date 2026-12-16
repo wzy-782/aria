@@ -106,7 +106,54 @@ _SLOT_KEYWORDS: dict[str, tuple[str, ...]] = {
     "main_hand": ("sword", "axe", "pickaxe", "trident", "mace", "bow", "crossbow", "katana", "spear"),
 }
 
+_COMBAT_WEAPON_KEYWORDS = frozenset({"sword", "axe", "trident", "mace", "katana", "spear", "bow", "crossbow"})
+
+_VANILLA_ITEM_ZH: dict[str, str] = {
+    "minecraft:shield": "盾牌",
+    "minecraft:iron_chestplate": "铁胸甲",
+    "minecraft:diamond_chestplate": "钻石胸甲",
+    "minecraft:iron_helmet": "铁头盔",
+    "minecraft:iron_leggings": "铁护腿",
+    "minecraft:iron_boots": "铁靴子",
+    "minecraft:iron_sword": "铁剑",
+    "minecraft:diamond_sword": "钻石剑",
+    "minecraft:iron_pickaxe": "铁镐",
+    "minecraft:diamond_pickaxe": "钻石镐",
+    "minecraft:torch": "火把",
+    "minecraft:bread": "面包",
+    "minecraft:bucket": "铁桶",
+    "minecraft:furnace": "熔炉",
+    "minecraft:crafting_table": "工作台",
+}
+
+_CAPABILITY_ONLY_UNKNOWN_FIELDS = frozenset({"curios_not_installed", "mcinsight_offline"})
+
+_DURABILITY_QUERY_RE = re.compile(
+    r"(耐久|快坏|快碎|修补|修理|够不够|下矿|进洞|深洞|还够|备用|durability|repair|broken|low\s+durability)",
+    re.I,
+)
+
 _RELIC_KEYWORDS = ("relic", "artifact", "charm", "talisman", "amulet", "ring", "glider", "hook", "boots", "shoes")
+
+_INACTIVE_CONSTRAINT_VALUES = frozenset(
+    {"inactive", "false", "0", "off", "disabled", "cleared", "removed", "none"}
+)
+
+_HAZARD_LOCATION_TOKENS = (
+    "下界",
+    "地狱",
+    "传送门",
+    "末地",
+    "怪物塔",
+    "要塞",
+    "地牢",
+    "nether",
+    "portal",
+    "fortress",
+    "dungeon",
+    "boss",
+    "citadel",
+)
 
 _RECIPE_SOURCE_RANK = {
     "external_doc": 0,
@@ -129,6 +176,52 @@ _DETAIL_RE = re.compile(
 _ITEM_QUERY_RE = re.compile(
     r"(手里|手上|这个是什么|这是什么|这件|怎么用|有什么用|配方|材料|看着的|眼前这个|what\s+is\s+this|recipe|how\s+does\s+this\s+work)",
     re.I,
+)
+_RECIPE_QUERY_RE = re.compile(
+    r"(合成|配方|怎么做|做个|做一把|能合|造|材料|还差|还缺|缺什么|缺多少|够不够做|能做吗|craft|recipe|ingredient)",
+    re.I,
+)
+_GUIDE_QUERY_RE = re.compile(
+    r"(说明书|攻略|手册|模组指南|patchouli|guideme|ftb\s*quests|manual|guide\b)",
+    re.I,
+)
+_ACCESSORY_QUERY_RE = re.compile(
+    r"(饰品|饰物|护符|挂坠|戒指|跑鞋|护目镜|瓶中云|curio|trinket|accessor|artifact)",
+    re.I,
+)
+_CLAUSE_SPLIT_RE = re.compile(r"[，,。；;！!？?\n]+")
+_REFUSAL_REASON_RE = re.compile(r"(太危险|太远|风险太高|不安全|没准备好|too\s+dangerous|too\s+far|risky)", re.I)
+_REFUSAL_TOPIC_SPECS: tuple[tuple[str, tuple[str, ...], re.Pattern[str]], ...] = (
+    (
+        "exploration",
+        ("下界", "地狱", "传送门", "nether", "portal"),
+        re.compile(r"(下界|地狱|传送门|nether|portal)", re.I),
+    ),
+    (
+        "exploration",
+        ("末地", "the_end", "end"),
+        re.compile(r"(末地|末影龙|the\s+end|end\s+portal)", re.I),
+    ),
+    (
+        "exploration",
+        ("探索", "远行", "遗迹", "高塔", "矿洞", "洞穴", "要塞", "地牢", "travel", "explore", "tower", "ruin", "cave"),
+        re.compile(r"(跑太远|跑那么远|出远门|远行|太远|探索|探险|遗迹|高塔|塔|矿洞|洞穴|要塞|地牢|too\s+far|travel|explore|tower|ruin|cave|dungeon)", re.I),
+    ),
+    (
+        "trade",
+        ("交易", "村民", "村庄", "绿宝石", "trade", "villager", "village"),
+        re.compile(r"(交易|村民|换|村庄|绿宝石|trade|villager|village|emerald)", re.I),
+    ),
+    (
+        "equipment",
+        ("合成", "装备", "盾", "护甲", "武器", "craft", "shield", "armor", "weapon"),
+        re.compile(r"(合成|做装备|造装备|做盾|盾牌|护甲|换装备|craft|shield|armor|weapon)", re.I),
+    ),
+    (
+        "building",
+        ("基地", "建筑", "机器", "产线", "自动化", "build", "machine", "factory"),
+        re.compile(r"(盖房|建基地|造基地|机器|产线|自动化|build|machine|factory)", re.I),
+    ),
 )
 _DISAGREE_RE = re.compile(
     r"(不想|不要|不去|算了|先不去|换一个|换个|太远|不打算|别去|没兴趣|不去了|先不|拒绝|don'?t\s+want|no\s+thanks|too\s+far|not\s+going|skip\s+that)",
@@ -175,6 +268,23 @@ _CONSTRAINT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "prefer_building",
         re.compile(r"(想建|盖房子|造基地|修基地|整理基地|build\s+base|building)", re.I),
     ),
+    (
+        "avoid_nether",
+        re.compile(
+            r"(不去下界|先不去下界|别去下界|不下地狱|先不下地狱|下界太危险|地狱太危险|"
+            r"下界.{0,12}(?:先不去|不去|别去|算了|暂不去)|地狱.{0,12}(?:先不去|不去|别去|算了)|"
+            r"avoid\s+nether|no\s+nether|skip\s+nether|not\s+going\s+to\s+(?:the\s+)?nether)",
+            re.I,
+        ),
+    ),
+    (
+        "avoid_end",
+        re.compile(
+            r"(不去末地|先不去末地|别去末地|末地太危险|末地.{0,12}(?:先不去|不去|别去|算了)|"
+            r"avoid\s+(?:the\s+)?end|skip\s+(?:the\s+)?end)",
+            re.I,
+        ),
+    ),
 )
 
 
@@ -186,9 +296,14 @@ class _ParsedIntent:
     is_deferral: bool
     detail_requested: bool
     item_or_recipe_query: bool
+    recipe_query: bool
+    guide_query: bool
+    accessory_query: bool
     silent_toggle: bool | None
     direct_command: AllowedActionType | None
     extracted_constraints: list[str]
+    refused_categories: list[str]
+    refused_terms: list[str]
     message_has_injection: bool
 
 
@@ -209,7 +324,14 @@ def _infer_slot(item_id: str) -> str | None:
     return None
 
 
-def _estimate_item_tier(item_id: str, enchantments: list[str] | None = None) -> float:
+def _estimate_item_tier(
+    item_id: str,
+    enchantments: list[str] | None = None,
+    *,
+    components: dict[str, Any] | None = None,
+    damage: int = 0,
+    max_damage: int = 0,
+) -> float:
     lowered = item_id.lower()
     base = 0.0
     for mat, tier in _MATERIAL_TIERS:
@@ -223,9 +345,93 @@ def _estimate_item_tier(item_id: str, enchantments: list[str] | None = None) -> 
         elif slot is not None:
             # Non-vanilla modded armor/weapons default above leather/stone unless known.
             base = 3.2 if not lowered.startswith("minecraft:") else 2.0
+
+    # Account for explicit attribute modifiers (e.g., Apotheosis/modded weapons & armor).
+    if isinstance(components, dict):
+        attrs = components.get("attribute_modifiers")
+        if isinstance(attrs, list):
+            for mod in attrs:
+                if not isinstance(mod, dict):
+                    continue
+                attr_name = str(mod.get("attribute") or "").lower()
+                amt = mod.get("amount")
+                if not isinstance(amt, (int, float)) or isinstance(amt, bool):
+                    continue
+                if "attack_damage" in attr_name:
+                    if amt >= 9.0:
+                        base = max(base, 4.6)
+                    elif amt >= 7.0:
+                        base = max(base, 4.0)
+                    elif amt >= 6.0:
+                        base = max(base, 3.0)
+                elif "armor" in attr_name and "toughness" not in attr_name:
+                    if amt >= 8.0:
+                        base = max(base, 4.5)
+                    elif amt >= 6.0:
+                        base = max(base, 3.6)
+                    elif amt >= 4.0:
+                        base = max(base, 2.6)
+
     if enchantments:
         base += min(1.5, 0.5 * len(enchantments))
+
+    if max_damage > 0 and damage > 0:
+        remaining = max(0, max_damage - damage)
+        if remaining <= max(5, int(max_damage * 0.05)):
+            base -= 2.5
     return base
+
+
+def _extract_refusal_targets(msg: str) -> tuple[list[str], list[str]]:
+    """Extract refused topic categories and keywords only from negated/deferred clauses."""
+    clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(msg) if c.strip()]
+    negated_clauses: list[str] = []
+    for idx, clause in enumerate(clauses):
+        has_neg = bool(_DISAGREE_RE.search(clause) or _DEFERRAL_RE.search(clause))
+        if has_neg:
+            negated_clauses.append(clause)
+            # Attach immediately preceding reason clause (e.g., "下界太危险了，我先不去").
+            if idx > 0 and len(clause) <= 10 and _REFUSAL_REASON_RE.search(clauses[idx - 1]):
+                negated_clauses.append(clauses[idx - 1])
+        elif _REFUSAL_REASON_RE.search(clause):
+            negated_clauses.append(clause)
+
+    refused_categories: list[str] = []
+    refused_terms: list[str] = []
+    for clause in negated_clauses:
+        for cat, terms, pat in _REFUSAL_TOPIC_SPECS:
+            if pat.search(clause):
+                if cat not in refused_categories:
+                    refused_categories.append(cat)
+                for term in terms:
+                    if term.lower() in clause.lower() or term in terms[:2]:
+                        if term not in refused_terms:
+                            refused_terms.append(term)
+    return refused_categories, refused_terms
+
+
+def _infer_goal_category(title: str) -> str:
+    lowered = title.lower()
+    if any(tok in lowered for tok in ("前往", "探索", "传送门", "遗迹", "高塔", "地标", "矿洞", "要塞", "explore", "nether", "tower", "ruin")):
+        return "exploration"
+    if any(tok in lowered for tok in ("交易", "村民", "兑换", "trade", "villager")):
+        return "trade"
+    if any(tok in lowered for tok in ("合成", "装备", "换上", "穿戴", "盾", "护甲", "胸甲", "武器", "craft", "equip", "shield", "armor")):
+        return "equipment"
+    if any(tok in lowered for tok in ("基地", "工坊", "产线", "机器", "建筑", "build", "machine")):
+        return "building"
+    return "other"
+
+
+def _goal_endorsed_by_constraints(title: str, constraints: list[str]) -> bool:
+    cat = _infer_goal_category(title)
+    if cat == "equipment" and ("prefer_local_upgrade" in constraints or "prefer_safety" in constraints):
+        return True
+    if cat == "exploration" and "prefer_exploration" in constraints:
+        return True
+    if cat == "building" and "prefer_building" in constraints:
+        return True
+    return False
 
 
 def _item_matches_ingredient(carried_item_id: str, ingredient: RecipeIngredient) -> bool:
@@ -264,6 +470,9 @@ def _parse_intent(request: PlayerMessageRequest) -> _ParsedIntent:
     direct_cmd = request.direct_local_command or detect_direct_local_command(msg)
     detail_req = bool(request.detail_requested or _DETAIL_RE.search(msg))
     item_query = bool(_ITEM_QUERY_RE.search(msg))
+    recipe_query = bool(_RECIPE_QUERY_RE.search(msg))
+    guide_query = bool(_GUIDE_QUERY_RE.search(msg))
+    accessory_query = bool(_ACCESSORY_QUERY_RE.search(msg))
     is_deferral = bool(_DEFERRAL_RE.search(msg))
     is_disagreement = bool(_DISAGREE_RE.search(msg))
 
@@ -277,10 +486,14 @@ def _parse_intent(request: PlayerMessageRequest) -> _ParsedIntent:
     )
 
     constraints: list[str] = []
+    refused_categories: list[str] = []
+    refused_terms: list[str] = []
     if not has_inj:
         for name, pattern in _CONSTRAINT_PATTERNS:
             if pattern.search(msg):
                 constraints.append(name)
+        if is_disagreement or is_deferral:
+            refused_categories, refused_terms = _extract_refusal_targets(msg)
 
     if silent_toggle is True:
         primary = "toggle_silent_on"
@@ -308,9 +521,14 @@ def _parse_intent(request: PlayerMessageRequest) -> _ParsedIntent:
         is_deferral=is_deferral,
         detail_requested=detail_req,
         item_or_recipe_query=item_query,
+        recipe_query=recipe_query,
+        guide_query=guide_query,
+        accessory_query=accessory_query,
         silent_toggle=silent_toggle,
         direct_command=direct_cmd,
         extracted_constraints=constraints,
+        refused_categories=refused_categories,
+        refused_terms=refused_terms,
         message_has_injection=has_inj,
     )
 
@@ -399,6 +617,8 @@ def _extract_verified_items_from_tool_results(tool_results: list[ToolResult]) ->
 
 class AdventurePlanner:
     """Situation-driven adventure planner and plan validator implementing PlannerPort."""
+
+    _supports_allow_silence: bool = True
 
     def __init__(self, initiative_gate: InitiativeGate | None = None) -> None:
         self._initiative_gate = initiative_gate or InitiativeGate()
@@ -494,9 +714,11 @@ class AdventurePlanner:
 
         for tr in tool_results:
             if not tr.available and tr.unknown_reason:
-                safe_reason = sanitize_untrusted_text(tr.unknown_reason, max_len=160).text
+                # Strip verbose English fallback wrapper tails so missing_facts stays concise & non-bloating.
+                compact_reason = re.sub(r"\s*\(McInsight:.*\)$", "", tr.unknown_reason).strip()
+                safe_reason = sanitize_untrusted_text(compact_reason or tr.unknown_reason, max_len=90).text
                 if safe_reason:
-                    missing_facts.append(f"tool {tr.tool_name} unavailable: {safe_reason}")
+                    missing_facts.append(f"{tr.tool_name}: {safe_reason}")
             for ev in tr.evidence:
                 ev_id = ev.evidence_id if ev.evidence_id.startswith("ev-") else make_evidence_id("tool", ev.evidence_id)
                 safe_fact = sanitize_untrusted_text(ev.fact, max_len=360).text
@@ -559,6 +781,30 @@ class AdventurePlanner:
             evidence_by_id=evidence_by_id,
         )
 
+        self._add_carried_gear_upgrade_candidates(
+            candidates,
+            snap=snap,
+            verified_tool_items=verified_tool_items,
+            active_constraints=active_constraints,
+            rejected_goals=rejected_goals,
+            evidence_by_id=evidence_by_id,
+        )
+
+        self._add_durability_maintenance_candidates(
+            candidates,
+            snap=snap,
+            player_message=request.message,
+            evidence_by_id=evidence_by_id,
+        )
+
+        self._add_unknown_field_honesty_candidate(
+            candidates,
+            snap=snap,
+            player_message=request.message,
+            evidence_by_id=evidence_by_id,
+        )
+
+        already_queried_recipes = any(tr.tool_name == "query_recipes" for tr in tool_results)
         self._add_recipe_upgrade_candidates(
             candidates,
             snap=snap,
@@ -568,7 +814,8 @@ class AdventurePlanner:
             active_constraints=active_constraints,
             rejected_goals=rejected_goals,
             carried_food_count=carried_food_count,
-            item_query=intent.item_or_recipe_query,
+            recipe_query=intent.recipe_query,
+            already_queried_recipes=already_queried_recipes,
             evidence_by_id=evidence_by_id,
             recommended_tools=recommended_tools,
         )
@@ -576,8 +823,13 @@ class AdventurePlanner:
         self._add_unfamiliar_item_candidates(
             candidates,
             snap=snap,
+            player_message=request.message,
+            recipes=merged_recipes,
             verified_tool_items=verified_tool_items,
             item_query=intent.item_or_recipe_query,
+            recipe_query=intent.recipe_query,
+            guide_query=intent.guide_query,
+            accessory_query=intent.accessory_query,
             has_bookmarks=bool(bookmarks),
             evidence_by_id=evidence_by_id,
             missing_facts=missing_facts,
@@ -635,12 +887,17 @@ class AdventurePlanner:
         dedup_tools = list(dict.fromkeys(recommended_tools))
         dedup_missing = list(dict.fromkeys(missing_facts))
 
-        # Bound evidence list cleanly while ensuring all cited candidate evidence is included.
+        # Bound evidence list cleanly while prioritizing cited candidate evidence, equipped gear/Curios, and memory.
         cited_order: list[str] = []
         for cand in candidates[:4]:
             for eid in cand.evidence_ids:
                 if eid in evidence_by_id and eid not in cited_order:
                     cited_order.append(eid)
+        for eid in evidence_by_id:
+            if eid not in cited_order and (
+                eid.startswith(("ev-acc-", "ev-eq-", "ev-target-", "ev-loc-", "ev-cnt-", "ev-trd-", "ev-evt-"))
+            ):
+                cited_order.append(eid)
         for eid in evidence_by_id:
             if eid not in cited_order:
                 cited_order.append(eid)
@@ -680,16 +937,25 @@ class AdventurePlanner:
         memory_store: MemoryStorePort,
         *,
         runtime_mode: Literal["live", "fake", "offline_fallback"],
+        allow_silence: bool | None = None,
     ) -> CompanionReplyResponse:
         save_id = request.save_id
         player_uuid = request.player_uuid
         intent = _parse_intent(request)
 
-        # 1) Honor silent-mode toggle or model choosing silence.
+        # 1) Honor silent-mode toggle; allow ReplyStatus.SILENT ONLY on proactive initiative turns.
         if intent.silent_toggle is not None:
             memory_store.set_silent_mode(save_id, player_uuid, intent.silent_toggle)
 
-        if draft.choose_silence:
+        if allow_silence is None:
+            silence_allowed = (
+                request.request_id.startswith("init-")
+                and request.message.startswith("[事件提醒]")
+            )
+        else:
+            silence_allowed = allow_silence
+
+        if draft.choose_silence and silence_allowed:
             return CompanionReplyResponse(
                 request_id=request.request_id,
                 session_id=request.session_id,
@@ -709,7 +975,10 @@ class AdventurePlanner:
         # 3) Scrub private chain-of-thought and secrets from dialogue & bubble.
         clean_dialogue = strip_private_reasoning(draft.dialogue)
         if not clean_dialogue:
-            clean_dialogue = self._build_fallback_dialogue(planning_ctx, validated_action)
+            if draft.choose_silence or planning_ctx.player_intent == "toggle_silent_on":
+                clean_dialogue = "好的，我先安静待着，有需要随时叫我。"
+            else:
+                clean_dialogue = self._build_fallback_dialogue(planning_ctx, validated_action)
         clean_bubble: str | None = None
         if draft.overhead_bubble:
             b = strip_private_reasoning(draft.overhead_bubble).replace("\n", " ").strip()
@@ -772,10 +1041,45 @@ class AdventurePlanner:
                 to_status=GoalStatus.REJECTED,
                 reason=safe_player_reason or "Player disagreed with prior suggestion.",
                 constraints=planning_ctx.active_constraints,
+                refused_categories=intent.refused_categories,
+                refused_terms=intent.refused_terms,
+                endorsed_constraints=intent.extracted_constraints,
             )
             if transitioned is not None:
                 committed_proposals.append(transitioned)
                 transitioned_ids.add(transitioned.goal_id)
+            elif all_goals and (intent.refused_terms or intent.refused_categories):
+                # Player refused a known alternative/candidate (e.g., Nether portal) that wasn't the top proposed goal.
+                refused_cand = self._find_refused_candidate(
+                    planning_ctx.candidates,
+                    refused_categories=intent.refused_categories,
+                    refused_terms=intent.refused_terms,
+                    endorsed_constraints=intent.extracted_constraints,
+                )
+                if refused_cand is not None:
+                    ref_gid = f"goal-{refused_cand.option_id}"
+                    ref_reason = safe_player_reason or "Player refused candidate option."
+                    persisted_id = memory_store.upsert_goal(
+                        save_id,
+                        player_uuid,
+                        title=refused_cand.title,
+                        status=GoalStatus.REJECTED,
+                        reason=ref_reason,
+                        goal_id=ref_gid,
+                        constraints=list(planning_ctx.active_constraints),
+                        evidence_ids=list(refused_cand.evidence_ids[:8]),
+                    )
+                    committed_proposals.append(
+                        GoalChangeProposal(
+                            goal_id=persisted_id,
+                            title=refused_cand.title,
+                            target_status=GoalStatus.REJECTED,
+                            reason=ref_reason,
+                            constraints=list(planning_ctx.active_constraints),
+                            evidence_ids=list(refused_cand.evidence_ids[:8]),
+                        )
+                    )
+                    transitioned_ids.add(persisted_id)
         elif planning_ctx.is_deferral and not intent.message_has_injection:
             transitioned = self._transition_prior_goal(
                 memory_store,
@@ -786,6 +1090,9 @@ class AdventurePlanner:
                 to_status=GoalStatus.PAUSED,
                 reason=safe_player_reason or "Player deferred goal.",
                 constraints=planning_ctx.active_constraints,
+                refused_categories=intent.refused_categories,
+                refused_terms=intent.refused_terms,
+                endorsed_constraints=intent.extracted_constraints,
             )
             if transitioned is not None:
                 committed_proposals.append(transitioned)
@@ -968,13 +1275,21 @@ class AdventurePlanner:
         current_constraints: list[str],
     ) -> list[str]:
         active: list[str] = []
+        disabled: set[str] = set()
         for pref in retrieved.preferences:
-            key = str(pref.metadata.get("key", ""))
-            val = str(pref.metadata.get("value", ""))
-            if key.startswith("constraint:") and val == "active":
-                cname = key[len("constraint:") :]
-                if cname not in active:
-                    active.append(cname)
+            key = str(pref.metadata.get("key", "")).strip()
+            val = str(pref.metadata.get("value", "")).strip()
+            if not key.startswith("constraint:"):
+                continue
+            cname = key[len("constraint:") :].strip()
+            if not cname:
+                continue
+            val_l = val.lower()
+            if pref.status == "inactive" or not val_l or val_l in _INACTIVE_CONSTRAINT_VALUES:
+                disabled.add(cname)
+                continue
+            if cname not in disabled and cname not in active:
+                active.append(cname)
         # Apply current turn constraints & resolve direct contradictions cleanly.
         if "prefer_exploration" in current_constraints and "avoid_long_travel" not in current_constraints:
             active = [c for c in active if c != "avoid_long_travel"]
@@ -1010,6 +1325,31 @@ class AdventurePlanner:
                     provenance="player_input",
                 )
 
+    def _find_refused_candidate(
+        self,
+        candidates: list[CandidateOption],
+        *,
+        refused_categories: list[str],
+        refused_terms: list[str],
+        endorsed_constraints: list[str],
+    ) -> CandidateOption | None:
+        if not candidates:
+            return None
+        best: tuple[int, CandidateOption] | None = None
+        for cand in candidates:
+            if _goal_endorsed_by_constraints(cand.title, endorsed_constraints):
+                continue
+            haystack = f"{cand.title} {cand.summary}".lower()
+            score = 0
+            for term in refused_terms:
+                if term.lower() in haystack:
+                    score += 3
+            if _infer_goal_category(cand.title) in refused_categories:
+                score += 1
+            if score > 0 and (best is None or score > best[0]):
+                best = (score, cand)
+        return best[1] if best is not None else None
+
     def _transition_prior_goal(
         self,
         memory_store: MemoryStorePort,
@@ -1021,8 +1361,44 @@ class AdventurePlanner:
         to_status: GoalStatus,
         reason: str,
         constraints: list[str],
+        refused_categories: list[str] | None = None,
+        refused_terms: list[str] | None = None,
+        endorsed_constraints: list[str] | None = None,
     ) -> GoalChangeProposal | None:
-        target = next((g for g in goals if g.status in from_statuses), None)
+        eligible = [g for g in goals if g.status in from_statuses]
+        if not eligible:
+            return None
+
+        target: MemoryRecord | None = None
+        if to_status in (GoalStatus.REJECTED, GoalStatus.PAUSED):
+            ref_cats = list(refused_categories or [])
+            ref_terms = list(refused_terms or [])
+            endorsed = list(endorsed_constraints or [])
+
+            if ref_terms or ref_cats:
+                best_pair: tuple[int, MemoryRecord] | None = None
+                for g in eligible:
+                    if _goal_endorsed_by_constraints(g.summary, endorsed):
+                        continue
+                    g_low = g.summary.lower()
+                    score = 0
+                    for term in ref_terms:
+                        if term.lower() in g_low:
+                            score += 3
+                    if _infer_goal_category(g.summary) in ref_cats:
+                        score += 1
+                    if score > 0 and (best_pair is None or score > best_pair[0]):
+                        best_pair = (score, g)
+                target = best_pair[1] if best_pair is not None else None
+            else:
+                # Generic refusal/deferral with no specific topic: target most recent non-endorsed goal.
+                target = next(
+                    (g for g in eligible if not _goal_endorsed_by_constraints(g.summary, endorsed)),
+                    None,
+                )
+        else:
+            target = eligible[0]
+
         if target is None:
             return None
         merged_constraints = list(
@@ -1111,6 +1487,8 @@ class AdventurePlanner:
         planning_ctx: PlanningContext,
         action: AllowedAction,
     ) -> str:
+        if planning_ctx.player_intent == "toggle_silent_on":
+            return "好的，我先安静待着，有需要随时叫我。"
         if action.type == AllowedActionType.FOLLOW:
             return "好，我跟着你走。"
         if action.type == AllowedActionType.STAY:
@@ -1317,7 +1695,13 @@ class AdventurePlanner:
         stack = getattr(snap.equipment, slot, None)
         if stack is None:
             return 0.0
-        return _estimate_item_tier(stack.item_id, stack.enchantments)
+        return _estimate_item_tier(
+            stack.item_id,
+            stack.enchantments,
+            components=stack.components,
+            damage=stack.damage,
+            max_damage=stack.max_damage,
+        )
 
     def _total_armor_score(self, snap: WorldSnapshot) -> float:
         return sum(self._current_slot_tier(snap, s) for s in ("head", "chest", "legs", "feet"))
@@ -1506,6 +1890,247 @@ class AdventurePlanner:
                 )
             )
 
+    def _add_carried_gear_upgrade_candidates(
+        self,
+        candidates: list[CandidateOption],
+        *,
+        snap: WorldSnapshot,
+        verified_tool_items: set[str],
+        active_constraints: list[str],
+        rejected_goals: list[MemoryRecord],
+        evidence_by_id: dict[str, EvidenceRef],
+    ) -> None:
+        """Detect strictly stronger armor/weapons/shields already carried in inventory."""
+        best_by_slot: dict[str, tuple[float, Any]] = {}
+        immediate_danger = snap.nearby_summary.hostiles_nearby or snap.player_state.in_combat
+
+        for stack in snap.inventory:
+            if stack.count <= 0:
+                continue
+            item_id = stack.item_id
+            lowered = item_id.lower()
+            slot = _infer_slot(item_id)
+            if slot is None:
+                continue
+            if slot == "main_hand":
+                id_tokens = set(re.split(r"[:_\-/]+", lowered))
+                if "pickaxe" in id_tokens or not (id_tokens & _COMBAT_WEAPON_KEYWORDS):
+                    continue
+                # Avoid nagging to equip a carried weapon into an empty hand outside danger
+                # unless replacing an existing weaker or critically worn held weapon.
+                if snap.equipment.main_hand is None and not immediate_danger:
+                    continue
+
+            # Never recommend equipping an unverified unfamiliar relic/modded item without explicit stats.
+            if _is_unfamiliar_item(item_id) and item_id not in verified_tool_items:
+                is_relic = any(kw in lowered for kw in _RELIC_KEYWORDS)
+                has_explicit_stats = isinstance(stack.components, dict) and bool(
+                    stack.components.get("attribute_modifiers")
+                )
+                if is_relic or not has_explicit_stats:
+                    continue
+
+            carried_tier = _estimate_item_tier(
+                item_id,
+                stack.enchantments,
+                components=stack.components,
+                damage=stack.damage,
+                max_damage=stack.max_damage,
+            )
+            cur_tier = self._current_slot_tier(snap, slot)
+            delta = carried_tier - cur_tier
+
+            min_delta = 0.75 if slot == "main_hand" else 0.5
+            if delta < min_delta:
+                continue
+
+            prev = best_by_slot.get(slot)
+            if prev is None or delta > prev[0]:
+                best_by_slot[slot] = (delta, stack)
+
+        for slot, (delta, stack) in best_by_slot.items():
+            label = sanitize_item_label(stack.item_id, stack.display_name)
+            title = f"换上背包里的更高阶装备：{label}（{stack.item_id}）"
+            feasible = True
+            rejected_reason: str | None = None
+            if any(self._matches_rejected_goal(title, stack.item_id, rg) for rg in rejected_goals):
+                feasible = False
+                rejected_reason = "previously_rejected_goal"
+
+            ev_ids: list[str] = []
+            inv_eid = make_evidence_id("inv", stack.item_id)
+            if inv_eid in evidence_by_id:
+                ev_ids.append(inv_eid)
+            else:
+                # Match multi-variant carried evidence ID if item had variants.
+                for eid, ev in evidence_by_id.items():
+                    if eid.startswith("ev-inv-") and stack.item_id in ev.fact:
+                        ev_ids.append(eid)
+                        break
+            eq_eid = f"ev-eq-{slot}"
+            if eq_eid in evidence_by_id:
+                ev_ids.append(eq_eid)
+
+            cur_stack = getattr(snap.equipment, slot, None)
+            cur_desc = (
+                sanitize_item_label(cur_stack.item_id, cur_stack.display_name)
+                if cur_stack is not None
+                else f"空的 {slot} 槽位"
+            )
+            cur_dur_note = ""
+            if cur_stack is not None and cur_stack.max_damage > 0 and cur_stack.damage > 0:
+                cur_rem = max(0, cur_stack.max_damage - cur_stack.damage)
+                if cur_rem <= max(20, int(cur_stack.max_damage * 0.20)):
+                    cur_dur_note = f"（当前 {cur_desc} 耐久仅剩 {cur_rem}/{cur_stack.max_damage}）"
+
+            stat_notes: list[str] = []
+            if stack.enchantments:
+                stat_notes.append(f"附魔 {', '.join(stack.enchantments[:3])}")
+            if isinstance(stack.components, dict):
+                for mod in stack.components.get("attribute_modifiers") or []:
+                    if isinstance(mod, dict) and isinstance(mod.get("amount"), (int, float)):
+                        aname = str(mod.get("attribute") or "").lower()
+                        amt = mod["amount"]
+                        amt_str = str(int(amt)) if float(amt).is_integer() else f"{amt:g}"
+                        if "attack_damage" in aname:
+                            stat_notes.append(f"攻击伤害 {amt_str}")
+                        elif "armor" in aname and "toughness" not in aname:
+                            stat_notes.append(f"护甲 {amt_str}")
+            extra_desc = f"（{'，'.join(stat_notes)}）" if stat_notes else ""
+            summary = f"背包里已有更强的 {label}{extra_desc}，可直接替换当前 {cur_desc}{cur_dur_note}，立刻提升攻防且无需额外材料。"
+
+            if feasible:
+                benefit = min(0.32, delta * 0.12)
+                score = 0.56 + benefit
+                if "prefer_local_upgrade" in active_constraints or "prefer_safety" in active_constraints:
+                    score += 0.04
+                score = min(0.92, score)
+            else:
+                score = 0.10
+
+            candidates.append(
+                CandidateOption(
+                    option_id=f"opt-equip-{slot}-{make_evidence_id('eq', stack.item_id)}",
+                    title=title,
+                    category="equipment",
+                    summary=summary,
+                    score=score,
+                    feasible=feasible,
+                    missing_prerequisites=[],
+                    evidence_ids=list(dict.fromkeys(ev_ids)),
+                    risks=[],
+                    reconsider_when=["已穿戴该装备或获得更高阶替代品后"],
+                    rejected_reason=rejected_reason,
+                )
+            )
+
+    def _add_durability_maintenance_candidates(
+        self,
+        candidates: list[CandidateOption],
+        *,
+        snap: WorldSnapshot,
+        player_message: str,
+        evidence_by_id: dict[str, EvidenceRef],
+    ) -> None:
+        """Detect critically low durability on equipped tools/weapons/armor and advise repair/backup."""
+        asked_dur = bool(_DURABILITY_QUERY_RE.search(player_message))
+        for slot in ("main_hand", "off_hand", "chest", "head", "legs", "feet"):
+            stack = getattr(snap.equipment, slot, None)
+            if stack is None or stack.max_damage <= 0 or stack.damage <= 0:
+                continue
+            rem = max(0, stack.max_damage - stack.damage)
+            ratio = rem / float(stack.max_damage)
+            if rem > max(20, int(stack.max_damage * 0.20)) and ratio > 0.20:
+                continue
+
+            label = sanitize_item_label(stack.item_id, stack.display_name)
+            ev_ids = [f"ev-eq-{slot}"] if f"ev-eq-{slot}" in evidence_by_id else []
+            critical = rem <= max(16, int(stack.max_damage * 0.08))
+            score = 0.86 if (critical or asked_dur) else 0.60
+            candidates.append(
+                CandidateOption(
+                    option_id=f"opt-durability-{slot}-{make_evidence_id('d', stack.item_id)}",
+                    title=f"先修补或准备备用装备：{label}（{stack.item_id}，耐久仅剩 {rem}/{stack.max_damage}）",
+                    category="equipment",
+                    summary=(
+                        f"当前装备的 {label}（{stack.item_id}）耐久只剩 {rem}/{stack.max_damage}，"
+                        f"临近耗尽；继续硬冲或下矿容易直接损坏，建议先修补、换用背包备用装备或再备一把。"
+                    ),
+                    score=score,
+                    feasible=True,
+                    missing_prerequisites=[],
+                    evidence_ids=ev_ids,
+                    risks=[f"{label} 仅剩 {rem} 点耐久，随时可能损坏"],
+                    reconsider_when=["装备修补完成或已换上高耐久替代品后"],
+                )
+            )
+
+    def _add_unknown_field_honesty_candidate(
+        self,
+        candidates: list[CandidateOption],
+        *,
+        snap: WorldSnapshot,
+        player_message: str,
+        evidence_by_id: dict[str, EvidenceRef],
+    ) -> None:
+        """When snapshot explicitly flags unobservable world fields and player asks about them, surface honest uncertainty."""
+        obs_unknowns = [
+            sanitize_untrusted_text(f, max_len=80).text
+            for f in snap.unknown_fields
+            if f and f.strip().lower() not in _CAPABILITY_ONLY_UNKNOWN_FIELDS
+        ]
+        obs_unknowns = [f for f in obs_unknowns if f]
+        if not obs_unknowns:
+            return
+        is_open_planning = bool(
+            re.search(r"^(我们)?接下来(干嘛|做什么|怎么安排|干点啥|怎么办)[？?]?$", player_message.strip())
+        )
+        is_info_question = not is_open_planning and any(
+            q in player_message
+            for q in ("里面", "有什么", "坐标", "在哪", "掉落", "告诉", "几", "多少", "查", "什么", "配方", "怎么")
+        )
+        if not is_info_question:
+            return
+
+        ev_ids = [eid for eid in ("ev-state-env", "ev-target-current") if eid in evidence_by_id]
+        unknown_desc = "、".join(obs_unknowns[:3])
+        joined_l = " ".join(obs_unknowns).lower()
+        has_container_unknown = any(tok in joined_l for tok in ("chest", "container", "vault", "barrel", "shulker"))
+        has_world_unknown = any(tok in joined_l for tok in ("coord", "worldgen", "structure", "loot", "biome"))
+        if has_container_unknown and has_world_unknown:
+            title = "先实地靠近或打开后再确认（手头查不到未观测细节）"
+            detail_scope = "没打开的容器内容与未探索结构的精确坐标"
+            reconsider = "亲眼打开容器或实地探索记录坐标后"
+        elif has_container_unknown:
+            title = "先打开容器后再确认内容（手头查不到未观测细节）"
+            detail_scope = "还没打开的容器内部物品"
+            reconsider = "亲眼打开容器确认内部物品后"
+        elif has_world_unknown:
+            title = "先实地探明后再确认坐标与掉落（手头查不到未观测细节）"
+            detail_scope = "未探索结构的精确坐标与掉落信息"
+            reconsider = "实地探索并记录结构坐标或查阅实测数据后"
+        else:
+            title = "先在游戏内核实后再确认（手头查不到未观测细节）"
+            detail_scope = "这部分未观测到的实时细节"
+            reconsider = "游戏内实地查看或补充工具核实后"
+
+        candidates.append(
+            CandidateOption(
+                option_id="opt-ack-unknown-observation",
+                title=title,
+                category="exploration",
+                summary=(
+                    f"当前视野和快照没有提供这部分数据（{unknown_desc}），{detail_scope}我手头查不到也看不到，不能凭空编造，建议实地核实后再决定下一步。"
+                ),
+                score=0.84,
+                feasible=True,
+                missing_prerequisites=[f"缺失观测信息：{unknown_desc}"],
+                evidence_ids=ev_ids,
+                risks=["在缺乏实测信息时盲目猜测可能导致路线或装备误判"],
+                reconsider_when=[reconsider],
+            )
+        )
+
     def _add_recipe_upgrade_candidates(
         self,
         candidates: list[CandidateOption],
@@ -1517,10 +2142,14 @@ class AdventurePlanner:
         active_constraints: list[str],
         rejected_goals: list[MemoryRecord],
         carried_food_count: int,
-        item_query: bool,
+        recipe_query: bool,
+        already_queried_recipes: bool = False,
         evidence_by_id: dict[str, EvidenceRef],
         recommended_tools: list[str],
     ) -> None:
+        if recipe_query and recipes and not already_queried_recipes:
+            recommended_tools.append("query_recipes")
+
         nearby_blocks = [b.lower() for b in snap.nearby_summary.nearby_blocks_of_interest]
         nearby_has_logs = any(b.endswith("_log") or b.endswith("_wood") or b.endswith("_stem") for b in nearby_blocks)
         carried_log_count = sum(
@@ -1588,7 +2217,9 @@ class AdventurePlanner:
 
             feasible = (total_shortfall == 0) or (locally_obtainable_missing and total_shortfall <= 8)
             rejected_reason: str | None = None
-            title = f"本地合成升级：{out_id}"
+            zh_label = _VANILLA_ITEM_ZH.get(out_id.lower())
+            display_out = f"{zh_label}（{out_id}）" if zh_label else out_id
+            title = f"本地合成升级：{display_out}"
 
             if any(self._matches_rejected_goal(title, out_id, rg) for rg in rejected_goals):
                 feasible = False
@@ -1603,6 +2234,8 @@ class AdventurePlanner:
                     score += 0.10
                 if "prefer_safety" in active_constraints and ("shield" in out_id.lower() or slot in ("head", "chest", "legs", "feet")):
                     score += 0.10
+                if "prefer_building" in active_constraints:
+                    score += 0.10
             else:
                 score = 0.10 if rejected_reason else max(0.12, 0.24 + benefit * 0.35 - 0.04 * len(missing))
 
@@ -1612,9 +2245,6 @@ class AdventurePlanner:
             else:
                 extra = f"；{'，'.join(dict.fromkeys(nearby_notes))}" if nearby_notes else ""
                 summary = f"合成 {out_id} 还差 {', '.join(missing)}{extra}{override_note}。"
-
-            if item_query and not recipe.overrides_vanilla and recipe.source == "mc_fallback":
-                recommended_tools.append("query_recipes")
 
             candidates.append(
                 CandidateOption(
@@ -1637,68 +2267,172 @@ class AdventurePlanner:
         candidates: list[CandidateOption],
         *,
         snap: WorldSnapshot,
+        player_message: str,
+        recipes: dict[str, tuple[RecipeSnapshot, str]],
         verified_tool_items: set[str],
         item_query: bool,
+        recipe_query: bool,
+        guide_query: bool,
+        accessory_query: bool,
         has_bookmarks: bool,
         evidence_by_id: dict[str, EvidenceRef],
         missing_facts: list[str],
         recommended_tools: list[str],
     ) -> None:
-        unfamiliar_targets: list[tuple[str, str, str]] = []  # (item_id, label, ev_id)
+        # (item_id, label, ev_id, source_slot, components)
+        raw_targets: list[tuple[str, str, str, str, dict[str, Any]]] = []
 
-        if snap.equipment.main_hand is not None and (
-            _is_unfamiliar_item(snap.equipment.main_hand.item_id) or item_query
-        ):
+        if snap.equipment.main_hand is not None and _is_unfamiliar_item(snap.equipment.main_hand.item_id):
             mh = snap.equipment.main_hand
-            unfamiliar_targets.append((mh.item_id, sanitize_item_label(mh.item_id, mh.display_name), "ev-eq-main_hand"))
+            raw_targets.append(
+                (mh.item_id, sanitize_item_label(mh.item_id, mh.display_name), "ev-eq-main_hand", "main_hand", mh.components)
+            )
 
         if snap.equipment.off_hand is not None and _is_unfamiliar_item(snap.equipment.off_hand.item_id):
             oh = snap.equipment.off_hand
-            unfamiliar_targets.append((oh.item_id, sanitize_item_label(oh.item_id, oh.display_name), "ev-eq-off_hand"))
-
-        if snap.target.kind != "none" and snap.target.id and (
-            _is_unfamiliar_item(snap.target.id) or item_query
-        ):
-            unfamiliar_targets.append(
-                (snap.target.id, sanitize_item_label(snap.target.id, snap.target.display_name), "ev-target-current")
+            raw_targets.append(
+                (oh.item_id, sanitize_item_label(oh.item_id, oh.display_name), "ev-eq-off_hand", "off_hand", oh.components)
             )
+
+        if snap.target.kind != "none" and snap.target.id and _is_unfamiliar_item(snap.target.id):
+            raw_targets.append(
+                (
+                    snap.target.id,
+                    sanitize_item_label(snap.target.id, snap.target.display_name),
+                    "ev-target-current",
+                    "target",
+                    snap.target.extra,
+                )
+            )
+
+        for acc_idx, acc in enumerate(snap.equipment.accessories[:16]):
+            if acc.count > 0 and _is_unfamiliar_item(acc.item_id):
+                raw_slot = str(acc.components.get("curio_slot") or "").strip() or f"slot{acc_idx}"
+                ev_id = make_evidence_id("acc", f"{raw_slot}_{acc.item_id}")
+                raw_targets.append(
+                    (acc.item_id, sanitize_item_label(acc.item_id, acc.display_name), ev_id, "accessory", acc.components)
+                )
 
         for st in snap.inventory:
             if st.count > 0 and _is_unfamiliar_item(st.item_id):
-                unfamiliar_targets.append(
-                    (st.item_id, sanitize_item_label(st.item_id, st.display_name), make_evidence_id("inv", st.item_id))
+                raw_targets.append(
+                    (
+                        st.item_id,
+                        sanitize_item_label(st.item_id, st.display_name),
+                        make_evidence_id("inv", st.item_id),
+                        "inventory",
+                        st.components,
+                    )
                 )
 
+        msg_l = player_message.lower()
+
+        def _is_mentioned(item_id: str, label: str) -> bool:
+            id_l = item_id.lower()
+            short_id = id_l.split(":", 1)[-1]
+            if id_l in msg_l or (len(short_id) >= 4 and short_id in msg_l):
+                return True
+            lbl_l = label.lower().strip()
+            if len(lbl_l) >= 2 and lbl_l in msg_l:
+                return True
+            # Match distinctive 2+ char Chinese noun segments from display_name (e.g., "卷轴", "陨石罗盘").
+            if any("\u4e00" <= ch <= "\u9fff" for ch in lbl_l):
+                for seg in re.findall(r"[\u4e00-\u9fff]{2,}", lbl_l):
+                    if seg in msg_l:
+                        return True
+                    if len(seg) >= 4 and (seg[-2:] in msg_l or seg[:2] in msg_l):
+                        return True
+            return False
+
+        def _has_self_describing_components(item_id: str, components: dict[str, Any]) -> bool:
+            if not isinstance(components, dict) or not components:
+                return False
+            is_relic = any(kw in item_id.lower() for kw in _RELIC_KEYWORDS)
+            if is_relic:
+                return False
+            return bool(components.get("food") or components.get("potion") or components.get("attribute_modifiers"))
+
+        # Deduplicate while preserving highest-priority slot (held/target/accessory over passive inventory).
+        deduped: list[tuple[float, int, str, str, str, str, bool, bool, bool]] = []
         seen_ids: set[str] = set()
-        for item_id, label, ev_id in unfamiliar_targets:
-            if item_id in seen_ids:
+        slot_order = {"main_hand": 4, "target": 4, "off_hand": 3, "accessory": 2, "inventory": 1}
+
+        for item_id, label, ev_id, source_slot, comps in raw_targets:
+            if item_id in seen_ids or item_id in verified_tool_items:
                 continue
             seen_ids.add(item_id)
-            if item_id in verified_tool_items:
-                continue
 
-            if ev_id == "ev-target-current":
+            mentioned = _is_mentioned(item_id, label)
+            is_active = source_slot in ("main_hand", "off_hand", "target")
+            is_acc = source_slot == "accessory"
+            is_relic_like = any(kw in item_id.lower() for kw in _RELIC_KEYWORDS) or not item_id.startswith("minecraft:")
+            self_desc = _has_self_describing_components(item_id, comps)
+            has_local_rec = item_id in recipes
+
+            score = 0.78 if item_query else (0.76 if is_relic_like else 0.56)
+            if mentioned:
+                score += 0.11
+            if is_active:
+                score += 0.06
+            elif is_acc and accessory_query:
+                score += 0.07
+            elif is_acc:
+                score -= 0.06
+            if has_bookmarks and is_relic_like and not item_query and not is_acc:
+                score += 0.03
+            if self_desc and not mentioned and not is_active:
+                score -= 0.24
+            if has_local_rec and not mentioned and not is_active:
+                score -= 0.14
+
+            deduped.append(
+                (
+                    round(score, 4),
+                    slot_order.get(source_slot, 0),
+                    item_id,
+                    label,
+                    ev_id,
+                    source_slot,
+                    mentioned,
+                    is_active,
+                    self_desc,
+                )
+            )
+
+        deduped.sort(key=lambda row: (row[0], row[1], row[6], row[7]), reverse=True)
+
+        passive_kept = 0
+        for score, _sp, item_id, label, ev_id, source_slot, mentioned, is_active, self_desc in deduped:
+            is_passive = not mentioned and not is_active and not (source_slot == "accessory" and accessory_query)
+            if is_passive:
+                if self_desc or item_id in recipes:
+                    continue
+                if passive_kept >= 2:
+                    continue
+                passive_kept += 1
+
+            is_relic_like = any(kw in item_id.lower() for kw in _RELIC_KEYWORDS) or not item_id.startswith("minecraft:")
+            has_local_rec = item_id in recipes
+
+            if source_slot == "target":
                 recommended_tools.append("inspect_target")
                 recommended_tools.append("search_registry")
             else:
                 recommended_tools.append("search_registry")
-                recommended_tools.append("query_recipes")
-                recommended_tools.append("query_guides")
+                if (recipe_query or is_active or (is_relic_like and not self_desc and source_slot != "accessory")) and not has_local_rec:
+                    recommended_tools.append("query_recipes")
+                if guide_query:
+                    recommended_tools.append("query_guides")
 
             missing_facts.append(f"unverified item mechanics: {item_id}")
-            is_relic_like = any(kw in item_id.lower() for kw in _RELIC_KEYWORDS) or not item_id.startswith("minecraft:")
-            score = 0.88 if item_query else (0.76 if is_relic_like else 0.58)
-            if has_bookmarks and is_relic_like and not item_query:
-                score += 0.03
-
             ev_list = [ev_id] if ev_id in evidence_by_id else []
             candidates.append(
                 CandidateOption(
                     option_id=f"opt-verify-{make_evidence_id('v', item_id)}",
                     title=f"先核实未确认物品机制：{label}（{item_id}）",
                     category="equipment" if is_relic_like else "progression",
-                    summary=f"尚未通过整合包实时数据确认 {item_id} 的具体效果与用法，出发前先查清再决定如何使用。",
-                    score=min(0.95, score),
+                    summary=f"目前手头查不到 {item_id} 在当前整合包里的具体效果与用法，具体机制暂不确定，出发前建议先查清再决定如何使用。",
+                    score=max(0.25, min(0.95, score)),
                     feasible=True,
                     missing_prerequisites=[f"未验证 {item_id} 的实际效果或配方"],
                     evidence_ids=ev_list,
@@ -1726,9 +2460,12 @@ class AdventurePlanner:
         has_shield = self._has_shield(snap, {s.item_id: s.count for s in snap.inventory})
 
         avoid_travel = "avoid_long_travel" in active_constraints
+        avoid_nether = "avoid_nether" in active_constraints
+        avoid_end = "avoid_end" in active_constraints
         prefer_local = "prefer_local_upgrade" in active_constraints
         prefer_explore = "prefer_exploration" in active_constraints
         prefer_safety = "prefer_safety" in active_constraints
+        prefer_building = "prefer_building" in active_constraints
 
         for bm in bookmarks[:5]:
             label = str(bm.metadata.get("label") or bm.summary)
@@ -1743,6 +2480,15 @@ class AdventurePlanner:
                 dist = float(bm.metadata["distance_blocks"])
 
             is_distant = (bm_dim != snap.dimension) or (dist is None) or (dist >= 60.0)
+            bm_text_l = f"{label} {bm.summary} {bm_dim}".lower()
+            is_nether_target = ("nether" in bm_text_l) or ("下界" in label) or ("地狱" in label)
+            is_end_target = ("the_end" in bm_text_l) or ("末地" in label)
+            is_hazardous = (
+                is_nether_target
+                or is_end_target
+                or (bm_dim != snap.dimension)
+                or any(tok in bm_text_l for tok in _HAZARD_LOCATION_TOKENS)
+            )
             ev_ids: list[str] = []
             if bm.record_id in evidence_by_id:
                 ev_ids.append(bm.record_id)
@@ -1756,7 +2502,13 @@ class AdventurePlanner:
             feasible = True
             rejected_reason: str | None = None
 
-            if avoid_travel and is_distant:
+            if avoid_nether and is_nether_target:
+                feasible = False
+                rejected_reason = "player_constraint:avoid_nether"
+            elif avoid_end and is_end_target:
+                feasible = False
+                rejected_reason = "player_constraint:avoid_end"
+            elif avoid_travel and is_distant:
                 feasible = False
                 rejected_reason = "player_constraint:avoid_long_travel"
             elif any(self._matches_rejected_goal(title, label, rg) for rg in rejected_goals) and not prefer_explore:
@@ -1791,8 +2543,12 @@ class AdventurePlanner:
                 score += 0.18
             if prefer_local:
                 score -= 0.20
-            if prefer_safety and (armor_score < 4.0 or food_scarce):
-                score -= 0.14
+            if prefer_building and not prefer_explore:
+                score -= 0.10
+            if prefer_safety and (armor_score < 4.0 or food_scarce or is_hazardous):
+                score -= 0.22 if is_hazardous else 0.14
+                if is_hazardous:
+                    risks.append("该地点风险偏高，与当前稳妥偏好冲突")
 
             # Slight boost if this matches an already accepted goal.
             if any(label in g.summary or g.summary in title for g in accepted_goals):
@@ -1838,9 +2594,13 @@ class AdventurePlanner:
         t_clean = title.lower()
         if rejected_goal.summary.lower() in t_clean or t_clean in rejected_goal.summary.lower():
             return True
-        # Travel/exploration rejection match via constraints stored on rejected goal.
+        # Travel/dimension rejection match via constraints stored on rejected goal.
         g_constraints = set(str(c) for c in rejected_goal.metadata.get("constraints", []))
         if "avoid_long_travel" in g_constraints and ("前往" in title or "探索" in title):
+            return True
+        if "avoid_nether" in g_constraints and ("下界" in title or "地狱" in title or "nether" in t_clean):
+            return True
+        if "avoid_end" in g_constraints and ("末地" in title or "the_end" in t_clean):
             return True
         return False
 
