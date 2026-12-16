@@ -1,0 +1,1001 @@
+{
+  "schema_version": "1.0.0",
+  "project": "Aria E-Art",
+  "contract_ref": "scratch/shared/ember_contract.json (1.0.0-frozen)",
+  "style": "enhanced_vanilla_blocky_16px_per_block",
+  "color_rules": {
+    "alpha_policy": "cutout_binary (0 or 255 only; no semi-transparent soft gradients)",
+    "lighting_harmony": "Hue-shifted warm/cool ramps calibrated for vanilla Minecraft daylight and torchlight; no pure #000000 outlines or #FFFFFF eye glare",
+    "forbidden_tones": [
+      "neon cyan/magenta magic glow",
+      "anime cheek-blush pink",
+      "gacha gold star emblem accents",
+      "modern tactical camo or tacticool matte-black nylon"
+    ]
+  },
+  "characters": {
+    "ember": {
+      "status": "frozen_for_wave1_3d_prototype",
+      "summary_zh": "24岁实用派年轻工程师：铜红微乱短发、琥珀眼、橄榄卡其卷袖油渍衬衫、深炭棕厚重帆布工作背心、偏大土褐实用工具背包、带彩色分类标签外勤手册、深灰补丁工装裤与棕色翻口皮工装靴。",
+      "palettes": {
+        "skin": {
+          "deep_shadow": {
+            "hex": "#A66E50",
+            "rgb": [166, 110, 80],
+            "rgba": [166, 110, 80, 255],
+            "luma": 119.7,
+            "role": "Deep under-chin, neck shadow, palm crease"
+          },
+          "shadow": {
+            "hex": "#C78F6B",
+            "rgb": [199, 143, 107],
+            "rgba": [199, 143, 107, 255],
+            "luma": 152.3,
+            "role": "Side face/forearm shading, hair cast shadow"
+          },
+          "base": {
+            "hex": "#E6B692",
+            "rgb": [230, 182, 146],
+            "rgba": [230, 182, 146, 255],
+            "luma": 189.6,
+            "role": "Warm sunlit healthy skin base (no anime blush)"
+          },
+          "highlight": {
+            "hex": "#F2CBA8",
+            "rgb": [242, 203, 168],
+            "rgba": [242, 203, 168, 255],
+            "luma": 208.8,
+            "role": "Nose bridge, brow ridge, top of hands/forearms"
+          }
+        },
+        "eyes_amber": {
+          "lash_pupil": {
+            "hex": "#3B2114",
+            "rgb": [59, 33, 20],
+            "rgba": [59, 33, 20, 255],
+            "luma": 37.6,
+            "role": "Restrained dark espresso upper lash / pupil anchor"
+          },
+          "iris_shadow": {
+            "hex": "#9E5B1A",
+            "rgb": [158, 91, 26],
+            "rgba": [158, 91, 26, 255],
+            "luma": 100.6,
+            "role": "Upper iris amber shadow under brow"
+          },
+          "iris_base": {
+            "hex": "#D48924",
+            "rgb": [212, 137, 36],
+            "rgba": [212, 137, 36, 255],
+            "luma": 145.7,
+            "role": "Signature warm amber iris"
+          },
+          "iris_highlight": {
+            "hex": "#F2B94B",
+            "rgb": [242, 185, 75],
+            "rgba": [242, 185, 75, 255],
+            "luma": 189.2,
+            "role": "Lower-iris warm honey catchlight"
+          },
+          "sclera": {
+            "hex": "#EDE4D3",
+            "rgb": [237, 228, 211],
+            "rgba": [237, 228, 211, 255],
+            "luma": 228.7,
+            "role": "Muted warm parchment sclera (never stark white)"
+          },
+          "brow": {
+            "hex": "#7A3319",
+            "rgb": [122, 51, 25],
+            "rgba": [122, 51, 25, 255],
+            "luma": 64.2,
+            "role": "Restrained copper-brown 1px eyebrow"
+          }
+        },
+        "hair_copper": {
+          "deep_shadow": {
+            "hex": "#5C1F12",
+            "rgb": [92, 31, 18],
+            "rgba": [92, 31, 18, 255],
+            "luma": 43.0,
+            "role": "Deep nape/under-tuft occlusion"
+          },
+          "shadow": {
+            "hex": "#87331B",
+            "rgb": [135, 51, 27],
+            "rgba": [135, 51, 27, 255],
+            "luma": 67.1,
+            "role": "Back-layer choppy locks and shaded facets"
+          },
+          "base": {
+            "hex": "#B34B26",
+            "rgb": [179, 75, 38],
+            "rgba": [179, 75, 38, 255],
+            "luma": 94.4,
+            "role": "Signature warm copper-red short tousled hair"
+          },
+          "mid_highlight": {
+            "hex": "#CC5E2E",
+            "rgb": [204, 94, 46],
+            "rgba": [204, 94, 46, 255],
+            "luma": 113.9,
+            "role": "Layered crown facet transitions"
+          },
+          "highlight": {
+            "hex": "#E07B43",
+            "rgb": [224, 123, 67],
+            "rgba": [224, 123, 67, 255],
+            "luma": 140.4,
+            "role": "Sunlit top crown and tousled tips"
+          }
+        },
+        "shirt_olive": {
+          "deep_shadow": {
+            "hex": "#4E5235",
+            "rgb": [78, 82, 53],
+            "rgba": [78, 82, 53, 255],
+            "luma": 79.1,
+            "role": "Armpit folds, collar shadow, deep rolled-sleeve creases"
+          },
+          "shadow": {
+            "hex": "#6B6D47",
+            "rgb": [107, 109, 71],
+            "rgba": [107, 109, 71, 255],
+            "luma": 105.8,
+            "role": "Shaded shirt body and inner forearm fold"
+          },
+          "base": {
+            "hex": "#8C8C5E",
+            "rgb": [140, 140, 94],
+            "rgba": [140, 140, 94, 255],
+            "luma": 136.7,
+            "role": "Olive-khaki durable cotton work shirt"
+          },
+          "highlight": {
+            "hex": "#A8A674",
+            "rgb": [168, 166, 116],
+            "rgba": [168, 166, 116, 255],
+            "luma": 162.8,
+            "role": "Shoulder crests and upper rolled sleeve cuff"
+          }
+        },
+        "oil_grease": {
+          "engine_oil": {
+            "hex": "#2E2924",
+            "rgb": [46, 41, 36],
+            "rgba": [46, 41, 36, 255],
+            "luma": 41.7,
+            "role": "Fresh dark machine oil smudge on rolled cuffs & knuckles"
+          },
+          "grime_smudge": {
+            "hex": "#544839",
+            "rgb": [84, 72, 57],
+            "rgba": [84, 72, 57, 255],
+            "luma": 73.5,
+            "role": "Worn workshop grease stain blending into khaki fabric/skin"
+          },
+          "rust_oil": {
+            "hex": "#6E452B",
+            "rgb": [110, 69, 43],
+            "rgba": [110, 69, 43, 255],
+            "luma": 75.8,
+            "role": "Warm oxidized iron-grease fleck near cuff edge"
+          }
+        },
+        "vest_charcoal": {
+          "deep_shadow": {
+            "hex": "#1E1A18",
+            "rgb": [30, 26, 24],
+            "rgba": [30, 26, 24, 255],
+            "luma": 26.7,
+            "role": "Lapel under-shadow, pocket seam recess, back waist cinch"
+          },
+          "shadow": {
+            "hex": "#2B2624",
+            "rgb": [43, 38, 36],
+            "rgba": [43, 38, 36, 255],
+            "luma": 38.9,
+            "role": "Shaded heavy canvas vest panels and lower hem"
+          },
+          "base": {
+            "hex": "#3B3532",
+            "rgb": [59, 53, 50],
+            "rgba": [59, 53, 50, 255],
+            "luma": 54.1,
+            "role": "Dark charcoal-brown heavy waxed canvas work vest (complete back panel)"
+          },
+          "worn_edge": {
+            "hex": "#524A45",
+            "rgb": [82, 74, 69],
+            "rgba": [82, 74, 69, 255],
+            "luma": 75.3,
+            "role": "Frayed/rubbed shoulder, lapel, and pocket edge wear"
+          },
+          "stitching": {
+            "hex": "#73685C",
+            "rgb": [115, 104, 92],
+            "rgba": [115, 104, 92, 255],
+            "luma": 105.5,
+            "role": "Subtle heavy-duty saddle-stitch accents along vest seams"
+          }
+        },
+        "brass_hardware": {
+          "shadow": {
+            "hex": "#825D22",
+            "rgb": [130, 93, 34],
+            "rgba": [130, 93, 34, 255],
+            "luma": 96.6,
+            "role": "Tarnished antique brass recess"
+          },
+          "base": {
+            "hex": "#C2953C",
+            "rgb": [194, 149, 60],
+            "rgba": [194, 149, 60, 255],
+            "luma": 152.1,
+            "role": "Practical brass buttons, rivets, vest/backpack/boot buckles"
+          },
+          "highlight": {
+            "hex": "#E6C267",
+            "rgb": [230, 194, 103],
+            "rgba": [230, 194, 103, 255],
+            "luma": 195.1,
+            "role": "Polished edge glint on brass hardware (no star shapes)"
+          }
+        },
+        "trousers_slate": {
+          "deep_shadow": {
+            "hex": "#1E2024",
+            "rgb": [30, 32, 36],
+            "rgba": [30, 32, 36, 255],
+            "luma": 31.9,
+            "role": "Inseam and boot-top occlusion"
+          },
+          "shadow": {
+            "hex": "#292C30",
+            "rgb": [41, 44, 48],
+            "rgba": [41, 44, 48, 255],
+            "luma": 43.7,
+            "role": "Shaded rugged twill work trousers"
+          },
+          "base": {
+            "hex": "#383B40",
+            "rgb": [56, 59, 64],
+            "rgba": [56, 59, 64, 255],
+            "luma": 58.7,
+            "role": "Dark slate-charcoal rugged work trousers (cool-shifted from vest)"
+          },
+          "highlight": {
+            "hex": "#4D5259",
+            "rgb": [77, 82, 89],
+            "rgba": [77, 82, 89, 255],
+            "luma": 81.4,
+            "role": "Worn thigh/knee fabric rub highlight"
+          }
+        },
+        "trouser_patch": {
+          "shadow": {
+            "hex": "#423E38",
+            "rgb": [66, 62, 56],
+            "rgba": [66, 62, 56, 255],
+            "luma": 62.4,
+            "role": "Shaded cloth repair patch"
+          },
+          "base": {
+            "hex": "#5C564D",
+            "rgb": [92, 86, 77],
+            "rgba": [92, 86, 77, 255],
+            "luma": 86.6,
+            "role": "Weathered canvas knee/shin work patch"
+          },
+          "worn_edge": {
+            "hex": "#756E63",
+            "rgb": [117, 110, 99],
+            "rgba": [117, 110, 99, 255],
+            "luma": 110.7,
+            "role": "Frayed patch perimeter"
+          },
+          "stitch": {
+            "hex": "#948875",
+            "rgb": [148, 136, 117],
+            "rgba": [148, 136, 117, 255],
+            "luma": 137.2,
+            "role": "Visible pragmatic repair thread"
+          }
+        },
+        "boots_leather": {
+          "sole": {
+            "hex": "#241710",
+            "rgb": [36, 23, 16],
+            "rgba": [36, 23, 16, 255],
+            "luma": 25.3,
+            "role": "Thick lugged rubber/hard-leather sole"
+          },
+          "shadow": {
+            "hex": "#422717",
+            "rgb": [66, 39, 23],
+            "rgba": [66, 39, 23, 255],
+            "luma": 43.6,
+            "role": "Boot heel and inner ankle shadow"
+          },
+          "base": {
+            "hex": "#5E3A24",
+            "rgb": [94, 58, 36],
+            "rgba": [94, 58, 36, 255],
+            "luma": 64.1,
+            "role": "Sturdy brown leather work boot body"
+          },
+          "scuff_highlight": {
+            "hex": "#7D5236",
+            "rgb": [125, 82, 54],
+            "rgba": [125, 82, 54, 255],
+            "luma": 89.1,
+            "role": "Scuffed toe cap and crease wear"
+          },
+          "cuff_trim": {
+            "hex": "#856345",
+            "rgb": [133, 99, 69],
+            "rgba": [133, 99, 69, 255],
+            "luma": 104.1,
+            "role": "Chunky folded leather boot cuff rim"
+          }
+        },
+        "backpack_canvas": {
+          "deep_shadow": {
+            "hex": "#523C27",
+            "rgb": [82, 60, 39],
+            "rgba": [82, 60, 39, 255],
+            "luma": 63.2,
+            "role": "Under-flap and side-pocket recess"
+          },
+          "shadow": {
+            "hex": "#785A3B",
+            "rgb": [120, 90, 59],
+            "rgba": [120, 90, 59, 255],
+            "luma": 94.1,
+            "role": "Shaded pack sides and bottom panels"
+          },
+          "base": {
+            "hex": "#9C7A54",
+            "rgb": [156, 122, 84],
+            "rgba": [156, 122, 84, 255],
+            "luma": 126.5,
+            "role": "Oversized weathered tan-ochre heavy canvas tool backpack"
+          },
+          "highlight": {
+            "hex": "#BA986E",
+            "rgb": [186, 152, 110],
+            "rgba": [186, 152, 110, 255],
+            "luma": 156.2,
+            "role": "Top flap crown and sunlit upper pack edge"
+          },
+          "dust_scuff": {
+            "hex": "#C4AF92",
+            "rgb": [196, 175, 146],
+            "rgba": [196, 175, 146, 255],
+            "luma": 177.4,
+            "role": "Chalky field-dust and corner abrasion"
+          }
+        },
+        "backpack_leather": {
+          "shadow": {
+            "hex": "#3F2314",
+            "rgb": [63, 35, 20],
+            "rgba": [63, 35, 20, 255],
+            "luma": 39.9,
+            "role": "Underside of shoulder straps and pack trim"
+          },
+          "base": {
+            "hex": "#633C24",
+            "rgb": [99, 60, 36],
+            "rgba": [99, 60, 36, 255],
+            "luma": 66.6,
+            "role": "Saddle-brown leather shoulder straps, flap straps, hip pouch"
+          },
+          "highlight": {
+            "hex": "#825436",
+            "rgb": [130, 84, 54],
+            "rgba": [130, 84, 54, 255],
+            "luma": 91.6,
+            "role": "Worn leather strap edges and top handle"
+          }
+        },
+        "canvas_roll": {
+          "shadow": {
+            "hex": "#827965",
+            "rgb": [130, 121, 101],
+            "rgba": [130, 121, 101, 255],
+            "luma": 121.5,
+            "role": "Under-cylinder shadow of rolled utility canvas"
+          },
+          "base": {
+            "hex": "#ADA38B",
+            "rgb": [173, 163, 139],
+            "rgba": [173, 163, 139, 255],
+            "luma": 163.4,
+            "role": "Unbleached coarse linen/tarp bedroll strapped under backpack"
+          },
+          "highlight": {
+            "hex": "#CCC3AC",
+            "rgb": [204, 195, 172],
+            "rgba": [204, 195, 172, 255],
+            "luma": 195.3,
+            "role": "Top rolled edge highlight"
+          },
+          "tie_cord": {
+            "hex": "#574331",
+            "rgb": [87, 67, 49],
+            "rgba": [87, 67, 49, 255],
+            "luma": 70.0,
+            "role": "Hemp/leather lashings securing the canvas roll"
+          }
+        },
+        "manual_leather": {
+          "spine": {
+            "hex": "#361B12",
+            "rgb": [54, 27, 18],
+            "rgba": [54, 27, 18, 255],
+            "luma": 32.1,
+            "role": "Creased leather spine binding"
+          },
+          "shadow": {
+            "hex": "#4D281C",
+            "rgb": [77, 40, 28],
+            "rgba": [77, 40, 28, 255],
+            "luma": 47.0,
+            "role": "Back cover and shaded edges"
+          },
+          "base": {
+            "hex": "#6E3D2C",
+            "rgb": [110, 61, 44],
+            "rgba": [110, 61, 44, 255],
+            "luma": 70.2,
+            "role": "Worn rust-walnut leather field manual cover"
+          },
+          "highlight": {
+            "hex": "#8F553E",
+            "rgb": [143, 85, 62],
+            "rgba": [143, 85, 62, 255],
+            "luma": 95.7,
+            "role": "Dog-eared corner rub and leather edge highlight"
+          }
+        },
+        "manual_pages": {
+          "shadow": {
+            "hex": "#BFB295",
+            "rgb": [191, 178, 149],
+            "rgba": [191, 178, 149, 255],
+            "luma": 178.7,
+            "role": "Shaded page block grooves and inner gutter"
+          },
+          "base": {
+            "hex": "#E6DAC0",
+            "rgb": [230, 218, 192],
+            "rgba": [230, 218, 192, 255],
+            "luma": 218.7,
+            "role": "Warm cream field-notebook paper"
+          },
+          "highlight": {
+            "hex": "#F2EAD6",
+            "rgb": [242, 234, 214],
+            "rgba": [242, 234, 214, 255],
+            "luma": 234.3,
+            "role": "Top exposed page edge"
+          },
+          "ink_note": {
+            "hex": "#4A4036",
+            "rgb": [74, 64, 54],
+            "rgba": [74, 64, 54, 255],
+            "luma": 65.4,
+            "role": "Subtle charcoal-ink diagram lines on open/side pages"
+          }
+        },
+        "manual_tabs": {
+          "tab_terracotta": {
+            "hex": "#C94A38",
+            "rgb": [201, 74, 56],
+            "rgba": [201, 74, 56, 255],
+            "luma": 99.7,
+            "role": "Classification tab 1: urgent/mechanical index (red-terracotta)"
+          },
+          "tab_ochre": {
+            "hex": "#DDA83B",
+            "rgb": [221, 168, 59],
+            "rgba": [221, 168, 59, 255],
+            "luma": 171.4,
+            "role": "Classification tab 2: parts/measurement index (ochre-yellow)"
+          },
+          "tab_teal": {
+            "hex": "#4B9182",
+            "rgb": [75, 145, 130],
+            "rgba": [75, 145, 130, 255],
+            "luma": 129.0,
+            "role": "Classification tab 3: schematics/materials index (sage-teal)"
+          },
+          "tab_slate_blue": {
+            "hex": "#4D749E",
+            "rgb": [77, 116, 158],
+            "rgba": [77, 116, 158, 255],
+            "luma": 110.7,
+            "role": "Classification tab 4: field notes/checklists index (slate-blue)"
+          }
+        },
+        "wrench_iron": {
+          "deep_shadow": {
+            "hex": "#2E3338",
+            "rgb": [46, 51, 56],
+            "rgba": [46, 51, 56, 255],
+            "luma": 50.3,
+            "role": "Jaw groove and recessed forged channel"
+          },
+          "shadow": {
+            "hex": "#484E57",
+            "rgb": [72, 78, 87],
+            "rgba": [72, 78, 87, 255],
+            "luma": 77.4,
+            "role": "Shaded forged iron shank"
+          },
+          "base": {
+            "hex": "#6C747E",
+            "rgb": [108, 116, 126],
+            "rgba": [108, 116, 126, 255],
+            "luma": 115.0,
+            "role": "Forged matte workshop iron wrench body"
+          },
+          "highlight": {
+            "hex": "#9CA5B0",
+            "rgb": [156, 165, 176],
+            "rgba": [156, 165, 176, 255],
+            "luma": 163.9,
+            "role": "Beveled steel jaw edge highlight"
+          },
+          "brass_adjuster": {
+            "hex": "#C2953C",
+            "rgb": [194, 149, 60],
+            "rgba": [194, 149, 60, 255],
+            "luma": 152.1,
+            "role": "Brass worm-gear adjuster / tool-rod collar"
+          }
+        }
+      }
+    },
+    "aria": {
+      "status": "planning_only_no_3d_prototype_this_round",
+      "summary_zh": "27岁外勤测绘与调查员：深栗色低马尾、灰绿眼睛、深绿补丁长外套（针脚整齐）、燕麦米色内衫、胡桃皮斜挎包配折叠地图、棕色长靴。",
+      "palettes": {
+        "hair_chestnut": {
+          "shadow": {
+            "hex": "#4A271A",
+            "rgb": [74, 39, 26],
+            "rgba": [74, 39, 26, 255],
+            "luma": 45.5,
+            "role": "Deep chestnut shade beneath low ponytail"
+          },
+          "base": {
+            "hex": "#6E3E2A",
+            "rgb": [110, 62, 42],
+            "rgba": [110, 62, 42, 255],
+            "luma": 70.8,
+            "role": "Deep chestnut hair (darker/cooler than Ember's copper)"
+          },
+          "highlight": {
+            "hex": "#8F5840",
+            "rgb": [143, 88, 64],
+            "rgba": [143, 88, 64, 255],
+            "luma": 98.0,
+            "role": "Warm chestnut crown edge"
+          }
+        },
+        "skin": {
+          "shadow": {
+            "hex": "#CC9E7E",
+            "rgb": [204, 158, 126],
+            "rgba": [204, 158, 126, 255],
+            "luma": 165.5,
+            "role": "Shaded cheek/jaw"
+          },
+          "base": {
+            "hex": "#ECC2A2",
+            "rgb": [236, 194, 162],
+            "rgba": [236, 194, 162, 255],
+            "luma": 200.6,
+            "role": "Warm neutral skin base"
+          },
+          "highlight": {
+            "hex": "#F5D4B8",
+            "rgb": [245, 212, 184],
+            "rgba": [245, 212, 184, 255],
+            "luma": 217.0,
+            "role": "Lit forehead/hands"
+          }
+        },
+        "eyes_grey_green": {
+          "pupil": {
+            "hex": "#2A3B31",
+            "rgb": [42, 59, 49],
+            "rgba": [42, 59, 49, 255],
+            "luma": 54.7,
+            "role": "Deep pine pupil/lash"
+          },
+          "base": {
+            "hex": "#587562",
+            "rgb": [88, 117, 98],
+            "rgba": [88, 117, 98, 255],
+            "luma": 109.5,
+            "role": "Calm grey-green iris"
+          },
+          "highlight": {
+            "hex": "#7FA08A",
+            "rgb": [127, 160, 138],
+            "rgba": [127, 160, 138, 255],
+            "luma": 151.4,
+            "role": "Soft sage catchlight"
+          }
+        },
+        "coat_forest_green": {
+          "deep_shadow": {
+            "hex": "#1C3128",
+            "rgb": [28, 49, 40],
+            "rgba": [28, 49, 40, 255],
+            "luma": 43.9,
+            "role": "Coat vent and inner hem shadow"
+          },
+          "shadow": {
+            "hex": "#284438",
+            "rgb": [40, 68, 56],
+            "rgba": [40, 68, 56, 255],
+            "luma": 61.2,
+            "role": "Shaded long coat panels"
+          },
+          "base": {
+            "hex": "#365B4B",
+            "rgb": [54, 91, 75],
+            "rgba": [54, 91, 75, 255],
+            "luma": 82.0,
+            "role": "Deep forest-green long survey coat"
+          },
+          "highlight": {
+            "hex": "#4D7764",
+            "rgb": [77, 119, 100],
+            "rgba": [77, 119, 100, 255],
+            "luma": 108.7,
+            "role": "Shoulders and lapel highlight"
+          },
+          "mend_patch": {
+            "hex": "#4A6655",
+            "rgb": [74, 102, 85],
+            "rgba": [74, 102, 85, 255],
+            "luma": 94.8,
+            "role": "Subtle tonal mend patch (neat tidy stitches)"
+          },
+          "mend_stitch": {
+            "hex": "#9EA68F",
+            "rgb": [158, 166, 143],
+            "rgba": [158, 166, 143, 255],
+            "luma": 162.6,
+            "role": "Neat orderly darning thread"
+          }
+        },
+        "tunic_oatmeal": {
+          "shadow": {
+            "hex": "#B5A88F",
+            "rgb": [181, 168, 143],
+            "rgba": [181, 168, 143, 255],
+            "luma": 169.0,
+            "role": "Under-collar shadow"
+          },
+          "base": {
+            "hex": "#D9CEB8",
+            "rgb": [217, 206, 184],
+            "rgba": [217, 206, 184, 255],
+            "luma": 206.8,
+            "role": "Oatmeal linen under-shirt"
+          },
+          "highlight": {
+            "hex": "#EAE2CF",
+            "rgb": [234, 226, 207],
+            "rgba": [234, 226, 207, 255],
+            "luma": 226.3,
+            "role": "Lit collar and cuffs"
+          }
+        },
+        "satchel_and_map": {
+          "leather_shadow": {
+            "hex": "#4A2D1A",
+            "rgb": [74, 45, 26],
+            "rgba": [74, 45, 26, 255],
+            "luma": 49.8,
+            "role": "Shaded satchel flap"
+          },
+          "leather_base": {
+            "hex": "#6D4529",
+            "rgb": [109, 69, 41],
+            "rgba": [109, 69, 41, 255],
+            "luma": 75.5,
+            "role": "Warm walnut crossbody map satchel"
+          },
+          "leather_highlight": {
+            "hex": "#8A5C3B",
+            "rgb": [138, 92, 59],
+            "rgba": [138, 92, 59, 255],
+            "luma": 99.4,
+            "role": "Worn strap/flap rim"
+          },
+          "map_parchment": {
+            "hex": "#E2D3B1",
+            "rgb": [226, 211, 177],
+            "rgba": [226, 211, 177, 255],
+            "luma": 211.7,
+            "role": "Folded field map peeking from satchel"
+          },
+          "map_ink": {
+            "hex": "#6E5D46",
+            "rgb": [110, 93, 70],
+            "rgba": [110, 93, 70, 255],
+            "luma": 95.0,
+            "role": "Cartographic ink lines"
+          },
+          "map_river": {
+            "hex": "#59808C",
+            "rgb": [89, 128, 140],
+            "rgba": [89, 128, 140, 255],
+            "luma": 120.6,
+            "role": "Muted blue-slate river marking"
+          }
+        },
+        "trousers_and_boots": {
+          "trousers_base": {
+            "hex": "#4A3F38",
+            "rgb": [74, 63, 56],
+            "rgba": [74, 63, 56, 255],
+            "luma": 64.8,
+            "role": "Earthy umber travel trousers"
+          },
+          "boots_shadow": {
+            "hex": "#3D2315",
+            "rgb": [61, 35, 21],
+            "rgba": [61, 35, 21, 255],
+            "luma": 39.5,
+            "role": "Boot shade"
+          },
+          "boots_base": {
+            "hex": "#593622",
+            "rgb": [89, 54, 34],
+            "rgba": [89, 54, 34, 255],
+            "luma": 60.0,
+            "role": "Tall chestnut-brown survey boots"
+          },
+          "boots_highlight": {
+            "hex": "#734A32",
+            "rgb": [115, 74, 50],
+            "rgba": [115, 74, 50, 255],
+            "luma": 81.0,
+            "role": "Worn boot front"
+          },
+          "brass_clasp": {
+            "hex": "#B8934A",
+            "rgb": [184, 147, 74],
+            "rgba": [184, 147, 74, 255],
+            "luma": 149.6,
+            "role": "Plain rectangular antique brass buckle (no star)"
+          }
+        }
+      }
+    },
+    "lyra": {
+      "status": "planning_only_no_3d_prototype_this_round",
+      "summary_zh": "外勤魔法研究者：银灰长发（无巫师帽）、浅灰紫眼睛、深蓝灰披肩、保存良好的旧式灰蓝长裙、素面旧书（无漂浮发光方块与星芒纹）。",
+      "palettes": {
+        "hair_silver_grey": {
+          "deep_shadow": {
+            "hex": "#696E7E",
+            "rgb": [105, 110, 126],
+            "rgba": [105, 110, 126, 255],
+            "luma": 110.1,
+            "role": "Under-curtain hair shadow"
+          },
+          "shadow": {
+            "hex": "#8F93A3",
+            "rgb": [143, 147, 163],
+            "rgba": [143, 147, 163, 255],
+            "luma": 147.3,
+            "role": "Mid-length cool silver shading"
+          },
+          "base": {
+            "hex": "#B8BCC9",
+            "rgb": [184, 188, 201],
+            "rgba": [184, 188, 201, 255],
+            "luma": 188.1,
+            "role": "Long flowing silver-grey hair (high-contrast back waterfall)"
+          },
+          "highlight": {
+            "hex": "#DCE0EA",
+            "rgb": [220, 224, 234],
+            "rgba": [220, 224, 234, 255],
+            "luma": 223.9,
+            "role": "Cool silver crown and strand sheen"
+          }
+        },
+        "skin": {
+          "shadow": {
+            "hex": "#CFA897",
+            "rgb": [207, 168, 151],
+            "rgba": [207, 168, 151, 255],
+            "luma": 175.1,
+            "role": "Soft cool-neutral shadow"
+          },
+          "base": {
+            "hex": "#F0CFC0",
+            "rgb": [240, 207, 192],
+            "rgba": [240, 207, 192, 255],
+            "luma": 212.9,
+            "role": "Fair cool-warm skin base"
+          },
+          "highlight": {
+            "hex": "#F7DFD3",
+            "rgb": [247, 223, 211],
+            "rgba": [247, 223, 211, 255],
+            "luma": 227.2,
+            "role": "Gentle highlight"
+          }
+        },
+        "eyes_grey_violet": {
+          "pupil": {
+            "hex": "#3E3852",
+            "rgb": [62, 56, 82],
+            "rgba": [62, 56, 82, 255],
+            "luma": 59.2,
+            "role": "Muted plum-slate pupil"
+          },
+          "base": {
+            "hex": "#847BA3",
+            "rgb": [132, 123, 163],
+            "rgba": [132, 123, 163, 255],
+            "luma": 127.8,
+            "role": "Pale grey-violet iris"
+          },
+          "highlight": {
+            "hex": "#ACA3C7",
+            "rgb": [172, 163, 199],
+            "rgba": [172, 163, 199, 255],
+            "luma": 167.5,
+            "role": "Soft lilac-grey glint"
+          }
+        },
+        "shawl_dark_slate": {
+          "deep_shadow": {
+            "hex": "#1C1F2B",
+            "rgb": [28, 31, 43],
+            "rgba": [28, 31, 43, 255],
+            "luma": 31.2,
+            "role": "Under-shawl drape shadow"
+          },
+          "shadow": {
+            "hex": "#282C3D",
+            "rgb": [40, 44, 61],
+            "rgba": [40, 44, 61, 255],
+            "luma": 44.4,
+            "role": "Shaded dark shoulder shawl"
+          },
+          "base": {
+            "hex": "#383E54",
+            "rgb": [56, 62, 84],
+            "rgba": [56, 62, 84, 255],
+            "luma": 62.3,
+            "role": "Dark slate-indigo wool shawl (frames silver hair)"
+          },
+          "highlight": {
+            "hex": "#4D5570",
+            "rgb": [77, 85, 112],
+            "rgba": [77, 85, 112, 255],
+            "luma": 85.2,
+            "role": "Shoulder fold highlight"
+          }
+        },
+        "skirt_grey_blue": {
+          "deep_shadow": {
+            "hex": "#3B4B5C",
+            "rgb": [59, 75, 92],
+            "rgba": [59, 75, 92, 255],
+            "luma": 72.8,
+            "role": "Skirt pleat recesses"
+          },
+          "shadow": {
+            "hex": "#4E6278",
+            "rgb": [78, 98, 120],
+            "rgba": [78, 98, 120, 255],
+            "luma": 95.3,
+            "role": "Lower skirt shadow"
+          },
+          "base": {
+            "hex": "#688099",
+            "rgb": [104, 128, 153],
+            "rgba": [104, 128, 153, 255],
+            "luma": 124.7,
+            "role": "Well-kept vintage dusty grey-blue long skirt/dress"
+          },
+          "highlight": {
+            "hex": "#879EB5",
+            "rgb": [135, 158, 181],
+            "rgba": [135, 158, 181, 255],
+            "luma": 154.8,
+            "role": "Soft folded drapery highlight"
+          },
+          "ivory_trim": {
+            "hex": "#DCD7CC",
+            "rgb": [220, 215, 204],
+            "rgba": [220, 215, 204, 255],
+            "luma": 215.3,
+            "role": "Restrained vintage ivory collar & cuff piping"
+          }
+        },
+        "old_book_and_shoes": {
+          "book_shadow": {
+            "hex": "#3D2925",
+            "rgb": [61, 41, 37],
+            "rgba": [61, 41, 37, 255],
+            "luma": 45.0,
+            "role": "Old book spine"
+          },
+          "book_base": {
+            "hex": "#5B403A",
+            "rgb": [91, 64, 58],
+            "rgba": [91, 64, 58, 255],
+            "luma": 69.3,
+            "role": "Plain worn plum-brown antique leather book (no star/glow)"
+          },
+          "book_pages": {
+            "hex": "#DFD5BE",
+            "rgb": [223, 213, 190],
+            "rgba": [223, 213, 190, 255],
+            "luma": 213.5,
+            "role": "Aged warm parchment pages"
+          },
+          "shoes_base": {
+            "hex": "#453835",
+            "rgb": [69, 56, 53],
+            "rgba": [69, 56, 53, 255],
+            "luma": 58.5,
+            "role": "Simple vintage dark leather shoes"
+          },
+          "pewter_clasp": {
+            "hex": "#8C8982",
+            "rgb": [140, 137, 130],
+            "rgba": [140, 137, 130, 255],
+            "luma": 137.1,
+            "role": "Simple round tarnished pewter shawl clasp"
+          }
+        }
+      }
+    }
+  },
+  "minecraft_biome_contrast_reference": {
+    "plains_grass": {
+      "hex": "#729B47",
+      "rgb": [114, 155, 71],
+      "rgba": [114, 155, 71, 255],
+      "luma": 140.2,
+      "role": "Reference vanilla plains grass midtone"
+    },
+    "oak_planks": {
+      "hex": "#A2824E",
+      "rgb": [162, 130, 78],
+      "rgba": [162, 130, 78, 255],
+      "luma": 133.0,
+      "role": "Reference vanilla oak wood interior"
+    },
+    "stone": {
+      "hex": "#7D7D7D",
+      "rgb": [125, 125, 125],
+      "rgba": [125, 125, 125, 255],
+      "luma": 125.0,
+      "role": "Reference vanilla stone/cliff"
+    },
+    "deepslate": {
+      "hex": "#4B4B52",
+      "rgb": [75, 75, 82],
+      "rgba": [75, 75, 82, 255],
+      "luma": 75.5,
+      "role": "Reference vanilla cave/deepslate"
+    }
+  }
+}

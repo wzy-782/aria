@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Aria E-Art · Ember 便携美术样件预览</title>
+<style>
+  :root {
+    --bg: #1c1b1a; --panel: #272523; --border: #4a4540; --text: #f0ebe2;
+    --muted: #b2aaa0; --accent: #c45a2d; --ok: #4b9182;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
+  header { background: #232120; border-bottom: 3px solid var(--accent); padding: 16px 24px; }
+  header h1 { margin: 0 0 6px; font-size: 20px; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 24px 0; border-bottom: 1px solid var(--border); background: #22201e; }
+  .tab { background: transparent; color: var(--muted); border: 1px solid transparent; border-bottom: none; padding: 8px 14px; cursor: pointer; font-size: 14px; border-radius: 6px 6px 0 0; }
+  .tab.active { background: var(--panel); color: var(--text); border-color: var(--border); font-weight: 600; }
+  main { max-width: 1440px; margin: 0 auto; padding: 20px 24px 40px; }
+  .section { display: none; }
+  .section.active { display: block; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 18px; }
+  .card h2 { margin: 0 0 10px; font-size: 16px; color: #f4ece0; }
+  .notice { border-left: 4px solid var(--accent); padding: 10px 14px; background: #2d2622; font-size: 13px; color: #e9dccd; margin-bottom: 16px; border-radius: 0 6px 6px 0; }
+  img.pixel { image-rendering: pixelated; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 4px; background: #eeeadf; display: block; }
+  .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; font-size: 13px; }
+  .kv div { background: #1f1e1d; padding: 10px 12px; border-radius: 6px; border: 1px solid #383430; }
+  code { background: #191817; padding: 2px 5px; border-radius: 4px; font-size: 12px; color: #e6c267; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--ok); color: #fff; font-weight: 600; }
+  .links a { color: #e09a64; text-decoration: none; margin-right: 14px; font-size: 13px; }
+  .links a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Aria E-Art · Ember 便携预览包（相对路径自包含）</h1>
+  <p>基线 1.21.1 NeoForge 21.1.268（纯 Java 约束） · 16 px/block 增强原版比例 · 61 立方体 / 17 骨骼组 / 128×128 原创像素贴图</p>
+</header>
+<nav class="tabs" role="tablist">
+  <button class="tab active" onclick="showTab('turnaround', this)">正侧背三视图</button>
+  <button class="tab" onclick="showTab('poses', this)">三动作关键姿势</button>
+  <button class="tab" onclick="showTab('backpack', this)">背包显隐对比</button>
+  <button class="tab" onclick="showTab('distance', this)">远距离缩略图</button>
+  <button class="tab" onclick="showTab('assets', this)">源文件与贴图</button>
+</nav>
+<main>
+  <div class="notice">
+    <strong>诚实边界提示：</strong>本页全部图像均由离线 Python+NumPy 确定性软件光栅器直接解析 <code>models/ember.bbmodel</code> 与 <code>textures/ember_field.png</code> 生成，<strong>不代表</strong>已在 Minecraft 1.21.1 / NeoForge 实机客户端或 Blockbench GUI 中完成实机渲染。
+  </div>
+
+  <section id="turnaround" class="section active">
+    <div class="card">
+      <h2>正 / 右侧 / 背面 / 左侧 + 3/4 透视总览</h2>
+      <img class="pixel" src="renders/ember_turnaround_sheet.png" alt="Ember Turnaround Sheet" />
+    </div>
+    <div class="card">
+      <h2>独立单视图原图</h2>
+      <div class="grid4">
+        <div><p>正面（0°）</p><img class="pixel" src="renders/view_front.png" alt="Front View" /></div>
+        <div><p>右侧面（90°）</p><img class="pixel" src="renders/view_side_right.png" alt="Right Side View" /></div>
+        <div><p>背面（180°）</p><img class="pixel" src="renders/view_back.png" alt="Back View" /></div>
+        <div><p>左侧面（-90°）</p><img class="pixel" src="renders/view_side_left.png" alt="Left Side View" /></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="poses" class="section">
+    <div class="card">
+      <h2>待机 / 看人 / 翻手册 关键姿势实测渲染</h2>
+      <p style="font-size:13px;color:var(--muted);">仅包含单角色独立动作设计（不含双人肢体互动、语音/TTS、定制 GUI 或正式游戏接线）。实测 3D SAT OBB 配件穿模：
+        <span class="badge">idle: 0.000u</span>
+        <span class="badge">look_at_player: 0.000u</span>
+        <span class="badge">read_manual: 0.000u</span>
+      </p>
+      <img class="pixel" src="renders/ember_key_poses_sheet.png" alt="Ember Key Poses Sheet" />
+    </div>
+  </section>
+
+  <section id="backpack" class="section">
+    <div class="card">
+      <h2>可隐藏大背包切换（ON vs OFF）— 检验背部完整背心与剪影反差</h2>
+      <img class="pixel" src="renders/ember_backpack_toggle.png" alt="Ember Backpack Toggle" />
+    </div>
+  </section>
+
+  <section id="distance" class="section">
+    <div class="card">
+      <h2>16 / 24 / 32 格游戏视距远距离缩略图（含 1:1 原始像素尺寸）</h2>
+      <img class="pixel" src="renders/ember_distant_thumbnails.png" alt="Ember Distant Thumbnails" />
+    </div>
+  </section>
+
+  <section id="assets" class="section">
+    <div class="card">
+      <h2>相对路径源文件清单（可整体拷走独立打开）</h2>
+      <div class="kv">
+        <div><strong>Blockbench 源模型</strong><br/><code>models/ember.bbmodel</code><br/><span style="color:var(--muted);">modded_entity · box_uv · 相对贴图 ../textures/ember_field.png</span></div>
+        <div><strong>Wavefront 中立网格</strong><br/><code>models/ember.obj</code> + <code>models/ember.mtl</code><br/><span style="color:var(--muted);">732 三角形 · 0 CW 反向面 · 相对 map_Kd</span></div>
+        <div><strong>glTF 2.0 中立网格</strong><br/><code>models/ember.gltf</code><br/><span style="color:var(--muted);">16 命名节点 · NEAREST · MASK · 相对图片 URI</span></div>
+        <div><strong>128×128 原创贴图</strong><br/><code>textures/ember_field.png</code><br/><span style="color:var(--muted);">100% UV 覆盖 (3868/3868 px) · 二值 Alpha · 0 偏移色</span></div>
+        <div><strong>关键姿势规范</strong><br/><code>poses/ember_key_poses.json</code> &amp; <code>poses/KEY_POSES.md</code><br/><span style="color:var(--muted);">待机 / 看人 / 翻手册 ZYX 角度与中断条件</span></div>
+        <div><strong>自包含校验脚本</strong><br/><code>verify_portable.py</code><br/><span style="color:var(--muted);">在任意位置运行 python3 verify_portable.py 复验</span></div>
+      </div>
+      <div style="margin-top:16px;">
+        <p style="font-size:13px;color:var(--muted);">128×128 原始贴图（4× 最近邻放大展示）：</p>
+        <img class="pixel" src="textures/ember_field.png" width="512" height="512" alt="Ember 128x128 Texture" />
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+function showTab(id, btn) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+}
+</script>
+</body>
+</html>

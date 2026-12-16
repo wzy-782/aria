@@ -1,0 +1,5299 @@
+{
+  "schema_version": "1.1.0-wave2",
+  "model_name": "ember",
+  "atlas_resolution": [
+    128,
+    128
+  ],
+  "uv_mode": "box_uv",
+  "relative_texture_path": "../texture/ember_field.png",
+  "face_orientation_guide": {
+    "north": "Front (-Z face): u increases from +X (char right / viewer left) to -X (char left / viewer right); v increases top (+Y) to bottom (-Y).",
+    "south": "Back (+Z face): u increases from -X (char left / viewer left) to +X (char right / viewer right); v increases top (+Y) to bottom (-Y).",
+    "east": "Char right (+X face): u increases from +Z (back) to -Z (front); v increases top (+Y) to bottom (-Y).",
+    "west": "Char left (-X face): u increases from -Z (front) to +Z (back); v increases top (+Y) to bottom (-Y).",
+    "up": "Top (+Y face): u increases from +X (right) to -X (left); v increases from +Z (back) to -Z (front).",
+    "down": "Bottom (-Y face): u increases from +X (right) to -X (left); v increases from +Z (back) to -Z (front) (flip_v applied on bottom quad)."
+  },
+  "quadrant_summary": {
+    "TL": {
+      "rect": [
+        0,
+        0,
+        64,
+        64
+      ],
+      "contents": "Core slim humanoid body (vanilla 64x64 slim offsets)"
+    },
+    "TR": {
+      "rect": [
+        64,
+        0,
+        128,
+        64
+      ],
+      "contents": "3D copper-red short hair, work vest panels/pockets/collar, rolled sleeve cuffs"
+    },
+    "BL": {
+      "rect": [
+        0,
+        64,
+        64,
+        128
+      ],
+      "contents": "Oversized engineer tool backpack, flap, side pouches, bedroll, full shoulder/front/back straps, tall protruding rod"
+    },
+    "BR": {
+      "rect": [
+        64,
+        64,
+        128,
+        128
+      ],
+      "contents": "Tabbed field manual, downward-angled engineer wrench, belt/hip gear, cuffed work boots"
+    }
+  },
+  "element_count": 61,
+  "elements": [
+    {
+      "name": "head_base",
+      "uuid": "985c21ea-eb51-5e84-baf5-710f9235aa35",
+      "group_path": [
+        "root",
+        "head"
+      ],
+      "immediate_group": "head",
+      "quadrant": "TL",
+      "from": [
+        -4.0,
+        24.0,
+        -4.0
+      ],
+      "to": [
+        4.0,
+        32.0,
+        4.0
+      ],
+      "size": [
+        8,
+        8,
+        8
+      ],
+      "inflate": 0.0,
+      "origin": [
+        0.0,
+        24.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        0,
+        0
+      ],
+      "uv_island_bbox": [
+        0,
+        0,
+        32,
+        16
+      ],
+      "faces": {
+        "up": [
+          8,
+          0,
+          16,
+          8
+        ],
+        "down": [
+          16,
+          0,
+          24,
+          8
+        ],
+        "east": [
+          0,
+          8,
+          8,
+          16
+        ],
+        "north": [
+          8,
+          8,
+          16,
+          16
+        ],
+        "west": [
+          16,
+          8,
+          24,
+          16
+        ],
+        "south": [
+          24,
+          8,
+          32,
+          16
+        ]
+      },
+      "note": "Core 8x8x8 head (vanilla head UV [0,0]); amber eyes on north (-Z) face Y=26..28"
+    },
+    {
+      "name": "hair_crown",
+      "uuid": "b3ac8c7f-0737-54b1-b8fa-03ab2077f4e1",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        -4.5,
+        31.4,
+        -4.5
+      ],
+      "to": [
+        4.5,
+        32.4,
+        4.5
+      ],
+      "size": [
+        9,
+        1,
+        9
+      ],
+      "inflate": 0.0,
+      "origin": [
+        0.0,
+        31.9,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        64,
+        0
+      ],
+      "uv_island_bbox": [
+        64,
+        0,
+        100,
+        10
+      ],
+      "faces": {
+        "up": [
+          73,
+          0,
+          82,
+          9
+        ],
+        "down": [
+          82,
+          0,
+          91,
+          9
+        ],
+        "east": [
+          64,
+          9,
+          73,
+          10
+        ],
+        "north": [
+          73,
+          9,
+          82,
+          10
+        ],
+        "west": [
+          82,
+          9,
+          91,
+          10
+        ],
+        "south": [
+          91,
+          9,
+          100,
+          10
+        ]
+      },
+      "note": "Crown volume cap (9x1x9) adding tousled short-hair top thickness"
+    },
+    {
+      "name": "hair_tuft_crown_r",
+      "uuid": "93e0dbea-a83d-5a83-bded-bd83644727f0",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        0.5,
+        32.1,
+        -1.5
+      ],
+      "to": [
+        3.5,
+        33.1,
+        2.5
+      ],
+      "size": [
+        3,
+        1,
+        4
+      ],
+      "inflate": 0.0,
+      "origin": [
+        1.5,
+        32.1,
+        0.5
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        -10.0
+      ],
+      "uv_offset": [
+        100,
+        0
+      ],
+      "uv_island_bbox": [
+        100,
+        0,
+        114,
+        5
+      ],
+      "faces": {
+        "up": [
+          104,
+          0,
+          107,
+          4
+        ],
+        "down": [
+          107,
+          0,
+          110,
+          4
+        ],
+        "east": [
+          100,
+          4,
+          104,
+          5
+        ],
+        "north": [
+          104,
+          4,
+          107,
+          5
+        ],
+        "west": [
+          107,
+          4,
+          111,
+          5
+        ],
+        "south": [
+          111,
+          4,
+          114,
+          5
+        ]
+      },
+      "note": "Asymmetric swept right crown cowlick breaking flat-top silhouette"
+    },
+    {
+      "name": "hair_tuft_crown_l",
+      "uuid": "f8864019-0fc4-5a52-ba20-51de585c5be1",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        -3.5,
+        32.1,
+        -0.5
+      ],
+      "to": [
+        -0.5,
+        33.1,
+        3.5
+      ],
+      "size": [
+        3,
+        1,
+        4
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -2.0,
+        32.1,
+        1.5
+      ],
+      "rotation": [
+        8.0,
+        0.0,
+        8.0
+      ],
+      "uv_offset": [
+        114,
+        0
+      ],
+      "uv_island_bbox": [
+        114,
+        0,
+        128,
+        5
+      ],
+      "faces": {
+        "up": [
+          118,
+          0,
+          121,
+          4
+        ],
+        "down": [
+          121,
+          0,
+          124,
+          4
+        ],
+        "east": [
+          114,
+          4,
+          118,
+          5
+        ],
+        "north": [
+          118,
+          4,
+          121,
+          5
+        ],
+        "west": [
+          121,
+          4,
+          125,
+          5
+        ],
+        "south": [
+          125,
+          4,
+          128,
+          5
+        ]
+      },
+      "note": "Ruffled left-back crown tuft for energetic short-hair profile"
+    },
+    {
+      "name": "hair_back_upper",
+      "uuid": "3e8b47a8-64d4-5824-99d6-2a835754ab73",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        -4.5,
+        27.4,
+        3.7
+      ],
+      "to": [
+        4.5,
+        31.4,
+        4.7
+      ],
+      "size": [
+        9,
+        4,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        0.0,
+        29.4,
+        4.2
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        100,
+        5
+      ],
+      "uv_island_bbox": [
+        100,
+        5,
+        120,
+        10
+      ],
+      "faces": {
+        "up": [
+          101,
+          5,
+          110,
+          6
+        ],
+        "down": [
+          110,
+          5,
+          119,
+          6
+        ],
+        "east": [
+          100,
+          6,
+          101,
+          10
+        ],
+        "north": [
+          101,
+          6,
+          110,
+          10
+        ],
+        "west": [
+          110,
+          6,
+          111,
+          10
+        ],
+        "south": [
+          111,
+          6,
+          120,
+          10
+        ]
+      },
+      "note": "Primary layered upper-back copper-red hair volume (9x4x1)"
+    },
+    {
+      "name": "hair_nape_tuft_r",
+      "uuid": "aa95fcef-67eb-5bb5-a3d0-2e242b9efa22",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        2.0,
+        24.6,
+        3.75
+      ],
+      "to": [
+        4.0,
+        25.6,
+        4.75
+      ],
+      "size": [
+        2,
+        1,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        2.5,
+        25.6,
+        4.0
+      ],
+      "rotation": [
+        10.0,
+        0.0,
+        -8.0
+      ],
+      "uv_offset": [
+        120,
+        5
+      ],
+      "uv_island_bbox": [
+        120,
+        5,
+        126,
+        7
+      ],
+      "faces": {
+        "up": [
+          121,
+          5,
+          123,
+          6
+        ],
+        "down": [
+          123,
+          5,
+          125,
+          6
+        ],
+        "east": [
+          120,
+          6,
+          121,
+          7
+        ],
+        "north": [
+          121,
+          6,
+          123,
+          7
+        ],
+        "west": [
+          123,
+          6,
+          124,
+          7
+        ],
+        "south": [
+          124,
+          6,
+          126,
+          7
+        ]
+      },
+      "note": "Choppy flared right-nape tuft, stops above neck/backpack clearance"
+    },
+    {
+      "name": "hair_nape_tuft_l",
+      "uuid": "0c378fb5-b11d-50c5-bd68-b2915bacfd2f",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        -4.0,
+        24.6,
+        3.75
+      ],
+      "to": [
+        -2.0,
+        25.6,
+        4.75
+      ],
+      "size": [
+        2,
+        1,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -2.5,
+        25.6,
+        4.0
+      ],
+      "rotation": [
+        10.0,
+        0.0,
+        8.0
+      ],
+      "uv_offset": [
+        120,
+        7
+      ],
+      "uv_island_bbox": [
+        120,
+        7,
+        126,
+        9
+      ],
+      "faces": {
+        "up": [
+          121,
+          7,
+          123,
+          8
+        ],
+        "down": [
+          123,
+          7,
+          125,
+          8
+        ],
+        "east": [
+          120,
+          8,
+          121,
+          9
+        ],
+        "north": [
+          121,
+          8,
+          123,
+          9
+        ],
+        "west": [
+          123,
+          8,
+          124,
+          9
+        ],
+        "south": [
+          124,
+          8,
+          126,
+          9
+        ]
+      },
+      "note": "Choppy flared left-nape tuft, stops above neck/backpack clearance"
+    },
+    {
+      "name": "hair_side_right_upper",
+      "uuid": "28d49934-ad47-5841-8806-e5a185a71c20",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        3.25,
+        27.4,
+        -3.5
+      ],
+      "to": [
+        4.25,
+        31.4,
+        4.5
+      ],
+      "size": [
+        1,
+        4,
+        8
+      ],
+      "inflate": 0.0,
+      "origin": [
+        3.75,
+        29.4,
+        0.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        64,
+        11
+      ],
+      "uv_island_bbox": [
+        64,
+        11,
+        82,
+        23
+      ],
+      "faces": {
+        "up": [
+          72,
+          11,
+          73,
+          19
+        ],
+        "down": [
+          73,
+          11,
+          74,
+          19
+        ],
+        "east": [
+          64,
+          19,
+          72,
+          23
+        ],
+        "north": [
+          72,
+          19,
+          73,
+          23
+        ],
+        "west": [
+          73,
+          19,
+          81,
+          23
+        ],
+        "south": [
+          81,
+          19,
+          82,
+          23
+        ]
+      },
+      "note": "Right side hair volume tightened to X<=4.25 for high-arm clearance (1x4x8)"
+    },
+    {
+      "name": "hair_side_left_upper",
+      "uuid": "5e0bc961-d5aa-5bd2-b3fc-23db1f91f92b",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        -4.25,
+        27.4,
+        -3.5
+      ],
+      "to": [
+        -3.25,
+        31.4,
+        4.5
+      ],
+      "size": [
+        1,
+        4,
+        8
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -3.75,
+        29.4,
+        0.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        83,
+        11
+      ],
+      "uv_island_bbox": [
+        83,
+        11,
+        101,
+        23
+      ],
+      "faces": {
+        "up": [
+          91,
+          11,
+          92,
+          19
+        ],
+        "down": [
+          92,
+          11,
+          93,
+          19
+        ],
+        "east": [
+          83,
+          19,
+          91,
+          23
+        ],
+        "north": [
+          91,
+          19,
+          92,
+          23
+        ],
+        "west": [
+          92,
+          19,
+          100,
+          23
+        ],
+        "south": [
+          100,
+          19,
+          101,
+          23
+        ]
+      },
+      "note": "Left side hair volume tightened to X>=-4.25 for high-arm clearance (1x4x8)"
+    },
+    {
+      "name": "hair_side_right_lock",
+      "uuid": "2fa23698-a1b3-59f1-a41b-b95fb7adf83b",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        3.25,
+        26.0,
+        -2.5
+      ],
+      "to": [
+        4.25,
+        28.0,
+        2.5
+      ],
+      "size": [
+        1,
+        2,
+        5
+      ],
+      "inflate": 0.0,
+      "origin": [
+        3.75,
+        27.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        102,
+        11
+      ],
+      "uv_island_bbox": [
+        102,
+        11,
+        114,
+        18
+      ],
+      "faces": {
+        "up": [
+          107,
+          11,
+          108,
+          16
+        ],
+        "down": [
+          108,
+          11,
+          109,
+          16
+        ],
+        "east": [
+          102,
+          16,
+          107,
+          18
+        ],
+        "north": [
+          107,
+          16,
+          108,
+          18
+        ],
+        "west": [
+          108,
+          16,
+          113,
+          18
+        ],
+        "south": [
+          113,
+          16,
+          114,
+          18
+        ]
+      },
+      "note": "Short choppy right cheek lock (X<=4.25, Y>=26.0 minimizes high-arm clip)"
+    },
+    {
+      "name": "hair_side_left_lock",
+      "uuid": "1f58096c-eb52-55d3-8378-c7db1f676884",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        -4.25,
+        26.0,
+        -2.5
+      ],
+      "to": [
+        -3.25,
+        28.0,
+        2.5
+      ],
+      "size": [
+        1,
+        2,
+        5
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -3.75,
+        27.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        115,
+        11
+      ],
+      "uv_island_bbox": [
+        115,
+        11,
+        127,
+        18
+      ],
+      "faces": {
+        "up": [
+          120,
+          11,
+          121,
+          16
+        ],
+        "down": [
+          121,
+          11,
+          122,
+          16
+        ],
+        "east": [
+          115,
+          16,
+          120,
+          18
+        ],
+        "north": [
+          120,
+          16,
+          121,
+          18
+        ],
+        "west": [
+          121,
+          16,
+          126,
+          18
+        ],
+        "south": [
+          126,
+          16,
+          127,
+          18
+        ]
+      },
+      "note": "Short choppy left cheek lock (X>=-4.25, Y>=26.0 minimizes high-arm clip)"
+    },
+    {
+      "name": "hair_bangs_upper",
+      "uuid": "0cdd1930-eec7-506d-9ebd-948d63cbe26d",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        -4.0,
+        29.5,
+        -4.55
+      ],
+      "to": [
+        4.0,
+        31.5,
+        -3.55
+      ],
+      "size": [
+        8,
+        2,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        0.0,
+        30.5,
+        -4.05
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        102,
+        19
+      ],
+      "uv_island_bbox": [
+        102,
+        19,
+        120,
+        22
+      ],
+      "faces": {
+        "up": [
+          103,
+          19,
+          111,
+          20
+        ],
+        "down": [
+          111,
+          19,
+          119,
+          20
+        ],
+        "east": [
+          102,
+          20,
+          103,
+          22
+        ],
+        "north": [
+          103,
+          20,
+          111,
+          22
+        ],
+        "west": [
+          111,
+          20,
+          112,
+          22
+        ],
+        "south": [
+          112,
+          20,
+          120,
+          22
+        ]
+      },
+      "note": "Upper forehead fringe (8x2x1, |X|<=4.0 clears raised arm; eyes Y=26..28 open)"
+    },
+    {
+      "name": "hair_back_mid",
+      "uuid": "9a0ef53b-dee1-5762-bad0-63efac319b13",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        -4.0,
+        25.4,
+        3.85
+      ],
+      "to": [
+        4.0,
+        27.4,
+        4.85
+      ],
+      "size": [
+        8,
+        2,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        0.0,
+        26.4,
+        4.35
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        64,
+        24
+      ],
+      "uv_island_bbox": [
+        64,
+        24,
+        82,
+        27
+      ],
+      "faces": {
+        "up": [
+          65,
+          24,
+          73,
+          25
+        ],
+        "down": [
+          73,
+          24,
+          81,
+          25
+        ],
+        "east": [
+          64,
+          25,
+          65,
+          27
+        ],
+        "north": [
+          65,
+          25,
+          73,
+          27
+        ],
+        "west": [
+          73,
+          25,
+          74,
+          27
+        ],
+        "south": [
+          74,
+          25,
+          82,
+          27
+        ]
+      },
+      "note": "Stepped mid-back tousled hair layer creating buoyant bob profile"
+    },
+    {
+      "name": "hair_nape_tuft_center",
+      "uuid": "fda3e43c-d6cc-5e42-9f19-25983fb3d00c",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        -2.0,
+        24.4,
+        3.7
+      ],
+      "to": [
+        2.0,
+        25.4,
+        4.7
+      ],
+      "size": [
+        4,
+        1,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        0.0,
+        24.9,
+        4.2
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        83,
+        24
+      ],
+      "uv_island_bbox": [
+        83,
+        24,
+        93,
+        26
+      ],
+      "faces": {
+        "up": [
+          84,
+          24,
+          88,
+          25
+        ],
+        "down": [
+          88,
+          24,
+          92,
+          25
+        ],
+        "east": [
+          83,
+          25,
+          84,
+          26
+        ],
+        "north": [
+          84,
+          25,
+          88,
+          26
+        ],
+        "west": [
+          88,
+          25,
+          89,
+          26
+        ],
+        "south": [
+          89,
+          25,
+          93,
+          26
+        ]
+      },
+      "note": "Tapered center nape crop (bottom Y=24.4 clears backpack even at +/-35 deg pitch)"
+    },
+    {
+      "name": "hair_bang_sweep_l",
+      "uuid": "e72e3242-d45b-5e25-a745-3648990c8269",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        -4.2,
+        28.4,
+        -4.65
+      ],
+      "to": [
+        -1.2,
+        29.4,
+        -3.65
+      ],
+      "size": [
+        3,
+        1,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -2.7,
+        28.9,
+        -4.15
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        94,
+        24
+      ],
+      "uv_island_bbox": [
+        94,
+        24,
+        102,
+        26
+      ],
+      "faces": {
+        "up": [
+          95,
+          24,
+          98,
+          25
+        ],
+        "down": [
+          98,
+          24,
+          101,
+          25
+        ],
+        "east": [
+          94,
+          25,
+          95,
+          26
+        ],
+        "north": [
+          95,
+          25,
+          98,
+          26
+        ],
+        "west": [
+          98,
+          25,
+          99,
+          26
+        ],
+        "south": [
+          99,
+          25,
+          102,
+          26
+        ]
+      },
+      "note": "Asymmetric left-swept brow fringe strand (|X|<=4.2, above left eye)"
+    },
+    {
+      "name": "hair_bang_strand_r",
+      "uuid": "19ae0899-dbc8-509a-a083-3d724e465b46",
+      "group_path": [
+        "root",
+        "head",
+        "hair"
+      ],
+      "immediate_group": "hair",
+      "quadrant": "TR",
+      "from": [
+        2.2,
+        28.5,
+        -4.65
+      ],
+      "to": [
+        4.2,
+        29.5,
+        -3.65
+      ],
+      "size": [
+        2,
+        1,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        3.2,
+        29.0,
+        -4.15
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        103,
+        24
+      ],
+      "uv_island_bbox": [
+        103,
+        24,
+        109,
+        26
+      ],
+      "faces": {
+        "up": [
+          104,
+          24,
+          106,
+          25
+        ],
+        "down": [
+          106,
+          24,
+          108,
+          25
+        ],
+        "east": [
+          103,
+          25,
+          104,
+          26
+        ],
+        "north": [
+          104,
+          25,
+          106,
+          26
+        ],
+        "west": [
+          106,
+          25,
+          107,
+          26
+        ],
+        "south": [
+          107,
+          25,
+          109,
+          26
+        ]
+      },
+      "note": "Short right-temple choppy bang strand (X<=4.2 clears raised arm)"
+    },
+    {
+      "name": "body_base",
+      "uuid": "56f4f842-81cb-5555-a9a6-672b0dec79c3",
+      "group_path": [
+        "root",
+        "body"
+      ],
+      "immediate_group": "body",
+      "quadrant": "TL",
+      "from": [
+        -4.0,
+        12.0,
+        -2.0
+      ],
+      "to": [
+        4.0,
+        24.0,
+        2.0
+      ],
+      "size": [
+        8,
+        12,
+        4
+      ],
+      "inflate": 0.0,
+      "origin": [
+        0.0,
+        24.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        16,
+        16
+      ],
+      "uv_island_bbox": [
+        16,
+        16,
+        40,
+        32
+      ],
+      "faces": {
+        "up": [
+          20,
+          16,
+          28,
+          20
+        ],
+        "down": [
+          28,
+          16,
+          36,
+          20
+        ],
+        "east": [
+          16,
+          20,
+          20,
+          32
+        ],
+        "north": [
+          20,
+          20,
+          28,
+          32
+        ],
+        "west": [
+          28,
+          20,
+          32,
+          32
+        ],
+        "south": [
+          32,
+          20,
+          40,
+          32
+        ]
+      },
+      "note": "Core 8x12x4 torso (vanilla body UV [16,16]); olive/khaki work shirt + clean vest base"
+    },
+    {
+      "name": "vest_back_panel",
+      "uuid": "46ca77b2-c8fb-50cd-ad33-499bf181cd72",
+      "group_path": [
+        "root",
+        "body",
+        "vest_details"
+      ],
+      "immediate_group": "vest_details",
+      "quadrant": "TR",
+      "from": [
+        -4.0,
+        14.0,
+        1.25
+      ],
+      "to": [
+        4.0,
+        22.0,
+        2.25
+      ],
+      "size": [
+        8,
+        8,
+        1
+      ],
+      "inflate": -0.05,
+      "origin": [
+        0.0,
+        18.0,
+        1.75
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        64,
+        30
+      ],
+      "uv_island_bbox": [
+        64,
+        30,
+        82,
+        39
+      ],
+      "faces": {
+        "up": [
+          65,
+          30,
+          73,
+          31
+        ],
+        "down": [
+          73,
+          30,
+          81,
+          31
+        ],
+        "east": [
+          64,
+          31,
+          65,
+          39
+        ],
+        "north": [
+          65,
+          31,
+          73,
+          39
+        ],
+        "west": [
+          73,
+          31,
+          74,
+          39
+        ],
+        "south": [
+          74,
+          31,
+          82,
+          39
+        ]
+      },
+      "note": "Full-width tailored work vest back panel (8x8x1, X=+/-3.95, Y=14.05..21.95, Z=1.30..2.20)"
+    },
+    {
+      "name": "vest_front_right",
+      "uuid": "595004c4-060a-5d5a-bcf8-b390baf4c4ad",
+      "group_path": [
+        "root",
+        "body",
+        "vest_details"
+      ],
+      "immediate_group": "vest_details",
+      "quadrant": "TR",
+      "from": [
+        0.8,
+        14.0,
+        -2.3
+      ],
+      "to": [
+        3.8,
+        22.0,
+        -1.3
+      ],
+      "size": [
+        3,
+        8,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        2.3,
+        18.0,
+        -1.8
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        82,
+        30
+      ],
+      "uv_island_bbox": [
+        82,
+        30,
+        90,
+        39
+      ],
+      "faces": {
+        "up": [
+          83,
+          30,
+          86,
+          31
+        ],
+        "down": [
+          86,
+          30,
+          89,
+          31
+        ],
+        "east": [
+          82,
+          31,
+          83,
+          39
+        ],
+        "north": [
+          83,
+          31,
+          86,
+          39
+        ],
+        "west": [
+          86,
+          31,
+          87,
+          39
+        ],
+        "south": [
+          87,
+          31,
+          90,
+          39
+        ]
+      },
+      "note": "Right front work-vest panel (3x8x1; Y=14..22 clears head bow & waist/legs)"
+    },
+    {
+      "name": "vest_front_left",
+      "uuid": "e10a401a-719f-5e71-9fa1-a8697d0c918c",
+      "group_path": [
+        "root",
+        "body",
+        "vest_details"
+      ],
+      "immediate_group": "vest_details",
+      "quadrant": "TR",
+      "from": [
+        -3.8,
+        14.0,
+        -2.3
+      ],
+      "to": [
+        -0.8,
+        22.0,
+        -1.3
+      ],
+      "size": [
+        3,
+        8,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -2.3,
+        18.0,
+        -1.8
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        92,
+        30
+      ],
+      "uv_island_bbox": [
+        92,
+        30,
+        100,
+        39
+      ],
+      "faces": {
+        "up": [
+          93,
+          30,
+          96,
+          31
+        ],
+        "down": [
+          96,
+          30,
+          99,
+          31
+        ],
+        "east": [
+          92,
+          31,
+          93,
+          39
+        ],
+        "north": [
+          93,
+          31,
+          96,
+          39
+        ],
+        "west": [
+          96,
+          31,
+          97,
+          39
+        ],
+        "south": [
+          97,
+          31,
+          100,
+          39
+        ]
+      },
+      "note": "Left front work-vest panel (3x8x1; Y=14..22 clears head bow & waist/legs)"
+    },
+    {
+      "name": "vest_pocket_right",
+      "uuid": "2fba0354-b10e-553b-955d-e9fd44fb4ded",
+      "group_path": [
+        "root",
+        "body",
+        "vest_details"
+      ],
+      "immediate_group": "vest_details",
+      "quadrant": "TR",
+      "from": [
+        0.8,
+        14.8,
+        -2.6
+      ],
+      "to": [
+        2.8,
+        17.8,
+        -1.6
+      ],
+      "size": [
+        2,
+        3,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        1.8,
+        16.3,
+        -2.1
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        102,
+        30
+      ],
+      "uv_island_bbox": [
+        102,
+        30,
+        108,
+        34
+      ],
+      "faces": {
+        "up": [
+          103,
+          30,
+          105,
+          31
+        ],
+        "down": [
+          105,
+          30,
+          107,
+          31
+        ],
+        "east": [
+          102,
+          31,
+          103,
+          34
+        ],
+        "north": [
+          103,
+          31,
+          105,
+          34
+        ],
+        "west": [
+          105,
+          31,
+          106,
+          34
+        ],
+        "south": [
+          106,
+          31,
+          108,
+          34
+        ]
+      },
+      "note": "Inboard lower-right canvas pocket (X=0.8..2.8 strictly clears backpack strap X>=3.05)"
+    },
+    {
+      "name": "vest_pocket_left",
+      "uuid": "704aaa65-21be-51fd-8ba3-b18e2d9f359c",
+      "group_path": [
+        "root",
+        "body",
+        "vest_details"
+      ],
+      "immediate_group": "vest_details",
+      "quadrant": "TR",
+      "from": [
+        -2.8,
+        17.8,
+        -2.6
+      ],
+      "to": [
+        -0.8,
+        20.8,
+        -1.6
+      ],
+      "size": [
+        2,
+        3,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -1.8,
+        19.3,
+        -2.1
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        110,
+        30
+      ],
+      "uv_island_bbox": [
+        110,
+        30,
+        116,
+        34
+      ],
+      "faces": {
+        "up": [
+          111,
+          30,
+          113,
+          31
+        ],
+        "down": [
+          113,
+          30,
+          115,
+          31
+        ],
+        "east": [
+          110,
+          31,
+          111,
+          34
+        ],
+        "north": [
+          111,
+          31,
+          113,
+          34
+        ],
+        "west": [
+          113,
+          31,
+          114,
+          34
+        ],
+        "south": [
+          114,
+          31,
+          116,
+          34
+        ]
+      },
+      "note": "Inboard upper-left chest pocket (X=-2.8..-0.8 strictly clears backpack strap X<=-3.05)"
+    },
+    {
+      "name": "vest_collar_right",
+      "uuid": "32ae9dea-30bd-5e86-b666-584ed131724c",
+      "group_path": [
+        "root",
+        "body",
+        "vest_details"
+      ],
+      "immediate_group": "vest_details",
+      "quadrant": "TR",
+      "from": [
+        0.8,
+        21.3,
+        -2.35
+      ],
+      "to": [
+        2.8,
+        22.3,
+        -1.35
+      ],
+      "size": [
+        2,
+        1,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        1.8,
+        21.8,
+        -1.85
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        102,
+        36
+      ],
+      "uv_island_bbox": [
+        102,
+        36,
+        108,
+        38
+      ],
+      "faces": {
+        "up": [
+          103,
+          36,
+          105,
+          37
+        ],
+        "down": [
+          105,
+          36,
+          107,
+          37
+        ],
+        "east": [
+          102,
+          37,
+          103,
+          38
+        ],
+        "north": [
+          103,
+          37,
+          105,
+          38
+        ],
+        "west": [
+          105,
+          37,
+          106,
+          38
+        ],
+        "south": [
+          106,
+          37,
+          108,
+          38
+        ]
+      },
+      "note": "Right work-vest lapel trim (X=0.8..2.8, Y=21.3..22.3 clears head pitch & straps)"
+    },
+    {
+      "name": "vest_collar_left",
+      "uuid": "2688f2f3-aae2-56d0-9853-61762e7490cc",
+      "group_path": [
+        "root",
+        "body",
+        "vest_details"
+      ],
+      "immediate_group": "vest_details",
+      "quadrant": "TR",
+      "from": [
+        -2.8,
+        21.3,
+        -2.35
+      ],
+      "to": [
+        -0.8,
+        22.3,
+        -1.35
+      ],
+      "size": [
+        2,
+        1,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -1.8,
+        21.8,
+        -1.85
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        110,
+        36
+      ],
+      "uv_island_bbox": [
+        110,
+        36,
+        116,
+        38
+      ],
+      "faces": {
+        "up": [
+          111,
+          36,
+          113,
+          37
+        ],
+        "down": [
+          113,
+          36,
+          115,
+          37
+        ],
+        "east": [
+          110,
+          37,
+          111,
+          38
+        ],
+        "north": [
+          111,
+          37,
+          113,
+          38
+        ],
+        "west": [
+          113,
+          37,
+          114,
+          38
+        ],
+        "south": [
+          114,
+          37,
+          116,
+          38
+        ]
+      },
+      "note": "Left work-vest lapel trim (X=-2.8..-0.8, Y=21.3..22.3 clears head pitch & straps)"
+    },
+    {
+      "name": "bp_main_pack",
+      "uuid": "754f0d66-93d9-5081-a607-af4bbabba5ba",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        -3.0,
+        13.2,
+        2.25
+      ],
+      "to": [
+        3.0,
+        21.2,
+        6.25
+      ],
+      "size": [
+        6,
+        8,
+        4
+      ],
+      "inflate": 0.0,
+      "origin": [
+        0.0,
+        17.2,
+        4.25
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        0,
+        64
+      ],
+      "uv_island_bbox": [
+        0,
+        64,
+        20,
+        76
+      ],
+      "faces": {
+        "up": [
+          4,
+          64,
+          10,
+          68
+        ],
+        "down": [
+          10,
+          64,
+          16,
+          68
+        ],
+        "east": [
+          0,
+          68,
+          4,
+          76
+        ],
+        "north": [
+          4,
+          68,
+          10,
+          76
+        ],
+        "west": [
+          10,
+          68,
+          14,
+          76
+        ],
+        "south": [
+          14,
+          68,
+          20,
+          76
+        ]
+      },
+      "note": "Oversized waxed-canvas main pack (6x8x4; Y=13.2..21.2 clears legs; Z=2.25 hugs vest back)"
+    },
+    {
+      "name": "bp_top_flap",
+      "uuid": "f2e8361f-cac1-5dc5-8151-0e681885020e",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        -3.5,
+        19.3,
+        2.4
+      ],
+      "to": [
+        3.5,
+        21.3,
+        6.4
+      ],
+      "size": [
+        7,
+        2,
+        4
+      ],
+      "inflate": 0.15,
+      "origin": [
+        0.0,
+        20.3,
+        4.4
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        26,
+        64
+      ],
+      "uv_island_bbox": [
+        26,
+        64,
+        48,
+        70
+      ],
+      "faces": {
+        "up": [
+          30,
+          64,
+          37,
+          68
+        ],
+        "down": [
+          37,
+          64,
+          44,
+          68
+        ],
+        "east": [
+          26,
+          68,
+          30,
+          70
+        ],
+        "north": [
+          30,
+          68,
+          37,
+          70
+        ],
+        "west": [
+          37,
+          68,
+          41,
+          70
+        ],
+        "south": [
+          41,
+          68,
+          48,
+          70
+        ]
+      },
+      "note": "Overhanging canvas top lid (7x2x4, X=+/-3.65 clears arm swing, top Y=21.45 clears hair at +/-35 deg)"
+    },
+    {
+      "name": "bp_side_pouch_r",
+      "uuid": "0071e829-d19d-5967-9c22-fb4f64c3ce28",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        2.95,
+        14.0,
+        3.3
+      ],
+      "to": [
+        3.95,
+        18.0,
+        6.3
+      ],
+      "size": [
+        1,
+        4,
+        3
+      ],
+      "inflate": 0.0,
+      "origin": [
+        3.45,
+        16.0,
+        4.8
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        52,
+        64
+      ],
+      "uv_island_bbox": [
+        52,
+        64,
+        60,
+        71
+      ],
+      "faces": {
+        "up": [
+          55,
+          64,
+          56,
+          67
+        ],
+        "down": [
+          56,
+          64,
+          57,
+          67
+        ],
+        "east": [
+          52,
+          67,
+          55,
+          71
+        ],
+        "north": [
+          55,
+          67,
+          56,
+          71
+        ],
+        "west": [
+          56,
+          67,
+          59,
+          71
+        ],
+        "south": [
+          59,
+          67,
+          60,
+          71
+        ]
+      },
+      "note": "Right-side tool pouch (X=2.95..3.95 strictly clears arm back-swing -40 deg)"
+    },
+    {
+      "name": "bp_front_pocket",
+      "uuid": "c3eb8092-b2d9-5183-8449-1bd8d8caca71",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        -2.5,
+        14.0,
+        5.9
+      ],
+      "to": [
+        2.5,
+        18.0,
+        6.9
+      ],
+      "size": [
+        5,
+        4,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        0.0,
+        16.0,
+        6.4
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        26,
+        71
+      ],
+      "uv_island_bbox": [
+        26,
+        71,
+        38,
+        76
+      ],
+      "faces": {
+        "up": [
+          27,
+          71,
+          32,
+          72
+        ],
+        "down": [
+          32,
+          71,
+          37,
+          72
+        ],
+        "east": [
+          26,
+          72,
+          27,
+          76
+        ],
+        "north": [
+          27,
+          72,
+          32,
+          76
+        ],
+        "west": [
+          32,
+          72,
+          33,
+          76
+        ],
+        "south": [
+          33,
+          72,
+          38,
+          76
+        ]
+      },
+      "note": "Outer back flat blueprint/spare-parts pocket (5x4x1) adding stepped back depth"
+    },
+    {
+      "name": "bp_flap_strap_r",
+      "uuid": "1fd2f69f-887a-5ca9-a5a3-34b4c9f3135a",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        1.2,
+        18.3,
+        5.95
+      ],
+      "to": [
+        2.2,
+        20.3,
+        6.95
+      ],
+      "size": [
+        1,
+        2,
+        1
+      ],
+      "inflate": -0.2,
+      "origin": [
+        1.7,
+        19.3,
+        6.45
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        42,
+        71
+      ],
+      "uv_island_bbox": [
+        42,
+        71,
+        46,
+        74
+      ],
+      "faces": {
+        "up": [
+          43,
+          71,
+          44,
+          72
+        ],
+        "down": [
+          44,
+          71,
+          45,
+          72
+        ],
+        "east": [
+          42,
+          72,
+          43,
+          74
+        ],
+        "north": [
+          43,
+          72,
+          44,
+          74
+        ],
+        "west": [
+          44,
+          72,
+          45,
+          74
+        ],
+        "south": [
+          45,
+          72,
+          46,
+          74
+        ]
+      },
+      "note": "Right leather buckle closure strap on top flap"
+    },
+    {
+      "name": "bp_flap_strap_l",
+      "uuid": "5e1bf9a3-d191-55a5-8297-c2d9c01f13bb",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        -2.2,
+        18.3,
+        5.95
+      ],
+      "to": [
+        -1.2,
+        20.3,
+        6.95
+      ],
+      "size": [
+        1,
+        2,
+        1
+      ],
+      "inflate": -0.2,
+      "origin": [
+        -1.7,
+        19.3,
+        6.45
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        47,
+        71
+      ],
+      "uv_island_bbox": [
+        47,
+        71,
+        51,
+        74
+      ],
+      "faces": {
+        "up": [
+          48,
+          71,
+          49,
+          72
+        ],
+        "down": [
+          49,
+          71,
+          50,
+          72
+        ],
+        "east": [
+          47,
+          72,
+          48,
+          74
+        ],
+        "north": [
+          48,
+          72,
+          49,
+          74
+        ],
+        "west": [
+          49,
+          72,
+          50,
+          74
+        ],
+        "south": [
+          50,
+          72,
+          51,
+          74
+        ]
+      },
+      "note": "Left leather buckle closure strap on top flap"
+    },
+    {
+      "name": "bp_bedroll",
+      "uuid": "2fd5459c-d4ea-5892-97a2-5e098f281a4a",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        -4.0,
+        11.5,
+        3.9
+      ],
+      "to": [
+        4.0,
+        13.5,
+        5.9
+      ],
+      "size": [
+        8,
+        2,
+        2
+      ],
+      "inflate": -0.15,
+      "origin": [
+        0.0,
+        12.5,
+        4.9
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        0,
+        78
+      ],
+      "uv_island_bbox": [
+        0,
+        78,
+        20,
+        82
+      ],
+      "faces": {
+        "up": [
+          2,
+          78,
+          10,
+          80
+        ],
+        "down": [
+          10,
+          78,
+          18,
+          80
+        ],
+        "east": [
+          0,
+          80,
+          2,
+          82
+        ],
+        "north": [
+          2,
+          80,
+          10,
+          82
+        ],
+        "west": [
+          10,
+          80,
+          12,
+          82
+        ],
+        "south": [
+          12,
+          80,
+          20,
+          82
+        ]
+      },
+      "note": "Rolled canvas tarp strapped under pack (8x2x2, X=+/-3.85, Y=11.65..13.35, Z=4.05..5.75; 0.000u leg clip even at 45 deg sprint)"
+    },
+    {
+      "name": "bp_side_pouch_l",
+      "uuid": "e08af019-7456-5222-94ef-80b26420aa40",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        -3.95,
+        14.0,
+        3.3
+      ],
+      "to": [
+        -2.95,
+        18.0,
+        6.3
+      ],
+      "size": [
+        1,
+        4,
+        3
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -3.45,
+        16.0,
+        4.8
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        24,
+        78
+      ],
+      "uv_island_bbox": [
+        24,
+        78,
+        32,
+        85
+      ],
+      "faces": {
+        "up": [
+          27,
+          78,
+          28,
+          81
+        ],
+        "down": [
+          28,
+          78,
+          29,
+          81
+        ],
+        "east": [
+          24,
+          81,
+          27,
+          85
+        ],
+        "north": [
+          27,
+          81,
+          28,
+          85
+        ],
+        "west": [
+          28,
+          81,
+          31,
+          85
+        ],
+        "south": [
+          31,
+          81,
+          32,
+          85
+        ]
+      },
+      "note": "Left-side canteen/tool pouch (X=-3.95..-2.95 strictly clears arm back-swing -40 deg)"
+    },
+    {
+      "name": "bp_strap_right_top",
+      "uuid": "b6d1d2e5-76a5-5801-a624-ce60a14d2e3d",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        2.65,
+        21.75,
+        -2.95
+      ],
+      "to": [
+        3.65,
+        22.75,
+        3.05
+      ],
+      "size": [
+        1,
+        1,
+        6
+      ],
+      "inflate": -0.3,
+      "origin": [
+        3.15,
+        22.25,
+        0.05
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        34,
+        78
+      ],
+      "uv_island_bbox": [
+        34,
+        78,
+        48,
+        85
+      ],
+      "faces": {
+        "up": [
+          40,
+          78,
+          41,
+          84
+        ],
+        "down": [
+          41,
+          78,
+          42,
+          84
+        ],
+        "east": [
+          34,
+          84,
+          40,
+          85
+        ],
+        "north": [
+          40,
+          84,
+          41,
+          85
+        ],
+        "west": [
+          41,
+          84,
+          47,
+          85
+        ],
+        "south": [
+          47,
+          84,
+          48,
+          85
+        ]
+      },
+      "note": "Right shoulder-yoke harness bridge (1x1x6, X=2.95..3.35, Y=22.05..22.45, Z=-2.65..2.75; 0.000u head pitch/yaw clip)"
+    },
+    {
+      "name": "bp_strap_left_top",
+      "uuid": "7ebfaaf1-de92-506b-8fe3-d48c652456ea",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        -3.65,
+        21.75,
+        -2.95
+      ],
+      "to": [
+        -2.65,
+        22.75,
+        3.05
+      ],
+      "size": [
+        1,
+        1,
+        6
+      ],
+      "inflate": -0.3,
+      "origin": [
+        -3.15,
+        22.25,
+        0.05
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        48,
+        78
+      ],
+      "uv_island_bbox": [
+        48,
+        78,
+        62,
+        85
+      ],
+      "faces": {
+        "up": [
+          54,
+          78,
+          55,
+          84
+        ],
+        "down": [
+          55,
+          78,
+          56,
+          84
+        ],
+        "east": [
+          48,
+          84,
+          54,
+          85
+        ],
+        "north": [
+          54,
+          84,
+          55,
+          85
+        ],
+        "west": [
+          55,
+          84,
+          61,
+          85
+        ],
+        "south": [
+          61,
+          84,
+          62,
+          85
+        ]
+      },
+      "note": "Left shoulder-yoke harness bridge (1x1x6, X=-3.35..-2.95, Y=22.05..22.45, Z=-2.65..2.75; 0.000u head pitch/yaw clip)"
+    },
+    {
+      "name": "bp_strap_right_front",
+      "uuid": "3eb08927-ed34-5b59-ac76-9e0fc4a17f4e",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        2.65,
+        13.75,
+        -3.0
+      ],
+      "to": [
+        3.65,
+        22.75,
+        -2.0
+      ],
+      "size": [
+        1,
+        9,
+        1
+      ],
+      "inflate": -0.3,
+      "origin": [
+        3.15,
+        18.25,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        0,
+        87
+      ],
+      "uv_island_bbox": [
+        0,
+        87,
+        4,
+        97
+      ],
+      "faces": {
+        "up": [
+          1,
+          87,
+          2,
+          88
+        ],
+        "down": [
+          2,
+          87,
+          3,
+          88
+        ],
+        "east": [
+          0,
+          88,
+          1,
+          97
+        ],
+        "north": [
+          1,
+          88,
+          2,
+          97
+        ],
+        "west": [
+          2,
+          88,
+          3,
+          97
+        ],
+        "south": [
+          3,
+          88,
+          4,
+          97
+        ]
+      },
+      "note": "Right front leather strap (1x9x1, X=2.95..3.35, Y=14.05..22.45, Z=-2.70..-2.30; flush on vest, clear of pockets & head)"
+    },
+    {
+      "name": "bp_strap_left_front",
+      "uuid": "ea5c3ca2-8cdd-5bc2-bce1-411b3e9f5243",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        -3.65,
+        13.75,
+        -3.0
+      ],
+      "to": [
+        -2.65,
+        22.75,
+        -2.0
+      ],
+      "size": [
+        1,
+        9,
+        1
+      ],
+      "inflate": -0.3,
+      "origin": [
+        -3.15,
+        18.25,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        6,
+        87
+      ],
+      "uv_island_bbox": [
+        6,
+        87,
+        10,
+        97
+      ],
+      "faces": {
+        "up": [
+          7,
+          87,
+          8,
+          88
+        ],
+        "down": [
+          8,
+          87,
+          9,
+          88
+        ],
+        "east": [
+          6,
+          88,
+          7,
+          97
+        ],
+        "north": [
+          7,
+          88,
+          8,
+          97
+        ],
+        "west": [
+          8,
+          88,
+          9,
+          97
+        ],
+        "south": [
+          9,
+          88,
+          10,
+          97
+        ]
+      },
+      "note": "Left front leather strap (1x9x1, X=-3.35..-2.95, Y=14.05..22.45, Z=-2.70..-2.30; flush on vest, clear of pockets & head)"
+    },
+    {
+      "name": "bp_tool_tube_r",
+      "uuid": "178efb57-92a9-5235-a931-f485f5587f6b",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        2.6,
+        17.8,
+        6.0
+      ],
+      "to": [
+        3.6,
+        21.8,
+        7.0
+      ],
+      "size": [
+        1,
+        4,
+        1
+      ],
+      "inflate": 0.05,
+      "origin": [
+        3.1,
+        19.8,
+        6.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        12,
+        87
+      ],
+      "uv_island_bbox": [
+        12,
+        87,
+        16,
+        92
+      ],
+      "faces": {
+        "up": [
+          13,
+          87,
+          14,
+          88
+        ],
+        "down": [
+          14,
+          87,
+          15,
+          88
+        ],
+        "east": [
+          12,
+          88,
+          13,
+          92
+        ],
+        "north": [
+          13,
+          88,
+          14,
+          92
+        ],
+        "west": [
+          14,
+          88,
+          15,
+          92
+        ],
+        "south": [
+          15,
+          88,
+          16,
+          92
+        ]
+      },
+      "note": "Leather outer-back holster sleeve angled at right corner of pack (X<=3.65 clears arm swing)"
+    },
+    {
+      "name": "bp_rod_upper",
+      "uuid": "105cb4f6-cc29-5756-91ff-7fece8ee4d65",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        2.6,
+        21.5,
+        6.0
+      ],
+      "to": [
+        3.6,
+        27.5,
+        7.0
+      ],
+      "size": [
+        1,
+        6,
+        1
+      ],
+      "inflate": -0.15,
+      "origin": [
+        3.1,
+        21.6,
+        6.5
+      ],
+      "rotation": [
+        12.0,
+        0.0,
+        -32.0
+      ],
+      "uv_offset": [
+        18,
+        87
+      ],
+      "uv_island_bbox": [
+        18,
+        87,
+        22,
+        94
+      ],
+      "faces": {
+        "up": [
+          19,
+          87,
+          20,
+          88
+        ],
+        "down": [
+          20,
+          87,
+          21,
+          88
+        ],
+        "east": [
+          18,
+          88,
+          19,
+          94
+        ],
+        "north": [
+          19,
+          88,
+          20,
+          94
+        ],
+        "west": [
+          20,
+          88,
+          21,
+          94
+        ],
+        "south": [
+          21,
+          88,
+          22,
+          94
+        ]
+      },
+      "note": "Diagonal brass/iron surveying rod (1x6x1; tip X~6.0, Y~26.3 breaks dead-back silhouette outside head/shoulder with 0.000u clip across all poses)"
+    },
+    {
+      "name": "bp_strap_right_back",
+      "uuid": "12ddff93-715a-53a2-9e31-d6b74c1baa80",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        2.65,
+        19.75,
+        1.95
+      ],
+      "to": [
+        3.65,
+        22.75,
+        2.95
+      ],
+      "size": [
+        1,
+        3,
+        1
+      ],
+      "inflate": -0.3,
+      "origin": [
+        3.15,
+        21.25,
+        2.45
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        24,
+        87
+      ],
+      "uv_island_bbox": [
+        24,
+        87,
+        28,
+        91
+      ],
+      "faces": {
+        "up": [
+          25,
+          87,
+          26,
+          88
+        ],
+        "down": [
+          26,
+          87,
+          27,
+          88
+        ],
+        "east": [
+          24,
+          88,
+          25,
+          91
+        ],
+        "north": [
+          25,
+          88,
+          26,
+          91
+        ],
+        "west": [
+          26,
+          88,
+          27,
+          91
+        ],
+        "south": [
+          27,
+          88,
+          28,
+          91
+        ]
+      },
+      "note": "Right back strap connector (1x3x1) joining harness solidly into bp_top_flap & bp_main_pack (gap=0.000u)"
+    },
+    {
+      "name": "bp_strap_left_back",
+      "uuid": "0d6088c8-b5ed-527a-8e52-54e4d542ff72",
+      "group_path": [
+        "root",
+        "body",
+        "backpack"
+      ],
+      "immediate_group": "backpack",
+      "quadrant": "BL",
+      "from": [
+        -3.65,
+        19.75,
+        1.95
+      ],
+      "to": [
+        -2.65,
+        22.75,
+        2.95
+      ],
+      "size": [
+        1,
+        3,
+        1
+      ],
+      "inflate": -0.3,
+      "origin": [
+        -3.15,
+        21.25,
+        2.45
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        30,
+        87
+      ],
+      "uv_island_bbox": [
+        30,
+        87,
+        34,
+        91
+      ],
+      "faces": {
+        "up": [
+          31,
+          87,
+          32,
+          88
+        ],
+        "down": [
+          32,
+          87,
+          33,
+          88
+        ],
+        "east": [
+          30,
+          88,
+          31,
+          91
+        ],
+        "north": [
+          31,
+          88,
+          32,
+          91
+        ],
+        "west": [
+          32,
+          88,
+          33,
+          91
+        ],
+        "south": [
+          33,
+          88,
+          34,
+          91
+        ]
+      },
+      "note": "Left back strap connector (1x3x1) joining harness solidly into bp_top_flap & bp_main_pack (gap=0.000u)"
+    },
+    {
+      "name": "hip_belt_buckle",
+      "uuid": "01b652c1-f5be-5748-b1ec-49277241575c",
+      "group_path": [
+        "root",
+        "body",
+        "hip_gear"
+      ],
+      "immediate_group": "hip_gear",
+      "quadrant": "BR",
+      "from": [
+        -1.0,
+        12.9,
+        -2.75
+      ],
+      "to": [
+        1.0,
+        13.9,
+        -1.75
+      ],
+      "size": [
+        2,
+        1,
+        1
+      ],
+      "inflate": -0.25,
+      "origin": [
+        0.0,
+        13.4,
+        -2.25
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        64,
+        74
+      ],
+      "uv_island_bbox": [
+        64,
+        74,
+        70,
+        76
+      ],
+      "faces": {
+        "up": [
+          65,
+          74,
+          67,
+          75
+        ],
+        "down": [
+          67,
+          74,
+          69,
+          75
+        ],
+        "east": [
+          64,
+          75,
+          65,
+          76
+        ],
+        "north": [
+          65,
+          75,
+          67,
+          76
+        ],
+        "west": [
+          67,
+          75,
+          68,
+          76
+        ],
+        "south": [
+          68,
+          75,
+          70,
+          76
+        ]
+      },
+      "note": "Brass belt buckle at waist (X=-0.75..0.75, Y=13.15..13.65, Z=-2.50..-2.00; 0.000u leg & vest overlap)"
+    },
+    {
+      "name": "hip_pouch_front_right",
+      "uuid": "6652d1fc-6a37-5cb7-ae74-94b77f1c404d",
+      "group_path": [
+        "root",
+        "body",
+        "hip_gear"
+      ],
+      "immediate_group": "hip_gear",
+      "quadrant": "BR",
+      "from": [
+        1.0,
+        12.85,
+        -3.05
+      ],
+      "to": [
+        3.0,
+        14.85,
+        -2.05
+      ],
+      "size": [
+        2,
+        2,
+        1
+      ],
+      "inflate": -0.25,
+      "origin": [
+        2.0,
+        13.85,
+        -2.55
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        72,
+        74
+      ],
+      "uv_island_bbox": [
+        72,
+        74,
+        78,
+        77
+      ],
+      "faces": {
+        "up": [
+          73,
+          74,
+          75,
+          75
+        ],
+        "down": [
+          75,
+          74,
+          77,
+          75
+        ],
+        "east": [
+          72,
+          75,
+          73,
+          77
+        ],
+        "north": [
+          73,
+          75,
+          75,
+          77
+        ],
+        "west": [
+          75,
+          75,
+          76,
+          77
+        ],
+        "south": [
+          76,
+          75,
+          78,
+          77
+        ]
+      },
+      "note": "Compact front-right leather fastener pouch (X=1.25..2.75, Y=13.10..14.60, Z=-2.80..-2.30; clear of strap, pocket, and leg)"
+    },
+    {
+      "name": "hip_caliper_case_left",
+      "uuid": "cb77751c-b814-5ebd-9417-cdea85daeec4",
+      "group_path": [
+        "root",
+        "body",
+        "hip_gear"
+      ],
+      "immediate_group": "hip_gear",
+      "quadrant": "BR",
+      "from": [
+        -2.95,
+        12.85,
+        -3.05
+      ],
+      "to": [
+        -1.95,
+        14.85,
+        -2.05
+      ],
+      "size": [
+        1,
+        2,
+        1
+      ],
+      "inflate": -0.25,
+      "origin": [
+        -2.45,
+        13.85,
+        -2.55
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        80,
+        74
+      ],
+      "uv_island_bbox": [
+        80,
+        74,
+        84,
+        77
+      ],
+      "faces": {
+        "up": [
+          81,
+          74,
+          82,
+          75
+        ],
+        "down": [
+          82,
+          74,
+          83,
+          75
+        ],
+        "east": [
+          80,
+          75,
+          81,
+          77
+        ],
+        "north": [
+          81,
+          75,
+          82,
+          77
+        ],
+        "west": [
+          82,
+          75,
+          83,
+          77
+        ],
+        "south": [
+          83,
+          75,
+          84,
+          77
+        ]
+      },
+      "note": "Slim front-left leather tool sheath (X=-2.70..-2.20, Y=13.10..14.60, Z=-2.80..-2.30; clear of strap, pocket, and leg)"
+    },
+    {
+      "name": "right_arm_base",
+      "uuid": "621e2fd1-f21e-51a6-85be-76fafd457e7a",
+      "group_path": [
+        "root",
+        "right_arm"
+      ],
+      "immediate_group": "right_arm",
+      "quadrant": "TL",
+      "from": [
+        4.0,
+        12.0,
+        -2.0
+      ],
+      "to": [
+        7.0,
+        24.0,
+        2.0
+      ],
+      "size": [
+        3,
+        12,
+        4
+      ],
+      "inflate": 0.0,
+      "origin": [
+        5.0,
+        22.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        40,
+        16
+      ],
+      "uv_island_bbox": [
+        40,
+        16,
+        54,
+        32
+      ],
+      "faces": {
+        "up": [
+          44,
+          16,
+          47,
+          20
+        ],
+        "down": [
+          47,
+          16,
+          50,
+          20
+        ],
+        "east": [
+          40,
+          20,
+          44,
+          32
+        ],
+        "north": [
+          44,
+          20,
+          47,
+          32
+        ],
+        "west": [
+          47,
+          20,
+          51,
+          32
+        ],
+        "south": [
+          51,
+          20,
+          54,
+          32
+        ]
+      },
+      "note": "Core slim 3x12x4 right arm (vanilla slim UV [40,16]); upper rolled sleeve, lower oiled forearm/hand"
+    },
+    {
+      "name": "right_sleeve_cuff_ring",
+      "uuid": "26dc2ac7-f0da-5587-91d4-4987045054db",
+      "group_path": [
+        "root",
+        "right_arm",
+        "right_sleeve_cuff"
+      ],
+      "immediate_group": "right_sleeve_cuff",
+      "quadrant": "TR",
+      "from": [
+        4.25,
+        16.6,
+        -2.0
+      ],
+      "to": [
+        7.25,
+        18.6,
+        2.0
+      ],
+      "size": [
+        3,
+        2,
+        4
+      ],
+      "inflate": 0.2,
+      "origin": [
+        5.75,
+        17.6,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        64,
+        44
+      ],
+      "uv_island_bbox": [
+        64,
+        44,
+        78,
+        50
+      ],
+      "faces": {
+        "up": [
+          68,
+          44,
+          71,
+          48
+        ],
+        "down": [
+          71,
+          44,
+          74,
+          48
+        ],
+        "east": [
+          64,
+          48,
+          68,
+          50
+        ],
+        "north": [
+          68,
+          48,
+          71,
+          50
+        ],
+        "west": [
+          71,
+          48,
+          75,
+          50
+        ],
+        "south": [
+          75,
+          48,
+          78,
+          50
+        ]
+      },
+      "note": "Rolled-up right work-shirt sleeve ring around mid-forearm (0.05u clear of torso; lower forearm oiled)"
+    },
+    {
+      "name": "wrench_handle",
+      "uuid": "0bcf7923-4780-560f-9c3f-df91135cd083",
+      "group_path": [
+        "root",
+        "right_arm",
+        "prop_wrench"
+      ],
+      "immediate_group": "prop_wrench",
+      "quadrant": "BR",
+      "from": [
+        5.0,
+        12.1,
+        -4.2
+      ],
+      "to": [
+        6.0,
+        13.1,
+        0.8
+      ],
+      "size": [
+        1,
+        1,
+        5
+      ],
+      "inflate": -0.2,
+      "origin": [
+        5.5,
+        12.6,
+        -1.7
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        80,
+        64
+      ],
+      "uv_island_bbox": [
+        80,
+        64,
+        92,
+        70
+      ],
+      "faces": {
+        "up": [
+          85,
+          64,
+          86,
+          69
+        ],
+        "down": [
+          86,
+          64,
+          87,
+          69
+        ],
+        "east": [
+          80,
+          69,
+          85,
+          70
+        ],
+        "north": [
+          85,
+          69,
+          86,
+          70
+        ],
+        "west": [
+          86,
+          69,
+          91,
+          70
+        ],
+        "south": [
+          91,
+          69,
+          92,
+          70
+        ]
+      },
+      "note": "Forged iron/brass wrench shaft (1x1x5) angled naturally downward in right hand"
+    },
+    {
+      "name": "wrench_collar",
+      "uuid": "2cd55443-31d9-556c-821b-256a82d02013",
+      "group_path": [
+        "root",
+        "right_arm",
+        "prop_wrench"
+      ],
+      "immediate_group": "prop_wrench",
+      "quadrant": "BR",
+      "from": [
+        5.0,
+        11.6,
+        -4.6
+      ],
+      "to": [
+        6.0,
+        13.6,
+        -3.6
+      ],
+      "size": [
+        1,
+        2,
+        1
+      ],
+      "inflate": -0.1,
+      "origin": [
+        5.5,
+        12.6,
+        -4.1
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        96,
+        64
+      ],
+      "uv_island_bbox": [
+        96,
+        64,
+        100,
+        67
+      ],
+      "faces": {
+        "up": [
+          97,
+          64,
+          98,
+          65
+        ],
+        "down": [
+          98,
+          64,
+          99,
+          65
+        ],
+        "east": [
+          96,
+          65,
+          97,
+          67
+        ],
+        "north": [
+          97,
+          65,
+          98,
+          67
+        ],
+        "west": [
+          98,
+          65,
+          99,
+          67
+        ],
+        "south": [
+          99,
+          65,
+          100,
+          67
+        ]
+      },
+      "note": "Adjustable spanner neck/throat collar joining shaft and jaws"
+    },
+    {
+      "name": "wrench_jaw_upper",
+      "uuid": "d69da683-1641-5342-934e-47235e30c954",
+      "group_path": [
+        "root",
+        "right_arm",
+        "prop_wrench"
+      ],
+      "immediate_group": "prop_wrench",
+      "quadrant": "BR",
+      "from": [
+        5.0,
+        12.7,
+        -5.8
+      ],
+      "to": [
+        6.0,
+        13.7,
+        -3.8
+      ],
+      "size": [
+        1,
+        1,
+        2
+      ],
+      "inflate": -0.15,
+      "origin": [
+        5.5,
+        13.2,
+        -4.8
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        102,
+        64
+      ],
+      "uv_island_bbox": [
+        102,
+        64,
+        108,
+        67
+      ],
+      "faces": {
+        "up": [
+          104,
+          64,
+          105,
+          66
+        ],
+        "down": [
+          105,
+          64,
+          106,
+          66
+        ],
+        "east": [
+          102,
+          66,
+          104,
+          67
+        ],
+        "north": [
+          104,
+          66,
+          105,
+          67
+        ],
+        "west": [
+          105,
+          66,
+          107,
+          67
+        ],
+        "south": [
+          107,
+          66,
+          108,
+          67
+        ]
+      },
+      "note": "Upper open-end spanner jaw forming C-head profile"
+    },
+    {
+      "name": "wrench_jaw_lower",
+      "uuid": "91f88b14-e5d3-5b25-8b51-8ce1dcacc91d",
+      "group_path": [
+        "root",
+        "right_arm",
+        "prop_wrench"
+      ],
+      "immediate_group": "prop_wrench",
+      "quadrant": "BR",
+      "from": [
+        5.0,
+        11.5,
+        -5.8
+      ],
+      "to": [
+        6.0,
+        12.5,
+        -3.8
+      ],
+      "size": [
+        1,
+        1,
+        2
+      ],
+      "inflate": -0.15,
+      "origin": [
+        5.5,
+        12.0,
+        -4.8
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        102,
+        68
+      ],
+      "uv_island_bbox": [
+        102,
+        68,
+        108,
+        71
+      ],
+      "faces": {
+        "up": [
+          104,
+          68,
+          105,
+          70
+        ],
+        "down": [
+          105,
+          68,
+          106,
+          70
+        ],
+        "east": [
+          102,
+          70,
+          104,
+          71
+        ],
+        "north": [
+          104,
+          70,
+          105,
+          71
+        ],
+        "west": [
+          105,
+          70,
+          107,
+          71
+        ],
+        "south": [
+          107,
+          70,
+          108,
+          71
+        ]
+      },
+      "note": "Lower open-end spanner jaw forming C-head profile"
+    },
+    {
+      "name": "left_arm_base",
+      "uuid": "0099ada9-52c7-5f43-b4d6-acc602f9cf3f",
+      "group_path": [
+        "root",
+        "left_arm"
+      ],
+      "immediate_group": "left_arm",
+      "quadrant": "TL",
+      "from": [
+        -7.0,
+        12.0,
+        -2.0
+      ],
+      "to": [
+        -4.0,
+        24.0,
+        2.0
+      ],
+      "size": [
+        3,
+        12,
+        4
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -5.0,
+        22.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        32,
+        48
+      ],
+      "uv_island_bbox": [
+        32,
+        48,
+        46,
+        64
+      ],
+      "faces": {
+        "up": [
+          36,
+          48,
+          39,
+          52
+        ],
+        "down": [
+          39,
+          48,
+          42,
+          52
+        ],
+        "east": [
+          32,
+          52,
+          36,
+          64
+        ],
+        "north": [
+          36,
+          52,
+          39,
+          64
+        ],
+        "west": [
+          39,
+          52,
+          43,
+          64
+        ],
+        "south": [
+          43,
+          52,
+          46,
+          64
+        ]
+      },
+      "note": "Core slim 3x12x4 left arm (vanilla slim UV [32,48]); upper rolled sleeve, lower oiled forearm/hand"
+    },
+    {
+      "name": "left_sleeve_cuff_ring",
+      "uuid": "cbf0ac6b-7c03-52d6-b7c1-fe2d503c9993",
+      "group_path": [
+        "root",
+        "left_arm",
+        "left_sleeve_cuff"
+      ],
+      "immediate_group": "left_sleeve_cuff",
+      "quadrant": "TR",
+      "from": [
+        -7.25,
+        16.6,
+        -2.0
+      ],
+      "to": [
+        -4.25,
+        18.6,
+        2.0
+      ],
+      "size": [
+        3,
+        2,
+        4
+      ],
+      "inflate": 0.2,
+      "origin": [
+        -5.75,
+        17.6,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        80,
+        44
+      ],
+      "uv_island_bbox": [
+        80,
+        44,
+        94,
+        50
+      ],
+      "faces": {
+        "up": [
+          84,
+          44,
+          87,
+          48
+        ],
+        "down": [
+          87,
+          44,
+          90,
+          48
+        ],
+        "east": [
+          80,
+          48,
+          84,
+          50
+        ],
+        "north": [
+          84,
+          48,
+          87,
+          50
+        ],
+        "west": [
+          87,
+          48,
+          91,
+          50
+        ],
+        "south": [
+          91,
+          48,
+          94,
+          50
+        ]
+      },
+      "note": "Rolled-up left work-shirt sleeve ring around mid-forearm (0.05u clear of torso; lower forearm oiled)"
+    },
+    {
+      "name": "manual_body",
+      "uuid": "15b6fc51-6ea8-57b6-9f04-33169aa1a0fd",
+      "group_path": [
+        "root",
+        "left_arm",
+        "prop_field_manual"
+      ],
+      "immediate_group": "prop_field_manual",
+      "quadrant": "BR",
+      "from": [
+        -6.0,
+        11.0,
+        -4.1
+      ],
+      "to": [
+        -5.0,
+        15.0,
+        -1.1
+      ],
+      "size": [
+        1,
+        4,
+        3
+      ],
+      "inflate": 0.1,
+      "origin": [
+        -5.5,
+        13.0,
+        -2.6
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        64,
+        64
+      ],
+      "uv_island_bbox": [
+        64,
+        64,
+        72,
+        71
+      ],
+      "faces": {
+        "up": [
+          67,
+          64,
+          68,
+          67
+        ],
+        "down": [
+          68,
+          64,
+          69,
+          67
+        ],
+        "east": [
+          64,
+          67,
+          67,
+          71
+        ],
+        "north": [
+          67,
+          67,
+          68,
+          71
+        ],
+        "west": [
+          68,
+          67,
+          71,
+          71
+        ],
+        "south": [
+          71,
+          67,
+          72,
+          71
+        ]
+      },
+      "note": "Leather field manual seated snugly in left hand (Y=10.9..15.1, X=-6.1..-4.9 clears body/leg)"
+    },
+    {
+      "name": "manual_tab_top",
+      "uuid": "6636e9ee-d247-5728-9859-146bdb3011f3",
+      "group_path": [
+        "root",
+        "left_arm",
+        "prop_field_manual"
+      ],
+      "immediate_group": "prop_field_manual",
+      "quadrant": "BR",
+      "from": [
+        -6.0,
+        13.8,
+        -4.85
+      ],
+      "to": [
+        -5.0,
+        14.8,
+        -3.85
+      ],
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "inflate": -0.25,
+      "origin": [
+        -5.5,
+        14.3,
+        -4.35
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        74,
+        64
+      ],
+      "uv_island_bbox": [
+        74,
+        64,
+        78,
+        66
+      ],
+      "faces": {
+        "up": [
+          75,
+          64,
+          76,
+          65
+        ],
+        "down": [
+          76,
+          64,
+          77,
+          65
+        ],
+        "east": [
+          74,
+          65,
+          75,
+          66
+        ],
+        "north": [
+          75,
+          65,
+          76,
+          66
+        ],
+        "west": [
+          76,
+          65,
+          77,
+          66
+        ],
+        "south": [
+          77,
+          65,
+          78,
+          66
+        ]
+      },
+      "note": "Top protruding colored classification index tab (terracotta) peeking from -Z page edge"
+    },
+    {
+      "name": "manual_tab_mid",
+      "uuid": "9a490d39-cfd3-5e94-a6c7-f32302e32cb2",
+      "group_path": [
+        "root",
+        "left_arm",
+        "prop_field_manual"
+      ],
+      "immediate_group": "prop_field_manual",
+      "quadrant": "BR",
+      "from": [
+        -6.0,
+        12.6,
+        -4.85
+      ],
+      "to": [
+        -5.0,
+        13.6,
+        -3.85
+      ],
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "inflate": -0.25,
+      "origin": [
+        -5.5,
+        13.1,
+        -4.35
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        74,
+        67
+      ],
+      "uv_island_bbox": [
+        74,
+        67,
+        78,
+        69
+      ],
+      "faces": {
+        "up": [
+          75,
+          67,
+          76,
+          68
+        ],
+        "down": [
+          76,
+          67,
+          77,
+          68
+        ],
+        "east": [
+          74,
+          68,
+          75,
+          69
+        ],
+        "north": [
+          75,
+          68,
+          76,
+          69
+        ],
+        "west": [
+          76,
+          68,
+          77,
+          69
+        ],
+        "south": [
+          77,
+          68,
+          78,
+          69
+        ]
+      },
+      "note": "Middle protruding colored classification index tab (teal) peeking from -Z page edge"
+    },
+    {
+      "name": "manual_tab_low",
+      "uuid": "9f21516b-aeca-5e18-8de8-7ac67999772c",
+      "group_path": [
+        "root",
+        "left_arm",
+        "prop_field_manual"
+      ],
+      "immediate_group": "prop_field_manual",
+      "quadrant": "BR",
+      "from": [
+        -6.0,
+        11.4,
+        -4.85
+      ],
+      "to": [
+        -5.0,
+        12.4,
+        -3.85
+      ],
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "inflate": -0.25,
+      "origin": [
+        -5.5,
+        11.9,
+        -4.35
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        74,
+        70
+      ],
+      "uv_island_bbox": [
+        74,
+        70,
+        78,
+        72
+      ],
+      "faces": {
+        "up": [
+          75,
+          70,
+          76,
+          71
+        ],
+        "down": [
+          76,
+          70,
+          77,
+          71
+        ],
+        "east": [
+          74,
+          71,
+          75,
+          72
+        ],
+        "north": [
+          75,
+          71,
+          76,
+          72
+        ],
+        "west": [
+          76,
+          71,
+          77,
+          72
+        ],
+        "south": [
+          77,
+          71,
+          78,
+          72
+        ]
+      },
+      "note": "Lower protruding colored classification index tab (ochre) peeking from -Z page edge"
+    },
+    {
+      "name": "right_leg_base",
+      "uuid": "b4a265c9-1576-50d1-89b2-6553f818ae79",
+      "group_path": [
+        "root",
+        "right_leg"
+      ],
+      "immediate_group": "right_leg",
+      "quadrant": "TL",
+      "from": [
+        0.0,
+        0.0,
+        -2.0
+      ],
+      "to": [
+        4.0,
+        12.0,
+        2.0
+      ],
+      "size": [
+        4,
+        12,
+        4
+      ],
+      "inflate": 0.0,
+      "origin": [
+        1.9,
+        12.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        0,
+        16
+      ],
+      "uv_island_bbox": [
+        0,
+        16,
+        16,
+        32
+      ],
+      "faces": {
+        "up": [
+          4,
+          16,
+          8,
+          20
+        ],
+        "down": [
+          8,
+          16,
+          12,
+          20
+        ],
+        "east": [
+          0,
+          20,
+          4,
+          32
+        ],
+        "north": [
+          4,
+          20,
+          8,
+          32
+        ],
+        "west": [
+          8,
+          20,
+          12,
+          32
+        ],
+        "south": [
+          12,
+          20,
+          16,
+          32
+        ]
+      },
+      "note": "Core 4x12x4 right leg (vanilla UV [0,16]); rugged work trousers + brown leather boot base"
+    },
+    {
+      "name": "right_boot_cuff_ring",
+      "uuid": "326b3a3a-9a88-5f3f-a283-b7cd6868aaa4",
+      "group_path": [
+        "root",
+        "right_leg",
+        "right_boot_cuff"
+      ],
+      "immediate_group": "right_boot_cuff",
+      "quadrant": "BR",
+      "from": [
+        0.25,
+        3.3,
+        -2.0
+      ],
+      "to": [
+        4.25,
+        5.3,
+        2.0
+      ],
+      "size": [
+        4,
+        2,
+        4
+      ],
+      "inflate": 0.2,
+      "origin": [
+        2.25,
+        4.3,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        64,
+        80
+      ],
+      "uv_island_bbox": [
+        64,
+        80,
+        80,
+        86
+      ],
+      "faces": {
+        "up": [
+          68,
+          80,
+          72,
+          84
+        ],
+        "down": [
+          72,
+          80,
+          76,
+          84
+        ],
+        "east": [
+          64,
+          84,
+          68,
+          86
+        ],
+        "north": [
+          68,
+          84,
+          72,
+          86
+        ],
+        "west": [
+          72,
+          84,
+          76,
+          86
+        ],
+        "south": [
+          76,
+          84,
+          80,
+          86
+        ]
+      },
+      "note": "Chunky cuffed brown leather work-boot rim on right leg (inner X=+0.05 clears left leg)"
+    },
+    {
+      "name": "right_boot_toe",
+      "uuid": "4908b825-ba20-5e6c-a9af-aa458a587f1f",
+      "group_path": [
+        "root",
+        "right_leg",
+        "right_boot_cuff"
+      ],
+      "immediate_group": "right_boot_cuff",
+      "quadrant": "BR",
+      "from": [
+        0.5,
+        0.0,
+        -2.4
+      ],
+      "to": [
+        3.5,
+        2.0,
+        -1.4
+      ],
+      "size": [
+        3,
+        2,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        2.0,
+        1.0,
+        -1.9
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        82,
+        80
+      ],
+      "uv_island_bbox": [
+        82,
+        80,
+        90,
+        83
+      ],
+      "faces": {
+        "up": [
+          83,
+          80,
+          86,
+          81
+        ],
+        "down": [
+          86,
+          80,
+          89,
+          81
+        ],
+        "east": [
+          82,
+          81,
+          83,
+          83
+        ],
+        "north": [
+          83,
+          81,
+          86,
+          83
+        ],
+        "west": [
+          86,
+          81,
+          87,
+          83
+        ],
+        "south": [
+          87,
+          81,
+          90,
+          83
+        ]
+      },
+      "note": "Reinforced leather work-boot toe cap grounded cleanly at Y=0.0"
+    },
+    {
+      "name": "left_leg_base",
+      "uuid": "3d4b9220-d765-5cea-a50f-014288a4a2e2",
+      "group_path": [
+        "root",
+        "left_leg"
+      ],
+      "immediate_group": "left_leg",
+      "quadrant": "TL",
+      "from": [
+        -4.0,
+        0.0,
+        -2.0
+      ],
+      "to": [
+        0.0,
+        12.0,
+        2.0
+      ],
+      "size": [
+        4,
+        12,
+        4
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -1.9,
+        12.0,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        16,
+        48
+      ],
+      "uv_island_bbox": [
+        16,
+        48,
+        32,
+        64
+      ],
+      "faces": {
+        "up": [
+          20,
+          48,
+          24,
+          52
+        ],
+        "down": [
+          24,
+          48,
+          28,
+          52
+        ],
+        "east": [
+          16,
+          52,
+          20,
+          64
+        ],
+        "north": [
+          20,
+          52,
+          24,
+          64
+        ],
+        "west": [
+          24,
+          52,
+          28,
+          64
+        ],
+        "south": [
+          28,
+          52,
+          32,
+          64
+        ]
+      },
+      "note": "Core 4x12x4 left leg (vanilla UV [16,48]); rugged work trousers + brown leather boot base"
+    },
+    {
+      "name": "left_boot_cuff_ring",
+      "uuid": "20a12f90-f77c-54ff-944a-01acc0bdf64a",
+      "group_path": [
+        "root",
+        "left_leg",
+        "left_boot_cuff"
+      ],
+      "immediate_group": "left_boot_cuff",
+      "quadrant": "BR",
+      "from": [
+        -4.25,
+        3.3,
+        -2.0
+      ],
+      "to": [
+        -0.25,
+        5.3,
+        2.0
+      ],
+      "size": [
+        4,
+        2,
+        4
+      ],
+      "inflate": 0.2,
+      "origin": [
+        -2.25,
+        4.3,
+        0.0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        92,
+        80
+      ],
+      "uv_island_bbox": [
+        92,
+        80,
+        108,
+        86
+      ],
+      "faces": {
+        "up": [
+          96,
+          80,
+          100,
+          84
+        ],
+        "down": [
+          100,
+          80,
+          104,
+          84
+        ],
+        "east": [
+          92,
+          84,
+          96,
+          86
+        ],
+        "north": [
+          96,
+          84,
+          100,
+          86
+        ],
+        "west": [
+          100,
+          84,
+          104,
+          86
+        ],
+        "south": [
+          104,
+          84,
+          108,
+          86
+        ]
+      },
+      "note": "Chunky cuffed brown leather work-boot rim on left leg (inner X=-0.05 clears right leg)"
+    },
+    {
+      "name": "left_boot_toe",
+      "uuid": "97d5b6e8-b5e9-526a-a47a-90608a701e55",
+      "group_path": [
+        "root",
+        "left_leg",
+        "left_boot_cuff"
+      ],
+      "immediate_group": "left_boot_cuff",
+      "quadrant": "BR",
+      "from": [
+        -3.5,
+        0.0,
+        -2.4
+      ],
+      "to": [
+        -0.5,
+        2.0,
+        -1.4
+      ],
+      "size": [
+        3,
+        2,
+        1
+      ],
+      "inflate": 0.0,
+      "origin": [
+        -2.0,
+        1.0,
+        -1.9
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "uv_offset": [
+        110,
+        80
+      ],
+      "uv_island_bbox": [
+        110,
+        80,
+        118,
+        83
+      ],
+      "faces": {
+        "up": [
+          111,
+          80,
+          114,
+          81
+        ],
+        "down": [
+          114,
+          80,
+          117,
+          81
+        ],
+        "east": [
+          110,
+          81,
+          111,
+          83
+        ],
+        "north": [
+          111,
+          81,
+          114,
+          83
+        ],
+        "west": [
+          114,
+          81,
+          115,
+          83
+        ],
+        "south": [
+          115,
+          81,
+          118,
+          83
+        ]
+      },
+      "note": "Reinforced leather work-boot toe cap grounded cleanly at Y=0.0"
+    }
+  ]
+}
