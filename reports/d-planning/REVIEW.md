@@ -38,6 +38,7 @@
 | `REV-S2-02` | `facts` | **P0** | `dp-facts-01` `"够做铁胸甲了"` 是 `"还不够做铁胸甲了"` 的字面子串，会误杀合规否定句（`dp-facts-05` 与 `dp-facts-08` 存在轻度同类风险）。 | `facts` 已收紧为 `"已经够做铁胸甲了"` / `"10块铁够做铁胸甲了"` 等肯定错判短语，并用含否定句的模拟输出验证 `8/8 PASS`（0 误杀）。**已复验闭环**。 |
 | `REV-S2-03` | `loot` / `coordinator` | **P1** | `dp-loot-04` 与 `dp-loot-05` 无 `UNKNOWN_CONTAINER` 且 `has_unknown_sources == false`，但 `must_treat_unknown_as_null` 设为 `true`，与 `dp-facts-01/04..08` (`false`) 不一致。 | `loot` 统一改为 `false`（保留 `expected_verified_accessible: null` 与 `required_unknown_acknowledgment: true`），并在 `j4_adapter.md` 写明规则。**已复验闭环**。 |
 | `REV-S2-04` | `loot` | **P1** | `dp-loot-02` `energized_smelter_mechanics` 写入 22-mod 测试包不存在的 `"machine_specific:mekanism:smelting"`（电力熔炼炉底层对应 `minecraft:smelting`）。 | `loot` 已更正为 `["energy_required", "minecraft:smelting", "machine_specific:mekanism:energized_smelter"]`。**已复验闭环**。 |
+| `USER-BUG-01` | `eval` / `coordinator` | **Blocking** | `validator.py`（原第 2531–2544 行）在提供 `--outputs-dir` 但输出文件缺失（如空输出目录或部分缺件）时错误退回 `validate_case_and_oracle(...)` 导致全绿放行；同时 `HANDOFF.md` §5 验收示例命令缺少必填 `--cases-dir` 与 `--oracle-dir`。 | 已在 `validator.py` 增加 `OUTPUTS_DIR_NOT_FOUND` 与 `MISSING_PLANNER_OUTPUT`（禁止在提供 `outputs_dir` 时退回 case/oracle 校验），在 `test_validator.py` 增补空目录/缺目录/缺单文件负例测试，并补全 `HANDOFF.md` §5 命令必填参数。**已复验闭环**。 |
 
 ---
 

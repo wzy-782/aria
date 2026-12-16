@@ -2429,6 +2429,16 @@ def validate_dataset(
     dataset_errors: list[Issue] = []
     results: list[ValidationResult] = []
 
+    if outputs_dir is not None and not outputs_dir.is_dir():
+        dataset_errors.append(
+            Issue(
+                "ERROR",
+                "OUTPUTS_DIR_NOT_FOUND",
+                f"Planner outputs directory does not exist or is not a directory: {outputs_dir}",
+                str(outputs_dir),
+            )
+        )
+
     case_files = sorted(cases_dir.glob("*.json")) if cases_dir.exists() else []
     oracle_files = sorted(oracle_dir.glob("*.json")) if oracle_dir.exists() else []
 
@@ -2528,18 +2538,35 @@ def validate_dataset(
         if isinstance(oracle_obj.get("reference_reply_zh"), dict):
             ref_reply_count += 1
 
-        out_path = outputs_dir / f"{cid}.json" if outputs_dir else None
-        if out_path and out_path.exists():
-            try:
-                out_obj = json.loads(out_path.read_text(encoding="utf-8"))
-                res = validate_planner_output(case_obj, oracle_obj, out_obj, schema_validator=sv)
-            except (OSError, json.JSONDecodeError) as exc:
+        if outputs_dir is not None:
+            out_path = outputs_dir / f"{cid}.json"
+            if not out_path.is_file():
                 res = ValidationResult(
                     target_id=cid,
                     target_kind="PlannerOutput",
                     mechanical_result="FAIL",
-                    errors=[Issue("ERROR", "JSON_PARSE_ERROR", f"Failed to parse {out_path}: {exc}", str(out_path))],
+                    errors=[
+                        Issue(
+                            level="ERROR",
+                            code="MISSING_PLANNER_OUTPUT",
+                            message=f"Missing planner output file for case '{cid}': {out_path}",
+                            path=str(out_path),
+                        )
+                    ],
+                    semantic_evaluation=_build_semantic_placeholder(case_obj, oracle_obj, "FAIL"),
                 )
+            else:
+                try:
+                    out_obj = json.loads(out_path.read_text(encoding="utf-8"))
+                    res = validate_planner_output(case_obj, oracle_obj, out_obj, schema_validator=sv)
+                except (OSError, json.JSONDecodeError) as exc:
+                    res = ValidationResult(
+                        target_id=cid,
+                        target_kind="PlannerOutput",
+                        mechanical_result="FAIL",
+                        errors=[Issue("ERROR", "JSON_PARSE_ERROR", f"Failed to parse {out_path}: {exc}", str(out_path))],
+                        semantic_evaluation=_build_semantic_placeholder(case_obj, oracle_obj, "FAIL"),
+                    )
         else:
             res = validate_case_and_oracle(case_obj, oracle_obj, schema_validator=sv)
         results.append(res)

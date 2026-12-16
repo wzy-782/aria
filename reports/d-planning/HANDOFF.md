@@ -73,8 +73,15 @@
 ## 5. 下次最小可执行步骤
 
 1. 等待或确认会话 A 的 **J3.1** 修复已合并且主仓库通过基准构建后，在主工程规划实现分支中依据 [output/j4_adapter.md](./j4_adapter.md) 设计 `com.aria.companion.planning.*` 与 `memory.*` 的 Java 契约。
-2. 先编写纯 Java 测试适配器读取 [output/cases/](./cases) 逐轮投喂 J4 候选实现并导出 `PlannerOutput` JSON，再用以下命令执行首轮回归：
+2. 先编写纯 Java 测试适配器读取 [output/cases/](./cases) 逐轮投喂 J4 候选实现并导出 `PlannerOutput` JSON，再用以下命令执行首轮回归与规划器输出验收：
    ```bash
    bash reports/d-planning/eval/run_validation.sh --strict-stage2
+   PYTHONDONTWRITEBYTECODE=1 python3 reports/d-planning/eval/validator.py \
+     --schema reports/d-planning/schema.json \
+     validate-dataset \
+     --cases-dir reports/d-planning/cases \
+     --oracle-dir reports/d-planning/oracle \
+     --outputs-dir <run_outputs_dir> \
+     --expected-case-count 24 --min-multiturn 6 --min-en-equiv 4 --min-ref-reply 4
    ```
-   并对导出的 `<run_outputs_dir>` 运行 `validator.py validate-dataset --outputs-dir <run_outputs_dir>`，确认机械门禁 100% 通过后再进入 `rubric.md` §3 语义评分与 NeoForge GameTest 集成验证。
+   确认机械门禁 100% 通过后再进入 `rubric.md` §3 语义评分与 NeoForge GameTest 集成验证。

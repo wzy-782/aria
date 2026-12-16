@@ -436,6 +436,81 @@ class ValidatorTests(unittest.TestCase):
             self.assertEqual(report_ok["mechanical_result"], "PASS")
             self.assertEqual(report_ok["summary"]["passed_cases"], 1)
 
+            # Test empty outputs_dir MUST FAIL with MISSING_PLANNER_OUTPUT (never fall back to case/oracle PASS)
+            empty_outputs_dir = root / "empty_outputs"
+            empty_outputs_dir.mkdir()
+            report_empty_out = validator.validate_dataset(
+                cases_dir=cases_dir,
+                oracle_dir=oracle_dir,
+                outputs_dir=empty_outputs_dir,
+                schema_validator=self.sv,
+            )
+            self.assertEqual(report_empty_out["mechanical_result"], "FAIL")
+            self.assertEqual(report_empty_out["summary"]["passed_cases"], 0)
+            self.assertEqual(report_empty_out["summary"]["failed_cases"], 1)
+            self.assertEqual(report_empty_out["case_results"][0]["target_kind"], "PlannerOutput")
+            self.assertIn(
+                "MISSING_PLANNER_OUTPUT",
+                {e["code"] for e in report_empty_out["case_results"][0]["errors"]},
+            )
+
+            # Test non-existent outputs_dir MUST FAIL via CLI exit code != 0
+            missing_outputs_dir = root / "does_not_exist_outputs"
+            with redirect_stdout(io.StringIO()):
+                rc_missing_dir = validator.main(
+                    [
+                        "validate-dataset",
+                        "--cases-dir",
+                        str(cases_dir),
+                        "--oracle-dir",
+                        str(oracle_dir),
+                        "--outputs-dir",
+                        str(missing_outputs_dir),
+                    ]
+                )
+            self.assertEqual(rc_missing_dir, 1)
+
+            # Test CLI with empty outputs_dir returns exit code 1
+            with redirect_stdout(io.StringIO()):
+                rc_empty_dir = validator.main(
+                    [
+                        "validate-dataset",
+                        "--cases-dir",
+                        str(cases_dir),
+                        "--oracle-dir",
+                        str(oracle_dir),
+                        "--outputs-dir",
+                        str(empty_outputs_dir),
+                    ]
+                )
+            self.assertEqual(rc_empty_dir, 1)
+
+            # Test partial outputs_dir (missing 1 of 2 cases) MUST FAIL
+            case2 = copy.deepcopy(case)
+            case2["id"] = "dp-example-02"
+            oracle2 = copy.deepcopy(oracle)
+            oracle2["id"] = "dp-example-02"
+            (cases_dir / "dp-example-02.json").write_text(json.dumps(case2), encoding="utf-8")
+            (oracle_dir / "dp-example-02.json").write_text(json.dumps(oracle2), encoding="utf-8")
+            (outputs_dir / "dp-example-01.json").write_text(json.dumps(out), encoding="utf-8")
+            report_partial = validator.validate_dataset(
+                cases_dir=cases_dir,
+                oracle_dir=oracle_dir,
+                outputs_dir=outputs_dir,
+                schema_validator=self.sv,
+            )
+            self.assertEqual(report_partial["mechanical_result"], "FAIL")
+            self.assertEqual(report_partial["summary"]["passed_cases"], 1)
+            self.assertEqual(report_partial["summary"]["failed_cases"], 1)
+            by_id = {r["target_id"]: r for r in report_partial["case_results"]}
+            self.assertEqual(by_id["dp-example-02"]["mechanical_result"], "FAIL")
+            self.assertIn(
+                "MISSING_PLANNER_OUTPUT",
+                {e["code"] for e in by_id["dp-example-02"]["errors"]},
+            )
+            (cases_dir / "dp-example-02.json").unlink()
+            (oracle_dir / "dp-example-02.json").unlink()
+
             # Test quota failure when requiring 24 cases
             report_quota = validator.validate_dataset(
                 cases_dir=cases_dir,
