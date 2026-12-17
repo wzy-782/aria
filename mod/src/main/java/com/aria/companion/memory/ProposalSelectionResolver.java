@@ -77,7 +77,10 @@ public final class ProposalSelectionResolver {
             "或者", "哪个好", "哪个更", "对比", "比较一下", "区别");
 
     private static final Pattern ZH_HAISHI_DECISIVE_PREFIX_RE = Pattern.compile(
-            "^(?:那|好|嗯|行)?我还是(?:选|选择|走|定|就|要)(?!.*还是)");
+            "^(?:(?:那|好的|好吧|好|行吧|行|嗯|其实)[，,\\s]*)?(?:我|我们|咱们)?还是"
+                    + "(?:先|就|直接|优先|决定|确定){0,2}"
+                    + "(?:选|选择|挑|走|做|定|就|要|去|探索|调查|查看|研究|尝试|试试|搞|弄|合成|制作|搭建|升级|推进|继续|采纳|采用|执行|那个|这个|那条|这条|第|[0-9一二两三四五六七八九十])"
+                    + "(?!.*还是)");
 
     private static final Pattern EN_MULTI_CHOICE_OR_COMPARE_RE = Pattern.compile(
             "\\b(?:or|between|vs\\.?|versus|compare|which\\s+one)\\b", Pattern.CASE_INSENSITIVE);
@@ -89,6 +92,17 @@ public final class ProposalSelectionResolver {
             "不想选",
             "不想走",
             "不想做",
+            "不做",
+            "别做",
+            "不要做",
+            "不去",
+            "别去",
+            "不想去",
+            "不要去",
+            "取消",
+            "放弃",
+            "都不选",
+            "都不要",
             "不要第",
             "不要方案",
             "不要路线",
@@ -107,6 +121,12 @@ public final class ProposalSelectionResolver {
                     + "option|route|plan|choice|path|#?[0-9]+)\\b",
             Pattern.CASE_INSENSITIVE);
 
+    private static final Pattern EN_CANCEL_OR_VERB_NEGATION_RE = Pattern.compile(
+            "\\b(?:cancel|abandon|forget\\s+it|never\\s+mind|nevermind)\\b|"
+                    + "\\b(?:don't|dont|do\\s+not|won't|wont|will\\s+not|stop)\\s+"
+                    + "(?:want(?:\\s+to)?|do|go|pick|choose|select|take|make|craft|build|explore|investigate|try|bother)\\b",
+            Pattern.CASE_INSENSITIVE);
+
     private static final List<String> ZH_INQUIRY_MARKERS = List.of(
             "怎么样",
             "好不好",
@@ -121,6 +141,14 @@ public final class ProposalSelectionResolver {
             "做什么的",
             "需要什么",
             "缺什么",
+            "有什么",
+            "怎么弄",
+            "怎么做",
+            "怎么去",
+            "怎么找",
+            "怎么打",
+            "好呢",
+            "如何",
             "说说第",
             "讲讲第",
             "介绍一下",
@@ -171,7 +199,7 @@ public final class ProposalSelectionResolver {
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern EN_FIRST_IDIOM_RE = Pattern.compile(
-            "\\b(?:at\\s+first|first\\s+time|first\\s+of\\s+all)\\b",
+            "\\b(?:at\\s+first|first\\s+time|first\\s+of\\s+all)\\b|(?<=\\bone\\s)first\\b",
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern EN_VERB_NUM_RE = Pattern.compile(
@@ -181,9 +209,52 @@ public final class ProposalSelectionResolver {
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern SELECTION_PREFIX_STRIP_RE = Pattern.compile(
-            "^(?:(?:我|那|好|行|嗯|先|就|还是|决定|确定|那就|我就|我想|我要|我选|选|选择|走|做|定|采纳|采用)\\s*)+|"
-                    + "^(?:(?:i\\s+will|i'll|ill|let's|lets|i\\s+want\\s+to|i\\s+want|pick|choose|select|go\\s+with|do)\\s+(?:the\\s+)?)+",
+            "^(?:(?:我|我们|咱们|那|好的|好吧|好|行吧|行|嗯|其实|先|就|还是|决定|确定|那就|我就|我想|我要|我选|"
+                    + "选|选择|挑|走|做|定|去|采纳|采用|优先|直接|那个|这个|那条|这条|那座|这座|那处|这处|一下)[，,\\s]*)+|"
+                    + "^(?:(?:ok(?:ay)?|alright|sure|well|then|i\\s+will|i'll|ill|let's|lets|"
+                    + "i\\s+want\\s+to|i\\s+want|i'd\\s+like\\s+to|pick|choose|select|go\\s+with|go\\s+to|go|do|try|take|start\\s+with)"
+                    + "(?:\\s+(?:the|that|this))?[,\\s]+)+",
             Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern SELECTION_SUFFIX_STRIP_RE = Pattern.compile(
+            "(?:[，,\\s]*(?:那个|这个|那条|这条|那座|这座|路线|方案|选项|目标|计划|吧|好了|好吧|好的|就行|得了|了|啦|呀|啊|呢|呗))+$|"
+                    + "(?:[,\\s]+(?:route|plan|option|choice|goal|path|one|instead|please))+$",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern ZH_DECISIVE_SELECTION_INTENT_RE = Pattern.compile(
+            "^(?:(?:那|好的|好吧|好|行吧|行|嗯|其实)[，,\\s]*)?"
+                    + "(?:我|我们|咱们)?(?:还是|决定|确定|那就|我就|先|就|选|选择|挑|定|采纳|采用|"
+                    + "我想(?:选|做|去|走|探索|调查|试试|先)|我要(?:选|做|去|走|探索|调查|试试|先))"
+                    + "|(?:吧|好了|就行|得了)$");
+
+    private static final Pattern EN_DECISIVE_SELECTION_INTENT_RE = Pattern.compile(
+            "^(?:(?:ok(?:ay)?|alright|sure|well|then)[,\\s]+)?"
+                    + "(?:i\\s+will|i'll|ill|let's|lets|i\\s+want\\s+to|i'd\\s+like\\s+to|"
+                    + "pick|choose|select|go\\s+with|go\\s+to|do|explore|investigate|try|take|start\\s+with)\\b",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern TOPIC_FILLER_SPLIT_RE = Pattern.compile(
+            "(?:那个|这个|那条|这条|那座|这座|那处|这处|一下|一个|的|了|把|去|先|再|[\\s,，。.!！;；、/\\-+]+)");
+
+    private static final Pattern CJK_RUN_RE = Pattern.compile("[\\u4e00-\\u9fff]{2,}");
+    private static final Pattern ASCII_WORD_RE = Pattern.compile("[a-z0-9_-]{3,}");
+
+    private static final Set<String> ZH_TOPIC_STOPWORDS = Set.of(
+            "一个", "这个", "那个", "这条", "那条", "这种", "那种", "这些", "那些",
+            "路线", "方案", "选项", "选择", "目标", "计划", "建议", "候选", "东西", "地方",
+            "一下", "一点", "一些", "现在", "今天", "今晚", "这里", "那里", "以前", "先前", "之前",
+            "发现", "制作", "合成", "搭建", "探索", "调查", "查看", "研究", "准备", "开始", "继续",
+            "完成", "进行", "使用", "通过", "可以", "应该", "需要", "想要", "还是", "或者", "然后",
+            "接着", "比较", "优先", "直接", "安全", "简单", "快速", "基础", "高级", "附近", "周围",
+            "当前", "目前", "手里", "手头", "背包", "箱子", "试试", "尝试");
+
+    private static final Set<String> EN_TOPIC_STOPWORDS = Set.of(
+            "the", "that", "this", "these", "those", "one", "some", "any",
+            "route", "plan", "option", "choice", "goal", "path", "idea", "suggestion",
+            "lets", "let", "will", "want", "like", "with", "into", "from", "then", "first",
+            "next", "now", "just", "instead", "please", "try", "take", "pick", "choose",
+            "select", "make", "craft", "build", "explore", "investigate", "check", "out",
+            "start", "work", "keep", "going", "ahead", "found", "previously", "discovered");
 
     private static final Pattern EDGE_PUNCT_RE = Pattern.compile("^[\\s\"'“”‘’《》【】()（）,，。.!！;；~～]+|[\\s\"'“”‘’《》【】()（）,，。.!！;；~～]+$");
 
@@ -264,17 +335,19 @@ public final class ProposalSelectionResolver {
         }
 
         // Unambiguous route title match.
-        String strippedCore = stripEdgePunct(SELECTION_PREFIX_STRIP_RE.matcher(stripEdgePunct(normalizedMsg)).replaceFirst(""));
+        String strippedNoEdge = stripEdgePunct(normalizedMsg);
+        String strippedCore = stripSelectionFraming(strippedNoEdge);
         List<PlannedRouteCandidate> titleMatches = new ArrayList<>();
+        String coreLower = strippedCore.toLowerCase(Locale.ROOT);
+        boolean usableCore = !coreLower.isEmpty() && !isGenericStopToken(coreLower);
         for (PlannedRouteCandidate route : routes) {
             String normTitle = stripEdgePunct(normalizeText(route.title())).toLowerCase(Locale.ROOT);
             if (normTitle.length() < 2) {
                 continue;
             }
-            String coreLower = strippedCore.toLowerCase(Locale.ROOT);
             if (loweredMsg.equals(normTitle)
                     || loweredMsg.contains(normTitle)
-                    || (!coreLower.isEmpty() && coreLower.length() >= 2 && (normTitle.equals(coreLower) || normTitle.contains(coreLower)))) {
+                    || (usableCore && (normTitle.equals(coreLower) || titleContainsTerm(normTitle, coreLower)))) {
                 titleMatches.add(route);
             }
         }
@@ -284,6 +357,14 @@ public final class ProposalSelectionResolver {
         }
         if (titleMatches.size() > 1) {
             return SelectionResolution.ambiguous("multiple_route_titles_matched");
+        }
+
+        // Unique keyword/topic match on novel route titles when the player gives a decisive selection phrase.
+        if (hasDecisiveSelectionIntent(strippedNoEdge)) {
+            SelectionResolution topicRes = resolveUniqueTopicMatch(routes, strippedCore.isEmpty() ? strippedNoEdge : strippedCore);
+            if (topicRes != null) {
+                return topicRes;
+            }
         }
 
         return SelectionResolution.ambiguous("no_matching_proposal_selection");
@@ -317,7 +398,8 @@ public final class ProposalSelectionResolver {
                 return "negated_selection";
             }
         }
-        if (EN_NEGATION_RE.matcher(normalizedMsg).find()) {
+        if (EN_NEGATION_RE.matcher(normalizedMsg).find()
+                || EN_CANCEL_OR_VERB_NEGATION_RE.matcher(normalizedMsg).find()) {
             return "negated_selection";
         }
         for (String marker : ZH_INQUIRY_MARKERS) {
@@ -465,6 +547,126 @@ public final class ProposalSelectionResolver {
             }
         }
         return sb.toString().trim();
+    }
+
+    private static String stripSelectionFraming(String strippedNoEdge) {
+        if (strippedNoEdge == null || strippedNoEdge.isEmpty()) {
+            return "";
+        }
+        String withoutPrefix = SELECTION_PREFIX_STRIP_RE.matcher(strippedNoEdge).replaceFirst("");
+        String withoutSuffix = SELECTION_SUFFIX_STRIP_RE.matcher(stripEdgePunct(withoutPrefix)).replaceFirst("");
+        return stripEdgePunct(withoutSuffix);
+    }
+
+    private static boolean hasDecisiveSelectionIntent(String strippedNoEdge) {
+        if (strippedNoEdge == null || strippedNoEdge.isEmpty()) {
+            return false;
+        }
+        return ZH_DECISIVE_SELECTION_INTENT_RE.matcher(strippedNoEdge).find()
+                || EN_DECISIVE_SELECTION_INTENT_RE.matcher(strippedNoEdge).find();
+    }
+
+    private static SelectionResolution resolveUniqueTopicMatch(
+            List<PlannedRouteCandidate> routes, String candidateText) {
+        if (candidateText == null || candidateText.isBlank()) {
+            return null;
+        }
+        String lower = candidateText.toLowerCase(Locale.ROOT);
+        Set<String> fullTokens = new LinkedHashSet<>();
+        Set<String> cjkSubTokens = new LinkedHashSet<>();
+
+        for (String segment : TOPIC_FILLER_SPLIT_RE.split(lower)) {
+            if (segment == null || segment.isBlank()) {
+                continue;
+            }
+            Matcher cjkMatcher = CJK_RUN_RE.matcher(segment);
+            while (cjkMatcher.find()) {
+                String run = cjkMatcher.group();
+                if (!ZH_TOPIC_STOPWORDS.contains(run)) {
+                    fullTokens.add(run);
+                }
+                if (run.length() >= 3) {
+                    for (int i = 0; i <= run.length() - 2; i++) {
+                        String sub = run.substring(i, i + 2);
+                        if (!ZH_TOPIC_STOPWORDS.contains(sub)) {
+                            cjkSubTokens.add(sub);
+                        }
+                    }
+                }
+            }
+            Matcher asciiMatcher = ASCII_WORD_RE.matcher(segment);
+            while (asciiMatcher.find()) {
+                String word = asciiMatcher.group();
+                if (!EN_TOPIC_STOPWORDS.contains(word)) {
+                    fullTokens.add(word);
+                }
+            }
+        }
+
+        if (!fullTokens.isEmpty()) {
+            List<PlannedRouteCandidate> fullMatches = matchRoutesByAnyToken(routes, fullTokens);
+            if (fullMatches.size() == 1) {
+                PlannedRouteCandidate matched = fullMatches.get(0);
+                return SelectionResolution.matched(matched, matched.displayOrdinal());
+            }
+            if (fullMatches.size() > 1) {
+                return SelectionResolution.ambiguous("multiple_route_topics_matched");
+            }
+        }
+
+        if (!cjkSubTokens.isEmpty()) {
+            List<PlannedRouteCandidate> subMatches = matchRoutesByAnyToken(routes, cjkSubTokens);
+            if (subMatches.size() == 1) {
+                PlannedRouteCandidate matched = subMatches.get(0);
+                return SelectionResolution.matched(matched, matched.displayOrdinal());
+            }
+            if (subMatches.size() > 1) {
+                return SelectionResolution.ambiguous("multiple_route_topics_matched");
+            }
+        }
+
+        return null;
+    }
+
+    private static List<PlannedRouteCandidate> matchRoutesByAnyToken(
+            List<PlannedRouteCandidate> routes, Set<String> tokens) {
+        List<PlannedRouteCandidate> matched = new ArrayList<>();
+        for (PlannedRouteCandidate route : routes) {
+            String normTitle = stripEdgePunct(normalizeText(route.title())).toLowerCase(Locale.ROOT);
+            if (normTitle.length() < 2) {
+                continue;
+            }
+            for (String token : tokens) {
+                if (titleContainsTerm(normTitle, token)) {
+                    matched.add(route);
+                    break;
+                }
+            }
+        }
+        return matched;
+    }
+
+    private static boolean titleContainsTerm(String normTitle, String term) {
+        if (term == null || term.length() < 2) {
+            return false;
+        }
+        if (isAsciiOnly(term)) {
+            return term.length() >= 3 && containsTokenBoundary(normTitle, term);
+        }
+        return normTitle.contains(term);
+    }
+
+    private static boolean isGenericStopToken(String token) {
+        return ZH_TOPIC_STOPWORDS.contains(token) || EN_TOPIC_STOPWORDS.contains(token);
+    }
+
+    private static boolean isAsciiOnly(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) > 0x7F) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String stripEdgePunct(String s) {

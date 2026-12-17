@@ -45,6 +45,7 @@ final class GoalLifecycleEvaluator {
             case SELECT_GOAL -> handleSelectGoal(input, ctx, memoryPort, delta, budgetTracker);
             case PAUSE_GOAL -> handlePauseGoal(input, ctx, delta);
             case CANCEL_GOAL -> handleCancelGoal(input, ctx, delta, budgetTracker);
+            case RECALL_GOAL -> handleRecallGoal(input, ctx, budgetTracker);
             case REJECT_SUGGESTION -> handleRejectSuggestion(input, ctx, memoryPort, delta, budgetTracker);
             case ASK_CLARIFICATION -> handleClarificationOrTeaching(input, ctx, memoryPort, budgetTracker);
             case REPLAN_WITH_GOALS -> handleReplanWithGoals(input, ctx, budgetTracker);
@@ -205,7 +206,11 @@ final class GoalLifecycleEvaluator {
                 chosen.immediateVerifiableStep(),
                 "",
                 input.nowMs(),
-                input.nowMs());
+                input.nowMs(),
+                chosen.routeOrigin(),
+                chosen.objectiveKind(),
+                chosen.externalEvidenceRefs(),
+                chosen.unknownPrerequisites());
 
         PendingMemoryMutation mutation = input.session() != null
                 ? PendingMemoryMutation.confirmSelectedGoal(
@@ -374,6 +379,92 @@ final class GoalLifecycleEvaluator {
                 constraints);
     }
 
+    private static LifecycleDecision handleRecallGoal(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            PlanningQueryBudgetTracker budgetTracker) {
+        boolean pureRecall = PlanningIntentClassifier.isPureGoalRecall(input.playerMessage());
+        List<PersistedGoalRecord> active = input.priorAcceptedGoals();
+        List<PersistedGoalRecord> paused = input.pausedGoals();
+
+        StringBuilder summary = new StringBuilder();
+        String step;
+        if (!active.isEmpty()) {
+            summary.append("当前正在推进的已确认目标（未改动任何记录）：");
+            for (PersistedGoalRecord g : active) {
+                summary.append("\n- 「").append(g.title()).append("」");
+                if (!g.objectiveKind().isEmpty() && !"general".equalsIgnoreCase(g.objectiveKind())) {
+                    summary.append("（类型：").append(g.objectiveKind()).append("）");
+                }
+                if (!g.nextStep().isEmpty()) {
+                    summary.append("；下一步：").append(g.nextStep());
+                }
+                if (!g.gaps().isEmpty()) {
+                    summary.append("；待补条件：").append(String.join("、", g.gaps()));
+                }
+                if (!g.unknownPrerequisites().isEmpty()) {
+                    summary.append("；待核实前置：").append(String.join("、", g.unknownPrerequisites()));
+                }
+            }
+            if (!paused.isEmpty()) {
+                summary.append("\n另有已暂停的目标：");
+                for (PersistedGoalRecord p : paused) {
+                    summary.append("\n- 「").append(p.title()).append("」（已暂停")
+                            .append(p.pauseReason().isEmpty() ? "" : "：" + p.pauseReason())
+                            .append("）");
+                }
+            }
+            PersistedGoalRecord first = active.get(0);
+            step = first.nextStep().isEmpty()
+                    ? "你可以继续推进「" + first.title() + "」，也可以问“现在材料够了吗？”或“暂停当前目标”。"
+                    : first.nextStep();
+        } else if (!paused.isEmpty()) {
+            summary.append("目前没有正在进行中的目标，但有已暂停保留的目标（未自动恢复）：");
+            for (PersistedGoalRecord p : paused) {
+                summary.append("\n- 「").append(p.title()).append("」");
+                if (!p.pauseReason().isEmpty()) {
+                    summary.append("（暂停原因：").append(p.pauseReason()).append("）");
+                }
+                if (!p.nextStep().isEmpty()) {
+                    summary.append("；原下一步：").append(p.nextStep());
+                }
+            }
+            step = "如果你想恢复暂停的目标，或重新规划新方向，随时告诉我。";
+        } else {
+            summary.append("当前还没有已保存的进行中或暂停目标。");
+            step = "如果你想知道接下来可以做什么，直接问我“我现在该干什么？”即可，我会先给出候选建议再由你确认。";
+        }
+
+        if (pureRecall) {
+            return new LifecycleDecision(
+                    PlanningGoalAction.NONE,
+                    null,
+                    true,
+                    List.of(),
+                    step,
+                    null,
+                    List.of(),
+                    summary.toString(),
+                    List.of("local_goal_recall_no_overwrite"),
+                    null);
+        }
+
+        LifecycleDecision replan = handleReplanWithGoals(input, ctx, budgetTracker);
+        List<String> notes = new ArrayList<>(replan.guardNotes());
+        notes.add("goal_recall_with_open_followup");
+        return new LifecycleDecision(
+                replan.goalAction(),
+                null,
+                false,
+                replan.proposedRoutes(),
+                replan.immediateVerifiableStep(),
+                replan.pendingMutation(),
+                replan.goalAssessments(),
+                summary.toString(),
+                List.copyOf(notes),
+                replan.constraints());
+    }
+
     private static LifecycleDecision handleRejectSuggestion(
             PlanningSnapshotInput input,
             PlanningEvidenceAnalyzer.AnalyzedContext ctx,
@@ -489,7 +580,15 @@ final class GoalLifecycleEvaluator {
                             r.supportingEvidenceIds(),
                             r.estimatedMinutes(),
                             r.feasibleNow(),
-                            breakdown));
+                            breakdown,
+                            r.routeOrigin(),
+                            r.objectiveKind(),
+                            r.externalEvidenceRefs(),
+                            r.confirmedAvailableResources(),
+                            r.confirmedMissingResources(),
+                            r.unknownPrerequisites(),
+                            r.verifiedClaims(),
+                            r.evidenceProvenance()));
                 }
             }
         }
@@ -581,6 +680,8 @@ final class GoalLifecycleEvaluator {
             }
         }
 
+        boolean materialCheckAsked = PlanningIntentClassifier.isGoalMaterialCheckIntent(lowerMsg);
+
         for (PersistedGoalRecord goal : input.priorAcceptedGoals()) {
             String goalText = (goal.goalId() + " " + goal.routeId() + " " + goal.title()
                     + " " + String.join(" ", goal.gaps())).toLowerCase(Locale.ROOT);
@@ -639,7 +740,13 @@ final class GoalLifecycleEvaluator {
                 continue;
             }
 
-            // 5. New machine picked up check (6-state feasibility separation!)
+            // 5. Explicit material readiness check against current verified inventory (never auto-completes!)
+            if (materialCheckAsked) {
+                out.add(assessGoalMaterialReadiness(goal, goalText, input, ctx));
+                continue;
+            }
+
+            // 6. New machine picked up check (6-state feasibility separation!)
             if (!newlyHeldMachines.isEmpty()) {
                 PlanningEvidenceAnalyzer.ItemInfo m = newlyHeldMachines.get(0);
                 out.add(new GoalAssessment(
@@ -652,7 +759,7 @@ final class GoalLifecycleEvaluator {
                 continue;
             }
 
-            // 6. Time limit tightening check
+            // 7. Time limit tightening check
             if (effectiveTime != null && effectiveTime <= 30
                     && PlanningIntentClassifier.containsAny(goalText, "factory", "press", "infuser", "机械", "灌注", "产线", "工业")) {
                 out.add(new GoalAssessment(
@@ -671,6 +778,103 @@ final class GoalLifecycleEvaluator {
                     goal.nextStep().isEmpty() ? "按原目标继续核对下一步所需材料并推进。" : goal.nextStep()));
         }
         return out;
+    }
+
+    private static GoalAssessment assessGoalMaterialReadiness(
+            PersistedGoalRecord goal,
+            String goalText,
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx) {
+        if (input.carriedStatus() != EvidenceStatus.VERIFIED_CURRENT) {
+            return new GoalAssessment(
+                    goal,
+                    "待核实",
+                    "当前随身背包状态尚未完整核实（未知不等于足够，也不等于 0），目前无法确认「" + goal.title()
+                            + "」材料是否足够，也不会标记为已完成。",
+                    "请先确认随身背包与储物箱中的实际材料数量，再核对目标进度。");
+        }
+
+        // Try matching a loaded recipe for exact non-double-counting ingredient evaluation
+        PlanningEvidenceAnalyzer.ParsedRecipe matchedRecipe = null;
+        for (PlanningEvidenceAnalyzer.ParsedRecipe r : ctx.recipes()) {
+            if (r.removed()) {
+                continue;
+            }
+            String outSlug = stripNamespace(r.outputItemId()).replace('_', '-');
+            String outName = r.outputDisplayName() == null ? "" : r.outputDisplayName().toLowerCase(Locale.ROOT);
+            if ((!r.recipeId().isEmpty() && goalText.contains(r.recipeId()))
+                    || (!r.outputItemId().isEmpty() && goalText.contains(r.outputItemId()))
+                    || (!outSlug.isEmpty() && goalText.contains(outSlug))
+                    || (!outName.isEmpty() && goalText.contains(outName))) {
+                matchedRecipe = r;
+                break;
+            }
+        }
+
+        if (matchedRecipe != null) {
+            RouteCandidateEngine.IngredientEval eval =
+                    RouteCandidateEngine.evaluateRecipeIngredients(input, ctx, matchedRecipe);
+            if (eval.allSatisfiedConfirmedNow() && !eval.staleDoubleCountRisk()) {
+                String extraCond = (matchedRecipe.requiresMachine() || !goal.unknownPrerequisites().isEmpty())
+                        ? "；但机器/设施摆放或未知前置尚未全部核实，请先核清现场条件再操作"
+                        : "";
+                return new GoalAssessment(
+                        goal,
+                        "继续",
+                        "按当前已核实随身" + (input.hasOpenVerifiedContainer() ? "与已打开容器" : "")
+                                + "库存，目标「" + goal.title() + "」所需材料已齐全" + extraCond
+                                + "（不会在未确认前自动标记完成，仍需你在游戏内实际完成）。",
+                        goal.nextStep().isEmpty() ? "可立即按已核实材料执行下一步。" : goal.nextStep());
+            }
+            if (eval.onlyHistoricalCouldHelp()) {
+                return new GoalAssessment(
+                        goal,
+                        "调整",
+                        "当前随身现货仍不足（" + String.join("；", eval.missingDescriptions())
+                                + "）；历史箱子记录曾包含相关材料，但原箱当前未打开，不能直接算作已齐或已完成。",
+                        "请先重新打开对应箱子核实实际余量，取出缺口后再推进。");
+            }
+            return new GoalAssessment(
+                    goal,
+                    "继续",
+                    "按当前已核实库存，目标「" + goal.title() + "」材料尚有缺口（"
+                            + String.join("；", eval.missingDescriptions()) + "），尚未满足完成条件。",
+                    "先补齐上述缺失材料，或重开储物箱核对是否还有存货。");
+        }
+
+        // Non-recipe or novel AI goal: report verified current stock vs historical/unknown honestly
+        List<String> confirmedStock = collectKnownMaterialLabels(input, ctx);
+        List<String> historicalOnly = new ArrayList<>();
+        for (PlanningEvidenceAnalyzer.ItemInfo info : ctx.itemsById().values()) {
+            if (info.isOnlyHistorical(input.hasOpenVerifiedContainer())) {
+                historicalOnly.add(info.displayName() + "（历史箱子记录 x" + info.historicalOrZero() + "，未重开）");
+                if (historicalOnly.size() >= 4) {
+                    break;
+                }
+            }
+        }
+        StringBuilder reason = new StringBuilder();
+        reason.append("已核对当前随身").append(input.hasOpenVerifiedContainer() ? "与已打开容器" : "").append("库存");
+        if (!confirmedStock.isEmpty()) {
+            reason.append("（现货：").append(String.join("、", confirmedStock)).append("）");
+        } else {
+            reason.append("（暂无匹配现货记录）");
+        }
+        if (!historicalOnly.isEmpty()) {
+            reason.append("；另有仅历史箱子快照记录（未计入现货）：").append(String.join("、", historicalOnly));
+        }
+        if (!goal.gaps().isEmpty()) {
+            reason.append("。目标尚有待补条件：").append(String.join("；", goal.gaps()));
+        }
+        if (!goal.unknownPrerequisites().isEmpty()) {
+            reason.append("；存在未核实前置：").append(String.join("；", goal.unknownPrerequisites()));
+        }
+        reason.append("。当前缺少足够证据自动判定材料齐备或目标已完成，原目标保持不变。");
+
+        String step = goal.nextStep().isEmpty()
+                ? "请核对当前目标的配方/前置条件或重开储物箱确认余量后再推进。"
+                : goal.nextStep();
+        return new GoalAssessment(goal, "待核实", reason.toString(), step);
     }
 
     private static PlanningMemoryPort.SelectionResolution resolveAgainstMemory(

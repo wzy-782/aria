@@ -5,6 +5,7 @@ import com.aria.companion.protocol.PlannedRouteCandidate;
 import com.aria.companion.protocol.PlayerPreferenceProfile;
 import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.RouteFeasibilityState;
+import com.aria.companion.protocol.RouteOrigin;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -49,11 +50,18 @@ final class RouteCandidateEngine {
         // 3. Craftable standard & datapack-override equipment / utility routes (with overlap allocation)
         generateCraftingCandidates(input, ctx, constraints, rawCandidates);
 
-        // 4. Modded machine / processing prep routes (strict 6-state feasibility separation)
-        generateModdedMachineCandidates(input, ctx, constraints, rawCandidates);
+        // 4. Modded machine / processing prep routes (strict 6-state feasibility separation;
+        //    skipped completely when the pack/snapshot has zero industrial machines/recipes!)
+        if (!hasNoIndustrialContext(ctx)) {
+            generateModdedMachineCandidates(input, ctx, constraints, rawCandidates);
+        }
 
         // 5. Single-use consumable tactical routes (consumableBypassOnlyOnce = true)
         generateConsumableBypassCandidates(input, ctx, constraints, rawCandidates);
+
+        // 5b. Non-crafting grounded seeds from Team B exploration observations, perceived unfamiliar
+        //     artifacts, and verified cross-mod synergies (optional seeds + offline fallback; never forces 3!)
+        generateExplorationAndSynergySeedCandidates(input, ctx, constraints, rawCandidates);
 
         // 6. Public progression / honest gear-or-chest verification fallback when helpful
         generatePublicProgressionOrPrepCandidates(input, ctx, constraints, rawCandidates);
@@ -471,12 +479,21 @@ final class RouteCandidateEngine {
                     false,
                     singleUse);
 
-            String orientation = classifyItemOrientation(recipe.outputItemId());
+            String orientation = classifyItemOrientation(recipe.outputItemId(), recipe.recipeType());
+            String objectiveKind = classifyObjectiveKind(recipe.outputItemId(), recipe.recipeType(), orientation);
+            boolean customNonVanillaProcess = PlanningEvidenceAnalyzer.isModdedMachineRecipeType(recipe.recipeType())
+                    && !PlanningEvidenceAnalyzer.isIndustrialMachineRecipeType(
+                    recipe.recipeType(),
+                    recipe.unsupportedMechanics(),
+                    recipe.knownRequirements(),
+                    recipe.unknownRequirements());
             boolean smeltingOrCooking = isSmeltingOrCookingRecipe(recipe);
             boolean foodCooking = smeltingOrCooking && isFoodCookingRecipe(recipe);
             String benefit = describeCraftBenefit(recipe.outputItemId(), outName, recipe.overridesVanilla(), smeltingOrCooking, foodCooking);
             StringBuilder risk = new StringBuilder();
-            if (readyNow) {
+            if (customNonVanillaProcess) {
+                risk.append("当前已核实配方原料结构，但该模组专属仪式或特殊制作条件在本地尚未完整核实，需进游戏按模组说明确认。");
+            } else if (readyNow) {
                 if (foodCooking) {
                     risk.append("低投入、零返工风险，随身确认原料已齐，在熔炉、烟熏炉或营火中加热即可烤制（熔炉/烟熏炉需确认燃料）。");
                 } else if (smeltingOrCooking) {
@@ -510,7 +527,12 @@ final class RouteCandidateEngine {
             }
 
             List<String> deps = new ArrayList<>(eval.missingDescriptions);
-            if (deps.isEmpty()) {
+            List<String> unknownPrereqs = new ArrayList<>();
+            if (customNonVanillaProcess) {
+                String prereq = "需在游戏内确认对应模组制作台/仪式结构（" + recipe.recipeType() + "）已准备就绪";
+                unknownPrereqs.add(prereq);
+                deps.add(prereq);
+            } else if (deps.isEmpty()) {
                 if (foodCooking) {
                     deps.add("在熔炉/烟熏炉/营火中加热（熔炉/烟熏炉需确认燃料）");
                 } else if (smeltingOrCooking) {
@@ -521,7 +543,9 @@ final class RouteCandidateEngine {
             }
 
             String step;
-            if (readyNow) {
+            if (customNonVanillaProcess) {
+                step = "先确认随身原料（" + eval.inputSummaryZh + "）并实地核对「" + outName + "」所需的模组仪式或专属制作条件。";
+            } else if (readyNow) {
                 if (foodCooking) {
                     step = "打开熔炉、烟熏炉或使用营火按当前已加载配方烤制「" + outName + "」（熔炉/烟熏炉需放入燃料），烤好后放入快捷栏补给。";
                 } else if (smeltingOrCooking) {
@@ -549,18 +573,22 @@ final class RouteCandidateEngine {
                 evIds.add(recipe.evidenceId());
             }
 
-            String teachingProcess = foodCooking
+            String teachingProcess = customNonVanillaProcess
+                    ? "按该模组专属制作/仪式流程（" + recipe.recipeType() + "）操作，不需要搭建工业产线"
+                    : (foodCooking
                     ? "在熔炉、烟熏炉或营火中加热烤制（不是工作台合成；熔炉/烟熏炉需准备少量燃料）"
                     : (smeltingOrCooking
                     ? "在熔炉或高炉中投入燃料加热烧炼，不需要额外模组机器"
-                    : "直接在普通工作台合成，不需要额外模组机器或能源");
-            String teachingManual = readyNow
+                    : "直接在普通工作台合成，不需要额外模组机器或能源"));
+            String teachingManual = customNonVanillaProcess
+                    ? "需先实地确认该模组的仪式或专属制作条件后再投入原料"
+                    : (readyNow
                     ? (foodCooking
                     ? "只需放进熔炉/烟熏炉（配燃料）或架在营火上烤熟并放到快捷栏"
                     : (smeltingOrCooking
                     ? "只需投入原料和燃料烧炼并取出成品"
                     : "只需在工作台摆放合成并放到顺手槽位"))
-                    : "需先手动核对箱子余量或补齐缺少的材料";
+                    : "需先手动核对箱子余量或补齐缺少的材料");
             String teaching = constraints.wantsTeaching
                     ? buildTeachingBreakdown(
                     "按当前已加载配方准备原料（" + eval.inputSummaryZh + "）",
@@ -569,12 +597,20 @@ final class RouteCandidateEngine {
                     teachingManual)
                     : "";
 
-            int score = readyNow ? 94 : (eval.onlyHistoricalCouldHelp ? 76 : 48);
+            int score = (readyNow && !customNonVanillaProcess)
+                    ? 94
+                    : (eval.onlyHistoricalCouldHelp ? 76 : (customNonVanillaProcess && eval.allSatisfiedConfirmedNow ? 82 : 48));
             if (recipe.overridesVanilla() && readyNow) {
                 score += 6;
             }
             if (constraints.prefersQuickOrSurvival && ("survival".equals(orientation) || "combat".equals(orientation))) {
                 score += 10;
+            }
+            if (constraints.prefersMagic && "magic".equals(objectiveKind)) {
+                score += 12;
+            }
+            if (constraints.prefersFarming && "farming".equals(objectiveKind)) {
+                score += 12;
             }
             if (constraints.timeLimitMinutes != null && constraints.timeLimitMinutes <= 30 && readyNow) {
                 score += 10;
@@ -583,12 +619,18 @@ final class RouteCandidateEngine {
                 score -= 22;
             }
 
-            String actionVerb = foodCooking ? "烤制" : (smeltingOrCooking ? "烧炼" : "合成");
+            List<String> confirmedAvail = new ArrayList<>();
+            for (Map.Entry<String, Integer> reqEntry : eval.requiredCountsByItem.entrySet()) {
+                confirmedAvail.add(reqEntry.getKey() + " x" + reqEntry.getValue());
+            }
+
+            String actionVerb = customNonVanillaProcess ? "准备制作"
+                    : (foodCooking ? "烤制" : (smeltingOrCooking ? "烧炼" : "合成"));
             out.add(new ScoredCandidate(
                     new PlannedRouteCandidate(
                             "craft-" + shortItemSlug(recipe.outputItemId()),
                             1,
-                            (readyNow ? "立即" : "核对并准备") + actionVerb
+                            (readyNow && !customNonVanillaProcess ? "立即" : "核对并准备") + actionVerb
                                     + (recipe.overridesVanilla() ? "改版" : "") + "「" + outName + "」",
                             orientation,
                             benefit,
@@ -599,9 +641,17 @@ final class RouteCandidateEngine {
                             step,
                             feasibility,
                             filterValidIds(List.copyOf(evIds), ctx.validActiveEvidenceIdSet()),
-                            readyNow ? 5 : (eval.onlyHistoricalCouldHelp ? 10 : 25),
-                            readyNow,
-                            teaching),
+                            (readyNow && !customNonVanillaProcess) ? 5 : (eval.onlyHistoricalCouldHelp ? 10 : 20),
+                            readyNow && !customNonVanillaProcess,
+                            teaching,
+                            RouteOrigin.DETERMINISTIC_JAVA,
+                            objectiveKind,
+                            List.of(),
+                            List.copyOf(confirmedAvail),
+                            List.copyOf(eval.missingDescriptions),
+                            List.copyOf(unknownPrereqs),
+                            List.of(),
+                            RouteOrigin.DETERMINISTIC_JAVA.wireValue()),
                     score,
                     eval.requiredCountsByItem));
         }
@@ -681,6 +731,13 @@ final class RouteCandidateEngine {
                 continue;
             }
             if (isFarmersDelightCookingRecipe(recipe)) {
+                continue;
+            }
+            if (!PlanningEvidenceAnalyzer.isIndustrialMachineRecipeType(
+                    recipe.recipeType(),
+                    recipe.unsupportedMechanics(),
+                    recipe.knownRequirements(),
+                    recipe.unknownRequirements())) {
                 continue;
             }
             String ns = extractNamespace(recipe.recipeType());
@@ -1008,6 +1065,278 @@ final class RouteCandidateEngine {
         }
     }
 
+    private static void generateExplorationAndSynergySeedCandidates(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            EffectiveConstraints constraints,
+            List<ScoredCandidate> out) {
+        Set<String> validIds = ctx.validActiveEvidenceIdSet();
+
+        // 1. Observed ruin / structure / landmark / non-vanilla biome seed (ZERO invented coords or contents!)
+        PlanningEvidenceAnalyzer.ObservedExplorationFact topLocation = pickTopExplorationLocation(ctx.explorationObservations());
+        if (topLocation != null) {
+            String label = topLocation.label();
+            boolean completedUnknown = "COMPLETED_UNKNOWN".equalsIgnoreCase(topLocation.encounterState());
+            boolean visited = "VISITED".equalsIgnoreCase(topLocation.encounterState()) || completedUnknown;
+            String title = visited
+                    ? "重访并勘察先前发现的「" + label + "」"
+                    : "前往探查已观测到的「" + label + "」";
+            String benefit = "沿着你实际见过或路过的探索线索推进，直接发掘周边未知区域与体验，无需搭建工业产线。";
+            String risk = "低门槛、节奏自由；当前仅记录你先前观测过该地点，未记录精确坐标，"
+                    + (completedUnknown
+                    ? "且该遗迹/结构是否探索完毕以及内部未开战利品内容目前保持未知，不提前假设内部掉落。"
+                    : "出发前请备好基础照明与食物补给。");
+            List<String> deps = new ArrayList<>();
+            deps.add("备好基础火把、武器与食物补给后前往实地勘察");
+            List<String> unknownPrereqs = new ArrayList<>();
+            if (completedUnknown) {
+                unknownPrereqs.add("该遗迹/结构是否已完全探索完毕目前未知");
+                unknownPrereqs.add("内部未打开战利品与未探明区域内容未知，且未记录精确坐标");
+                deps.add("实地确认该遗迹尚未探明的区域（不提前猜测内部掉落或坐标）");
+            } else {
+                unknownPrereqs.add("未记录该地点的精确坐标，需沿先前探索方向寻找");
+            }
+            String step = "整理随身照明与补给，沿你先前经过的方向回到「" + label + "」附近实地核查尚未探明的区域。";
+            String teaching = constraints.wantsTeaching
+                    ? buildTeachingBreakdown(
+                    "先前观测到的「" + label + "」线索 + 随身基础补给",
+                    "按你自己的节奏重访勘察，不需要复杂配方或机器",
+                    "确认这处地点是否还有未探索区域与新线索",
+                    "需要你亲自寻路前往并现场判断危险与战利品")
+                    : "";
+            int score = 74 + (completedUnknown ? 6 : 0) + (constraints.prefersExploration ? 14 : 0);
+            if (constraints.antiFactory) {
+                score += 6;
+            }
+            out.add(new ScoredCandidate(
+                    new PlannedRouteCandidate(
+                            "explore-" + shortItemSlug(topLocation.registryId()),
+                            1,
+                            title,
+                            "exploration",
+                            benefit,
+                            risk,
+                            List.of(topLocation.registryId()),
+                            List.of("已在当前存档中实际观测过「" + label + "」，省去盲目漫游寻找目标"),
+                            List.copyOf(deps),
+                            step,
+                            RouteFeasibilityState.equipOrExploreVerified(),
+                            filterValidIds(List.of(topLocation.evidenceId()), validIds),
+                            15,
+                            true,
+                            teaching,
+                            RouteOrigin.DETERMINISTIC_JAVA,
+                            "exploration",
+                            List.of(),
+                            List.of(),
+                            List.of(),
+                            List.copyOf(unknownPrereqs),
+                            List.of(),
+                            RouteOrigin.DETERMINISTIC_JAVA.wireValue()),
+                    score,
+                    Map.of()));
+        }
+
+        // 2. Unfamiliar perceived non-vanilla object / artifact / magic / farming investigation seed
+        Set<String> alreadyTargeted = new LinkedHashSet<>();
+        for (ScoredCandidate sc : out) {
+            alreadyTargeted.addAll(sc.route.targetItemsOrDevices());
+        }
+        for (PlanningEvidenceAnalyzer.PerceivedObjectFact obj : ctx.perceivedObjects()) {
+            if ("minecraft".equals(obj.namespace()) || alreadyTargeted.contains(obj.registryId())) {
+                continue;
+            }
+            if (constraints.antiFactory && isIndustrialMachine(obj.registryId())) {
+                continue;
+            }
+            String label = obj.label();
+            String kind = inferPerceivedObjectiveKind(obj);
+            String orientation = "magic".equals(kind) || "farming".equals(kind) ? kind : "exploration";
+            String modLabel = obj.modName().isEmpty()
+                    ? (obj.modId().isEmpty() ? obj.namespace() : obj.modId())
+                    : obj.modName();
+            String title = "magic".equals(kind)
+                    ? "围绕「" + label + "」入门模组魔法方向"
+                    : ("farming".equals(kind)
+                    ? "围绕「" + label + "」开展种植/农耕体验"
+                    : "查证并试用不熟悉物品「" + label + "」");
+            String benefit = "直接从你眼前/手头已经拿到的「" + label + "」（来自 " + modLabel
+                    + "）入手了解新模组玩法，不必一上来建厂或盲目查表。";
+            String risk = "低投入、零返工；当前仅确认该对象在本地存在与基础标签，其进阶玩法或仪式条件若未在本地配方出现，则保持待核实。";
+            List<String> unknownPrereqs = new ArrayList<>();
+            unknownPrereqs.add("「" + label + "」的进阶模组机制尚待结合本地配方用途或按需外部文档核实");
+            if (!obj.unknownFields().isEmpty()) {
+                unknownPrereqs.add("部分本地感知字段当前未知，需进游戏交互确认");
+            }
+            String step = "先查看「" + label + "」的本地合成与用途提示，并在安全处尝试基础交互，再决定是否深入 " + modLabel + " 路线。";
+            int score = 70
+                    + (constraints.prefersMagic && "magic".equals(kind) ? 14 : 0)
+                    + (constraints.prefersFarming && "farming".equals(kind) ? 14 : 0)
+                    + (constraints.prefersExploration && "artifact_investigation".equals(kind) ? 10 : 0);
+            out.add(new ScoredCandidate(
+                    new PlannedRouteCandidate(
+                            "investigate-" + shortItemSlug(obj.registryId()),
+                            1,
+                            title,
+                            orientation,
+                            benefit,
+                            risk,
+                            List.of(obj.registryId()),
+                            List.of("手头或视野内已有「" + label + "」，可直接作为切入点"),
+                            List.of("核实本地配方用途或按需查证 " + modLabel + " 的进阶机制"),
+                            step,
+                            RouteFeasibilityState.equipOrExploreVerified(),
+                            filterValidIds(List.of(obj.evidenceId()), validIds),
+                            10,
+                            true,
+                            "",
+                            RouteOrigin.DETERMINISTIC_JAVA,
+                            kind,
+                            List.of(),
+                            List.of(obj.registryId()),
+                            List.of(),
+                            List.copyOf(unknownPrereqs),
+                            List.of(),
+                            RouteOrigin.DETERMINISTIC_JAVA.wireValue()),
+                    score,
+                    Map.of()));
+            break;
+        }
+
+        // 3. Verified cross-mod synergy seed (only when output isn't already covered by a crafting route)
+        for (PlanningEvidenceAnalyzer.CrossModSynergyFact syn : ctx.crossModSynergies()) {
+            String targetId = syn.outputItemId().isEmpty() ? syn.recipeId() : syn.outputItemId();
+            if (alreadyTargeted.contains(targetId)) {
+                continue;
+            }
+            if (constraints.antiFactory && isIndustrialMachine(targetId)) {
+                continue;
+            }
+            String srcName = nonEmptyDisplay(syn.sourceDisplayName(), syn.sourceItemId());
+            String outName = nonEmptyDisplay(syn.outputDisplayName(), targetId);
+            String viaPart = syn.viaTag().isEmpty() ? "直接配方关联" : ("标签 " + syn.viaTag());
+            String orientation = classifyItemOrientation(targetId, syn.recipeId());
+            String title = "利用跨模组联动将「" + srcName + "」用于制作「" + outName + "」";
+            String benefit = "把手头来自 " + syn.sourceNamespace() + " 的「" + srcName + "」通过已核实的"
+                    + viaPart + "直接接入 " + syn.targetNamespace() + " 的配方，省去单独刷另一套前置材料。";
+            String risk = "配方关联已通过本地注册表与标签核实；其余配料和专属工作台条件需按实际加载配方 "
+                    + syn.recipeId() + " 现场核对。";
+            String step = "按当前已加载配方 " + syn.recipeId() + " 核对「" + outName + "」的其余原料，并用「"
+                    + srcName + "」尝试制作。";
+            out.add(new ScoredCandidate(
+                    new PlannedRouteCandidate(
+                            "synergy-" + shortItemSlug(targetId),
+                            1,
+                            title,
+                            orientation,
+                            benefit,
+                            risk,
+                            List.of(targetId),
+                            List.of("通过已核实的跨模组" + viaPart + "直接复用现有「" + srcName + "」"),
+                            List.of("核对配方 " + syn.recipeId() + " 的其余原料与制作条件"),
+                            step,
+                            RouteFeasibilityState.equipOrExploreVerified(),
+                            filterValidIds(List.of(syn.evidenceId()), validIds),
+                            12,
+                            true,
+                            "",
+                            RouteOrigin.DETERMINISTIC_JAVA,
+                            "cross_mod_synergy",
+                            List.of(),
+                            List.of(syn.sourceItemId()),
+                            List.of(),
+                            List.of("需核对配方 " + syn.recipeId() + " 的全部其余原料与制作台条件"),
+                            List.of(),
+                            RouteOrigin.DETERMINISTIC_JAVA.wireValue()),
+                    78,
+                    Map.of()));
+            break;
+        }
+    }
+
+    private static PlanningEvidenceAnalyzer.ObservedExplorationFact pickTopExplorationLocation(
+            List<PlanningEvidenceAnalyzer.ObservedExplorationFact> observations) {
+        if (observations == null || observations.isEmpty()) {
+            return null;
+        }
+        PlanningEvidenceAnalyzer.ObservedExplorationFact best = null;
+        int bestRank = -1;
+        for (PlanningEvidenceAnalyzer.ObservedExplorationFact obs : observations) {
+            int rank = switch (obs.kind()) {
+                case "STRUCTURE_OBSERVED" -> 100;
+                case "LANDMARK_OBSERVED" -> 90;
+                case "BIOME_VISITED" -> "minecraft".equals(obs.modId()) ? 10 : 60;
+                case "ENTITY_ENCOUNTERED" -> "minecraft".equals(obs.modId()) ? 5 : 40;
+                default -> 0;
+            };
+            if (rank <= 10) {
+                continue;
+            }
+            if ("COMPLETED_UNKNOWN".equalsIgnoreCase(obs.encounterState())) {
+                rank += 15;
+            }
+            if (rank > bestRank) {
+                bestRank = rank;
+                best = obs;
+            }
+        }
+        return best;
+    }
+
+    private static String inferPerceivedObjectiveKind(PlanningEvidenceAnalyzer.PerceivedObjectFact obj) {
+        String hay = (obj.registryId() + " " + obj.modId() + " " + obj.displayName()
+                + " " + String.join(" ", obj.tags())).toLowerCase(Locale.ROOT);
+        if (PlanningIntentClassifier.containsAny(
+                hay, "magic", "arcane", "mana", "ritual", "altar", "rune", "spell", "wand",
+                "staff", "tome", "grimoire", "astral", "eldritch", "crystal", "catalyst", "sigil", "魔法", "水晶", "符文")) {
+            return "magic";
+        }
+        if (PlanningIntentClassifier.containsAny(
+                hay, "farm", "crop", "seed", "herb", "berry", "tea", "flower", "soil", "planter", "orchard", "作物", "种子", "草药")) {
+            return "farming";
+        }
+        return "artifact_investigation";
+    }
+
+    private static boolean hasNoIndustrialContext(PlanningEvidenceAnalyzer.AnalyzedContext ctx) {
+        for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+            if (isIndustrialMachine(item.itemId())) {
+                return false;
+            }
+        }
+        for (PlanningEvidenceAnalyzer.ParsedRecipe recipe : ctx.recipes()) {
+            if (!recipe.removed() && PlanningEvidenceAnalyzer.isIndustrialMachineRecipeType(
+                    recipe.recipeType(),
+                    recipe.unsupportedMechanics(),
+                    recipe.knownRequirements(),
+                    recipe.unknownRequirements())) {
+                return false;
+            }
+        }
+        if (!ctx.installedMods().isEmpty()) {
+            for (PlanningEvidenceAnalyzer.InstalledModFact mod : ctx.installedMods()) {
+                if (isIndustrialModId(mod.modId())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isIndustrialModId(String modId) {
+        if (modId == null || modId.isEmpty()) {
+            return false;
+        }
+        String low = modId.toLowerCase(Locale.ROOT);
+        return PlanningIntentClassifier.containsAny(
+                low,
+                "create", "mekanism", "thermal", "immersiveengineering", "industrialforegoing",
+                "ae2", "appliedenergistics", "refinedstorage", "gtceu", "gregtech",
+                "modern_industrialization", "enderio", "pneumaticcraft", "oritech", "powah",
+                "bigreactors", "extremereactors", "techreborn", "industrial");
+    }
+
     private static void generatePublicProgressionOrPrepCandidates(
             PlanningSnapshotInput input,
             PlanningEvidenceAnalyzer.AnalyzedContext ctx,
@@ -1198,7 +1527,15 @@ final class RouteCandidateEngine {
                             sc.route.supportingEvidenceIds(),
                             sc.route.estimatedMinutes(),
                             sc.route.feasibleNow(),
-                            sc.route.teachingBreakdownZh());
+                            sc.route.teachingBreakdownZh(),
+                            sc.route.routeOrigin(),
+                            sc.route.objectiveKind(),
+                            sc.route.externalEvidenceRefs(),
+                            sc.route.confirmedAvailableResources(),
+                            sc.route.confirmedMissingResources(),
+                            sc.route.unknownPrerequisites(),
+                            sc.route.verifiedClaims(),
+                            sc.route.evidenceProvenance());
                     candidates.set(idx, new ScoredCandidate(updated, sc.score, sc.requiredItems));
                 }
             }
@@ -1419,10 +1756,17 @@ final class RouteCandidateEngine {
         }
 
         boolean antiFactory = PlanningIntentClassifier.expressesAntiFactoryPreference(playerMessage);
+        String msgLow = playerMessage == null ? "" : playerMessage.toLowerCase(Locale.ROOT);
         boolean prefersQuickOrSurvival = (timeLimit != null && timeLimit <= 30)
                 || PlanningIntentClassifier.containsAny(
-                playerMessage.toLowerCase(Locale.ROOT),
+                msgLow,
                 "保命", "实在", "立即可用", "装备", "补给", "探索", "worthwhile", "realistic", "quick");
+        boolean prefersExploration = PlanningIntentClassifier.containsAny(
+                msgLow, "探索", "遗迹", "地标", "探险", "explore", "ruin", "adventure", "landmark");
+        boolean prefersMagic = PlanningIntentClassifier.containsAny(
+                msgLow, "魔法", "法术", "仪式", "magic", "arcane", "ritual", "spell", "crystal");
+        boolean prefersFarming = PlanningIntentClassifier.containsAny(
+                msgLow, "种田", "农场", "作物", "农耕", "farming", "farm", "crop", "herb");
 
         List<String> rejectedTokens = new ArrayList<>();
         if (extraRejectedSuggestion != null && !extraRejectedSuggestion.isBlank()) {
@@ -1446,6 +1790,15 @@ final class RouteCandidateEngine {
                 String low = sp.toLowerCase(Locale.ROOT);
                 if (PlanningIntentClassifier.containsAny(low, "装备", "保命", "探索", "补给", "收尾", "体验改善")) {
                     prefersQuickOrSurvival = true;
+                }
+                if (PlanningIntentClassifier.containsAny(low, "探索", "遗迹", "explore", "adventure")) {
+                    prefersExploration = true;
+                }
+                if (PlanningIntentClassifier.containsAny(low, "魔法", "magic", "arcane")) {
+                    prefersMagic = true;
+                }
+                if (PlanningIntentClassifier.containsAny(low, "种田", "农业", "farming", "farm")) {
+                    prefersFarming = true;
                 }
             }
             for (PlayerPreferenceProfile.RejectedSuggestionRecord rej : prefs.rejectedSuggestions()) {
@@ -1496,6 +1849,9 @@ final class RouteCandidateEngine {
                 timeLimit,
                 antiFactory,
                 prefersQuickOrSurvival,
+                prefersExploration,
+                prefersMagic,
+                prefersFarming,
                 wantsTeaching,
                 List.copyOf(rejectedTokens),
                 Set.copyOf(familiarDomains),
@@ -1784,8 +2140,9 @@ final class RouteCandidateEngine {
                 "potion", "scroll", "pearl", "totem", "blaze_cake", "consumable", "single_use");
     }
 
-    private static String classifyItemOrientation(String itemId) {
-        String low = itemId.toLowerCase(Locale.ROOT);
+    private static String classifyItemOrientation(String itemId, String recipeType) {
+        String low = itemId == null ? "" : itemId.toLowerCase(Locale.ROOT);
+        String rtLow = recipeType == null ? "" : recipeType.toLowerCase(Locale.ROOT);
         if (PlanningIntentClassifier.containsAny(low, "shield", "chestplate", "helmet", "leggings", "boots", "armor")) {
             return "survival";
         }
@@ -1796,10 +2153,28 @@ final class RouteCandidateEngine {
                 low, "stew", "soup", "bread", "food", "pie", "meal", "cooked_", "baked_potato", "dried_kelp")) {
             return "supply";
         }
+        if (!low.startsWith("minecraft:") && PlanningIntentClassifier.containsAny(
+                low + " " + rtLow,
+                "magic", "arcane", "mana", "ritual", "altar", "rune", "spell", "wand", "staff",
+                "tome", "grimoire", "astral", "eldritch", "lens", "catalyst", "sigil")) {
+            return "magic";
+        }
+        if (!low.startsWith("minecraft:") && PlanningIntentClassifier.containsAny(
+                low + " " + rtLow,
+                "farm", "crop", "seed", "herb", "tea", "berry", "soil", "planter", "compost", "orchard", "ferment")) {
+            return "farming";
+        }
         if (PlanningIntentClassifier.containsAny(low, "pickaxe", "shovel", "torch", "backpack", "bag")) {
             return "exploration";
         }
         return "utility";
+    }
+
+    private static String classifyObjectiveKind(String itemId, String recipeType, String orientation) {
+        if ("magic".equals(orientation) || "farming".equals(orientation)) {
+            return orientation;
+        }
+        return orientation;
     }
 
     private static String describeCraftBenefit(
@@ -1890,6 +2265,9 @@ final class RouteCandidateEngine {
             Integer timeLimitMinutes,
             boolean antiFactory,
             boolean prefersQuickOrSurvival,
+            boolean prefersExploration,
+            boolean prefersMagic,
+            boolean prefersFarming,
             boolean wantsTeaching,
             List<String> rejectedTokens,
             Set<String> familiarDomains,

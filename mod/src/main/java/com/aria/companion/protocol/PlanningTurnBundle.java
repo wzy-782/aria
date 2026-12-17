@@ -4,12 +4,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Bounded, visibility-filtered J4 planning context attached to {@link NativeTurnRequest}
+ * Bounded, visibility-filtered J4/AI-driven planning context attached to {@link NativeTurnRequest}
  * and returned (post-verification) on {@link AriaProtocolModels.CompanionReplyResponse#planningResult}.
  *
- * <p>Java deterministically computes inventory accounting, feasibility separation,
- * evidence allowlists, and goal persistence authority. The model only explains and ranks
- * within this bounded bundle.
+ * <p>Java deterministically collects verified local facts, executes bounded read-only tool
+ * lookups, verifies factual claims on AI-proposed routes, and owns durable memory mutations.
+ * The AI may inspect facts, request additional bounded tool calls, and propose previously unseen
+ * gameplay routes beyond Java's deterministic seed templates.
  */
 public record PlanningTurnBundle(
         boolean planningActive,
@@ -31,11 +32,19 @@ public record PlanningTurnBundle(
         PlanningQueryBudget budget,
         int turnCloudCallsExpected,
         List<String> guardNotes,
-        PendingMemoryMutation pendingMutation) {
+        PendingMemoryMutation pendingMutation,
+        List<ExternalDocumentEvidence> externalDocuments,
+        List<PlanningToolResult> toolHistory,
+        int planningRoundsExecuted,
+        int externalRetrievalsExecuted,
+        boolean aiDrivenRoutesAdmitted,
+        boolean offlineFallbackUsed) {
 
     public static final int MAX_PROPOSED_ROUTES = 3;
-    public static final int MAX_ACTIVE_EVIDENCE = 24;
+    public static final int MAX_ACTIVE_EVIDENCE = 32;
     public static final int MAX_INVENTORY_ROWS = 32;
+    public static final int MAX_EXTERNAL_DOCUMENTS = 6;
+    public static final int MAX_TOOL_HISTORY = 12;
 
     public PlanningTurnBundle {
         companionId = PlanningCompanionId.fromId(companionId).id();
@@ -78,6 +87,63 @@ public record PlanningTurnBundle(
         budget = budget == null ? PlanningQueryBudget.empty() : budget;
         turnCloudCallsExpected = Math.max(0, turnCloudCallsExpected);
         guardNotes = guardNotes == null ? List.of() : List.copyOf(guardNotes);
+        externalDocuments = boundList(externalDocuments, MAX_EXTERNAL_DOCUMENTS);
+        toolHistory = boundList(toolHistory, MAX_TOOL_HISTORY);
+        planningRoundsExecuted = Math.max(0, planningRoundsExecuted);
+        externalRetrievalsExecuted = Math.max(0, externalRetrievalsExecuted);
+    }
+
+    /**
+     * Backward-compatible 20-argument constructor preserving all J4 first-playable call sites.
+     */
+    public PlanningTurnBundle(
+            boolean planningActive,
+            String companionId,
+            String planningIntent,
+            PlanningGoalAction goalAction,
+            String persistedGoalId,
+            boolean handleLocallyWithoutCloud,
+            List<PlanningEvidenceItem> activeEvidence,
+            List<String> citedEvidenceIds,
+            List<InventoryAccountingRow> inventoryAccounting,
+            List<PlannedRouteCandidate> proposedRoutes,
+            List<PersistedGoalRecord> activeGoals,
+            PlayerPreferenceProfile preferences,
+            String immediateVerifiableStep,
+            List<String> unknownUncertaintiesStated,
+            String groundedReplyZh,
+            String groundedBubbleZh,
+            PlanningQueryBudget budget,
+            int turnCloudCallsExpected,
+            List<String> guardNotes,
+            PendingMemoryMutation pendingMutation) {
+        this(
+                planningActive,
+                companionId,
+                planningIntent,
+                goalAction,
+                persistedGoalId,
+                handleLocallyWithoutCloud,
+                activeEvidence,
+                citedEvidenceIds,
+                inventoryAccounting,
+                proposedRoutes,
+                activeGoals,
+                preferences,
+                immediateVerifiableStep,
+                unknownUncertaintiesStated,
+                groundedReplyZh,
+                groundedBubbleZh,
+                budget,
+                turnCloudCallsExpected,
+                guardNotes,
+                pendingMutation,
+                List.of(),
+                List.of(),
+                0,
+                0,
+                false,
+                false);
     }
 
     public static PlanningTurnBundle passthrough(String companionId) {
@@ -104,6 +170,74 @@ public record PlanningTurnBundle(
                 null);
     }
 
+    public PlanningTurnBundle withToolRoundResults(
+            List<PlanningEvidenceItem> addedLocalEvidence,
+            List<ExternalDocumentEvidence> addedExternalDocs,
+            List<PlanningToolResult> addedToolResults,
+            int roundsExecuted,
+            int totalExternalRetrievals,
+            List<String> extraGuardNotes) {
+        List<PlanningEvidenceItem> mergedEvidence = new ArrayList<>(activeEvidence);
+        if (addedLocalEvidence != null) {
+            java.util.Set<String> seenIds = new java.util.LinkedHashSet<>();
+            for (PlanningEvidenceItem ev : mergedEvidence) {
+                seenIds.add(ev.evidenceId());
+            }
+            for (PlanningEvidenceItem ev : addedLocalEvidence) {
+                if (ev != null && seenIds.add(ev.evidenceId())) {
+                    mergedEvidence.add(ev);
+                }
+            }
+        }
+        List<ExternalDocumentEvidence> mergedDocs = new ArrayList<>(externalDocuments);
+        if (addedExternalDocs != null) {
+            java.util.Set<String> seenDocIds = new java.util.LinkedHashSet<>();
+            for (ExternalDocumentEvidence doc : mergedDocs) {
+                seenDocIds.add(doc.docId());
+            }
+            for (ExternalDocumentEvidence doc : addedExternalDocs) {
+                if (doc != null && seenDocIds.add(doc.docId())) {
+                    mergedDocs.add(doc);
+                }
+            }
+        }
+        List<PlanningToolResult> mergedHistory = new ArrayList<>(toolHistory);
+        if (addedToolResults != null) {
+            mergedHistory.addAll(addedToolResults);
+        }
+        List<String> mergedNotes = new ArrayList<>(guardNotes);
+        if (extraGuardNotes != null) {
+            mergedNotes.addAll(extraGuardNotes);
+        }
+        return new PlanningTurnBundle(
+                planningActive,
+                companionId,
+                planningIntent,
+                goalAction,
+                persistedGoalId,
+                handleLocallyWithoutCloud,
+                mergedEvidence,
+                citedEvidenceIds,
+                inventoryAccounting,
+                proposedRoutes,
+                activeGoals,
+                preferences,
+                immediateVerifiableStep,
+                unknownUncertaintiesStated,
+                groundedReplyZh,
+                groundedBubbleZh,
+                budget,
+                turnCloudCallsExpected,
+                mergedNotes,
+                pendingMutation,
+                mergedDocs,
+                mergedHistory,
+                Math.max(planningRoundsExecuted, roundsExecuted),
+                Math.max(externalRetrievalsExecuted, totalExternalRetrievals),
+                aiDrivenRoutesAdmitted,
+                offlineFallbackUsed);
+    }
+
     public PlanningTurnBundle withVerifiedOutcome(
             List<String> verifiedCitedEvidenceIds,
             List<PlannedRouteCandidate> verifiedRoutes,
@@ -113,6 +247,34 @@ public record PlanningTurnBundle(
             List<String> verifiedUncertainties,
             int observedCloudCalls,
             List<String> extraGuardNotes) {
+        return withVerifiedOutcome(
+                verifiedCitedEvidenceIds,
+                verifiedRoutes,
+                verifiedReplyZh,
+                verifiedBubbleZh,
+                verifiedImmediateStep,
+                verifiedUncertainties,
+                observedCloudCalls,
+                extraGuardNotes,
+                this.planningRoundsExecuted,
+                this.externalRetrievalsExecuted,
+                verifiedRoutes != null && verifiedRoutes.stream().anyMatch(r -> r != null && r.routeOrigin().isAiGenerated()),
+                this.offlineFallbackUsed);
+    }
+
+    public PlanningTurnBundle withVerifiedOutcome(
+            List<String> verifiedCitedEvidenceIds,
+            List<PlannedRouteCandidate> verifiedRoutes,
+            String verifiedReplyZh,
+            String verifiedBubbleZh,
+            String verifiedImmediateStep,
+            List<String> verifiedUncertainties,
+            int observedCloudCalls,
+            List<String> extraGuardNotes,
+            int roundsExecuted,
+            int externalCallsExecuted,
+            boolean aiRoutesAdmitted,
+            boolean fallbackUsed) {
         List<String> mergedNotes = new ArrayList<>(guardNotes);
         if (extraGuardNotes != null) {
             mergedNotes.addAll(extraGuardNotes);
@@ -139,7 +301,13 @@ public record PlanningTurnBundle(
                 budget,
                 Math.max(0, observedCloudCalls),
                 mergedNotes,
-                pendingMutation);
+                pendingMutation,
+                externalDocuments,
+                toolHistory,
+                Math.max(0, roundsExecuted),
+                Math.max(0, externalCallsExecuted),
+                aiRoutesAdmitted,
+                fallbackUsed);
     }
 
     private static <T> List<T> boundList(List<T> source, int max) {

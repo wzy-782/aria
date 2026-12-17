@@ -13,6 +13,9 @@ import com.aria.companion.protocol.CompletenessInfo;
 import com.aria.companion.protocol.ContainerIdentity;
 import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.ExplorationObservation;
+import com.aria.companion.protocol.ExternalDocumentEvidence;
+import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.InventoryAccountingRow;
 import com.aria.companion.protocol.ItemIdentity;
@@ -21,15 +24,20 @@ import com.aria.companion.protocol.ItemUsageEntry;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandState;
 import com.aria.companion.protocol.MaterialShortfallEntry;
+import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.ObservedContainerRecord;
+import com.aria.companion.protocol.OwnershipConfidence;
+import com.aria.companion.protocol.PerceivedObjectKind;
+import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.PersistedGoalRecord;
 import com.aria.companion.protocol.PlannedRouteCandidate;
 import com.aria.companion.protocol.PlanningEvidenceItem;
 import com.aria.companion.protocol.PlanningGoalAction;
 import com.aria.companion.protocol.PlanningGoalStatus;
 import com.aria.companion.protocol.PlanningQueryBudget;
+import com.aria.companion.protocol.PlanningToolResult;
 import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.PlayerPreferenceProfile;
 import com.aria.companion.protocol.ProgressionEntry;
@@ -42,6 +50,7 @@ import com.aria.companion.protocol.RecipeStageSpec;
 import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.RouteFeasibilityState;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.VisibilityLevel;
 import com.aria.companion.runtime.PlanningOutputVerifier;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -1321,6 +1330,168 @@ class OpenAiCompatibleCloudProviderTest {
         assertEquals(planning.groundedBubbleZh(), brokenReply.overheadBubble);
         assertEquals(List.of("ev-carried-01"), brokenReply.planningResult.citedEvidenceIds());
         assertEquals("NONE", brokenReply.action.type);
+    }
+
+    @Test
+    void parsesToolRequestsAndProposedAiRoutesAndSerializesExternalDocsAndTeamBContext() throws Exception {
+        CloudProviderConfig config = configWith(baseUrl(), "gpt-4.1-mini", 5_000);
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-ai-plan-key-001", baseUrl());
+        OpenAiCompatibleCloudProvider provider = createProvider(new AtomicReference<>(config), store);
+
+        // 1) Tool-only round (dialogue intentionally omitted) -> parsed into requestedPlanningTools
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "model": "gpt-4.1-mini",
+                  "choices": [{
+                    "index": 0,
+                    "message": {
+                      "role": "assistant",
+                      "content": "{\\"tool_requests\\":[{\\"call_id\\":\\"c1\\",\\"tool_name\\":\\"lookup_mod_documentation\\",\\"arguments\\":{\\"query\\":\\"starlight_shard\\"},\\"reason\\":\\"inspect magic shard\\"}]}"
+                    }
+                  }]
+                }
+                """));
+
+        ExternalDocumentEvidence doc = new ExternalDocumentEvidence(
+                "ext-doc-1",
+                "Mystic Arcana Docs",
+                "https://docs.example.test/mysticarcana",
+                "Starlight Shard",
+                "mysticarcana",
+                "1.0.0",
+                "1.21.1",
+                "Use at a Runic Pedestal under starlight.",
+                true,
+                false,
+                false,
+                10_000L);
+        PlanningToolResult hist = new PlanningToolResult(
+                "c0", "lookup_mod_documentation", true, true, "OK", "Found Mystic Arcana doc",
+                List.of(), List.of(doc), List.of());
+        PlanningTurnBundle enrichedPlanning = buildSamplePlanningBundle("aria", false)
+                .withToolRoundResults(List.of(), List.of(doc), List.of(hist), 1, 1, List.of());
+
+        PerceivedObjectSnapshot perceived = new PerceivedObjectSnapshot(
+                PerceivedObjectKind.ITEM,
+                "mysticarcana:starlight_shard",
+                "mysticarcana",
+                "Starlight Shard",
+                "item.mysticarcana.starlight_shard",
+                new ModOwnershipResolution(
+                        "mysticarcana",
+                        "Mystic Arcana",
+                        "1.0.0",
+                        "1.21.1",
+                        "neoforge",
+                        List.of("https://docs.example.test/mysticarcana"),
+                        OwnershipConfidence.CONFIRMED,
+                        List.of("mysticarcana"),
+                        "matched_installed_mod"),
+                List.of("c:arcane_crystals"),
+                1,
+                0,
+                0,
+                List.of(),
+                Map.of(),
+                "",
+                "",
+                null,
+                null,
+                "",
+                EvidenceStatus.VERIFIED_CURRENT,
+                1,
+                List.of());
+        ExplorationObservation obs = new ExplorationObservation(
+                ExplorationObservation.ObservationKind.STRUCTURE_OBSERVED,
+                "mysticarcana:starlight_ruin",
+                "Starlight Ruin",
+                "mysticarcana",
+                "minecraft:overworld",
+                "minecraft:plains",
+                ExplorationObservation.EncounterState.COMPLETED_UNKNOWN,
+                VisibilityLevel.PUBLIC,
+                10_000L,
+                10_000L,
+                1,
+                "public_exploration");
+        ExternalKnowledgeLookupDescriptor desc =
+                ExternalKnowledgeLookupDescriptor.fromPerceivedObject(perceived, "magic_progression");
+        KnowledgeEvidenceBundle teamBKb = new KnowledgeEvidenceBundle(
+                "GENERAL_MODPACK",
+                "mysticarcana:starlight_shard",
+                DataFreshness.verifiedCurrent(10_000L, "live"),
+                CompletenessInfo.complete(1),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                false,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(perceived),
+                List.of(desc),
+                List.of(obs));
+
+        NativeTurnRequest req1 = turnRequest("req-ai-tool-1", "我现在该干什么？", ITEM_BRASS_HAND, false)
+                .withKnowledgeEvidence(teamBKb)
+                .withPlanningContext(enrichedPlanning);
+
+        AriaProtocolModels.CompanionReplyResponse toolReply =
+                provider.generateReply(req1, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        assertNotNull(toolReply.requestedPlanningTools);
+        assertEquals(1, toolReply.requestedPlanningTools.size());
+        assertEquals("lookup_mod_documentation", toolReply.requestedPlanningTools.get(0).toolName());
+        assertEquals("starlight_shard", toolReply.requestedPlanningTools.get(0).arguments().get("query"));
+
+        // Verify serialized outgoing payload includes external_documents, tool_history, and Team B structured arrays
+        JsonObject sent = JsonParser.parseString(lastRequestBody.get()).getAsJsonObject();
+        JsonObject ctx = JsonParser.parseString(
+                        sent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+        JsonObject pc = ctx.getAsJsonObject("planning_context");
+        assertTrue(pc.get("open_ended_planning").getAsBoolean());
+        assertEquals(1, pc.get("planning_rounds_executed").getAsInt());
+        assertEquals(1, pc.get("external_retrievals_executed").getAsInt());
+        assertTrue(pc.has("external_documents") && pc.getAsJsonArray("external_documents").size() == 1);
+        assertTrue(pc.getAsJsonArray("external_documents").get(0).getAsJsonObject().get("untrusted").getAsBoolean());
+        assertTrue(pc.has("tool_history") && pc.getAsJsonArray("tool_history").size() == 1);
+
+        JsonObject kb = ctx.getAsJsonObject("knowledge_evidence");
+        assertTrue(kb.has("perceived_objects") && kb.getAsJsonArray("perceived_objects").size() == 1);
+        assertTrue(kb.has("exploration_observations") && kb.getAsJsonArray("exploration_observations").size() == 1);
+        assertTrue(kb.has("external_lookup_descriptors") && kb.getAsJsonArray("external_lookup_descriptors").size() == 1);
+
+        // 2) Final round with open-ended proposed_routes[] -> parsed into proposedAiRoutes
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "model": "gpt-4.1-mini",
+                  "choices": [{
+                    "index": 0,
+                    "message": {
+                      "role": "assistant",
+                      "content": "{\\"dialogue\\":\\"可以先调查星光碎片并重访你观察到的遗迹。\\",\\"overhead_bubble\\":\\"调查星光遗迹\\",\\"proposed_routes\\":[{\\"route_id\\":\\"ai_magic_starlight\\",\\"title\\":\\"调查星光碎片与遗迹祭坛\\",\\"objective_kind\\":\\"magic\\",\\"why_worth_it\\":\\"入门陌生魔法模组\\",\\"explanation\\":\\"结合观察到的遗迹和文档说明尝试基础共鸣\\",\\"immediate_verifiable_step\\":\\"回到已观察到的星光遗迹确认基座结构\\",\\"local_evidence_refs\\":[\\"ev-carried-01\\"],\\"external_evidence_refs\\":[\\"ext-doc-1\\"],\\"confirmed_available_resources\\":[\\"mysticarcana:starlight_shard x1\\"],\\"unknown_prerequisites\\":[\\"尚未确认遗迹内是否有符文基座\\"],\\"estimated_effort\\":\\"低\\"}]}"
+                    }
+                  }]
+                }
+                """));
+
+        NativeTurnRequest req2 = turnRequest("req-ai-prop-2", "我现在该干什么？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(enrichedPlanning);
+        AriaProtocolModels.CompanionReplyResponse propReply =
+                provider.generateReply(req2, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        assertNotNull(propReply.proposedAiRoutes);
+        assertEquals(1, propReply.proposedAiRoutes.size());
+        assertEquals("ai_magic_starlight", propReply.proposedAiRoutes.get(0).routeId());
+        assertEquals("magic", propReply.proposedAiRoutes.get(0).objectiveKind());
+        assertEquals(List.of("ext-doc-1"), propReply.proposedAiRoutes.get(0).externalEvidenceRefs());
+        assertEquals(List.of("尚未确认遗迹内是否有符文基座"), propReply.proposedAiRoutes.get(0).unknownPrerequisites());
     }
 
     private static PlanningTurnBundle buildSamplePlanningBundle(String companionId, boolean oversized) {

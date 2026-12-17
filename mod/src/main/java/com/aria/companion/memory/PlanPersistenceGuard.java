@@ -33,6 +33,7 @@ public final class PlanPersistenceGuard {
     public static final String REASON_EXPLICIT_CONFIRMATION_REQUIRED = "explicit_player_confirmation_required";
     public static final String REASON_MISSING_GOAL = "missing_goal_to_persist";
     public static final String REASON_BLANK_GOAL_ID = "blank_goal_id";
+    public static final String REASON_BLANK_GOAL_TITLE = "blank_goal_title";
     public static final String REASON_GOAL_NOT_PLAYER_SELECTED = "goal_not_selected_by_player";
     public static final String REASON_INVALID_GOAL_STATUS = "invalid_goal_status_for_persist_selected";
     public static final String REASON_ACTIVE_GOAL_REPLACE_UNCONFIRMED = "active_goal_replacement_not_confirmed";
@@ -164,6 +165,9 @@ public final class PlanPersistenceGuard {
             if (incomingGoal.goalId().isBlank()) {
                 return GuardDecision.reject(REASON_BLANK_GOAL_ID);
             }
+            if (incomingGoal.title().isBlank()) {
+                return GuardDecision.reject(REASON_BLANK_GOAL_TITLE);
+            }
             if (!incomingGoal.selectedByPlayer()) {
                 return GuardDecision.reject(REASON_GOAL_NOT_PLAYER_SELECTED);
             }
@@ -200,7 +204,11 @@ public final class PlanPersistenceGuard {
                             existing.nextStep(),
                             "replaced_by_confirmed_goal:" + incomingGoal.goalId(),
                             existing.selectedAtMs(),
-                            Math.max(nowMs, existing.updatedAtMs())));
+                            Math.max(nowMs, existing.updatedAtMs()),
+                            existing.routeOrigin(),
+                            existing.objectiveKind(),
+                            existing.externalEvidenceRefs(),
+                            existing.unknownPrerequisites()));
                 } else {
                     updatedGoals.add(existing);
                 }
@@ -223,7 +231,11 @@ public final class PlanPersistenceGuard {
                     incomingGoal.nextStep(),
                     incomingGoal.pauseReason(),
                     selectedAt,
-                    updatedAt);
+                    updatedAt,
+                    incomingGoal.routeOrigin(),
+                    incomingGoal.objectiveKind(),
+                    incomingGoal.externalEvidenceRefs(),
+                    incomingGoal.unknownPrerequisites());
             updatedGoals.add(normalizedGoal);
             nextGoals = updatedGoals;
             persistedGoalId = normalizedGoal.goalId();
@@ -255,7 +267,11 @@ public final class PlanPersistenceGuard {
                     target.nextStep(),
                     effectiveReason,
                     target.selectedAtMs(),
-                    Math.max(nowMs, target.updatedAtMs()));
+                    Math.max(nowMs, target.updatedAtMs()),
+                    target.routeOrigin(),
+                    target.objectiveKind(),
+                    target.externalEvidenceRefs(),
+                    target.unknownPrerequisites());
             nextGoals.set(targetIdx, paused);
             persistedGoalId = paused.goalId();
         } else if (action == PlanningGoalAction.REJECT && !isBlank(mutation.goalIdToPause())) {
@@ -280,7 +296,11 @@ public final class PlanPersistenceGuard {
                     target.nextStep(),
                     effectiveReason,
                     target.selectedAtMs(),
-                    Math.max(nowMs, target.updatedAtMs()));
+                    Math.max(nowMs, target.updatedAtMs()),
+                    target.routeOrigin(),
+                    target.objectiveKind(),
+                    target.externalEvidenceRefs(),
+                    target.unknownPrerequisites());
             nextGoals.set(targetIdx, cancelled);
         }
 

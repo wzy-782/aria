@@ -5,6 +5,7 @@ import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningGoalStatus;
 import com.aria.companion.protocol.PlanningMemoryPort;
 import com.aria.companion.protocol.PlayerPreferenceProfile;
+import com.aria.companion.protocol.RouteOrigin;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -247,6 +248,10 @@ final class PlanningMemoryCodec {
             obj.addProperty("pause_reason", goal.pauseReason());
             obj.addProperty("selected_at_ms", goal.selectedAtMs());
             obj.addProperty("updated_at_ms", goal.updatedAtMs());
+            obj.addProperty("route_origin", goal.routeOrigin().wireValue());
+            obj.addProperty("objective_kind", goal.objectiveKind());
+            obj.add("external_evidence_refs", toStringArray(goal.externalEvidenceRefs()));
+            obj.add("unknown_prerequisites", toStringArray(goal.unknownPrerequisites()));
             arr.add(obj);
         }
         return arr;
@@ -281,6 +286,11 @@ final class PlanningMemoryCodec {
             String pauseReason = optionalString(obj, "pause_reason", "");
             long selectedAtMs = optionalExactLong(obj, "selected_at_ms", 0L);
             long updatedAtMs = optionalExactLong(obj, "updated_at_ms", selectedAtMs);
+            RouteOrigin routeOrigin = RouteOrigin.fromWireValue(
+                    optionalString(obj, "route_origin", RouteOrigin.DETERMINISTIC_JAVA.wireValue()));
+            String objectiveKind = optionalString(obj, "objective_kind", "general");
+            List<String> externalEvidenceRefs = optionalStringList(obj, "external_evidence_refs");
+            List<String> unknownPrerequisites = optionalStringList(obj, "unknown_prerequisites");
 
             goals.add(new PersistedGoalRecord(
                     goalId,
@@ -295,7 +305,11 @@ final class PlanningMemoryCodec {
                     nextStep,
                     pauseReason,
                     selectedAtMs,
-                    updatedAtMs));
+                    updatedAtMs,
+                    routeOrigin,
+                    objectiveKind,
+                    externalEvidenceRefs,
+                    unknownPrerequisites));
         }
         return List.copyOf(goals);
     }

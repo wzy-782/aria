@@ -1,6 +1,8 @@
 package com.aria.companion.planning;
 
 import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.ExplorationObservationPort;
+import com.aria.companion.protocol.ExternalKnowledgeLookupPort;
 import com.aria.companion.protocol.InformationVisibilityPolicy;
 import com.aria.companion.protocol.InventoryAccountingRow;
 import com.aria.companion.protocol.InventoryAwarenessPort;
@@ -12,7 +14,9 @@ import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningEvidenceItem;
 import com.aria.companion.protocol.PlanningMemoryPort;
 import com.aria.companion.protocol.PlanningQueryBudget;
+import com.aria.companion.protocol.PlanningToolExecutorPort;
 import com.aria.companion.protocol.PlanningTurnBundle;
+import com.aria.companion.protocol.RouteAdmissionValidatorPort;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.TurnPlanningProvider;
@@ -50,6 +54,10 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
     private final int maxRoutes;
     private final int maxContextBytes;
     private final LivePlanningSnapshotBuilder liveSnapshotBuilder;
+    private volatile ExplorationObservationPort explorationObservationPort;
+    private volatile ExternalKnowledgeLookupPort externalKnowledgeLookupPort;
+    private volatile PlanningToolExecutorPort toolExecutorPort;
+    private volatile RouteAdmissionValidatorPort routeAdmissionValidator;
 
     public AdventurePlanningService(
             ModpackKnowledgePort knowledgePort,
@@ -65,7 +73,36 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                 PlanningQueryBudget.DEFAULT_MAX_KNOWLEDGE_CALLS,
                 PlanningQueryBudget.DEFAULT_MAX_CANDIDATE_ITEMS,
                 PlanningQueryBudget.DEFAULT_MAX_ROUTES,
-                PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES);
+                PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
+                null,
+                null,
+                PlanningToolExecutorPort.NONE,
+                RouteAdmissionValidatorPort.NONE);
+    }
+
+    public AdventurePlanningService(
+            ModpackKnowledgePort knowledgePort,
+            InventoryAwarenessPort inventoryPort,
+            InformationVisibilityPolicy visibilityPolicy,
+            PlanningMemoryPort memoryPort,
+            ExplorationObservationPort explorationObservationPort,
+            ExternalKnowledgeLookupPort externalKnowledgeLookupPort,
+            PlanningToolExecutorPort toolExecutorPort,
+            RouteAdmissionValidatorPort routeAdmissionValidator) {
+        this(
+                knowledgePort,
+                inventoryPort,
+                visibilityPolicy,
+                memoryPort,
+                System::currentTimeMillis,
+                PlanningQueryBudget.DEFAULT_MAX_KNOWLEDGE_CALLS,
+                PlanningQueryBudget.DEFAULT_MAX_CANDIDATE_ITEMS,
+                PlanningQueryBudget.DEFAULT_MAX_ROUTES,
+                PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
+                explorationObservationPort,
+                externalKnowledgeLookupPort,
+                toolExecutorPort,
+                routeAdmissionValidator);
     }
 
     public AdventurePlanningService(
@@ -78,6 +115,36 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
             int maxCandidateItems,
             int maxRoutes,
             int maxContextBytes) {
+        this(
+                knowledgePort,
+                inventoryPort,
+                visibilityPolicy,
+                memoryPort,
+                clockMillis,
+                maxKnowledgeCalls,
+                maxCandidateItems,
+                maxRoutes,
+                maxContextBytes,
+                null,
+                null,
+                PlanningToolExecutorPort.NONE,
+                RouteAdmissionValidatorPort.NONE);
+    }
+
+    public AdventurePlanningService(
+            ModpackKnowledgePort knowledgePort,
+            InventoryAwarenessPort inventoryPort,
+            InformationVisibilityPolicy visibilityPolicy,
+            PlanningMemoryPort memoryPort,
+            LongSupplier clockMillis,
+            int maxKnowledgeCalls,
+            int maxCandidateItems,
+            int maxRoutes,
+            int maxContextBytes,
+            ExplorationObservationPort explorationObservationPort,
+            ExternalKnowledgeLookupPort externalKnowledgeLookupPort,
+            PlanningToolExecutorPort toolExecutorPort,
+            RouteAdmissionValidatorPort routeAdmissionValidator) {
         this.knowledgePort = knowledgePort;
         this.inventoryPort = inventoryPort;
         this.visibilityPolicy = visibilityPolicy;
@@ -89,11 +156,53 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
         this.maxContextBytes = Math.max(1_024, maxContextBytes);
         this.liveSnapshotBuilder = new LivePlanningSnapshotBuilder(
                 knowledgePort, inventoryPort, visibilityPolicy, memoryPort, this.clockMillis);
+        this.explorationObservationPort = explorationObservationPort;
+        this.externalKnowledgeLookupPort = externalKnowledgeLookupPort;
+        this.toolExecutorPort = toolExecutorPort == null ? PlanningToolExecutorPort.NONE : toolExecutorPort;
+        this.routeAdmissionValidator = routeAdmissionValidator == null
+                ? RouteAdmissionValidatorPort.NONE
+                : routeAdmissionValidator;
+    }
+
+    public void setExplorationObservationPort(ExplorationObservationPort explorationObservationPort) {
+        this.explorationObservationPort = explorationObservationPort;
+    }
+
+    public void setExternalKnowledgeLookupPort(ExternalKnowledgeLookupPort externalKnowledgeLookupPort) {
+        this.externalKnowledgeLookupPort = externalKnowledgeLookupPort;
+    }
+
+    public void setToolExecutorPort(PlanningToolExecutorPort toolExecutorPort) {
+        this.toolExecutorPort = toolExecutorPort == null ? PlanningToolExecutorPort.NONE : toolExecutorPort;
+    }
+
+    public void setRouteAdmissionValidator(RouteAdmissionValidatorPort routeAdmissionValidator) {
+        this.routeAdmissionValidator = routeAdmissionValidator == null
+                ? RouteAdmissionValidatorPort.NONE
+                : routeAdmissionValidator;
+    }
+
+    public ExplorationObservationPort explorationObservationPort() {
+        return explorationObservationPort;
+    }
+
+    public ExternalKnowledgeLookupPort externalKnowledgeLookupPort() {
+        return externalKnowledgeLookupPort;
     }
 
     @Override
     public PlanningMemoryPort memoryPort() {
         return memoryPort;
+    }
+
+    @Override
+    public PlanningToolExecutorPort toolExecutorPort() {
+        return toolExecutorPort;
+    }
+
+    @Override
+    public RouteAdmissionValidatorPort routeAdmissionValidator() {
+        return routeAdmissionValidator;
     }
 
     @Override
@@ -126,7 +235,14 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                 maxKnowledgeCalls, maxCandidateItems, maxRoutes, maxContextBytes);
 
         PlanningSnapshotInput snapshotInput = liveSnapshotBuilder.build(
-                requestId, session, playerMessage, gameContext, knowledgeBundle, budgetTracker);
+                requestId,
+                session,
+                playerMessage,
+                gameContext,
+                knowledgeBundle,
+                budgetTracker,
+                explorationObservationPort,
+                externalKnowledgeLookupPort);
 
         return planFromSnapshotInternal(snapshotInput, budgetTracker);
     }
@@ -162,7 +278,8 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                 input.playerMessage(),
                 input.explicitDecisionDelta(),
                 hasActiveProposals,
-                !input.priorAcceptedGoals().isEmpty());
+                !input.priorAcceptedGoals().isEmpty(),
+                !input.pausedGoals().isEmpty());
 
         GoalLifecycleEvaluator.LifecycleDecision decision =
                 GoalLifecycleEvaluator.evaluate(input, ctx, intent, memoryPort, budgetTracker);
@@ -279,6 +396,11 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                     || "progression".equals(kind)
                     || "public_progression".equals(kind)
                     || "player_note_or_history".equals(kind)
+                    || "exploration_observation".equals(kind)
+                    || "perceived_object".equals(kind)
+                    || "installed_mods".equals(kind)
+                    || "external_lookup_descriptor".equals(kind)
+                    || "cross_mod_synergy".equals(kind)
                     || ev.status() == EvidenceStatus.UNKNOWN) {
                 cited.add(ev.evidenceId());
             }
@@ -387,7 +509,17 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                     r.supportingEvidenceIds(),
                     r.estimatedMinutes(),
                     r.feasibleNow(),
-                    PlanningReplyFormatter.sanitizeReply(r.teachingBreakdownZh(), activeCompanion)));
+                    PlanningReplyFormatter.sanitizeReply(r.teachingBreakdownZh(), activeCompanion),
+                    r.routeOrigin(),
+                    r.objectiveKind(),
+                    r.externalEvidenceRefs(),
+                    r.confirmedAvailableResources(),
+                    r.confirmedMissingResources(),
+                    r.unknownPrerequisites().stream()
+                            .map(s -> PlanningReplyFormatter.sanitizeReply(s, activeCompanion))
+                            .toList(),
+                    r.verifiedClaims(),
+                    r.evidenceProvenance()));
         }
         return List.copyOf(out);
     }

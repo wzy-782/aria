@@ -17,7 +17,8 @@ public record NativeTurnRequest(
         String dimension,
         List<String> unknownFields,
         KnowledgeEvidenceBundle knowledgeEvidence,
-        PlanningTurnBundle planningContext) {
+        PlanningTurnBundle planningContext,
+        TurnGameContextCapture gameContext) {
 
     public NativeTurnRequest {
         if (requestId == null || requestId.isBlank()) {
@@ -55,6 +56,33 @@ public record NativeTurnRequest(
             long capturedAtMs,
             String dimension,
             List<String> unknownFields,
+            KnowledgeEvidenceBundle knowledgeEvidence,
+            PlanningTurnBundle planningContext) {
+        this(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                null);
+    }
+
+    public NativeTurnRequest(
+            String requestId,
+            SessionContext session,
+            String playerMessage,
+            boolean detailRequested,
+            MainHandState mainHandState,
+            HeldItemSnapshot mainHandItem,
+            long capturedAtMs,
+            String dimension,
+            List<String> unknownFields,
             KnowledgeEvidenceBundle knowledgeEvidence) {
         this(
                 requestId,
@@ -67,6 +95,7 @@ public record NativeTurnRequest(
                 dimension,
                 unknownFields,
                 knowledgeEvidence,
+                null,
                 null);
     }
 
@@ -91,6 +120,7 @@ public record NativeTurnRequest(
                 dimension,
                 unknownFields,
                 null,
+                null,
                 null);
     }
 
@@ -114,6 +144,7 @@ public record NativeTurnRequest(
                 dimension,
                 unknownFields,
                 null,
+                null,
                 null);
     }
 
@@ -129,7 +160,8 @@ public record NativeTurnRequest(
                 dimension,
                 unknownFields,
                 evidence,
-                planningContext);
+                planningContext,
+                gameContext);
     }
 
     public NativeTurnRequest withPlanningContext(PlanningTurnBundle planning) {
@@ -144,7 +176,24 @@ public record NativeTurnRequest(
                 dimension,
                 unknownFields,
                 knowledgeEvidence,
-                planning);
+                planning,
+                gameContext);
+    }
+
+    public NativeTurnRequest withGameContext(TurnGameContextCapture capture) {
+        return new NativeTurnRequest(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                capture);
     }
 
     public static NativeTurnRequest fromCapture(
@@ -164,6 +213,7 @@ public record NativeTurnRequest(
                 safe.capturedAtMs(),
                 safe.dimension(),
                 safe.unknownFields(),
+                null,
                 null,
                 null);
     }

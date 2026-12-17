@@ -79,6 +79,10 @@ final class PlanningEvidenceAnalyzer {
         Map<String, Set<String>> tagMembers = new LinkedHashMap<>();
         List<String> publicProgressionSummaries = new ArrayList<>();
         List<String> publicProgressionEvidenceIds = new ArrayList<>();
+        List<ObservedExplorationFact> explorationObservations = new ArrayList<>();
+        List<PerceivedObjectFact> perceivedObjects = new ArrayList<>();
+        List<InstalledModFact> installedMods = new ArrayList<>();
+        List<CrossModSynergyFact> crossModSynergies = new ArrayList<>();
 
         FacilitySignals facilities = new FacilitySignals();
 
@@ -117,6 +121,16 @@ final class PlanningEvidenceAnalyzer {
                 extractCarriedItemsIfPresent(ev, data, itemsById, facilities);
             } else if ("progression".equals(kind) || "public_progression".equals(kind) || "quest".equals(kind)) {
                 extractPublicProgression(ev, data, visibilityPolicy, publicProgressionSummaries, publicProgressionEvidenceIds);
+            } else if ("exploration_observation".equals(kind)) {
+                extractExplorationObservations(ev, data, explorationObservations, uncertainties);
+            } else if ("perceived_object".equals(kind)) {
+                extractPerceivedObjects(ev, data, perceivedObjects);
+            } else if ("installed_mods".equals(kind)) {
+                extractInstalledMods(data, installedMods);
+            } else if ("cross_mod_synergy".equals(kind)) {
+                extractCrossModSynergy(ev, data, crossModSynergies);
+            } else if ("external_lookup_descriptor".equals(kind)) {
+                // Privacy-scrubbed lookup descriptor for Team F tools; no local item/recipe mutation.
             } else {
                 // Generic fallback: still pick up embedded items, blocks, or recipes if present
                 extractCarriedItemsIfPresent(ev, data, itemsById, facilities);
@@ -202,6 +216,10 @@ final class PlanningEvidenceAnalyzer {
                 facilities.freeze(),
                 List.copyOf(publicProgressionSummaries),
                 List.copyOf(publicProgressionEvidenceIds),
+                List.copyOf(explorationObservations),
+                List.copyOf(perceivedObjects),
+                List.copyOf(installedMods),
+                List.copyOf(crossModSynergies),
                 List.copyOf(uncertainties),
                 List.copyOf(guardNotes));
     }
@@ -1074,8 +1092,16 @@ final class PlanningEvidenceAnalyzer {
             supportLevel = RecipeSupportLevel.SUPPORTED;
         }
 
-        boolean requiresMachine = isModdedMachineRecipeType(recipeType)
-                || unsupportedMechanics.stream().anyMatch(m -> m.toLowerCase(Locale.ROOT).contains("machine"));
+        boolean industrialMachineType = isIndustrialMachineRecipeType(
+                recipeType, unsupportedMechanics, knownRequirements, unknownRequirements);
+        boolean nonVanillaCustomType = isModdedMachineRecipeType(recipeType) && !industrialMachineType
+                && !"farmersdelight:cooking".equals(recipeType);
+        boolean requiresMachine = industrialMachineType
+                || "farmersdelight:cooking".equals(recipeType);
+        if (nonVanillaCustomType && supportLevel == RecipeSupportLevel.SUPPORTED
+                && (supportRaw.isEmpty() || !unknownRequirements.isEmpty())) {
+            supportLevel = RecipeSupportLevel.PARTIAL;
+        }
         boolean requiresPowerOrHeat = (!heatReq.isEmpty() && !"NONE".equals(heatReq))
                 || unsupportedMechanics.stream().anyMatch(m -> {
             String low = m.toLowerCase(Locale.ROOT);
@@ -1307,6 +1333,215 @@ final class PlanningEvidenceAnalyzer {
                 && !low.endsWith(":crafting")
                 && !low.endsWith(":crafting_shaped")
                 && !low.endsWith(":crafting_shapeless");
+    }
+
+    static boolean isIndustrialMachineRecipeType(
+            String recipeType,
+            List<String> unsupportedMechanics,
+            List<String> knownRequirements,
+            List<String> unknownRequirements) {
+        boolean looksMagicOrFarm = false;
+        if (recipeType != null && !recipeType.isBlank()) {
+            String low = recipeType.toLowerCase(Locale.ROOT);
+            if (low.startsWith("create:")
+                    || low.startsWith("mekanism:")
+                    || low.startsWith("thermal:")
+                    || low.startsWith("immersiveengineering:")
+                    || low.startsWith("industrialforegoing:")
+                    || low.startsWith("ae2:")
+                    || low.startsWith("gtceu:")
+                    || low.startsWith("modern_industrialization:")
+                    || low.startsWith("enderio:")
+                    || low.startsWith("pneumaticcraft:")
+                    || low.startsWith("oritech:")) {
+                return true;
+            }
+            if (low.contains(":") && !low.startsWith("minecraft:") && !low.startsWith("farmersdelight:")) {
+                int colon = low.indexOf(':');
+                String path = low.substring(colon + 1);
+                looksMagicOrFarm = PlanningIntentClassifier.containsAny(
+                        low, "magic", "arcane", "mana", "ritual", "altar", "spell", "rune", "enchant",
+                        "astral", "eldritch", "botan", "farm", "crop", "herb", "tea", "brew", "cook",
+                        "bake", "ferment", "compost", "kitchen", "bakery");
+                if (!looksMagicOrFarm && PlanningIntentClassifier.containsAny(
+                        path,
+                        "pressing", "milling", "crushing", "mixing", "splashing", "compacting", "deploying",
+                        "sawing", "enriching", "metallurgic", "pulveriz", "centrifuge", "compressor",
+                        "extruder", "separator", "smelter", "alloy", "machin", "industrial", "factory")) {
+                    return true;
+                }
+            }
+        }
+        for (List<String> list : List.of(
+                unsupportedMechanics == null ? List.<String>of() : unsupportedMechanics,
+                knownRequirements == null ? List.<String>of() : knownRequirements,
+                unknownRequirements == null ? List.<String>of() : unknownRequirements)) {
+            for (String token : list) {
+                if (token == null) {
+                    continue;
+                }
+                String low = token.toLowerCase(Locale.ROOT);
+                // Ignore generic LocalModpackKnowledgeService fallback marker "machine_specific_mechanics:<type>"
+                // which is attached to ALL custom modded recipe types (including magic/ritual/farming).
+                if (low.startsWith("machine_specific_mechanics:")) {
+                    continue;
+                }
+                if (PlanningIntentClassifier.containsAny(
+                        low, "kinetic", "rpm", "fe_energy", "fe/t", "j/t", "blaze_burner",
+                        "side_config", "separator_energy", "su_not_verified", "industrial_machine",
+                        "rotational_power", "power_network")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void extractExplorationObservations(
+            PlanningEvidenceItem ev,
+            Map<String, Object> data,
+            List<ObservedExplorationFact> out,
+            Set<String> uncertainties) {
+        Object obsListObj = data.get("observations");
+        boolean anyExtracted = false;
+        if (obsListObj instanceof Collection<?> col) {
+            for (Object entry : col) {
+                if (entry instanceof Map<?, ?> m) {
+                    ObservedExplorationFact fact = parseObservationMap(ev.evidenceId(), m);
+                    if (fact != null) {
+                        out.add(fact);
+                        anyExtracted = true;
+                        if ("COMPLETED_UNKNOWN".equalsIgnoreCase(fact.encounterState())) {
+                            uncertainties.add("已发现的遗迹或结构（" + fact.label() + "）尚未确认是否探索完毕，内部未开战利品与精确坐标保持未知。");
+                        }
+                    }
+                }
+            }
+        }
+        if (!anyExtracted && data.containsKey("registry_id")) {
+            ObservedExplorationFact fact = parseObservationMap(ev.evidenceId(), data);
+            if (fact != null) {
+                out.add(fact);
+                if ("COMPLETED_UNKNOWN".equalsIgnoreCase(fact.encounterState())) {
+                    uncertainties.add("已发现的遗迹或结构（" + fact.label() + "）尚未确认是否探索完毕，内部未开战利品与精确坐标保持未知。");
+                }
+            }
+        }
+    }
+
+    private static ObservedExplorationFact parseObservationMap(String evidenceId, Map<?, ?> m) {
+        String vis = readStringAny(m, "visibility").toUpperCase(Locale.ROOT);
+        if ("HIDDEN".equals(vis) || "SECRET".equals(vis)) {
+            return null;
+        }
+        String registryId = normalizeItemId(readStringAny(m, "registry_id"));
+        if (registryId.isEmpty()) {
+            return null;
+        }
+        String kind = readStringAny(m, "kind").toUpperCase(Locale.ROOT);
+        if (kind.isEmpty()) {
+            kind = "LANDMARK_OBSERVED";
+        }
+        String displayName = readStringAny(m, "display_name");
+        String modId = normalizeItemId(readStringAny(m, "mod_id"));
+        if (modId.isEmpty() && registryId.contains(":")) {
+            modId = registryId.substring(0, registryId.indexOf(':'));
+        }
+        String dimension = normalizeItemId(readStringAny(m, "dimension"));
+        String biomeId = normalizeItemId(readStringAny(m, "biome_id"));
+        String encounterState = readStringAny(m, "encounter_state").toUpperCase(Locale.ROOT);
+        if (encounterState.isEmpty()) {
+            encounterState = "OBSERVED";
+        }
+        String note = readStringAny(m, "note");
+        return new ObservedExplorationFact(
+                kind, registryId, displayName, modId, dimension, biomeId, encounterState, note, evidenceId);
+    }
+
+    private static void extractPerceivedObjects(
+            PlanningEvidenceItem ev, Map<String, Object> data, List<PerceivedObjectFact> out) {
+        Object listObj = data.get("objects");
+        boolean anyExtracted = false;
+        if (listObj instanceof Collection<?> col) {
+            for (Object entry : col) {
+                if (entry instanceof Map<?, ?> m) {
+                    PerceivedObjectFact fact = parsePerceivedObjectMap(ev.evidenceId(), m);
+                    if (fact != null) {
+                        out.add(fact);
+                        anyExtracted = true;
+                    }
+                }
+            }
+        }
+        if (!anyExtracted && data.containsKey("registry_id")) {
+            PerceivedObjectFact fact = parsePerceivedObjectMap(ev.evidenceId(), data);
+            if (fact != null) {
+                out.add(fact);
+            }
+        }
+    }
+
+    private static PerceivedObjectFact parsePerceivedObjectMap(String evidenceId, Map<?, ?> m) {
+        String registryId = normalizeItemId(readStringAny(m, "registry_id"));
+        if (registryId.isEmpty()) {
+            return null;
+        }
+        String objectKind = readStringAny(m, "object_kind").toUpperCase(Locale.ROOT);
+        if (objectKind.isEmpty()) {
+            objectKind = "ITEM";
+        }
+        String namespace = normalizeItemId(readStringAny(m, "namespace"));
+        if (namespace.isEmpty() && registryId.contains(":")) {
+            namespace = registryId.substring(0, registryId.indexOf(':'));
+        }
+        String displayName = readStringAny(m, "display_name");
+        String modId = normalizeItemId(readStringAny(m, "mod_id"));
+        String modName = readStringAny(m, "mod_name");
+        String confidence = readStringAny(m, "ownership_confidence").toUpperCase(Locale.ROOT);
+        List<String> tags = readStringList(m.get("tags"));
+        List<String> unknownFields = readStringList(m.get("unknown_fields"));
+        return new PerceivedObjectFact(
+                objectKind, registryId, namespace, displayName, modId, modName, confidence, tags, unknownFields, evidenceId);
+    }
+
+    private static void extractInstalledMods(Map<String, Object> data, List<InstalledModFact> out) {
+        Object modsObj = data.get("mods");
+        if (modsObj instanceof Collection<?> col) {
+            for (Object entry : col) {
+                if (entry instanceof Map<?, ?> m) {
+                    String modId = normalizeItemId(readStringAny(m, "mod_id"));
+                    if (modId.isEmpty() || "minecraft".equals(modId)) {
+                        continue;
+                    }
+                    String displayName = readStringAny(m, "display_name");
+                    String version = readStringAny(m, "version");
+                    List<String> namespaces = readStringList(m.get("namespaces"));
+                    out.add(new InstalledModFact(modId, displayName, version, namespaces));
+                }
+            }
+        }
+    }
+
+    private static void extractCrossModSynergy(
+            PlanningEvidenceItem ev, Map<String, Object> data, List<CrossModSynergyFact> out) {
+        String srcId = normalizeItemId(readStringAny(data, "source_item_id"));
+        String recipeId = normalizeItemId(readStringAny(data, "recipe_id"));
+        if (srcId.isEmpty() || recipeId.isEmpty()) {
+            return;
+        }
+        out.add(new CrossModSynergyFact(
+                readStringAny(data, "synergy_type"),
+                normalizeItemId(readStringAny(data, "source_namespace")),
+                normalizeItemId(readStringAny(data, "target_namespace")),
+                srcId,
+                readStringAny(data, "source_display_name"),
+                readStringAny(data, "via_tag"),
+                recipeId,
+                normalizeItemId(readStringAny(data, "output_item_id")),
+                readStringAny(data, "output_display_name"),
+                Boolean.TRUE.equals(readBooleanAny(data, "pack_modified")),
+                normalizeItemId(readStringAny(data, "related_observation_id")),
+                ev.evidenceId()));
     }
 
     private static String deriveContainerLabel(PlanningEvidenceItem ev, Map<String, Object> data) {
@@ -1673,6 +1908,63 @@ final class PlanningEvidenceAnalyzer {
             boolean hasRequiresVerificationStats,
             boolean sideConfigOrFacingUnverified) {}
 
+    record ObservedExplorationFact(
+            String kind,
+            String registryId,
+            String displayName,
+            String modId,
+            String dimension,
+            String biomeId,
+            String encounterState,
+            String note,
+            String evidenceId) {
+
+        String label() {
+            return (displayName == null || displayName.isBlank())
+                    ? humanizeItemId(registryId)
+                    : displayName;
+        }
+    }
+
+    record PerceivedObjectFact(
+            String objectKind,
+            String registryId,
+            String namespace,
+            String displayName,
+            String modId,
+            String modName,
+            String ownershipConfidence,
+            List<String> tags,
+            List<String> unknownFields,
+            String evidenceId) {
+
+        String label() {
+            return (displayName == null || displayName.isBlank())
+                    ? humanizeItemId(registryId)
+                    : displayName;
+        }
+    }
+
+    record InstalledModFact(
+            String modId,
+            String displayName,
+            String version,
+            List<String> namespaces) {}
+
+    record CrossModSynergyFact(
+            String synergyType,
+            String sourceNamespace,
+            String targetNamespace,
+            String sourceItemId,
+            String sourceDisplayName,
+            String viaTag,
+            String recipeId,
+            String outputItemId,
+            String outputDisplayName,
+            boolean packModified,
+            String relatedObservationId,
+            String evidenceId) {}
+
     record AnalyzedContext(
             List<PlanningEvidenceItem> activeVisibleEvidence,
             List<PlanningEvidenceItem> untrustedEvidence,
@@ -1684,6 +1976,10 @@ final class PlanningEvidenceAnalyzer {
             FacilityState facilityState,
             List<String> publicProgressionSummaries,
             List<String> publicProgressionEvidenceIds,
+            List<ObservedExplorationFact> explorationObservations,
+            List<PerceivedObjectFact> perceivedObjects,
+            List<InstalledModFact> installedMods,
+            List<CrossModSynergyFact> crossModSynergies,
             List<String> unknownUncertainties,
             List<String> guardNotes) {
 

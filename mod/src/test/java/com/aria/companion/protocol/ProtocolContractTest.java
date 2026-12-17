@@ -434,4 +434,82 @@ class ProtocolContractTest {
         assertNotNull(req.planningContext());
         assertTrue(req.planningContext().planningActive());
     }
+
+    @Test
+    void aiDrivenPlanningContractsEnforceUntrustedDocsOriginAndLoopBounds() {
+        ExternalDocumentEvidence doc = new ExternalDocumentEvidence(
+                "ext-doc-1",
+                "ModWiki",
+                "file:///etc/passwd",
+                "Astral Obelisk",
+                "StarMagic",
+                "1.2.0",
+                "1.21.1",
+                "Place the crystal near an altar.",
+                false,
+                false,
+                false,
+                100L);
+        assertTrue(doc.untrusted(), "External documents must unconditionally remain untrusted");
+        assertEquals("", doc.sourceUrl(), "Non-HTTP(S) URLs must be stripped");
+        assertEquals("starmagic", doc.modId());
+
+        ExternalKnowledgeRetrievalPort.RetrievalResponse unavail = ExternalKnowledgeRetrievalPort.UNAVAILABLE.retrieve(
+                new ExternalKnowledgeRetrievalPort.RetrievalRequest(
+                        ExternalKnowledgeRetrievalPort.OperationKind.LOOKUP_MOD_DOCUMENTATION,
+                        "starmagic:lunar_crystal",
+                        null,
+                        "1.2.0",
+                        "1.21.1",
+                        2),
+                CancellationToken.NONE);
+        assertFalse(ExternalKnowledgeRetrievalPort.UNAVAILABLE.isAvailable());
+        assertEquals(ExternalKnowledgeRetrievalPort.RetrievalStatus.UNAVAILABLE, unavail.status());
+        assertTrue(unavail.documents().isEmpty());
+
+        PlanningToolExecutorPort.PlanningLoopConfig defaults = PlanningToolExecutorPort.PlanningLoopConfig.defaults();
+        assertEquals(3, defaults.maxModelRounds());
+        assertEquals(6, defaults.maxToolCalls());
+        assertEquals(2, defaults.maxExternalRetrievals());
+
+        PlannedRouteCandidate legacy = new PlannedRouteCandidate(
+                "legacy-route",
+                1,
+                "Legacy",
+                "explore",
+                "Benefit",
+                "Low risk",
+                List.of(),
+                List.of(),
+                List.of(),
+                "Check compass",
+                RouteFeasibilityState.equipOrExploreVerified(),
+                List.of("ev-1"),
+                5,
+                true,
+                "");
+        assertEquals(RouteOrigin.DETERMINISTIC_JAVA, legacy.routeOrigin());
+        assertEquals("explore", legacy.objectiveKind());
+
+        AiRouteProposal novel = new AiRouteProposal(
+                "Investigate Starlight Ruin!",
+                "探索星光遗迹并测试月光水晶",
+                "magic",
+                RouteOrigin.AI_COMBINED,
+                "利用刚捡到的月光水晶探索先前路过的遗迹",
+                "带上火把与月光水晶返回先前发现的遗迹入口观察反应",
+                List.of("ev-obs-ruin"),
+                List.of("ext-doc-1"),
+                List.of("starmagic:lunar_crystal"),
+                List.of(),
+                List.of("遗迹内部结构与激活条件尚未实地确认"),
+                List.of("基础防身装备"),
+                List.of(),
+                List.of(),
+                List.of("starmagic:starlight_ruin"),
+                "conditional",
+                15);
+        assertEquals("investigate-starlight-ruin", novel.routeId());
+        assertTrue(novel.proposedOrigin().isAiGenerated());
+    }
 }

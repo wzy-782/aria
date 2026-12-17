@@ -7,6 +7,8 @@ import com.aria.companion.inventory.SaveScopedExplorationService;
 import com.aria.companion.inventory.SaveScopedInventoryService;
 import com.aria.companion.memory.FilePlanningMemoryStore;
 import com.aria.companion.planning.AdventurePlanningService;
+import com.aria.companion.planning.tools.DefaultPlanningToolExecutor;
+import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CloudProviderConfig;
@@ -16,6 +18,7 @@ import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
 import com.aria.companion.protocol.ExplorationObservationPort;
 import com.aria.companion.protocol.ExternalKnowledgeLookupPort;
+import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort;
 import com.aria.companion.protocol.InformationVisibilityPolicy;
 import com.aria.companion.protocol.IngredientAlternative;
 import com.aria.companion.protocol.InstalledModMetadata;
@@ -23,8 +26,10 @@ import com.aria.companion.protocol.InventoryEvidenceSnapshot;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.PlanningToolExecutorPort;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RouteAdmissionValidatorPort;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnEvidenceProvider;
@@ -64,6 +69,10 @@ public final class McRegistrationHooks {
     private static volatile ExplorationObservationPort explorationService;
     private static volatile TurnEvidenceProvider turnEvidenceProvider;
     private static volatile FilePlanningMemoryStore planningMemoryStore;
+    private static volatile ExternalKnowledgeRetrievalPort externalKnowledgeRetrievalPort =
+            ExternalKnowledgeRetrievalPort.UNAVAILABLE;
+    private static volatile PlanningToolExecutorPort planningToolExecutor;
+    private static volatile RouteAdmissionValidatorPort routeAdmissionValidator;
     private static volatile TurnPlanningProvider turnPlanningProvider;
     private static volatile Runnable dialogueOpenHandler = () -> {};
     private static volatile BiConsumer<String, Long> clientBubbleListener = (text, durationMs) -> {};
@@ -206,13 +215,59 @@ public final class McRegistrationHooks {
         return planningMemoryStore;
     }
 
+    /**
+     * Replaceable Team F external knowledge retrieval SPI hook.
+     * Defaults fail-closed to {@link ExternalKnowledgeRetrievalPort#UNAVAILABLE} until Team F
+     * supplies an opt-in production implementation; never fabricates external documents.
+     */
+    public static synchronized void setExternalKnowledgeRetrievalPort(ExternalKnowledgeRetrievalPort port) {
+        externalKnowledgeRetrievalPort = port == null ? ExternalKnowledgeRetrievalPort.UNAVAILABLE : port;
+        planningToolExecutor = null;
+        if (turnPlanningProvider instanceof AdventurePlanningService service) {
+            PlanningToolExecutorPort refreshed = getOrCreatePlanningToolExecutor();
+            service.setToolExecutorPort(refreshed);
+            if (bridgeService != null) {
+                bridgeService.setTurnPlanningProvider(service);
+            }
+        }
+    }
+
+    public static synchronized PlanningToolExecutorPort getOrCreatePlanningToolExecutor() {
+        if (planningToolExecutor == null) {
+            planningToolExecutor = new DefaultPlanningToolExecutor(
+                    getOrCreateKnowledgeService(),
+                    getOrCreateInventoryService(),
+                    getOrCreateExplorationService(),
+                    getOrCreateExternalLookupService(),
+                    getOrCreateVisibilityPolicy(),
+                    externalKnowledgeRetrievalPort,
+                    PlanningToolExecutorPort.PlanningLoopConfig.defaults());
+        }
+        return planningToolExecutor;
+    }
+
+    public static synchronized RouteAdmissionValidatorPort getOrCreateRouteAdmissionValidator() {
+        if (routeAdmissionValidator == null) {
+            routeAdmissionValidator = new RouteProposalAdmissionValidator(
+                    getOrCreateKnowledgeService(),
+                    getOrCreateInventoryService(),
+                    getOrCreateExplorationService(),
+                    getOrCreateVisibilityPolicy());
+        }
+        return routeAdmissionValidator;
+    }
+
     public static synchronized TurnPlanningProvider getOrCreateTurnPlanningProvider() {
         if (turnPlanningProvider == null) {
             turnPlanningProvider = new AdventurePlanningService(
                     getOrCreateKnowledgeService(),
                     getOrCreateInventoryService(),
                     getOrCreateVisibilityPolicy(),
-                    getOrCreatePlanningMemoryStore());
+                    getOrCreatePlanningMemoryStore(),
+                    getOrCreateExplorationService(),
+                    getOrCreateExternalLookupService(),
+                    getOrCreatePlanningToolExecutor(),
+                    getOrCreateRouteAdmissionValidator());
         }
         return turnPlanningProvider;
     }

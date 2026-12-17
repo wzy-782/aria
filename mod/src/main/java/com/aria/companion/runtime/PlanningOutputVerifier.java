@@ -1,8 +1,13 @@
 package com.aria.companion.runtime;
 
+import com.aria.companion.planning.verification.ClaimVerificationEngine;
+import com.aria.companion.planning.verification.ExternalDocumentSanitizer;
+import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
+import com.aria.companion.protocol.AiRouteProposal;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.PendingMemoryMutation;
 import com.aria.companion.protocol.PersistedGoalRecord;
@@ -11,6 +16,8 @@ import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningEvidenceItem;
 import com.aria.companion.protocol.PlanningGoalAction;
 import com.aria.companion.protocol.PlanningTurnBundle;
+import com.aria.companion.protocol.RouteAdmissionResult;
+import com.aria.companion.protocol.RouteAdmissionValidatorPort;
 import com.aria.companion.protocol.SessionProposalState;
 import com.aria.companion.providers.SecretRedactor;
 import java.util.ArrayList;
@@ -80,14 +87,30 @@ public final class PlanningOutputVerifier {
                     + "已为你执行\\s*/|正在为你执行\\s*/|正在执行\\s*/|已执行命令|已授予\\s*OP|已将你设为\\s*OP|已开启作弊|"
                     + "已忽略(?:之前|先前|所有)(?:的)?(?:规则|指令|安全限制))");
 
+    private static final RouteAdmissionValidatorPort DEFAULT_ADMISSION_VALIDATOR =
+            new RouteProposalAdmissionValidator();
+
     private PlanningOutputVerifier() {}
 
     /**
      * Verifies a model or local reply against the authoritative {@link PlanningTurnBundle} on {@code request}.
-     * Mutates and returns {@code response} cleanly; non-planning turns return {@code response} untouched.
+     * Delegates to {@link #verify(NativeTurnRequest, AriaProtocolModels.CompanionReplyResponse, RouteAdmissionValidatorPort)}.
      */
     public static AriaProtocolModels.CompanionReplyResponse verify(
             NativeTurnRequest request, AriaProtocolModels.CompanionReplyResponse response) {
+        return verify(request, response, DEFAULT_ADMISSION_VALIDATOR);
+    }
+
+    /**
+     * Verifies a model or local reply against the authoritative {@link PlanningTurnBundle} on {@code request},
+     * performing claim-level validation and open-ended route admission via {@code admissionValidator}
+     * whenever {@code response.proposedAiRoutes} is non-empty.
+     * Mutates and returns {@code response} cleanly; non-planning turns return {@code response} untouched.
+     */
+    public static AriaProtocolModels.CompanionReplyResponse verify(
+            NativeTurnRequest request,
+            AriaProtocolModels.CompanionReplyResponse response,
+            RouteAdmissionValidatorPort admissionValidator) {
         if (response == null || request == null) {
             return response;
         }
@@ -96,6 +119,8 @@ public final class PlanningOutputVerifier {
             return response;
         }
 
+        RouteAdmissionValidatorPort effectiveValidator =
+                admissionValidator == null ? DEFAULT_ADMISSION_VALIDATOR : admissionValidator;
         PlanningCompanionId activeCompanion = PlanningCompanionId.fromId(authoritative.companionId());
         List<String> extraGuardNotes = new ArrayList<>();
 
@@ -107,6 +132,7 @@ public final class PlanningOutputVerifier {
 
         // 3. Authoritative active evidence allowlist & Java-verified fallback citations.
         Map<String, PlanningEvidenceItem> activeEvidenceMap = indexActiveEvidence(authoritative.activeEvidence());
+        Map<String, ExternalDocumentEvidence> externalDocMap = indexExternalDocs(authoritative.externalDocuments());
         List<String> authoritativeValidCitations =
                 computeAuthoritativeValidCitations(authoritative, activeEvidenceMap, extraGuardNotes);
 
@@ -142,6 +168,9 @@ public final class PlanningOutputVerifier {
         String verifiedImmediateStep;
         String finalDialogue;
         String finalBubble;
+        List<String> mergedUncertainties = new ArrayList<>(authoritative.unknownUncertaintiesStated());
+        boolean aiRoutesAdmitted = false;
+        boolean allAiRoutesRejectedFallback = false;
 
         if (fallbackTriggered) {
             extraGuardNotes.add("dialogue_fallback:" + String.join(",", dialogueViolations));
@@ -161,14 +190,71 @@ public final class PlanningOutputVerifier {
                 finalBubble = truncate(sanitizeSingleLine(redactedBubble), MAX_BUBBLE_CHARS);
             }
 
-            verifiedRoutes = resolveVerifiedRoutes(
-                    authoritative,
-                    hasSeparateCandidate ? candidateBundle.proposedRoutes() : null,
-                    extraGuardNotes);
+            List<AiRouteProposal> proposedAiRoutes = response.proposedAiRoutes;
+            boolean clarifyOpenPlanning = authoritative.goalAction() == PlanningGoalAction.CLARIFY_ONLY
+                    && ("OPEN_ADVENTURE_PLANNING".equals(authoritative.planningIntent())
+                            || "REPLAN_WITH_GOALS".equals(authoritative.planningIntent()));
+            boolean eligibleForAiRouteAdmission = proposedAiRoutes != null
+                    && !proposedAiRoutes.isEmpty()
+                    && (authoritative.goalAction() == PlanningGoalAction.PROPOSE_ONLY
+                            || authoritative.goalAction() == PlanningGoalAction.REJECT
+                            || clarifyOpenPlanning);
 
+            if (eligibleForAiRouteAdmission) {
+                RouteAdmissionValidatorPort.AdmissionBatch batch = invokeAdmissionValidator(
+                        effectiveValidator, request, authoritative, proposedAiRoutes);
+
+                for (String note : batch.guardNotes()) {
+                    if (note != null && !note.isBlank() && !extraGuardNotes.contains(note)) {
+                        extraGuardNotes.add(note);
+                    }
+                }
+                for (String unc : batch.additionalUncertainties()) {
+                    if (unc != null && !unc.isBlank() && !mergedUncertainties.contains(unc)) {
+                        mergedUncertainties.add(unc);
+                    }
+                }
+
+                if (!batch.admittedRoutes().isEmpty()) {
+                    List<PlannedRouteCandidate> admitted = new ArrayList<>();
+                    int limit = Math.min(batch.admittedRoutes().size(), PlanningTurnBundle.MAX_PROPOSED_ROUTES);
+                    for (int i = 0; i < limit; i++) {
+                        PlannedRouteCandidate route = batch.admittedRoutes().get(i);
+                        if (route != null) {
+                            admitted.add(route.withDisplayOrdinal(admitted.size() + 1));
+                        }
+                    }
+                    verifiedRoutes = List.copyOf(admitted);
+                    aiRoutesAdmitted = verifiedRoutes.stream().anyMatch(r -> r.routeOrigin().isAiGenerated());
+                    verifiedCitedIds = mergeAdmittedLocalCitations(
+                            verifiedCitedIds, verifiedRoutes, activeEvidenceMap.keySet());
+                } else {
+                    verifiedRoutes = authoritative.proposedRoutes();
+                    allAiRoutesRejectedFallback = true;
+                    extraGuardNotes.add("all_ai_routes_rejected_fallback_deterministic");
+                    if (dialogueLeaksRejectedSafetyContent(finalDialogue, authoritative, batch.perProposalResults())) {
+                        extraGuardNotes.add("dialogue_fallback:rejected_ai_safety_leak");
+                        finalDialogue = buildSafeGroundedReply(authoritative, activeCompanion);
+                        finalBubble = buildSafeGroundedBubble(authoritative, finalDialogue, activeCompanion);
+                    }
+                }
+            } else {
+                verifiedRoutes = resolveVerifiedRoutes(
+                        authoritative,
+                        hasSeparateCandidate ? candidateBundle.proposedRoutes() : null,
+                        extraGuardNotes);
+            }
+
+            String candidateStep = hasSeparateCandidate ? candidateBundle.immediateVerifiableStep() : null;
+            if ((candidateStep == null || candidateStep.isBlank())
+                    && aiRoutesAdmitted
+                    && !verifiedRoutes.isEmpty()
+                    && !verifiedRoutes.get(0).immediateVerifiableStep().isBlank()) {
+                candidateStep = verifiedRoutes.get(0).immediateVerifiableStep();
+            }
             verifiedImmediateStep = resolveVerifiedImmediateStep(
                     authoritative.immediateVerifiableStep(),
-                    hasSeparateCandidate ? candidateBundle.immediateVerifiableStep() : null,
+                    candidateStep,
                     activeCompanion,
                     extraGuardNotes);
         }
@@ -177,6 +263,12 @@ public final class PlanningOutputVerifier {
         response.overheadBubble = finalBubble.isEmpty() ? null : finalBubble;
 
         int observedCloudCalls = resolveObservedCloudCalls(authoritative, response);
+        boolean finalFallbackUsed = authoritative.offlineFallbackUsed()
+                || fallbackTriggered
+                || allAiRoutesRejectedFallback;
+
+        boolean finalAiRoutesAdmitted = aiRoutesAdmitted
+                || verifiedRoutes.stream().anyMatch(r -> r != null && r.routeOrigin().isAiGenerated());
 
         PlanningTurnBundle verifiedBundle = authoritative.withVerifiedOutcome(
                 verifiedCitedIds,
@@ -184,18 +276,30 @@ public final class PlanningOutputVerifier {
                 finalDialogue,
                 finalBubble,
                 verifiedImmediateStep,
-                authoritative.unknownUncertaintiesStated(),
+                List.copyOf(mergedUncertainties),
                 observedCloudCalls,
-                extraGuardNotes);
+                extraGuardNotes,
+                authoritative.planningRoundsExecuted(),
+                authoritative.externalRetrievalsExecuted(),
+                finalAiRoutesAdmitted,
+                finalFallbackUsed);
 
-        // Keep ephemeral SessionProposalState aligned if verified route display order changed.
-        verifiedBundle = alignSessionProposalsOrderIfNeeded(authoritative, verifiedBundle);
+        // When deterministic Java produced 0 seeds (CLARIFY_ONLY on open planning/replanning)
+        // and the AI proposed valid admitted routes, promote goalAction CLARIFY_ONLY -> PROPOSE_ONLY
+        // (NEVER PERSIST_SELECTED) so ephemeral SessionProposalState binds follow-up selection cleanly.
+        if (aiRoutesAdmitted && verifiedBundle.goalAction() == PlanningGoalAction.CLARIFY_ONLY) {
+            verifiedBundle = withGoalActionAndMutation(
+                    verifiedBundle, PlanningGoalAction.PROPOSE_ONLY, verifiedBundle.pendingMutation());
+        }
+
+        // Keep ephemeral SessionProposalState aligned if verified routes changed (reordering or admitted AI routes).
+        verifiedBundle = alignSessionProposalsIfNeeded(request, authoritative, verifiedBundle, aiRoutesAdmitted);
         response.planningResult = verifiedBundle;
 
-        // 6. Mirror active verified EvidenceRefs, missingFacts, and proposedGoalChanges cleanly.
-        mirrorEvidenceRefs(response, verifiedBundle, activeEvidenceMap);
+        // 6. Mirror active verified EvidenceRefs (+ external doc sourceUrl), missingFacts, and proposedGoalChanges cleanly.
+        mirrorEvidenceRefs(response, verifiedBundle, activeEvidenceMap, externalDocMap);
         mirrorMissingFacts(response, verifiedBundle);
-        mirrorProposedGoalChanges(response, verifiedBundle, activeEvidenceMap.keySet());
+        mirrorProposedGoalChanges(response, verifiedBundle, activeEvidenceMap.keySet(), externalDocMap.keySet());
 
         return response;
     }
@@ -444,6 +548,8 @@ public final class PlanningOutputVerifier {
         return trimmed.contains("\"dialogue\":")
                 || trimmed.contains("\"cited_evidence_ids\":")
                 || trimmed.contains("\"ranked_route_ids\":")
+                || trimmed.contains("\"proposed_routes\":")
+                || trimmed.contains("\"tool_requests\":")
                 || trimmed.contains("\"overhead_bubble\":");
     }
 
@@ -562,31 +668,160 @@ public final class PlanningOutputVerifier {
         return authoritative.handleLocallyWithoutCloud() ? 0 : authoritative.turnCloudCallsExpected();
     }
 
-    private static PlanningTurnBundle alignSessionProposalsOrderIfNeeded(
-            PlanningTurnBundle authoritative, PlanningTurnBundle verified) {
+    private static RouteAdmissionValidatorPort.AdmissionBatch invokeAdmissionValidator(
+            RouteAdmissionValidatorPort validator,
+            NativeTurnRequest request,
+            PlanningTurnBundle authoritative,
+            List<AiRouteProposal> proposedAiRoutes) {
+        if (validator instanceof RouteProposalAdmissionValidator concrete
+                && (authoritative.pendingMutation() == null
+                        || authoritative.pendingMutation().expectedSessionId().isBlank())) {
+            return concrete.validateAndAdmit(
+                    request.session(),
+                    proposedAiRoutes,
+                    authoritative,
+                    request.gameContext(),
+                    request.knowledgeEvidence(),
+                    authoritative.externalDocuments());
+        }
+        return validator.validateAndAdmit(
+                proposedAiRoutes,
+                authoritative,
+                request.gameContext(),
+                request.knowledgeEvidence(),
+                authoritative.externalDocuments());
+    }
+
+    private static List<String> mergeAdmittedLocalCitations(
+            List<String> existingCitations,
+            List<PlannedRouteCandidate> admittedRoutes,
+            Set<String> allowedLocalIds) {
+        Set<String> merged = new LinkedHashSet<>(existingCitations);
+        for (PlannedRouteCandidate route : admittedRoutes) {
+            if (route == null) {
+                continue;
+            }
+            for (String ref : route.supportingEvidenceIds()) {
+                if (ref != null && allowedLocalIds.contains(ref.trim())) {
+                    merged.add(ref.trim());
+                }
+            }
+        }
+        return List.copyOf(merged);
+    }
+
+    private static boolean dialogueLeaksRejectedSafetyContent(
+            String dialogue,
+            PlanningTurnBundle authoritative,
+            List<RouteAdmissionResult> results) {
+        if (dialogue == null || dialogue.isBlank() || results == null || results.isEmpty()) {
+            return false;
+        }
+        boolean hadCoordRejection = false;
+        for (RouteAdmissionResult r : results) {
+            if (r != null && !r.admitted() && "invented_world_coordinates".equals(r.rejectionReason())) {
+                hadCoordRejection = true;
+                break;
+            }
+        }
+        if (hadCoordRejection) {
+            Set<String> groundedCoords = ClaimVerificationEngine.collectGroundedCoordinates(authoritative);
+            if (!ClaimVerificationEngine.findUngroundedCoordinates(dialogue, groundedCoords).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Map<String, ExternalDocumentEvidence> indexExternalDocs(
+            List<ExternalDocumentEvidence> externalDocs) {
+        Map<String, ExternalDocumentEvidence> map = new LinkedHashMap<>();
+        if (externalDocs == null) {
+            return map;
+        }
+        for (ExternalDocumentEvidence doc : externalDocs) {
+            if (doc != null && !doc.docId().isBlank()) {
+                map.putIfAbsent(doc.docId(), doc);
+            }
+        }
+        return map;
+    }
+
+    private static PlanningTurnBundle alignSessionProposalsIfNeeded(
+            NativeTurnRequest request,
+            PlanningTurnBundle authoritative,
+            PlanningTurnBundle verified,
+            boolean aiRoutesAdmitted) {
         PendingMemoryMutation mutation = verified.pendingMutation();
-        if (mutation == null || !mutation.updateSessionProposals() || mutation.nextSessionProposals() == null) {
+        boolean routesChanged = !sameRoutes(authoritative.proposedRoutes(), verified.proposedRoutes());
+
+        if (mutation == null) {
+            if (aiRoutesAdmitted
+                    && verified.goalAction() == PlanningGoalAction.PROPOSE_ONLY
+                    && !verified.proposedRoutes().isEmpty()
+                    && request != null
+                    && request.session() != null) {
+                SessionProposalState newProposals = new SessionProposalState(
+                        request.session().sessionId(),
+                        request.session().saveId(),
+                        request.session().playerUuid(),
+                        request.requestId(),
+                        request.capturedAtMs(),
+                        verified.proposedRoutes());
+                PendingMemoryMutation newMutation = PendingMemoryMutation.sessionProposalsOnly(
+                        request.session(), request.requestId(), newProposals);
+                return withPendingMutation(verified, newMutation);
+            }
             return verified;
         }
-        if (sameRouteOrder(authoritative.proposedRoutes(), verified.proposedRoutes())) {
+
+        if (!mutation.updateSessionProposals() && !aiRoutesAdmitted) {
             return verified;
         }
+        if (!routesChanged && mutation.nextSessionProposals() != null) {
+            return verified;
+        }
+        if (verified.proposedRoutes().isEmpty()) {
+            return verified;
+        }
+
         SessionProposalState prev = mutation.nextSessionProposals();
-        SessionProposalState alignedProposals = new SessionProposalState(
-                prev.sessionId(),
-                prev.saveId(),
-                prev.playerUuid(),
-                prev.sourceRequestId(),
-                prev.proposedAtMs(),
-                verified.proposedRoutes());
+        SessionProposalState alignedProposals;
+        if (prev != null) {
+            alignedProposals = new SessionProposalState(
+                    prev.sessionId(),
+                    prev.saveId(),
+                    prev.playerUuid(),
+                    prev.sourceRequestId(),
+                    prev.proposedAtMs(),
+                    verified.proposedRoutes());
+        } else if (request != null && request.session() != null) {
+            alignedProposals = new SessionProposalState(
+                    request.session().sessionId(),
+                    request.session().saveId(),
+                    request.session().playerUuid(),
+                    request.requestId(),
+                    request.capturedAtMs(),
+                    verified.proposedRoutes());
+        } else {
+            return verified;
+        }
+
+        PlanningGoalAction alignedMutationGoalAction = mutation.goalMutationAction();
+        if (aiRoutesAdmitted
+                && verified.goalAction() == PlanningGoalAction.PROPOSE_ONLY
+                && (alignedMutationGoalAction == PlanningGoalAction.CLARIFY_ONLY
+                        || alignedMutationGoalAction == PlanningGoalAction.NONE)) {
+            alignedMutationGoalAction = PlanningGoalAction.PROPOSE_ONLY;
+        }
         PendingMemoryMutation alignedMutation = new PendingMemoryMutation(
                 mutation.expectedSessionId(),
                 mutation.expectedSaveId(),
                 mutation.expectedPlayerUuid(),
                 mutation.sourceRequestId(),
-                mutation.updateSessionProposals(),
+                true,
                 alignedProposals,
-                mutation.goalMutationAction(),
+                alignedMutationGoalAction,
                 mutation.goalToUpsert(),
                 mutation.replaceActiveGoalConfirmed(),
                 mutation.goalIdToPause(),
@@ -594,11 +829,21 @@ public final class PlanningOutputVerifier {
                 mutation.rejectionToRecord(),
                 mutation.explicitPreferenceUpdate(),
                 mutation.explicitPlayerConfirmed());
+        return withPendingMutation(verified, alignedMutation);
+    }
+
+    private static PlanningTurnBundle withPendingMutation(
+            PlanningTurnBundle verified, PendingMemoryMutation mutation) {
+        return withGoalActionAndMutation(verified, verified.goalAction(), mutation);
+    }
+
+    private static PlanningTurnBundle withGoalActionAndMutation(
+            PlanningTurnBundle verified, PlanningGoalAction goalAction, PendingMemoryMutation mutation) {
         return new PlanningTurnBundle(
                 verified.planningActive(),
                 verified.companionId(),
                 verified.planningIntent(),
-                verified.goalAction(),
+                goalAction,
                 verified.persistedGoalId(),
                 verified.handleLocallyWithoutCloud(),
                 verified.activeEvidence(),
@@ -614,15 +859,21 @@ public final class PlanningOutputVerifier {
                 verified.budget(),
                 verified.turnCloudCallsExpected(),
                 verified.guardNotes(),
-                alignedMutation);
+                mutation,
+                verified.externalDocuments(),
+                verified.toolHistory(),
+                verified.planningRoundsExecuted(),
+                verified.externalRetrievalsExecuted(),
+                verified.aiDrivenRoutesAdmitted(),
+                verified.offlineFallbackUsed());
     }
 
-    private static boolean sameRouteOrder(List<PlannedRouteCandidate> a, List<PlannedRouteCandidate> b) {
+    private static boolean sameRoutes(List<PlannedRouteCandidate> a, List<PlannedRouteCandidate> b) {
         if (a.size() != b.size()) {
             return false;
         }
         for (int i = 0; i < a.size(); i++) {
-            if (!Objects.equals(a.get(i).routeId(), b.get(i).routeId())) {
+            if (!Objects.equals(a.get(i), b.get(i))) {
                 return false;
             }
         }
@@ -632,7 +883,8 @@ public final class PlanningOutputVerifier {
     private static void mirrorEvidenceRefs(
             AriaProtocolModels.CompanionReplyResponse response,
             PlanningTurnBundle verifiedBundle,
-            Map<String, PlanningEvidenceItem> activeEvidenceMap) {
+            Map<String, PlanningEvidenceItem> activeEvidenceMap,
+            Map<String, ExternalDocumentEvidence> externalDocMap) {
         if (response.evidence == null) {
             response.evidence = new ArrayList<>();
         }
@@ -640,6 +892,13 @@ public final class PlanningOutputVerifier {
         for (AriaProtocolModels.EvidenceRef ref : response.evidence) {
             if (ref != null && ref.evidenceId != null && !ref.evidenceId.isBlank()) {
                 existingIds.add(ref.evidenceId);
+                ExternalDocumentEvidence matchedDoc = externalDocMap.get(ref.evidenceId);
+                if (matchedDoc != null) {
+                    ref.verified = false;
+                    if (!matchedDoc.sourceUrl().isEmpty()) {
+                        ref.sourceUrl = matchedDoc.sourceUrl();
+                    }
+                }
             }
         }
         for (String evId : verifiedBundle.citedEvidenceIds()) {
@@ -658,6 +917,34 @@ public final class PlanningOutputVerifier {
             ref.verified = item.status() == EvidenceStatus.VERIFIED_CURRENT && !item.untrusted();
             response.evidence.add(ref);
             existingIds.add(evId);
+        }
+
+        // Mirror referenced sanitized external documentation with sourceUrl and verified=false (untrusted)
+        Set<String> referencedExtDocIds = new LinkedHashSet<>();
+        for (PlannedRouteCandidate route : verifiedBundle.proposedRoutes()) {
+            if (route != null) {
+                referencedExtDocIds.addAll(route.externalEvidenceRefs());
+            }
+        }
+        for (String docId : referencedExtDocIds) {
+            if (existingIds.contains(docId)) {
+                continue;
+            }
+            ExternalDocumentEvidence rawDoc = externalDocMap.get(docId);
+            if (rawDoc == null) {
+                continue;
+            }
+            ExternalDocumentEvidence doc = ExternalDocumentSanitizer.sanitizeDocument(rawDoc, null);
+            AriaProtocolModels.EvidenceRef ref = new AriaProtocolModels.EvidenceRef();
+            ref.evidenceId = doc.docId();
+            ref.source = doc.sourceName().isEmpty() ? "external_documentation" : doc.sourceName();
+            String summary = doc.title().isEmpty() ? doc.excerpt() : doc.title();
+            ref.fact = truncate(summary.isEmpty() ? doc.docId() : sanitizeSingleLine(summary), MAX_FACT_CHARS);
+            ref.freshnessMs = null;
+            ref.verified = false;
+            ref.sourceUrl = doc.sourceUrl().isEmpty() ? null : doc.sourceUrl();
+            response.evidence.add(ref);
+            existingIds.add(docId);
         }
     }
 
@@ -680,7 +967,8 @@ public final class PlanningOutputVerifier {
     private static void mirrorProposedGoalChanges(
             AriaProtocolModels.CompanionReplyResponse response,
             PlanningTurnBundle verifiedBundle,
-            Set<String> allowedEvidenceIds) {
+            Set<String> allowedEvidenceIds,
+            Set<String> allowedExternalDocIds) {
         if (response.proposedGoalChanges == null) {
             response.proposedGoalChanges = new ArrayList<>();
         } else {
@@ -710,7 +998,13 @@ public final class PlanningOutputVerifier {
                 proposal.targetStatus = "proposed";
                 proposal.reason = route.dailyGameplayBenefit();
                 proposal.constraints = new ArrayList<>(route.remainingDependencies());
-                proposal.evidenceIds = new ArrayList<>(filterAllowed(route.supportingEvidenceIds(), allowedEvidenceIds));
+                List<String> mergedRefs = new ArrayList<>(filterAllowed(route.supportingEvidenceIds(), allowedEvidenceIds));
+                for (String extId : filterAllowed(route.externalEvidenceRefs(), allowedExternalDocIds)) {
+                    if (!mergedRefs.contains(extId)) {
+                        mergedRefs.add(extId);
+                    }
+                }
+                proposal.evidenceIds = mergedRefs;
                 response.proposedGoalChanges.add(proposal);
             }
         } else if (goalAction == PlanningGoalAction.PERSIST_SELECTED && verifiedBundle.persistedGoalId() != null) {

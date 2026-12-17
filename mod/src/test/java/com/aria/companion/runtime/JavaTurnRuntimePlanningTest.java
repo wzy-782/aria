@@ -2,9 +2,12 @@ package com.aria.companion.runtime;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
+import com.aria.companion.protocol.AiRouteProposal;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
 import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.NativeModelProvider;
 import com.aria.companion.protocol.NativeRuntimeMode;
@@ -19,10 +22,14 @@ import com.aria.companion.protocol.PlanningGoalAction;
 import com.aria.companion.protocol.PlanningGoalStatus;
 import com.aria.companion.protocol.PlanningMemoryPort;
 import com.aria.companion.protocol.PlanningQueryBudget;
+import com.aria.companion.protocol.PlanningToolExecutorPort;
+import com.aria.companion.protocol.PlanningToolRequest;
+import com.aria.companion.protocol.PlanningToolResult;
 import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.PlayerPreferenceProfile;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RouteFeasibilityState;
+import com.aria.companion.protocol.RouteOrigin;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.SessionProposalState;
 import java.util.ArrayList;
@@ -246,6 +253,269 @@ class JavaTurnRuntimePlanningTest {
         assertNull(reply.planningResult.persistedGoalId(), "Rejected durable write must not claim persistedGoalId");
         assertTrue(reply.planningResult.guardNotes().stream()
                 .anyMatch(n -> n.contains("memory_mutation_rejected:active_goal_unconfirmed_replace")));
+    }
+
+    @Test
+    void executesBoundedMultiRoundToolLoopAndAdmitsNovelAiRoute() throws Exception {
+        RecordingMemoryPort memory = new RecordingMemoryPort();
+        AtomicInteger roundCounter = new AtomicInteger(0);
+        AtomicInteger toolExecutions = new AtomicInteger(0);
+        AtomicReference<PlanningTurnBundle> round2PlanningSeen = new AtomicReference<>();
+
+        PlanningToolExecutorPort stubExecutor = new PlanningToolExecutorPort() {
+            @Override
+            public PlanningLoopConfig loopConfig() {
+                return PlanningLoopConfig.defaults();
+            }
+
+            @Override
+            public List<String> availableToolNames() {
+                return List.of("query_observations", "lookup_mod_documentation");
+            }
+
+            @Override
+            public boolean isExternalRetrievalAvailable() {
+                return true;
+            }
+
+            @Override
+            public PlanningToolResult executeTool(
+                    PlanningToolRequest request, ExecutionContext context, CancellationToken cancellationToken) {
+                toolExecutions.incrementAndGet();
+                if ("lookup_mod_documentation".equals(request.toolName())) {
+                    ExternalDocumentEvidence doc = new ExternalDocumentEvidence(
+                            "ext-doc-starlight-1",
+                            "Mystic Arcana Guide",
+                            "https://docs.example.test/mysticarcana/ritual",
+                            "Starlight Shard Ritual",
+                            "mysticarcana",
+                            "1.2.0",
+                            "1.21.1",
+                            "Place a Starlight Shard on a Runic Pedestal at night to begin attunement.",
+                            true,
+                            false,
+                            false,
+                            10_000L);
+                    return new PlanningToolResult(
+                            request.callId(),
+                            request.toolName(),
+                            true,
+                            true,
+                            "OK",
+                            "Retrieved external guide for Mystic Arcana",
+                            List.of(),
+                            List.of(doc),
+                            List.of());
+                }
+                PlanningEvidenceItem obsEv = new PlanningEvidenceItem(
+                        "ev-obs-ruin-1",
+                        "exploration_observation",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        10_000L,
+                        0L,
+                        "exploration_observation",
+                        "已观察到的废墟：mysticarcana:starlight_ruin（是否探索完未知）",
+                        false,
+                        "",
+                        Map.of("registry_id", "mysticarcana:starlight_ruin", "encounter_state", "COMPLETED_UNKNOWN"));
+                return new PlanningToolResult(
+                        request.callId(),
+                        request.toolName(),
+                        true,
+                        false,
+                        "OK",
+                        "Found 1 observed ruin",
+                        List.of(obsEv),
+                        List.of(),
+                        List.of());
+            }
+        };
+
+        NativeModelProvider multiRoundProvider = liveProvider((req, token) -> {
+            int round = roundCounter.incrementAndGet();
+            if (round == 1) {
+                AriaProtocolModels.CompanionReplyResponse r1 = matchingReply(req, "", "java_live", 1);
+                r1.requestedPlanningTools = List.of(
+                        new PlanningToolRequest("call-1", "query_observations", Map.of("kind", "STRUCTURE"), "check ruins"),
+                        new PlanningToolRequest("call-2", "lookup_mod_documentation", Map.of("query", "starlight_shard"), "check magic docs"));
+                return CompletableFuture.completedFuture(r1);
+            }
+            round2PlanningSeen.set(req.planningContext());
+            AriaProtocolModels.CompanionReplyResponse r2 = matchingReply(
+                    req,
+                    "结合已观察到的星光遗迹和文档说明，建议先带着手头材料重访遗迹核对祭坛结构（外部文档仅供参考，具体需现场确认）。",
+                    "java_live",
+                    1);
+            r2.proposedAiRoutes = List.of(new AiRouteProposal(
+                    "ai_starlight_ritual",
+                    "重访星光遗迹并尝试基础共鸣",
+                    "magic",
+                    RouteOrigin.AI_COMBINED,
+                    "了解陌生魔法模组的入门机制，无需造任何机器",
+                    "先带好火把和护甲回到先前观察到的星光遗迹，确认是否已有符文基座。",
+                    List.of("ev-obs-ruin-1"),
+                    List.of("ext-doc-starlight-1"),
+                    List.of("minecraft:iron_ingot x6"),
+                    List.of(),
+                    List.of("尚未确认遗迹内是否存在符文基座与夜间条件"),
+                    List.of("核对模组版本是否一致"),
+                    List.of(),
+                    List.of(),
+                    List.of("mysticarcana:starlight_ruin"),
+                    "conditional",
+                    15));
+            return CompletableFuture.completedFuture(r2);
+        });
+
+        runtime = JavaTurnRuntime.forLiveCloud(multiRoundProvider, 5_000L);
+        runtime.setPlanningMemoryPort(memory);
+        runtime.setPlanningToolExecutor(stubExecutor);
+        runtime.setRouteAdmissionValidator(new RouteProposalAdmissionValidator());
+
+        PlanningTurnBundle bundle = cloudProposalBundle(SESSION_A, "req-multi-1", "aria");
+        AriaProtocolModels.CompanionReplyResponse finalReply =
+                runtime.submitTurn(planningReq("req-multi-1", SESSION_A, "我现在该干什么？", bundle))
+                        .future()
+                        .get(5, TimeUnit.SECONDS);
+
+        assertEquals(2, roundCounter.get(), "Expected exactly 2 model rounds");
+        assertEquals(2, toolExecutions.get(), "Expected 2 tool invocations");
+        assertNotNull(round2PlanningSeen.get());
+        assertEquals(1, round2PlanningSeen.get().externalDocuments().size());
+        assertEquals(2, round2PlanningSeen.get().toolHistory().size());
+
+        assertNotNull(finalReply.usage);
+        assertEquals(2, finalReply.usage.inferenceRequests);
+        assertEquals(2, finalReply.usage.toolCalls);
+        assertNotNull(finalReply.planningResult);
+        assertEquals(2, finalReply.planningResult.planningRoundsExecuted());
+        assertEquals(1, finalReply.planningResult.externalRetrievalsExecuted());
+        assertTrue(finalReply.planningResult.aiDrivenRoutesAdmitted());
+        assertEquals(1, finalReply.planningResult.proposedRoutes().size());
+        PlannedRouteCandidate admitted = finalReply.planningResult.proposedRoutes().get(0);
+        assertEquals("ai_starlight_ritual", admitted.routeId());
+        assertEquals(RouteOrigin.AI_COMBINED, admitted.routeOrigin());
+        assertEquals("magic", admitted.objectiveKind());
+
+        assertEquals(1, memory.appliedMutations.size());
+        PendingMemoryMutation savedMutation = memory.appliedMutations.get(0);
+        assertTrue(savedMutation.updateSessionProposals());
+        assertNotNull(savedMutation.nextSessionProposals());
+        assertEquals("ai_starlight_ritual", savedMutation.nextSessionProposals().displayedRoutes().get(0).routeId());
+    }
+
+    @Test
+    void stopsToolLoopGracefullyWhenRoundBudgetExhausted() throws Exception {
+        RecordingMemoryPort memory = new RecordingMemoryPort();
+        AtomicInteger roundCounter = new AtomicInteger(0);
+        PlanningToolExecutorPort stubExecutor = new PlanningToolExecutorPort() {
+            @Override
+            public PlanningLoopConfig loopConfig() {
+                return PlanningLoopConfig.defaults();
+            }
+
+            @Override
+            public List<String> availableToolNames() {
+                return List.of("query_observations");
+            }
+
+            @Override
+            public boolean isExternalRetrievalAvailable() {
+                return false;
+            }
+
+            @Override
+            public PlanningToolResult executeTool(
+                    PlanningToolRequest req, ExecutionContext ctx, CancellationToken token) {
+                return new PlanningToolResult(
+                        req.callId(), req.toolName(), true, false, "OK", "ok", List.of(), List.of(), List.of());
+            }
+        };
+
+        NativeModelProvider greedyToolProvider = liveProvider((req, token) -> {
+            roundCounter.incrementAndGet();
+            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "", "java_live", 1);
+            r.requestedPlanningTools = List.of(
+                    new PlanningToolRequest("loop-call-" + roundCounter.get(), "query_observations", Map.of(), "loop"));
+            return CompletableFuture.completedFuture(r);
+        });
+
+        runtime = JavaTurnRuntime.forLiveCloud(greedyToolProvider, 5_000L);
+        runtime.setPlanningMemoryPort(memory);
+        runtime.setPlanningToolExecutor(stubExecutor);
+        runtime.setRouteAdmissionValidator(new RouteProposalAdmissionValidator());
+
+        PlanningTurnBundle bundle = cloudProposalBundle(SESSION_A, "req-budget-1", "aria");
+        AriaProtocolModels.CompanionReplyResponse reply =
+                runtime.submitTurn(planningReq("req-budget-1", SESSION_A, "接下来干什么？", bundle))
+                        .future()
+                        .get(5, TimeUnit.SECONDS);
+
+        assertEquals(3, roundCounter.get(), "Must cap strictly at maxModelRounds == 3");
+        assertEquals(bundle.groundedReplyZh(), reply.dialogue, "Empty final tool-only round must fall back to grounded reply");
+        assertTrue(reply.planningResult.guardNotes().contains("planning_loop_budget_reached_fallback"));
+        assertTrue(reply.planningResult.offlineFallbackUsed());
+    }
+
+    @Test
+    void cancelsMidToolLoopWithoutExecutingRound2OrWritingMemory() throws Exception {
+        RecordingMemoryPort memory = new RecordingMemoryPort();
+        AtomicInteger roundCounter = new AtomicInteger(0);
+        CountDownLatch inTool = new CountDownLatch(1);
+        CountDownLatch releaseTool = new CountDownLatch(1);
+
+        PlanningToolExecutorPort blockingExecutor = new PlanningToolExecutorPort() {
+            @Override
+            public PlanningLoopConfig loopConfig() {
+                return PlanningLoopConfig.defaults();
+            }
+
+            @Override
+            public List<String> availableToolNames() {
+                return List.of("query_observations");
+            }
+
+            @Override
+            public boolean isExternalRetrievalAvailable() {
+                return false;
+            }
+
+            @Override
+            public PlanningToolResult executeTool(
+                    PlanningToolRequest req, ExecutionContext ctx, CancellationToken token) {
+                inTool.countDown();
+                try {
+                    releaseTool.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                return PlanningToolResult.rejected(req.callId(), req.toolName(), "CANCELLED", "cancelled", List.of());
+            }
+        };
+
+        NativeModelProvider provider = liveProvider((req, token) -> {
+            roundCounter.incrementAndGet();
+            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "", "java_live", 1);
+            r.requestedPlanningTools = List.of(
+                    new PlanningToolRequest("slow-call", "query_observations", Map.of(), "slow"));
+            return CompletableFuture.completedFuture(r);
+        });
+
+        runtime = JavaTurnRuntime.forLiveCloud(provider, 5_000L);
+        runtime.setPlanningMemoryPort(memory);
+        runtime.setPlanningToolExecutor(blockingExecutor);
+
+        NativeTurnHandle handle = runtime.submitTurn(
+                planningReq("req-cancel-tool-1", SESSION_A, "现在能干嘛？", cloudProposalBundle(SESSION_A, "req-cancel-tool-1", "aria")));
+        assertTrue(inTool.await(3, TimeUnit.SECONDS), "Tool must have started");
+        assertTrue(handle.cancel("player_cancelled_mid_tool"));
+        releaseTool.countDown();
+
+        NativeTurnException ex = assertFailsWithTurnException(handle.future());
+        assertEquals("cancelled", ex.errorCode());
+        Thread.sleep(60L);
+        assertEquals(1, roundCounter.get(), "Round 2 MUST NOT run after cancellation");
+        assertEquals(0, memory.appliedMutations.size(), "Cancelled mid-tool turn MUST write 0 memory mutations");
     }
 
     private static PlanningTurnBundle localSelectionBundle(

@@ -24,7 +24,7 @@ final class PlanningReplyFormatter {
     private static final Pattern RAW_INTERNAL_TOKEN_RE = Pattern.compile(
             "(?i)\\b(?:ev-[a-z0-9_-]+|VERIFIED_CURRENT|HISTORICAL_OBSERVATION|UNSUPPORTED_NETWORK_STORAGE"
                     + "|CARRIED_HANDS_AND_EQUIPMENT|CARRIED_INVENTORY|VERIFIED_CONTAINER|HISTORICAL_CONTAINER"
-                    + "|UNKNOWN_CONTAINER|component_signature|PREFERENCE_PROVENANCE)\\b");
+                    + "|UNKNOWN_CONTAINER|COMPLETED_UNKNOWN|component_signature|PREFERENCE_PROVENANCE)\\b");
 
     private PlanningReplyFormatter() {}
 
@@ -77,6 +77,9 @@ final class PlanningReplyFormatter {
                 if (!route.remainingDependencies().isEmpty()) {
                     sb.append("\n   仍需依赖：").append(String.join("；", route.remainingDependencies()));
                 }
+                if (!route.unknownPrerequisites().isEmpty()) {
+                    sb.append("\n   待核实前置：").append(String.join("；", route.unknownPrerequisites()));
+                }
                 RouteFeasibilityState f = route.feasibility();
                 if (f.requiresMachineOrFacility()) {
                     sb.append("\n   状态区分：")
@@ -100,9 +103,12 @@ final class PlanningReplyFormatter {
         // Honest uncertainty notes (unknown != 0, historical chest not summed, unopened loot stays unknown)
         boolean pureLocalCancel = decision.handleLocallyWithoutCloud()
                 && decision.goalAction() == PlanningGoalAction.REJECT;
+        boolean pureLocalRecall = decision.handleLocallyWithoutCloud()
+                && decision.goalAction() == PlanningGoalAction.NONE;
         if (!ctx.unknownUncertainties().isEmpty()
                 && decision.goalAction() != PlanningGoalAction.PAUSE
-                && !pureLocalCancel) {
+                && !pureLocalCancel
+                && !pureLocalRecall) {
             sb.append("\n\n待确认与未知边界：");
             int limit = Math.min(4, ctx.unknownUncertainties().size());
             for (int i = 0; i < limit; i++) {
@@ -161,7 +167,9 @@ final class PlanningReplyFormatter {
                     : "已避开该方向，换了新路线给你挑。";
             case CLARIFY_ONLY -> "有关键信息待确认，先核对一步。";
             case PROPOSE_ONLY -> "整理了 " + decision.proposedRoutes().size() + " 条路线，看看选第几个？";
-            case NONE -> "已查看当前状态。";
+            case NONE -> decision.guardNotes().contains("local_goal_recall_no_overwrite")
+                    ? "已为你核对当前目标记录。"
+                    : "已查看当前状态。";
         };
         if (companion == PlanningCompanionId.EMBER && decision.goalAction() == PlanningGoalAction.PROPOSE_ONLY) {
             raw = "挑了 " + decision.proposedRoutes().size() + " 条实在路线，挑一条走！";

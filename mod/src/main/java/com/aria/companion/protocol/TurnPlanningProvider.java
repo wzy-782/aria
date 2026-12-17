@@ -18,4 +18,12 @@ public interface TurnPlanningProvider {
     default PlanningMemoryPort memoryPort() {
         return null;
     }
+
+    default PlanningToolExecutorPort toolExecutorPort() {
+        return PlanningToolExecutorPort.NONE;
+    }
+
+    default RouteAdmissionValidatorPort routeAdmissionValidator() {
+        return RouteAdmissionValidatorPort.NONE;
+    }
 }

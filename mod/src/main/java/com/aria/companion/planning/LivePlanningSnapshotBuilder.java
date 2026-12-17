@@ -2,16 +2,23 @@ package com.aria.companion.planning;
 
 import com.aria.companion.protocol.AggregatedItemCount;
 import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.ExplorationObservation;
+import com.aria.companion.protocol.ExplorationObservationPort;
+import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
+import com.aria.companion.protocol.ExternalKnowledgeLookupPort;
 import com.aria.companion.protocol.InformationVisibilityPolicy;
 import com.aria.companion.protocol.IngredientAlternative;
+import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.InventoryAccountingRow;
 import com.aria.companion.protocol.InventoryAwarenessPort;
 import com.aria.companion.protocol.InventoryEvidenceSnapshot;
 import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.ItemUsageEntry;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
+import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.ObservedContainerRecord;
+import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.PersistedGoalRecord;
 import com.aria.companion.protocol.PlanningEvidenceItem;
 import com.aria.companion.protocol.PlanningMemoryPort;
@@ -45,6 +52,10 @@ import java.util.function.LongSupplier;
 final class LivePlanningSnapshotBuilder {
     private static final int MAX_LIVE_CONTAINERS = 6;
     private static final int MAX_LIVE_RECIPES_PER_QUERY = 4;
+    private static final int MAX_EXPLORATION_OBSERVATIONS = 12;
+    private static final int MAX_PERCEIVED_OBJECTS = 6;
+    private static final int MAX_INSTALLED_MODS_SUMMARY = 16;
+    private static final int MAX_EXTERNAL_LOOKUP_DESCRIPTORS = 4;
 
     private static final Set<String> LOW_SIGNAL_CLUTTER = Set.of(
             "minecraft:dirt", "minecraft:cobblestone", "minecraft:gravel", "minecraft:sand",
@@ -78,6 +89,26 @@ final class LivePlanningSnapshotBuilder {
             TurnGameContextCapture gameContext,
             KnowledgeEvidenceBundle rawKnowledgeBundle,
             PlanningQueryBudgetTracker budgetTracker) {
+        return build(
+                requestId,
+                session,
+                playerMessage,
+                gameContext,
+                rawKnowledgeBundle,
+                budgetTracker,
+                null,
+                null);
+    }
+
+    PlanningSnapshotInput build(
+            String requestId,
+            SessionContext session,
+            String playerMessage,
+            TurnGameContextCapture gameContext,
+            KnowledgeEvidenceBundle rawKnowledgeBundle,
+            PlanningQueryBudgetTracker budgetTracker,
+            ExplorationObservationPort explorationPort,
+            ExternalKnowledgeLookupPort externalLookupPort) {
         long nowMs = (gameContext != null && gameContext.capturedAtMs() > 0L)
                 ? gameContext.capturedAtMs()
                 : clockMillis.getAsLong();
@@ -217,6 +248,49 @@ final class LivePlanningSnapshotBuilder {
         if (!discoveredRecipes.isEmpty()) {
             activeEvidence.add(buildRecipesEvidence(discoveredRecipes, resolvedTagMembers, nowMs));
         }
+
+        // 5b. Team B Exploration Observations (strictly public, zero coordinates, COMPLETED_UNKNOWN preserved)
+        List<ExplorationObservation> visibleObservations = collectPublicExplorationObservations(
+                session, gameContext, filteredKnowledge, explorationPort, nowMs);
+        if (!visibleObservations.isEmpty()) {
+            activeEvidence.add(buildExplorationObservationEvidence(visibleObservations, nowMs));
+        }
+
+        // 5c. Team B Generic Perceived Objects (unfamiliar modded items/blocks/entities with OwnershipConfidence)
+        List<PerceivedObjectSnapshot> perceivedObjects = collectPerceivedObjects(gameContext, filteredKnowledge);
+        if (!perceivedObjects.isEmpty()) {
+            activeEvidence.add(buildPerceivedObjectsEvidence(perceivedObjects, nowMs));
+        }
+
+        // 5d. Team B Installed Mods Summary (bounded non-vanilla catalog, <= 16 relevant mods, never full registries)
+        List<InstalledModMetadata> installedMods = knowledgePort != null
+                ? knowledgePort.listInstalledMods()
+                : List.of();
+        PlanningEvidenceItem installedModsEvidence = buildInstalledModsEvidence(
+                installedMods, allObservedStacks, visibleObservations, perceivedObjects, nowMs);
+        if (installedModsEvidence != null) {
+            activeEvidence.add(installedModsEvidence);
+        }
+
+        // 5e. Team B Sanitized External Lookup Descriptors (ready for Team F tools on demand)
+        List<ExternalKnowledgeLookupDescriptor> lookupDescriptors = collectExternalLookupDescriptors(
+                filteredKnowledge, perceivedObjects, externalLookupPort);
+        if (!lookupDescriptors.isEmpty()) {
+            activeEvidence.add(buildLookupDescriptorsEvidence(lookupDescriptors, nowMs));
+        }
+
+        // 5f. Generic Cross-Mod Synergy Discovery (zero hardcoded mod pairs, <= 6 verified links)
+        List<PlanningEvidenceItem> crossModSynergies = CrossModSynergyDiscovery.discover(
+                knowledgePort,
+                allObservedStacks,
+                discoveredRecipes,
+                resolvedTagMembers,
+                visibleObservations,
+                perceivedObjects,
+                installedMods,
+                budgetTracker,
+                nowMs);
+        activeEvidence.addAll(crossModSynergies);
 
         // 6. Public progression (strictly PUBLIC only through InformationVisibilityPolicy)
         if (filteredKnowledge != null) {
@@ -711,6 +785,417 @@ final class LivePlanningSnapshotBuilder {
             s = s.substring(0, 36);
         }
         return s.isEmpty() ? "item" : s;
+    }
+
+    private static List<ExplorationObservation> collectPublicExplorationObservations(
+            SessionContext session,
+            TurnGameContextCapture gameContext,
+            KnowledgeEvidenceBundle filteredKnowledge,
+            ExplorationObservationPort explorationPort,
+            long nowMs) {
+        Map<String, ExplorationObservation> merged = new LinkedHashMap<>();
+        if (explorationPort != null && session != null) {
+            List<ExplorationObservation> fromPort =
+                    explorationPort.getVisibleObservations(session, null, MAX_EXPLORATION_OBSERVATIONS);
+            if (fromPort != null) {
+                for (ExplorationObservation obs : fromPort) {
+                    absorbPublicObservation(obs, merged);
+                }
+            }
+        }
+        if (filteredKnowledge != null && filteredKnowledge.explorationObservations() != null) {
+            for (ExplorationObservation obs : filteredKnowledge.explorationObservations()) {
+                absorbPublicObservation(obs, merged);
+            }
+        }
+        if (gameContext != null
+                && gameContext.currentBiomeId() != null
+                && !gameContext.currentBiomeId().isBlank()
+                && merged.size() < MAX_EXPLORATION_OBSERVATIONS) {
+            String biomeId = gameContext.currentBiomeId().trim().toLowerCase(Locale.ROOT);
+            String dim = gameContext.dimension() == null ? "" : gameContext.dimension();
+            String ns = biomeId.contains(":") ? biomeId.substring(0, biomeId.indexOf(':')) : "minecraft";
+            ExplorationObservation currentBiome = new ExplorationObservation(
+                    ExplorationObservation.ObservationKind.BIOME_VISITED,
+                    biomeId,
+                    biomeId,
+                    ns,
+                    dim,
+                    biomeId,
+                    ExplorationObservation.EncounterState.VISITED,
+                    VisibilityLevel.PUBLIC,
+                    nowMs,
+                    nowMs,
+                    1,
+                    "current_player_biome");
+            absorbPublicObservation(currentBiome, merged);
+        }
+        if (merged.isEmpty()) {
+            return List.of();
+        }
+        List<ExplorationObservation> out = new ArrayList<>(merged.values());
+        return out.size() <= MAX_EXPLORATION_OBSERVATIONS
+                ? List.copyOf(out)
+                : List.copyOf(out.subList(0, MAX_EXPLORATION_OBSERVATIONS));
+    }
+
+    private static void absorbPublicObservation(
+            ExplorationObservation obs, Map<String, ExplorationObservation> merged) {
+        if (obs == null || !obs.isPublic() || obs.registryId().isEmpty()) {
+            return;
+        }
+        if (merged.size() >= MAX_EXPLORATION_OBSERVATIONS) {
+            return;
+        }
+        String noteLow = obs.note().toLowerCase(Locale.ROOT);
+        if (PlanningIntentClassifier.containsAny(
+                noteLow, "hidden_hint", "hidden_progression", "unopened_loot", "unexplored_structure", "secret_unlock")) {
+            return;
+        }
+        String key = obs.kind().name() + "|" + obs.dimension() + "|" + obs.registryId();
+        merged.putIfAbsent(key, obs);
+    }
+
+    private static PlanningEvidenceItem buildExplorationObservationEvidence(
+            List<ExplorationObservation> observations, long nowMs) {
+        List<Map<String, Object>> obsMaps = new ArrayList<>(observations.size());
+        List<String> highlights = new ArrayList<>();
+        boolean anyCompletedUnknown = false;
+        for (ExplorationObservation obs : observations) {
+            if (obs.encounterState() == ExplorationObservation.EncounterState.COMPLETED_UNKNOWN) {
+                anyCompletedUnknown = true;
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("kind", obs.kind().name());
+            m.put("registry_id", obs.registryId());
+            m.put("display_name", obs.displayName());
+            m.put("mod_id", obs.modId());
+            if (!obs.dimension().isEmpty()) {
+                m.put("dimension", obs.dimension());
+            }
+            if (!obs.biomeId().isEmpty()) {
+                m.put("biome_id", obs.biomeId());
+            }
+            m.put("encounter_state", obs.encounterState().name());
+            m.put("recency", obs.recencyCategory(nowMs));
+            m.put("observation_count", obs.observationCount());
+            if (!obs.note().isEmpty()) {
+                m.put("note", obs.note());
+            }
+            obsMaps.add(Map.copyOf(m));
+
+            if (highlights.size() < 4) {
+                String label = obs.displayName().isEmpty() ? obs.registryId() : obs.displayName();
+                String stateNote = obs.encounterState() == ExplorationObservation.EncounterState.COMPLETED_UNKNOWN
+                        ? "（已发现，是否探索完毕未知）"
+                        : "";
+                highlights.add(label + stateNote);
+            }
+        }
+        String summary = "已记录 " + observations.size() + " 条公开探索见闻（无精确坐标）："
+                + String.join("、", highlights)
+                + (anyCompletedUnknown ? "；遗迹/结构内部完成度与未开容器保持未知。" : "。");
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("visibility", "PUBLIC");
+        data.put("coordinates_present", false);
+        data.put("observations", List.copyOf(obsMaps));
+        return new PlanningEvidenceItem(
+                "ev-live-exploration",
+                "exploration_observation",
+                EvidenceStatus.VERIFIED_CURRENT,
+                nowMs,
+                0L,
+                "ExplorationObservationPort",
+                summary,
+                false,
+                "",
+                Map.copyOf(data));
+    }
+
+    private static List<PerceivedObjectSnapshot> collectPerceivedObjects(
+            TurnGameContextCapture gameContext, KnowledgeEvidenceBundle filteredKnowledge) {
+        Map<String, PerceivedObjectSnapshot> merged = new LinkedHashMap<>();
+        if (gameContext != null && gameContext.targetedObjectPerception() != null) {
+            absorbPerceivedObject(gameContext.targetedObjectPerception(), merged);
+        }
+        if (gameContext != null && gameContext.heldItemPerception() != null) {
+            absorbPerceivedObject(gameContext.heldItemPerception(), merged);
+        }
+        if (filteredKnowledge != null && filteredKnowledge.perceivedObjects() != null) {
+            for (PerceivedObjectSnapshot obj : filteredKnowledge.perceivedObjects()) {
+                absorbPerceivedObject(obj, merged);
+            }
+        }
+        return merged.isEmpty() ? List.of() : List.copyOf(merged.values());
+    }
+
+    private static void absorbPerceivedObject(
+            PerceivedObjectSnapshot obj, Map<String, PerceivedObjectSnapshot> merged) {
+        if (obj == null || !obj.isValidTarget() || merged.size() >= MAX_PERCEIVED_OBJECTS) {
+            return;
+        }
+        String key = obj.objectKind().name() + "|" + obj.registryId();
+        merged.putIfAbsent(key, obj);
+    }
+
+    private static PlanningEvidenceItem buildPerceivedObjectsEvidence(
+            List<PerceivedObjectSnapshot> objects, long nowMs) {
+        List<Map<String, Object>> objMaps = new ArrayList<>(objects.size());
+        List<String> labels = new ArrayList<>();
+        for (PerceivedObjectSnapshot obj : objects) {
+            ModOwnershipResolution owner = obj.ownership();
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("object_kind", obj.objectKind().name());
+            m.put("registry_id", obj.registryId());
+            m.put("namespace", obj.namespace());
+            m.put("display_name", obj.displayName());
+            m.put("mod_id", owner.modId());
+            if (!owner.modName().isEmpty()) {
+                m.put("mod_name", owner.modName());
+            }
+            if (!owner.modVersion().isEmpty()) {
+                m.put("mod_version", owner.modVersion());
+            }
+            m.put("ownership_confidence", owner.confidence().name());
+            if (!obj.tags().isEmpty()) {
+                List<String> tags = obj.tags().size() <= 8 ? obj.tags() : List.copyOf(obj.tags().subList(0, 8));
+                m.put("tags", tags);
+            }
+            if (!obj.interactionHint().isEmpty()) {
+                m.put("interaction_hint", obj.interactionHint());
+            }
+            if (!obj.behaviorOrAggressionState().isEmpty()) {
+                m.put("behavior_state", obj.behaviorOrAggressionState());
+            }
+            if (!obj.unknownFields().isEmpty()) {
+                m.put("unknown_fields", obj.unknownFields());
+            }
+            objMaps.add(Map.copyOf(m));
+            if (labels.size() < 4) {
+                String name = obj.displayName().isEmpty() ? obj.registryId() : obj.displayName();
+                String modSuffix = owner.modId().isEmpty() ? "" : "[" + owner.modId() + "]";
+                labels.add(name + modSuffix);
+            }
+        }
+        return new PlanningEvidenceItem(
+                "ev-live-perceived-objects",
+                "perceived_object",
+                EvidenceStatus.VERIFIED_CURRENT,
+                nowMs,
+                0L,
+                "GenericPerception",
+                "当前感知到 " + objects.size() + " 个焦点对象：" + String.join("、", labels) + "。",
+                false,
+                "",
+                Map.of("objects", List.copyOf(objMaps)));
+    }
+
+    private static PlanningEvidenceItem buildInstalledModsEvidence(
+            List<InstalledModMetadata> installedMods,
+            List<ItemStackData> observedStacks,
+            List<ExplorationObservation> observations,
+            List<PerceivedObjectSnapshot> perceivedObjects,
+            long nowMs) {
+        if (installedMods == null || installedMods.isEmpty()) {
+            return null;
+        }
+        Set<String> activeNamespaces = new LinkedHashSet<>();
+        for (ItemStackData stack : observedStacks) {
+            if (stack != null && !stack.isEmpty() && stack.itemId().contains(":")) {
+                activeNamespaces.add(stack.itemId().substring(0, stack.itemId().indexOf(':')).toLowerCase(Locale.ROOT));
+            }
+        }
+        for (ExplorationObservation obs : observations) {
+            if (obs != null) {
+                if (!obs.modId().isEmpty()) {
+                    activeNamespaces.add(obs.modId());
+                }
+                if (obs.registryId().contains(":")) {
+                    activeNamespaces.add(obs.registryId().substring(0, obs.registryId().indexOf(':')));
+                }
+            }
+        }
+        for (PerceivedObjectSnapshot obj : perceivedObjects) {
+            if (obj != null) {
+                if (!obj.namespace().isEmpty()) {
+                    activeNamespaces.add(obj.namespace());
+                }
+                if (!obj.ownership().modId().isEmpty()) {
+                    activeNamespaces.add(obj.ownership().modId());
+                }
+            }
+        }
+
+        List<InstalledModMetadata> nonVanilla = new ArrayList<>();
+        for (InstalledModMetadata mod : installedMods) {
+            if (mod == null || mod.modId().isEmpty()) {
+                continue;
+            }
+            String id = mod.modId().toLowerCase(Locale.ROOT);
+            if ("minecraft".equals(id) || "java".equals(id) || "fml".equals(id)) {
+                continue;
+            }
+            nonVanilla.add(mod);
+        }
+        if (nonVanilla.isEmpty()) {
+            return null;
+        }
+
+        nonVanilla.sort((a, b) -> {
+            boolean relA = isRelevantMod(a, activeNamespaces);
+            boolean relB = isRelevantMod(b, activeNamespaces);
+            if (relA != relB) {
+                return Boolean.compare(relB, relA);
+            }
+            boolean infraA = "neoforge".equals(a.modId()) || "aria".equals(a.modId());
+            boolean infraB = "neoforge".equals(b.modId()) || "aria".equals(b.modId());
+            if (infraA != infraB) {
+                return Boolean.compare(infraA, infraB);
+            }
+            return a.modId().compareTo(b.modId());
+        });
+
+        int limit = Math.min(MAX_INSTALLED_MODS_SUMMARY, nonVanilla.size());
+        List<Map<String, Object>> modMaps = new ArrayList<>(limit);
+        List<String> names = new ArrayList<>(limit);
+        for (int i = 0; i < limit; i++) {
+            InstalledModMetadata mod = nonVanilla.get(i);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("mod_id", mod.modId());
+            m.put("display_name", mod.displayName().isEmpty() ? mod.modId() : mod.displayName());
+            if (!mod.version().isEmpty()) {
+                m.put("version", mod.version());
+            }
+            if (!mod.minecraftVersion().isEmpty()) {
+                m.put("minecraft_version", mod.minecraftVersion());
+            }
+            m.put("namespaces", mod.declaredNamespaces());
+            modMaps.add(Map.copyOf(m));
+            if (names.size() < 8) {
+                names.add(mod.displayName().isEmpty() ? mod.modId() : mod.displayName() + "(" + mod.modId() + ")");
+            }
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("total_non_vanilla_mods", nonVanilla.size());
+        payload.put("truncated", nonVanilla.size() > limit);
+        payload.put("mods", List.copyOf(modMaps));
+
+        String summary = "当前整合包已识别 " + nonVanilla.size() + " 个非原版模组"
+                + (nonVanilla.size() > limit ? "（已截取最相关 " + limit + " 个）" : "")
+                + "：" + String.join("、", names) + "。";
+
+        return new PlanningEvidenceItem(
+                "ev-live-installed-mods",
+                "installed_mods",
+                EvidenceStatus.VERIFIED_CURRENT,
+                nowMs,
+                0L,
+                "ModpackKnowledgePort.listInstalledMods",
+                summary,
+                false,
+                "",
+                Map.copyOf(payload));
+    }
+
+    private static boolean isRelevantMod(InstalledModMetadata mod, Set<String> activeNamespaces) {
+        if (activeNamespaces.contains(mod.modId())) {
+            return true;
+        }
+        for (String ns : mod.declaredNamespaces()) {
+            if (activeNamespaces.contains(ns)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<ExternalKnowledgeLookupDescriptor> collectExternalLookupDescriptors(
+            KnowledgeEvidenceBundle filteredKnowledge,
+            List<PerceivedObjectSnapshot> perceivedObjects,
+            ExternalKnowledgeLookupPort externalLookupPort) {
+        Map<String, ExternalKnowledgeLookupDescriptor> merged = new LinkedHashMap<>();
+        if (filteredKnowledge != null && filteredKnowledge.externalLookupDescriptors() != null) {
+            for (ExternalKnowledgeLookupDescriptor d : filteredKnowledge.externalLookupDescriptors()) {
+                if (d != null && !d.registryId().isEmpty() && merged.size() < MAX_EXTERNAL_LOOKUP_DESCRIPTORS) {
+                    merged.putIfAbsent(d.objectType() + "|" + d.registryId(), d);
+                }
+            }
+        }
+        if (externalLookupPort != null
+                && !perceivedObjects.isEmpty()
+                && merged.size() < MAX_EXTERNAL_LOOKUP_DESCRIPTORS) {
+            List<PerceivedObjectSnapshot> nonVanillaUncovered = new ArrayList<>();
+            for (PerceivedObjectSnapshot obj : perceivedObjects) {
+                if (obj == null || !obj.isValidTarget() || "minecraft".equals(obj.namespace())) {
+                    continue;
+                }
+                String key = obj.objectKind().name() + "|" + obj.registryId();
+                if (!merged.containsKey(key)) {
+                    nonVanillaUncovered.add(obj);
+                }
+            }
+            if (!nonVanillaUncovered.isEmpty()) {
+                List<ExternalKnowledgeLookupDescriptor> extra = externalLookupPort.buildLookupDescriptorsForBundle(
+                        nonVanillaUncovered, "", MAX_EXTERNAL_LOOKUP_DESCRIPTORS - merged.size());
+                if (extra != null) {
+                    for (ExternalKnowledgeLookupDescriptor d : extra) {
+                        if (d != null && !d.registryId().isEmpty()
+                                && merged.size() < MAX_EXTERNAL_LOOKUP_DESCRIPTORS) {
+                            merged.putIfAbsent(d.objectType() + "|" + d.registryId(), d);
+                        }
+                    }
+                }
+            }
+        }
+        return merged.isEmpty() ? List.of() : List.copyOf(merged.values());
+    }
+
+    private static PlanningEvidenceItem buildLookupDescriptorsEvidence(
+            List<ExternalKnowledgeLookupDescriptor> descriptors, long nowMs) {
+        List<Map<String, Object>> descMaps = new ArrayList<>(descriptors.size());
+        List<String> ids = new ArrayList<>(descriptors.size());
+        for (ExternalKnowledgeLookupDescriptor d : descriptors) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("object_type", d.objectType());
+            m.put("registry_id", d.registryId());
+            m.put("namespace", d.namespace());
+            m.put("display_name", d.displayName());
+            m.put("mod_id", d.modId());
+            if (!d.modName().isEmpty()) {
+                m.put("mod_name", d.modName());
+            }
+            if (!d.modVersion().isEmpty()) {
+                m.put("mod_version", d.modVersion());
+            }
+            if (!d.minecraftVersion().isEmpty()) {
+                m.put("minecraft_version", d.minecraftVersion());
+            }
+            m.put("ownership_confidence", d.ownershipConfidence());
+            if (!d.publicTags().isEmpty()) {
+                List<String> tags = d.publicTags().size() <= 8
+                        ? d.publicTags()
+                        : List.copyOf(d.publicTags().subList(0, 8));
+                m.put("public_tags", tags);
+            }
+            if (!d.declaredUrls().isEmpty()) {
+                m.put("declared_urls", d.declaredUrls());
+            }
+            m.put("urls_untrusted", true);
+            descMaps.add(Map.copyOf(m));
+            ids.add(d.registryId());
+        }
+        return new PlanningEvidenceItem(
+                "ev-live-lookup-descriptors",
+                "external_lookup_descriptor",
+                EvidenceStatus.VERIFIED_CURRENT,
+                nowMs,
+                0L,
+                "ExternalKnowledgeLookupPort",
+                "已准备好 " + descriptors.size() + " 个脱敏外部资料检索描述（" + String.join("、", ids) + "），可按需查证。",
+                false,
+                "",
+                Map.of("descriptors", List.copyOf(descMaps)));
     }
 
     private record CandidateItem(String itemId, String displayName, int totalCount, int salience) {}

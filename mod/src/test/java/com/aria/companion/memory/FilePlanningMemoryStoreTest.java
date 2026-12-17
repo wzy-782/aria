@@ -15,6 +15,7 @@ import com.aria.companion.protocol.PlanningMemoryPort.SelectionResolution;
 import com.aria.companion.protocol.PlanningMemoryPort.SelectionStatus;
 import com.aria.companion.protocol.PlayerPreferenceProfile;
 import com.aria.companion.protocol.RouteFeasibilityState;
+import com.aria.companion.protocol.RouteOrigin;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.SessionProposalState;
 import com.google.gson.JsonObject;
@@ -954,6 +955,536 @@ class FilePlanningMemoryStoreTest {
         assertTrue(finalSnap.activeAcceptedGoals().isEmpty());
         assertTrue(finalSnap.pausedGoals().isEmpty());
         assertTrue(finalSnap.persistedGoals().stream().allMatch(g -> g.status() == PlanningGoalStatus.REJECTED));
+    }
+
+    @Test
+    void persistsAndReloadsNovelAiGeneratedRoutesWithFullProvenanceAcrossLifecycleTransitions() throws Exception {
+        FilePlanningMemoryStore store1 = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SessionContext s1 = session("sess-ai-1", "world-magic-pack", "player-ai-1");
+
+        PersistedGoalRecord blankTitleGoal = new PersistedGoalRecord(
+                "goal-blank-title",
+                "ai-blank-title",
+                "   ",
+                PlanningGoalStatus.ACCEPTED,
+                true,
+                "missing title",
+                List.of("ev-1"),
+                List.of(),
+                List.of(),
+                "next",
+                "",
+                1_765_800_000_100L,
+                1_765_800_000_100L,
+                RouteOrigin.AI_LOCAL_GROUNDED,
+                "magic",
+                List.of(),
+                List.of());
+        MemoryMutationOutcome blankTitleOutcome = store1.applyGuardedMutation(
+                s1, PendingMemoryMutation.confirmSelectedGoal(s1, "req-blank-title", blankTitleGoal, false), true);
+        assertFalse(blankTitleOutcome.applied());
+        assertFalse(blankTitleOutcome.durableWritePerformed());
+        assertEquals(PlanPersistenceGuard.REASON_BLANK_GOAL_TITLE, blankTitleOutcome.rejectionReason());
+
+        PersistedGoalRecord aiMagicGoal = new PersistedGoalRecord(
+                "goal-starlight-altar",
+                "ai-starlight-ritual-altar",
+                "搭建星辉秘术祭坛",
+                PlanningGoalStatus.ACCEPTED,
+                true,
+                "利用跨模组星辉晶尘与已发现的仪式文档开启早期法术增益",
+                List.of("ev-inv-starlight", "ev-mod-lumina"),
+                List.of("lumina:starlight_dust x4", "minecraft:polished_deepslate x8"),
+                List.of("缺少 1 个共鸣棱镜"),
+                "在露天平地摆放基底石并测试星辉共鸣",
+                "",
+                1_765_800_000_100L,
+                1_765_800_000_150L,
+                RouteOrigin.AI_COMBINED,
+                "magic",
+                List.of("ext-doc:lumina-wiki#starlight-altar", "ext-doc:crossmod-tags#c:gems/starlight"),
+                List.of("未核实夜晚月相条件", "未核实基地附近是否有露天祭坛空间"));
+
+        // Model-initiated unconfirmed mutation for a novel AI goal MUST still fail closed.
+        PendingMemoryMutation unconfirmedAi = new PendingMemoryMutation(
+                s1.sessionId(),
+                s1.saveId(),
+                s1.playerUuid(),
+                "req-ai-unconfirmed",
+                false,
+                null,
+                PlanningGoalAction.PERSIST_SELECTED,
+                aiMagicGoal,
+                false,
+                "",
+                "",
+                null,
+                null,
+                false);
+        MemoryMutationOutcome unconfirmedRes = store1.applyGuardedMutation(s1, unconfirmedAi, true);
+        assertFalse(unconfirmedRes.applied());
+        assertEquals(PlanPersistenceGuard.REASON_EXPLICIT_CONFIRMATION_REQUIRED, unconfirmedRes.rejectionReason());
+        Path file = store1.storageFileFor(s1).orElseThrow();
+        assertFalse(Files.exists(file), "Rejected AI goal mutation must not touch disk");
+
+        // Confirmed novel AI goal persists cleanly with schema_version = 1 and full provenance.
+        MemoryMutationOutcome confirmRes = store1.applyGuardedMutation(
+                s1, PendingMemoryMutation.confirmSelectedGoal(s1, "req-ai-confirm", aiMagicGoal, false), true);
+        assertTrue(confirmRes.applied());
+        assertTrue(confirmRes.durableWritePerformed());
+        assertEquals("goal-starlight-altar", confirmRes.persistedGoalId());
+
+        String rawJson = Files.readString(file, StandardCharsets.UTF_8);
+        JsonObject root = JsonParser.parseString(rawJson).getAsJsonObject();
+        assertEquals(1, root.get("schema_version").getAsInt());
+        JsonObject goalJson = root.getAsJsonArray("persisted_goals").get(0).getAsJsonObject();
+        assertEquals("ai_combined", goalJson.get("route_origin").getAsString());
+        assertEquals("magic", goalJson.get("objective_kind").getAsString());
+        assertEquals(2, goalJson.getAsJsonArray("external_evidence_refs").size());
+        assertEquals(2, goalJson.getAsJsonArray("unknown_prerequisites").size());
+
+        // Reload in a brand-new store and verify all additive fields round-trip identically.
+        FilePlanningMemoryStore store2 = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SessionContext s2 = session("sess-ai-2", "world-magic-pack", "player-ai-1");
+        SavePlayerPlanningSnapshot reloaded = store2.loadSnapshot(s2);
+        assertFalse(reloaded.recoveredFromCorruption());
+        assertEquals("", reloaded.loadWarning());
+        assertEquals(1, reloaded.activeAcceptedGoals().size());
+        PersistedGoalRecord restored = reloaded.activeAcceptedGoals().get(0);
+        assertEquals("goal-starlight-altar", restored.goalId());
+        assertEquals("ai-starlight-ritual-altar", restored.routeId());
+        assertEquals("搭建星辉秘术祭坛", restored.title());
+        assertEquals(RouteOrigin.AI_COMBINED, restored.routeOrigin());
+        assertEquals("magic", restored.objectiveKind());
+        assertEquals(
+                List.of("ext-doc:lumina-wiki#starlight-altar", "ext-doc:crossmod-tags#c:gems/starlight"),
+                restored.externalEvidenceRefs());
+        assertEquals(
+                List.of("未核实夜晚月相条件", "未核实基地附近是否有露天祭坛空间"),
+                restored.unknownPrerequisites());
+
+        // Silent overwrite of an active AI goal without replaceActiveGoalConfirmed MUST still be rejected.
+        PersistedGoalRecord aiExploreGoal = new PersistedGoalRecord(
+                "goal-ruin-explore",
+                "ai-explore-ruin",
+                "探索先前发现的遗迹",
+                PlanningGoalStatus.ACCEPTED,
+                true,
+                "利用已知遗迹线索探明未知掉落",
+                List.of("ev-obs-ruin-1"),
+                List.of("minecraft:torch x16"),
+                List.of("需备好回城补给"),
+                "带上火把与食物前往先前目击的遗迹外围侦察",
+                "",
+                1_765_800_000_300L,
+                1_765_800_000_300L,
+                RouteOrigin.AI_LOCAL_GROUNDED,
+                "exploration",
+                List.of(),
+                List.of("遗迹内部结构与敌怪分布未核实"));
+        MemoryMutationOutcome silentOverwrite = store2.applyGuardedMutation(
+                s2, PendingMemoryMutation.confirmSelectedGoal(s2, "req-silent-overwrite", aiExploreGoal, false), true);
+        assertFalse(silentOverwrite.applied());
+        assertEquals(PlanPersistenceGuard.REASON_ACTIVE_GOAL_REPLACE_UNCONFIRMED, silentOverwrite.rejectionReason());
+
+        // Explicitly confirmed replacement transitions previous AI goal to PAUSED while preserving its AI provenance!
+        MemoryMutationOutcome confirmedReplace = store2.applyGuardedMutation(
+                s2, PendingMemoryMutation.confirmSelectedGoal(s2, "req-confirm-replace", aiExploreGoal, true), true);
+        assertTrue(confirmedReplace.applied());
+        assertTrue(confirmedReplace.durableWritePerformed());
+
+        // Pause the new exploration goal as well and reload in a third fresh store -> provenance preserved everywhere.
+        MemoryMutationOutcome pauseExplore = store2.applyGuardedMutation(
+                s2, PendingMemoryMutation.pauseGoal(s2, "req-pause-explore", "goal-ruin-explore", "天黑先回基地"), true);
+        assertTrue(pauseExplore.applied());
+
+        FilePlanningMemoryStore store3 = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SavePlayerPlanningSnapshot finalSnap = store3.loadSnapshot(session("sess-ai-3", "world-magic-pack", "player-ai-1"));
+        assertFalse(finalSnap.recoveredFromCorruption());
+        assertTrue(finalSnap.activeAcceptedGoals().isEmpty());
+        assertEquals(2, finalSnap.pausedGoals().size());
+        PersistedGoalRecord pausedMagic = finalSnap.pausedGoals().stream()
+                .filter(g -> g.goalId().equals("goal-starlight-altar"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(RouteOrigin.AI_COMBINED, pausedMagic.routeOrigin());
+        assertEquals("magic", pausedMagic.objectiveKind());
+        assertEquals(2, pausedMagic.externalEvidenceRefs().size());
+        assertEquals(2, pausedMagic.unknownPrerequisites().size());
+
+        PersistedGoalRecord pausedExplore = finalSnap.pausedGoals().stream()
+                .filter(g -> g.goalId().equals("goal-ruin-explore"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(RouteOrigin.AI_LOCAL_GROUNDED, pausedExplore.routeOrigin());
+        assertEquals("exploration", pausedExplore.objectiveKind());
+        assertEquals(List.of("遗迹内部结构与敌怪分布未核实"), pausedExplore.unknownPrerequisites());
+    }
+
+    @Test
+    void loadsLegacySchemaVersion1JsonWithoutAiRouteFieldsCleanlyWithDefaults() throws Exception {
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SessionContext legacySession = session("sess-legacy", "save-v1-legacy", "player-legacy-42");
+        Path legacyFile = store.storageFileFor(legacySession).orElseThrow();
+
+        // Exact legacy v1 save JSON lacking route_origin, objective_kind, external_evidence_refs, unknown_prerequisites.
+        String legacyV1Json = """
+                {
+                  "schema_version": 1,
+                  "save_id": "save-v1-legacy",
+                  "player_uuid": "player-legacy-42",
+                  "updated_at_ms": 1765800000100,
+                  "preferences": {
+                    "companion_id": "aria",
+                    "time_limit_minutes": 25,
+                    "stated_preferences": ["先做防身装备"],
+                    "rejected_suggestions": [],
+                    "familiarity": [],
+                    "preference_provenance": "player_stated"
+                  },
+                  "persisted_goals": [
+                    {
+                      "goal_id": "goal-legacy-shield",
+                      "route_id": "route-shield",
+                      "title": "制作铁盾牌",
+                      "status": "accepted",
+                      "selected_by_player": true,
+                      "rationale": "基础生存防护",
+                      "evidence_basis": ["ev-inv-1"],
+                      "known_materials": ["minecraft:iron_ingot x1"],
+                      "gaps": ["缺 2 个木板"],
+                      "next_step": "在工作台合成盾牌",
+                      "pause_reason": "",
+                      "selected_at_ms": 1765800000050,
+                      "updated_at_ms": 1765800000100
+                    }
+                  ],
+                  "home": {
+                    "dimension": "minecraft:overworld",
+                    "x": 16,
+                    "y": 64,
+                    "z": -32
+                  }
+                }
+                """;
+        Files.writeString(legacyFile, legacyV1Json, StandardCharsets.UTF_8);
+
+        SavePlayerPlanningSnapshot snap = store.loadSnapshot(legacySession);
+        assertFalse(snap.recoveredFromCorruption(), "Legacy v1 file must load without corruption recovery");
+        assertEquals("", snap.loadWarning(), "Legacy v1 file must produce zero load warnings");
+        assertEquals(0, countCorruptFiles(tempDir), "Legacy v1 file must never be quarantined");
+        assertEquals(1, snap.activeAcceptedGoals().size());
+        PersistedGoalRecord loadedGoal = snap.activeAcceptedGoals().get(0);
+        assertEquals("goal-legacy-shield", loadedGoal.goalId());
+        assertEquals("制作铁盾牌", loadedGoal.title());
+        assertEquals(RouteOrigin.DETERMINISTIC_JAVA, loadedGoal.routeOrigin());
+        assertEquals("general", loadedGoal.objectiveKind());
+        assertTrue(loadedGoal.externalEvidenceRefs().isEmpty());
+        assertTrue(loadedGoal.unknownPrerequisites().isEmpty());
+        assertEquals(new HomeCoordinate("minecraft:overworld", 16, 64, -32), snap.homeOrNull());
+
+        // Malformed JSON types in the 4 new optional fields are safely quarantined as corrupt.
+        SessionContext corruptAiFieldSession = session("sess-bad-ai", "save-bad-ai-field", "player-1");
+        Path badFieldFile = store.storageFileFor(corruptAiFieldSession).orElseThrow();
+        String badTypesJson = """
+                {
+                  "schema_version": 1,
+                  "save_id": "save-bad-ai-field",
+                  "player_uuid": "player-1",
+                  "persisted_goals": [
+                    {
+                      "goal_id": "goal-bad",
+                      "title": "坏字段目标",
+                      "status": "accepted",
+                      "selected_by_player": true,
+                      "external_evidence_refs": "not-an-array"
+                    }
+                  ]
+                }
+                """;
+        Files.writeString(badFieldFile, badTypesJson, StandardCharsets.UTF_8);
+        SavePlayerPlanningSnapshot recovered = store.loadSnapshot(corruptAiFieldSession);
+        assertTrue(recovered.recoveredFromCorruption());
+        assertFalse(recovered.loadWarning().isBlank());
+        assertEquals(1, countCorruptFiles(tempDir));
+    }
+
+    @Test
+    void resolvesNaturalFollowUpSelectionsAndUniqueNovelRouteTopicsWhileRejectingAmbiguousAndCancelReplies() {
+        FilePlanningMemoryStore store = FilePlanningMemoryStore.inMemory(FIXED_CLOCK);
+        SessionContext s1 = session("sess-natural", "save-natural", "player-natural");
+
+        PlannedRouteCandidate pickaxeRoute = new PlannedRouteCandidate(
+                "ai-craft-iron-pickaxe",
+                1,
+                "制作铁镐",
+                "crafting",
+                "解锁更高级矿石采集",
+                "低投入低风险",
+                List.of("minecraft:iron_pickaxe"),
+                List.of(),
+                List.of(),
+                "用木棍和铁锭合成铁镐",
+                RouteFeasibilityState.craftableVerified(false),
+                List.of("ev-inv-1"),
+                5,
+                true,
+                "",
+                RouteOrigin.AI_LOCAL_GROUNDED,
+                "crafting",
+                List.of(),
+                List.of("minecraft:iron_ingot x3"),
+                List.of(),
+                List.of(),
+                List.of(),
+                "ai_local_grounded");
+        PlannedRouteCandidate ruinRoute = new PlannedRouteCandidate(
+                "ai-explore-discovered-ruin",
+                2,
+                "探索先前发现的遗迹",
+                "exploration",
+                "查明未知遗迹机关与战利品线索",
+                "中风险，建议带齐火把和食物",
+                List.of(),
+                List.of(),
+                List.of("带足火把与回血食物"),
+                "先在遗迹外围插火把确认安全入口",
+                RouteFeasibilityState.equipOrExploreVerified(),
+                List.of("ev-obs-ruin-1"),
+                15,
+                true,
+                "",
+                RouteOrigin.AI_LOCAL_GROUNDED,
+                "exploration",
+                List.of(),
+                List.of("minecraft:torch x16"),
+                List.of(),
+                List.of("遗迹内部刷怪情况未核实"),
+                List.of(),
+                "ai_local_grounded");
+        PlannedRouteCandidate magicRoute = new PlannedRouteCandidate(
+                "ai-starlight-altar",
+                3,
+                "搭建星辉秘术祭坛",
+                "magic",
+                "开启早期法术与星辉共鸣",
+                "需确认露天与夜晚条件",
+                List.of("lumina:starlight_altar"),
+                List.of(),
+                List.of("确认露天平地"),
+                "在平地先摆出祭坛基底",
+                RouteFeasibilityState.equipOrExploreVerified(),
+                List.of("ev-mod-lumina"),
+                20,
+                true,
+                "",
+                RouteOrigin.AI_COMBINED,
+                "magic",
+                List.of("ext-doc:lumina#altar"),
+                List.of("lumina:starlight_dust x4"),
+                List.of(),
+                List.of("月相条件未核实"),
+                List.of(),
+                "ai_combined");
+
+        store.recordSessionProposals(
+                s1,
+                new SessionProposalState(
+                        s1.sessionId(),
+                        s1.saveId(),
+                        s1.playerUuid(),
+                        "req-ai-props",
+                        100L,
+                        List.of(pickaxeRoute, ruinRoute, magicRoute)));
+
+        // Required natural decisive Chinese & English follow-ups.
+        SelectionResolution firstZh = store.resolvePlayerSelection(s1, "就做第一个吧。", null);
+        assertTrue(firstZh.isMatched(), "Expected match for 就做第一个吧。 got " + firstZh);
+        assertEquals("ai-craft-iron-pickaxe", firstZh.matchedRoute().routeId());
+        assertEquals(1, firstZh.requestedOrdinal());
+
+        for (String ruinExpr : List.of(
+                "还是先去那个遗迹。",
+                "还是去那个遗迹。",
+                "好的，还是先去那个遗迹。",
+                "好的，先去那个遗迹。",
+                "那还是先去那个遗迹吧。",
+                "我还是先探索那个古代遗迹吧。",
+                "就去那个遗迹吧。",
+                "还是那个遗迹吧。")) {
+            SelectionResolution ruinRes = store.resolvePlayerSelection(s1, ruinExpr, null);
+            assertTrue(ruinRes.isMatched(), "Expected unique ruin match for: " + ruinExpr + " got " + ruinRes);
+            assertEquals("ai-explore-discovered-ruin", ruinRes.matchedRoute().routeId(), "Wrong route for: " + ruinExpr);
+            assertEquals(2, ruinRes.requestedOrdinal());
+        }
+
+        SelectionResolution haishiOrdinal = store.resolvePlayerSelection(s1, "还是做第一个吧。", null);
+        assertTrue(haishiOrdinal.isMatched());
+        assertEquals("ai-craft-iron-pickaxe", haishiOrdinal.matchedRoute().routeId());
+
+        SelectionResolution haishiMagic = store.resolvePlayerSelection(s1, "还是选星辉祭坛吧。", null);
+        assertTrue(haishiMagic.isMatched());
+        assertEquals("ai-starlight-altar", haishiMagic.matchedRoute().routeId());
+        assertEquals(3, haishiMagic.requestedOrdinal());
+
+        SelectionResolution secondEn = store.resolvePlayerSelection(s1, "Let's do the second one.", null);
+        assertTrue(secondEn.isMatched(), "Expected match for Let's do the second one. got " + secondEn);
+        assertEquals("ai-explore-discovered-ruin", secondEn.matchedRoute().routeId());
+        assertEquals(2, secondEn.requestedOrdinal());
+
+        // Strict rejections: multi-option, questions, cancellations, negations, observations, and unmatched topics.
+        for (String rejected : List.of(
+                "选第一个还是第二个",
+                "还是去遗迹还是做铁镐",
+                "还是先去遗迹或者做铁镐",
+                "还是先去那个遗迹？",
+                "算了，不做这个了。",
+                "不做这个了。",
+                "取消当前目标",
+                "不要去那个遗迹了",
+                "我看到前面有个遗迹",
+                "那个遗迹里有什么",
+                "还是先去那个海底神殿。")) {
+            SelectionResolution res = store.resolvePlayerSelection(s1, rejected, null);
+            assertEquals(SelectionStatus.AMBIGUOUS, res.status(), "Must reject as AMBIGUOUS: " + rejected + " got " + res);
+            assertFalse(res.isMatched());
+        }
+
+        // Ambiguous topic matching >=2 routes MUST remain strictly AMBIGUOUS.
+        store.recordSessionProposals(
+                s1,
+                new SessionProposalState(
+                        s1.sessionId(),
+                        s1.saveId(),
+                        s1.playerUuid(),
+                        "req-two-ruins",
+                        200L,
+                        List.of(
+                                route("ai-north-ruin", 1, "探索北边遗迹"),
+                                route("ai-south-ruin", 2, "探索南边遗迹"))));
+        SelectionResolution twoRuins = store.resolvePlayerSelection(s1, "还是先去那个遗迹。", null);
+        assertEquals(SelectionStatus.AMBIGUOUS, twoRuins.status());
+        assertFalse(twoRuins.isMatched());
+
+        // Ambiguous split-topic matching two different routes MUST remain strictly AMBIGUOUS.
+        store.recordSessionProposals(
+                s1,
+                new SessionProposalState(
+                        s1.sessionId(),
+                        s1.saveId(),
+                        s1.playerUuid(),
+                        "req-split-topics",
+                        250L,
+                        List.of(
+                                route("ai-mystic-altar", 1, "探索神秘祭坛"),
+                                route("ai-ancient-ruin", 2, "探索古代遗迹"))));
+        SelectionResolution splitTopics = store.resolvePlayerSelection(s1, "还是先去那个神秘遗迹。", null);
+        assertEquals(SelectionStatus.AMBIGUOUS, splitTopics.status());
+        assertFalse(splitTopics.isMatched());
+
+        // English novel route titles: unique topic match succeeds while cancel/negation is rejected.
+        store.recordSessionProposals(
+                s1,
+                new SessionProposalState(
+                        s1.sessionId(),
+                        s1.saveId(),
+                        s1.playerUuid(),
+                        "req-en-novel",
+                        300L,
+                        List.of(
+                                route("ai-en-pickaxe", 1, "Craft an iron pickaxe"),
+                                route("ai-en-ruin", 2, "Explore the previously discovered ruin"))));
+        SelectionResolution enSecond = store.resolvePlayerSelection(s1, "Let's do the second one.", null);
+        assertTrue(enSecond.isMatched());
+        assertEquals("ai-en-ruin", enSecond.matchedRoute().routeId());
+
+        SelectionResolution enRuinTopic = store.resolvePlayerSelection(s1, "Let's go explore that ruin.", null);
+        assertTrue(enRuinTopic.isMatched());
+        assertEquals("ai-en-ruin", enRuinTopic.matchedRoute().routeId());
+
+        for (String enRejected : List.of(
+                "Never mind, cancel the ruin goal.",
+                "Don't go to the ruin.",
+                "I saw a ruin earlier.")) {
+            SelectionResolution res = store.resolvePlayerSelection(s1, enRejected, null);
+            assertEquals(SelectionStatus.AMBIGUOUS, res.status(), "Must reject English non-selection: " + enRejected);
+            assertFalse(res.isMatched());
+        }
+    }
+
+    @Test
+    void cancelledNovelAiGoalPersistsAsRejectedWithProvenanceAndNeverResurrectsAcrossReload() throws Exception {
+        FilePlanningMemoryStore store1 = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SessionContext s1 = session("sess-ai-cancel-1", "save-ai-cancel", "player-ai-cancel");
+
+        PersistedGoalRecord aiGoal = new PersistedGoalRecord(
+                "goal-ai-ruin",
+                "ai-explore-ruin",
+                "探索先前发现的遗迹",
+                PlanningGoalStatus.ACCEPTED,
+                true,
+                "根据探索记录排查遗迹外围",
+                List.of("ev-obs-ruin-1"),
+                List.of("minecraft:torch x16"),
+                List.of("缺少远程武器"),
+                "先准备食物与火把再接近遗迹",
+                "",
+                1_765_800_000_100L,
+                1_765_800_000_100L,
+                RouteOrigin.AI_COMBINED,
+                "exploration",
+                List.of("ext-doc:ruins-mod#stone-ruin"),
+                List.of("遗迹内部宝箱与刷怪笼未知"));
+
+        assertTrue(store1.applyGuardedMutation(
+                        s1, PendingMemoryMutation.confirmSelectedGoal(s1, "req-confirm-ai", aiGoal, false), true)
+                .applied());
+        store1.recordSessionProposals(
+                s1,
+                new SessionProposalState(
+                        s1.sessionId(), s1.saveId(), s1.playerUuid(), "req-prop-ai", 100L,
+                        List.of(route("ai-explore-ruin", 1, "探索先前发现的遗迹"))));
+
+        // Cancel via explicit REJECT mutation (as routed from "算了，不做这个了。").
+        PendingMemoryMutation cancelAi = new PendingMemoryMutation(
+                s1.sessionId(),
+                s1.saveId(),
+                s1.playerUuid(),
+                "req-cancel-ai",
+                true,
+                null,
+                PlanningGoalAction.REJECT,
+                null,
+                false,
+                "goal-ai-ruin",
+                "算了，不做这个了。",
+                new PlayerPreferenceProfile.RejectedSuggestionRecord(
+                        "探索先前发现的遗迹", "算了，不做这个了。", "ai-explore-ruin", 200L),
+                null,
+                true);
+        MemoryMutationOutcome cancelOutcome = store1.applyGuardedMutation(s1, cancelAi, true);
+        assertTrue(cancelOutcome.applied());
+        assertTrue(cancelOutcome.durableWritePerformed());
+        assertNull(cancelOutcome.persistedGoalId());
+
+        // Reload in a brand-new store -> cancelled novel AI goal MUST NEVER resurrect and keeps its provenance!
+        FilePlanningMemoryStore reloadedStore = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SessionContext s2 = session("sess-ai-cancel-2", "save-ai-cancel", "player-ai-cancel");
+        SavePlayerPlanningSnapshot snap = reloadedStore.loadSnapshot(s2);
+        assertFalse(snap.recoveredFromCorruption());
+        assertTrue(snap.activeAcceptedGoals().isEmpty(), "Cancelled AI goal must never return as active");
+        assertTrue(snap.pausedGoals().isEmpty(), "Cancelled AI goal must never return as paused");
+        assertNull(snap.activeSessionProposals());
+        assertEquals(1, snap.persistedGoals().size());
+        PersistedGoalRecord cancelled = snap.persistedGoals().get(0);
+        assertEquals("goal-ai-ruin", cancelled.goalId());
+        assertEquals(PlanningGoalStatus.REJECTED, cancelled.status());
+        assertEquals(RouteOrigin.AI_COMBINED, cancelled.routeOrigin());
+        assertEquals("exploration", cancelled.objectiveKind());
+        assertEquals(List.of("ext-doc:ruins-mod#stone-ruin"), cancelled.externalEvidenceRefs());
+        assertEquals(List.of("遗迹内部宝箱与刷怪笼未知"), cancelled.unknownPrerequisites());
+        assertEquals(1, snap.preferences().rejectedSuggestions().size());
+        assertEquals("ai-explore-ruin", snap.preferences().rejectedSuggestions().get(0).routeId());
     }
 
     @Test

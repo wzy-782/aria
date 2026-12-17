@@ -205,6 +205,8 @@ public final class AriaBridgeService implements DialogueActionPort {
         this.turnPlanningProvider = turnPlanningProvider == null ? TurnPlanningProvider.NONE : turnPlanningProvider;
         if (this.nativeRuntime instanceof JavaTurnRuntime jtr) {
             jtr.setPlanningMemoryPort(this.turnPlanningProvider.memoryPort());
+            jtr.setPlanningToolExecutor(this.turnPlanningProvider.toolExecutorPort());
+            jtr.setRouteAdmissionValidator(this.turnPlanningProvider.routeAdmissionValidator());
         }
     }
 
@@ -597,11 +599,12 @@ public final class AriaBridgeService implements DialogueActionPort {
                 ? MainHandCaptureResult.unavailable("main_hand_capture_failed")
                 : gameContext.mainHand();
         NativeTurnRequest baseReq = NativeTurnRequest.fromCapture(
-                turn.requestId,
-                turn.session,
-                turn.playerMessage,
-                detailRequested,
-                capture);
+                        turn.requestId,
+                        turn.session,
+                        turn.playerMessage,
+                        detailRequested,
+                        capture)
+                .withGameContext(gameContext);
 
         try {
             backgroundExecutor.execute(() -> {
