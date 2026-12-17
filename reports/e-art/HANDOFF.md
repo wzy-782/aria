@@ -96,3 +96,16 @@
      - 实测一次 **File → Export → Export Java Entity (Mojmap 1.21)**，确认导出代码结构与坐标方向无异常。
 3. **（未来独立工程批次，不在本轮）NeoForge 1.21.1 客户端接入与实机测试**：
    - 在专门的客户端集成批次中注册 128×128 `LayerDefinition`（不挂 `HumanoidArmorLayer` 实现默认隐藏盔甲），并按《模块 6》首轮验证清单第 2 条实测原版及代表性模组盔甲、持盾/工具与 `idle` / `look_at_player` / `read_manual` 实机表现。
+
+---
+
+## 7. Wave 1 增补：Ember 纯 Java NeoForge 1.21.1 生产渲染器已集成（`e-art/ember-in-game-renderer`）
+
+> 详细技术报告与桌面客户端逐项人工目检清单见 [WAVE1_RENDERER_INTEGRATION.md](WAVE1_RENDERER_INTEGRATION.md)。
+
+- **完成状态**：已基于 `origin/main`（`8de35b958ad7bbf936426f1842ce06e7b7536b90`）在隔离分支 `e-art/ember-in-game-renderer` 将 Ember 61 立方体纯 Java `LayerDefinition`（`EmberCompanionModel`）、`128×128` 贴图（`mod/src/main/resources/assets/aria/textures/entity/ember_field.png`）、原版风格防穿模动画与 `STAY` 自动卸包、默认隐藏盔甲（仅挂 `ItemInHandLayer`）及多角色客户端外观解析器（`CompanionAppearanceResolver`）合入 `mod/src/main/`，**零改动 Team G 服务端/AI 文件与 `mod/build.gradle`**。
+- **无头自动化实测**：
+  - `verifyJavaToolchain test build --rerun-tasks --no-daemon` → **PASS**（**41 测试类 / 365 用例 / 0 失败**，含 13 项新增 `client.render` 几何/UV/动画/外观/字节码隔离测试）。
+  - `runGameTestServer --no-daemon` → **PASS**（`Env=SERVER` 22 模组下 **18/18 GameTests 全部通过**，证明专用服务端零类加载泄漏）。
+  - 生产 JAR 审计 → **PASS**（`aria-neoforge-1.21.1-0.1.0.jar` 含 `ember_field.png` 与 `client/render/*.class`，零原型/脚本/测试模组泄漏）。
+- **明确未验证项与下一步**：无头构建与测试**不能证明**真实 OpenGL 客户端渲染观感；请按 [WAVE1_RENDERER_INTEGRATION.md](WAVE1_RENDERER_INTEGRATION.md) §4 在桌面 Minecraft 1.21.1 客户端使用 `-Daria.client.companionAppearance=ember`（或命名 `Ember`）逐项核对 3/16/32 格轮廓、行走动画、`/aria stay` 卸包与头顶气泡、穿甲隐藏及手持工具/盾牌效果。

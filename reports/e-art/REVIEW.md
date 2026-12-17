@@ -73,3 +73,15 @@
 2. **无 Minecraft 1.21.1 / NeoForge 21.1.268 实机运行验证**：本轮交付的 `.bbmodel` / `.obj` / `.gltf` / `ember_key_poses.json` 通过离线校验 **不代表** 已生成可编译的 Mojmap `LayerDefinition` 或在实机光照、AO、Shader、`CubeDeformation` 负值缩放、实体缩放 `0.9375F` 下正常渲染。
 3. **无原版及第三方模组盔甲/手持物品实机渲染验证**：遵循模块 6 §6.2 规则默认隐藏盔甲且本轮不制作盔甲模型；第三方模组盔甲特效、Curios 饰品与 `ItemInHandLayer` 持盾/工具重叠表现均属 **估计/未验证**，须在后续实机批次按模块 6 验证清单逐项实测。
 4. **未作真机透视动态观感测试**：16 / 24 / 32 格缩略图按 `720p / FOV 70°` 公式离线软光栅换算并目检通过，但真实 3D 动态奔跑、雾效与火把暖光体感仍属 **估计**。
+
+---
+
+## 5. Wave 1 实机渲染器生产集成增补（分支 `e-art/ember-in-game-renderer`）
+
+- **集成基线**: `origin/main` @ `8de35b958ad7bbf936426f1842ce06e7b7536b90`（NeoForge `21.1.268` / MC `1.21.1` / JDK `21.0.13.1+2-LTS`），详见 [WAVE1_RENDERER_INTEGRATION.md](WAVE1_RENDERER_INTEGRATION.md)。
+- **集成审查结论（独立 QA `qa-verifier` + 协调者复核）**: **无头构建、单元测试、服务端 GameTest 与 JAR 审计全绿通过 (`PASS`)；桌面客户端 OpenGL 实机画面仍为 `UNVERIFIED`（待人工按检查清单目检）**。
+- **核心验证证据**:
+  1. **几何与贴图逐项对账**: `EmberCompanionRendererTest`（9/9）通过反射校验 `EmberCompanionModel.createBodyLayer()` 全部 `61` 立方体、`22` 烘焙 `ModelPart`、`128×128` 图集、`3,868` 不透明像素、`0` UV 越界/重叠、`0` 负 `CubeDeformation` 翻转，及类路径 `ember_field.png` 与 `reports/e-art/texture/ember_field.png` SHA-256 一致。
+  2. **盔甲默认隐藏与手持物品兼容**: `AriaCompanionClientRenderer` 直接继承 `MobRenderer` 并仅挂 `ItemInHandLayer`（源码与字节码实测零 `HumanoidArmorLayer` / `CustomHeadLayer` / `ElytraLayer`）；手持真实物品时自动隐藏模型自带扳手/手册。
+  3. **专用服务端隔离（`Dist.CLIENT`）**: `ClientRenderDistIsolationTest`（4/4）审计源码及编译 `.class` 常量池确认零 `net.minecraft.client.*` / `client.render` 泄漏；`runGameTestServer` 在 `Env=SERVER`（22 模组）下 **`18/18` 全部通过**。
+  4. **全量构建与生产 JAR 审计**: `verifyJavaToolchain test build --rerun-tasks --no-daemon` **`41` 测试类 / `365` 用例全绿（0 失败）**；生产 JAR（`aria-neoforge-1.21.1-0.1.0.jar`，292 条目）精确打包 `ember_field.png` 与 `client/render/*.class`，零 `.bbmodel`/`.obj`/`.gltf`/`.py`/测试模组泄漏；Team G 所属文件 `0` 修改。

@@ -1,13 +1,18 @@
 package com.aria.companion.game;
 
-import com.aria.companion.protocol.ProtocolConstants;
+import com.aria.companion.client.render.AriaModelLayers;
+import com.aria.companion.client.render.CompanionAppearanceId;
+import com.aria.companion.client.render.CompanionAppearanceResolver;
+import com.aria.companion.client.render.EmberCompanionModel;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
+import net.minecraft.client.renderer.entity.MobRenderer;
+import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityAttachment;
@@ -18,16 +23,33 @@ import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import org.joml.Matrix4f;
 
 /**
- * Client-only renderer for Aria using a slim humanoid PlayerModel and original procedural
- * cartographer skin texture (assets/aria/textures/entity/aria_companion.png).
- * Also renders a short optional overhead speech bubble above Aria's nameplate when active.
+ * Client-only renderer for {@link AriaCompanionEntity}, supporting both the default Aria slim
+ * player model ({@code assets/aria/textures/entity/aria_companion.png}) and the custom 3D Ember
+ * model ({@code assets/aria/textures/entity/ember_field.png}) selected via
+ * {@link CompanionAppearanceResolver}.
+ *
+ * <p>Visual armor suppression: this renderer extends {@link MobRenderer} directly and attaches
+ * ONLY {@link ItemInHandLayer}. {@code HumanoidArmorLayer}, {@code CustomHeadLayer}, and
+ * {@code ElytraLayer} are intentionally omitted so equipped armor across all 4 armor slots remains
+ * visually hidden while real held tools, weapons, and shields still render in-hand.
+ *
+ * <p>Also renders a short optional overhead speech bubble above the companion's nameplate when active.
  */
 @OnlyIn(Dist.CLIENT)
 public final class AriaCompanionClientRenderer
-        extends HumanoidMobRenderer<AriaCompanionEntity, PlayerModel<AriaCompanionEntity>> {
+        extends MobRenderer<AriaCompanionEntity, HumanoidModel<AriaCompanionEntity>> {
 
-    private static final ResourceLocation TEXTURE =
-            ResourceLocation.fromNamespaceAndPath(ProtocolConstants.MOD_ID, "textures/entity/aria_companion.png");
+    /**
+     * Player-equivalent scale applied when rendering Ember so the 32px model matches vanilla player
+     * visual height ({@code 1.875} blocks / {@code 1.62F} eye height).
+     */
+    public static final float EMBER_RENDER_SCALE = 0.9375F;
+
+    /**
+     * Indicates that armor, custom head, and elytra render layers are intentionally omitted.
+     */
+    public static final boolean VISUAL_ARMOR_SUPPRESSED = true;
+
     private static final double BUBBLE_MAX_DIST_SQR = 4096.0D;
     private static final int BUBBLE_BG_ARGB = 0xB8182230;
     private static final int BUBBLE_TEXT_ARGB = 0xFFF7EEDB;
@@ -35,12 +57,37 @@ public final class AriaCompanionClientRenderer
     private static volatile String clientBubbleText = "";
     private static volatile long clientBubbleExpiresAtMs = 0L;
 
+    private final PlayerModel<AriaCompanionEntity> ariaModel;
+    private final EmberCompanionModel emberModel;
+
     public AriaCompanionClientRenderer(EntityRendererProvider.Context context) {
-        super(context, new PlayerModel<>(context.bakeLayer(ModelLayers.PLAYER_SLIM), true), 0.5F);
+        this(
+                context,
+                new PlayerModel<>(context.bakeLayer(ModelLayers.PLAYER_SLIM), true),
+                new EmberCompanionModel(context.bakeLayer(AriaModelLayers.EMBER_LAYER)));
+    }
+
+    private AriaCompanionClientRenderer(
+            EntityRendererProvider.Context context,
+            PlayerModel<AriaCompanionEntity> ariaModel,
+            EmberCompanionModel emberModel) {
+        super(context, ariaModel, 0.5F);
+        this.ariaModel = ariaModel;
+        this.emberModel = emberModel;
+        // Attach ONLY ItemInHandLayer (no HumanoidArmorLayer, CustomHeadLayer, or ElytraLayer).
+        this.addLayer(new ItemInHandLayer<>(this, context.getItemInHandRenderer()));
     }
 
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(AriaEntities.ARIA_COMPANION.get(), AriaCompanionClientRenderer::new);
+    }
+
+    public PlayerModel<AriaCompanionEntity> getAriaModel() {
+        return this.ariaModel;
+    }
+
+    public EmberCompanionModel getEmberModel() {
+        return this.emberModel;
     }
 
     public static void setClientOverheadBubble(String bubbleText, long durationMs) {
@@ -64,7 +111,14 @@ public final class AriaCompanionClientRenderer
 
     @Override
     public ResourceLocation getTextureLocation(AriaCompanionEntity entity) {
-        return TEXTURE;
+        return CompanionAppearanceResolver.resolve(entity).textureLocation();
+    }
+
+    @Override
+    protected void scale(AriaCompanionEntity entity, PoseStack poseStack, float partialTickTime) {
+        if (CompanionAppearanceResolver.resolve(entity) == CompanionAppearanceId.EMBER) {
+            poseStack.scale(EMBER_RENDER_SCALE, EMBER_RENDER_SCALE, EMBER_RENDER_SCALE);
+        }
     }
 
     @Override
@@ -80,6 +134,8 @@ public final class AriaCompanionClientRenderer
             PoseStack poseStack,
             MultiBufferSource buffer,
             int packedLight) {
+        CompanionAppearanceId appearance = CompanionAppearanceResolver.resolve(entity);
+        this.model = appearance == CompanionAppearanceId.EMBER ? this.emberModel : this.ariaModel;
         super.render(entity, entityYaw, partialTicks, poseStack, buffer, packedLight);
         String activeBubble = resolveActiveBubble(entity);
         if (!activeBubble.isEmpty()) {
