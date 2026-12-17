@@ -2,6 +2,7 @@ package com.aria.companion.providers;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.planning.tools.PlanningToolRegistry;
 import com.aria.companion.protocol.AggregatedItemCount;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
@@ -1492,6 +1493,137 @@ class OpenAiCompatibleCloudProviderTest {
         assertEquals("magic", propReply.proposedAiRoutes.get(0).objectiveKind());
         assertEquals(List.of("ext-doc-1"), propReply.proposedAiRoutes.get(0).externalEvidenceRefs());
         assertEquals(List.of("尚未确认遗迹内是否有符文基座"), propReply.proposedAiRoutes.get(0).unknownPrerequisites());
+    }
+
+    @Test
+    void planningSystemPromptMatchesToolRegistryForExternalAvailabilityAndRespectsByteBudgets() throws Exception {
+        CloudProviderConfig config = configWith(baseUrl(), "gpt-4.1-mini", 5_000);
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-tool-avail-key-001", baseUrl());
+        OpenAiCompatibleCloudProvider provider = createProvider(new AtomicReference<>(config), store);
+
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "model": "gpt-4.1-mini",
+                  "choices": [{
+                    "index": 0,
+                    "message": { "role": "assistant", "content": "{\\"dialogue\\":\\"已按当前可用工具规划。\\",\\"overhead_bubble\\":\\"已核查工具\\"}" }
+                  }]
+                }
+                """));
+
+        // 1) externalRetrievalAvailable == false (default from legacy constructor & explicit false)
+        PlanningTurnBundle localOnlyPlanning = buildSamplePlanningBundle("aria", false);
+        assertFalse(localOnlyPlanning.externalRetrievalAvailable());
+        NativeTurnRequest localOnlyReq = turnRequest("req-tools-local-only", "我现在该干什么？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(localOnlyPlanning);
+        provider.generateReply(localOnlyReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        String localSentRaw = lastRequestBody.get();
+        int localTotalBytes = localSentRaw.getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                localTotalBytes > 0 && localTotalBytes <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES,
+                "Local-only HTTP payload exceeded 64KB cap: " + localTotalBytes);
+
+        JsonObject localSent = JsonParser.parseString(localSentRaw).getAsJsonObject();
+        String localSystemPrompt = localSent.getAsJsonArray("messages").get(0).getAsJsonObject()
+                .get("content").getAsString();
+        List<String> expectedLocalTools = PlanningToolRegistry.availableToolNames(false);
+        assertEquals(8, expectedLocalTools.size());
+        for (String localTool : List.of(
+                "inspect_target",
+                "inspect_held_item",
+                "identify_mod",
+                "query_inventory",
+                "query_recipe",
+                "query_item_uses",
+                "query_observations",
+                "find_cross_mod_links")) {
+            assertTrue(expectedLocalTools.contains(localTool));
+            assertTrue(
+                    localSystemPrompt.contains(localTool),
+                    "Local-only planning system prompt must advertise local tool: " + localTool);
+        }
+        assertTrue(
+                localSystemPrompt.contains("当前外部文档检索服务未连接")
+                        && localSystemPrompt.contains("External documentation retrieval is currently disconnected"),
+                "Local-only planning system prompt must explicitly state external retrieval is unavailable");
+        for (String externalTool : List.of(
+                "lookup_mod_documentation",
+                "search_gameplay_knowledge",
+                "retrieve_public_guide")) {
+            assertFalse(
+                    localSystemPrompt.contains(externalTool),
+                    "Local-only planning system prompt must NEVER mention unavailable external tool: " + externalTool);
+        }
+
+        JsonObject localUserCtx = JsonParser.parseString(
+                        localSent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+        int localPlanningBytes = localUserCtx.getAsJsonObject("planning_context")
+                .toString().getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                localPlanningBytes <= PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
+                "Local-only planning_context exceeded 12KB budget: " + localPlanningBytes);
+
+        // 2) externalRetrievalAvailable == true -> advertises all 11 tools matching PlanningToolRegistry
+        PlanningTurnBundle fullToolsPlanning = buildSamplePlanningBundle("aria", false)
+                .withExternalRetrievalAvailable(true);
+        assertTrue(fullToolsPlanning.externalRetrievalAvailable());
+        NativeTurnRequest fullToolsReq = turnRequest("req-tools-full", "我现在该干什么？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(fullToolsPlanning);
+        provider.generateReply(fullToolsReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        String fullSentRaw = lastRequestBody.get();
+        int fullTotalBytes = fullSentRaw.getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                fullTotalBytes > 0 && fullTotalBytes <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES,
+                "Full-tools HTTP payload exceeded 64KB cap: " + fullTotalBytes);
+
+        JsonObject fullSent = JsonParser.parseString(fullSentRaw).getAsJsonObject();
+        String fullSystemPrompt = fullSent.getAsJsonArray("messages").get(0).getAsJsonObject()
+                .get("content").getAsString();
+        List<String> expectedAllTools = PlanningToolRegistry.availableToolNames(true);
+        assertEquals(11, expectedAllTools.size());
+        for (String toolName : expectedAllTools) {
+            assertTrue(
+                    fullSystemPrompt.contains(toolName),
+                    "External-available planning system prompt must advertise tool: " + toolName);
+        }
+        assertTrue(fullSystemPrompt.contains(PlanningToolRegistry.buildCompactPromptSchema(true)));
+        assertFalse(fullSystemPrompt.contains("当前外部文档检索服务未连接"));
+        assertFalse(fullSystemPrompt.contains("External documentation retrieval is currently disconnected"));
+
+        JsonObject fullUserCtx = JsonParser.parseString(
+                        fullSent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+        int fullPlanningBytes = fullUserCtx.getAsJsonObject("planning_context")
+                .toString().getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                fullPlanningBytes <= PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
+                "Full-tools planning_context exceeded 12KB budget: " + fullPlanningBytes);
+
+        // 3) Worst-case oversized bundle + externalRetrievalAvailable == true still obeys both 12KB and 64KB caps
+        PlanningTurnBundle oversizedFull = buildSamplePlanningBundle("aria", true)
+                .withExternalRetrievalAvailable(true);
+        NativeTurnRequest oversizedReq = turnRequest("req-tools-oversized-full", "我现在能做什么？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(oversizedFull);
+        provider.generateReply(oversizedReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        String oversizedSentRaw = lastRequestBody.get();
+        int oversizedTotalBytes = oversizedSentRaw.getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                oversizedTotalBytes <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES,
+                "Oversized full-tools HTTP payload exceeded 64KB cap: " + oversizedTotalBytes);
+        JsonObject oversizedSent = JsonParser.parseString(oversizedSentRaw).getAsJsonObject();
+        JsonObject oversizedUserCtx = JsonParser.parseString(
+                        oversizedSent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+        int oversizedPlanningBytes = oversizedUserCtx.getAsJsonObject("planning_context")
+                .toString().getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                oversizedPlanningBytes <= PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
+                "Oversized full-tools planning_context exceeded 12KB budget: " + oversizedPlanningBytes);
     }
 
     private static PlanningTurnBundle buildSamplePlanningBundle(String companionId, boolean oversized) {

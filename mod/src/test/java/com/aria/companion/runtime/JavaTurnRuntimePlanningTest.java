@@ -2,10 +2,13 @@ package com.aria.companion.runtime;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.planning.tools.PlanningToolRegistry;
 import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
 import com.aria.companion.protocol.AiRouteProposal;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
+import com.aria.companion.protocol.CloudProviderConfig;
+import com.aria.companion.protocol.CloudProviderPreset;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.HeldItemSnapshot;
@@ -32,13 +35,23 @@ import com.aria.companion.protocol.RouteFeasibilityState;
 import com.aria.companion.protocol.RouteOrigin;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.SessionProposalState;
+import com.aria.companion.providers.OpenAiCompatibleCloudProvider;
+import com.aria.companion.providers.SessionCredentialStore;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.sun.net.httpserver.HttpServer;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -516,6 +529,267 @@ class JavaTurnRuntimePlanningTest {
         Thread.sleep(60L);
         assertEquals(1, roundCounter.get(), "Round 2 MUST NOT run after cancellation");
         assertEquals(0, memory.appliedMutations.size(), "Cancelled mid-tool turn MUST write 0 memory mutations");
+    }
+
+    @Test
+    void multiRoundToolLoopThroughCloudProviderPreservesExternalRetrievalAvailableOnRound2() throws Exception {
+        List<String> capturedBodies = new CopyOnWriteArrayList<>();
+        AtomicInteger callSeq = new AtomicInteger(0);
+        AtomicReference<String> round1Json = new AtomicReference<>();
+        AtomicReference<String> round2Json = new AtomicReference<>();
+
+        HttpServer mockServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mockServer.setExecutor(Executors.newCachedThreadPool(r -> {
+            Thread t = new Thread(r, "runtime-planning-mock-http");
+            t.setDaemon(true);
+            return t;
+        }));
+        mockServer.createContext("/", exchange -> {
+            String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            capturedBodies.add(reqBody);
+            int seq = callSeq.incrementAndGet();
+            String respJson = (seq == 1) ? round1Json.get() : round2Json.get();
+            byte[] bytes = respJson.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        mockServer.start();
+        OpenAiCompatibleCloudProvider cloudProvider = null;
+        try {
+            String baseUrl = "http://127.0.0.1:" + mockServer.getAddress().getPort() + "/v1";
+            SessionCredentialStore store = new SessionCredentialStore();
+            store.setSessionCredential("sk-runtime-round2-test-key", baseUrl);
+            CloudProviderConfig cfg = new CloudProviderConfig(
+                    CloudProviderPreset.OPENAI_COMPATIBLE, baseUrl, "gpt-4.1-mini", 5_000, 512);
+            cloudProvider = new OpenAiCompatibleCloudProvider(() -> cfg, store);
+
+            // Part 1: externalRetrievalAvailable == true -> BOTH Round 1 AND Round 2 advertise all 11 tools!
+            round1Json.set("""
+                    {
+                      "model": "gpt-4.1-mini",
+                      "choices": [{
+                        "index": 0,
+                        "message": {
+                          "role": "assistant",
+                          "content": "{\\"tool_requests\\":[{\\"call_id\\":\\"c1\\",\\"tool_name\\":\\"query_observations\\",\\"arguments\\":{\\"kind\\":\\"STRUCTURE\\"},\\"reason\\":\\"check ruins\\"},{\\"call_id\\":\\"c2\\",\\"tool_name\\":\\"lookup_mod_documentation\\",\\"arguments\\":{\\"query\\":\\"starlight_shard\\"},\\"reason\\":\\"check docs\\"}]}"
+                        }
+                      }],
+                      "usage": { "prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120 }
+                    }
+                    """);
+            round2Json.set("""
+                    {
+                      "model": "gpt-4.1-mini",
+                      "choices": [{
+                        "index": 0,
+                        "message": {
+                          "role": "assistant",
+                          "content": "{\\"dialogue\\":\\"结合已观察到的星光遗迹和文档参考，建议先带上火把与铁锭重访遗迹核对结构（外部文档仅供参考，以游戏内实际表现为准）。\\",\\"overhead_bubble\\":\\"先重访星光遗迹\\",\\"cited_evidence_ids\\":[\\"ev-obs-ruin-r2\\"],\\"immediate_verifiable_step\\":\\"带上火把回到先前观察到的星光遗迹入口核对基座\\",\\"proposed_routes\\":[{\\"route_id\\":\\"ai_starlight_revisit\\",\\"objective\\":\\"重访星光遗迹确认祭坛结构\\",\\"objective_kind\\":\\"magic\\",\\"origin\\":\\"ai_combined\\",\\"explanation\\":\\"利用刚获得的线索探索陌生魔法模组\\",\\"recommended_next_action\\":\\"带火把返回先前观察到的星光遗迹确认是否存在符文基座\\",\\"local_evidence_refs\\":[\\"ev-obs-ruin-r2\\"],\\"external_evidence_refs\\":[\\"ext-doc-r2\\"],\\"claimed_available_resources\\":[\\"minecraft:iron_ingot x6\\"],\\"unknown_prerequisites\\":[\\"尚未确认遗迹内部基座状态\\"],\\"claimed_observed_locations\\":[\\"mysticarcana:starlight_ruin\\"],\\"claimed_feasibility\\":\\"conditional\\",\\"estimated_minutes\\":15}]}"
+                        }
+                      }],
+                      "usage": { "prompt_tokens": 160, "completion_tokens": 60, "total_tokens": 220 }
+                    }
+                    """);
+
+            PlanningToolExecutorPort externalOnExecutor = new PlanningToolExecutorPort() {
+                @Override
+                public PlanningLoopConfig loopConfig() {
+                    return PlanningLoopConfig.defaults();
+                }
+
+                @Override
+                public List<String> availableToolNames() {
+                    return PlanningToolRegistry.availableToolNames(true);
+                }
+
+                @Override
+                public boolean isExternalRetrievalAvailable() {
+                    return true;
+                }
+
+                @Override
+                public PlanningToolResult executeTool(
+                        PlanningToolRequest req, ExecutionContext ctx, CancellationToken token) {
+                    if ("lookup_mod_documentation".equals(req.toolName())) {
+                        ExternalDocumentEvidence doc = new ExternalDocumentEvidence(
+                                "ext-doc-r2",
+                                "Mystic Arcana Guide",
+                                "https://docs.example.test/mysticarcana/ritual",
+                                "Starlight Shard Ritual",
+                                "mysticarcana",
+                                "1.2.0",
+                                "1.21.1",
+                                "Place a Starlight Shard on a Runic Pedestal at night.",
+                                true,
+                                false,
+                                false,
+                                10_000L);
+                        return new PlanningToolResult(
+                                req.callId(), req.toolName(), true, true, "OK",
+                                "Retrieved external guide", List.of(), List.of(doc), List.of());
+                    }
+                    PlanningEvidenceItem obsEv = new PlanningEvidenceItem(
+                            "ev-obs-ruin-r2",
+                            "exploration_observation",
+                            EvidenceStatus.VERIFIED_CURRENT,
+                            10_000L,
+                            0L,
+                            "exploration_observation",
+                            "已观察到的废墟：mysticarcana:starlight_ruin（完成度未知）",
+                            false,
+                            "",
+                            Map.of("registry_id", "mysticarcana:starlight_ruin", "encounter_state", "COMPLETED_UNKNOWN"));
+                    return new PlanningToolResult(
+                            req.callId(), req.toolName(), true, false, "OK",
+                            "Found 1 observed ruin", List.of(obsEv), List.of(), List.of());
+                }
+            };
+
+            RecordingMemoryPort memoryOn = new RecordingMemoryPort();
+            runtime = JavaTurnRuntime.forLiveCloud(cloudProvider, 5_000L);
+            runtime.setPlanningMemoryPort(memoryOn);
+            runtime.setPlanningToolExecutor(externalOnExecutor);
+            runtime.setRouteAdmissionValidator(new RouteProposalAdmissionValidator());
+
+            PlanningTurnBundle bundleOn = cloudProposalBundle(SESSION_A, "req-r2-ext-on", "aria")
+                    .withExternalRetrievalAvailable(true);
+            AriaProtocolModels.CompanionReplyResponse replyOn = runtime
+                    .submitTurn(planningReq("req-r2-ext-on", SESSION_A, "我现在该干什么？", bundleOn))
+                    .future()
+                    .get(5, TimeUnit.SECONDS);
+
+            assertEquals(2, capturedBodies.size(), "Expected exactly 2 outbound HTTP rounds");
+            List<String> allElevenTools = PlanningToolRegistry.availableToolNames(true);
+            assertEquals(11, allElevenTools.size());
+
+            for (int i = 0; i < 2; i++) {
+                String rawBody = capturedBodies.get(i);
+                assertTrue(
+                        rawBody.getBytes(StandardCharsets.UTF_8).length <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES,
+                        "Round " + (i + 1) + " payload exceeded 64KB cap");
+                JsonObject sent = JsonParser.parseString(rawBody).getAsJsonObject();
+                String sysPrompt = sent.getAsJsonArray("messages").get(0).getAsJsonObject()
+                        .get("content").getAsString();
+                for (String tool : allElevenTools) {
+                    assertTrue(
+                            sysPrompt.contains(tool),
+                            "Round " + (i + 1) + " system prompt must preserve all 11 tools; missing: " + tool);
+                }
+                assertFalse(
+                        sysPrompt.contains("当前外部文档检索服务未连接"),
+                        "Round " + (i + 1) + " system prompt must NOT claim external retrieval is disconnected");
+
+                JsonObject userCtx = JsonParser.parseString(
+                                sent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                        .getAsJsonObject();
+                JsonObject pc = userCtx.getAsJsonObject("planning_context");
+                assertTrue(
+                        pc.toString().getBytes(StandardCharsets.UTF_8).length
+                                <= PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
+                        "Round " + (i + 1) + " planning_context exceeded 12KB cap");
+                if (i == 1) {
+                    assertEquals(1, pc.get("planning_rounds_executed").getAsInt());
+                    assertEquals(1, pc.get("external_retrievals_executed").getAsInt());
+                    assertEquals(1, pc.getAsJsonArray("external_documents").size());
+                    assertEquals(2, pc.getAsJsonArray("tool_history").size());
+                }
+            }
+
+            assertNotNull(replyOn.planningResult);
+            assertEquals(2, replyOn.planningResult.planningRoundsExecuted());
+            assertEquals(1, replyOn.planningResult.externalRetrievalsExecuted());
+            assertTrue(replyOn.planningResult.aiDrivenRoutesAdmitted());
+            runtime.shutdown();
+
+            // Part 2: externalRetrievalAvailable == false -> BOTH Round 1 AND Round 2 omit all 3 external tools!
+            capturedBodies.clear();
+            callSeq.set(0);
+            round1Json.set("""
+                    {
+                      "model": "gpt-4.1-mini",
+                      "choices": [{
+                        "index": 0,
+                        "message": {
+                          "role": "assistant",
+                          "content": "{\\"tool_requests\\":[{\\"call_id\\":\\"c-local\\",\\"tool_name\\":\\"query_observations\\",\\"arguments\\":{\\"kind\\":\\"STRUCTURE\\"},\\"reason\\":\\"check local ruins\\"}]}"
+                        }
+                      }]
+                    }
+                    """);
+            round2Json.set("""
+                    {
+                      "model": "gpt-4.1-mini",
+                      "choices": [{
+                        "index": 0,
+                        "message": {
+                          "role": "assistant",
+                          "content": "{\\"dialogue\\":\\"依据本地已观察到的遗迹记录，建议先带火把前往勘察。\\",\\"overhead_bubble\\":\\"按本地线索勘察\\"}"
+                        }
+                      }]
+                    }
+                    """);
+
+            PlanningToolExecutorPort localOnlyExecutor = new PlanningToolExecutorPort() {
+                @Override
+                public PlanningLoopConfig loopConfig() {
+                    return PlanningLoopConfig.defaults();
+                }
+
+                @Override
+                public List<String> availableToolNames() {
+                    return PlanningToolRegistry.availableToolNames(false);
+                }
+
+                @Override
+                public boolean isExternalRetrievalAvailable() {
+                    return false;
+                }
+
+                @Override
+                public PlanningToolResult executeTool(
+                        PlanningToolRequest req, ExecutionContext ctx, CancellationToken token) {
+                    return new PlanningToolResult(
+                            req.callId(), req.toolName(), true, false, "OK",
+                            "Local observation checked", List.of(), List.of(), List.of());
+                }
+            };
+
+            runtime = JavaTurnRuntime.forLiveCloud(cloudProvider, 5_000L);
+            runtime.setPlanningMemoryPort(new RecordingMemoryPort());
+            runtime.setPlanningToolExecutor(localOnlyExecutor);
+            runtime.setRouteAdmissionValidator(new RouteProposalAdmissionValidator());
+
+            PlanningTurnBundle bundleOff = cloudProposalBundle(SESSION_A, "req-r2-ext-off", "aria")
+                    .withExternalRetrievalAvailable(false);
+            runtime.submitTurn(planningReq("req-r2-ext-off", SESSION_A, "我现在该干什么？", bundleOff))
+                    .future()
+                    .get(5, TimeUnit.SECONDS);
+
+            assertEquals(2, capturedBodies.size(), "Expected 2 outbound HTTP rounds for local-only loop");
+            for (int i = 0; i < 2; i++) {
+                JsonObject sent = JsonParser.parseString(capturedBodies.get(i)).getAsJsonObject();
+                String sysPrompt = sent.getAsJsonArray("messages").get(0).getAsJsonObject()
+                        .get("content").getAsString();
+                for (String localTool : PlanningToolRegistry.localToolNames()) {
+                    assertTrue(
+                            sysPrompt.contains(localTool),
+                            "Round " + (i + 1) + " local-only prompt missing local tool: " + localTool);
+                }
+                for (String externalTool : PlanningToolRegistry.externalToolNames()) {
+                    assertFalse(
+                            sysPrompt.contains(externalTool),
+                            "Round " + (i + 1) + " local-only prompt leaked external tool: " + externalTool);
+                }
+            }
+        } finally {
+            if (cloudProvider != null) {
+                cloudProvider.shutdown();
+            }
+            mockServer.stop(0);
+        }
     }
 
     private static PlanningTurnBundle localSelectionBundle(

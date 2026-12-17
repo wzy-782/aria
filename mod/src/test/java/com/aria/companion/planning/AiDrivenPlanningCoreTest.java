@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.aria.companion.inventory.SaveScopedExplorationService;
 import com.aria.companion.inventory.SaveScopedInventoryService;
 import com.aria.companion.memory.FilePlanningMemoryStore;
+import com.aria.companion.planning.tools.DefaultPlanningToolExecutor;
+import com.aria.companion.planning.tools.FakeExternalKnowledgeRetrievalPort;
 import com.aria.companion.protocol.CancellationToken;
 import com.aria.companion.protocol.CompletenessInfo;
 import com.aria.companion.protocol.ContainerIdentity;
@@ -17,6 +19,7 @@ import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExplorationObservation;
 import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
+import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.IngredientAlternative;
 import com.aria.companion.protocol.InstalledModMetadata;
@@ -860,6 +863,154 @@ class AiDrivenPlanningCoreTest {
                 "Live planning turn must emit verified cross_mod_synergy evidence");
         assertTrue(bundle.citedEvidenceIds().stream().anyMatch(id -> id.startsWith("ev-synergy-")),
                 "Cross-mod synergy evidence ID must be cited on the turn bundle");
+    }
+
+    @Test
+    void propagatesExternalRetrievalAvailabilityFromToolExecutorAndReflectsDynamicSetter() {
+        DefaultInformationVisibilityPolicy vis = new DefaultInformationVisibilityPolicy();
+        SaveScopedExplorationService exploration = new SaveScopedExplorationService(() -> NOW_MS, vis);
+        SaveScopedInventoryService inv = new SaveScopedInventoryService(() -> NOW_MS, vis);
+        DefaultExternalKnowledgeLookupService lookupService = new DefaultExternalKnowledgeLookupService();
+        FilePlanningMemoryStore mem = FilePlanningMemoryStore.inMemory();
+        LocalModpackKnowledgeService knowledge = new LocalModpackKnowledgeService();
+        knowledge.updateFromCapture(new RuntimeKnowledgeCapture(
+                1L,
+                NOW_MS,
+                List.of(new ItemIdentity("minecraft:iron_ingot", "minecraft", "iron_ingot", "铁锭", "", List.of(), true)),
+                Map.of(),
+                List.of(),
+                List.of(),
+                true,
+                List.of(),
+                List.of()));
+
+        TurnGameContextCapture ctx = new TurnGameContextCapture(
+                MainHandCaptureResult.of(
+                        new HeldItemSnapshot(false, "minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of()),
+                        "minecraft:overworld",
+                        NOW_MS),
+                null,
+                List.of(),
+                List.of(ItemStackData.of("minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of())),
+                EvidenceStatus.VERIFIED_CURRENT,
+                "none",
+                "",
+                "",
+                null,
+                null,
+                null,
+                null,
+                null,
+                NOW_MS,
+                "minecraft:overworld",
+                List.of());
+
+        PlanningSnapshotInput snapshotInput = new PlanningSnapshotInput(
+                "req-ext-flag-snap",
+                SESSION,
+                "我现在该干什么？",
+                "aria",
+                PlayerPreferenceProfile.empty("aria"),
+                "",
+                List.of(),
+                List.of(),
+                false,
+                EvidenceStatus.VERIFIED_CURRENT,
+                List.of(),
+                List.of(),
+                PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(),
+                NOW_MS,
+                PlanningQueryBudget.empty());
+
+        DefaultPlanningToolExecutor unavailableExecutor = new DefaultPlanningToolExecutor(
+                knowledge,
+                inv,
+                exploration,
+                lookupService,
+                vis,
+                ExternalKnowledgeRetrievalPort.UNAVAILABLE,
+                PlanningToolExecutorPort.PlanningLoopConfig.defaults(),
+                () -> NOW_MS);
+        FakeExternalKnowledgeRetrievalPort fakeExternalPort = FakeExternalKnowledgeRetrievalPort.available();
+        DefaultPlanningToolExecutor availableExecutor = new DefaultPlanningToolExecutor(
+                knowledge,
+                inv,
+                exploration,
+                lookupService,
+                vis,
+                fakeExternalPort,
+                PlanningToolExecutorPort.PlanningLoopConfig.defaults(),
+                () -> NOW_MS);
+
+        // 1) 8-arg constructor with ExternalKnowledgeRetrievalPort.UNAVAILABLE -> externalRetrievalAvailable == false
+        AdventurePlanningService unavailableService = new AdventurePlanningService(
+                knowledge,
+                inv,
+                vis,
+                mem,
+                exploration,
+                lookupService,
+                unavailableExecutor,
+                RouteAdmissionValidatorPort.NONE);
+        PlanningTurnBundle unavailLive = unavailableService.preparePlanningTurn(
+                "req-ext-unavail-live", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK"));
+        assertTrue(unavailLive.planningActive());
+        assertFalse(unavailLive.externalRetrievalAvailable());
+        PlanningTurnBundle unavailSnap = unavailableService.planFromSnapshot(snapshotInput);
+        assertTrue(unavailSnap.planningActive());
+        assertFalse(unavailSnap.externalRetrievalAvailable());
+
+        // 2) 8-arg constructor with FakeExternalKnowledgeRetrievalPort (available) -> externalRetrievalAvailable == true
+        AdventurePlanningService availableService = new AdventurePlanningService(
+                knowledge,
+                inv,
+                vis,
+                mem,
+                exploration,
+                lookupService,
+                availableExecutor,
+                RouteAdmissionValidatorPort.NONE);
+        PlanningTurnBundle availLive = availableService.preparePlanningTurn(
+                "req-ext-avail-live", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK"));
+        assertTrue(availLive.planningActive());
+        assertTrue(availLive.externalRetrievalAvailable());
+        PlanningTurnBundle availSnap = availableService.planFromSnapshot(snapshotInput);
+        assertTrue(availSnap.planningActive());
+        assertTrue(availSnap.externalRetrievalAvailable());
+
+        // Passthrough direct factual query stays inactive & false even when external retrieval is connected
+        PlanningTurnBundle passthrough = availableService.preparePlanningTurn(
+                "req-ext-pass", SESSION, "铁锭有什么用？", ctx, emptyBundle("ITEM_USES"));
+        assertFalse(passthrough.planningActive());
+        assertFalse(passthrough.externalRetrievalAvailable());
+
+        // 3) Dynamic setToolExecutorPort(...) updates live externalRetrievalAvailable immediately (and null -> NONE/false)
+        AdventurePlanningService dynamicService = new AdventurePlanningService(knowledge, inv, vis, mem);
+        assertFalse(dynamicService.preparePlanningTurn(
+                "req-dyn-0", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK")).externalRetrievalAvailable());
+
+        dynamicService.setToolExecutorPort(availableExecutor);
+        assertTrue(dynamicService.preparePlanningTurn(
+                "req-dyn-1", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK")).externalRetrievalAvailable());
+        assertTrue(dynamicService.planFromSnapshot(snapshotInput).externalRetrievalAvailable());
+
+        // Live toggle on the underlying FakeExternalKnowledgeRetrievalPort is reflected immediately per turn
+        fakeExternalPort.setAvailable(false);
+        assertFalse(dynamicService.preparePlanningTurn(
+                "req-dyn-2", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK")).externalRetrievalAvailable());
+        fakeExternalPort.setAvailable(true);
+        assertTrue(dynamicService.preparePlanningTurn(
+                "req-dyn-3", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK")).externalRetrievalAvailable());
+
+        dynamicService.setToolExecutorPort(unavailableExecutor);
+        assertFalse(dynamicService.preparePlanningTurn(
+                "req-dyn-4", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK")).externalRetrievalAvailable());
+
+        dynamicService.setToolExecutorPort(null);
+        assertSame(PlanningToolExecutorPort.NONE, dynamicService.toolExecutorPort());
+        assertFalse(dynamicService.preparePlanningTurn(
+                "req-dyn-5", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK")).externalRetrievalAvailable());
     }
 
     private static KnowledgeEvidenceBundle emptyBundle(String queryKind) {

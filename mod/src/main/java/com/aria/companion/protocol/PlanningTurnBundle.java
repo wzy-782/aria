@@ -38,7 +38,8 @@ public record PlanningTurnBundle(
         int planningRoundsExecuted,
         int externalRetrievalsExecuted,
         boolean aiDrivenRoutesAdmitted,
-        boolean offlineFallbackUsed) {
+        boolean offlineFallbackUsed,
+        boolean externalRetrievalAvailable) {
 
     public static final int MAX_PROPOSED_ROUTES = 3;
     public static final int MAX_ACTIVE_EVIDENCE = 32;
@@ -143,6 +144,68 @@ public record PlanningTurnBundle(
                 0,
                 0,
                 false,
+                false,
+                false);
+    }
+
+    /**
+     * Backward-compatible 26-argument constructor defaulting {@code externalRetrievalAvailable}
+     * to {@code false} for callers that do not pass live external-retrieval availability.
+     */
+    public PlanningTurnBundle(
+            boolean planningActive,
+            String companionId,
+            String planningIntent,
+            PlanningGoalAction goalAction,
+            String persistedGoalId,
+            boolean handleLocallyWithoutCloud,
+            List<PlanningEvidenceItem> activeEvidence,
+            List<String> citedEvidenceIds,
+            List<InventoryAccountingRow> inventoryAccounting,
+            List<PlannedRouteCandidate> proposedRoutes,
+            List<PersistedGoalRecord> activeGoals,
+            PlayerPreferenceProfile preferences,
+            String immediateVerifiableStep,
+            List<String> unknownUncertaintiesStated,
+            String groundedReplyZh,
+            String groundedBubbleZh,
+            PlanningQueryBudget budget,
+            int turnCloudCallsExpected,
+            List<String> guardNotes,
+            PendingMemoryMutation pendingMutation,
+            List<ExternalDocumentEvidence> externalDocuments,
+            List<PlanningToolResult> toolHistory,
+            int planningRoundsExecuted,
+            int externalRetrievalsExecuted,
+            boolean aiDrivenRoutesAdmitted,
+            boolean offlineFallbackUsed) {
+        this(
+                planningActive,
+                companionId,
+                planningIntent,
+                goalAction,
+                persistedGoalId,
+                handleLocallyWithoutCloud,
+                activeEvidence,
+                citedEvidenceIds,
+                inventoryAccounting,
+                proposedRoutes,
+                activeGoals,
+                preferences,
+                immediateVerifiableStep,
+                unknownUncertaintiesStated,
+                groundedReplyZh,
+                groundedBubbleZh,
+                budget,
+                turnCloudCallsExpected,
+                guardNotes,
+                pendingMutation,
+                externalDocuments,
+                toolHistory,
+                planningRoundsExecuted,
+                externalRetrievalsExecuted,
+                aiDrivenRoutesAdmitted,
+                offlineFallbackUsed,
                 false);
     }
 
@@ -235,7 +298,39 @@ public record PlanningTurnBundle(
                 Math.max(planningRoundsExecuted, roundsExecuted),
                 Math.max(externalRetrievalsExecuted, totalExternalRetrievals),
                 aiDrivenRoutesAdmitted,
-                offlineFallbackUsed);
+                offlineFallbackUsed,
+                externalRetrievalAvailable);
+    }
+
+    public PlanningTurnBundle withExternalRetrievalAvailable(boolean available) {
+        return new PlanningTurnBundle(
+                planningActive,
+                companionId,
+                planningIntent,
+                goalAction,
+                persistedGoalId,
+                handleLocallyWithoutCloud,
+                activeEvidence,
+                citedEvidenceIds,
+                inventoryAccounting,
+                proposedRoutes,
+                activeGoals,
+                preferences,
+                immediateVerifiableStep,
+                unknownUncertaintiesStated,
+                groundedReplyZh,
+                groundedBubbleZh,
+                budget,
+                turnCloudCallsExpected,
+                guardNotes,
+                pendingMutation,
+                externalDocuments,
+                toolHistory,
+                planningRoundsExecuted,
+                externalRetrievalsExecuted,
+                aiDrivenRoutesAdmitted,
+                offlineFallbackUsed,
+                available);
     }
 
     public PlanningTurnBundle withVerifiedOutcome(
@@ -307,7 +402,8 @@ public record PlanningTurnBundle(
                 Math.max(0, roundsExecuted),
                 Math.max(0, externalCallsExecuted),
                 aiRoutesAdmitted,
-                fallbackUsed);
+                fallbackUsed,
+                externalRetrievalAvailable);
     }
 
     private static <T> List<T> boundList(List<T> source, int max) {

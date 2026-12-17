@@ -324,6 +324,8 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
         int expectedCloudCalls = decision.handleLocallyWithoutCloud() ? 0 : 1;
         String safeStep = PlanningReplyFormatter.sanitizeReply(
                 decision.immediateVerifiableStep(), PlanningCompanionId.fromId(input.companionId()));
+        PlanningToolExecutorPort activeToolExecutor = this.toolExecutorPort;
+        boolean externalAvailable = activeToolExecutor != null && activeToolExecutor.isExternalRetrievalAvailable();
 
         return new PlanningTurnBundle(
                 true,
@@ -345,7 +347,14 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                 budgetTracker.snapshot(),
                 expectedCloudCalls,
                 mergedGuardNotes,
-                decision.pendingMutation());
+                decision.pendingMutation(),
+                List.of(),
+                List.of(),
+                0,
+                0,
+                false,
+                false,
+                externalAvailable);
     }
 
     private static List<String> collectCitedEvidenceIds(

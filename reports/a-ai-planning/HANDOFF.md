@@ -50,25 +50,33 @@ Team A has transitioned Aria's adventure planning architecture from a **closed d
 
 ## 4. Verification Summary & Exact Reproduction Commands
 
+### Wave 1 Stabilization Pass (PR #11 Pre-Merge Blockers Resolved)
+Two Tech Lead code-review blockers on `e57fdaf107e3dad68bd1f041cdfc93cad29110b3` were resolved surgically without touching unrelated modules:
+1. **[P1] Prompt Tool-Availability Alignment**:
+   - Added additive 27th component `boolean externalRetrievalAvailable` to `PlanningTurnBundle` (preserving backward-compatible 20-arg and 26-arg constructors defaulting `false`, adding `withExternalRetrievalAvailable(boolean)`, and preserving the flag across `withToolRoundResults(...)` and both `withVerifiedOutcome(...)` overloads).
+   - Updated `AdventurePlanningService.planFromSnapshotInternal(...)` to read volatile `toolExecutorPort.isExternalRetrievalAvailable()` per turn and propagate it into every non-passthrough `PlanningTurnBundle`.
+   - Updated `OpenAiCompatibleCloudProvider.buildPlanningSystemPrompt(PlanningTurnBundle)` to consume `PlanningToolRegistry.availableToolNames(externalAvailable)` and `PlanningToolRegistry.buildCompactPromptSchema(externalAvailable)` as the single source of truth: when `externalRetrievalAvailable == false` (current production default with `ExternalKnowledgeRetrievalPort.UNAVAILABLE`), ONLY the 8 local read-only tools are advertised and NONE of `lookup_mod_documentation`, `search_gameplay_knowledge`, or `retrieve_public_guide` appear in the system prompt; when `true`, all 11 tools are advertised consistently.
+2. **[P2] Root `STATUS.md` Parity**:
+   - Restored root `STATUS.md` verbatim to `origin/main` (`git checkout origin/main -- STATUS.md`; verified `git diff origin/main -- STATUS.md` is empty).
+
 All commands below were executed by the Coordinator after all edits with `env -u ARIA_LLM_API_KEY` and JDK `21.0.13.1+2-LTS`:
 
 ```bash
-# 1. Toolchain verification, production JAR build, and full JUnit suite (49 classes / 480 tests)
-cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=../.tools/jdk-21 ./gradlew verifyJavaToolchain jar test --rerun-tasks --no-daemon --console=plain
+# 1. Toolchain verification, full JUnit suite (49 classes / 484 tests), and production build/JAR
+cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=../.tools/jdk-21 ./gradlew verifyJavaToolchain test build --rerun-tasks --no-daemon --console=plain
 
 # 2. Real headless Minecraft 1.21.1 / NeoForge 21.1.268 GameTest server (20/20 tests, 22 live mods)
 cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=../.tools/jdk-21 ./gradlew runGameTestServer --no-daemon --console=plain
 git checkout -- reports/gametest
 
-# 3. Team D frozen dataset validation & acceptance runner compatibility check (read-only)
-PYTHONDONTWRITEBYTECODE=1 bash reports/d-planning/eval/run_validation.sh --strict-stage2
-PYTHONDONTWRITEBYTECODE=1 python3 reports/d-acceptance/runner/acceptance_runner.py evaluate --run-dir reports/a-planning/run --out-json /tmp/aria_ai_coord_eval.json
-rm -f /tmp/aria_ai_coord_eval.json
+# 3. Root STATUS.md parity with origin/main
+git diff origin/main -- STATUS.md
 ```
 
-### Final Observed Results
-- **JUnit 5 Suite**: **`49` classes / `480/480` passed, `0` failures, `0` errors, `0` skipped** (`+58` tests over `422`-test branch baseline).
-- **Production JAR**: `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` — Java 21 bytecode (`major=65`), `0` non-`com/aria/` classes, `0` test stubs (`FakeExternalKnowledgeRetrievalPort`, `AiDrivenPlanningAcceptanceTest`, `gametest`, `d-planning`, secrets).
-- **Real Headless Minecraft GameTests**: **`20/20` PASS** (`22` loaded mods; `0` `[Server thread/ERROR]` / `RuntimeDistCleaner` failures), including live multi-round tool loop + novel AI route admission + natural selection + disk restart + recall + cancel (`j4AiDrivenOpenEndedMultiRoundToolLoopAndGoalLifecycle`).
-- **Team D Compatibility**: `run_validation.sh --strict-stage2` **PASS**; `acceptance_runner.py evaluate` reports **`0` intake errors, `0` Critical Gate failures, `10/10` ZH/EN `EXACT_MATCH`, `0` non-`CONTRACT-ISSUE-01` mechanical errors** (`129` expected `contract_issue_01` slug items queued for review).
-- **Explicitly Unverified (Honest Boundary)**: Live paid cloud LLM inference quality, Team F's unmerged production web/wiki retrieval adapter (`ExternalKnowledgeRetrievalPort.UNAVAILABLE` in production today), and interactive Minecraft client GUI playtesting.
+### Final Observed Results (Automated Verification vs. Unverified Live Boundaries)
+- **Automated JUnit 5 + Build (`verifyJavaToolchain test build --rerun-tasks`)**: **`49` classes / `484/484` passed, `0` failures, `0` errors, `0` skipped** (`+4` targeted Wave 1 stabilization regression tests across `OpenAiCompatibleCloudProviderTest`, `ProtocolContractTest`, `JavaTurnRuntimePlanningTest`, and `AiDrivenPlanningCoreTest`; zero regressions).
+- **Production JAR Hygiene (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`)**: Pure Java 21 bytecode (`major=65`), `0` non-`com/aria/` classes, `0` gametest / test-fixture (`FakeExternalKnowledgeRetrievalPort`, `AiDrivenPlanningAcceptanceTest`, `d-planning`, `d-acceptance`) / Python / JS / secret files.
+- **Real Headless Minecraft GameTests (`runGameTestServer`)**: **`20/20` PASS** (`22` loaded mods; `0` `[Server thread/ERROR]` / `RuntimeDistCleaner` failures), including `j4AiDrivenOpenEndedMultiRoundToolLoopAndGoalLifecycle`.
+- **Root `STATUS.md` Diff vs `origin/main`**: **`0` lines** (`git diff origin/main -- STATUS.md` empty).
+- **Team D Compatibility**: `run_validation.sh --strict-stage2` **PASS**; `acceptance_runner.py evaluate` reports **`0` intake errors, `0` Critical Gate failures, `10/10` ZH/EN `EXACT_MATCH`, `0` non-`CONTRACT-ISSUE-01` mechanical errors**.
+- **Explicitly Unverified (Honest Boundary)**: Live paid cloud LLM inference quality & multi-round tool adherence (`ARIA_LLM_API_KEY` intentionally unset throughout), Team F's unmerged production web/wiki retrieval adapter (`ExternalKnowledgeRetrievalPort.UNAVAILABLE` in production today), and interactive Minecraft client GUI playtesting.

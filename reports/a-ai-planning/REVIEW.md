@@ -55,6 +55,25 @@ Four genuine integration issues were caught during Coordinator review and automa
 
 ---
 
-## 4. Sign-Off
+## 4. Wave 1 Stabilization Pass Review (`e57fdaf` -> PR #11 Ready)
 
-All automated verification gates (JUnit `480/480`, real MC 1.21.1 / NeoForge 21.1.268 GameTests `20/20`, clean production JAR hygiene audit, and Team D `1.0.0-run` backward compatibility) pass with zero failures and zero regressions. Ready for commit and push to `a-planning/ai-driven-planning` for PR review.
+Independent code review by `@qa-reviewer` and `@coordinator` verified both Tech Lead pre-merge blockers are cleanly resolved within the strict Wave 1 allowed file list:
+
+1. **[P1] Prompt Tool-Availability Mismatch Fixed (`PlanningTurnBundle.java`, `AdventurePlanningService.java`, `OpenAiCompatibleCloudProvider.java`)**:
+   - `PlanningTurnBundle` carries additive 27th component `boolean externalRetrievalAvailable`, preserves backward-compatible 20-arg & 26-arg constructors (defaulting `false`), adds `withExternalRetrievalAvailable(boolean)`, and preserves `this.externalRetrievalAvailable` across `withToolRoundResults(...)` and both `withVerifiedOutcome(...)` overloads.
+   - `AdventurePlanningService.planFromSnapshotInternal(...)` reads volatile `toolExecutorPort.isExternalRetrievalAvailable()` per turn so live toggling (including `McRegistrationHooks.setExternalKnowledgeRetrievalPort(...)`) takes effect immediately without restart.
+   - `OpenAiCompatibleCloudProvider.buildPlanningSystemPrompt(PlanningTurnBundle)` uses `PlanningToolRegistry.availableToolNames(externalAvailable)` and `PlanningToolRegistry.buildCompactPromptSchema(externalAvailable)` as the single source of truth; when `false`, external tool names (`lookup_mod_documentation`, `search_gameplay_knowledge`, `retrieve_public_guide`) are completely absent from the outbound prompt; `MAX_PLANNING_CONTEXT_BYTES = 12_288` and `MAX_REQUEST_BYTES = 65_536` are strictly preserved.
+   - Covered by 4 new targeted regression tests (`OpenAiCompatibleCloudProviderTest`, `ProtocolContractTest`, `JavaTurnRuntimePlanningTest` multi-round Round 1 -> Round 2 wire test, `AiDrivenPlanningCoreTest`).
+2. **[P2] Root `STATUS.md` Parity Restored**:
+   - Restored verbatim via `git checkout origin/main -- STATUS.md`; verified `git diff origin/main -- STATUS.md` is empty (`0` lines).
+3. **Non-Blocking Post-Inference Audit Notes (Out of Wave 1 Allowed File Scope)**:
+   - `PlanningOutputVerifier.java:842` (`withGoalActionAndMutation`) and `JavaTurnRuntime.java:831` (`recordMemoryMutationRejection`) construct post-inference `PlanningTurnBundle` instances via the 26-arg / 20-arg backward-compatible constructors (defaulting `externalRetrievalAvailable = false`). Because both run strictly *after* all model rounds complete, they have **zero impact** on Round 1–3 outbound system prompts; preserving the diagnostic flag on post-turn bundles can be cleaned up in a follow-up pass when those files are touched.
+4. **Verification Boundary Statement**:
+   - Automated verification (`484/484` JUnit tests including loopback HTTP mock multi-round tests, `20/20` headless NeoForge 1.21.1 GameTests across 22 live mods, clean Java 21 JAR hygiene audit, empty `STATUS.md` diff vs `origin/main`) **PASSES 100%**.
+   - Live paid cloud-model inference (`ARIA_LLM_API_KEY` intentionally unset) and interactive Minecraft client GUI playtesting remain **explicitly unverified** in this offline pass.
+
+---
+
+## 5. Sign-Off
+
+All automated verification gates (JUnit `484/484`, real headless MC 1.21.1 / NeoForge 21.1.268 GameTests `20/20`, clean production JAR hygiene audit, zero `STATUS.md` diff vs `origin/main`, and Team D `1.0.0-run` backward compatibility) pass with zero failures and zero regressions. Ready for PR #11 merge to `main` to unblock Wave 2 (Teams F, B, C, H).
