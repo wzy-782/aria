@@ -1,7 +1,9 @@
 package com.aria.companion.game;
 
 import com.aria.companion.protocol.AllowedActionType;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -17,23 +19,41 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.NeutralMob;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
+import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.animal.horse.AbstractHorse;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.entity.monster.piglin.Piglin;
+import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayer;
 
 /**
  * Native NeoForge 1.21.1 companion entity for Aria.
@@ -52,11 +72,28 @@ public final class AriaCompanionEntity extends PathfinderMob {
 
     private static final String TAG_OWNER_UUID = "OwnerUUID";
     private static final String TAG_MODE = "CompanionMode";
+    private static final double COMPANION_WIDTH = 0.6D;
+    private static final double COMPANION_HEIGHT = 1.8D;
+    private static final int[] LANDING_Y_OFFSETS = {0, 1, -1, 2};
+    private static final double BASE_ATTACK_DAMAGE = 5.0D;
+    private static final double FOLLOW_COMBAT_LEASH = 14.0D;
+    private static final double FOLLOW_COMBAT_LEASH_SQR = FOLLOW_COMBAT_LEASH * FOLLOW_COMBAT_LEASH;
+    private static final double FOLLOW_COMBAT_ENGAGE_OWNER_DIST_SQR =
+            (FOLLOW_COMBAT_LEASH + 2.0D) * (FOLLOW_COMBAT_LEASH + 2.0D);
+    private static final double IDLE_DEFENSE_RANGE = 8.0D;
+    private static final double IDLE_DEFENSE_RANGE_SQR = IDLE_DEFENSE_RANGE * IDLE_DEFENSE_RANGE;
+    private static final int RECENT_COMBAT_TICKS = 100;
+    private static final int MAX_ATTRIBUTION_DEPTH = 4;
 
     private long bubbleClearAtGameTime = 0L;
     private int lookAtOwnerUntilTick = 0;
+    private WeakReference<ServerPlayer> fakeOwnerRef = null;
 
-    public record SummonResult(AriaCompanionEntity companion, boolean newlySpawned) {}
+    public record SummonResult(AriaCompanionEntity companion, boolean newlySpawned, boolean safeSpotFound) {
+        public SummonResult(AriaCompanionEntity companion, boolean newlySpawned) {
+            this(companion, newlySpawned, companion != null);
+        }
+    }
 
     public AriaCompanionEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
@@ -70,7 +107,8 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 .add(Attributes.MAX_HEALTH, 40.0D)
                 .add(Attributes.MOVEMENT_SPEED, 0.32D)
                 .add(Attributes.FOLLOW_RANGE, 32.0D)
-                .add(Attributes.KNOCKBACK_RESISTANCE, 0.4D);
+                .add(Attributes.KNOCKBACK_RESISTANCE, 0.4D)
+                .add(Attributes.ATTACK_DAMAGE, BASE_ATTACK_DAMAGE);
     }
 
     @Override
@@ -84,10 +122,12 @@ public final class AriaCompanionEntity extends PathfinderMob {
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(1, new FollowOwnerGoal(this, 1.1D, 3.5F, 2.2F, 24.0F));
-        this.goalSelector.addGoal(2, new LookAtOwnerGoal(this, 10.0F));
-        this.goalSelector.addGoal(3, new LookAtPlayerGoal(this, Player.class, 8.0F));
-        this.goalSelector.addGoal(4, new SafeIdleGoal(this));
+        this.goalSelector.addGoal(1, new CompanionMeleeAttackGoal(this, 1.2D));
+        this.goalSelector.addGoal(2, new FollowOwnerGoal(this, 1.1D, 3.5F, 2.2F, 24.0F));
+        this.goalSelector.addGoal(3, new LookAtOwnerGoal(this, 10.0F));
+        this.goalSelector.addGoal(4, new LookAtPlayerGoal(this, Player.class, 8.0F));
+        this.goalSelector.addGoal(5, new SafeIdleGoal(this));
+        this.targetSelector.addGoal(1, new CompanionTargetGoal(this));
     }
 
     public Optional<UUID> getOwnerUuid() {
@@ -95,7 +135,12 @@ public final class AriaCompanionEntity extends PathfinderMob {
     }
 
     public void setOwnerUuid(UUID ownerUuid) {
-        this.entityData.set(DATA_OWNER_UUID, Optional.ofNullable(ownerUuid));
+        Optional<UUID> previous = getOwnerUuid();
+        Optional<UUID> next = Optional.ofNullable(ownerUuid);
+        this.entityData.set(DATA_OWNER_UUID, next);
+        if (!previous.equals(next)) {
+            this.fakeOwnerRef = null;
+        }
     }
 
     public AriaCompanionMode getCompanionMode() {
@@ -106,6 +151,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         AriaCompanionMode safe = mode == null ? AriaCompanionMode.IDLE : mode;
         this.entityData.set(DATA_MODE, safe.wireName());
         if (safe != AriaCompanionMode.FOLLOW) {
+            this.setTarget(null);
             this.getNavigation().stop();
         }
     }
@@ -135,15 +181,82 @@ public final class AriaCompanionEntity extends PathfinderMob {
         return this.tickCount < this.lookAtOwnerUntilTick;
     }
 
+    public void bindTestOwner(ServerPlayer player) {
+        if (player instanceof FakePlayer) {
+            setOwnerUuid(player.getUUID());
+            this.fakeOwnerRef = new WeakReference<>(player);
+        } else {
+            this.fakeOwnerRef = null;
+        }
+    }
+
+    public void clearFakeOwnerBinding(UUID ownerUuid) {
+        if (ownerUuid == null) {
+            this.fakeOwnerRef = null;
+            return;
+        }
+        WeakReference<ServerPlayer> ref = this.fakeOwnerRef;
+        if (ref == null) {
+            return;
+        }
+        ServerPlayer bound = ref.get();
+        if (bound == null
+                || ownerUuid.equals(bound.getUUID())
+                || getOwnerUuid().map(ownerUuid::equals).orElse(false)) {
+            this.fakeOwnerRef = null;
+        }
+    }
+
+    public static void clearFakeOwnerBinding(MinecraftServer server, UUID ownerUuid) {
+        if (server == null || ownerUuid == null) {
+            return;
+        }
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (entity instanceof AriaCompanionEntity companion) {
+                    companion.clearFakeOwnerBinding(ownerUuid);
+                }
+            }
+        }
+    }
+
+    private void bindFakeOwnerIfApplicable(ServerPlayer player) {
+        if (player instanceof FakePlayer && getOwnerUuid().map(player.getUUID()::equals).orElse(false)) {
+            this.fakeOwnerRef = new WeakReference<>(player);
+        }
+    }
+
     public ServerPlayer resolveOnlineOwner() {
         if (!(this.level() instanceof ServerLevel serverLevel)) {
             return null;
         }
         Optional<UUID> ownerId = getOwnerUuid();
         if (ownerId.isEmpty()) {
+            this.fakeOwnerRef = null;
             return null;
         }
-        return serverLevel.getServer().getPlayerList().getPlayer(ownerId.get());
+        UUID expectedOwner = ownerId.get();
+        ServerPlayer listed = serverLevel.getServer().getPlayerList().getPlayer(expectedOwner);
+        if (listed != null) {
+            return listed;
+        }
+        WeakReference<ServerPlayer> ref = this.fakeOwnerRef;
+        if (ref != null) {
+            ServerPlayer fakeOwner = ref.get();
+            if (!(fakeOwner instanceof FakePlayer)
+                    || fakeOwner.isRemoved()
+                    || !expectedOwner.equals(fakeOwner.getUUID())
+                    || !(fakeOwner.level() instanceof ServerLevel fakeLevel)
+                    || fakeLevel.getServer() != serverLevel.getServer()) {
+                this.fakeOwnerRef = null;
+                return null;
+            }
+            if (!fakeOwner.isAlive()) {
+                return null;
+            }
+            return fakeOwner;
+        }
+        return null;
     }
 
     @Override
@@ -186,6 +299,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
                     worldData.setCompanionUuid(serverPlayer.getUUID(), this.getUUID());
                 }
             }
+            bindFakeOwnerIfApplicable(serverPlayer);
             triggerLookAtPlayer(80);
             this.getLookControl().setLookAt(serverPlayer, 30.0F, 30.0F);
         }
@@ -202,8 +316,12 @@ public final class AriaCompanionEntity extends PathfinderMob {
             this.entityData.set(DATA_BUBBLE_TEXT, "");
             this.bubbleClearAtGameTime = 0L;
         }
+        if (this.getTarget() != null && !isCurrentTargetEngageable()) {
+            this.setTarget(null);
+            this.getNavigation().stop();
+        }
         if (this.tickCount % 40 == 0) {
-            if (this.getHealth() < this.getMaxHealth() && this.isAlive()) {
+            if (this.getHealth() < this.getMaxHealth() && this.isAlive() && resolveOnlineOwner() != null) {
                 this.heal(1.0F);
             }
             enforceDuplicateGuard();
@@ -231,12 +349,33 @@ public final class AriaCompanionEntity extends PathfinderMob {
     }
 
     @Override
+    public void setTarget(LivingEntity target) {
+        if (target != null
+                && (getCompanionMode() == AriaCompanionMode.STAY
+                        || isProtectedFromAttack(target, resolveOnlineOwner()))) {
+            super.setTarget(null);
+            return;
+        }
+        super.setTarget(target);
+    }
+
+    @Override
+    public boolean doHurtTarget(Entity target) {
+        if (isProtectedFromAttack(target, resolveOnlineOwner())) {
+            if (this.getTarget() == target) {
+                this.setTarget(null);
+            }
+            return false;
+        }
+        return super.doHurtTarget(target);
+    }
+
+    @Override
     public boolean hurt(DamageSource source, float amount) {
         if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
             return super.hurt(source, amount);
         }
-        Entity attacker = source.getEntity();
-        if (attacker != null && getOwnerUuid().map(owner -> owner.equals(attacker.getUUID())).orElse(false)) {
+        if (isOwnerAttributedDamage(source)) {
             return false;
         }
         if (source.is(DamageTypeTags.IS_FALL)
@@ -248,6 +387,274 @@ public final class AriaCompanionEntity extends PathfinderMob {
             return false;
         }
         return super.hurt(source, Math.min(amount, 4.0F));
+    }
+
+    @Override
+    public boolean addEffect(MobEffectInstance effectInstance, Entity source) {
+        if (shouldRejectEffect(effectInstance, source)) {
+            return false;
+        }
+        return super.addEffect(effectInstance, source);
+    }
+
+    public boolean shouldRejectEffect(MobEffectInstance effectInstance, Entity source) {
+        if (effectInstance == null || source == null) {
+            return false;
+        }
+        if (effectInstance.getEffect().value().getCategory() != MobEffectCategory.HARMFUL) {
+            return false;
+        }
+        return isOwnerAttributedEntity(source);
+    }
+
+    public boolean isOwnerAttributedDamage(DamageSource source) {
+        if (source == null) {
+            return false;
+        }
+        return isOwnerAttributedEntity(source.getEntity())
+                || isOwnerAttributedEntity(source.getDirectEntity());
+    }
+
+    public boolean isOwnerAttributedEntity(Entity entity) {
+        return isOwnerAttributedEntity(entity, 0);
+    }
+
+    private boolean isOwnerAttributedEntity(Entity entity, int depth) {
+        if (entity == null || depth > MAX_ATTRIBUTION_DEPTH) {
+            return false;
+        }
+        Optional<UUID> ownerIdOpt = getOwnerUuid();
+        if (ownerIdOpt.isEmpty()) {
+            return false;
+        }
+        UUID ownerId = ownerIdOpt.get();
+        if (ownerId.equals(entity.getUUID())) {
+            return true;
+        }
+        if (entity instanceof OwnableEntity ownable && ownerId.equals(ownable.getOwnerUUID())) {
+            return true;
+        }
+        if (entity instanceof AbstractHorse horse && horse.isTamed() && ownerId.equals(horse.getOwnerUUID())) {
+            return true;
+        }
+        if (entity instanceof TraceableEntity traceable) {
+            Entity tracedOwner = traceable.getOwner();
+            if (tracedOwner != null && tracedOwner != entity) {
+                return isOwnerAttributedEntity(tracedOwner, depth + 1);
+            }
+        }
+        return false;
+    }
+
+    public boolean isProtectedFromAttack(Entity target, ServerPlayer owner) {
+        if (target == null || target == this) {
+            return true;
+        }
+        if (target instanceof Player || target instanceof AriaCompanionEntity || target instanceof AbstractVillager) {
+            return true;
+        }
+        if (target instanceof OwnableEntity ownable && ownable.getOwnerUUID() != null) {
+            return true;
+        }
+        if (target instanceof AbstractHorse horse && horse.isTamed()) {
+            return true;
+        }
+        if (target instanceof IronGolem golem && golem.isPlayerCreated()) {
+            return true;
+        }
+        if (!(target instanceof Mob mob)) {
+            return true;
+        }
+        if (!(target instanceof Enemy) && !(target instanceof NeutralMob)) {
+            return true;
+        }
+        if (target instanceof NeutralMob neutral) {
+            UUID angerTarget = neutral.getPersistentAngerTarget();
+            boolean angryAtProtected = neutral.isAngry()
+                    && (this.getUUID().equals(angerTarget)
+                            || (owner != null && owner.getUUID().equals(angerTarget))
+                            || neutral.isAngryAtAllPlayers(this.level()));
+            if (!angryAtProtected && !isActivelyHostileToProtected(mob, owner)) {
+                return true;
+            }
+        }
+        if (target instanceof Piglin && !isActivelyHostileToProtected(mob, owner)) {
+            return true;
+        }
+        if (target instanceof Spider spider
+                && spider.getLightLevelDependentMagicValue() >= 0.5F
+                && !isActivelyHostileToProtected(mob, owner)) {
+            return true;
+        }
+        return false;
+    }
+
+    private boolean isActivelyHostileToProtected(Mob mob, ServerPlayer owner) {
+        LivingEntity mobTarget = mob.getTarget();
+        if (mobTarget == this || (owner != null && mobTarget == owner)) {
+            return true;
+        }
+        if (this.getLastHurtByMob() == mob && isRecentHurt(this.tickCount, this.getLastHurtByMobTimestamp())) {
+            return true;
+        }
+        return owner != null
+                && owner.getLastHurtByMob() == mob
+                && isRecentHurt(owner.tickCount, owner.getLastHurtByMobTimestamp());
+    }
+
+    private boolean isValidHostileTarget(LivingEntity candidate, ServerPlayer owner) {
+        if (!(candidate instanceof Mob mob)) {
+            return false;
+        }
+        if (!mob.isAlive() || mob.isRemoved() || mob.isInvulnerable() || mob.level() != this.level()) {
+            return false;
+        }
+        return !isProtectedFromAttack(mob, owner);
+    }
+
+    private boolean isWithinFollowLeash(LivingEntity candidate, ServerPlayer owner) {
+        return candidate.level() == owner.level() && candidate.distanceToSqr(owner) <= FOLLOW_COMBAT_LEASH_SQR;
+    }
+
+    private boolean isWithinIdleDefenseRange(LivingEntity candidate) {
+        return candidate.level() == this.level() && candidate.distanceToSqr(this) <= IDLE_DEFENSE_RANGE_SQR;
+    }
+
+    private boolean isTargetingEntity(Mob mob, LivingEntity victim) {
+        if (victim == null) {
+            return false;
+        }
+        if (mob.getTarget() == victim) {
+            return true;
+        }
+        return mob instanceof NeutralMob neutral
+                && neutral.isAngry()
+                && victim.getUUID().equals(neutral.getPersistentAngerTarget());
+    }
+
+    private boolean isDirectThreatToCompanion(LivingEntity candidate) {
+        if (candidate instanceof Mob mob && isTargetingEntity(mob, this)) {
+            return true;
+        }
+        return this.getLastHurtByMob() == candidate
+                && isRecentHurt(this.tickCount, this.getLastHurtByMobTimestamp());
+    }
+
+    private static boolean isRecentHurt(int currentTick, int hurtTimestamp) {
+        int elapsed = currentTick - hurtTimestamp;
+        return elapsed >= 0 && elapsed <= RECENT_COMBAT_TICKS;
+    }
+
+    boolean isCurrentTargetEngageable() {
+        AriaCompanionMode mode = getCompanionMode();
+        if (mode == AriaCompanionMode.STAY) {
+            return false;
+        }
+        LivingEntity target = this.getTarget();
+        if (target == null) {
+            return false;
+        }
+        ServerPlayer owner = resolveOnlineOwner();
+        if (owner == null || !owner.isAlive()) {
+            return false;
+        }
+        if (!isValidHostileTarget(target, owner)) {
+            return false;
+        }
+        if (mode == AriaCompanionMode.FOLLOW) {
+            if (owner.isSpectator() || owner.level() != this.level()) {
+                return false;
+            }
+            return isWithinFollowLeash(target, owner)
+                    && this.distanceToSqr(owner) <= FOLLOW_COMBAT_ENGAGE_OWNER_DIST_SQR;
+        }
+        return isWithinIdleDefenseRange(target) && isDirectThreatToCompanion(target);
+    }
+
+    LivingEntity selectCombatTarget() {
+        AriaCompanionMode mode = getCompanionMode();
+        if (mode == AriaCompanionMode.STAY || !(this.level() instanceof ServerLevel serverLevel)) {
+            return null;
+        }
+        ServerPlayer owner = resolveOnlineOwner();
+        if (owner == null || !owner.isAlive()) {
+            return null;
+        }
+        if (mode == AriaCompanionMode.FOLLOW) {
+            if (owner.isSpectator()
+                    || owner.level() != serverLevel
+                    || this.distanceToSqr(owner) > FOLLOW_COMBAT_ENGAGE_OWNER_DIST_SQR) {
+                return null;
+            }
+            // 1. Mobs actively targeting owner within the 14-block leash.
+            AABB leashBox = owner.getBoundingBox().inflate(FOLLOW_COMBAT_LEASH);
+            List<Mob> targetingOwner = serverLevel.getEntitiesOfClass(
+                    Mob.class,
+                    leashBox,
+                    mob -> isTargetingEntity(mob, owner)
+                            && isValidHostileTarget(mob, owner)
+                            && isWithinFollowLeash(mob, owner));
+            if (!targetingOwner.isEmpty()) {
+                targetingOwner.sort(Comparator.comparingDouble(mob -> mob.distanceToSqr(owner)));
+                return targetingOwner.get(0);
+            }
+            // 2. Mob that recently hurt owner (<= 100 ticks).
+            LivingEntity ownerHurtBy = owner.getLastHurtByMob();
+            if (ownerHurtBy != null
+                    && isRecentHurt(owner.tickCount, owner.getLastHurtByMobTimestamp())
+                    && isValidHostileTarget(ownerHurtBy, owner)
+                    && isWithinFollowLeash(ownerHurtBy, owner)) {
+                return ownerHurtBy;
+            }
+            // 3. Enemy mob that owner recently attacked (<= 100 ticks), excluding calm neutrals & protected allies.
+            LivingEntity ownerAttacked = owner.getLastHurtMob();
+            if (ownerAttacked instanceof Enemy
+                    && isRecentHurt(owner.tickCount, owner.getLastHurtMobTimestamp())
+                    && isValidHostileTarget(ownerAttacked, owner)
+                    && isWithinFollowLeash(ownerAttacked, owner)) {
+                return ownerAttacked;
+            }
+            // 4. Self-defense against mobs that recently hurt or are actively targeting companion.
+            LivingEntity selfHurtBy = this.getLastHurtByMob();
+            if (selfHurtBy != null
+                    && isRecentHurt(this.tickCount, this.getLastHurtByMobTimestamp())
+                    && isValidHostileTarget(selfHurtBy, owner)
+                    && isWithinFollowLeash(selfHurtBy, owner)) {
+                return selfHurtBy;
+            }
+            List<Mob> targetingSelf = serverLevel.getEntitiesOfClass(
+                    Mob.class,
+                    leashBox,
+                    mob -> isTargetingEntity(mob, this)
+                            && isValidHostileTarget(mob, owner)
+                            && isWithinFollowLeash(mob, owner));
+            if (!targetingSelf.isEmpty()) {
+                targetingSelf.sort(Comparator.comparingDouble(this::distanceToSqr));
+                return targetingSelf.get(0);
+            }
+            return null;
+        }
+
+        // IDLE: defensive-only against direct hostile attackers within 8.0 blocks.
+        LivingEntity selfHurtBy = this.getLastHurtByMob();
+        if (selfHurtBy != null
+                && isRecentHurt(this.tickCount, this.getLastHurtByMobTimestamp())
+                && isValidHostileTarget(selfHurtBy, owner)
+                && isWithinIdleDefenseRange(selfHurtBy)) {
+            return selfHurtBy;
+        }
+        AABB defenseBox = this.getBoundingBox().inflate(IDLE_DEFENSE_RANGE);
+        List<Mob> targetingSelf = serverLevel.getEntitiesOfClass(
+                Mob.class,
+                defenseBox,
+                mob -> isTargetingEntity(mob, this)
+                        && isValidHostileTarget(mob, owner)
+                        && isWithinIdleDefenseRange(mob));
+        if (!targetingSelf.isEmpty()) {
+            targetingSelf.sort(Comparator.comparingDouble(this::distanceToSqr));
+            return targetingSelf.get(0);
+        }
+        return null;
     }
 
     @Override
@@ -293,25 +700,43 @@ public final class AriaCompanionEntity extends PathfinderMob {
     }
 
     public static SummonResult summonOrRecall(ServerPlayer player) {
+        if (player == null) {
+            return new SummonResult(null, false, false);
+        }
         ServerLevel targetLevel = player.serverLevel();
         MinecraftServer server = targetLevel.getServer();
         AriaWorldData worldData = AriaWorldData.get(server);
         UUID ownerUuid = player.getUUID();
         AriaCompanionMode persistedMode = worldData.getCompanionMode(ownerUuid);
-        Vec3 safePos = findSafePositionNear(targetLevel, player);
+        Optional<Vec3> safePosOpt = findSafePositionNearSafe(targetLevel, player);
 
         Optional<AriaCompanionEntity> existingOpt = findOrDeduplicateCompanion(server, ownerUuid);
+        if (safePosOpt.isEmpty()) {
+            // Never teleport an existing companion into danger or force-spawn a new one at an unsafe position.
+            existingOpt.ifPresent(existing -> existing.bindFakeOwnerIfApplicable(player));
+            return new SummonResult(existingOpt.orElse(null), false, false);
+        }
+        Vec3 safePos = safePosOpt.get();
+
         if (existingOpt.isPresent()) {
             AriaCompanionEntity existing = existingOpt.get();
             UUID entityId = existing.getUUID();
-            existing.teleportTo(targetLevel, safePos.x, safePos.y, safePos.z, Set.of(), player.getYRot() + 180.0F, 0.0F);
+            boolean movedOk = existing.teleportTo(
+                    targetLevel, safePos.x, safePos.y, safePos.z, Set.of(), player.getYRot() + 180.0F, 0.0F);
+            if (!movedOk) {
+                existing.bindFakeOwnerIfApplicable(player);
+                return new SummonResult(existing, false, false);
+            }
             Entity moved = targetLevel.getEntity(entityId);
             AriaCompanionEntity active = (moved instanceof AriaCompanionEntity c) ? c : existing;
             active.setOwnerUuid(ownerUuid);
+            active.bindFakeOwnerIfApplicable(player);
             active.setCompanionMode(persistedMode);
+            active.getNavigation().stop();
+            active.resetFallDistance();
             active.triggerLookAtPlayer(80);
             worldData.setCompanionUuid(ownerUuid, active.getUUID());
-            return new SummonResult(active, false);
+            return new SummonResult(active, false, true);
         }
 
         AriaCompanionEntity spawned = AriaEntities.ARIA_COMPANION.get().create(targetLevel);
@@ -320,6 +745,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         }
         spawned.moveTo(safePos.x, safePos.y, safePos.z, player.getYRot() + 180.0F, 0.0F);
         spawned.setOwnerUuid(ownerUuid);
+        spawned.bindFakeOwnerIfApplicable(player);
         spawned.setCustomName(Component.literal(DEFAULT_NAME));
         spawned.setCustomNameVisible(true);
         spawned.setPersistenceRequired();
@@ -327,7 +753,53 @@ public final class AriaCompanionEntity extends PathfinderMob {
         spawned.triggerLookAtPlayer(80);
         targetLevel.addFreshEntity(spawned);
         worldData.setCompanionUuid(ownerUuid, spawned.getUUID());
-        return new SummonResult(spawned, true);
+        return new SummonResult(spawned, true, true);
+    }
+
+    /**
+     * Safely relocates an already-loaded, surviving companion to a safe landing spot near {@code player},
+     * preserving original UUID, remaining health, and companion mode.
+     * Never clones/spawns a replacement entity when unloaded or dead, and never force-loads chunks.
+     */
+    public static SummonResult relocateSurvivingCompanion(ServerPlayer player) {
+        if (player == null) {
+            return new SummonResult(null, false, false);
+        }
+        ServerLevel targetLevel = player.serverLevel();
+        MinecraftServer server = targetLevel.getServer();
+        UUID ownerUuid = player.getUUID();
+
+        Optional<AriaCompanionEntity> existingOpt = findOrDeduplicateCompanion(server, ownerUuid);
+        if (existingOpt.isEmpty()) {
+            return new SummonResult(null, false, false);
+        }
+
+        AriaCompanionEntity existing = existingOpt.get();
+        existing.bindFakeOwnerIfApplicable(player);
+
+        Optional<Vec3> safePosOpt = findSafePositionNearSafe(targetLevel, player);
+        if (safePosOpt.isEmpty()) {
+            return new SummonResult(existing, false, false);
+        }
+
+        Vec3 safePos = safePosOpt.get();
+        UUID entityId = existing.getUUID();
+        AriaCompanionMode preservedMode = existing.getCompanionMode();
+        boolean movedOk = existing.teleportTo(
+                targetLevel, safePos.x, safePos.y, safePos.z, Set.of(), player.getYRot() + 180.0F, 0.0F);
+        if (!movedOk) {
+            return new SummonResult(existing, false, false);
+        }
+        Entity moved = targetLevel.getEntity(entityId);
+        AriaCompanionEntity active = (moved instanceof AriaCompanionEntity c) ? c : existing;
+        active.setOwnerUuid(ownerUuid);
+        active.bindFakeOwnerIfApplicable(player);
+        active.setCompanionMode(preservedMode);
+        active.getNavigation().stop();
+        active.resetFallDistance();
+        active.triggerLookAtPlayer(80);
+        AriaWorldData.get(server).setCompanionUuid(ownerUuid, active.getUUID());
+        return new SummonResult(active, false, true);
     }
 
     public static boolean applyAction(ServerPlayer player, AllowedActionType action) {
@@ -349,6 +821,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         }
 
         AriaCompanionEntity companion = companionOpt.get();
+        companion.bindFakeOwnerIfApplicable(player);
         return switch (action) {
             case FOLLOW -> {
                 companion.setCompanionMode(AriaCompanionMode.FOLLOW);
@@ -372,56 +845,184 @@ public final class AriaCompanionEntity extends PathfinderMob {
         };
     }
 
-    public static Vec3 findSafePositionNear(ServerLevel level, ServerPlayer player) {
+    public static Optional<Vec3> findSafePositionNearSafe(ServerLevel level, ServerPlayer player) {
+        if (level == null || player == null) {
+            return Optional.empty();
+        }
         BlockPos origin = player.blockPosition();
         Vec3 look = player.getLookAngle();
-        double dx = look.x;
-        double dz = look.z;
-        double horizLen = Math.hypot(dx, dz);
-        int fwdX = horizLen > 0.01D ? (int) Math.round((dx / horizLen) * 2.0D) : 2;
-        int fwdZ = horizLen > 0.01D ? (int) Math.round((dz / horizLen) * 2.0D) : 0;
-
-        int[][] offsets = {
-            {fwdX, fwdZ},
-            {fwdX - 1, fwdZ},
-            {fwdX + 1, fwdZ},
-            {fwdX, fwdZ - 1},
-            {fwdX, fwdZ + 1},
-            {2, 0},
-            {-2, 0},
-            {0, 2},
-            {0, -2},
-            {1, 1},
-            {-1, 1},
-            {1, -1},
-            {-1, -1}
-        };
-
+        List<int[]> offsets = buildSafeLandingOffsets(look.x, look.z);
         for (int[] offset : offsets) {
-            for (int dy : new int[] {0, 1, -1, 2}) {
+            for (int dy : LANDING_Y_OFFSETS) {
                 BlockPos candidate = origin.offset(offset[0], dy, offset[1]);
                 if (isSafeStandPos(level, candidate)) {
-                    return new Vec3(candidate.getX() + 0.5D, candidate.getY(), candidate.getZ() + 0.5D);
+                    return Optional.of(new Vec3(candidate.getX() + 0.5D, candidate.getY(), candidate.getZ() + 0.5D));
                 }
             }
         }
-        return player.position();
+        return Optional.empty();
+    }
+
+    /**
+     * Compatibility wrapper delegating to {@link #findSafePositionNearSafe(ServerLevel, ServerPlayer)}.
+     * Returns {@code null} instead of falling back to an unsafe {@code player.position()}.
+     */
+    public static Vec3 findSafePositionNear(ServerLevel level, ServerPlayer player) {
+        return findSafePositionNearSafe(level, player).orElse(null);
+    }
+
+    /**
+     * Builds deterministic horizontal candidate offsets within Chebyshev radius 2 (excluding {0, 0}),
+     * prioritizing flanks and rear-flanks while pushing crosshair-center positions to last resort.
+     */
+    static List<int[]> buildSafeLandingOffsets(double lookX, double lookZ) {
+        double fx = Double.isFinite(lookX) ? lookX : 0.0D;
+        double fz = Double.isFinite(lookZ) ? lookZ : 0.0D;
+        double horizLen = Math.hypot(fx, fz);
+        if (horizLen > 0.01D) {
+            fx /= horizLen;
+            fz /= horizLen;
+        } else {
+            fx = 1.0D;
+            fz = 0.0D;
+        }
+
+        record RankedOffset(int dx, int dz, int tier, double primaryMetric, double cosAngle) {}
+        List<RankedOffset> ranked = new ArrayList<>(24);
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                double dist = Math.hypot(dx, dz);
+                double cosAngle = (dx * fx + dz * fz) / dist;
+                int tier;
+                double primaryMetric;
+                if (cosAngle <= 0.15D && cosAngle >= -0.90D) {
+                    tier = 0;
+                    primaryMetric = Math.abs(dist - 2.0D);
+                } else if (cosAngle < -0.90D) {
+                    tier = 1;
+                    primaryMetric = Math.abs(dist - 2.0D);
+                } else if (cosAngle < 0.85D) {
+                    tier = 2;
+                    primaryMetric = cosAngle;
+                } else {
+                    tier = 3;
+                    primaryMetric = cosAngle;
+                }
+                ranked.add(new RankedOffset(dx, dz, tier, primaryMetric, cosAngle));
+            }
+        }
+
+        ranked.sort(Comparator.comparingInt(RankedOffset::tier)
+                .thenComparingDouble(RankedOffset::primaryMetric)
+                .thenComparingDouble(RankedOffset::cosAngle)
+                .thenComparingInt(o -> Math.abs(o.dx()) + Math.abs(o.dz()))
+                .thenComparingInt(RankedOffset::dx)
+                .thenComparingInt(RankedOffset::dz));
+
+        List<int[]> result = new ArrayList<>(ranked.size());
+        for (RankedOffset item : ranked) {
+            result.add(new int[] {item.dx(), item.dz()});
+        }
+        return result;
     }
 
     public static boolean isSafeStandPos(ServerLevel level, BlockPos pos) {
+        if (level == null || pos == null) {
+            return false;
+        }
         BlockPos below = pos.below();
         BlockPos above = pos.above();
+        if (!level.isInWorldBounds(below)
+                || !level.isInWorldBounds(pos)
+                || !level.isInWorldBounds(above)) {
+            return false;
+        }
+        if (!level.isLoaded(below) || !level.isLoaded(pos) || !level.isLoaded(above)) {
+            return false;
+        }
         BlockState belowState = level.getBlockState(below);
         BlockState feetState = level.getBlockState(pos);
         BlockState headState = level.getBlockState(above);
+        if (isHazardousFloorBlock(belowState)) {
+            return false;
+        }
         if (!belowState.isFaceSturdy(level, below, Direction.UP)) {
+            return false;
+        }
+        if (isHazardousOccupancyBlock(feetState) || isHazardousOccupancyBlock(headState)) {
             return false;
         }
         if (!feetState.getFluidState().isEmpty() || !headState.getFluidState().isEmpty()) {
             return false;
         }
-        return feetState.getCollisionShape(level, pos).isEmpty()
-                && headState.getCollisionShape(level, above).isEmpty();
+        if (!feetState.getCollisionShape(level, pos).isEmpty()
+                || !headState.getCollisionShape(level, above).isEmpty()) {
+            return false;
+        }
+        return level.noCollision(companionStandingBox(pos));
+    }
+
+    static AABB companionStandingBox(BlockPos pos) {
+        double cx = pos.getX() + 0.5D;
+        double cz = pos.getZ() + 0.5D;
+        double halfWidth = COMPANION_WIDTH * 0.5D;
+        return new AABB(
+                cx - halfWidth,
+                pos.getY(),
+                cz - halfWidth,
+                cx + halfWidth,
+                pos.getY() + COMPANION_HEIGHT,
+                cz + halfWidth);
+    }
+
+    static boolean isHazardousFloorBlock(BlockState state) {
+        if (state == null) {
+            return true;
+        }
+        return state.is(Blocks.MAGMA_BLOCK)
+                || state.is(Blocks.CAMPFIRE)
+                || state.is(Blocks.SOUL_CAMPFIRE)
+                || state.is(BlockTags.CAMPFIRES)
+                || state.is(Blocks.FIRE)
+                || state.is(Blocks.SOUL_FIRE)
+                || state.is(BlockTags.FIRE)
+                || state.is(Blocks.CACTUS)
+                || state.is(Blocks.POINTED_DRIPSTONE)
+                || state.is(Blocks.WITHER_ROSE)
+                || state.is(Blocks.POWDER_SNOW)
+                || state.is(Blocks.SWEET_BERRY_BUSH)
+                || state.is(Blocks.NETHER_PORTAL)
+                || state.is(Blocks.END_PORTAL)
+                || state.is(Blocks.END_GATEWAY)
+                || state.is(BlockTags.PORTALS)
+                || state.is(Blocks.LAVA)
+                || state.getFluidState().is(FluidTags.LAVA);
+    }
+
+    static boolean isHazardousOccupancyBlock(BlockState state) {
+        if (state == null) {
+            return true;
+        }
+        return state.is(Blocks.FIRE)
+                || state.is(Blocks.SOUL_FIRE)
+                || state.is(BlockTags.FIRE)
+                || state.is(Blocks.CAMPFIRE)
+                || state.is(Blocks.SOUL_CAMPFIRE)
+                || state.is(BlockTags.CAMPFIRES)
+                || state.is(Blocks.WITHER_ROSE)
+                || state.is(Blocks.POWDER_SNOW)
+                || state.is(Blocks.SWEET_BERRY_BUSH)
+                || state.is(Blocks.CACTUS)
+                || state.is(Blocks.POINTED_DRIPSTONE)
+                || state.is(Blocks.NETHER_PORTAL)
+                || state.is(Blocks.END_PORTAL)
+                || state.is(Blocks.END_GATEWAY)
+                || state.is(BlockTags.PORTALS)
+                || state.is(Blocks.COBWEB)
+                || state.is(Blocks.MAGMA_BLOCK);
     }
 
     private static Entity findEntityAcrossLevels(MinecraftServer server, UUID entityUuid) {
@@ -432,6 +1033,121 @@ public final class AriaCompanionEntity extends PathfinderMob {
             }
         }
         return null;
+    }
+
+    private static final class CompanionTargetGoal extends Goal {
+        private final AriaCompanionEntity companion;
+        private LivingEntity pendingTarget;
+
+        CompanionTargetGoal(AriaCompanionEntity companion) {
+            this.companion = companion;
+            this.setFlags(EnumSet.of(Flag.TARGET));
+        }
+
+        @Override
+        public boolean canUse() {
+            if (companion.getCompanionMode() == AriaCompanionMode.STAY) {
+                return false;
+            }
+            if (companion.isCurrentTargetEngageable()) {
+                return false;
+            }
+            LivingEntity selected = companion.selectCombatTarget();
+            if (selected == null) {
+                return false;
+            }
+            this.pendingTarget = selected;
+            return true;
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return companion.isCurrentTargetEngageable();
+        }
+
+        @Override
+        public void start() {
+            companion.setTarget(this.pendingTarget);
+            this.pendingTarget = null;
+        }
+
+        @Override
+        public void stop() {
+            this.pendingTarget = null;
+            if (!companion.isCurrentTargetEngageable()) {
+                companion.setTarget(null);
+            }
+        }
+    }
+
+    private static final class CompanionMeleeAttackGoal extends Goal {
+        private static final int ATTACK_INTERVAL_TICKS = 20;
+        private static final int PATH_RECALC_TICKS = 6;
+
+        private final AriaCompanionEntity companion;
+        private final double speedModifier;
+        private int recalcCooldown;
+        private int attackCooldown;
+
+        CompanionMeleeAttackGoal(AriaCompanionEntity companion, double speedModifier) {
+            this.companion = companion;
+            this.speedModifier = speedModifier;
+            this.setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+        }
+
+        @Override
+        public boolean requiresUpdateEveryTick() {
+            return true;
+        }
+
+        @Override
+        public boolean canUse() {
+            return companion.isCurrentTargetEngageable();
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return companion.isCurrentTargetEngageable();
+        }
+
+        @Override
+        public void start() {
+            companion.setAggressive(true);
+            this.recalcCooldown = 0;
+            this.attackCooldown = 0;
+        }
+
+        @Override
+        public void stop() {
+            companion.setAggressive(false);
+            companion.getNavigation().stop();
+            if (!companion.isCurrentTargetEngageable()) {
+                companion.setTarget(null);
+            }
+        }
+
+        @Override
+        public void tick() {
+            LivingEntity target = companion.getTarget();
+            if (target == null || !companion.isCurrentTargetEngageable()) {
+                companion.setTarget(null);
+                companion.getNavigation().stop();
+                return;
+            }
+            companion.getLookControl().setLookAt(target, 30.0F, 30.0F);
+            if (--this.recalcCooldown <= 0) {
+                this.recalcCooldown = PATH_RECALC_TICKS;
+                companion.getNavigation().moveTo(target, this.speedModifier);
+            }
+            this.attackCooldown = Math.max(this.attackCooldown - 1, 0);
+            if (this.attackCooldown == 0
+                    && companion.isWithinMeleeAttackRange(target)
+                    && companion.getSensing().hasLineOfSight(target)) {
+                this.attackCooldown = ATTACK_INTERVAL_TICKS;
+                companion.swing(InteractionHand.MAIN_HAND);
+                companion.doHurtTarget(target);
+            }
+        }
     }
 
     private static final class FollowOwnerGoal extends Goal {
@@ -481,7 +1197,11 @@ public final class AriaCompanionEntity extends PathfinderMob {
             if (companion.getCompanionMode() != AriaCompanionMode.FOLLOW) {
                 return false;
             }
-            if (owner == null || !owner.isAlive() || owner.isSpectator() || owner.level() != companion.level()) {
+            if (owner == null
+                    || owner != companion.resolveOnlineOwner()
+                    || !owner.isAlive()
+                    || owner.isSpectator()
+                    || owner.level() != companion.level()) {
                 return false;
             }
             return companion.distanceToSqr(owner) > (double) (stopDistance * stopDistance);
@@ -512,8 +1232,11 @@ public final class AriaCompanionEntity extends PathfinderMob {
             if (distSqr >= (double) (teleportDistance * teleportDistance)
                     && owner.onGround()
                     && companion.level() instanceof ServerLevel serverLevel) {
-                Vec3 safe = findSafePositionNear(serverLevel, owner);
-                companion.teleportTo(safe.x, safe.y, safe.z);
+                Optional<Vec3> safeOpt = findSafePositionNearSafe(serverLevel, owner);
+                if (safeOpt.isPresent()) {
+                    Vec3 safe = safeOpt.get();
+                    companion.teleportTo(safe.x, safe.y, safe.z);
+                }
                 companion.getNavigation().stop();
                 return;
             }
@@ -551,7 +1274,10 @@ public final class AriaCompanionEntity extends PathfinderMob {
 
         @Override
         public boolean canContinueToUse() {
-            if (owner == null || !owner.isAlive() || owner.level() != companion.level()) {
+            if (owner == null
+                    || owner != companion.resolveOnlineOwner()
+                    || !owner.isAlive()
+                    || owner.level() != companion.level()) {
                 return false;
             }
             double maxSq = (double) (maxDistance * maxDistance);

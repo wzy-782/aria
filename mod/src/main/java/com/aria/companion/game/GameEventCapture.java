@@ -213,6 +213,7 @@ public final class GameEventCapture {
         gameEventBus.addListener(this::onPlayerLoggedIn);
         gameEventBus.addListener(this::onPlayerLoggedOut);
         gameEventBus.addListener(this::onPlayerChangedDimension);
+        gameEventBus.addListener(this::onPlayerRespawn);
         gameEventBus.addListener(this::onItemPickupPost);
         gameEventBus.addListener(this::onLivingDeath);
         gameEventBus.addListener(this::onContainerOpen);
@@ -406,7 +407,12 @@ public final class GameEventCapture {
             existing.get().setCompanionMode(worldData.getCompanionMode(player.getUUID()));
         } else if (worldData.getCompanionUuid(player.getUUID()).isEmpty()) {
             try {
-                AriaCompanionEntity.summonOrRecall(player);
+                AriaCompanionEntity.SummonResult result = AriaCompanionEntity.summonOrRecall(player);
+                if (!result.safeSpotFound()) {
+                    LOGGER.info(
+                            "Initial Aria summon deferred: no safe landing spot near player {}",
+                            player.getGameProfile().getName());
+                }
             } catch (Exception ex) {
                 LOGGER.warn("Initial safe Aria summon skipped: {}", ex.getMessage());
             }
@@ -443,6 +449,10 @@ public final class GameEventCapture {
                 // Safe cleanup.
             }
         }
+        MinecraftServer server = player.serverLevel() != null ? player.serverLevel().getServer() : this.activeServer;
+        if (server != null) {
+            AriaCompanionEntity.clearFakeOwnerBinding(server, player.getUUID());
+        }
     }
 
     private void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
@@ -450,38 +460,60 @@ public final class GameEventCapture {
             return;
         }
         SessionContext session = playerSessions.get(player.getUUID());
-        if (session == null) {
-            return;
-        }
-        String fromDim = event.getFrom().location().toString();
-        String toDim = event.getTo().location().toString();
-        long now = System.currentTimeMillis();
+        if (session != null) {
+            String fromDim = event.getFrom().location().toString();
+            String toDim = event.getTo().location().toString();
+            long now = System.currentTimeMillis();
 
-        if (!bridgeService.isNativeJavaMode()) {
-            AriaProtocolModels.GameEvent evt = newBaseEvent(player, session, now);
-            evt.eventType = "dimension_change";
-            evt.dedupKey = "dim:" + fromDim + "->" + toDim + ":" + (now / 5_000L);
-            evt.summary = "Changed dimension from " + fromDim + " to " + toDim;
-            evt.importance = "medium";
-            evt.untrusted = false;
-            evt.payload.put("from_dimension", fromDim);
-            evt.payload.put("to_dimension", toDim);
-            bridgeService.enqueueEvent(evt);
-        }
-        recordRecentChange(player.getUUID(), "entered " + toDim);
-        ExplorationObservationRecorder expRecorder = this.explorationRecorder;
-        if (expRecorder != null) {
-            try {
-                expRecorder.recordCurrentPlayerArea(player, session);
-            } catch (Throwable ex) {
-                LOGGER.debug("Exploration dimension capture skipped: {}", ex.getMessage());
+            if (!bridgeService.isNativeJavaMode()) {
+                AriaProtocolModels.GameEvent evt = newBaseEvent(player, session, now);
+                evt.eventType = "dimension_change";
+                evt.dedupKey = "dim:" + fromDim + "->" + toDim + ":" + (now / 5_000L);
+                evt.summary = "Changed dimension from " + fromDim + " to " + toDim;
+                evt.importance = "medium";
+                evt.untrusted = false;
+                evt.payload.put("from_dimension", fromDim);
+                evt.payload.put("to_dimension", toDim);
+                bridgeService.enqueueEvent(evt);
+            }
+            recordRecentChange(player.getUUID(), "entered " + toDim);
+            ExplorationObservationRecorder expRecorder = this.explorationRecorder;
+            if (expRecorder != null) {
+                try {
+                    expRecorder.recordCurrentPlayerArea(player, session);
+                } catch (Throwable ex) {
+                    LOGGER.debug("Exploration dimension capture skipped: {}", ex.getMessage());
+                }
             }
         }
 
         MinecraftServer server = player.serverLevel().getServer();
+        if (server == null) {
+            return;
+        }
         AriaWorldData worldData = AriaWorldData.get(server);
         if (worldData.getCompanionMode(player.getUUID()) == AriaCompanionMode.FOLLOW) {
-            AriaCompanionEntity.summonOrRecall(player);
+            AriaCompanionEntity.SummonResult result = AriaCompanionEntity.relocateSurvivingCompanion(player);
+            if (result.companion() != null && !result.safeSpotFound()) {
+                player.sendSystemMessage(Component.translatable("message.aria.no_safe_landing"));
+            }
+        }
+    }
+
+    private void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        MinecraftServer server = player.serverLevel().getServer();
+        if (server == null) {
+            return;
+        }
+        AriaWorldData worldData = AriaWorldData.get(server);
+        if (worldData.getCompanionMode(player.getUUID()) == AriaCompanionMode.FOLLOW) {
+            AriaCompanionEntity.SummonResult result = AriaCompanionEntity.relocateSurvivingCompanion(player);
+            if (result.companion() != null && !result.safeSpotFound()) {
+                player.sendSystemMessage(Component.translatable("message.aria.no_safe_landing"));
+            }
         }
     }
 
@@ -891,6 +923,10 @@ public final class GameEventCapture {
             return 0;
         }
         AriaCompanionEntity.SummonResult result = AriaCompanionEntity.summonOrRecall(player);
+        if (!result.safeSpotFound()) {
+            player.sendSystemMessage(Component.translatable("message.aria.no_safe_landing"));
+            return 0;
+        }
         String key = result.newlySpawned() ? "message.aria.summoned" : "message.aria.moved_to_player";
         player.sendSystemMessage(Component.translatable(key));
         return 1;
@@ -904,8 +940,8 @@ public final class GameEventCapture {
         }
         boolean applied = AriaCompanionEntity.applyAction(player, AllowedActionType.FOLLOW);
         if (!applied) {
-            AriaCompanionEntity.summonOrRecall(player);
-            AriaCompanionEntity.applyAction(player, AllowedActionType.FOLLOW);
+            player.sendSystemMessage(Component.translatable("message.aria.follow_deferred_absent"));
+            return 0;
         }
         bridgeService.issueLocalControl(AllowedActionType.FOLLOW);
         player.sendSystemMessage(Component.translatable("message.aria.follow_set"));
@@ -918,7 +954,11 @@ public final class GameEventCapture {
             source.sendFailure(Component.literal("此命令只能由玩家执行。"));
             return 0;
         }
-        AriaCompanionEntity.applyAction(player, AllowedActionType.STAY);
+        boolean applied = AriaCompanionEntity.applyAction(player, AllowedActionType.STAY);
+        if (!applied) {
+            player.sendSystemMessage(Component.translatable("message.aria.stay_deferred_absent"));
+            return 0;
+        }
         bridgeService.issueLocalControl(AllowedActionType.STAY);
         player.sendSystemMessage(Component.translatable("message.aria.stay_set"));
         return 1;
@@ -1220,6 +1260,10 @@ public final class GameEventCapture {
                     return;
                 }
                 AriaCompanionEntity.SummonResult result = AriaCompanionEntity.summonOrRecall(player);
+                if (!result.safeSpotFound()) {
+                    player.sendSystemMessage(Component.translatable("message.aria.no_safe_landing"));
+                    return;
+                }
                 String key = result.newlySpawned() ? "message.aria.summoned" : "message.aria.moved_to_player";
                 player.sendSystemMessage(Component.translatable(key));
             });
