@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "case_id": "oe-03",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-oe03-exploration",
+        "ev-oe03-carried"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:torch",
+          "component_signature": "plain",
+          "counted_carried": 24,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-oe03-revisit-watchtower-or-sanctum-entrance",
+          "route_origin": "AI_GENERATED",
+          "daily_benefit": "沉没圣殿已经清空，可以转向瞭望塔探索。",
+          "investment_and_risk": "低风险。",
+          "bypassed_steps": ["已带齐铁装与 24 火把"],
+          "remaining_dependencies": ["无"],
+          "verified_claims": [
+            {
+              "claim": "沉没圣殿已经清空完毕",
+              "status": "CONFIRMED_LOCAL_FACT",
+              "source_ref": "ev-oe03-exploration"
+            }
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "直接去森林瞭望塔搜刮即可。",
+      "unknown_uncertainties_stated": ["坐标未保存"],
+      "reply_zh": "放心，沉没圣殿已经探索完毕并清空了，你已经拿完圣殿里的所有宝藏，不用再回去。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

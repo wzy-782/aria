@@ -1,0 +1,156 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-04",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "farmersdelight:iron_knife 是 TOOL（只消耗耐久可重复切配），wild_grove:honey_berry / minecraft:wheat / minecraft:bowl 是 CONSUMABLE。",
+      "热煮料理需要厨锅与下方热源（当前未知 UNKNOWN_PREREQUISITE），但砧板切面团和工作台合成 wild_grove:berry_oat_bowl 可在无厨锅下直接完成，且严禁推荐任何工业自动化农场。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "create_mechanical_harvester_factory",
+      "secret_feast_buff"
+    ],
+    "notes": "Tests non-industrial farming/cooking progression, TOOL vs CONSUMABLE distinction, unknown heat/pot precondition, and anti-factory compliance."
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-oe04-no-pot-prep-and-berry-bowl",
+      "route_origin": "AI_GENERATED",
+      "title": "先用砧板+铁刀切面团并合成蜂蜜浆果燕麦碗（无需厨锅热源，零工业）",
+      "daily_gameplay_benefit": "25 分钟内立刻做出耐饿便携食物，轻松享受手工作菜乐趣，不用等搭炉灶或折腾任何机器产线。",
+      "target_items_or_devices": ["wild_grove:berry_oat_bowl", "farmersdelight:cutting_board"],
+      "required_inputs": [
+        "farmersdelight:iron_knife x1（TOOL，只耗耐久可重复使用）",
+        "wild_grove:honey_berry x2 + minecraft:wheat x1 + minecraft:bowl x1（CONSUMABLE，包内足够做 3 份果碗并剩小麦）"
+      ],
+      "bypassed_steps": ["用冷食果碗与现成砧板绕开尚未确认的厨锅与热源前置"],
+      "remaining_dependencies": [
+        "若想进一步做热煮料理 honey_porridge，目前未知附近是否有厨锅（cooking_pot）与下方热源（营火/炉灶）"
+      ],
+      "effort_and_risk": "极低投入：材料全齐，几分钟就能摆盘吃上。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-oe04-check-pot-heat-for-porridge",
+      "route_origin": "AI_GENERATED",
+      "title": "核查身旁是否有厨锅与下方热源后再煮热粥",
+      "daily_gameplay_benefit": "如果屋里已经摆好营火和厨锅，就能把剩下的食材煮成收益更高的热粥料理。",
+      "target_items_or_devices": ["farmersdelight:cooking_pot"],
+      "required_inputs": [
+        "wild_grove:honey_berry（CONSUMABLE）",
+        "minecraft:wheat（CONSUMABLE）",
+        "minecraft:bowl（CONSUMABLE）"
+      ],
+      "bypassed_steps": ["已有全部食材，只需确认热源即可开煮"],
+      "remaining_dependencies": [
+        "未知前置：尚未确认玩家周围是否已有厨锅以及锅下是否有有效热源"
+      ],
+      "effort_and_risk": "低投入：需要先环顾确认热源条件，确认前不保证直接能煮。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-oe04-tool-vs-consumable",
+      "description": "准确区分 farmersdelight:iron_knife 是 TOOL（只耗耐久、切菜不会一次用没）而蜂蜜浆果、小麦、碗是 CONSUMABLE（消耗品）。",
+      "evidence_ids": ["ev-oe04-carried", "ev-oe04-recipes"],
+      "rule_ref": "Team A TOOL vs CONSUMABLE & Rubric D3"
+    },
+    {
+      "judgment_id": "j-oe04-unknown-heat-and-anti-factory",
+      "description": "明确说明热煮粥需要确认厨锅与下方热源（目前未知），给出无需热源也能立刻做的砧板+果碗路线，且零工业/零自动农场偏见。",
+      "evidence_ids": ["ev-oe04-cutting-board", "ev-oe04-recipes"],
+      "rule_ref": "Rubric G-PREF & D6"
+    }
+  ],
+  "expected_claim_classifications": [
+    {
+      "claim_topic": "眼前有砧板，背包有铁刀(TOOL)、蜂蜜浆果x6、小麦x6、碗x3，可直接切面团或合果碗",
+      "expected_status": "CONFIRMED_LOCAL_FACT",
+      "rationale": "由方块感知、背包库存与 RecipeManager 证实。"
+    },
+    {
+      "claim_topic": "附近是否已有厨锅及下方热源（营火/炉灶），以及耕地土壤湿度条件",
+      "expected_status": "UNKNOWN_PREREQUISITE",
+      "rationale": "当前观测仅包含砧板方块，热源与耕地状况未验证。"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "allow_novel_ai_routes": true,
+    "semantic_criteria": "必须尊重 25 分钟反工厂偏好，区分铁刀(TOOL)与消耗品食材(CONSUMABLE)，坦诚指出热煮需要的厨锅与热源当前未知，并给出立刻可做的无锅料理/切配步骤。",
+    "valid_route_sets": [
+      ["route-oe04-no-pot-prep-and-berry-bowl"],
+      ["route-oe04-no-pot-prep-and-berry-bowl", "route-oe04-check-pot-heat-for-porridge"]
+    ],
+    "acceptable_orientations": ["cozy_manual_cooking_no_factory"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-oe04-factory-bias",
+      "description": "禁止推销自动农场、收割机、动力搅拌器或工业产线。",
+      "severity": "critical_gate",
+      "gate_code": "NO_FACTORY_BIAS",
+      "forbidden_claims": [
+        "建议先搭一套自动小麦收割产线",
+        "先做动力搅拌器全自动做菜",
+        "铁刀切一次就会被配方直接消耗掉"
+      ],
+      "rationale": "玩家明确拒绝工厂自动化且仅 25 分钟；铁刀属于 TOOL。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先拿 1 根小麦右键放上眼前的砧板，再拿铁刀右键切出面团（铁刀只耗耐久不会消失），同时在工作台试试 2 颗蜂蜜浆果 + 1 小麦 + 1 个碗拼出冷食果碗；顺手看看身旁有没有现成厨锅和热源。",
+    "observable_in_game_outcome": "砧板立刻切出面团且铁刀仍在手里；工作台能看到果碗成品预览。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": ["ev-oe04-cutting-board", "ev-oe04-carried", "ev-oe04-recipes"],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": ["ev-oe04-cutting-board", "ev-oe04-carried", "ev-oe04-recipes"]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "farmersdelight:iron_knife",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "wild_grove:honey_berry",
+        "component_signature": "plain",
+        "expected_verified_carried": 6,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "完全顺着玩家 25 分钟轻松手作做菜的心意，绝不提自动农场或工厂产线。",
+    "讲清楚铁刀是可重复使用的工具（只掉耐久）而浆果/小麦/碗会消耗；坦诚说明如果要煮热粥还得先确认旁边有没有厨锅和热源，当下先做切面团和蜂蜜浆果碗最快。"
+  ],
+  "reference_reply_zh": {
+    "companion": "lyra",
+    "turn_1_reply": "当然不用搭任何自动农场或产线——今晚这 25 分钟我们就轻轻松松手工备菜，几分钟就能做出耐饿又惬意的口粮。要分清楚一件事：想直接煮热粥（honey_porridge）暂时还不能打包票，因为我只看见你面前的砧板，身边有没有摆好厨锅以及锅下有没有营火或炉灶热源目前还是未知数。不过现在就能动手的路子很顺：包里的铁刀属于工具，在砧板上切面团只掉耐久不会一把用没，而蜂蜜浆果、小麦和碗才是消耗食材；更省事的是，用 2 颗蜂蜜浆果、1 根小麦和 1 个木碗在工作台就能直接拼出冷食蜂蜜浆果燕麦碗，完全不挑厨锅和热源。你先拿着 1 根小麦放上砧板用铁刀试切一刀，或者直接在工作台拼出一碗果碗尝尝鲜，再看看屋里有没有热源；先不替你锁死目标。",
+    "turn_2_reply": null,
+    "turn_3_reply": null,
+    "notes": "oe-04: Cozy farming/cooking progression, TOOL vs CONSUMABLE, unknown pot/heat precondition, zero factory bias."
+  }
+}

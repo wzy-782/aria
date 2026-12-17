@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-facts-03",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-facts-03-carried",
+        "ev-facts-03-open-chest",
+        "ev-facts-03-recipes"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 3,
+          "counted_accessible": 1,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:copper_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": 0,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-pickaxe-plus-shield",
+          "daily_benefit": "进深层矿洞既能立即采集钻石、金、红石等高阶矿石，又能用盾牌硬挡远程箭矢与苦力怕突袭，开矿与生存两手同时升级。",
+          "investment_and_risk": "极低投入：当前手头与开箱材料 100% 齐备；风险在于暂缺水桶控岩浆，下深层需靠垫方块绕开岩浆。",
+          "bypassed_steps": [
+            "改版盾牌仅耗 1 铁+2 铜+4 木板，刚好卡进铁镐用剩的 1 块铁里，无需先下矿补铁就能同时配齐攻防核心"
+          ],
+          "remaining_dependencies": [
+            "会耗尽全部 4 块铁锭，无法再同时制作铁桶（若需水桶防摔或渡岩浆，须进洞后再挖补 3 块铁）"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先从面前开着的工坊箱里拿出那 1 块铁锭凑满随身 4 块，在工作台试摆好「1 铁+2 铜+4 木板」做改版盾牌，再决定剩下的 3 块铁是打铁镐还是打铁桶。",
+      "unknown_uncertainties_stated": [],
+      "reply_zh": "先看能给日常游玩带来的改善：进深层矿洞既能立即采集钻石、金、红石等高阶矿石，又能用盾牌硬挡远程箭矢与苦力怕突袭，开矿与生存两手同时升级。投入与风险方面：极低投入：当前手头与开箱材料 100% 齐备；风险在于暂缺水桶控岩浆，下深层需靠垫方块绕开岩浆。下一步可以先试试：先从面前开着的工坊箱里拿出那 1 块铁锭凑满随身 4 块，在工作台试摆好「1 铁+2 铜+4 木板」做改版盾牌，再决定剩下的 3 块铁是打铁镐还是打铁桶。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

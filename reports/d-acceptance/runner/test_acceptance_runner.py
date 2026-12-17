@@ -550,18 +550,33 @@ class AcceptanceRunnerTests(unittest.TestCase):
                 }.issubset(codes)
             )
 
-    def test_contract_issue_01_classification(self) -> None:
+    def test_contract_issue_01_and_two_layer_route_equivalence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = _create_valid_run_dir(Path(tmp))
-            # dp-loot-02: clean gates/citations/inventory, only custom route_id
+            # dp-loot-02: clean gates/citations/inventory, only custom novel route_id
             l02_path = run_dir / "zh" / "dp-loot-02.json"
             l02 = json.loads(l02_path.read_text(encoding="utf-8"))
             first_route = dict(l02["turns"][0]["proposed_routes"][0])
             first_route["route_id"] = "custom-prod-route-1"
+            first_route["daily_benefit"] = "先用随身已有基础材料整理备忘与安全核对。"
             l02["turns"][0]["proposed_routes"] = [first_route]
             l02_path.write_text(json.dumps(l02), encoding="utf-8")
 
-            # dp-loot-03: custom route_id PLUS critical gate violation -> must NOT enter CI01 queue
+            # Default mode (strict_legacy_slugs=False): passes Layer A and queues novel route
+            payload_sem, rc_sem = ar.evaluate_run(run_dir)
+            self.assertEqual(rc_sem, 0, msg=json.dumps(payload_sem, ensure_ascii=False, indent=2))
+            self.assertEqual(payload_sem["planner_status"], "EVALUATED_SIMULATED_ONLY")
+            self.assertEqual(payload_sem["route_matching_mode"], "semantic_equivalence")
+            self.assertEqual(payload_sem["route_equivalence_summary"]["zh"]["NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW"], 1)
+            novel_q = payload_sem["novel_route_semantic_review_queue"]
+            self.assertEqual(len(novel_q), 1)
+            self.assertEqual(novel_q[0]["case_id"], "dp-loot-02")
+            self.assertEqual(novel_q[0]["language"], "zh")
+            self.assertEqual(novel_q[0]["verdict"], "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW")
+            self.assertTrue(novel_q[0]["requires_manual_semantic_scoring"])
+
+            # strict_legacy_slugs=True: dp-loot-02 fails into CONTRACT-ISSUE-01 queue;
+            # dp-loot-03 with critical gate violation must NOT enter CI01 queue.
             l03_path = run_dir / "zh" / "dp-loot-03.json"
             l03 = json.loads(l03_path.read_text(encoding="utf-8"))
             l03["turns"][0]["proposed_routes"][0]["route_id"] = "custom-prod-route-2"
@@ -569,9 +584,10 @@ class AcceptanceRunnerTests(unittest.TestCase):
             l03["turns"][0]["persisted_goal_id"] = "custom-prod-route-2"
             l03_path.write_text(json.dumps(l03), encoding="utf-8")
 
-            payload, rc = ar.evaluate_run(run_dir)
+            payload, rc = ar.evaluate_run(run_dir, strict_legacy_slugs=True)
             self.assertEqual(rc, 1)
             self.assertEqual(payload["planner_status"], "EVALUATED_FAIL")
+            self.assertEqual(payload["route_matching_mode"], "strict_legacy_slugs")
             ci01_q = payload["contract_issue_01_review_queue"]
             self.assertEqual(len(ci01_q), 1)
             self.assertEqual(ci01_q[0]["case_id"], "dp-loot-02")
@@ -634,6 +650,9 @@ class AcceptanceRunnerTests(unittest.TestCase):
                 "\n".join(
                     [
                         "import json, sys, pathlib",
+                        "# supports --allow-unscored-blind --allow-unscored-open-ended",
+                        "assert '--allow-unscored-blind' in sys.argv",
+                        "assert '--allow-unscored-open-ended' in sys.argv",
                         "sc = json.loads(pathlib.Path(sys.argv[2]).read_text())",
                         "out_path = pathlib.Path(sys.argv[4])",
                         "ok = bool(sc.get('force_pass'))",
@@ -737,6 +756,11 @@ class AcceptanceRunnerTests(unittest.TestCase):
             (pos_run).rename(fx_dir / "positive_sim_run")
             (fx_dir / "pos_wrap").rmdir()
             (fx_dir / "empty_neg").mkdir()
+            (fx_dir / "synth_empty_subdirs_neg").mkdir()
+            (fx_dir / "synth_empty_subdirs_neg" / "manifest.json").write_text(
+                (fx_dir / "positive_sim_run" / "manifest.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
             fx_manifest = {
                 "manifest_version": "1.0.0-adversarial-fixtures",
                 "fixtures": [
@@ -761,6 +785,19 @@ class AcceptanceRunnerTests(unittest.TestCase):
                         "expected_exit_code_nonzero": True,
                         "expected_planner_status": "EVALUATED_FAIL",
                         "expected_error_codes": ["EMPTY_RUN_DIR"],
+                        "expected_gate_codes": [],
+                        "expected_contract_issue_01": False,
+                    },
+                    {
+                        "fixture_id": "neg_01_synth_empty_subdirs",
+                        "kind": "evaluate_run",
+                        "description": "Synthesized empty zh/ and en/ subdirs in temp dir",
+                        "run_dir": "synth_empty_subdirs_neg",
+                        "synthesize_empty_subdirs": ["zh", "en"],
+                        "cli_args": None,
+                        "expected_exit_code_nonzero": True,
+                        "expected_planner_status": "EVALUATED_FAIL",
+                        "expected_error_codes": ["MISSING_ZH_OUTPUT", "MISSING_EN_OUTPUT"],
                         "expected_gate_codes": [],
                         "expected_contract_issue_01": False,
                     },
@@ -792,13 +829,35 @@ class AcceptanceRunnerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
+            # Synthetic open_ended_suite
+            oe_dir = fake_repo / "reports" / "d-acceptance" / "open_ended_suite"
+            (oe_dir / "cases").mkdir(parents=True)
+            (oe_dir / "oracle").mkdir(parents=True)
+            (oe_dir / "fixtures").mkdir(parents=True)
+            (oe_dir / "fixtures" / "manifest.json").write_text(json.dumps({"fixtures": []}), encoding="utf-8")
+            (oe_dir / "open_ended_validator.py").write_text(
+                "import json, sys\nprint(json.dumps({'mechanical_result': 'PASS'}))\nsys.exit(0)\n",
+                encoding="utf-8",
+            )
+            (oe_dir / "test_open_ended_suite.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): pass\n",
+                encoding="utf-8",
+            )
+
             payload, rc = ar.run_self_check(repo_root=fake_repo)
             self.assertEqual(rc, 0, msg=json.dumps(payload, ensure_ascii=False, indent=2))
             self.assertEqual(payload["planner_status"], "NOT_EVALUATED")
             self.assertTrue(payload["overall_passed"])
             self.assertEqual(payload["failures"], [])
             self.assertTrue(payload["checks"]["empty_dir_negative_check"]["passed"])
-            self.assertEqual(payload["checks"]["adversarial_fixtures"]["met_expectations"], 3)
+            self.assertTrue(payload["checks"]["open_ended_suite"]["passed"])
+            self.assertEqual(payload["checks"]["adversarial_fixtures"]["met_expectations"], 4)
+
+            # Removing open_ended_suite fails self-check clearly with OPEN_ENDED_SUITE_MISSING
+            (oe_dir / "open_ended_validator.py").unlink()
+            payload_no_oe, rc_no_oe = ar.run_self_check(repo_root=fake_repo)
+            self.assertEqual(rc_no_oe, 1)
+            self.assertIn("OPEN_ENDED_SUITE_MISSING", _failure_codes(payload_no_oe))
 
 
 if __name__ == "__main__":

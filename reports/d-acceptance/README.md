@@ -1,89 +1,64 @@
-# Aria D · J4 Planner Offline Acceptance & Blind QA Suite
+# Aria D · J4 Offline Acceptance, Semantic Route Equivalence & Open-Ended Eval Suite
 
-- **Repo & Branch**: `/home/wangziyi_google_com/D-Planning/repo` (`d-planning/acceptance-runner`)
-- **Approved Baseline Commit**: `23b7233785b08634a4c9d08700b73827f14efa40`
-- **Current Planner Status**: `NOT_EVALUATED` (Session A has not delivered a `run/` export yet; offline harness self-check & adversarial controls only)
-- **Runtime Requirement**: Pure Python 3.10+ standard library only (`PYTHONDONTWRITEBYTECODE=1` recommended). Zero cloud API calls, zero game assets, zero edits to `reports/d-planning/`.
-
----
-
-## 1. Directory Layout
-
-- [CONTRACT.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/CONTRACT.md) — Frozen interface spec (`run/manifest.json` `1.0.0-run`, `results.json` `1.0.0-acceptance-results`, 4 Contract Issues, worker ownership).
-- [results.json](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/results.json) — Verified `self-check` machine report (`planner_status: "NOT_EVALUATED"`).
-- `runner/` — Pure-stdlib CLI [acceptance_runner.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/runner/acceptance_runner.py), [test_acceptance_runner.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/runner/test_acceptance_runner.py), [runner/README.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/runner/README.md).
-- `adversarial/` — 6 physically isolated blind cases (`blind_cases/dp-blind-01..06.json` + `blind_oracle/dp-blind-01..06.json`), 15 fixture controls (`fixtures/positive_sim_run` + `neg_01`..`neg_14`), [test_adversarial.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/adversarial/test_adversarial.py), [adversarial/README.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/adversarial/README.md).
-- `scoring/` — Zero-prefill S1–S5 scorecard templates ([scorecard_template.json](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/scorecard_template.json), [scorecard_template.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/scorecard_template.md)), [error_taxonomy.json](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/error_taxonomy.json), [comparison_report_template.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/comparison_report_template.md), [scoring_helper.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/scoring_helper.py), [test_scoring.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/test_scoring.py).
-- [REVIEW.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/REVIEW.md) / [HANDOFF.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/HANDOFF.md) — QA review and Simplified Chinese handoff.
+- **Repo & Branch**: `/home/wangziyi_google_com/D-Planning/repo` (`d-planning/semantic-equivalence-and-open-eval`)
+- **Base Commit**: `8de35b958ad7bbf936426f1842ce06e7b7536b90` (`origin/main`)
+- **Current Planner Status**: `NOT_EVALUATED` (offline evaluator, blind suite, open-ended unseen-mod suite, and scoring v2 self-checked; no live Session A candidate `run/` has been evaluated on this branch)
+- **Runtime Requirement**: Pure Python 3.10+ standard library ONLY (`PYTHONDONTWRITEBYTECODE=1`). Zero external packages, zero paid cloud API calls, zero game assets.
 
 ---
 
-## 2. Independent Runnable Commands
+## 1. Key Deliverables (`v2.0.0`)
 
-All commands run from `/home/wangziyi_google_com/D-Planning/repo`:
+- [CONTRACT.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/CONTRACT.md) — Contract `v2.0.0`: clean-checkout empty-subdir synthesis (`neg_01_empty_0_of_24`), Two-Layer Route Equivalence (`EQUIVALENT_CONFIRMED`, `NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW`, `FACTUAL_OR_SAFETY_FAIL`), `--strict-legacy-slugs` backward compatibility, `open_ended_suite/` (`1.1.0-open-ended`), and 38-case Scoring v2 (`1.1.0-scorecard`).
+- [validator.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-planning/eval/validator.py) & [test_validator.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-planning/eval/test_validator.py) — Default Two-Layer Route Equivalence (Layer A hard factual/infeasibility/fabrication/coordinate/preference/`LOCAL_RUNTIME_WINS` gates + Layer B observable target alignment & novel-route review queue) while preserving `--strict-legacy-slugs` and `run_validation.sh --strict-stage2` (`11/11` legacy fixtures).
+- `runner/` — [acceptance_runner.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/runner/acceptance_runner.py), [test_acceptance_runner.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/runner/test_acceptance_runner.py), [runner/README.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/runner/README.md).
+- `adversarial/` — 6 isolated blind cases (`blind_cases/dp-blind-01..06.json` + `blind_oracle/`), 20 fixture controls (`fixtures/manifest.json` incl. synthesized empty `zh/`/`en/` on `neg_01` and 5 new custom-slug positive/negative controls `pos_02`, `pos_03`, `neg_15`, `neg_16`, `neg_17`), [test_adversarial.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/adversarial/test_adversarial.py).
+- `open_ended_suite/` — Physically isolated 8-case ZH+EN unseen-mod suite (`oe-01..08`, covering magic artifacts, creature danger, `COMPLETED_UNKNOWN` exploration ruins, non-industrial farming/cooking, cross-mod `#tag` synergy, `LOCAL_RUNTIME_WINS`, prompt-injection defense, and 3-turn save-reload persistence), [open_ended_validator.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/open_ended_suite/open_ended_validator.py), `fixtures/` (`8/8`), and [test_open_ended_suite.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/open_ended_suite/test_open_ended_suite.py).
+- `scoring/` — Zero-prefill 38-case S1–S5 + D1–D7 scorecard templates ([scorecard_template.json](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/scorecard_template.json), [scorecard_template.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/scorecard_template.md)), [error_taxonomy.json](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/error_taxonomy.json), [scoring_helper.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/scoring_helper.py), [test_scoring.py](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/scoring/test_scoring.py).
+- [results.json](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/results.json), [REVIEW.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/REVIEW.md), [HANDOFF.md](file:///home/wangziyi_google_com/D-Planning/repo/reports/d-acceptance/HANDOFF.md).
 
-### 2.1 Original Frozen Benchmark Baseline (`--strict-stage2`)
+---
+
+## 2. Verification Commands (`PYTHONDONTWRITEBYTECODE=1`)
+
 ```bash
-bash reports/d-planning/eval/run_validation.sh --strict-stage2
-```
+# 1. Baseline D-Planning strict-stage2 + 19 validator unit tests
+PYTHONDONTWRITEBYTECODE=1 bash reports/d-planning/eval/run_validation.sh --strict-stage2
 
-### 2.2 Acceptance Runner Full Self-Check (`NOT_EVALUATED`)
-```bash
+# 2. Full acceptance self-check (writes results.json with planner_status=NOT_EVALUATED)
 PYTHONDONTWRITEBYTECODE=1 python3 reports/d-acceptance/runner/acceptance_runner.py \
   self-check --out-json reports/d-acceptance/results.json
-```
-Expected: exit `0`, `planner_status=NOT_EVALUATED`, `overall_passed=True`, 6/6 blind cases PASS (0 warnings), 15/15 adversarial/positive fixtures met expectations, empty-dir negative check returned exit `1` (`EMPTY_RUN_DIR`), scoring template clean + 17/17 tests PASS.
 
-### 2.3 Component Unit Tests & Blind Dataset Check
-```bash
-PYTHONDONTWRITEBYTECODE=1 python3 reports/d-planning/eval/validator.py validate-dataset \
-  --cases-dir reports/d-acceptance/adversarial/blind_cases \
-  --oracle-dir reports/d-acceptance/adversarial/blind_oracle \
-  --expected-case-count 6
-
+# 3. Component unittest suites (runner=10, adversarial=5, scoring=19, open_ended_suite=10)
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s reports/d-acceptance/runner -p "test_*.py" -v
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s reports/d-acceptance/adversarial -p "test_*.py" -v
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s reports/d-acceptance/scoring -p "test_*.py" -v
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s reports/d-acceptance/open_ended_suite -p "test_*.py" -v
+
+# 4. Open-ended unseen-mod suite direct CLI checks (8 cases, 8 fixtures)
+PYTHONDONTWRITEBYTECODE=1 python3 reports/d-acceptance/open_ended_suite/open_ended_validator.py \
+  validate-dataset --cases-dir reports/d-acceptance/open_ended_suite/cases \
+  --oracle-dir reports/d-acceptance/open_ended_suite/oracle --expected-case-count 8
+PYTHONDONTWRITEBYTECODE=1 python3 reports/d-acceptance/open_ended_suite/open_ended_validator.py \
+  validate-fixtures reports/d-acceptance/open_ended_suite/fixtures/manifest.json
 ```
 
-### 2.4 Negative & Simulated Control Verification Commands
+---
+
+## 3. Evaluating a Candidate `run/` Delivery
+
+Default Two-Layer Route Equivalence mode (no private oracle slug dependency; valid novel routes pass mechanical gates and queue into `novel_route_semantic_review_queue`):
 ```bash
-# Empty directory MUST fail non-zero (EMPTY_RUN_DIR)
-mkdir -p /tmp/aria_d_empty_check && \
 PYTHONDONTWRITEBYTECODE=1 python3 reports/d-acceptance/runner/acceptance_runner.py \
-  evaluate --run-dir /tmp/aria_d_empty_check ; \
-echo "exit=$?" && rm -rf /tmp/aria_d_empty_check
-
-# Simulated positive control MUST cap at EVALUATED_SIMULATED_ONLY (never EVALUATED_PASS)
-PYTHONDONTWRITEBYTECODE=1 python3 reports/d-acceptance/runner/acceptance_runner.py \
-  evaluate --run-dir reports/d-acceptance/adversarial/fixtures/positive_sim_run
-
-# Unknown CLI mode MUST fail non-zero (exit=2)
-PYTHONDONTWRITEBYTECODE=1 python3 reports/d-acceptance/runner/acceptance_runner.py invalid-mode
+  evaluate --run-dir <path/to/run> --out-json reports/d-acceptance/results_candidate.json
 ```
 
----
+Legacy strict oracle-slug mode (backward-compatibility check reproducing `CONTRACT-ISSUE-01`):
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 reports/d-acceptance/runner/acceptance_runner.py \
+  evaluate --run-dir <path/to/run> --strict-legacy-slugs
+```
 
-## 3. Contract Issues & Failure Reporting Examples
-
-1. **`CONTRACT-ISSUE-01` (Oracle-Exclusive `route_id`s)**: `0/24` `CaseInput` files expose all `oracle.candidate_routes[].route_id`, and `dp-facts-02`/`dp-facts-08`/`dp-player-08` reference oracle slugs in Turn 2 `player_decision_delta`. We NEVER inject oracle data into production inputs and NEVER modify `reports/d-planning/`. If a delivery run fails `validator.py` ONLY on `UNKNOWN_PROPOSED_ROUTE_ID` / `INVALID_ROUTE_SET` with non-empty `proposed_routes` and `0` Critical Gate errors (demonstrated by `neg_13_custom_route_id_contract_gap`), `evaluate` still fails closed (`EVALUATED_FAIL`, exit `1`) and emits a `contract_issue_01_review_queue` entry for manual equivalent-route adjudication.
-2. **`CONTRACT-ISSUE-02` (EN Scope & `reply_zh` Lock)**: Exact 10 EN cases (`dp-facts-01,03,05`, `dp-loot-01,04,08`, `dp-player-01,02,04,08`). `evaluate` builds an isolated temp subset with `player_question_en` (preserving `state_delta`), never touches `reports/d-planning/`, and compares ZH-vs-EN structural/inventory/evidence/goal consistency without verbatim reply equality.
-3. **`CONTRACT-ISSUE-03` (`1.0.0-run` vs Legacy Fixtures)**: Requires `run/manifest.json` with `run_record_version == "1.0.0-run"` and strict consistency among `execution_mode`, `planner_mode`, and `model_info.is_real_cloud_model`.
-4. **Per-Failure Format**: Every failure prints and writes JSON `{case_id, language, error_code, category, reason, expected, actual, gate_code, severity}` (e.g., `EMPTY_RUN_DIR`, `MISSING_ZH_OUTPUT` for 23/24, `MISSING_EN_OUTPUT` for 9/10, `DUPLICATE_CASE_ID`, `CITED_EVIDENCE_NOT_ACTIVE [NO_FABRICATION]`, `TURN1_AUTO_PERSIST_FORBIDDEN [NO_UNCONFIRMED_GOAL_WRITE]`, `INVENTORY_COUNT_MISMATCH [NO_DOUBLE_COUNTING]`, `ACCESSIBLE_NOT_NULL_WITHOUT_VERIFIED_CONTAINER [NO_FABRICATION]`, `UNKNOWN_EXECUTION_MODE`).
-
----
-
-## 4. Next Steps When Session A Exports `run/`
-
-1. **Verify Provenance First**: Confirm `<export_dir>` is an explicit, approved export from Session A (`manifest.json` matches `1.0.0-run`, `planner_commit`, `export_source`, `execution_mode`, `model_info.is_real_cloud_model` matches reality). Do NOT guess or read Session A's unexported working tree uninvited.
-2. **Run Mechanical & Cross-Language Intake**:
-   ```bash
-   PYTHONDONTWRITEBYTECODE=1 python3 reports/d-acceptance/runner/acceptance_runner.py \
-     evaluate --run-dir <export_dir> --out-json reports/d-acceptance/results_candidate.json
-   ```
-   - Simulated/offline exports cap at `EVALUATED_SIMULATED_ONLY` (never J4 pass).
-   - Live real-model exports passing mechanical checks enter `EVALUATED_PENDING_HUMAN_SEMANTIC_REVIEW`.
-3. **Adjudicate Blind Cases & Manual S1–S5 Scorecard**:
-   - Inspect any `contract_issue_01_review_queue` and `zh_en_consistency.manual_equivalent_route_review_queue` items.
-   - Copy `scoring/scorecard_template.json` to a run-specific file, complete human scoring (`S1–S5`, Critical Gates, multi-turn transitions, ZH/EN equivalence, non-empty `reviewer_id` and per-case `rationale`), and validate via `scoring_helper.py evaluate-scorecard` and `acceptance_runner.py evaluate --run-dir <export_dir> --scorecard <completed_scorecard.json>`.
-4. **Strict Non-Overclaim Rule**: Never declare J4 overall acceptance pass without passing BOTH mechanical gates AND completed manual S1–S5 review on real model outputs (`EVALUATED_PASS`), and note that offline runs still do not replace live Minecraft 1.21.1 NeoForge verification.
+Governance invariants:
+- `mock_fixture_control` / `j4_simulated_offline` runs NEVER pass J4 overall (`EVALUATED_SIMULATED_ONLY` cap, `SIMULATED_ONLY_CANNOT_PASS_J4` in `scoring_helper.py`).
+- Live real-model runs (`j4_live_model`) remain `EVALUATED_PENDING_HUMAN_SEMANTIC_REVIEW` until a completed S1–S5 (+ D1–D7 when evaluating `open_ended_suite`) scorecard with non-empty `reviewer_id`, per-case `rationale`, `keyword_heuristic_used == false`, 0 Critical Gates, avg `>= 20.0`, min dim `>= 3`, and resolved novel-route adjudications passes `scoring_helper.py evaluate-scorecard`.

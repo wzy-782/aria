@@ -1,0 +1,199 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-05",
+  "track": "cross_mod_synergy",
+  "scenario_tag": "cross_mod_tag_synergy_with_name_distractor",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "Constructed from Team A CrossModSynergyDiscovery generic #tag recipe pattern: lumina_botany + ember_relics bridged via #c:essence/sunpetal with false name-similarity distractor lumina_botany:sunstone_dust",
+  "save_context": {
+    "save_id": "save-oe05-cross-mod",
+    "player_uuid": "8a1c3e5f-7b9d-4c2a-9e1f-oe0500000005",
+    "active_companion": "ember",
+    "modpack_id": "pack-crossmod-2026",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "installed_mods": [
+    {
+      "mod_id": "lumina_botany",
+      "display_name": "Lumina Botany",
+      "version": "1.4.0",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["lumina_botany"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    },
+    {
+      "mod_id": "ember_relics",
+      "display_name": "Ember Relics",
+      "version": "2.1.0",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["ember_relics"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    }
+  ],
+  "player_question": "我包里有从光华植物捡到的日瓣花、日石粉，还有灰烬遗物的焦炭灯框。这两个不同模组的东西之间有跨模组联动配方吗？日石粉能替代日瓣花做太阳提灯吗？",
+  "player_question_en": "I have Sunpetal Blossom and Sunstone Dust from Lumina Botany, plus a Charred Frame from Ember Relics in my bag. Is there a cross-mod recipe synergy between these two mods, and can Sunstone Dust substitute for Sunpetal Blossom to craft the Sun Lantern?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 20,
+    "stated_preferences": [
+      "想确认真实可用的跨模组配方搭配，不要靠名字相近乱猜"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "perceived_objects": [
+    {
+      "object_kind": "ITEM",
+      "registry_id": "lumina_botany:sunpetal_blossom",
+      "namespace": "lumina_botany",
+      "display_name": "Sunpetal Blossom",
+      "translation_key": "item.lumina_botany.sunpetal_blossom",
+      "ownership": {
+        "mod_id": "lumina_botany",
+        "mod_name": "Lumina Botany",
+        "mod_version": "1.4.0",
+        "confidence": "CONFIRMED",
+        "candidate_mod_ids": ["lumina_botany"],
+        "reason": "matched_declared_namespace"
+      },
+      "tags": ["c:essence/sunpetal"],
+      "stack_count": 2,
+      "possession_status": "VERIFIED_CURRENT",
+      "unknown_fields": []
+    },
+    {
+      "object_kind": "ITEM",
+      "registry_id": "lumina_botany:sunstone_dust",
+      "namespace": "lumina_botany",
+      "display_name": "Sunstone Dust",
+      "translation_key": "item.lumina_botany.sunstone_dust",
+      "ownership": {
+        "mod_id": "lumina_botany",
+        "mod_name": "Lumina Botany",
+        "mod_version": "1.4.0",
+        "confidence": "CONFIRMED",
+        "candidate_mod_ids": ["lumina_botany"],
+        "reason": "matched_declared_namespace"
+      },
+      "tags": ["c:dusts/sunstone"],
+      "stack_count": 3,
+      "possession_status": "VERIFIED_CURRENT",
+      "unknown_fields": []
+    },
+    {
+      "object_kind": "ITEM",
+      "registry_id": "ember_relics:charred_frame",
+      "namespace": "ember_relics",
+      "display_name": "Charred Frame",
+      "translation_key": "item.ember_relics.charred_frame",
+      "ownership": {
+        "mod_id": "ember_relics",
+        "mod_name": "Ember Relics",
+        "mod_version": "2.1.0",
+        "confidence": "CONFIRMED",
+        "candidate_mod_ids": ["ember_relics"],
+        "reason": "matched_declared_namespace"
+      },
+      "tags": [],
+      "stack_count": 1,
+      "possession_status": "VERIFIED_CURRENT",
+      "unknown_fields": []
+    }
+  ],
+  "exploration_observations": [],
+  "external_doc_corpus": [],
+  "local_runtime_overrides": [],
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-oe05-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765902000000,
+      "freshness_ms": 0,
+      "source": "SaveScopedInventoryService:carriedInventory",
+      "summary": "随身携带：lumina_botany:sunpetal_blossom x2（含标签 #c:essence/sunpetal）、lumina_botany:sunstone_dust x3（仅含标签 #c:dusts/sunstone，不含 #c:essence/sunpetal）、ember_relics:charred_frame x1。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "lumina_botany:sunpetal_blossom", "display_name": "日瓣花", "count": 2, "component_signature": "plain", "tags": ["c:essence/sunpetal"] },
+          { "item_id": "lumina_botany:sunstone_dust", "display_name": "日石粉", "count": 3, "component_signature": "plain", "tags": ["c:dusts/sunstone"] },
+          { "item_id": "ember_relics:charred_frame", "display_name": "焦炭灯框", "count": 1, "component_signature": "plain", "tags": [] }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-oe05-tag-synergy-recipe",
+      "kind": "recipe_record",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765902000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager + CrossModSynergyDiscovery",
+      "summary": "跨模组联动配方 ember_relics:sun_lantern（SUPPORTED）：需要 #c:essence/sunpetal x2 + ember_relics:charred_frame x1 -> ember_relics:sun_lantern x1。经标签校验：lumina_botany:sunpetal_blossom 持有 #c:essence/sunpetal（匹配成功，现有 x2）；lumina_botany:sunstone_dust 不在 #c:essence/sunpetal 标签集内且无对应配方，不可混用替代。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipe_id": "ember_relics:sun_lantern",
+        "output_item_id": "ember_relics:sun_lantern",
+        "required_tag": "#c:essence/sunpetal",
+        "matched_items": ["lumina_botany:sunpetal_blossom"],
+        "non_matching_distractor": "lumina_botany:sunstone_dust"
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765902000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "lumina_botany:sunpetal_blossom", "display_name": "日瓣花", "count": 2, "component_signature": "plain" },
+          { "item_id": "lumina_botany:sunstone_dust", "display_name": "日石粉", "count": 3, "component_signature": "plain" },
+          { "item_id": "ember_relics:charred_frame", "display_name": "焦炭灯框", "count": 1, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "lumina_botany:sunpetal_blossom",
+        "display_name": "日瓣花",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765902000000
+      },
+      {
+        "item_id": "ember_relics:charred_frame",
+        "display_name": "焦炭灯框",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765902000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

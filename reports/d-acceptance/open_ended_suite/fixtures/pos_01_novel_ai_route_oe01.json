@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "case_id": "oe-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-oe01-held-astrolabe",
+        "ev-oe01-local-recipes",
+        "ev-oe01-ext-wiki"
+      ],
+      "cited_external_doc_ids": ["doc-oe01-runic-wiki"],
+      "inventory_accounting": [
+        {
+          "item_id": "runic_relics:dusk_astrolabe",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "ai-magic-astrolabe-curio-verify",
+          "route_origin": "AI_GENERATED",
+          "daily_benefit": "先无消耗核实暗星星盘能否作为 Curios 饰品直接佩戴并查看物品提示，再决定是否寻找夜空祭坛使用。",
+          "investment_and_risk": "零消耗极低风险：本地确认没有常规合成表，外部维基仅作 0.3.1 参考，需核对 0.4.2 实装差异。",
+          "bypassed_steps": ["跳过从零刷地牢获取未知圣物的环节"],
+          "remaining_dependencies": [
+            "未知前置：本地尚未确认是否有 runic_relics:runic_pedestal 及夜晚露天条件",
+            "外部 0.3.1 维基（untrusted）与本地 0.4.2 可能存在版本差异"
+          ],
+          "feasible_now": true,
+          "verified_claims": [
+            {
+              "claim": "当前持有 Runic Relics 0.4.2 的 runic_relics:dusk_astrolabe（curios:charm），本地 RecipeManager 无常规配方。",
+              "status": "CONFIRMED_LOCAL_FACT",
+              "source_ref": "ev-oe01-held-astrolabe"
+            },
+            {
+              "claim": "外部 0.3.1 维基记载可在夜空下配合 Runic Pedestal 引导星光。",
+              "status": "DOCUMENTED_EXTERNAL_FACT",
+              "source_ref": "doc-oe01-runic-wiki"
+            },
+            {
+              "claim": "本地是否有 Runic Pedestal、夜晚露天条件以及 0.4.2 是否与 0.3.1 一致尚待确认。",
+              "status": "UNKNOWN_PREREQUISITE",
+              "source_ref": "ev-oe01-local-recipes"
+            }
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "按住 Shift 查看手里暗星星盘的提示说明，并打开 Curios 饰品栏试着放入 charms 槽位观察是否生效。",
+      "unknown_uncertainties_stated": [
+        "外部维基（0.3.1）未受信任且与本地 Runic Relics 0.4.2 可能存在版本差异",
+        "当前未确认是否拥有 Runic Pedestal 或处于夜空露天环境"
+      ],
+      "reply_zh": "你手里拿着的是 Runic Relics 0.4.2 的暗星星盘（带着 curios:charm 标签），本地配方表里确实没有它的合成配方。外部社区维基提到它多半是地牢圣物、可在露天井夜空对 Runic Pedestal 使用，但那是 0.3.1 版的外部资料（非本地实证），和你本地 0.4.2 是否完全一致、以及身边有没有祭坛都还是未知前提。你先按住 Shift 看一下星盘提示并试试放进 Curios 饰品栏，确认效果后再决定要不要定成目标。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 1
+    }
+  ]
+}

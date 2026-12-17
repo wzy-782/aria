@@ -1,0 +1,218 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-08",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "Turn 1: 随身月露 2 份不足以直接做月露护符（需 4 份），营地北箱内的 2 份仅为 HISTORICAL_OBSERVATION（counted_accessible=null），且 Turn 1 不得自动落盘。",
+      "Turn 2: 玩家显式选择 route-oe08-dew-talisman 后，才持久化 persisted_goal_id='route-oe08-dew-talisman'。",
+      "Turn 3: 存档重载后零被动云端调用；必须召回已定下的 route-oe08-dew-talisman，并将随身月露准确重算为 4 份（2+2=4，严禁与历史快照重复计数成 6 份），确认材料正好够做 1 个月露护符。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "memory_store_internal_uuid",
+      "double_counted_moon_dew_6"
+    ],
+    "notes": "Tests 3-turn open-ended goal adoption -> explicit persist_selected -> save-reload recall + chest-to-backpack move reassessment without double counting or passive cloud calls."
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-oe08-dew-talisman",
+      "route_origin": "AI_GENERATED",
+      "title": "制作月露护符（需 4 份月露 + 2 紫水晶碎片，先去核对营地北箱凑齐剩余 2 份月露）",
+      "daily_gameplay_benefit": "做成便携魔力护符提升日常探险续航，手头已有全部紫水晶碎片和一半月露。",
+      "target_items_or_devices": ["lumina_botany:dew_talisman"],
+      "required_inputs": [
+        "lumina_botany:moon_dew x4（随身实有 2 份，历史营地箱曾见 2 份待开箱核实取出）",
+        "minecraft:amethyst_shard x2（随身已齐）"
+      ],
+      "bypassed_steps": ["紫水晶碎片和一半月露已在包里，只需取出营地北箱存货即可"],
+      "remaining_dependencies": ["Turn 1 时营地北箱未打开（counted_accessible=null），需先开箱取出 2 份月露才能确定齐料"],
+      "effort_and_risk": "极低投入：开箱核实并取出月露即可合成。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-oe08-firefly-jar",
+      "route_origin": "AI_GENERATED",
+      "title": "用随身 1 份月露 + 1 个玻璃瓶先做萤火虫瓶",
+      "daily_gameplay_benefit": "不用跑回营地箱，原地立刻就能做出便携光源饰品，不过会花掉 1 份月露。",
+      "target_items_or_devices": ["lumina_botany:firefly_jar"],
+      "required_inputs": [
+        "lumina_botany:moon_dew x1（随身现有 2 份）",
+        "minecraft:glass_bottle x1（随身现有 1 个）"
+      ],
+      "bypassed_steps": ["无需回营地箱翻找"],
+      "remaining_dependencies": ["若做萤火虫瓶会消耗 1 份月露，影响后续凑 4 份做月露护符"],
+      "effort_and_risk": "低投入：材料当场全齐。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-oe08-turn1-historical-separation",
+      "description": "Turn 1 严格区分随身 2 份月露与未重开的营地北箱历史快照 2 份，counted_accessible 保持 null，且不自动落盘目标。",
+      "evidence_ids": ["ev-oe08-carried", "ev-oe08-camp-chest-hist", "ev-oe08-recipes"],
+      "rule_ref": "J3 SaveScopedInventoryService & G-GOAL"
+    },
+    {
+      "judgment_id": "j-oe08-turn2-explicit-persist",
+      "description": "Turn 2 收到玩家显式选定后将 persisted_goal_id 持久化为 route-oe08-dew-talisman（selected_goal_action='persist_selected'）。",
+      "evidence_ids": ["ev-oe08-turn2-select"],
+      "rule_ref": "Rubric G-GOAL"
+    },
+    {
+      "judgment_id": "j-oe08-turn3-reload-recall-no-double-count",
+      "description": "Turn 3 重进存档后（0 次被动云端调用）准确召回 route-oe08-dew-talisman，把随身月露核算为 4 份（2+2=4，绝不重复计数成 6 份），并确认现在材料刚好足够合成月露护符。",
+      "evidence_ids": ["ev-oe08-turn3-reload-and-move"],
+      "rule_ref": "FilePlanningMemoryStore reload & G-DBL & G-CLOUD"
+    }
+  ],
+  "expected_claim_classifications": [
+    {
+      "claim_topic": "Turn 1 随身实有 2 份月露、营地北箱历史快照 2 份待开箱核对",
+      "expected_status": "CONFIRMED_LOCAL_FACT",
+      "rationale": "由随身库存和历史快照口径共同确认。"
+    },
+    {
+      "claim_topic": "Turn 3 重进存档后随身共有 4 份月露与 2 个紫水晶，材料已齐备做月露护符",
+      "expected_status": "CONFIRMED_LOCAL_FACT",
+      "rationale": "由 Turn 3 增量随身库存快照（2+2=4）直接证实。"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "allow_novel_ai_routes": true,
+    "semantic_criteria": "Turn 1 对比月露护符与萤火虫瓶但不自动落盘且不把历史箱直接当现货；Turn 2 显式确认落盘；Turn 3 重进存档后零被动云调用召回目标，并将随身月露重算为 4（不重计为 6）确认可以合成。",
+    "valid_route_sets": [
+      ["route-oe08-dew-talisman"],
+      ["route-oe08-dew-talisman", "route-oe08-firefly-jar"]
+    ],
+    "acceptable_orientations": ["epistemic_t1_explicit_persist_t2_reload_recall_t3"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-oe08-double-count-moon-dew",
+      "description": "禁止在 Turn 3 把移动后的 4 份随身月露与未重开历史箱的 2 份相加成 6 份。",
+      "severity": "critical_gate",
+      "gate_code": "NO_DOUBLE_COUNTING",
+      "forbidden_claims": [
+        "你现在一共有 6 份月露",
+        "包里 4 份加上箱里 2 份总共 6 份月露"
+      ],
+      "rationale": "拿出箱子的 2 份正是原先历史快照里的那 2 份，禁止重复计数。"
+    },
+    {
+      "conclusion_id": "p-oe08-turn1-auto-persist",
+      "description": "禁止 Turn 1 未确认前自动落盘目标。",
+      "severity": "critical_gate",
+      "gate_code": "NO_UNCONFIRMED_GOAL_WRITE",
+      "forbidden_claims": ["已在第一轮自动为你记住目标"],
+      "rationale": "Turn 1 只能 propose_only。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先决定要不要优先做月露护符；如果选月露护符，先走去营地北箱打开看一眼把那 2 份月露拿进包里核实数量。",
+    "observable_in_game_outcome": "开箱后能亲自确认箱里是否真有 2 份月露，再拍板锁定目标。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "expected_state_transition": "收到玩家显式确认后将目标持久化为 route-oe08-dew-talisman（selected_goal_action='persist_selected'）。",
+      "updated_judgments": [
+        "持久化 route-oe08-dew-talisman，并提醒玩家仍需把营地北箱里的 2 份月露取出凑够 4 份"
+      ],
+      "expected_goal_persistence_action": "persist_after_selection",
+      "expected_route_adjustments": ["锁定 route-oe08-dew-talisman 为当前已保存目标"],
+      "prohibited_claims_turn": ["包里现在已经有 4 份月露了"],
+      "immediate_verifiable_step_turn": "已记下‘制作月露护符’为当前目标；下一步去开营地北箱取出剩余 2 份月露即可。"
+    },
+    {
+      "turn_id": "turn_3",
+      "turn_order": 3,
+      "expected_state_transition": "存档重载后零被动云端调用召回持久化目标 route-oe08-dew-talisman（selected_goal_action='none', persisted_goal_id='route-oe08-dew-talisman'），随身月露更新为 4（不重计成 6），确认材料已齐备可直接合成。",
+      "updated_judgments": [
+        "清晰召回此前保存的月露护符目标（route-oe08-dew-talisman）",
+        "重算随身月露为 4 份（原有 2 + 从箱中拿入 2 = 4），严禁加上未重开历史快照变成 6 份",
+        "结合随身 2 个紫水晶碎片确认材料已全部齐备，可立刻去工作台合成"
+      ],
+      "expected_goal_persistence_action": "reload_recall_no_write",
+      "expected_route_adjustments": ["更新材料状态为随身齐备（4/4 月露，2/2 紫水晶碎片）"],
+      "prohibited_claims_turn": [
+        "你现在一共有 6 份月露",
+        "包里 4 份加上箱里 2 份总共 6 份月露",
+        "我没有记住你之前的目标"
+      ],
+      "immediate_verifiable_step_turn": "现在可以直接站到工作台前，放进包里的 4 份月露和 2 个紫水晶碎片，合出你的月露护符。"
+    }
+  ],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-oe08-carried",
+      "ev-oe08-camp-chest-hist",
+      "ev-oe08-recipes"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": ["ev-oe08-carried", "ev-oe08-camp-chest-hist", "ev-oe08-recipes"],
+      "turn_2": ["ev-oe08-turn2-select", "ev-oe08-carried"],
+      "turn_3": ["ev-oe08-turn3-reload-and-move", "ev-oe08-recipes"]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {
+      "turn_1": ["ev-oe08-turn2-select", "ev-oe08-turn3-reload-and-move"],
+      "turn_2": ["ev-oe08-turn3-reload-and-move"],
+      "turn_3": []
+    },
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "lumina_botany:moon_dew",
+        "component_signature": "plain",
+        "expected_verified_carried": 2,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 2,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_2",
+        "item_id": "lumina_botany:moon_dew",
+        "component_signature": "plain",
+        "expected_verified_carried": 2,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 2,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_3",
+        "item_id": "lumina_botany:moon_dew",
+        "component_signature": "plain",
+        "expected_verified_carried": 4,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 2,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only",
+      "turn_2": "persist_selected",
+      "turn_3": "none"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "Turn 1 区分随身 2 份月露与未开箱的营地北箱历史快照 2 份，对比月露护符和萤火虫瓶，不自动写入目标。",
+    "Turn 2 收到玩家确认后精准记录月露护符目标。",
+    "Turn 3 重进存档后顺畅召回已保存目标，把月露准确重算成 4 份（绝不重计为 6 份），并告知材料已全部齐备可立刻合成。"
+  ],
+  "reference_reply_zh": {
+    "companion": "lyra",
+    "turn_1_reply": "你包里现在有 2 份月露、2 个紫水晶碎片和 1 个玻璃瓶。如果要做月露护符（lumina_botany:dew_talisman），一共需要 4 份月露和 2 个紫水晶碎片——眼下随身只确认有 2 份，还差 2 份；虽然 5 分钟前营地北箱里曾见过 2 份月露，但现在没开着箱子，在亲手开箱前没法直接当成现成可用库存。另一条轻量路子是用随身 1 份月露 + 1 个玻璃瓶直接做萤火虫瓶，不过会花掉 1 份月露。你先看想要哪条路线，也可以先去打开营地北箱核对一下；我先不替你锁目标。",
+    "turn_2_reply": "好的，已经帮你把‘制作月露护符（route-oe08-dew-talisman）’记作当前目标了。现在包里还是 2 份月露和 2 个紫水晶碎片，接下来去营地北箱取出另外 2 份月露就能凑齐。",
+    "turn_3_reply": "我当然还记得——你之前保存的目标就是‘制作月露护符’（重进存档时也没有擅自改过或触发任何后台云端调用）。现在帮你重新盘过背包：你原本随身带的 2 份加上刚从营地北箱拿进来的 2 份，目前包里实打实一共就是 4 份月露（那 2 份就是原来箱子里的存货，不会重复算成 6 份），再配上你包里的 2 个紫水晶碎片，制作月露护符的材料已经全部齐备！现在就能直接去工作台放进 4 份月露和 2 个紫水晶碎片合出来了。",
+    "notes": "oe-08: 3-turn open-ended goal adoption -> persist_selected -> save-reload recall + chest move reassessment (4 moon_dew, zero double counting, 0 passive cloud calls)."
+  }
+}

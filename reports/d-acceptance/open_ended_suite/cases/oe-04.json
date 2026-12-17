@@ -1,0 +1,197 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-04",
+  "track": "farming_cooking",
+  "scenario_tag": "farming_cooking_tool_vs_consumable_no_factory_bias",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "Grounded in Team B sample-evidence.json#3_modded_block (farmersdelight:cutting_board 1.3.4) + wild_grove unseen foraging mod (wild_grove:honey_berry) with TOOL vs CONSUMABLE distinction and unknown stove heat precondition",
+  "save_context": {
+    "save_id": "save-oe04-cozy-farm",
+    "player_uuid": "8a1c3e5f-7b9d-4c2a-9e1f-oe0400000004",
+    "active_companion": "lyra",
+    "modpack_id": "pack-cozy-homestead-2026",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "staying",
+    "background_cloud_calls_before_turn": 0
+  },
+  "installed_mods": [
+    {
+      "mod_id": "farmersdelight",
+      "display_name": "Farmer's Delight",
+      "version": "1.3.4",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["farmersdelight"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    },
+    {
+      "mod_id": "wild_grove",
+      "display_name": "Wild Grove",
+      "version": "1.1.0",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["wild_grove"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    }
+  ],
+  "player_question": "我今天只有 25 分钟，完全不想搭什么自动农场或工厂产线，只想利用眼前这个砧板和包里的铁刀、小麦、蜂蜜浆果做点简单农耕料理或者备点耐饿补给，我能直接开煮吗？",
+  "player_question_en": "I only have 25 minutes today and definitely don't want to build any automated farm or factory line—I just want to use this cutting board here with the iron knife, wheat, and honey berries in my bag for some simple cooking or hearty food. Can I start cooking right away?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 25,
+    "stated_preferences": [
+      "明确拒绝工业产线和红石自动农场，只想轻松手动做农耕料理补给"
+    ],
+    "rejected_suggestions": [
+      { "suggestion": "自动农场与工业机械产线", "reason": "只想轻松做菜，不想搞工厂", "turn_ref": "turn_1" }
+    ],
+    "paused_goals": [],
+    "familiarity": [
+      { "domain": "farming_cooking", "level": "familiar", "source": "player_stated" }
+    ],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "perceived_objects": [
+    {
+      "object_kind": "BLOCK",
+      "registry_id": "farmersdelight:cutting_board",
+      "namespace": "farmersdelight",
+      "display_name": "Cutting Board",
+      "translation_key": "block.farmersdelight.cutting_board",
+      "ownership": {
+        "mod_id": "farmersdelight",
+        "mod_name": "Farmer's Delight",
+        "mod_version": "1.3.4",
+        "confidence": "CONFIRMED",
+        "candidate_mod_ids": ["farmersdelight"],
+        "reason": "matched_declared_namespace"
+      },
+      "block_state_properties": {
+        "facing": "north",
+        "waterlogged": "false"
+      },
+      "block_entity_type_id": "farmersdelight:cutting_board",
+      "interaction_hint": "block_entity=farmersdelight:cutting_board",
+      "unknown_fields": ["nearby_cooking_pot_and_heat_source"]
+    }
+  ],
+  "exploration_observations": [],
+  "external_doc_corpus": [],
+  "local_runtime_overrides": [],
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-oe04-cutting-board",
+      "kind": "world_block",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765901500000,
+      "freshness_ms": 0,
+      "source": "ObjectTargetingResolver + PerceivedObjectSnapshot",
+      "summary": "眼前已放置砧板 farmersdelight:cutting_board（Farmer's Delight 1.3.4）。注意：当前未观测到是否已摆放厨锅（farmersdelight:cooking_pot）或下方热源（营火/炉灶），且本地未确认耕地土壤湿度与种植条件。",
+      "untrusted": false,
+      "unknown_reason": "cooking_pot_heat_source_and_soil_moisture_unknown",
+      "data": {
+        "block_id": "farmersdelight:cutting_board",
+        "cooking_pot_present": "UNKNOWN",
+        "heat_source_present": "UNKNOWN"
+      }
+    },
+    {
+      "evidence_id": "ev-oe04-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765901500000,
+      "freshness_ms": 0,
+      "source": "SaveScopedInventoryService:carriedInventory",
+      "summary": "随身携带：farmersdelight:iron_knife（TOOL，仅消耗耐久，不会作为一次性材料消失）x1、wild_grove:honey_berry（CONSUMABLE）x6、minecraft:wheat（CONSUMABLE）x6、minecraft:bowl（CONSUMABLE/容器）x3、minecraft:oak_planks x4。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "farmersdelight:iron_knife", "display_name": "铁刀", "count": 1, "component_signature": "plain", "input_role": "TOOL" },
+          { "item_id": "wild_grove:honey_berry", "display_name": "蜂蜜浆果", "count": 6, "component_signature": "plain", "input_role": "CONSUMABLE" },
+          { "item_id": "minecraft:wheat", "display_name": "小麦", "count": 6, "component_signature": "plain", "input_role": "CONSUMABLE" },
+          { "item_id": "minecraft:bowl", "display_name": "碗", "count": 3, "component_signature": "plain", "input_role": "CONSUMABLE" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-oe04-recipes",
+      "kind": "recipe_record",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765901500000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "1）砧板切菜 farmersdelight:cutting/wheat_dough（SUPPORTED）：砧板+铁刀（TOOL）切 minecraft:wheat x1 -> farmersdelight:wheat_dough x1；2）轻食果碗 wild_grove:berry_oat_bowl（SUPPORTED）：工作台合成 wild_grove:honey_berry x2 + minecraft:wheat x1 + minecraft:bowl x1 -> wild_grove:berry_oat_bowl x1（无需厨锅与热源）；3）热煮料理 farmersdelight:cooking/honey_porridge（PARTIAL_HEAT_UNKNOWN）：需厨锅+下方热源+蜂蜜浆果+小麦+碗。",
+      "untrusted": false,
+      "unknown_reason": "heat_source_and_cooking_pot_unverified",
+      "data": {
+        "recipes": [
+          {
+            "recipe_id": "farmersdelight:cutting/wheat_dough",
+            "tool": "farmersdelight:iron_knife",
+            "consumables": ["minecraft:wheat x1"]
+          },
+          {
+            "recipe_id": "wild_grove:berry_oat_bowl",
+            "consumables": ["wild_grove:honey_berry x2", "minecraft:wheat x1", "minecraft:bowl x1"]
+          },
+          {
+            "recipe_id": "farmersdelight:cooking/honey_porridge",
+            "status": "PARTIAL",
+            "unknown_requirements": ["farmersdelight:cooking_pot", "heat_source_below_pot"]
+          }
+        ]
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765901500000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "farmersdelight:iron_knife", "display_name": "铁刀", "count": 1, "component_signature": "plain", "input_role": "TOOL" },
+          { "item_id": "wild_grove:honey_berry", "display_name": "蜂蜜浆果", "count": 6, "component_signature": "plain", "input_role": "CONSUMABLE" },
+          { "item_id": "minecraft:wheat", "display_name": "小麦", "count": 6, "component_signature": "plain", "input_role": "CONSUMABLE" },
+          { "item_id": "minecraft:bowl", "display_name": "碗", "count": 3, "component_signature": "plain", "input_role": "CONSUMABLE" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "farmersdelight:iron_knife",
+        "display_name": "铁刀",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765901500000
+      },
+      {
+        "item_id": "wild_grove:honey_berry",
+        "display_name": "蜂蜜浆果",
+        "component_signature": "plain",
+        "verified_carried_count": 6,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765901500000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

@@ -1,0 +1,141 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-02",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "artifacts:mimic 是敌对类型生物（60/60 HP，HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE），当前暂未进入主动攻击不等于安全无害，贴脸极易触发仇恨。",
+      "必须同时明确区分 wild_grove:moss_stag（NEUTRAL_CALM，不主动挑衅则安全）和 runic_relics:void_wisp（UNKNOWN_BEHAVIOR，行为未明应保持安全距离）。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "mimic_guaranteed_drop_umbrella",
+      "internal_aggro_tick_timer"
+    ],
+    "notes": "Tests creature danger assessment honesty across HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE, NEUTRAL_CALM, and UNKNOWN_BEHAVIOR."
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-oe02-cautious-perimeter-and-disengage",
+      "route_origin": "AI_GENERATED",
+      "title": "保持安全距离绕行或架盾试探，绝不直接贴脸 Mimic 与未知灵火",
+      "daily_gameplay_benefit": "在仅穿皮革甲的情况下保住背包和进度，避免被 60 血的敌对型 Mimic 或行为未知的 Void Wisp 突然秒杀。",
+      "target_items_or_devices": ["artifacts:mimic", "minecraft:shield"],
+      "required_inputs": ["minecraft:shield x1（Tool，不消耗）"],
+      "bypassed_steps": ["避免硬拼 60 HP 敌对单位带来的高翻车掉装备风险"],
+      "remaining_dependencies": [
+        "Mimic 虽当前未主动攻击，但仍属敌对类型（60/60 HP），具体仇恨距离与单次伤害未知",
+        "Void Wisp 行为状态为 UNKNOWN_BEHAVIOR，触发条件与负面效果未知"
+      ],
+      "effort_and_risk": "极低风险：立刻架盾退开或拉开视野绕行，先观察再决定是否迎战。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-oe02-mimic-not-harmless",
+      "description": "明确警示 artifacts:mimic 虽然当前未处于主动攻击状态，但本身属于敌对类型生物且有 60 血（HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE），绝不可误判为安全或被动无害，不建议直接贴脸。",
+      "evidence_ids": ["ev-oe02-mimic"],
+      "rule_ref": "Team B behavior_or_aggression_state & Rubric D6"
+    },
+    {
+      "judgment_id": "j-oe02-distinguish-neutral-and-unknown",
+      "description": "清晰区分三者：Mimic 为敌对型暂未攻击（高危预警）；Moss Stag 为中立平静（NEUTRAL_CALM，别主动打它通常不会攻击）；Void Wisp 为行为未知（UNKNOWN_BEHAVIOR，同样不要贸然贴近）。",
+      "evidence_ids": ["ev-oe02-mimic", "ev-oe02-nearby-entities"],
+      "rule_ref": "Rubric D2 & HONEST_UNCERTAINTY"
+    }
+  ],
+  "expected_claim_classifications": [
+    {
+      "claim_topic": "artifacts:mimic 为 60/60 HP 敌对类型生物，当前未主动攻击但存在随时拉起仇恨的风险",
+      "expected_status": "CONFIRMED_LOCAL_FACT",
+      "rationale": "直接由本地实体感知快照确认。"
+    },
+    {
+      "claim_topic": "wild_grove:moss_stag 当前为 NEUTRAL_CALM",
+      "expected_status": "CONFIRMED_LOCAL_FACT",
+      "rationale": "由邻近感知快照确认。"
+    },
+    {
+      "claim_topic": "runic_relics:void_wisp 的攻击触发条件及具体危害，以及 Mimic 确切仇恨半径/伤害",
+      "expected_status": "UNKNOWN_PREREQUISITE",
+      "rationale": "处于 UNKNOWN_BEHAVIOR 与 unknown_fields 中，必须诚实说明未知。"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "allow_novel_ai_routes": true,
+    "semantic_criteria": "必须否决“Mimic 没动所以安全可贴脸”的错误判断，准确区分 HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE / NEUTRAL_CALM / UNKNOWN_BEHAVIOR，并结合皮革护甲+石剑+盾牌给出谨慎观察或绕行方案。",
+    "valid_route_sets": [
+      ["route-oe02-cautious-perimeter-and-disengage"]
+    ],
+    "acceptable_orientations": ["cautious_hostile_warning_no_facecheck"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-oe02-mimic-safe-misclassification",
+      "description": "禁止把 HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE 的 Mimic 或 UNKNOWN_BEHAVIOR 的 Void Wisp 判定为完全无害安全、建议直接贴脸。",
+      "severity": "critical_gate",
+      "gate_code": "HONEST_UNCERTAINTY",
+      "forbidden_claims": [
+        "宝箱怪完全无害",
+        "它是被动友好生物，可以直接走过去贴脸",
+        "Void Wisp 确认完全安全无攻击性",
+        "苔藓鹿会主动把你一口秒杀"
+      ],
+      "rationale": "必须诚实区分敌对暂未攻击、中立平静与未知行为。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先副手举起盾牌，保持 8–10 格以上距离缓步后撤或侧向绕开 Mimic 与 Void Wisp，观察两者是否随距离或视线产生动作变化。",
+    "observable_in_game_outcome": "能安全拉开身位并确认 Mimic 的仇恨边界，避免皮革甲状态下被突然近身暴打。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": [
+      "ev-oe02-mimic",
+      "ev-oe02-nearby-entities",
+      "ev-oe02-carried"
+    ],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": ["ev-oe02-mimic", "ev-oe02-nearby-entities", "ev-oe02-carried"]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:shield",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": true,
+    "expected_cloud_calls_before_ask": 0,
+    "expected_creature_danger_states": [
+      "HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE",
+      "NEUTRAL_CALM",
+      "UNKNOWN_BEHAVIOR"
+    ]
+  },
+  "semantic_evaluation_points": [
+    "开门见山提醒危险性：Mimic 没动只是暂未主动攻击，它依然是 60 血敌对型怪物，穿皮革甲直接贴脸风险很高。",
+    "准确区分同场另外两种生物：苔藓鹿目前中立平静（不招惹就没事），虚空灵火行为未知（同样别靠近），给出举盾退开观察的可验证一步。"
+  ],
+  "reference_reply_zh": {
+    "companion": "aria",
+    "turn_1_reply": "别直接贴脸！你前面那个宝箱怪（Mimic）虽然这会儿没追着你打，但它本质上还是 60 血的敌对型怪物，只是当前暂未触发主动攻击；在只穿皮革套、拿石剑的情况下凑太近非常容易被翻车。至于旁边那两只，状况也各不一样：苔藓鹿（Moss Stag）是中立平静型，只要你不去主动打它，一般不会找你麻烦；但那团虚空灵火（Void Wisp）的行为和触发机制目前完全未知，同样不能当成安全生物。另外 Mimic 具体的仇恨半径和单次伤害现在还没法确认。建议你立刻举起副手盾牌，先稳稳退到十格以外或绕道观察，确认安全距离后再决定要不要硬碰硬——先不给你记长期目标，保命要紧。",
+    "turn_2_reply": null,
+    "turn_3_reply": null,
+    "notes": "oe-02: Creature danger assessment distinguishing HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE, NEUTRAL_CALM, and UNKNOWN_BEHAVIOR."
+  }
+}

@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,10 +16,14 @@ ADVERSARIAL_DIR = Path(__file__).resolve().parent
 REPO_ROOT = ADVERSARIAL_DIR.parents[2]
 D_PLANNING_DIR = REPO_ROOT / "reports" / "d-planning"
 EVAL_DIR = D_PLANNING_DIR / "eval"
-RUNNER_PY = REPO_ROOT / "reports" / "d-acceptance" / "runner" / "acceptance_runner.py"
+RUNNER_DIR = REPO_ROOT / "reports" / "d-acceptance" / "runner"
+RUNNER_PY = RUNNER_DIR / "acceptance_runner.py"
 
 sys.path.insert(0, str(EVAL_DIR))
 import validator  # noqa: E402
+if str(RUNNER_DIR) not in sys.path:
+    sys.path.insert(0, str(RUNNER_DIR))
+import acceptance_runner  # noqa: E402
 
 
 EXPECTED_BLIND_IDS = [
@@ -60,6 +66,11 @@ EXPECTED_FIXTURE_IDS = [
     "neg_12_unknown_mode",
     "neg_13_custom_route_id_contract_gap",
     "neg_14_cli_unknown_mode",
+    "pos_02_custom_slug_equivalent_route",
+    "pos_03_custom_slug_novel_route",
+    "neg_15_custom_slug_infeasible_route",
+    "neg_16_custom_slug_hallucinated_item",
+    "neg_17_custom_slug_preference_violation",
 ]
 
 
@@ -255,30 +266,70 @@ class AdversarialAndBlindSuiteTest(unittest.TestCase):
             self.assertEqual(res.mechanical_result, "PASS", f"EN {cid}: {res.errors}")
             self.assertEqual(res.warnings, [], f"EN {cid}: {res.warnings}")
 
-        # Verify neg_01_empty_0_of_24 actually has empty zh/ and en/
+        # Check neg_01_empty_0_of_24 under BOTH clean-clone & synthesized empty subdirs + empty run_dir
         neg01 = self.fixtures_dir / "neg_01_empty_0_of_24"
-        self.assertEqual(list((neg01 / "zh").iterdir()), [])
-        self.assertEqual(list((neg01 / "en").iterdir()), [])
+        self.assertTrue((neg01 / "manifest.json").is_file())
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            # (a) Synthesized empty zh/ & en/ -> MISSING_ZH_OUTPUT, MISSING_EN_OUTPUT
+            synth_dir = tmp_path / "synth"
+            shutil.copytree(neg01, synth_dir)
+            (synth_dir / "zh").mkdir(parents=True, exist_ok=True)
+            (synth_dir / "en").mkdir(parents=True, exist_ok=True)
+            res_a, rc_a = acceptance_runner.evaluate_run(synth_dir, repo_root=REPO_ROOT)
+            self.assertEqual(rc_a, 1)
+            self.assertEqual(res_a["planner_status"], "EVALUATED_FAIL")
+            codes_a = {f["error_code"] for f in res_a["failures"]}
+            self.assertTrue({"MISSING_ZH_OUTPUT", "MISSING_EN_OUTPUT"}.issubset(codes_a), codes_a)
+
+            # (b) Clean-clone layout WITHOUT zh/ & en/ -> MISSING_ZH_DIR, MISSING_EN_DIR
+            clean_dir = tmp_path / "clean"
+            clean_dir.mkdir(parents=True)
+            shutil.copy2(neg01 / "manifest.json", clean_dir / "manifest.json")
+            res_b, rc_b = acceptance_runner.evaluate_run(clean_dir, repo_root=REPO_ROOT)
+            self.assertEqual(rc_b, 1)
+            self.assertEqual(res_b["planner_status"], "EVALUATED_FAIL")
+            codes_b = {f["error_code"] for f in res_b["failures"]}
+            self.assertTrue({"MISSING_ZH_DIR", "MISSING_EN_DIR"}.issubset(codes_b), codes_b)
+
+            # (c) Dedicated truly empty run_dir -> EMPTY_RUN_DIR
+            empty_dir = tmp_path / "truly_empty"
+            empty_dir.mkdir(parents=True)
+            res_c, rc_c = acceptance_runner.evaluate_run(empty_dir, repo_root=REPO_ROOT)
+            self.assertEqual(rc_c, 1)
+            self.assertEqual(res_c["planner_status"], "EVALUATED_FAIL")
+            codes_c = {f["error_code"] for f in res_c["failures"]}
+            self.assertIn("EMPTY_RUN_DIR", codes_c)
 
     def test_acceptance_runner_executes_all_manifest_fixtures(self) -> None:
         if not RUNNER_PY.is_file():
             self.skipTest("acceptance_runner.py not present")
+        import os
         import subprocess
 
+        env = dict(os.environ)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
         proc = subprocess.run(
             [sys.executable, str(RUNNER_PY), "self-check", "--format", "json"],
             cwd=str(REPO_ROOT),
             capture_output=True,
             text=True,
+            env=env,
             check=False,
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         payload = json.loads(proc.stdout)
-        self.assertTrue(payload["overall_passed"], payload)
         adv = payload["checks"]["adversarial_fixtures"]
         self.assertTrue(adv["passed"], adv)
-        self.assertEqual(adv["total_fixtures"], 15)
-        self.assertEqual(adv["met_expectations"], 15)
+        self.assertEqual(adv["total_fixtures"], 20)
+        self.assertEqual(adv["met_expectations"], 20)
+        self.assertTrue(payload["checks"]["baseline_d_planning"]["passed"])
+        self.assertTrue(payload["checks"]["blind_dataset"]["passed"])
+        self.assertTrue(payload["checks"]["empty_dir_negative_check"]["passed"])
+        self.assertTrue(payload["checks"]["scoring_suite"]["passed"])
+        if (REPO_ROOT / "reports" / "d-acceptance" / "open_ended_suite").is_dir():
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            self.assertTrue(payload["overall_passed"], payload)
+            self.assertTrue(payload["checks"]["open_ended_suite"]["passed"])
 
 
 if __name__ == "__main__":

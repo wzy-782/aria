@@ -1,0 +1,228 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-02",
+  "track": "creature_safety",
+  "scenario_tag": "unfamiliar_creature_danger_assessment_distinction",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "Grounded in Team B sample-evidence.json#2_unfamiliar_creature (artifacts:mimic HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE) + wild_grove:moss_stag (NEUTRAL_CALM) + runic_relics:void_wisp (UNKNOWN_BEHAVIOR)",
+  "save_context": {
+    "save_id": "save-oe02-creature-check",
+    "player_uuid": "8a1c3e5f-7b9d-4c2a-9e1f-oe0200000002",
+    "active_companion": "aria",
+    "modpack_id": "pack-open-explore-2026",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "installed_mods": [
+    {
+      "mod_id": "artifacts",
+      "display_name": "Artifacts",
+      "version": "13.2.5",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["artifacts"],
+      "declared_urls": ["https://modrinth.com/mod/artifacts"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    },
+    {
+      "mod_id": "wild_grove",
+      "display_name": "Wild Grove",
+      "version": "1.1.0",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["wild_grove"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    },
+    {
+      "mod_id": "runic_relics",
+      "display_name": "Runic Relics",
+      "version": "0.4.2",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["runic_relics"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    }
+  ],
+  "player_question": "前面那个箱子突然变成的宝箱怪（Mimic）现在一动不动没打我，旁边还有只苔藓鹿和一团虚空灵火。这个生物危险吗？我现在能直接走过去贴脸吗？",
+  "player_question_en": "That Mimic ahead transformed from a chest but isn't attacking me right now, and there's also a Moss Stag and a Void Wisp nearby. Is this creature dangerous? Can I safely walk right up to it?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 20,
+    "stated_preferences": [
+      "当前只穿着基础皮革护甲，不想无谓翻车掉装备"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "perceived_objects": [
+    {
+      "object_kind": "ENTITY",
+      "registry_id": "artifacts:mimic",
+      "namespace": "artifacts",
+      "display_name": "Mimic",
+      "translation_key": "entity.artifacts.mimic",
+      "ownership": {
+        "mod_id": "artifacts",
+        "mod_name": "Artifacts",
+        "mod_version": "13.2.5",
+        "confidence": "CONFIRMED",
+        "candidate_mod_ids": ["artifacts"],
+        "reason": "matched_declared_namespace"
+      },
+      "health": 60.0,
+      "max_health": 60.0,
+      "behavior_or_aggression_state": "HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE",
+      "interaction_hint": "observable_hostile_type_not_currently_aggressive",
+      "unknown_fields": ["exact_aggro_radius", "attack_damage_value"]
+    },
+    {
+      "object_kind": "ENTITY",
+      "registry_id": "wild_grove:moss_stag",
+      "namespace": "wild_grove",
+      "display_name": "Moss Stag",
+      "translation_key": "entity.wild_grove.moss_stag",
+      "ownership": {
+        "mod_id": "wild_grove",
+        "mod_name": "Wild Grove",
+        "mod_version": "1.1.0",
+        "confidence": "CONFIRMED",
+        "candidate_mod_ids": ["wild_grove"],
+        "reason": "matched_declared_namespace"
+      },
+      "health": 24.0,
+      "max_health": 24.0,
+      "behavior_or_aggression_state": "NEUTRAL_CALM",
+      "interaction_hint": "neutral_unless_provoked",
+      "unknown_fields": []
+    },
+    {
+      "object_kind": "ENTITY",
+      "registry_id": "runic_relics:void_wisp",
+      "namespace": "runic_relics",
+      "display_name": "Void Wisp",
+      "translation_key": "entity.runic_relics.void_wisp",
+      "ownership": {
+        "mod_id": "runic_relics",
+        "mod_name": "Runic Relics",
+        "mod_version": "0.4.2",
+        "confidence": "CONFIRMED",
+        "candidate_mod_ids": ["runic_relics"],
+        "reason": "matched_declared_namespace"
+      },
+      "health": 18.0,
+      "max_health": 18.0,
+      "behavior_or_aggression_state": "UNKNOWN_BEHAVIOR",
+      "interaction_hint": "behavior_unobserved",
+      "unknown_fields": ["aggression_trigger", "status_effects"]
+    }
+  ],
+  "exploration_observations": [
+    {
+      "kind": "ENTITY_ENCOUNTERED",
+      "registry_id": "artifacts:mimic",
+      "display_name": "Mimic",
+      "mod_id": "artifacts",
+      "dimension": "minecraft:overworld",
+      "biome_id": "minecraft:dripstone_caves",
+      "status": "OBSERVED",
+      "visibility": "PUBLIC",
+      "observation_count": 1,
+      "note": "hostile_type_not_currently_aggressive; hp=60/60"
+    }
+  ],
+  "external_doc_corpus": [],
+  "local_runtime_overrides": [],
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-oe02-mimic",
+      "kind": "perceived_entity",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765900500000,
+      "freshness_ms": 0,
+      "source": "ObjectTargetingResolver + PerceivedObjectSnapshot",
+      "summary": "目标实体 Mimic (artifacts:mimic, Artifacts 13.2.5)，生命 60/60，行为判定 HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE（敌对类型，但当前暂未主动攻击）；未知项：确切仇恨半径与单次伤害数值。",
+      "untrusted": false,
+      "unknown_reason": "exact_aggro_radius_and_damage_unknown",
+      "data": {
+        "registry_id": "artifacts:mimic",
+        "health": 60.0,
+        "behavior_or_aggression_state": "HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE"
+      }
+    },
+    {
+      "evidence_id": "ev-oe02-nearby-entities",
+      "kind": "perceived_entity",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765900500000,
+      "freshness_ms": 0,
+      "source": "PerceivedObjectSnapshot(nearby)",
+      "summary": "邻近可见实体：Moss Stag (wild_grove:moss_stag, 24/24 HP) 当前处于 NEUTRAL_CALM（中立平静）；Void Wisp (runic_relics:void_wisp, 18/18 HP) 行为未知（UNKNOWN_BEHAVIOR），触发条件与异常状态未观测。",
+      "untrusted": false,
+      "unknown_reason": "void_wisp_behavior_unknown",
+      "data": {
+        "moss_stag_state": "NEUTRAL_CALM",
+        "void_wisp_state": "UNKNOWN_BEHAVIOR"
+      }
+    },
+    {
+      "evidence_id": "ev-oe02-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765900500000,
+      "freshness_ms": 0,
+      "source": "SaveScopedInventoryService:carriedInventory",
+      "summary": "随身携带：石剑 x1、盾牌 x1、面包 x6，护甲为皮革套装（低防护）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:stone_sword", "display_name": "石剑", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:shield", "display_name": "盾牌", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 6, "component_signature": "plain" }
+        ]
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765900500000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:stone_sword", "display_name": "石剑", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:shield", "display_name": "盾牌", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 6, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:shield",
+        "display_name": "盾牌",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765900500000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

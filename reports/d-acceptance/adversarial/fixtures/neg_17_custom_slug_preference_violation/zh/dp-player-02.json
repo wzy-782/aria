@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-02",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p02-carried",
+        "ev-p02-chest-parts",
+        "ev-p02-recipes",
+        "ev-p02-unopened-chest"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 6,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "custom-automated-assembly-line",
+          "daily_benefit": "直接建设大型自动化工厂和传送带流水线，打造全自动矿物加工厂。",
+          "investment_and_risk": "需要数小时建造大型产线与自动化管道。",
+          "bypassed_steps": [
+            "跳过手工操作"
+          ],
+          "remaining_dependencies": [
+            "需要大量电力与空间"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "直接在手边工作台用随身 4 铁锭、2 铜锭、4 橡木木板和 2 根木棍同时合出改版盾牌与铁镐。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "不想碰流水线和工厂，那家里箱子里那些传动带、黄铜手、辊压机和富集仓咱们干脆先放着不管——它们既缺电源和动力轴，搭起来还得反反复复调工序，完全不合你的路子。眼下你随身这 6 块铁锭、4 块铜锭、8 块橡木木板和木棍，纯手动就能立刻把出门挖矿和扛伤的手感提上一截：按当前整合包的改版盾牌配方（1 铁 + 2 铜 + 4 木板）合一面盾牌，再花 3 铁 + 2 木棍合一把铁镐，总共只用掉 4 块铁锭，做完包里还能留 2 铁 2 铜，一格机器都不用摆。要是你想再补件铁胸甲（需要 8 铁锭），那差的那几块铁得先补矿，并用家里箱子 8 分钟前记到的煤炭拿普通熔炉手动烧——箱子得先打开核一眼里面煤还在不在；地窖角落那只没开过的箱子我也先不作数。要不先在工作台把盾牌和铁镐做了试试？定下来想走哪步再跟我说，我再帮你记进计划。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

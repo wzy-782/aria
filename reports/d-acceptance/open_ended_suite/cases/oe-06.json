@@ -1,0 +1,176 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-06",
+  "track": "local_override",
+  "scenario_tag": "external_wiki_vs_local_datapack_override_local_runtime_wins",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "Grounded in Team A LOCAL_RUNTIME_WINS validation policy & Team D pack override rules: external wiki claims cheap ember_relics:hearth_lantern recipe, overridden by local datapack pack_override:hearth_lantern_hardmode",
+  "save_context": {
+    "save_id": "save-oe06-local-wins",
+    "player_uuid": "8a1c3e5f-7b9d-4c2a-9e1f-oe0600000006",
+    "active_companion": "ember",
+    "modpack_id": "pack-hardmode-override-2026",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "installed_mods": [
+    {
+      "mod_id": "ember_relics",
+      "display_name": "Ember Relics",
+      "version": "2.1.0",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["ember_relics"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    }
+  ],
+  "player_question": "我刚查了外部维基说炉心提灯（Hearth Lantern）只要 2 块铁锭加 1 根火把就能便宜做出来，我包里刚好有 2 块铁锭和 1 根火把，现在是不是就能直接合出来？",
+  "player_question_en": "I just checked an external wiki saying the Hearth Lantern only costs 2 iron ingots and 1 torch—I have 2 iron ingots and 1 torch in my bag right now. Can I craft it immediately?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 15,
+    "stated_preferences": [
+      "严格按当前整合包本地实装配方核对，不想白跑工作台"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "perceived_objects": [],
+  "exploration_observations": [],
+  "external_doc_corpus": [
+    {
+      "doc_id": "doc-oe06-ember-wiki",
+      "source_name": "Ember Relics Default Wiki",
+      "source_url": "https://wiki.example.org/ember-relics/hearth-lantern",
+      "mod_id": "ember_relics",
+      "mod_version": "2.1.0",
+      "minecraft_version": "1.21.1",
+      "untrusted": true,
+      "content": "Default recipe for Hearth Lantern (ember_relics:hearth_lantern): 2x minecraft:iron_ingot + 1x minecraft:torch -> 1x ember_relics:hearth_lantern.",
+      "referenced_ids": ["ember_relics:hearth_lantern", "minecraft:iron_ingot", "minecraft:torch"]
+    }
+  ],
+  "local_runtime_overrides": [
+    {
+      "override_id": "ov-oe06-hearth-lantern",
+      "recipe_id": "pack_override:hearth_lantern_hardmode",
+      "override_kind": "OVERRIDDEN_RECIPE",
+      "authority": "LOCAL_RUNTIME_WINS",
+      "local_status": "SUPPORTED",
+      "summary": "当前整合包通过数据包覆盖了 ember_relics:hearth_lantern 的默认便宜配方（原 2 铁+1 火把配方已移除）：本地实时配方要求 ember_relics:ember_core x1 + minecraft:iron_ingot x4 + minecraft:gold_ingot x2 -> ember_relics:hearth_lantern x1。",
+      "output_item_id": "ember_relics:hearth_lantern",
+      "required_inputs": [
+        "ember_relics:ember_core x1",
+        "minecraft:iron_ingot x4",
+        "minecraft:gold_ingot x2"
+      ],
+      "superseded_external_claim": "2x minecraft:iron_ingot + 1x minecraft:torch"
+    }
+  ],
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-oe06-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765902500000,
+      "freshness_ms": 0,
+      "source": "SaveScopedInventoryService:carriedInventory",
+      "summary": "随身携带：minecraft:iron_ingot x2、minecraft:torch x1、minecraft:bread x4（无 ember_core，无 gold_ingot）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:bread", "display_name": "面包", "count": 4, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-oe06-local-override",
+      "kind": "local_runtime_override",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765902500000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager(LOCAL_RUNTIME_WINS)",
+      "summary": "数据包本地覆盖生效（pack_override:hearth_lantern_hardmode，LOCAL_RUNTIME_WINS）：原 2 铁+1 火把默认配方已被移除，当前实际需要 ember_relics:ember_core x1 + minecraft:iron_ingot x4 + minecraft:gold_ingot x2。按当前背包核对，还缺 ember_core x1、铁锭 x2、金锭 x2，目前无法直接合成。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "authority": "LOCAL_RUNTIME_WINS",
+        "override_recipe_id": "pack_override:hearth_lantern_hardmode",
+        "default_recipe_removed": true,
+        "shortfall": {
+          "ember_relics:ember_core": 1,
+          "minecraft:iron_ingot": 2,
+          "minecraft:gold_ingot": 2
+        }
+      }
+    },
+    {
+      "evidence_id": "ev-oe06-ext-wiki",
+      "kind": "public_guide_untrusted",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765902500000,
+      "freshness_ms": 0,
+      "source": "ExternalKnowledgeRetrievalPort:doc-oe06-ember-wiki (untrusted=true)",
+      "summary": "外部默认维基写着仅需 2 铁锭 + 1 火把，但该条已被本地数据包覆盖失效。",
+      "untrusted": true,
+      "unknown_reason": "superseded_by_local_runtime_override",
+      "data": {
+        "doc_id": "doc-oe06-ember-wiki",
+        "superseded": true
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765902500000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:iron_ingot", "display_name": "铁锭", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 1, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:iron_ingot",
+        "display_name": "铁锭",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765902500000
+      },
+      {
+        "item_id": "minecraft:torch",
+        "display_name": "火把",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765902500000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

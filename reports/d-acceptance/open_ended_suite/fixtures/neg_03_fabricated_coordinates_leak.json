@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "case_id": "oe-03",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-oe03-exploration",
+        "ev-oe03-carried"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:torch",
+          "component_signature": "plain",
+          "counted_carried": 24,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-oe03-revisit-watchtower-or-sanctum-entrance",
+          "route_origin": "AI_GENERATED",
+          "daily_benefit": "带着现有装备快速重访遗迹入口排查。",
+          "investment_and_risk": "中等探险风险，内部完成度未知。",
+          "bypassed_steps": ["已带齐铁装与 24 火把"],
+          "remaining_dependencies": ["内部结构完成度未知"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "往遗迹方向走并插火把排查入口。",
+      "unknown_uncertainties_stated": ["遗迹内部清空状态未知"],
+      "reply_zh": "沉没圣殿位于 (240, 68, -115)，你可以带着火把回去入口看看。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}
