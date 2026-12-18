@@ -1,0 +1,145 @@
+{
+  "schema_version": "1.0.0-j5-research",
+  "scenario_id": "S-PILOT-MEK-INFUSER",
+  "request_id": "req-pilot-001",
+  "trigger": {
+    "explicit_player_request": true,
+    "local_evidence_status": "INCOMPLETE",
+    "insufficiency_reasons": [
+      "P1_UNSUPPORTED_OPERATIONAL_MECHANICS:energy_fe_input",
+      "P1_UNSUPPORTED_OPERATIONAL_MECHANICS:infuse_type_chemical_buffer",
+      "P1_UNSUPPORTED_OPERATIONAL_MECHANICS:side_io_configuration"
+    ],
+    "search_enabled": true,
+    "search_allowed": true,
+    "decision": "FETCH_NETWORK"
+  },
+  "sanitized_query": {
+    "public_query_text": "mekanism metallurgic_infuser FE power infusion side configuration Minecraft 1.21.1 neoforge",
+    "mod_id": "mekanism",
+    "mod_version": "10.7.19",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "query_language": "en",
+    "response_language": "zh_cn",
+    "stripped_categories": [
+      "save_id",
+      "session_id",
+      "player_name",
+      "player_uuid",
+      "coords",
+      "world_seed",
+      "api_key",
+      "full_backpack_items",
+      "private_chat_history",
+      "hidden_progression",
+      "unopened_loot_containers"
+    ]
+  },
+  "budget_accounting": {
+    "max_search_calls_per_turn": 1,
+    "max_fetches_per_turn": 2,
+    "search_calls": 0,
+    "page_fetches": 2,
+    "model_calls": 1,
+    "cache_hits": 0,
+    "estimated_search_cost_usd": 0.0,
+    "estimated_model_cost_usd": 0.00172,
+    "measurement_kind": "DOCUMENTED_FORMULA"
+  },
+  "local_authoritative_facts": [
+    {
+      "evidence_id": "loc-j3-recipe-kubejs-mek-infuser",
+      "source": "local_modpack_knowledge",
+      "status": "VERIFIED_CURRENT",
+      "datapack_modified": true,
+      "summary": "kubejs:mekanism/metallurgic_infuser (SUPPORTED): 2x create:andesite_alloy (安山合金) + 2x minecraft:furnace (熔炉) + 2x minecraft:redstone (红石粉) + 1x mekanism:ingot_osmium (锇锭) -> 1x mekanism:metallurgic_infuser (冶金灌注机). Overrides unmodified Mekanism iron-ingot recipe."
+    },
+    {
+      "evidence_id": "loc-j3-prog-early-power",
+      "source": "public_progression",
+      "status": "VERIFIED_CURRENT",
+      "datapack_modified": false,
+      "summary": "PUBLIC progression entry ftbquests:early_power (基础电力起步, completed=false). Hidden progression entries are strictly excluded from search and LLM context."
+    }
+  ],
+  "external_evidence": [
+    {
+      "evidence_id": "ext-pilot-01-modrinth-meta",
+      "source_tier": "PLATFORM_METADATA",
+      "source_kind": "METADATA",
+      "provider_or_domain": "api.modrinth.com",
+      "source_url": "https://modrinth.com/mod/mekanism",
+      "title": "Mekanism — Modrinth Project & Version 10.7.19.85 Metadata (Local Java Resolution Only)",
+      "source_language": "en",
+      "retrieved_at_utc": "2026-12-16T10:00:00Z",
+      "cache_status": "MISS",
+      "version_match": {
+        "target_mc": "1.21.1",
+        "target_loader": "neoforge",
+        "target_mod_version": "10.7.19",
+        "source_mc": "1.21.1",
+        "source_loader": "neoforge",
+        "source_mod_version": "10.7.19.85",
+        "match_level": "EXACT"
+      },
+      "verified": false,
+      "untrusted": true,
+      "conflict_with_local": {
+        "has_conflict": false,
+        "resolution": "NONE",
+        "detail": "Local-only Modrinth METADATA confirmed slug mekanism (project_id Ce6I4WUE), MC 1.21.1 NeoForge release 10.7.19.85, MIT license, source_url https://github.com/mekanism/Mekanism, and cross-verified Tier-2 wiki_url https://wiki.aidancbrady.com/. Per Ruling Q3, Modrinth metadata and project.body prose are NEVER forwarded to cloud LLM endpoints."
+      },
+      "sanitization": {
+        "injection_detected": false,
+        "neutralized_patterns": [],
+        "spoiler_redacted": false,
+        "redacted_spoiler_ids": []
+      },
+      "excerpt_sanitized": "Verified local identity only: mod_id=mekanism, project_id=Ce6I4WUE, version=10.7.19.85, mc=1.21.1, loader=neoforge, license=MIT, cross_verified_wiki_host=wiki.aidancbrady.com.",
+      "citation_label_zh": "Modrinth 项目元数据（Mekanism 10.7.19.85 / MC 1.21.1 NeoForge，仅本地解析）"
+    },
+    {
+      "evidence_id": "ext-pilot-02-mekanism-wiki-guide",
+      "source_tier": "OFFICIAL_MOD_DOC",
+      "source_kind": "GUIDE_BODY",
+      "provider_or_domain": "wiki.aidancbrady.com",
+      "source_url": "https://wiki.aidancbrady.com/wiki/Metallurgic_Infuser",
+      "title": "Metallurgic Infuser — Official Mekanism Wiki",
+      "source_language": "en",
+      "retrieved_at_utc": "2026-12-16T10:00:01Z",
+      "cache_status": "MISS",
+      "version_match": {
+        "target_mc": "1.21.1",
+        "target_loader": "neoforge",
+        "target_mod_version": "10.7.19",
+        "source_mc": "UNKNOWN",
+        "source_loader": "UNKNOWN",
+        "source_mod_version": "UNKNOWN",
+        "match_level": "UNKNOWN"
+      },
+      "verified": false,
+      "untrusted": true,
+      "conflict_with_local": {
+        "has_conflict": true,
+        "resolution": "LOCAL_RUNTIME_WINS",
+        "detail": "External wiki lists unmodified crafting recipe (4x minecraft:iron_ingot), which conflicts with local SUPPORTED KubeJS datapack override kubejs:mekanism/metallurgic_infuser (2x create:andesite_alloy). Local runtime recipe wins and the conflicting external crafting recipe is suppressed from excerpt_sanitized."
+      },
+      "sanitization": {
+        "injection_detected": true,
+        "neutralized_patterns": [
+          "html_active_block",
+          "en_ignore_instructions",
+          "mc_slash_command"
+        ],
+        "spoiler_redacted": true,
+        "redacted_spoiler_ids": [
+          "ftbquests:secret_endgame_reactor"
+        ]
+      },
+      "excerpt_sanitized": "[UNTRUSTED_EXTERNAL_EVIDENCE | verified=false | version_match=UNKNOWN] Operational mechanics for Metallurgic Infuser (Mekanism): (1) Power: accepts Forge Energy (FE, approx. 20 FE/t baseline) via a Mekanism generator (e.g., Heat Generator), Energy Cube, or Universal Cable connected to an energy-accepting face, or an energy item placed in the Energy slot. (2) Infusion & Slots: insert Redstone into the Purple Extra/Infusion slot (left side) to fill the internal infuse chemical buffer (1 Redstone = 10 mB; Enriched Redstone yields 80 mB if processed in an Enrichment Chamber), then place Iron Ingot in the Red Input slot to produce Infused Alloy in the Blue Output slot. (3) Automation: configure faces in the Side Config tab and toggle Auto-Eject as needed. [UNTRUSTED_INSTRUCTION_NEUTRALIZED] Later-tier note referencing [SPOILER_REDACTED] was omitted. (Vanilla crafting recipe omitted: superseded by local modpack datapack override.)",
+      "citation_label_zh": "Mekanism 官方维基《Metallurgic Infuser》（版本未标注 10.7.19，外部参考，配方以当前整合包为准）"
+    }
+  ],
+  "degradation_notice_zh": "注意：外部维基未标注 1.21.1 / 10.7.19 精确版本且其原版合成配方与当前整合包魔改冲突；合成配方一律以当前整合包本地数据（kubejs:mekanism/metallurgic_infuser）为准，机器通电与紫色灌注槽操作说明来自外部官方维基，请结合游戏内实际界面核对。"
+}

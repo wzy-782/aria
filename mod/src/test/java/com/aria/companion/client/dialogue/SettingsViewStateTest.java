@@ -2,6 +2,8 @@ package com.aria.companion.client.dialogue;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.external.ExternalKnowledgeSettings;
+import com.aria.companion.external.RouteBExternalKnowledgeService;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CloudConnectionTestResult.CloudConfigPort;
@@ -12,14 +14,24 @@ import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.CredentialStorageMode;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.NativeTurnException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class SettingsViewStateTest {
+
+    @AfterEach
+    void resetSharedExternalKnowledgeSettings() {
+        ExternalKnowledgeSettings.resetSharedForTesting();
+    }
 
     private static final class StubCloudConfigPort implements CloudConfigPort {
         NativeRuntimeMode runtimeMode = NativeRuntimeMode.JAVA_LIVE;
@@ -468,5 +480,142 @@ class SettingsViewStateTest {
         assertFalse(state.testConnection(null, Runnable::run));
         assertTrue(state.clear(null));
         assertEquals(SettingsViewState.CLEARED_NOTICE_ZH, state.getStatusMessage());
+    }
+
+    @Test
+    void externalKnowledgeTogglePersistsToIsolatedFileAndFlipsServiceAvailabilityLive(
+            @TempDir Path tempDir) throws Exception {
+        Path isolatedConfig = tempDir.resolve("aria-external-knowledge.json");
+        ExternalKnowledgeSettings isolated = new ExternalKnowledgeSettings(
+                () -> isolatedConfig,
+                key -> null,
+                key -> null);
+        ExternalKnowledgeSettings.setSharedOverrideForTesting(isolated);
+
+        RouteBExternalKnowledgeService liveService = RouteBExternalKnowledgeService.createProductionDefault();
+        SettingsViewState state = new SettingsViewState(new StubCloudConfigPort());
+        AtomicInteger notifications = new AtomicInteger(0);
+        state.setChangeListener(notifications::incrementAndGet);
+
+        // Default is enabled without requiring a pre-existing config file
+        assertFalse(Files.exists(isolatedConfig), "Reading default preference must not create a file");
+        assertEquals(ExternalKnowledgeSettings.DEFAULT_ENABLED, state.isExternalKnowledgeEnabled());
+        assertTrue(state.isExternalKnowledgeEnabled());
+        assertFalse(state.isExternalKnowledgeOverridden());
+        assertEquals("已开启", state.getExternalKnowledgeToggleLabelZh());
+        assertEquals("screen.aria.settings.external_knowledge_on", state.getExternalKnowledgeToggleLabelKey());
+        assertTrue(liveService.isAvailable(), "Production service should reflect default enabled state live");
+
+        // Privacy disclosure explains exactly what leaves the machine and what never does
+        String disclosure = state.getExternalKnowledgeDisclosureZh();
+        assertTrue(disclosure.contains("Modrinth"));
+        assertTrue(disclosure.contains("GitHub"));
+        assertTrue(disclosure.contains("Minecraft Wiki"));
+        assertTrue(disclosure.contains("背包") && disclosure.contains("坐标") && disclosure.contains("账号"));
+
+        // Toggle OFF -> persists immediately to aria-external-knowledge.json and flips service live
+        assertFalse(state.toggleExternalKnowledgeEnabled());
+        assertEquals(1, notifications.get());
+        assertFalse(state.isExternalKnowledgeEnabled());
+        assertEquals("已关闭", state.getExternalKnowledgeToggleLabelZh());
+        assertEquals("screen.aria.settings.external_knowledge_off", state.getExternalKnowledgeToggleLabelKey());
+        assertFalse(liveService.isAvailable(), "Toggling OFF must flip RouteBExternalKnowledgeService live");
+        assertTrue(Files.isRegularFile(isolatedConfig), "Toggle must persist aria-external-knowledge.json");
+        String persistedOff = Files.readString(isolatedConfig, StandardCharsets.UTF_8);
+        assertTrue(persistedOff.contains("\"enabled\": false"), "Persisted JSON must record enabled=false: " + persistedOff);
+
+        // Fresh settings instance reloads persisted false from disk lazily
+        ExternalKnowledgeSettings reloaded = new ExternalKnowledgeSettings(
+                () -> isolatedConfig,
+                key -> null,
+                key -> null);
+        assertFalse(reloaded.isEffectivelyEnabled());
+        assertFalse(reloaded.isPlayerPreferenceEnabled());
+
+        // Toggle ON -> persists immediately and restores availability live
+        assertTrue(state.toggleExternalKnowledgeEnabled());
+        assertEquals(2, notifications.get());
+        assertTrue(state.isExternalKnowledgeEnabled());
+        assertEquals("已开启", state.getExternalKnowledgeToggleLabelZh());
+        assertTrue(liveService.isAvailable(), "Toggling ON must flip RouteBExternalKnowledgeService back live");
+        String persistedOn = Files.readString(isolatedConfig, StandardCharsets.UTF_8);
+        assertTrue(persistedOn.contains("\"enabled\": true"), "Persisted JSON must record enabled=true: " + persistedOn);
+    }
+
+    @Test
+    void externalKnowledgeLaunchFlagsOverridePlayerPreferenceAndLockToggle(@TempDir Path tempDir) throws Exception {
+        Path isolatedConfig = tempDir.resolve("aria-external-knowledge.json");
+        Files.writeString(isolatedConfig, "{\"enabled\": true}\n", StandardCharsets.UTF_8);
+
+        // 1) System property = false overrides saved file = true
+        ExternalKnowledgeSettings sysPropOff = new ExternalKnowledgeSettings(
+                () -> isolatedConfig,
+                key -> ExternalKnowledgeSettings.SYS_PROP_ENABLED.equals(key) ? "false" : null,
+                key -> ExternalKnowledgeSettings.ENV_VAR_ENABLED.equals(key) ? "true" : null);
+        ExternalKnowledgeSettings.setSharedOverrideForTesting(sysPropOff);
+
+        SettingsViewState state = new SettingsViewState(new StubCloudConfigPort());
+        RouteBExternalKnowledgeService liveService = RouteBExternalKnowledgeService.createProductionDefault();
+
+        assertFalse(state.isExternalKnowledgeEnabled());
+        assertTrue(state.isExternalKnowledgeOverridden());
+        assertEquals("已由启动参数禁用", state.getExternalKnowledgeToggleLabelZh());
+        assertEquals("screen.aria.settings.external_knowledge_forced_off", state.getExternalKnowledgeToggleLabelKey());
+        assertFalse(liveService.isAvailable());
+
+        // Attempting to toggle while overridden by launch flag keeps effective value locked
+        assertFalse(state.toggleExternalKnowledgeEnabled());
+        assertFalse(state.setExternalKnowledgeEnabled(true));
+        assertTrue(Files.readString(isolatedConfig, StandardCharsets.UTF_8).contains("\"enabled\": true"));
+
+        // 2) Environment variable = false overrides saved file = true when sysprop is absent
+        ExternalKnowledgeSettings envOff = new ExternalKnowledgeSettings(
+                () -> isolatedConfig,
+                key -> null,
+                key -> ExternalKnowledgeSettings.ENV_VAR_ENABLED.equals(key) ? "false" : null);
+        ExternalKnowledgeSettings.setSharedOverrideForTesting(envOff);
+        assertFalse(state.isExternalKnowledgeEnabled());
+        assertTrue(state.isExternalKnowledgeOverridden());
+        assertEquals("已由启动参数禁用", state.getExternalKnowledgeToggleLabelZh());
+
+        // 3) System property = true takes priority over env = false
+        ExternalKnowledgeSettings sysPropBeatsEnv = new ExternalKnowledgeSettings(
+                () -> isolatedConfig,
+                key -> ExternalKnowledgeSettings.SYS_PROP_ENABLED.equals(key) ? "true" : null,
+                key -> ExternalKnowledgeSettings.ENV_VAR_ENABLED.equals(key) ? "false" : null);
+        ExternalKnowledgeSettings.setSharedOverrideForTesting(sysPropBeatsEnv);
+        assertTrue(state.isExternalKnowledgeEnabled());
+        assertTrue(state.isExternalKnowledgeOverridden());
+        assertEquals("已由启动参数启用", state.getExternalKnowledgeToggleLabelZh());
+        assertEquals("screen.aria.settings.external_knowledge_forced_on", state.getExternalKnowledgeToggleLabelKey());
+        assertTrue(liveService.isAvailable());
+    }
+
+    @Test
+    void externalKnowledgeSettingsDoesZeroIoOnConstructionAndFallsBackOnCorruptJson(
+            @TempDir Path tempDir) throws Exception {
+        AtomicInteger pathResolutions = new AtomicInteger(0);
+        ExternalKnowledgeSettings lazy = new ExternalKnowledgeSettings(
+                () -> {
+                    pathResolutions.incrementAndGet();
+                    return tempDir.resolve("aria-external-knowledge.json");
+                },
+                key -> ExternalKnowledgeSettings.SYS_PROP_ENABLED.equals(key) ? "false" : null,
+                key -> null);
+
+        assertEquals(0, pathResolutions.get(), "Constructor must perform ZERO I/O or path resolution");
+        assertFalse(lazy.isEffectivelyEnabled());
+        assertEquals(0, pathResolutions.get(), "Launch override should short-circuit without touching disk");
+
+        Path corruptFile = tempDir.resolve("corrupt-external-knowledge.json");
+        Files.writeString(corruptFile, "{not valid json", StandardCharsets.UTF_8);
+        ExternalKnowledgeSettings corrupt = new ExternalKnowledgeSettings(
+                () -> corruptFile,
+                key -> null,
+                key -> null);
+        assertEquals(
+                ExternalKnowledgeSettings.DEFAULT_ENABLED,
+                corrupt.isEffectivelyEnabled(),
+                "Corrupt JSON must fall back cleanly to DEFAULT_ENABLED");
     }
 }

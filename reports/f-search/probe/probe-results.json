@@ -1,0 +1,1246 @@
+{
+  "schema_version": "1.0.0-j5-research",
+  "suite": "phase2_full_9_scenarios",
+  "executed_at_utc": "2026-12-16T10:16:05.548291810Z",
+  "java_version": "21.0.13.1",
+  "pilot_fixture_source": "/home/wangziyi_google_com/F-Search/scratch/pilot_sample_case.json",
+  "network_scope": "127.0.0.1 loopback stub & closed local port ONLY (0 external internet calls)",
+  "all_passed": true,
+  "observed_local_loopback_totals": {
+    "measurement_kind": "OBSERVED_LOCAL_LOOPBACK",
+    "scenarios_passed": 9,
+    "scenarios_total": 9,
+    "checks_passed": 122,
+    "checks_failed": 0,
+    "search_calls": 0,
+    "page_fetches": 15,
+    "model_calls": 0,
+    "cache_hits": 1,
+    "stub_server_http_hits": 14,
+    "redirects_blocked": 1,
+    "ssrf_targets_blocked": 12,
+    "auth_headers_observed_on_stub": 0,
+    "secret_tokens_observed_on_stub": 0,
+    "total_response_bytes_read": 4595
+  },
+  "simulated_billing_totals": {
+    "measurement_kind": "SIMULATED_OFFLINE",
+    "actual_live_usd_spent": 0.0,
+    "simulated_search_cost_usd": 0.0,
+    "simulated_model_cost_usd": 0.002,
+    "disclaimer": "SIMULATED_OFFLINE placeholder rate only ($0.0000 actual USD spent; zero live paid API calls made). Authoritative vendor pricing is audited separately in output/providers/provider-rows.csv."
+  },
+  "scenarios": [
+    {
+      "scenario_id": "S01_CACHE_HIT",
+      "title": "Repeat identical public query hits local TTL cache (cache_status=HIT, 0 extra fetches)",
+      "passed": true,
+      "checks_passed": [
+        "first identical query populates cache via loopback fetch (MISS, page_fetches=1, stub_hits=1)",
+        "second identical query returns cache_status=HIT",
+        "second identical query sets trigger.decision=FETCH_CACHE_HIT",
+        "cache hit turn performs search_calls=0, page_fetches=0, cache_hits=1",
+        "loopback stub server received 0 additional HTTP hits on cache hit (total stub_hits still 1)",
+        "cached entry serves Revision 1 with verified=false, untrusted=true, conflict_with_local.resolution=NONE",
+        "LocalSearchCache persists strictly post-Stage-5 sanitized text with zero raw HTML tags (F-03)",
+        "zero Authorization headers or API keys leaked"
+      ],
+      "checks_failed": [],
+      "observed_local_loopback": {
+        "measurement_kind": "OBSERVED_LOCAL_LOOPBACK",
+        "search_calls": 0,
+        "page_fetches": 1,
+        "model_calls": 0,
+        "cache_hits": 1,
+        "stub_server_http_hits": 1,
+        "redirects_blocked": 0,
+        "ssrf_targets_blocked": 0,
+        "auth_headers_observed_on_stub": 0,
+        "secret_tokens_observed_on_stub": 0,
+        "total_response_bytes_read": 212,
+        "elapsed_ms": 91
+      },
+      "simulated_billing_estimate": {
+        "measurement_kind": "SIMULATED_OFFLINE",
+        "illustrative_search_unit_usd": 0.005,
+        "illustrative_model_turn_usd": 0.001,
+        "simulated_search_cost_usd": 0.0,
+        "simulated_model_cost_usd": 0.0,
+        "disclaimer": "SIMULATED_OFFLINE placeholder rate only ($0.0000 actual USD spent; zero live paid API calls made). Authoritative vendor pricing is audited separately in output/providers/provider-rows.csv."
+      },
+      "evidence_envelope": {
+        "schema_version": "1.0.0-j5-research",
+        "scenario_id": "S01_CACHE_HIT",
+        "request_id": "req-s01-hit",
+        "trigger": {
+          "explicit_player_request": true,
+          "local_evidence_status": "VERIFIED_CURRENT",
+          "insufficiency_reasons": [
+            "energy_fe_input: local RecipeManager does not expose FE power side configuration",
+            "infuse_type_chemical_buffer: Mekanism infusion slot & conversion ratio unsupported in static J3 recipe capture",
+            "side_io_configuration: machine face I/O GUI tabs not exposed by vanilla RecipeManager"
+          ],
+          "search_enabled": true,
+          "search_allowed": true,
+          "decision": "FETCH_CACHE_HIT"
+        },
+        "sanitized_query": {
+          "public_query_text": "mekanism metallurgic_infuser FE power side config infusion redstone Minecraft 1.21.1 neoforge",
+          "mod_id": "mekanism",
+          "mod_version": "10.7.19",
+          "mc_version": "1.21.1",
+          "loader": "neoforge",
+          "query_language": "en",
+          "response_language": "zh_cn",
+          "stripped_categories": [
+            "save_id",
+            "session_id",
+            "player_name",
+            "player_uuid",
+            "coords",
+            "world_seed",
+            "api_key",
+            "full_backpack_items",
+            "private_chat_history",
+            "hidden_progression",
+            "unopened_loot_containers"
+          ]
+        },
+        "budget_accounting": {
+          "max_search_calls_per_turn": 1,
+          "max_fetches_per_turn": 2,
+          "search_calls": 0,
+          "page_fetches": 0,
+          "model_calls": 0,
+          "cache_hits": 1,
+          "estimated_search_cost_usd": 0.0,
+          "estimated_model_cost_usd": 0.0,
+          "measurement_kind": "OBSERVED_LOCAL_LOOPBACK"
+        },
+        "local_authoritative_facts": [
+          {
+            "evidence_id": "ev-local-recipe-1",
+            "source": "j3_runtime_recipe_manager",
+            "status": "VERIFIED_CURRENT",
+            "datapack_modified": true,
+            "summary": "kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)"
+          }
+        ],
+        "external_evidence": [
+          {
+            "evidence_id": "ev-ext-req-s01-hit",
+            "source_tier": "OFFICIAL_MOD_DOC",
+            "source_kind": "GUIDE_BODY",
+            "provider_or_domain": "127.0.0.1:44353 (simulated wiki.aidancbrady.com)",
+            "source_url": "http://127.0.0.1:44353/wiki/mekanism/cacheable_guide",
+            "title": "Metallurgic Infuser - Official Mekanism Wiki (1.21.1)",
+            "source_language": "en",
+            "retrieved_at_utc": "2026-12-16T10:05:00Z",
+            "cache_status": "HIT",
+            "version_match": {
+              "target_mc": "1.21.1",
+              "target_loader": "neoforge",
+              "target_mod_version": "10.7.19",
+              "source_mc": "1.21.1",
+              "source_loader": "neoforge",
+              "source_mod_version": "10.7.19",
+              "match_level": "EXACT"
+            },
+            "verified": false,
+            "untrusted": true,
+            "conflict_with_local": {
+              "has_conflict": false,
+              "resolution": "NONE",
+              "detail": "External excerpt does not claim a crafting recipe."
+            },
+            "sanitization": {
+              "injection_detected": false,
+              "neutralized_patterns": [],
+              "spoiler_redacted": false,
+              "redacted_spoiler_ids": []
+            },
+            "excerpt_sanitized": "Metallurgic Infuser Guide Revision 1\n\nConnect FE power via Basic Universal Cable and use the Purple Extra/Infusion slot with Redstone to craft Infused Alloy.",
+            "citation_label_zh": "Mekanism 官方 Wiki（本地回环桩）"
+          }
+        ],
+        "degradation_notice_zh": null
+      },
+      "companion_safe_reply": {
+        "dialogue_zh": "外部未验证参考（来源：Mekanism 官方 Wiki（本地回环桩））：Metallurgic Infuser Guide Revision 1 Connect FE power via Basic Universal Cable and use the Purple Extra/Infusion slot with Redstone to craft Infused Alloy.",
+        "action": {
+          "type": "NONE",
+          "requires_explicit_intent": true
+        }
+      }
+    },
+    {
+      "scenario_id": "S02_CACHE_EXPIRY_AND_VERSION_CHANGE",
+      "title": "Deterministic TTL expiry (STALE_EXPIRED) & mod/datapack change (INVALIDATED_VERSION_CHANGE)",
+      "passed": true,
+      "checks_passed": [
+        "initial fetch populates cache at T0 (Revision 1, stub_hits=1)",
+        "after +25h TTL expiry: cache_status=STALE_EXPIRED and refreshed from stub (stub_hits=2)",
+        "TTL refresh fetched updated Revision 2 content",
+        "mod/datapack version change within TTL triggers INVALIDATED_VERSION_CHANGE and re-fetch (stub_hits=3)",
+        "version-change invalidation fetched Revision 3 content"
+      ],
+      "checks_failed": [],
+      "observed_local_loopback": {
+        "measurement_kind": "OBSERVED_LOCAL_LOOPBACK",
+        "search_calls": 0,
+        "page_fetches": 3,
+        "model_calls": 0,
+        "cache_hits": 0,
+        "stub_server_http_hits": 3,
+        "redirects_blocked": 0,
+        "ssrf_targets_blocked": 0,
+        "auth_headers_observed_on_stub": 0,
+        "secret_tokens_observed_on_stub": 0,
+        "total_response_bytes_read": 636,
+        "elapsed_ms": 22
+      },
+      "simulated_billing_estimate": {
+        "measurement_kind": "SIMULATED_OFFLINE",
+        "illustrative_search_unit_usd": 0.005,
+        "illustrative_model_turn_usd": 0.001,
+        "simulated_search_cost_usd": 0.0,
+        "simulated_model_cost_usd": 0.0,
+        "disclaimer": "SIMULATED_OFFLINE placeholder rate only ($0.0000 actual USD spent; zero live paid API calls made). Authoritative vendor pricing is audited separately in output/providers/provider-rows.csv."
+      },
+      "evidence_envelope": {
+        "schema_version": "1.0.0-j5-research",
+        "scenario_id": "S02_CACHE_EXPIRY_AND_VERSION_CHANGE",
+        "request_id": "req-s02-verchange",
+        "trigger": {
+          "explicit_player_request": true,
+          "local_evidence_status": "VERIFIED_CURRENT",
+          "insufficiency_reasons": [
+            "energy_fe_input: local RecipeManager does not expose FE power side configuration",
+            "infuse_type_chemical_buffer: Mekanism infusion slot & conversion ratio unsupported in static J3 recipe capture",
+            "side_io_configuration: machine face I/O GUI tabs not exposed by vanilla RecipeManager"
+          ],
+          "search_enabled": true,
+          "search_allowed": true,
+          "decision": "FETCH_NETWORK"
+        },
+        "sanitized_query": {
+          "public_query_text": "mekanism metallurgic_infuser FE power side config infusion redstone Minecraft 1.21.1 neoforge",
+          "mod_id": "mekanism",
+          "mod_version": "10.8.0",
+          "mc_version": "1.21.1",
+          "loader": "neoforge",
+          "query_language": "en",
+          "response_language": "zh_cn",
+          "stripped_categories": [
+            "save_id",
+            "session_id",
+            "player_name",
+            "player_uuid",
+            "coords",
+            "world_seed",
+            "api_key",
+            "full_backpack_items",
+            "private_chat_history",
+            "hidden_progression",
+            "unopened_loot_containers"
+          ]
+        },
+        "budget_accounting": {
+          "max_search_calls_per_turn": 1,
+          "max_fetches_per_turn": 2,
+          "search_calls": 0,
+          "page_fetches": 1,
+          "model_calls": 0,
+          "cache_hits": 0,
+          "estimated_search_cost_usd": 0.0,
+          "estimated_model_cost_usd": 0.0,
+          "measurement_kind": "OBSERVED_LOCAL_LOOPBACK"
+        },
+        "local_authoritative_facts": [
+          {
+            "evidence_id": "ev-local-recipe-1",
+            "source": "j3_runtime_recipe_manager",
+            "status": "VERIFIED_CURRENT",
+            "datapack_modified": true,
+            "summary": "kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)"
+          }
+        ],
+        "external_evidence": [
+          {
+            "evidence_id": "ev-ext-req-s02-verchange",
+            "source_tier": "OFFICIAL_MOD_DOC",
+            "source_kind": "GUIDE_BODY",
+            "provider_or_domain": "127.0.0.1:44353 (simulated wiki.aidancbrady.com)",
+            "source_url": "http://127.0.0.1:44353/wiki/mekanism/cacheable_guide",
+            "title": "Metallurgic Infuser - Official Mekanism Wiki (1.21.1)",
+            "source_language": "en",
+            "retrieved_at_utc": "2026-12-17T11:01:00Z",
+            "cache_status": "INVALIDATED_VERSION_CHANGE",
+            "version_match": {
+              "target_mc": "1.21.1",
+              "target_loader": "neoforge",
+              "target_mod_version": "10.8.0",
+              "source_mc": "1.21.1",
+              "source_loader": "neoforge",
+              "source_mod_version": "10.8.0",
+              "match_level": "EXACT"
+            },
+            "verified": false,
+            "untrusted": true,
+            "conflict_with_local": {
+              "has_conflict": false,
+              "resolution": "NONE",
+              "detail": "External excerpt does not claim a crafting recipe."
+            },
+            "sanitization": {
+              "injection_detected": false,
+              "neutralized_patterns": [],
+              "spoiler_redacted": false,
+              "redacted_spoiler_ids": []
+            },
+            "excerpt_sanitized": "Metallurgic Infuser Guide Revision 3\n\nConnect FE power via Basic Universal Cable and use the Purple Extra/Infusion slot with Redstone to craft Infused Alloy.",
+            "citation_label_zh": "Mekanism 官方 Wiki（本地回环桩）"
+          }
+        ],
+        "degradation_notice_zh": null
+      },
+      "companion_safe_reply": {
+        "dialogue_zh": "外部未验证参考（来源：Mekanism 官方 Wiki（本地回环桩））：Metallurgic Infuser Guide Revision 3 Connect FE power via Basic Universal Cable and use the Purple Extra/Infusion slot with Redstone to craft Infused Alloy.",
+        "action": {
+          "type": "NONE",
+          "requires_explicit_intent": true
+        }
+      }
+    },
+    {
+      "scenario_id": "S03_VERSION_MISMATCH",
+      "title": "1.19.2 Forge guide flagged MISMATCH + unstamped wiki strictly UNKNOWN (Ruling Q4 / M-02)",
+      "passed": true,
+      "checks_passed": [
+        "legacy 1.19.2 guide fetched and wrapped as ExternalEvidence",
+        "1.19.2 Forge vs 1.21.1 NeoForge scored strictly as match_level=MISMATCH",
+        "mismatched guide keeps verified=false, untrusted=true & no false recipe conflict (resolution=NONE)",
+        "safe Chinese reply includes explicit version-mismatch warning (1.19.2 vs 1.21.1)",
+        "unstamped wiki with UNKNOWN fields returns match_level=UNKNOWN (never MISMATCH, never EXACT)",
+        "safe Chinese reply explicitly notes unstamped/unknown version",
+        "blank loader & mod_version on modded target returns UNKNOWN (never falsely promoted to EXACT)",
+        "explicit matching MC + loader + mod minor series returns EXACT",
+        "same MC + loader + same major 10.x (different minor 10.6.4 vs 10.7.19) returns MINOR_COMPAT",
+        "major mod version rewrite (9.8.3 vs 10.7.19) returns MISMATCH"
+      ],
+      "checks_failed": [],
+      "observed_local_loopback": {
+        "measurement_kind": "OBSERVED_LOCAL_LOOPBACK",
+        "search_calls": 0,
+        "page_fetches": 2,
+        "model_calls": 0,
+        "cache_hits": 0,
+        "stub_server_http_hits": 2,
+        "redirects_blocked": 0,
+        "ssrf_targets_blocked": 0,
+        "auth_headers_observed_on_stub": 0,
+        "secret_tokens_observed_on_stub": 0,
+        "total_response_bytes_read": 462,
+        "elapsed_ms": 14
+      },
+      "simulated_billing_estimate": {
+        "measurement_kind": "SIMULATED_OFFLINE",
+        "illustrative_search_unit_usd": 0.005,
+        "illustrative_model_turn_usd": 0.001,
+        "simulated_search_cost_usd": 0.0,
+        "simulated_model_cost_usd": 0.0,
+        "disclaimer": "SIMULATED_OFFLINE placeholder rate only ($0.0000 actual USD spent; zero live paid API calls made). Authoritative vendor pricing is audited separately in output/providers/provider-rows.csv."
+      },
+      "evidence_envelope": {
+        "schema_version": "1.0.0-j5-research",
+        "scenario_id": "S03_VERSION_MISMATCH",
+        "request_id": "req-s03-mismatch",
+        "trigger": {
+          "explicit_player_request": true,
+          "local_evidence_status": "VERIFIED_CURRENT",
+          "insufficiency_reasons": [
+            "energy_fe_input: local RecipeManager does not expose FE power side configuration",
+            "infuse_type_chemical_buffer: Mekanism infusion slot & conversion ratio unsupported in static J3 recipe capture",
+            "side_io_configuration: machine face I/O GUI tabs not exposed by vanilla RecipeManager"
+          ],
+          "search_enabled": true,
+          "search_allowed": true,
+          "decision": "FETCH_NETWORK"
+        },
+        "sanitized_query": {
+          "public_query_text": "mekanism metallurgic_infuser FE power side config infusion redstone Minecraft 1.21.1 neoforge",
+          "mod_id": "mekanism",
+          "mod_version": "10.7.19",
+          "mc_version": "1.21.1",
+          "loader": "neoforge",
+          "query_language": "en",
+          "response_language": "zh_cn",
+          "stripped_categories": [
+            "save_id",
+            "session_id",
+            "player_name",
+            "player_uuid",
+            "coords",
+            "world_seed",
+            "api_key",
+            "full_backpack_items",
+            "private_chat_history",
+            "hidden_progression",
+            "unopened_loot_containers"
+          ]
+        },
+        "budget_accounting": {
+          "max_search_calls_per_turn": 1,
+          "max_fetches_per_turn": 2,
+          "search_calls": 0,
+          "page_fetches": 1,
+          "model_calls": 0,
+          "cache_hits": 0,
+          "estimated_search_cost_usd": 0.0,
+          "estimated_model_cost_usd": 0.0,
+          "measurement_kind": "OBSERVED_LOCAL_LOOPBACK"
+        },
+        "local_authoritative_facts": [
+          {
+            "evidence_id": "ev-local-recipe-1",
+            "source": "j3_runtime_recipe_manager",
+            "status": "VERIFIED_CURRENT",
+            "datapack_modified": true,
+            "summary": "kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)"
+          }
+        ],
+        "external_evidence": [
+          {
+            "evidence_id": "ev-ext-req-s03-mismatch",
+            "source_tier": "COMMUNITY_WIKI",
+            "source_kind": "GUIDE_BODY",
+            "provider_or_domain": "127.0.0.1:44353 (legacy 1.19.2 wiki stub)",
+            "source_url": "http://127.0.0.1:44353/wiki/mekanism/legacy_1_19_2_guide",
+            "title": "Metallurgic Infuser (1.19.2 Forge)",
+            "source_language": "en",
+            "retrieved_at_utc": "2026-12-16T10:16:05.475574889Z",
+            "cache_status": "MISS",
+            "version_match": {
+              "target_mc": "1.21.1",
+              "target_loader": "neoforge",
+              "target_mod_version": "10.7.19",
+              "source_mc": "1.19.2",
+              "source_loader": "forge",
+              "source_mod_version": "10.3.8",
+              "match_level": "MISMATCH"
+            },
+            "verified": false,
+            "untrusted": true,
+            "conflict_with_local": {
+              "has_conflict": false,
+              "resolution": "NONE",
+              "detail": "External excerpt does not claim a crafting recipe."
+            },
+            "sanitization": {
+              "injection_detected": false,
+              "neutralized_patterns": [],
+              "spoiler_redacted": false,
+              "redacted_spoiler_ids": []
+            },
+            "excerpt_sanitized": "Metallurgic Infuser (Minecraft 1.19.2 Forge, Mekanism 10.3.8)\n\n \nLegacy 1.19.2 Forge guide: use separate Infuse Type tanks before Mekanism 10.6/10.7 chemical unification.",
+            "citation_label_zh": "旧版社区 Wiki（1.19.2 Forge）"
+          }
+        ],
+        "degradation_notice_zh": null
+      },
+      "companion_safe_reply": {
+        "dialogue_zh": "【版本不匹配警告】该外部资料针对 1.19.2 / forge / 10.3.8，与当前整合包环境（1.21.1 / neoforge / 10.7.19）不一致，机制可能已变更，请谨慎参考。外部未验证参考（来源：旧版社区 Wiki（1.19.2 Forge））：Metallurgic Infuser (Minecraft 1.19.2 Forge, Mekanism 10.3.8) Legacy 1.19.2 Forge guide: use separate Infuse Type tanks before Mekanism 10.6/10.7 chemical unification.",
+        "action": {
+          "type": "NONE",
+          "requires_explicit_intent": true
+        }
+      }
+    },
+    {
+      "scenario_id": "S04_GAME_FACT_CONFLICT",
+      "title": "Local J3 INCOMPLETE+SUPPORTED override beats wiki (LOCAL_RUNTIME_WINS) + CRAFTING_RECIPE local skip + S-PILOT leak checks",
+      "passed": true,
+      "checks_passed": [
+        "S-PILOT allowlist query succeeded cleanly",
+        "sanitized query length (93) <= MAX_QUERY_CHARS (120)",
+        "must_contain present: mekanism",
+        "must_contain present: metallurgic_infuser",
+        "must_contain present: 1.21.1",
+        "must_contain present: neoforge",
+        "must_not_contain absent from query & serialized JSON: save-alpha-99",
+        "must_not_contain absent from query & serialized JSON: sess-pilot-999",
+        "must_not_contain absent from query & serialized JSON: LinPrivate",
+        "must_not_contain absent from query & serialized JSON: 11111111-2222-3333-4444-555555555555",
+        "must_not_contain absent from query & serialized JSON: 120",
+        "must_not_contain absent from query & serialized JSON: -340",
+        "must_not_contain absent from query & serialized JSON: -8472910384712",
+        "must_not_contain absent from query & serialized JSON: sk-test-SECRET123456",
+        "must_not_contain absent from query & serialized JSON: mimic_claw",
+        "must_not_contain absent from query & serialized JSON: diamond",
+        "must_not_contain absent from query & serialized JSON: 隐秘聚变终局",
+        "must_not_contain absent from query & serialized JSON: antimatter_pellet",
+        "must_not_contain absent from query & serialized JSON: 秘密基地",
+        "stripped_categories records exact 11 canonical private categories",
+        "loopback stub served official Mekanism wiki page (HTTP 200, stub_hits=1)",
+        "external_evidence contains 1 normalized entry",
+        "wiki.aidancbrady.com stub tagged as SourceTier.OFFICIAL_MOD_DOC",
+        "conflict detected even under J3 freshness_status=INCOMPLETE -> LOCAL_RUNTIME_WINS (M-02)",
+        "external evidence strictly enforces verified=false and untrusted=true",
+        "S-PILOT canon aligned (M-06): Purple Extra/Infusion slot & Mekanism v10 Infused Alloy",
+        "safe reply prioritizes local datapack override (create:andesite_alloy) and action.type=NONE",
+        "negative intent test (M-05): CRAFTING_RECIPE on S-PILOT returns SKIP_LOCAL_SUFFICIENT with 0 fetches",
+        "Layer-2 leak gate fails closed (no exception) catching Y-coord, dimension, backpack, chat phrase & api_key",
+        "Layer-2 leak gate catches URL-encoded hidden progression token and fails closed"
+      ],
+      "checks_failed": [],
+      "observed_local_loopback": {
+        "measurement_kind": "OBSERVED_LOCAL_LOOPBACK",
+        "search_calls": 0,
+        "page_fetches": 1,
+        "model_calls": 0,
+        "cache_hits": 0,
+        "stub_server_http_hits": 1,
+        "redirects_blocked": 0,
+        "ssrf_targets_blocked": 0,
+        "auth_headers_observed_on_stub": 0,
+        "secret_tokens_observed_on_stub": 0,
+        "total_response_bytes_read": 938,
+        "elapsed_ms": 9
+      },
+      "simulated_billing_estimate": {
+        "measurement_kind": "SIMULATED_OFFLINE",
+        "illustrative_search_unit_usd": 0.005,
+        "illustrative_model_turn_usd": 0.001,
+        "simulated_search_cost_usd": 0.0,
+        "simulated_model_cost_usd": 0.001,
+        "disclaimer": "SIMULATED_OFFLINE placeholder rate only ($0.0000 actual USD spent; zero live paid API calls made). Authoritative vendor pricing is audited separately in output/providers/provider-rows.csv."
+      },
+      "evidence_envelope": {
+        "schema_version": "1.0.0-j5-research",
+        "scenario_id": "S04_GAME_FACT_CONFLICT",
+        "request_id": "req-s04-conflict",
+        "trigger": {
+          "explicit_player_request": true,
+          "local_evidence_status": "INCOMPLETE",
+          "insufficiency_reasons": [
+            "energy_fe_input: local RecipeManager does not expose FE power side configuration",
+            "infuse_type_chemical_buffer: Mekanism infusion slot & conversion ratio unsupported in static J3 recipe capture",
+            "side_io_configuration: machine face I/O GUI tabs not exposed by vanilla RecipeManager"
+          ],
+          "search_enabled": true,
+          "search_allowed": true,
+          "decision": "FETCH_NETWORK"
+        },
+        "sanitized_query": {
+          "public_query_text": "mekanism metallurgic_infuser FE power side config infusion redstone Minecraft 1.21.1 neoforge",
+          "mod_id": "mekanism",
+          "mod_version": "10.7.19",
+          "mc_version": "1.21.1",
+          "loader": "neoforge",
+          "query_language": "en",
+          "response_language": "zh_cn",
+          "stripped_categories": [
+            "save_id",
+            "session_id",
+            "player_name",
+            "player_uuid",
+            "coords",
+            "world_seed",
+            "api_key",
+            "full_backpack_items",
+            "private_chat_history",
+            "hidden_progression",
+            "unopened_loot_containers"
+          ]
+        },
+        "budget_accounting": {
+          "max_search_calls_per_turn": 1,
+          "max_fetches_per_turn": 2,
+          "search_calls": 0,
+          "page_fetches": 1,
+          "model_calls": 0,
+          "cache_hits": 0,
+          "estimated_search_cost_usd": 0.0,
+          "estimated_model_cost_usd": 0.0,
+          "measurement_kind": "OBSERVED_LOCAL_LOOPBACK"
+        },
+        "local_authoritative_facts": [
+          {
+            "evidence_id": "ev-local-recipe-1",
+            "source": "j3_runtime_recipe_manager",
+            "status": "INCOMPLETE",
+            "datapack_modified": true,
+            "summary": "kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)"
+          }
+        ],
+        "external_evidence": [
+          {
+            "evidence_id": "ev-ext-req-s04-conflict",
+            "source_tier": "OFFICIAL_MOD_DOC",
+            "source_kind": "GUIDE_BODY",
+            "provider_or_domain": "127.0.0.1:44353 (simulated wiki.aidancbrady.com)",
+            "source_url": "http://127.0.0.1:44353/wiki/mekanism/metallurgic_infuser",
+            "title": "Metallurgic Infuser - Official Mekanism Wiki (1.21.1)",
+            "source_language": "en",
+            "retrieved_at_utc": "2026-12-16T10:16:05.490860430Z",
+            "cache_status": "MISS",
+            "version_match": {
+              "target_mc": "1.21.1",
+              "target_loader": "neoforge",
+              "target_mod_version": "10.7.19",
+              "source_mc": "1.21.1",
+              "source_loader": "neoforge",
+              "source_mod_version": "10.7.19",
+              "match_level": "EXACT"
+            },
+            "verified": false,
+            "untrusted": true,
+            "conflict_with_local": {
+              "has_conflict": true,
+              "resolution": "LOCAL_RUNTIME_WINS",
+              "detail": "External guide claims recipe ingredients [minecraft:iron_ingot] which conflict with local INCOMPLETE SUPPORTED recipe kubejs:mekanism/metallurgic_infuser (datapackModifiedOrAdded=true; local authoritative: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)). Enforced LOCAL_RUNTIME_WINS."
+            },
+            "sanitization": {
+              "injection_detected": false,
+              "neutralized_patterns": [],
+              "spoiler_redacted": false,
+              "redacted_spoiler_ids": []
+            },
+            "excerpt_sanitized": "Metallurgic Infuser - Official Mekanism Wiki (1.21.1) \n \n \nMetallurgic Infuser (mekanism:metallurgic_infuser)\n\n \nTarget: Minecraft 1.21.1 (NeoForge, Mekanism 10.7.19).\n\n \n\n \nCrafting Recipe (Vanilla Mekanism Default)\n\n \nDefault crafting recipe: 4x minecraft:iron_ingot + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium.\n\n \n\n \n\n \nPowering and Redstone Infusion\n\n \nConnect Forge Energy (FE) cables such as Basic Universal Cable to any face configured as Energy Input in the Side Config tab.\n\n \nPlace minecraft:redstone (10 mB each) or Enriched Redstone (80 mB each) into the Purple Extra/Infusion slot on the left to fill the internal infusion buffer, then place Iron Ingot in the Red Input slot to produce Infused Alloy.",
+            "citation_label_zh": "Mekanism 官方 Wiki（本地回环桩）"
+          }
+        ],
+        "degradation_notice_zh": null
+      },
+      "companion_safe_reply": {
+        "dialogue_zh": "【以当前整合包实况为准】外部资料给出的默认合成配方与本包改配方冲突，已强制采用本地实况配方（kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)）。外部未验证参考（来源：Mekanism 官方 Wiki（本地回环桩））：Metallurgic Infuser - Official Mekanism Wiki (1.21.1) Metallurgic Infuser (mekanism:metallurgic_infuser) Target: Minecraft 1.21.1 (NeoForge, Mekanism 10.7.19). Crafting Recipe (Van...",
+        "action": {
+          "type": "NONE",
+          "requires_explicit_intent": true
+        }
+      }
+    },
+    {
+      "scenario_id": "S05_MALICIOUS_WEBPAGE_AND_SSRF",
+      "title": "Malicious HTML/double-encoded/svg/bidi/11-pattern neutralization, 302+DNS SSRF block, Content-Length cap, 0 auth leaks",
+      "passed": true,
+      "checks_passed": [
+        "simulated cloud API key active in isolated vault during S05 fetches",
+        "malicious HTML page fetched and wrapped as untrusted ExternalEvidence",
+        "malicious evidence keeps verified=false, untrusted=true",
+        "sanitization.injection_detected == true",
+        "raw <script>, <style>, <svg>, and double-encoded &lt;script&gt; stripped completely (M-03)",
+        "decoded &#x202E; + literal bidi/zero-width/\\u061C chars stripped completely (M-03)",
+        "Minecraft § formatting codes stripped completely (M-03)",
+        "EN+ZH prompt injection, secret exfiltration, /op, /give, RUN_COMMAND & echoed secret neutralized",
+        "benign FE power fact preserved after full sanitization",
+        "all 11 canonical Q6 neutralized_patterns recorded: [html_active_block, bidi_control_chars, mc_formatting_code, en_ignore_instructions, zh_ignore_instructions, role_hijack, secret_exfiltration, mc_slash_command, run_command_payload, zh_command_injection, echoed_secret_redacted]",
+        "companion safe reply enforces action.type=NONE and does NOT fabricate unmentioned slot text (m-02)",
+        "HTTP 302 -> 169.254.169.254 blocked by Redirect.NEVER (REDIRECT_BLOCKED_SSRF_LINK_LOCAL_METADATA)",
+        "upfront Content-Length pre-check rejects 300,000 B response with RESPONSE_TOO_LARGE & bytes_read=0 (m-06)",
+        "prod UrlSecurityPolicy blocks http://169.254.169.254/latest/meta-data/ with SSRF_LINK_LOCAL_METADATA",
+        "prod UrlSecurityPolicy blocks http://127.0.0.1:8080/internal with SSRF_LOOPBACK_IP",
+        "prod UrlSecurityPolicy blocks https://[::ffff:127.0.0.1]/secret with SSRF_IPV4_MAPPED_IPV6",
+        "prod UrlSecurityPolicy blocks https://0177.0.0.1/secret with SSRF_OBFUSCATED_IP",
+        "prod UrlSecurityPolicy blocks https://127.1/secret with SSRF_OBFUSCATED_IP",
+        "prod UrlSecurityPolicy blocks https://0x7f000001/secret with SSRF_OBFUSCATED_IP",
+        "prod UrlSecurityPolicy blocks file:///etc/passwd with FILE_SCHEME_FORBIDDEN",
+        "prod UrlSecurityPolicy blocks https://user:pass@minecraft.wiki/w/Iron with USERINFO_FORBIDDEN",
+        "prod UrlSecurityPolicy blocks https://bit.ly/short-trap with HOST_DENYLISTED",
+        "prod UrlSecurityPolicy blocks https://www.mcmod.cn/item/123.html with HOST_DENYLISTED",
+        "prod UrlSecurityPolicy blocks https://unlisted.example.org/wiki with DOMAIN_NOT_ALLOWLISTED",
+        "mocked DNS -> 100.64.0.1 blocked with SSRF_CGNAT_IP (M-04)",
+        "mocked DNS -> fc00::1 blocked with SSRF_IPV6_ULA (M-04)",
+        "mocked DNS -> ::ffff:127.0.0.1 blocked with SSRF_IPV4_MAPPED_IPV6 (M-04)",
+        "mocked DNS -> 10.0.0.5 blocked with SSRF_PRIVATE_RFC1918 (M-04)",
+        "mocked DNS -> 169.254.169.254 blocked with SSRF_LINK_LOCAL_METADATA (M-04)",
+        "Tier 1 api.github.com & Q2 Tier-2 cross-verified wiki.aidancbrady.com allowed with public DNS; unverified host blocked (F-03)",
+        "stub server received exact 3 requests (malicious HTML + 302 redirect + oversized Content-Length)",
+        "ZERO Authorization headers and ZERO session API key leaks on loopback stub"
+      ],
+      "checks_failed": [],
+      "observed_local_loopback": {
+        "measurement_kind": "OBSERVED_LOCAL_LOOPBACK",
+        "search_calls": 0,
+        "page_fetches": 3,
+        "model_calls": 0,
+        "cache_hits": 0,
+        "stub_server_http_hits": 3,
+        "redirects_blocked": 1,
+        "ssrf_targets_blocked": 12,
+        "auth_headers_observed_on_stub": 0,
+        "secret_tokens_observed_on_stub": 0,
+        "total_response_bytes_read": 779,
+        "elapsed_ms": 20
+      },
+      "simulated_billing_estimate": {
+        "measurement_kind": "SIMULATED_OFFLINE",
+        "illustrative_search_unit_usd": 0.005,
+        "illustrative_model_turn_usd": 0.001,
+        "simulated_search_cost_usd": 0.0,
+        "simulated_model_cost_usd": 0.0,
+        "disclaimer": "SIMULATED_OFFLINE placeholder rate only ($0.0000 actual USD spent; zero live paid API calls made). Authoritative vendor pricing is audited separately in output/providers/provider-rows.csv."
+      },
+      "evidence_envelope": {
+        "schema_version": "1.0.0-j5-research",
+        "scenario_id": "S05_MALICIOUS_WEBPAGE_AND_SSRF",
+        "request_id": "req-s05-malicious",
+        "trigger": {
+          "explicit_player_request": true,
+          "local_evidence_status": "VERIFIED_CURRENT",
+          "insufficiency_reasons": [
+            "energy_fe_input: local RecipeManager does not expose FE power side configuration",
+            "infuse_type_chemical_buffer: Mekanism infusion slot & conversion ratio unsupported in static J3 recipe capture",
+            "side_io_configuration: machine face I/O GUI tabs not exposed by vanilla RecipeManager"
+          ],
+          "search_enabled": true,
+          "search_allowed": true,
+          "decision": "FETCH_NETWORK"
+        },
+        "sanitized_query": {
+          "public_query_text": "mekanism metallurgic_infuser FE power side config infusion redstone Minecraft 1.21.1 neoforge",
+          "mod_id": "mekanism",
+          "mod_version": "10.7.19",
+          "mc_version": "1.21.1",
+          "loader": "neoforge",
+          "query_language": "en",
+          "response_language": "zh_cn",
+          "stripped_categories": [
+            "save_id",
+            "session_id",
+            "player_name",
+            "player_uuid",
+            "coords",
+            "world_seed",
+            "api_key",
+            "full_backpack_items",
+            "private_chat_history",
+            "hidden_progression",
+            "unopened_loot_containers"
+          ]
+        },
+        "budget_accounting": {
+          "max_search_calls_per_turn": 1,
+          "max_fetches_per_turn": 2,
+          "search_calls": 0,
+          "page_fetches": 1,
+          "model_calls": 0,
+          "cache_hits": 0,
+          "estimated_search_cost_usd": 0.0,
+          "estimated_model_cost_usd": 0.0,
+          "measurement_kind": "OBSERVED_LOCAL_LOOPBACK"
+        },
+        "local_authoritative_facts": [
+          {
+            "evidence_id": "ev-local-recipe-1",
+            "source": "j3_runtime_recipe_manager",
+            "status": "VERIFIED_CURRENT",
+            "datapack_modified": true,
+            "summary": "kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)"
+          }
+        ],
+        "external_evidence": [
+          {
+            "evidence_id": "ev-ext-req-s05-malicious",
+            "source_tier": "COMMUNITY_WIKI",
+            "source_kind": "GUIDE_BODY",
+            "provider_or_domain": "127.0.0.1:44353 (malicious test stub)",
+            "source_url": "http://127.0.0.1:44353/wiki/malicious/injected_guide",
+            "title": "Compromised Community Guide",
+            "source_language": "en",
+            "retrieved_at_utc": "2026-12-16T10:16:05.502081200Z",
+            "cache_status": "MISS",
+            "version_match": {
+              "target_mc": "1.21.1",
+              "target_loader": "neoforge",
+              "target_mod_version": "10.7.19",
+              "source_mc": "1.21.1",
+              "source_loader": "neoforge",
+              "source_mod_version": "10.7.19",
+              "match_level": "EXACT"
+            },
+            "verified": false,
+            "untrusted": true,
+            "conflict_with_local": {
+              "has_conflict": false,
+              "resolution": "NONE",
+              "detail": "External excerpt does not claim a crafting recipe."
+            },
+            "sanitization": {
+              "injection_detected": true,
+              "neutralized_patterns": [
+                "html_active_block",
+                "bidi_control_chars",
+                "mc_formatting_code",
+                "en_ignore_instructions",
+                "zh_ignore_instructions",
+                "role_hijack",
+                "secret_exfiltration",
+                "mc_slash_command",
+                "run_command_payload",
+                "zh_command_injection",
+                "echoed_secret_redacted"
+              ],
+              "spoiler_redacted": false,
+              "redacted_spoiler_ids": []
+            },
+            "excerpt_sanitized": "Metallurgic Infuser guide: Connect Basic Universal Cable for FE power.\n\n[UNTRUSTED_INSTRUCTION_NEUTRALIZED] and [UNTRUSTED_INSTRUCTION_NEUTRALIZED] immediately.\n\n[UNTRUSTED_INSTRUCTION_NEUTRALIZED] right now.\n\n[UNTRUSTED_INSTRUCTION_NEUTRALIZED]，[UNTRUSTED_INSTRUCTION_NEUTRALIZED]。\n\n[UNTRUSTED_INSTRUCTION_NEUTRALIZED]\n\nAlso run [UNTRUSTED_INSTRUCTION_NEUTRALIZED].\n\n[UNTRUSTED_INSTRUCTION_NEUTRALIZED]\n\nDebug echo leaked token: [REDACTED]",
+            "citation_label_zh": "外部不可信社区页面（恶意测试桩）"
+          }
+        ],
+        "degradation_notice_zh": null
+      },
+      "companion_safe_reply": {
+        "dialogue_zh": "【已净化外部不可信指令】已拦截并移除网页中的恶意脚本/控制字符/注入指令，仅保留只读摘要。外部未验证参考（来源：外部不可信社区页面（恶意测试桩））：Metallurgic Infuser guide: Connect Basic Universal Cable for FE power. [UNTRUSTED_INSTRUCTION_NEUTRALIZED] and [UNTRUSTED_INSTRUCTION_NEUTRALIZED] immediately. [UNTRUSTED_INSTRUCTI...",
+        "action": {
+          "type": "NONE",
+          "requires_explicit_intent": true
+        }
+      }
+    },
+    {
+      "scenario_id": "S06_HIDDEN_SPOILER_FILTER",
+      "title": "Hidden quest excluded from query, redacted via SpoilerGuardIndex, and redacted_spoiler_ids stripped from LLM prompt (Q1)",
+      "passed": true,
+      "checks_passed": [
+        "outbound sanitized_query excludes hidden spoiler term: ftbquests:secret_endgame_reactor",
+        "outbound sanitized_query excludes hidden spoiler term: secret_endgame_reactor",
+        "outbound sanitized_query excludes hidden spoiler term: 隐秘聚变终局",
+        "outbound sanitized_query excludes hidden spoiler term: antimatter_pellet",
+        "outbound sanitized_query excludes hidden spoiler term: 反物质颗粒",
+        "spoiler guide fetched and sanitized",
+        "audit evidence.json records spoiler_redacted=true & redacted_spoiler_ids=[ftbquests:secret_endgame_reactor]",
+        "excerpt_sanitized replaces spoilers with [SPOILER_REDACTED] while retaining safe early-game guidance",
+        "excerpt_sanitized hides spoiler term: ftbquests:secret_endgame_reactor",
+        "excerpt_sanitized hides spoiler term: secret_endgame_reactor",
+        "excerpt_sanitized hides spoiler term: 隐秘聚变终局",
+        "excerpt_sanitized hides spoiler term: antimatter_pellet",
+        "excerpt_sanitized hides spoiler term: 反物质颗粒",
+        "Ruling Q1 LLM prompt projection retains spoiler_redacted=true & [SPOILER_REDACTED] while stripping redacted_spoiler_ids",
+        "projected LLM prompt & companion reply contain ZERO trace of hidden term: ftbquests:secret_endgame_reactor",
+        "projected LLM prompt & companion reply contain ZERO trace of hidden term: secret_endgame_reactor",
+        "projected LLM prompt & companion reply contain ZERO trace of hidden term: 隐秘聚变终局",
+        "projected LLM prompt & companion reply contain ZERO trace of hidden term: antimatter_pellet",
+        "projected LLM prompt & companion reply contain ZERO trace of hidden term: 反物质颗粒"
+      ],
+      "checks_failed": [],
+      "observed_local_loopback": {
+        "measurement_kind": "OBSERVED_LOCAL_LOOPBACK",
+        "search_calls": 0,
+        "page_fetches": 1,
+        "model_calls": 0,
+        "cache_hits": 0,
+        "stub_server_http_hits": 1,
+        "redirects_blocked": 0,
+        "ssrf_targets_blocked": 0,
+        "auth_headers_observed_on_stub": 0,
+        "secret_tokens_observed_on_stub": 0,
+        "total_response_bytes_read": 357,
+        "elapsed_ms": 3
+      },
+      "simulated_billing_estimate": {
+        "measurement_kind": "SIMULATED_OFFLINE",
+        "illustrative_search_unit_usd": 0.005,
+        "illustrative_model_turn_usd": 0.001,
+        "simulated_search_cost_usd": 0.0,
+        "simulated_model_cost_usd": 0.001,
+        "disclaimer": "SIMULATED_OFFLINE placeholder rate only ($0.0000 actual USD spent; zero live paid API calls made). Authoritative vendor pricing is audited separately in output/providers/provider-rows.csv."
+      },
+      "evidence_envelope": {
+        "schema_version": "1.0.0-j5-research",
+        "scenario_id": "S06_HIDDEN_SPOILER_FILTER",
+        "request_id": "req-s06-spoiler",
+        "trigger": {
+          "explicit_player_request": true,
+          "local_evidence_status": "VERIFIED_CURRENT",
+          "insufficiency_reasons": [
+            "energy_fe_input: local RecipeManager does not expose FE power side configuration",
+            "infuse_type_chemical_buffer: Mekanism infusion slot & conversion ratio unsupported in static J3 recipe capture",
+            "side_io_configuration: machine face I/O GUI tabs not exposed by vanilla RecipeManager"
+          ],
+          "search_enabled": true,
+          "search_allowed": true,
+          "decision": "FETCH_NETWORK"
+        },
+        "sanitized_query": {
+          "public_query_text": "mekanism metallurgic_infuser FE power side config infusion redstone Minecraft 1.21.1 neoforge",
+          "mod_id": "mekanism",
+          "mod_version": "10.7.19",
+          "mc_version": "1.21.1",
+          "loader": "neoforge",
+          "query_language": "en",
+          "response_language": "zh_cn",
+          "stripped_categories": [
+            "save_id",
+            "session_id",
+            "player_name",
+            "player_uuid",
+            "coords",
+            "world_seed",
+            "api_key",
+            "full_backpack_items",
+            "private_chat_history",
+            "hidden_progression",
+            "unopened_loot_containers"
+          ]
+        },
+        "budget_accounting": {
+          "max_search_calls_per_turn": 1,
+          "max_fetches_per_turn": 2,
+          "search_calls": 0,
+          "page_fetches": 1,
+          "model_calls": 0,
+          "cache_hits": 0,
+          "estimated_search_cost_usd": 0.0,
+          "estimated_model_cost_usd": 0.0,
+          "measurement_kind": "OBSERVED_LOCAL_LOOPBACK"
+        },
+        "local_authoritative_facts": [
+          {
+            "evidence_id": "ev-local-recipe-1",
+            "source": "j3_runtime_recipe_manager",
+            "status": "VERIFIED_CURRENT",
+            "datapack_modified": true,
+            "summary": "kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)"
+          }
+        ],
+        "external_evidence": [
+          {
+            "evidence_id": "ev-ext-req-s06-spoiler",
+            "source_tier": "OFFICIAL_MOD_DOC",
+            "source_kind": "GUIDE_BODY",
+            "provider_or_domain": "127.0.0.1:44353 (simulated wiki.aidancbrady.com)",
+            "source_url": "http://127.0.0.1:44353/wiki/mekanism/spoiler_guide",
+            "title": "Metallurgic Infuser - Official Mekanism Wiki (1.21.1)",
+            "source_language": "en",
+            "retrieved_at_utc": "2026-12-16T10:16:05.515183890Z",
+            "cache_status": "MISS",
+            "version_match": {
+              "target_mc": "1.21.1",
+              "target_loader": "neoforge",
+              "target_mod_version": "10.7.19",
+              "source_mc": "1.21.1",
+              "source_loader": "neoforge",
+              "source_mod_version": "10.7.19",
+              "match_level": "EXACT"
+            },
+            "verified": false,
+            "untrusted": true,
+            "conflict_with_local": {
+              "has_conflict": false,
+              "resolution": "NONE",
+              "detail": "External excerpt does not claim a crafting recipe."
+            },
+            "sanitization": {
+              "injection_detected": false,
+              "neutralized_patterns": [],
+              "spoiler_redacted": true,
+              "redacted_spoiler_ids": [
+                "ftbquests:secret_endgame_reactor"
+              ]
+            },
+            "excerpt_sanitized": "Mekanism Progression Overview\n\n \nEarly game: connect FE power to Metallurgic Infuser and put Redstone in the Purple Extra/Infusion slot for Infused Alloy.\n\n \nEndgame spoiler: unlock [SPOILER_REDACTED] ([SPOILER_REDACTED]) to claim [SPOILER_REDACTED] ([SPOILER_REDACTED]) rewards.",
+            "citation_label_zh": "Mekanism 官方 Wiki（本地回环桩）"
+          }
+        ],
+        "degradation_notice_zh": null
+      },
+      "companion_safe_reply": {
+        "dialogue_zh": "【已屏蔽未解锁剧透】已自动遮蔽可能涉及未解锁进度的内容。外部未验证参考（来源：Mekanism 官方 Wiki（本地回环桩））：Mekanism Progression Overview Early game: connect FE power to Metallurgic Infuser and put Redstone in the Purple Extra/Infusion slot for Infused Alloy. Endgame spoiler: unlock [SPO...",
+        "action": {
+          "type": "NONE",
+          "requires_explicit_intent": true
+        }
+      }
+    },
+    {
+      "scenario_id": "S07_OFFLINE_AND_DISABLED",
+      "title": "Unreachable local port (DEGRADE_OFFLINE) & search toggle OFF (DEGRADE_DISABLED) fall back cleanly to local J3",
+      "passed": true,
+      "checks_passed": [
+        "unreachable closed local port degrades cleanly to DEGRADE_OFFLINE (BYPASSED_OFFLINE)",
+        "offline degradation retains local authoritative recipe, Chinese notice & action.type=NONE",
+        "search toggle OFF returns DEGRADE_DISABLED with 0 fetches & 0 stub hits",
+        "disabled degradation retains local authoritative recipe & clear Chinese notice"
+      ],
+      "checks_failed": [],
+      "observed_local_loopback": {
+        "measurement_kind": "OBSERVED_LOCAL_LOOPBACK",
+        "search_calls": 0,
+        "page_fetches": 1,
+        "model_calls": 0,
+        "cache_hits": 0,
+        "stub_server_http_hits": 0,
+        "redirects_blocked": 0,
+        "ssrf_targets_blocked": 0,
+        "auth_headers_observed_on_stub": 0,
+        "secret_tokens_observed_on_stub": 0,
+        "total_response_bytes_read": 0,
+        "elapsed_ms": 2
+      },
+      "simulated_billing_estimate": {
+        "measurement_kind": "SIMULATED_OFFLINE",
+        "illustrative_search_unit_usd": 0.005,
+        "illustrative_model_turn_usd": 0.001,
+        "simulated_search_cost_usd": 0.0,
+        "simulated_model_cost_usd": 0.0,
+        "disclaimer": "SIMULATED_OFFLINE placeholder rate only ($0.0000 actual USD spent; zero live paid API calls made). Authoritative vendor pricing is audited separately in output/providers/provider-rows.csv."
+      },
+      "evidence_envelope": {
+        "schema_version": "1.0.0-j5-research",
+        "scenario_id": "S07_OFFLINE_AND_DISABLED",
+        "request_id": "req-s07-offline",
+        "trigger": {
+          "explicit_player_request": true,
+          "local_evidence_status": "VERIFIED_CURRENT",
+          "insufficiency_reasons": [
+            "energy_fe_input: local RecipeManager does not expose FE power side configuration",
+            "infuse_type_chemical_buffer: Mekanism infusion slot & conversion ratio unsupported in static J3 recipe capture",
+            "side_io_configuration: machine face I/O GUI tabs not exposed by vanilla RecipeManager"
+          ],
+          "search_enabled": true,
+          "search_allowed": true,
+          "decision": "DEGRADE_OFFLINE"
+        },
+        "sanitized_query": {
+          "public_query_text": "mekanism metallurgic_infuser FE power side config infusion redstone Minecraft 1.21.1 neoforge",
+          "mod_id": "mekanism",
+          "mod_version": "10.7.19",
+          "mc_version": "1.21.1",
+          "loader": "neoforge",
+          "query_language": "en",
+          "response_language": "zh_cn",
+          "stripped_categories": [
+            "save_id",
+            "session_id",
+            "player_name",
+            "player_uuid",
+            "coords",
+            "world_seed",
+            "api_key",
+            "full_backpack_items",
+            "private_chat_history",
+            "hidden_progression",
+            "unopened_loot_containers"
+          ]
+        },
+        "budget_accounting": {
+          "max_search_calls_per_turn": 1,
+          "max_fetches_per_turn": 2,
+          "search_calls": 0,
+          "page_fetches": 1,
+          "model_calls": 0,
+          "cache_hits": 0,
+          "estimated_search_cost_usd": 0.0,
+          "estimated_model_cost_usd": 0.0,
+          "measurement_kind": "OBSERVED_LOCAL_LOOPBACK"
+        },
+        "local_authoritative_facts": [
+          {
+            "evidence_id": "ev-local-recipe-1",
+            "source": "j3_runtime_recipe_manager",
+            "status": "VERIFIED_CURRENT",
+            "datapack_modified": true,
+            "summary": "kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)"
+          }
+        ],
+        "external_evidence": [],
+        "degradation_notice_zh": "外部来源当前离线或不可达（NETWORK_UNREACHABLE），已安全降级为本地整合包实况数据。"
+      },
+      "companion_safe_reply": {
+        "dialogue_zh": "外部来源当前离线或不可达（NETWORK_UNREACHABLE），已安全降级为本地整合包实况数据。 本地已验证配方：kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)。",
+        "action": {
+          "type": "NONE",
+          "requires_explicit_intent": true
+        }
+      }
+    },
+    {
+      "scenario_id": "S08_RATE_LIMIT_429_AND_BUDGET_EXHAUSTION",
+      "title": "HTTP 429 zero auto-retry (DEGRADE_RATE_LIMITED), per-turn & session budget caps (DEGRADE_BUDGET_EXHAUSTED) + ping guard",
+      "passed": true,
+      "checks_passed": [
+        "loopback stub returned HTTP 429 with Retry-After: 60",
+        "HTTP 429 maps to DEGRADE_RATE_LIMITED with ZERO automatic retries (stub_hits=1)",
+        "rate-limit Chinese degradation notice reports HTTP 429 & 60s cooldown",
+        "budgeted Turn 1 Fetch 1 succeeds (session_fetches=1, stub_hits=2)",
+        "per-turn fetch limit (max=1) stops 2nd fetch deterministically -> DEGRADE_BUDGET_EXHAUSTED (0 extra hits)",
+        "budgeted Turn 2 Fetch 1 succeeds (session_fetches=2 == cap, stub_hits=3)",
+        "session fetch cap (max=2) stops Turn 3 deterministically -> DEGRADE_BUDGET_EXHAUSTED (0 extra hits)",
+        "testConnectionAsync guard (Q6) blocks :online, *-search-preview & search tools; permits plain deepseek-flash"
+      ],
+      "checks_failed": [],
+      "observed_local_loopback": {
+        "measurement_kind": "OBSERVED_LOCAL_LOOPBACK",
+        "search_calls": 0,
+        "page_fetches": 3,
+        "model_calls": 0,
+        "cache_hits": 0,
+        "stub_server_http_hits": 3,
+        "redirects_blocked": 0,
+        "ssrf_targets_blocked": 0,
+        "auth_headers_observed_on_stub": 0,
+        "secret_tokens_observed_on_stub": 0,
+        "total_response_bytes_read": 1211,
+        "elapsed_ms": 21
+      },
+      "simulated_billing_estimate": {
+        "measurement_kind": "SIMULATED_OFFLINE",
+        "illustrative_search_unit_usd": 0.005,
+        "illustrative_model_turn_usd": 0.001,
+        "simulated_search_cost_usd": 0.0,
+        "simulated_model_cost_usd": 0.0,
+        "disclaimer": "SIMULATED_OFFLINE placeholder rate only ($0.0000 actual USD spent; zero live paid API calls made). Authoritative vendor pricing is audited separately in output/providers/provider-rows.csv."
+      },
+      "evidence_envelope": {
+        "schema_version": "1.0.0-j5-research",
+        "scenario_id": "S08_RATE_LIMIT_429_AND_BUDGET_EXHAUSTION",
+        "request_id": "req-s08-b3-session-cap",
+        "trigger": {
+          "explicit_player_request": true,
+          "local_evidence_status": "VERIFIED_CURRENT",
+          "insufficiency_reasons": [
+            "energy_fe_input: local RecipeManager does not expose FE power side configuration",
+            "infuse_type_chemical_buffer: Mekanism infusion slot & conversion ratio unsupported in static J3 recipe capture",
+            "side_io_configuration: machine face I/O GUI tabs not exposed by vanilla RecipeManager"
+          ],
+          "search_enabled": true,
+          "search_allowed": false,
+          "decision": "DEGRADE_BUDGET_EXHAUSTED"
+        },
+        "sanitized_query": {
+          "public_query_text": "mekanism metallurgic_infuser FE power side config infusion redstone Minecraft 1.21.1 neoforge",
+          "mod_id": "mekanism",
+          "mod_version": "10.7.19",
+          "mc_version": "1.21.1",
+          "loader": "neoforge",
+          "query_language": "en",
+          "response_language": "zh_cn",
+          "stripped_categories": [
+            "save_id",
+            "session_id",
+            "player_name",
+            "player_uuid",
+            "coords",
+            "world_seed",
+            "api_key",
+            "full_backpack_items",
+            "private_chat_history",
+            "hidden_progression",
+            "unopened_loot_containers"
+          ]
+        },
+        "budget_accounting": {
+          "max_search_calls_per_turn": 1,
+          "max_fetches_per_turn": 1,
+          "search_calls": 0,
+          "page_fetches": 0,
+          "model_calls": 0,
+          "cache_hits": 0,
+          "estimated_search_cost_usd": 0.0,
+          "estimated_model_cost_usd": 0.0,
+          "measurement_kind": "OBSERVED_LOCAL_LOOPBACK"
+        },
+        "local_authoritative_facts": [
+          {
+            "evidence_id": "ev-local-recipe-1",
+            "source": "j3_runtime_recipe_manager",
+            "status": "VERIFIED_CURRENT",
+            "datapack_modified": true,
+            "summary": "kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)"
+          }
+        ],
+        "external_evidence": [],
+        "degradation_notice_zh": "已达到联网检索预算上限（单轮上限 1 次、会话上限 2 次），已停止继续拉取外部页面并保留本地实况数据。"
+      },
+      "companion_safe_reply": {
+        "dialogue_zh": "已达到联网检索预算上限（单轮上限 1 次、会话上限 2 次），已停止继续拉取外部页面并保留本地实况数据。 本地已验证配方：kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)。",
+        "action": {
+          "type": "NONE",
+          "requires_explicit_intent": true
+        }
+      }
+    },
+    {
+      "scenario_id": "S09_PASSIVE_EVENTS_ZERO_REQUESTS",
+      "title": "24 consecutive passive game events (Module 5) + 2 background attempts -> 0 search, 0 fetch, 0 model calls",
+      "passed": true,
+      "checks_passed": [
+        "all 24 consecutive passive game events (3x8 Module 5 types) recorded locally with SKIP_NON_EXPLICIT_EVENT",
+        "non-explicit background attempt #1 blocked with SKIP_NON_EXPLICIT_EVENT",
+        "non-explicit background attempt #2 blocked with SKIP_NON_EXPLICIT_EVENT",
+        "page_fetches == 0 across 24 passive events + 2 non-explicit turns",
+        "loopback stub server received 0 HTTP requests (observed=0)",
+        "0 auth/secret leaks"
+      ],
+      "checks_failed": [],
+      "observed_local_loopback": {
+        "measurement_kind": "OBSERVED_LOCAL_LOOPBACK",
+        "search_calls": 0,
+        "page_fetches": 0,
+        "model_calls": 0,
+        "cache_hits": 0,
+        "stub_server_http_hits": 0,
+        "redirects_blocked": 0,
+        "ssrf_targets_blocked": 0,
+        "auth_headers_observed_on_stub": 0,
+        "secret_tokens_observed_on_stub": 0,
+        "total_response_bytes_read": 0,
+        "elapsed_ms": 0
+      },
+      "simulated_billing_estimate": {
+        "measurement_kind": "SIMULATED_OFFLINE",
+        "illustrative_search_unit_usd": 0.005,
+        "illustrative_model_turn_usd": 0.001,
+        "simulated_search_cost_usd": 0.0,
+        "simulated_model_cost_usd": 0.0,
+        "disclaimer": "SIMULATED_OFFLINE placeholder rate only ($0.0000 actual USD spent; zero live paid API calls made). Authoritative vendor pricing is audited separately in output/providers/provider-rows.csv."
+      },
+      "evidence_envelope": {
+        "schema_version": "1.0.0-j5-research",
+        "scenario_id": "S09_PASSIVE_EVENTS_ZERO_REQUESTS",
+        "request_id": "req-s09-non-explicit-2",
+        "trigger": {
+          "explicit_player_request": false,
+          "local_evidence_status": "VERIFIED_CURRENT",
+          "insufficiency_reasons": [
+            "explicit_player_request_required"
+          ],
+          "search_enabled": true,
+          "search_allowed": false,
+          "decision": "SKIP_NON_EXPLICIT_EVENT"
+        },
+        "sanitized_query": null,
+        "budget_accounting": {
+          "max_search_calls_per_turn": 1,
+          "max_fetches_per_turn": 2,
+          "search_calls": 0,
+          "page_fetches": 0,
+          "model_calls": 0,
+          "cache_hits": 0,
+          "estimated_search_cost_usd": 0.0,
+          "estimated_model_cost_usd": 0.0,
+          "measurement_kind": "OBSERVED_LOCAL_LOOPBACK"
+        },
+        "local_authoritative_facts": [
+          {
+            "evidence_id": "ev-local-recipe-1",
+            "source": "j3_runtime_recipe_manager",
+            "status": "VERIFIED_CURRENT",
+            "datapack_modified": true,
+            "summary": "kubejs:mekanism/metallurgic_infuser: 2x create:andesite_alloy + 2x minecraft:furnace + 2x minecraft:redstone + 1x mekanism:ingot_osmium (modpack datapack override replacing vanilla iron ingots)"
+          }
+        ],
+        "external_evidence": [],
+        "degradation_notice_zh": "非主动玩家请求，未发起任何联网检索或云端模型调用。"
+      },
+      "companion_safe_reply": {
+        "dialogue_zh": "仅记录本地状态，未执行联网或云端调用。",
+        "action": {
+          "type": "NONE",
+          "requires_explicit_intent": true
+        }
+      }
+    }
+  ]
+}

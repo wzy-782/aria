@@ -61,6 +61,7 @@ public final class AriaSettingsScreen extends Screen {
     private EditBox modelIdBox;
     private EditBox apiKeyBox;
     private Button toggleMaskButton;
+    private Button externalKnowledgeButton;
     private Button testButton;
     private Button saveButton;
     private Button clearButton;
@@ -79,6 +80,7 @@ public final class AriaSettingsScreen extends Screen {
     private int baseUrlRowY;
     private int modelIdRowY;
     private int apiKeyRowY;
+    private int externalKnowledgeRowY;
     private int infoTop;
     private int infoBottom;
 
@@ -103,12 +105,18 @@ public final class AriaSettingsScreen extends Screen {
         computeLayout();
 
         int buttonRowY = panelY + panelH - 26;
-        this.providerRowY = panelY + 33;
-        this.baseUrlRowY = this.providerRowY + ROW_STEP;
-        this.modelIdRowY = this.baseUrlRowY + ROW_STEP;
-        this.apiKeyRowY = this.modelIdRowY + ROW_STEP;
-        this.infoTop = this.apiKeyRowY + ROW_HEIGHT + 8;
-        this.infoBottom = Math.max(this.infoTop + 34, buttonRowY - 6);
+        boolean compact = this.panelH < 256;
+        int rowStep = compact ? 21 : ROW_STEP;
+        this.providerRowY = panelY + (compact ? 31 : 33);
+        this.baseUrlRowY = this.providerRowY + rowStep;
+        this.modelIdRowY = this.baseUrlRowY + rowStep;
+        this.apiKeyRowY = this.modelIdRowY + rowStep;
+        this.externalKnowledgeRowY = this.apiKeyRowY + rowStep;
+        this.infoTop = this.externalKnowledgeRowY + ROW_HEIGHT + (compact ? 6 : 8);
+        this.infoBottom = Math.max(this.infoTop + 24, buttonRowY - 6);
+        if (this.infoBottom > buttonRowY - 4) {
+            this.infoBottom = Math.max(this.infoTop, buttonRowY - 4);
+        }
 
         this.providerButton = this.addRenderableWidget(
                 Button.builder(getProviderButtonLabel(), btn -> handleCyclePreset())
@@ -178,6 +186,11 @@ public final class AriaSettingsScreen extends Screen {
         this.toggleMaskButton = this.addRenderableWidget(
                 Button.builder(getMaskToggleLabel(), btn -> handleToggleMask())
                         .bounds(fieldX + keyBoxW + toggleGap, apiKeyRowY, toggleW, ROW_HEIGHT)
+                        .build());
+
+        this.externalKnowledgeButton = this.addRenderableWidget(
+                Button.builder(getExternalKnowledgeButtonLabel(), btn -> handleToggleExternalKnowledge())
+                        .bounds(fieldX, externalKnowledgeRowY, fieldW, ROW_HEIGHT)
                         .build());
 
         int btnGap = 6;
@@ -287,9 +300,9 @@ public final class AriaSettingsScreen extends Screen {
         if (this.panelW > this.width - 8) {
             this.panelW = Math.max(220, this.width - 8);
         }
-        this.panelH = Math.min(316, Math.max(224, this.height - 20));
+        this.panelH = Math.min(340, Math.max(228, this.height - 16));
         if (this.panelH > this.height - 8) {
-            this.panelH = Math.max(206, this.height - 8);
+            this.panelH = Math.max(212, this.height - 8);
         }
         this.panelX = (this.width - this.panelW) / 2;
         this.panelY = (this.height - this.panelH) / 2;
@@ -343,6 +356,7 @@ public final class AriaSettingsScreen extends Screen {
         drawFieldLabel(guiGraphics, "screen.aria.settings.base_url", baseUrlRowY, maxW);
         drawFieldLabel(guiGraphics, "screen.aria.settings.model_id", modelIdRowY, maxW);
         drawFieldLabel(guiGraphics, "screen.aria.settings.api_key", apiKeyRowY, maxW);
+        drawFieldLabel(guiGraphics, "screen.aria.settings.external_knowledge", externalKnowledgeRowY, maxW);
     }
 
     private void drawFieldLabel(GuiGraphics guiGraphics, String key, int rowY, int maxWidth) {
@@ -423,6 +437,11 @@ public final class AriaSettingsScreen extends Screen {
                 : viewState.getStoragePolicyDescriptionZh();
         appendWrappedInfo(out, storagePolicy, maxWidth, COLOR_TEXT_MUTED, false);
 
+        String externalKnowledgeNote = Component.translatableWithFallback(
+                "screen.aria.settings.external_knowledge_note",
+                viewState.getExternalKnowledgeDisclosureZh()).getString();
+        appendWrappedInfo(out, externalKnowledgeNote, maxWidth, COLOR_TEXT_MUTED, false);
+
         return out;
     }
 
@@ -466,6 +485,11 @@ public final class AriaSettingsScreen extends Screen {
 
     private void handleToggleMask() {
         viewState.toggleMaskApiKey();
+        refreshControlStates();
+    }
+
+    private void handleToggleExternalKnowledge() {
+        viewState.toggleExternalKnowledgeEnabled();
         refreshControlStates();
     }
 
@@ -568,6 +592,10 @@ public final class AriaSettingsScreen extends Screen {
         if (this.toggleMaskButton != null) {
             this.toggleMaskButton.setMessage(getMaskToggleLabel());
         }
+        if (this.externalKnowledgeButton != null) {
+            this.externalKnowledgeButton.setMessage(getExternalKnowledgeButtonLabel());
+            this.externalKnowledgeButton.active = !testing && !viewState.isExternalKnowledgeOverridden();
+        }
         if (this.testButton != null) {
             this.testButton.setMessage(getTestButtonLabel());
             this.testButton.active = !testing;
@@ -603,6 +631,12 @@ public final class AriaSettingsScreen extends Screen {
         return viewState.isMaskApiKey()
                 ? Component.translatable("screen.aria.settings.toggle_mask_show")
                 : Component.translatable("screen.aria.settings.toggle_mask_hide");
+    }
+
+    private Component getExternalKnowledgeButtonLabel() {
+        return Component.translatableWithFallback(
+                viewState.getExternalKnowledgeToggleLabelKey(),
+                viewState.getExternalKnowledgeToggleLabelZh());
     }
 
     private Component getTestButtonLabel() {

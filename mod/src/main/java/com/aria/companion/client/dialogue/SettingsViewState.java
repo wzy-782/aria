@@ -1,5 +1,6 @@
 package com.aria.companion.client.dialogue;
 
+import com.aria.companion.external.ExternalKnowledgeSettings;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CloudConnectionTestResult.CloudConfigPort;
 import com.aria.companion.protocol.CloudErrorCategory;
@@ -35,6 +36,8 @@ public final class SettingsViewState {
     public static final String ENDPOINT_CHANGED_WARNING_ZH =
             "接口地址已变更：原地址绑定的 API Key 不会自动转发，请为新地址重新输入密钥。";
     public static final String CLEARED_NOTICE_ZH = "已清除本次会话 API Key 并重置默认配置。";
+    public static final String EXTERNAL_KNOWLEDGE_DISCLOSURE_ZH =
+            "隐私说明：仅发送模组名、物品名与问题关键词至 Modrinth、GitHub、Minecraft Wiki 及模组官方文档站；绝不发送背包、坐标或账号信息。";
 
     private static final Pattern BEARER_PATTERN =
             Pattern.compile("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]{6,}");
@@ -246,6 +249,61 @@ public final class SettingsViewState {
 
     public String getDisplayApiKey() {
         return maskApiKey ? formatMaskedKey(apiKeyInput) : apiKeyInput;
+    }
+
+    public boolean isExternalKnowledgeEnabled() {
+        return ExternalKnowledgeSettings.isEffectivelyEnabledShared();
+    }
+
+    public boolean isExternalKnowledgePlayerPreferenceEnabled() {
+        return ExternalKnowledgeSettings.isPlayerPreferenceEnabledShared();
+    }
+
+    public boolean isExternalKnowledgeOverridden() {
+        return ExternalKnowledgeSettings.isOverriddenByEnvironmentOrPropertyShared();
+    }
+
+    public boolean toggleExternalKnowledgeEnabled() {
+        if (ExternalKnowledgeSettings.isOverriddenByEnvironmentOrPropertyShared()) {
+            return ExternalKnowledgeSettings.isEffectivelyEnabledShared();
+        }
+        boolean next = !ExternalKnowledgeSettings.isPlayerPreferenceEnabledShared();
+        ExternalKnowledgeSettings.setPlayerPreferenceEnabledShared(next);
+        notifyChanged();
+        return ExternalKnowledgeSettings.isEffectivelyEnabledShared();
+    }
+
+    public boolean setExternalKnowledgeEnabled(boolean enabled) {
+        if (ExternalKnowledgeSettings.isOverriddenByEnvironmentOrPropertyShared()) {
+            return ExternalKnowledgeSettings.isEffectivelyEnabledShared();
+        }
+        ExternalKnowledgeSettings.setPlayerPreferenceEnabledShared(enabled);
+        notifyChanged();
+        return ExternalKnowledgeSettings.isEffectivelyEnabledShared();
+    }
+
+    public String getExternalKnowledgeToggleLabelKey() {
+        boolean enabled = isExternalKnowledgeEnabled();
+        if (isExternalKnowledgeOverridden()) {
+            return enabled
+                    ? "screen.aria.settings.external_knowledge_forced_on"
+                    : "screen.aria.settings.external_knowledge_forced_off";
+        }
+        return enabled
+                ? "screen.aria.settings.external_knowledge_on"
+                : "screen.aria.settings.external_knowledge_off";
+    }
+
+    public String getExternalKnowledgeToggleLabelZh() {
+        boolean enabled = isExternalKnowledgeEnabled();
+        if (isExternalKnowledgeOverridden()) {
+            return enabled ? "已由启动参数启用" : "已由启动参数禁用";
+        }
+        return enabled ? "已开启" : "已关闭";
+    }
+
+    public String getExternalKnowledgeDisclosureZh() {
+        return EXTERNAL_KNOWLEDGE_DISCLOSURE_ZH;
     }
 
     public static String formatMaskedKey(String raw) {

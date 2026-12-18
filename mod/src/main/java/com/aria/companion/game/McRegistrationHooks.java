@@ -70,7 +70,7 @@ public final class McRegistrationHooks {
     private static volatile TurnEvidenceProvider turnEvidenceProvider;
     private static volatile FilePlanningMemoryStore planningMemoryStore;
     private static volatile ExternalKnowledgeRetrievalPort externalKnowledgeRetrievalPort =
-            ExternalKnowledgeRetrievalPort.UNAVAILABLE;
+            com.aria.companion.external.RouteBExternalKnowledgeService.createProductionDefault();
     private static volatile PlanningToolExecutorPort planningToolExecutor;
     private static volatile RouteAdmissionValidatorPort routeAdmissionValidator;
     private static volatile TurnPlanningProvider turnPlanningProvider;
