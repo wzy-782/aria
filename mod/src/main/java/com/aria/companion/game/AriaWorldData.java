@@ -1,5 +1,6 @@
 package com.aria.companion.game;
 
+import com.aria.companion.protocol.PlanningCompanionId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -23,6 +24,7 @@ import net.minecraft.world.level.saveddata.SavedData;
  * - Stable UUID save_id (NEVER derived from display name, world seed, or dimension)
  * - Owner UUID -> canonical Companion UUID map for duplicate prevention
  * - Owner UUID -> AriaCompanionMode across reloads/restarts
+ * - Owner UUID -> active PlanningCompanionId across reloads/restarts
  * - Location bookmarks saved by players
  */
 public final class AriaWorldData extends SavedData {
@@ -32,6 +34,7 @@ public final class AriaWorldData extends SavedData {
     private static final String TAG_SAVE_ID = "SaveId";
     private static final String TAG_OWNER_COMPANIONS = "OwnerCompanions";
     private static final String TAG_OWNER_MODES = "OwnerModes";
+    private static final String TAG_OWNER_CHARACTERS = "OwnerCharacters";
     private static final String TAG_BOOKMARKS = "Bookmarks";
 
     public record LocationBookmark(
@@ -49,6 +52,7 @@ public final class AriaWorldData extends SavedData {
     private final String saveId;
     private final Map<UUID, UUID> ownerToCompanion = new LinkedHashMap<>();
     private final Map<UUID, AriaCompanionMode> ownerModes = new LinkedHashMap<>();
+    private final Map<UUID, PlanningCompanionId> ownerCharacters = new LinkedHashMap<>();
     private final List<LocationBookmark> bookmarks = new ArrayList<>();
 
     public AriaWorldData() {
@@ -92,6 +96,18 @@ public final class AriaWorldData extends SavedData {
                     data.ownerModes.put(
                             entry.getUUID("OwnerUUID"),
                             AriaCompanionMode.fromWireName(entry.getString("Mode")));
+                }
+            }
+        }
+
+        if (tag.contains(TAG_OWNER_CHARACTERS, Tag.TAG_LIST)) {
+            ListTag list = tag.getList(TAG_OWNER_CHARACTERS, Tag.TAG_COMPOUND);
+            for (int i = 0; i < list.size(); i++) {
+                CompoundTag entry = list.getCompound(i);
+                if (entry.hasUUID("OwnerUUID")) {
+                    data.ownerCharacters.put(
+                            entry.getUUID("OwnerUUID"),
+                            PlanningCompanionId.fromId(entry.getString("Character")));
                 }
             }
         }
@@ -148,6 +164,15 @@ public final class AriaWorldData extends SavedData {
             modeList.add(row);
         }
         tag.put(TAG_OWNER_MODES, modeList);
+
+        ListTag characterList = new ListTag();
+        for (Map.Entry<UUID, PlanningCompanionId> entry : ownerCharacters.entrySet()) {
+            CompoundTag row = new CompoundTag();
+            row.putUUID("OwnerUUID", entry.getKey());
+            row.putString("Character", entry.getValue().id());
+            characterList.add(row);
+        }
+        tag.put(TAG_OWNER_CHARACTERS, characterList);
 
         ListTag bookmarkList = new ListTag();
         for (LocationBookmark bm : bookmarks) {
@@ -231,6 +256,22 @@ public final class AriaWorldData extends SavedData {
         AriaCompanionMode safeMode = mode == null ? AriaCompanionMode.IDLE : mode;
         AriaCompanionMode prev = ownerModes.put(ownerUuid, safeMode);
         if (prev != safeMode) {
+            setDirty();
+        }
+    }
+
+    public PlanningCompanionId getActiveCharacter(UUID ownerUuid) {
+        if (ownerUuid == null) {
+            return PlanningCompanionId.ARIA;
+        }
+        return ownerCharacters.getOrDefault(ownerUuid, PlanningCompanionId.ARIA);
+    }
+
+    public void setActiveCharacter(UUID ownerUuid, PlanningCompanionId character) {
+        Objects.requireNonNull(ownerUuid, "ownerUuid");
+        PlanningCompanionId safeCharacter = character == null ? PlanningCompanionId.ARIA : character;
+        PlanningCompanionId prev = ownerCharacters.put(ownerUuid, safeCharacter);
+        if (prev != safeCharacter) {
             setDirty();
         }
     }

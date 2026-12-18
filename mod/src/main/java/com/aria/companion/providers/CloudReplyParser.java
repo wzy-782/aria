@@ -1,0 +1,724 @@
+package com.aria.companion.providers;
+
+import static com.aria.companion.providers.CloudTextSanitizer.MAX_BUBBLE_CHARS;
+import static com.aria.companion.providers.CloudTextSanitizer.deriveOverheadBubble;
+import static com.aria.companion.providers.CloudTextSanitizer.sanitizeDialogue;
+import static com.aria.companion.providers.CloudTextSanitizer.sanitizeSingleLine;
+import static com.aria.companion.providers.CloudTextSanitizer.stripMarkdownCodeFence;
+import static com.aria.companion.providers.CloudTextSanitizer.stripThinkBlocks;
+
+import com.aria.companion.protocol.AiRouteProposal;
+import com.aria.companion.protocol.AllowedActionType;
+import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.CloudErrorCategory;
+import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.KnowledgeEvidenceBundle;
+import com.aria.companion.protocol.MainHandState;
+import com.aria.companion.protocol.NativeTurnRequest;
+import com.aria.companion.protocol.PlannedRouteCandidate;
+import com.aria.companion.protocol.PlanningCompanionId;
+import com.aria.companion.protocol.PlanningGoalAction;
+import com.aria.companion.protocol.PlanningToolRequest;
+import com.aria.companion.protocol.PlanningTurnBundle;
+import com.aria.companion.protocol.ProtocolConstants;
+import com.aria.companion.protocol.RouteOrigin;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * OpenAI-compatible Chat Completions response parser and {@link AriaProtocolModels.CompanionReplyResponse}
+ * mapper, enforcing read-only safety guards and bounded structured-output extraction.
+ */
+final class CloudReplyParser {
+
+    private static final int MAX_CITED_EVIDENCE_IDS_PARSED = 32;
+    private static final int MAX_RANKED_ROUTE_IDS_PARSED = 6;
+    private static final int MAX_PROPOSED_AI_ROUTES_PARSED = 4;
+    private static final int MAX_TOOL_REQUESTS_PARSED = 4;
+    private static final int MAX_IMMEDIATE_STEP_CHARS = 240;
+
+    private CloudReplyParser() {}
+
+    static ParsedCompletion parseCompletionResponse(String bodyText, String fallbackModelId, String apiKey) {
+        if (bodyText == null || bodyText.isBlank()) {
+            throw CloudErrorCategory.MALFORMED_RESPONSE.toException();
+        }
+        JsonElement rootElement;
+        try {
+            rootElement = JsonParser.parseString(bodyText);
+        } catch (JsonParseException | IllegalStateException ex) {
+            throw CloudErrorCategory.MALFORMED_RESPONSE.toException();
+        }
+        if (!rootElement.isJsonObject()) {
+            throw CloudErrorCategory.MALFORMED_RESPONSE.toException();
+        }
+        JsonObject root = rootElement.getAsJsonObject();
+
+        JsonElement choicesEl = root.get("choices");
+        if (choicesEl == null || !choicesEl.isJsonArray()) {
+            throw CloudErrorCategory.MALFORMED_RESPONSE.toException();
+        }
+        JsonArray choices = choicesEl.getAsJsonArray();
+        if (choices.isEmpty() || !choices.get(0).isJsonObject()) {
+            throw CloudErrorCategory.MALFORMED_RESPONSE.toException();
+        }
+
+        JsonObject firstChoice = choices.get(0).getAsJsonObject();
+        JsonElement messageEl = firstChoice.get("message");
+        if (messageEl == null || !messageEl.isJsonObject()) {
+            throw CloudErrorCategory.MALFORMED_RESPONSE.toException();
+        }
+        JsonObject message = messageEl.getAsJsonObject();
+        String rawContent = extractMessageContent(message);
+        if (rawContent == null) {
+            throw CloudErrorCategory.EMPTY_RESPONSE.toException();
+        }
+
+        ExtractedReply extracted = extractDialogueAndBubble(rawContent, apiKey);
+        if (extracted.dialogue.isEmpty() && extracted.toolRequests.isEmpty()) {
+            throw CloudErrorCategory.EMPTY_RESPONSE.toException();
+        }
+
+        String resolvedModel = fallbackModelId == null ? "" : fallbackModelId;
+        JsonElement modelEl = root.get("model");
+        if (modelEl != null && modelEl.isJsonPrimitive() && modelEl.getAsJsonPrimitive().isString()) {
+            String candidateModel = modelEl.getAsString().trim();
+            if (!candidateModel.isEmpty()) {
+                resolvedModel = candidateModel;
+            }
+        }
+
+        AriaProtocolModels.UsageStats usage = parseUsageStats(root.get("usage"));
+        return new ParsedCompletion(
+                extracted.dialogue,
+                extracted.overheadBubble,
+                resolvedModel,
+                usage,
+                extracted.hasCitedEvidenceIds,
+                extracted.citedEvidenceIds,
+                extracted.rankedRouteIds,
+                extracted.immediateVerifiableStep,
+                extracted.parseGuardNotes,
+                extracted.toolRequests,
+                extracted.proposedAiRoutes);
+    }
+
+    private static String extractMessageContent(JsonObject message) {
+        JsonElement contentEl = message.get("content");
+        if (contentEl == null || contentEl.isJsonNull()) {
+            return null;
+        }
+        if (contentEl.isJsonPrimitive()) {
+            JsonPrimitive primitive = contentEl.getAsJsonPrimitive();
+            if (primitive.isString()) {
+                return primitive.getAsString();
+            }
+            throw CloudErrorCategory.MALFORMED_RESPONSE.toException();
+        }
+        if (contentEl.isJsonArray()) {
+            StringBuilder joined = new StringBuilder();
+            for (JsonElement part : contentEl.getAsJsonArray()) {
+                if (!part.isJsonObject()) {
+                    continue;
+                }
+                JsonObject partObj = part.getAsJsonObject();
+                JsonElement textEl = partObj.get("text");
+                if (textEl != null && textEl.isJsonPrimitive() && textEl.getAsJsonPrimitive().isString()) {
+                    if (!joined.isEmpty()) {
+                        joined.append('\n');
+                    }
+                    joined.append(textEl.getAsString());
+                }
+            }
+            return joined.toString();
+        }
+        throw CloudErrorCategory.MALFORMED_RESPONSE.toException();
+    }
+
+    private static ExtractedReply extractDialogueAndBubble(String rawContent, String apiKey) {
+        String withoutThink = stripThinkBlocks(rawContent).trim();
+        if (withoutThink.isEmpty()) {
+            return ExtractedReply.empty();
+        }
+
+        String candidateJson = stripMarkdownCodeFence(withoutThink);
+        if (candidateJson.startsWith("{") && candidateJson.endsWith("}")) {
+            try {
+                JsonElement parsed = JsonParser.parseString(candidateJson);
+                if (parsed.isJsonObject()) {
+                    JsonObject obj = parsed.getAsJsonObject();
+                    List<PlanningToolRequest> parsedToolRequests = parseToolRequests(obj.get("tool_requests"), apiKey);
+                    List<AiRouteProposal> parsedAiRoutes = parseProposedAiRoutes(obj.get("proposed_routes"), apiKey);
+                    boolean hasDialogueField = obj.has("dialogue");
+                    if (hasDialogueField || !parsedToolRequests.isEmpty()) {
+                        String dialogue = "";
+                        if (hasDialogueField) {
+                            JsonElement dlgEl = obj.get("dialogue");
+                            if (dlgEl != null && !dlgEl.isJsonNull()
+                                    && dlgEl.isJsonPrimitive() && dlgEl.getAsJsonPrimitive().isString()) {
+                                dialogue = sanitizeDialogue(
+                                        SecretRedactor.redact(dlgEl.getAsString(), apiKey));
+                            } else if (parsedToolRequests.isEmpty()) {
+                                return ExtractedReply.empty();
+                            }
+                        }
+                        if (dialogue.isEmpty() && parsedToolRequests.isEmpty()) {
+                            return ExtractedReply.empty();
+                        }
+                        String bubble = null;
+                        JsonElement bubbleEl = obj.get("overhead_bubble");
+                        if (bubbleEl != null
+                                && bubbleEl.isJsonPrimitive()
+                                && bubbleEl.getAsJsonPrimitive().isString()) {
+                            String cleanBubble = sanitizeSingleLine(
+                                    SecretRedactor.redact(bubbleEl.getAsString(), apiKey),
+                                    MAX_BUBBLE_CHARS);
+                            if (!cleanBubble.isEmpty()) {
+                                bubble = cleanBubble;
+                            }
+                        }
+                        boolean hasCited = obj.has("cited_evidence_ids")
+                                && obj.get("cited_evidence_ids").isJsonArray();
+                        List<String> citedIds = hasCited
+                                ? extractStringList(
+                                        obj.getAsJsonArray("cited_evidence_ids"),
+                                        MAX_CITED_EVIDENCE_IDS_PARSED,
+                                        96,
+                                        apiKey)
+                                : List.of();
+                        List<String> rankedRouteIds = obj.has("ranked_route_ids")
+                                        && obj.get("ranked_route_ids").isJsonArray()
+                                ? extractStringList(
+                                        obj.getAsJsonArray("ranked_route_ids"),
+                                        MAX_RANKED_ROUTE_IDS_PARSED,
+                                        96,
+                                        apiKey)
+                                : List.of();
+                        String immediateStep = "";
+                        JsonElement stepEl = obj.get("immediate_verifiable_step");
+                        if (stepEl != null
+                                && stepEl.isJsonPrimitive()
+                                && stepEl.getAsJsonPrimitive().isString()) {
+                            immediateStep = sanitizeSingleLine(
+                                    SecretRedactor.redact(stepEl.getAsString(), apiKey),
+                                    MAX_IMMEDIATE_STEP_CHARS);
+                        }
+                        List<String> parseGuardNotes = detectAttemptedIllegalJsonAction(obj);
+                        return new ExtractedReply(
+                                dialogue,
+                                bubble,
+                                hasCited,
+                                citedIds,
+                                rankedRouteIds,
+                                immediateStep,
+                                parseGuardNotes,
+                                parsedToolRequests,
+                                parsedAiRoutes);
+                    }
+                }
+            } catch (JsonParseException | IllegalStateException ignored) {
+                // Fall through safely to plain text handling.
+            }
+        }
+
+        String plainDialogue = sanitizeDialogue(SecretRedactor.redact(withoutThink, apiKey));
+        if (plainDialogue.isEmpty()) {
+            return ExtractedReply.empty();
+        }
+        String derivedBubble = deriveOverheadBubble(plainDialogue);
+        return new ExtractedReply(plainDialogue, derivedBubble, false, List.of(), List.of(), "", List.of(), List.of(), List.of());
+    }
+
+    private static List<PlanningToolRequest> parseToolRequests(JsonElement el, String apiKey) {
+        if (el == null || !el.isJsonArray()) {
+            return List.of();
+        }
+        List<PlanningToolRequest> out = new ArrayList<>();
+        int index = 0;
+        for (JsonElement item : el.getAsJsonArray()) {
+            if (out.size() >= MAX_TOOL_REQUESTS_PARSED) {
+                break;
+            }
+            if (!item.isJsonObject()) {
+                continue;
+            }
+            JsonObject obj = item.getAsJsonObject();
+            String toolName = readJsonString(obj, "tool_name", "name", 64, apiKey);
+            if (toolName.isEmpty()) {
+                continue;
+            }
+            index++;
+            String callId = readJsonString(obj, "call_id", "id", 48, apiKey);
+            if (callId.isEmpty()) {
+                callId = "tool-" + index;
+            }
+            String reason = readJsonString(obj, "reason", "purpose", 160, apiKey);
+            Map<String, String> args = new LinkedHashMap<>();
+            JsonElement argsEl = obj.get("arguments");
+            if (argsEl == null) {
+                argsEl = obj.get("args");
+            }
+            if (argsEl != null && argsEl.isJsonObject()) {
+                int argCount = 0;
+                for (Map.Entry<String, JsonElement> e : argsEl.getAsJsonObject().entrySet()) {
+                    if (argCount >= 8) {
+                        break;
+                    }
+                    if (e.getValue() != null && e.getValue().isJsonPrimitive()) {
+                        String cleanVal = sanitizeSingleLine(
+                                SecretRedactor.redact(e.getValue().getAsString(), apiKey), 160);
+                        args.put(e.getKey(), cleanVal);
+                        argCount++;
+                    }
+                }
+            }
+            out.add(new PlanningToolRequest(callId, toolName, args, reason));
+        }
+        return List.copyOf(out);
+    }
+
+    private static List<AiRouteProposal> parseProposedAiRoutes(JsonElement el, String apiKey) {
+        if (el == null || !el.isJsonArray()) {
+            return List.of();
+        }
+        List<AiRouteProposal> out = new ArrayList<>();
+        for (JsonElement item : el.getAsJsonArray()) {
+            if (out.size() >= MAX_PROPOSED_AI_ROUTES_PARSED) {
+                break;
+            }
+            if (!item.isJsonObject()) {
+                continue;
+            }
+            JsonObject obj = item.getAsJsonObject();
+            String objective = readJsonString(obj, "objective", "title", 140, apiKey);
+            if (objective.isEmpty()) {
+                continue;
+            }
+            String routeId = readJsonString(obj, "route_id", "id", 80, apiKey);
+            String objectiveKind = readJsonString(obj, "objective_kind", "orientation", 48, apiKey);
+            RouteOrigin origin = RouteOrigin.fromWireValue(readJsonString(obj, "origin", "proposed_origin", 48, apiKey));
+            if (origin == RouteOrigin.DETERMINISTIC_JAVA
+                    && !obj.has("origin") && !obj.has("proposed_origin")) {
+                origin = RouteOrigin.AI_LOCAL_GROUNDED;
+            }
+            String explanation = readJsonString(obj, "explanation", "daily_benefit", 280, apiKey);
+            String nextAction = readJsonString(obj, "recommended_next_action", "immediate_verifiable_step", 220, apiKey);
+            if (nextAction.isEmpty()) {
+                nextAction = readJsonString(obj, "next_action", "next_step", 220, apiKey);
+            }
+            List<String> localRefs = extractStringListFromKeys(obj, "local_evidence_refs", "supporting_evidence_ids", 12, 96, apiKey);
+            List<String> externalRefs = extractStringListFromKeys(obj, "external_evidence_refs", "external_doc_ids", 8, 96, apiKey);
+            List<String> availRes = extractStringListFromKeys(obj, "claimed_available_resources", "confirmed_available_resources", 12, 96, apiKey);
+            List<String> missingRes = extractStringListFromKeys(obj, "claimed_missing_resources", "confirmed_missing_resources", 12, 96, apiKey);
+            List<String> unknowns = extractStringListFromKeys(obj, "unknown_prerequisites", "unknowns", 10, 140, apiKey);
+            List<String> deps = extractStringListFromKeys(obj, "potential_dependencies", "remaining_dependencies", 10, 140, apiKey);
+            List<String> craftTargets = extractStringListFromKeys(obj, "claimed_craft_targets", "target_items_or_devices", 8, 96, apiKey);
+            List<String> recipeIds = extractStringListFromKeys(obj, "claimed_recipe_ids", "recipe_ids", 8, 120, apiKey);
+            List<String> locations = extractStringListFromKeys(obj, "claimed_observed_locations", "observed_locations", 6, 120, apiKey);
+            String feasibility = readJsonString(obj, "claimed_feasibility", "feasibility", 40, apiKey);
+            Integer estMinutes = null;
+            JsonElement minsEl = obj.get("estimated_minutes");
+            if (minsEl != null && minsEl.isJsonPrimitive() && minsEl.getAsJsonPrimitive().isNumber()) {
+                try {
+                    estMinutes = minsEl.getAsInt();
+                } catch (NumberFormatException ignored) {
+                    estMinutes = null;
+                }
+            }
+            out.add(new AiRouteProposal(
+                    routeId,
+                    objective,
+                    objectiveKind,
+                    origin,
+                    explanation,
+                    nextAction,
+                    localRefs,
+                    externalRefs,
+                    availRes,
+                    missingRes,
+                    unknowns,
+                    deps,
+                    craftTargets,
+                    recipeIds,
+                    locations,
+                    feasibility,
+                    estMinutes));
+        }
+        return List.copyOf(out);
+    }
+
+    private static String readJsonString(JsonObject obj, String key1, String key2, int maxChars, String apiKey) {
+        JsonElement el = obj.get(key1);
+        if ((el == null || el.isJsonNull()) && key2 != null) {
+            el = obj.get(key2);
+        }
+        if (el != null && el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) {
+            return sanitizeSingleLine(SecretRedactor.redact(el.getAsString(), apiKey), maxChars);
+        }
+        return "";
+    }
+
+    private static List<String> extractStringListFromKeys(
+            JsonObject obj, String key1, String key2, int maxItems, int maxChars, String apiKey) {
+        JsonElement el = obj.get(key1);
+        if ((el == null || !el.isJsonArray()) && key2 != null) {
+            el = obj.get(key2);
+        }
+        if (el != null && el.isJsonArray()) {
+            return extractStringList(el.getAsJsonArray(), maxItems, maxChars, apiKey);
+        }
+        return List.of();
+    }
+
+    private static List<String> extractStringList(JsonArray arr, int maxItems, int maxChars, String apiKey) {
+        if (arr == null || arr.isEmpty()) {
+            return List.of();
+        }
+        Set<String> items = new LinkedHashSet<>();
+        for (JsonElement el : arr) {
+            if (items.size() >= maxItems) {
+                break;
+            }
+            if (el != null && el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) {
+                String clean = sanitizeSingleLine(SecretRedactor.redact(el.getAsString(), apiKey), maxChars);
+                if (!clean.isEmpty()) {
+                    items.add(clean);
+                }
+            }
+        }
+        return List.copyOf(items);
+    }
+
+    private static List<String> detectAttemptedIllegalJsonAction(JsonObject obj) {
+        List<String> notes = new ArrayList<>();
+        JsonElement actionEl = obj.get("action");
+        if (actionEl != null && actionEl.isJsonObject()) {
+            JsonElement typeEl = actionEl.getAsJsonObject().get("type");
+            if (typeEl != null && typeEl.isJsonPrimitive() && typeEl.getAsJsonPrimitive().isString()) {
+                String type = typeEl.getAsString().trim();
+                if (!type.isEmpty() && !"NONE".equalsIgnoreCase(type)) {
+                    notes.add("model_json_action_ignored:" + sanitizeSingleLine(type, 32));
+                }
+            }
+        } else if (actionEl != null && actionEl.isJsonPrimitive() && actionEl.getAsJsonPrimitive().isString()) {
+            String type = actionEl.getAsString().trim();
+            if (!type.isEmpty() && !"NONE".equalsIgnoreCase(type)) {
+                notes.add("model_json_action_ignored:" + sanitizeSingleLine(type, 32));
+            }
+        }
+        JsonElement cmdEl = obj.get("command");
+        if (cmdEl != null && cmdEl.isJsonPrimitive() && cmdEl.getAsJsonPrimitive().isString()) {
+            if (!cmdEl.getAsString().isBlank()) {
+                notes.add("model_json_command_ignored");
+            }
+        }
+        return notes.isEmpty() ? List.of() : List.copyOf(notes);
+    }
+
+    private static AriaProtocolModels.UsageStats parseUsageStats(JsonElement usageEl) {
+        AriaProtocolModels.UsageStats stats = new AriaProtocolModels.UsageStats();
+        stats.toolCalls = 0;
+        stats.inferenceRequests = 1;
+        stats.retryCount = 0;
+        stats.estimatedCostUsd = null;
+        stats.providerReported = false;
+
+        if (usageEl == null || !usageEl.isJsonObject()) {
+            return stats;
+        }
+        JsonObject usage = usageEl.getAsJsonObject();
+        Integer promptTokens = extractNonNegativeInt(usage, "prompt_tokens");
+        Integer completionTokens = extractNonNegativeInt(usage, "completion_tokens");
+        Integer totalTokens = extractNonNegativeInt(usage, "total_tokens");
+
+        Integer cachedTokens = null;
+        JsonElement promptDetailsEl = usage.get("prompt_tokens_details");
+        if (promptDetailsEl != null && promptDetailsEl.isJsonObject()) {
+            cachedTokens = extractNonNegativeInt(promptDetailsEl.getAsJsonObject(), "cached_tokens");
+        }
+        if (cachedTokens == null) {
+            cachedTokens = extractNonNegativeInt(usage, "prompt_cache_hit_tokens");
+        }
+
+        Integer reasoningTokens = null;
+        JsonElement completionDetailsEl = usage.get("completion_tokens_details");
+        if (completionDetailsEl != null && completionDetailsEl.isJsonObject()) {
+            reasoningTokens = extractNonNegativeInt(completionDetailsEl.getAsJsonObject(), "reasoning_tokens");
+        }
+
+        boolean hasReportedMetric = promptTokens != null
+                || completionTokens != null
+                || totalTokens != null
+                || cachedTokens != null
+                || reasoningTokens != null;
+        if (hasReportedMetric) {
+            stats.promptTokens = promptTokens;
+            stats.completionTokens = completionTokens;
+            stats.totalTokens = totalTokens;
+            stats.cachedInputTokens = cachedTokens;
+            stats.reasoningTokens = reasoningTokens;
+            stats.providerReported = true;
+        }
+        return stats;
+    }
+
+    private static Integer extractNonNegativeInt(JsonObject obj, String field) {
+        if (obj == null || !obj.has(field)) {
+            return null;
+        }
+        JsonElement el = obj.get(field);
+        if (el == null || !el.isJsonPrimitive()) {
+            return null;
+        }
+        JsonPrimitive primitive = el.getAsJsonPrimitive();
+        if (!primitive.isNumber()) {
+            return null;
+        }
+        try {
+            BigDecimal decimal = primitive.getAsBigDecimal();
+            if (decimal.signum() < 0) {
+                return null;
+            }
+            BigDecimal stripped = decimal.stripTrailingZeros();
+            if (stripped.scale() > 0) {
+                return null;
+            }
+            long value = stripped.longValueExact();
+            if (value > Integer.MAX_VALUE) {
+                return null;
+            }
+            return (int) value;
+        } catch (ArithmeticException | NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    static AriaProtocolModels.CompanionReplyResponse toCompanionReplyResponse(
+            NativeTurnRequest request, ParsedCompletion parsed, String apiKey) {
+        long nowMs = System.currentTimeMillis();
+        AriaProtocolModels.CompanionReplyResponse response = new AriaProtocolModels.CompanionReplyResponse();
+        response.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+        response.requestId = request.requestId();
+        response.sessionId = request.session().sessionId();
+        response.saveId = request.session().saveId();
+        response.playerUuid = request.session().playerUuid();
+        response.timestampMs = nowMs;
+        response.status = "ok";
+        response.speaker = PlanningCompanionId.fromId(request.resolvedCompanionId()).displayName();
+        response.dialogue = SecretRedactor.redact(parsed.dialogue, apiKey);
+        response.overheadBubble = parsed.overheadBubble == null
+                ? null
+                : SecretRedactor.redact(parsed.overheadBubble, apiKey);
+        response.mode = OpenAiCompatibleCloudProvider.MODE_TAG;
+
+        // Untrusted model output guard: J2 cloud replies are strictly read-only.
+        AriaProtocolModels.AllowedAction action = new AriaProtocolModels.AllowedAction();
+        action.actionId = "";
+        action.type = AllowedActionType.NONE.name();
+        action.requiresExplicitIntent = true;
+        action.reason = "cloud_read_only_j2";
+        response.action = action;
+
+        response.usage = parsed.usage;
+
+        HeldItemSnapshot item = request.mainHandItem();
+        MainHandState handState = request.mainHandState();
+        AriaProtocolModels.EvidenceRef evidence = new AriaProtocolModels.EvidenceRef();
+        evidence.evidenceId = "ev-main-hand-" + request.requestId();
+        evidence.source = "main_hand_snapshot";
+        if (handState == MainHandState.UNKNOWN) {
+            String reason = request.unknownFields().isEmpty()
+                    ? "capture_unavailable"
+                    : sanitizeSingleLine(String.join(",", request.unknownFields()), 96);
+            evidence.fact = "main_hand=unknown (" + reason + ")";
+            evidence.verified = false;
+        } else if (handState == MainHandState.EMPTY || item.empty()) {
+            evidence.fact = "main_hand=empty";
+            evidence.verified = true;
+        } else {
+            evidence.fact = "main_hand=" + sanitizeSingleLine(item.itemId(), 120) + " x" + item.count();
+            evidence.verified = true;
+        }
+        evidence.freshnessMs = Math.max(0L, nowMs - request.capturedAtMs());
+        response.evidence.add(evidence);
+
+        KnowledgeEvidenceBundle bundle = request.knowledgeEvidence();
+        if (bundle != null) {
+            KnowledgeEvidenceSerializer.appendKnowledgeEvidenceRefs(
+                    request.requestId(), nowMs, bundle, response.evidence);
+        }
+
+        if (!parsed.toolRequests.isEmpty()) {
+            response.requestedPlanningTools = parsed.toolRequests;
+        }
+
+        PlanningTurnBundle planning = request.planningContext();
+        if (planning != null && planning.planningActive()) {
+            PlanningCompanionId companion = PlanningCompanionId.fromId(planning.companionId());
+            response.speaker = companion.displayName();
+            response.planningResult = buildCandidatePlanningResult(planning, parsed, response);
+            if (!parsed.proposedAiRoutes.isEmpty()) {
+                response.proposedAiRoutes = parsed.proposedAiRoutes;
+            }
+        }
+
+        return response;
+    }
+
+    private static PlanningTurnBundle buildCandidatePlanningResult(
+            PlanningTurnBundle authoritative,
+            ParsedCompletion parsed,
+            AriaProtocolModels.CompanionReplyResponse response) {
+        List<String> extraNotes = new ArrayList<>(parsed.parseGuardNotes);
+        List<PlannedRouteCandidate> candidateRoutes = authoritative.proposedRoutes();
+
+        if (!parsed.rankedRouteIds.isEmpty()
+                && authoritative.goalAction() == PlanningGoalAction.PROPOSE_ONLY
+                && !authoritative.proposedRoutes().isEmpty()) {
+            Map<String, PlannedRouteCandidate> byId = new LinkedHashMap<>();
+            for (PlannedRouteCandidate route : authoritative.proposedRoutes()) {
+                byId.put(route.routeId(), route);
+            }
+            List<PlannedRouteCandidate> reordered = new ArrayList<>(authoritative.proposedRoutes().size());
+            Set<String> seen = new LinkedHashSet<>();
+            for (String rawRid : parsed.rankedRouteIds) {
+                String norm = normalizeRouteSlug(rawRid);
+                PlannedRouteCandidate matched = byId.get(norm);
+                if (matched != null) {
+                    if (seen.add(norm)) {
+                        reordered.add(matched.withDisplayOrdinal(reordered.size() + 1));
+                    }
+                } else {
+                    extraNotes.add("ignored_unknown_route_id:" + sanitizeSingleLine(rawRid, 64));
+                }
+            }
+            if (!reordered.isEmpty()) {
+                for (PlannedRouteCandidate remaining : authoritative.proposedRoutes()) {
+                    if (seen.add(remaining.routeId())) {
+                        reordered.add(remaining.withDisplayOrdinal(reordered.size() + 1));
+                    }
+                }
+                candidateRoutes = List.copyOf(reordered);
+            }
+        }
+
+        List<String> candidateCitations = (parsed.hasCitedEvidenceIds && !parsed.citedEvidenceIds.isEmpty())
+                ? parsed.citedEvidenceIds
+                : null;
+        int observedCalls = response.usage != null ? Math.max(1, response.usage.inferenceRequests) : 1;
+        return authoritative.withVerifiedOutcome(
+                candidateCitations,
+                candidateRoutes,
+                response.dialogue,
+                response.overheadBubble,
+                parsed.immediateVerifiableStep,
+                authoritative.unknownUncertaintiesStated(),
+                observedCalls,
+                extraNotes);
+    }
+
+    private static String normalizeRouteSlug(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        return raw.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]+", "-").replaceAll("^-+|-+$", "");
+    }
+
+    private record ExtractedReply(
+            String dialogue,
+            String overheadBubble,
+            boolean hasCitedEvidenceIds,
+            List<String> citedEvidenceIds,
+            List<String> rankedRouteIds,
+            String immediateVerifiableStep,
+            List<String> parseGuardNotes,
+            List<PlanningToolRequest> toolRequests,
+            List<AiRouteProposal> proposedAiRoutes) {
+        private static ExtractedReply empty() {
+            return new ExtractedReply("", null, false, List.of(), List.of(), "", List.of(), List.of(), List.of());
+        }
+    }
+
+    static final class ParsedCompletion {
+        final String dialogue;
+        final String overheadBubble;
+        final String resolvedModel;
+        final AriaProtocolModels.UsageStats usage;
+        final boolean hasCitedEvidenceIds;
+        final List<String> citedEvidenceIds;
+        final List<String> rankedRouteIds;
+        final String immediateVerifiableStep;
+        final List<String> parseGuardNotes;
+        final List<PlanningToolRequest> toolRequests;
+        final List<AiRouteProposal> proposedAiRoutes;
+
+        ParsedCompletion(
+                String dialogue,
+                String overheadBubble,
+                String resolvedModel,
+                AriaProtocolModels.UsageStats usage) {
+            this(dialogue, overheadBubble, resolvedModel, usage, false, List.of(), List.of(), "", List.of(), List.of(), List.of());
+        }
+
+        ParsedCompletion(
+                String dialogue,
+                String overheadBubble,
+                String resolvedModel,
+                AriaProtocolModels.UsageStats usage,
+                boolean hasCitedEvidenceIds,
+                List<String> citedEvidenceIds,
+                List<String> rankedRouteIds,
+                String immediateVerifiableStep,
+                List<String> parseGuardNotes) {
+            this(
+                    dialogue,
+                    overheadBubble,
+                    resolvedModel,
+                    usage,
+                    hasCitedEvidenceIds,
+                    citedEvidenceIds,
+                    rankedRouteIds,
+                    immediateVerifiableStep,
+                    parseGuardNotes,
+                    List.of(),
+                    List.of());
+        }
+
+        ParsedCompletion(
+                String dialogue,
+                String overheadBubble,
+                String resolvedModel,
+                AriaProtocolModels.UsageStats usage,
+                boolean hasCitedEvidenceIds,
+                List<String> citedEvidenceIds,
+                List<String> rankedRouteIds,
+                String immediateVerifiableStep,
+                List<String> parseGuardNotes,
+                List<PlanningToolRequest> toolRequests,
+                List<AiRouteProposal> proposedAiRoutes) {
+            this.dialogue = dialogue;
+            this.overheadBubble = overheadBubble;
+            this.resolvedModel = resolvedModel;
+            this.usage = usage;
+            this.hasCitedEvidenceIds = hasCitedEvidenceIds;
+            this.citedEvidenceIds = citedEvidenceIds == null ? List.of() : List.copyOf(citedEvidenceIds);
+            this.rankedRouteIds = rankedRouteIds == null ? List.of() : List.copyOf(rankedRouteIds);
+            this.immediateVerifiableStep = immediateVerifiableStep == null ? "" : immediateVerifiableStep;
+            this.parseGuardNotes = parseGuardNotes == null ? List.of() : List.copyOf(parseGuardNotes);
+            this.toolRequests = toolRequests == null ? List.of() : List.copyOf(toolRequests);
+            this.proposedAiRoutes = proposedAiRoutes == null ? List.of() : List.copyOf(proposedAiRoutes);
+        }
+    }
+}

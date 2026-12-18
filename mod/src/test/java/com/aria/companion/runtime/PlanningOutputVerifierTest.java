@@ -22,6 +22,7 @@ import com.aria.companion.protocol.PlanningEvidenceItem;
 import com.aria.companion.protocol.PlanningGoalAction;
 import com.aria.companion.protocol.PlanningGoalStatus;
 import com.aria.companion.protocol.PlanningQueryBudget;
+import com.aria.companion.protocol.PlanningToolResult;
 import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.PlayerPreferenceProfile;
 import com.aria.companion.protocol.ProtocolConstants;
@@ -714,6 +715,216 @@ class PlanningOutputVerifierTest {
         assertEquals(PlanningGoalAction.CLARIFY_ONLY, verifiedSelect.goalAction());
         assertTrue(verifiedSelect.proposedRoutes().isEmpty());
         assertNull(verifiedSelect.pendingMutation());
+    }
+
+    @Test
+    void preservesAll27BundleFieldsThroughSessionProposalAlignmentAndClarifyPromotion() {
+        PlanningEvidenceItem crystalEv = new PlanningEvidenceItem(
+                "ev-crystal-survival",
+                "held_item",
+                EvidenceStatus.VERIFIED_CURRENT,
+                10_000L,
+                0L,
+                "game_context",
+                "主手持星辉水晶（starlight_arcana:star_crystal）",
+                false,
+                "",
+                Map.of("item_id", "starlight_arcana:star_crystal", "count", 1));
+        ExternalDocumentEvidence extDoc = new ExternalDocumentEvidence(
+                "ext-survival-doc",
+                "Starlight Wiki",
+                "https://wiki.example.com/starlight/survival",
+                "Starlight Attunement Guide",
+                "starlight_arcana",
+                "1.0.0",
+                "1.21.1",
+                "Hold a Star Crystal under moonlight to begin basic starlight attunement.",
+                true,
+                false,
+                false,
+                10_000L);
+        PlanningToolResult toolResult = new PlanningToolResult(
+                "call-ext-1",
+                "lookup_external_mod_doc",
+                true,
+                true,
+                "OK",
+                "Fetched Starlight Attunement Guide",
+                List.of(),
+                List.of(extDoc),
+                List.of("external_doc_sanitized"));
+        InventoryAccountingRow invRow = new InventoryAccountingRow(
+                "starlight_arcana:star_crystal", "plain", 1, null, 0, false, List.of());
+        PersistedGoalRecord pausedGoal = new PersistedGoalRecord(
+                "goal-paused-surv",
+                "route-paused-surv",
+                "既有暂停目标",
+                PlanningGoalStatus.PAUSED,
+                true,
+                "暂缓",
+                List.of("ev-crystal-survival"),
+                List.of(),
+                List.of(),
+                "稍后继续",
+                "先探索",
+                5_000L,
+                6_000L);
+        PlayerPreferenceProfile prefs = new PlayerPreferenceProfile(
+                "aria",
+                30,
+                List.of("优先探索与魔法"),
+                List.of(),
+                List.of(),
+                PlayerPreferenceProfile.PROVENANCE_PLAYER_STATED);
+        PlanningQueryBudget budget = new PlanningQueryBudget(4, 2, 16, 1, 3, 1, 8192, 512, false, List.of());
+
+        // Path 1: Session-proposal alignment on PROPOSE_ONLY (route reordering + offlineFallbackUsed=true + externalRetrievalAvailable=true)
+        PlanningTurnBundle basePropose = sampleProposeBundle("aria");
+        PlanningTurnBundle fullProposeBundle = new PlanningTurnBundle(
+                true,
+                "aria",
+                "OPEN_LOOT_PLANNING",
+                PlanningGoalAction.PROPOSE_ONLY,
+                null,
+                false,
+                basePropose.activeEvidence(),
+                basePropose.citedEvidenceIds(),
+                basePropose.inventoryAccounting(),
+                basePropose.proposedRoutes(),
+                List.of(pausedGoal),
+                prefs,
+                basePropose.immediateVerifiableStep(),
+                basePropose.unknownUncertaintiesStated(),
+                basePropose.groundedReplyZh(),
+                basePropose.groundedBubbleZh(),
+                budget,
+                1,
+                List.of("pre_verifier_note"),
+                basePropose.pendingMutation(),
+                List.of(extDoc),
+                List.of(toolResult),
+                3,
+                2,
+                false,
+                true,
+                true);
+
+        NativeTurnRequest alignReq = planningRequest("req-surv-align", fullProposeBundle);
+        AriaProtocolModels.CompanionReplyResponse alignReply = baseReply(
+                alignReq, "建议先看冲压机准备路线，再补齐铁护甲。");
+        // Reorder route 2 ahead of route 1 so alignSessionProposalsIfNeeded MUST invoke withPendingMutation -> withGoalActionAndMutation
+        alignReply.planningResult = fullProposeBundle.withVerifiedOutcome(
+                fullProposeBundle.citedEvidenceIds(),
+                List.of(basePropose.proposedRoutes().get(1), basePropose.proposedRoutes().get(0)),
+                alignReply.dialogue,
+                "先看两条路线",
+                null,
+                null,
+                1,
+                List.of());
+
+        PlanningOutputVerifier.verify(alignReq, alignReply);
+        PlanningTurnBundle verifiedAlign = alignReply.planningResult;
+        assertTrue(verifiedAlign.planningActive());
+        assertEquals("aria", verifiedAlign.companionId());
+        assertEquals("OPEN_LOOT_PLANNING", verifiedAlign.planningIntent());
+        assertEquals(PlanningGoalAction.PROPOSE_ONLY, verifiedAlign.goalAction());
+        assertNull(verifiedAlign.persistedGoalId());
+        assertFalse(verifiedAlign.handleLocallyWithoutCloud());
+        assertEquals(fullProposeBundle.activeEvidence(), verifiedAlign.activeEvidence());
+        assertEquals(fullProposeBundle.citedEvidenceIds(), verifiedAlign.citedEvidenceIds());
+        assertEquals(fullProposeBundle.inventoryAccounting(), verifiedAlign.inventoryAccounting());
+        assertEquals("route-press-prep", verifiedAlign.proposedRoutes().get(0).routeId());
+        assertEquals(List.of(pausedGoal), verifiedAlign.activeGoals());
+        assertEquals(prefs, verifiedAlign.preferences());
+        assertEquals(budget, verifiedAlign.budget());
+        assertTrue(verifiedAlign.guardNotes().contains("pre_verifier_note"));
+        assertNotNull(verifiedAlign.pendingMutation());
+        assertEquals("route-press-prep",
+                verifiedAlign.pendingMutation().nextSessionProposals().displayedRoutes().get(0).routeId());
+        // Critical 7 tail fields MUST survive session-proposal alignment!
+        assertEquals(List.of(extDoc), verifiedAlign.externalDocuments());
+        assertEquals(List.of(toolResult), verifiedAlign.toolHistory());
+        assertEquals(3, verifiedAlign.planningRoundsExecuted());
+        assertEquals(2, verifiedAlign.externalRetrievalsExecuted());
+        assertFalse(verifiedAlign.aiDrivenRoutesAdmitted());
+        assertTrue(verifiedAlign.offlineFallbackUsed());
+        assertTrue(verifiedAlign.externalRetrievalAvailable(),
+                "externalRetrievalAvailable=true must survive alignSessionProposalsIfNeeded");
+
+        // Path 2: CLARIFY_ONLY -> PROPOSE_ONLY promotion on OPEN_ADVENTURE_PLANNING with admitted AI route
+        PlanningTurnBundle clarifyBundle = new PlanningTurnBundle(
+                true,
+                "aria",
+                "OPEN_ADVENTURE_PLANNING",
+                PlanningGoalAction.CLARIFY_ONLY,
+                null,
+                false,
+                List.of(crystalEv),
+                List.of("ev-crystal-survival"),
+                List.of(invRow),
+                List.of(),
+                List.of(pausedGoal),
+                prefs,
+                "先查看星辉水晶",
+                List.of("尚未确认祭坛结构"),
+                "当前暂无模板路线，可先围绕星辉水晶探索。",
+                "先看星辉水晶",
+                budget,
+                1,
+                List.of("clarify_seed_note"),
+                null,
+                List.of(extDoc),
+                List.of(toolResult),
+                2,
+                1,
+                false,
+                false,
+                true);
+
+        NativeTurnRequest promoteReq = planningRequest("req-surv-promote", clarifyBundle);
+        AriaProtocolModels.CompanionReplyResponse promoteReply = baseReply(
+                promoteReq, "可以拿着星辉水晶在夜晚露天测试基础月光共鸣，想选的话告诉我。");
+        promoteReply.proposedAiRoutes = List.of(new AiRouteProposal(
+                "starlight-attunement-surv",
+                "用星辉水晶测试月光共鸣",
+                "magic",
+                RouteOrigin.AI_COMBINED,
+                "结合外部文档与手头星辉水晶，先在夜晚露天做零成本基础共鸣测试。",
+                "夜晚在露天空地手持星辉水晶尝试右键共鸣。",
+                List.of("ev-crystal-survival"),
+                List.of("ext-survival-doc"),
+                List.of(),
+                List.of(),
+                List.of("尚未确认是否需要额外祭坛结构"),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                "conditional",
+                8));
+
+        PlanningOutputVerifier.verify(promoteReq, promoteReply, new RouteProposalAdmissionValidator());
+        PlanningTurnBundle verifiedPromote = promoteReply.planningResult;
+        assertEquals(PlanningGoalAction.PROPOSE_ONLY, verifiedPromote.goalAction());
+        assertNull(verifiedPromote.persistedGoalId());
+        assertEquals(List.of(invRow), verifiedPromote.inventoryAccounting());
+        assertEquals(List.of(pausedGoal), verifiedPromote.activeGoals());
+        assertEquals(prefs, verifiedPromote.preferences());
+        assertEquals(budget, verifiedPromote.budget());
+        assertTrue(verifiedPromote.guardNotes().contains("clarify_seed_note"));
+        assertNotNull(verifiedPromote.pendingMutation());
+        assertEquals("starlight-attunement-surv",
+                verifiedPromote.pendingMutation().nextSessionProposals().displayedRoutes().get(0).routeId());
+        // Critical 7 tail fields MUST survive CLARIFY_ONLY -> PROPOSE_ONLY promotion + session proposal creation!
+        assertEquals(List.of(extDoc), verifiedPromote.externalDocuments());
+        assertEquals(List.of(toolResult), verifiedPromote.toolHistory());
+        assertEquals(2, verifiedPromote.planningRoundsExecuted());
+        assertEquals(1, verifiedPromote.externalRetrievalsExecuted());
+        assertTrue(verifiedPromote.aiDrivenRoutesAdmitted());
+        assertFalse(verifiedPromote.offlineFallbackUsed());
+        assertTrue(verifiedPromote.externalRetrievalAvailable(),
+                "externalRetrievalAvailable=true must survive CLARIFY_ONLY -> PROPOSE_ONLY promotion");
     }
 
     private static PlanningTurnBundle sampleProposeBundle(String companionId) {

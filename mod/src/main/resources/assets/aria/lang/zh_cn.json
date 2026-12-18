@@ -46,6 +46,9 @@
   "message.aria.stay_set": "Aria：行，我先在这儿等你。",
   "message.aria.bookmark_saved": "Aria 记下了这个地点：%s",
   "message.aria.no_safe_landing": "Aria：你周围暂时没有安全的落脚点，等你移到安全平地后再呼唤我吧。",
+  "message.aria.character_current": "当前同行角色：%s（可选：aria / ember / lyra）。",
+  "message.aria.character_switched": "已将同行角色切换为 %s。",
+  "message.aria.character_switched_absent": "已保存同行角色切换为 %s，但同伴当前不在场；请使用 /aria summon 呼唤。",
   "message.aria.follow_deferred_absent": "已保存「跟随」模式偏好，但 Aria 当前不在附近或尚未召唤；请使用 /aria summon 呼唤她。",
   "message.aria.stay_deferred_absent": "已保存「等待」模式偏好，但 Aria 当前不在附近或尚未召唤；请使用 /aria summon 呼唤她。"
 }

@@ -685,10 +685,16 @@ class OpenAiCompatibleCloudProviderTest {
                 "SecretRedactor.java",
                 "SessionCredentialStore.java",
                 "OpenAiCompatibleCloudProvider.java",
+                "CloudReplyParser.java",
+                "CloudPromptAssembler.java",
+                "CompanionPersonaPrompt.java",
+                "PlanningContextSerializer.java",
+                "KnowledgeEvidenceSerializer.java",
+                "CloudTextSanitizer.java",
                 "CloudConfigManager.java")) {
             Path src = Path.of("src/main/java/com/aria/companion/providers/" + name);
             String text = Files.readString(src, StandardCharsets.UTF_8);
-        assertFalse(text.contains("ARIA_LLM_API_KEY"), name + " must never reference ARIA_LLM_API_KEY");
+            assertFalse(text.contains("ARIA_LLM_API_KEY"), name + " must never reference ARIA_LLM_API_KEY");
             assertFalse(text.contains(".env"), name + " must never read .env");
         }
     }

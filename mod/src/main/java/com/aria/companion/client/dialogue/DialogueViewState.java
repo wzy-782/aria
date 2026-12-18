@@ -205,8 +205,8 @@ public final class DialogueViewState implements DialogueUiCallback {
         // Direct explicit movement commands ("跟我来" / "在这里等我") execute locally even when offline.
         Optional<AllowedActionType> directCmd = ActionAllowlist.detectDirectLocalCommand(trimmed);
         if (directCmd.isPresent()) {
-            boolean applied = issueLocalControlInternal(port, directCmd.get(), trimmed);
-            if (applied) {
+            boolean dispatched = issueLocalControlInternal(port, directCmd.get(), trimmed);
+            if (dispatched) {
                 this.draftInput = "";
                 notifyChanged();
                 return SubmitOutcome.LOCAL_CONTROL_HANDLED;
@@ -279,9 +279,9 @@ public final class DialogueViewState implements DialogueUiCallback {
     }
 
     public boolean issueLocalControl(DialogueActionPort port, AllowedActionType action) {
-        boolean applied = issueLocalControlInternal(port, action, null);
+        boolean dispatched = issueLocalControlInternal(port, action, null);
         notifyChanged();
-        return applied;
+        return dispatched;
     }
 
     public boolean toggleSilentMode(DialogueActionPort port) {
@@ -511,29 +511,33 @@ public final class DialogueViewState implements DialogueUiCallback {
             this.statusNotice = "本地同伴控制暂不可用。";
             return false;
         }
-        boolean ok;
-        try {
-            ok = port.issueLocalControl(action);
-        } catch (RuntimeException ex) {
-            ok = false;
-        }
-        if (!ok) {
-            this.statusNotice = "附近还没有找到 Aria，可以按 J 呼唤她。";
-            return false;
-        }
+        DialogueEntry appendedEcho = null;
+        DialogueEntry evictedForEcho = null;
         if (optionalPlayerEcho != null && !optionalPlayerEcho.isBlank()) {
+            if (entries.size() >= maxHistory) {
+                evictedForEcho = entries.peekFirst();
+            }
             appendEntry(EntryRole.PLAYER, "你", optionalPlayerEcho, "", "local");
+            appendedEcho = entries.peekLast();
         }
-        if (action == AllowedActionType.FOLLOW) {
-            String reply = "好，我跟着你。";
-            appendEntry(EntryRole.ARIA, "Aria", reply, "", "local");
-            overheadBubbleState.show("Aria", reply, OverheadBubbleState.DEFAULT_DURATION_MS);
-            this.statusNotice = "";
-        } else if (action == AllowedActionType.STAY) {
-            String reply = "行，我先在这儿等你。";
-            appendEntry(EntryRole.ARIA, "Aria", reply, "", "local");
-            overheadBubbleState.show("Aria", reply, OverheadBubbleState.DEFAULT_DURATION_MS);
-            this.statusNotice = "";
+        this.statusNotice = "";
+        boolean dispatched;
+        try {
+            dispatched = port.issueLocalControl(action);
+        } catch (RuntimeException ex) {
+            dispatched = false;
+        }
+        if (!dispatched) {
+            if (appendedEcho != null
+                    && entries.removeLastOccurrence(appendedEcho)
+                    && evictedForEcho != null
+                    && entries.size() < maxHistory) {
+                entries.addFirst(evictedForEcho);
+            }
+            if (this.statusNotice.isEmpty()) {
+                this.statusNotice = "当前无法执行同伴控制，请确认已进入存档，或按 J / 输入 /aria summon 呼唤同伴。";
+            }
+            return false;
         }
         return true;
     }

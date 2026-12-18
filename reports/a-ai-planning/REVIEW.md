@@ -74,6 +74,22 @@ Independent code review by `@qa-reviewer` and `@coordinator` verified both Tech 
 
 ---
 
-## 5. Sign-Off
+## 5. Wave 2 Independent Review (`a-planning/provider-split` & `a-planning/tools-for-questions`)
 
-All automated verification gates (JUnit `484/484`, real headless MC 1.21.1 / NeoForge 21.1.268 GameTests `20/20`, clean production JAR hygiene audit, zero `STATUS.md` diff vs `origin/main`, and Team D `1.0.0-run` backward compatibility) pass with zero failures and zero regressions. Ready for PR #11 merge to `main` to unblock Wave 2 (Teams F, B, C, H).
+Independent reviews by `@qa-w2` and `@coordinator` verified both Wave 2 branches against strict file-ownership and acceptance rules:
+
+1. **Phase 1 (`a-planning/provider-split` @ `38ebf855b085b510095e8ae690800877fa627cc2`)**:
+   - Verified commit order proof: Commit 1 (`a9a6ac6d`) contains ONLY `OpenAiCompatibleCloudProviderGoldenTest.java` + 24 golden fixtures generated on untouched `origin/main` (`50ca4915`); Commit 2 (`38ebf855`) moves code cleanly into the exact 7 target classes (`OpenAiCompatibleCloudProvider`, `CloudReplyParser`, `CloudPromptAssembler`, `CompanionPersonaPrompt`, `PlanningContextSerializer`, `KnowledgeEvidenceSerializer`, `CloudTextSanitizer`) and updates `providerSourceNeverReadsDotEnvOrRealApiKeyEnvVar` to cover all 10 provider files with **0 bytes** changed in golden files.
+   - Diff against `origin/main` contains ONLY `providers/` files, provider tests, and golden resources (`519/519` JUnit, `26/26` GameTests, `390/390` Java 21 classes in JAR, `0` common->client refs).
+   - Import cycle note: `providers` <-> `planning` (`CloudPromptAssembler` -> `PlanningToolRegistry`, `ExternalDocumentSanitizer` -> `SecretRedactor`) did not fall out for free and was intentionally preserved rather than rewritten.
+2. **Phase 2 (`a-planning/tools-for-questions`)**:
+   - **Ownership compliance**: Zero edits to `KnowledgeEvidenceSerializer.java`, `CompanionPersonaPrompt.java`, `PlanningContextSerializer.java`, `CloudTextSanitizer.java`, `OpenAiCompatibleCloudProvider.java`, `CloudProviderPreset.java`, `game/McRegistrationHooks.java`, `CloudConfigManager.java`, `SessionCredentialStore.java`, `tools/**`, `inventory/**`, `game/**`, `client/**`, `STATUS.md`, `mod/build.gradle`, `reports/d-*`, or any frozen Team F protocol file. `AriaBridgeService.java` has strictly 2 lines added inside `dispatchTurnNative(...)` with zero import/formatting edits.
+   - **Defect caught during parallel development & fixed**: `runtime-dev` flagged `topVisibilityRank` initialized to `-1` instead of `0` in `RouteCandidateEngine.java` causing `AiDrivenPlanningAcceptanceTest` Scenario 1 bare-inventory check to emit 1 route instead of 0; `planning-fixer` immediately restored `0` and all `13/13` tests passed.
+   - **Verified acceptance criteria (1–9)**: All 9 criteria covered by automated unit/bridge/loopback tests (`58` suites / `542` tests: `541` passed, `1` opt-in live-eval skipped, `0` failures), real headless NeoForge GameTest server (`27/27` passed, incl. `OrdinaryQuestionToolsGameTests`), 6 consecutive fresh-JVM identical SHA-256 exports (`054b014115771984c726894774d80410bac54901fc0a894f244e99d0768314e2`), Team D `0` failures (`MISSING_BYPASSED_STEPS` reduced `5 -> 0`), and clean JAR (`391/391` Java 21 classes, `0` test/GameTest/golden entries, `0` common->client refs).
+   - **Verification boundary**: Automated tests + headless NeoForge GameTest server PASSED 100%; real interactive Minecraft client GUI and real paid cloud model inference remain **unverified** (`ARIA_LLM_API_KEY` unset; `DPlanningLiveModelEvalExportTest` tested via loopback mock only).
+
+---
+
+## 6. Sign-Off
+
+Both `a-planning/provider-split` (`38ebf855`, already pushed) and `a-planning/tools-for-questions` pass all automated JUnit, headless NeoForge GameTest, JAR hygiene, determinism, and Team D mechanical gates with zero regressions and strict cross-team ownership hygiene. Ready for Tech Lead review.

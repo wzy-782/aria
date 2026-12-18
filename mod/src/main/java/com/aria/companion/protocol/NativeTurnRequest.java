@@ -18,7 +18,9 @@ public record NativeTurnRequest(
         List<String> unknownFields,
         KnowledgeEvidenceBundle knowledgeEvidence,
         PlanningTurnBundle planningContext,
-        TurnGameContextCapture gameContext) {
+        TurnGameContextCapture gameContext,
+        String companionId,
+        TurnToolContext toolContext) {
 
     public NativeTurnRequest {
         if (requestId == null || requestId.isBlank()) {
@@ -44,6 +46,37 @@ public record NativeTurnRequest(
         capturedAtMs = capturedAtMs <= 0L ? System.currentTimeMillis() : capturedAtMs;
         dimension = (dimension == null || dimension.isBlank()) ? "unknown" : dimension.trim();
         unknownFields = unknownFields == null ? List.of() : List.copyOf(unknownFields);
+        companionId = (companionId == null || companionId.isBlank()) ? "" : companionId.trim();
+    }
+
+    public NativeTurnRequest(
+            String requestId,
+            SessionContext session,
+            String playerMessage,
+            boolean detailRequested,
+            MainHandState mainHandState,
+            HeldItemSnapshot mainHandItem,
+            long capturedAtMs,
+            String dimension,
+            List<String> unknownFields,
+            KnowledgeEvidenceBundle knowledgeEvidence,
+            PlanningTurnBundle planningContext,
+            TurnGameContextCapture gameContext) {
+        this(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                gameContext,
+                "",
+                null);
     }
 
     public NativeTurnRequest(
@@ -161,7 +194,9 @@ public record NativeTurnRequest(
                 unknownFields,
                 evidence,
                 planningContext,
-                gameContext);
+                gameContext,
+                companionId,
+                toolContext);
     }
 
     public NativeTurnRequest withPlanningContext(PlanningTurnBundle planning) {
@@ -177,7 +212,9 @@ public record NativeTurnRequest(
                 unknownFields,
                 knowledgeEvidence,
                 planning,
-                gameContext);
+                gameContext,
+                companionId,
+                toolContext);
     }
 
     public NativeTurnRequest withGameContext(TurnGameContextCapture capture) {
@@ -193,7 +230,55 @@ public record NativeTurnRequest(
                 unknownFields,
                 knowledgeEvidence,
                 planningContext,
-                capture);
+                capture,
+                companionId,
+                toolContext);
+    }
+
+    public NativeTurnRequest withCompanionId(String nextCompanionId) {
+        return new NativeTurnRequest(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                gameContext,
+                nextCompanionId,
+                toolContext);
+    }
+
+    public NativeTurnRequest withToolContext(TurnToolContext nextToolContext) {
+        return new NativeTurnRequest(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                gameContext,
+                companionId,
+                nextToolContext);
+    }
+
+    public String resolvedCompanionId() {
+        if (planningContext != null && planningContext.companionId() != null && !planningContext.companionId().isBlank()) {
+            return PlanningCompanionId.fromId(planningContext.companionId()).id();
+        }
+        if (companionId != null && !companionId.isBlank()) {
+            return PlanningCompanionId.fromId(companionId).id();
+        }
+        return PlanningCompanionId.ARIA.id();
     }
 
     public static NativeTurnRequest fromCapture(

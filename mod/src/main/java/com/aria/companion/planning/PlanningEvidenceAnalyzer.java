@@ -9,12 +9,15 @@ import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.VisibilityLevel;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Deterministic evidence visibility filter, invalidation guard, inventory accounting sanitizer,
@@ -76,7 +79,7 @@ final class PlanningEvidenceAnalyzer {
         Map<String, MutableItemInfo> itemsById = new LinkedHashMap<>();
         List<ParsedRecipe> parsedRecipes = new ArrayList<>();
         Set<String> removedRecipes = new LinkedHashSet<>();
-        Map<String, Set<String>> tagMembers = new LinkedHashMap<>();
+        Map<String, Set<String>> tagMembers = new TreeMap<>();
         List<String> publicProgressionSummaries = new ArrayList<>();
         List<String> publicProgressionEvidenceIds = new ArrayList<>();
         List<ObservedExplorationFact> explorationObservations = new ArrayList<>();
@@ -209,10 +212,10 @@ final class PlanningEvidenceAnalyzer {
                 List.copyOf(activeVisible),
                 List.copyOf(untrustedItems),
                 List.copyOf(sanitizedAccounting),
-                Map.copyOf(frozenItems),
+                Collections.unmodifiableMap(frozenItems),
                 List.copyOf(parsedRecipes),
-                Set.copyOf(removedRecipes),
-                Map.copyOf(tagMembers),
+                Collections.unmodifiableSet(new LinkedHashSet<>(removedRecipes)),
+                Collections.unmodifiableMap(new TreeMap<>(tagMembers)),
                 facilities.freeze(),
                 List.copyOf(publicProgressionSummaries),
                 List.copyOf(publicProgressionEvidenceIds),
@@ -796,14 +799,14 @@ final class PlanningEvidenceAnalyzer {
             for (Map.Entry<?, ?> e : tm.entrySet()) {
                 if (e.getKey() != null && e.getValue() instanceof Collection<?> members) {
                     String tagKey = normalizeTag(String.valueOf(e.getKey()));
-                    Set<String> set = new LinkedHashSet<>();
+                    Set<String> set = new TreeSet<>();
                     for (Object m : members) {
                         String id = normalizeItemId(String.valueOf(m));
                         if (!id.isEmpty()) {
                             set.add(id);
                         }
                     }
-                    tagMembers.put(tagKey, Set.copyOf(set));
+                    tagMembers.put(tagKey, Collections.unmodifiableSet(set));
                 }
             }
         }
@@ -871,13 +874,15 @@ final class PlanningEvidenceAnalyzer {
         }
 
         // Named nested recipe maps (e.g., farmersdelight_beef_stew_recipe, shield_override_recipe)
-        for (Map.Entry<String, Object> entry : data.entrySet()) {
-            String key = entry.getKey();
+        List<String> sortedDataKeys = new ArrayList<>(data.keySet());
+        Collections.sort(sortedDataKeys);
+        for (String key : sortedDataKeys) {
             if ("recipes".equals(key) || "active_recipes".equals(key) || "usages".equals(key)
                     || "tag_members".equals(key) || "modded_machine_mechanics".equals(key)) {
                 continue;
             }
-            if (entry.getValue() instanceof Map<?, ?> nested
+            Object nestedValue = data.get(key);
+            if (nestedValue instanceof Map<?, ?> nested
                     && (nested.containsKey("recipe_id")
                     || nested.containsKey("inputs")
                     || nested.containsKey("ingredients")
@@ -905,13 +910,15 @@ final class PlanningEvidenceAnalyzer {
         }
         Object modMech = data.get("modded_machine_mechanics");
         if (modMech instanceof Map<?, ?> mm) {
+            Map<String, List<String>> sortedMechanics = new TreeMap<>();
             for (Map.Entry<?, ?> e : mm.entrySet()) {
                 if (e.getKey() != null) {
-                    facilities.documentedMachineMechanics.put(
+                    sortedMechanics.put(
                             String.valueOf(e.getKey()).trim().toLowerCase(Locale.ROOT),
                             readStringList(e.getValue()));
                 }
             }
+            facilities.documentedMachineMechanics.putAll(sortedMechanics);
         }
     }
 
@@ -1775,12 +1782,12 @@ final class PlanningEvidenceAnalyzer {
                     powerNetworkObserved,
                     kineticSourceObserved,
                     heatSourceObserved,
-                    Set.copyOf(placedMachineIds),
-                    Set.copyOf(removedMachineIds),
+                    Collections.unmodifiableSet(new LinkedHashSet<>(placedMachineIds)),
+                    Collections.unmodifiableSet(new LinkedHashSet<>(removedMachineIds)),
                     anyMachineRemoved,
-                    Set.copyOf(curiosEmptySlots),
-                    Set.copyOf(equippedItemIds),
-                    Map.copyOf(documentedMachineMechanics),
+                    Collections.unmodifiableSet(new LinkedHashSet<>(curiosEmptySlots)),
+                    Collections.unmodifiableSet(new LinkedHashSet<>(equippedItemIds)),
+                    Collections.unmodifiableMap(new LinkedHashMap<>(documentedMachineMechanics)),
                     hasUnopenedLoot,
                     hasUnloadedChunk,
                     hasUnsupportedNetworkStorage,
@@ -1990,7 +1997,7 @@ final class PlanningEvidenceAnalyzer {
                     ids.add(item.evidenceId());
                 }
             }
-            return ids;
+            return Collections.unmodifiableSet(ids);
         }
     }
 }

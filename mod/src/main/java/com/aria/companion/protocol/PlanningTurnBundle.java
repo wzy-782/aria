@@ -406,6 +406,95 @@ public record PlanningTurnBundle(
                 externalRetrievalAvailable);
     }
 
+    /**
+     * Copy helper updating {@code goalAction}, {@code persistedGoalId}, and {@code pendingMutation}
+     * while preserving every tool-loop, provenance, and external-retrieval field.
+     */
+    public PlanningTurnBundle withGoalActionAndMutation(
+            PlanningGoalAction nextGoalAction,
+            String nextPersistedGoalId,
+            PendingMemoryMutation nextPendingMutation) {
+        return new PlanningTurnBundle(
+                planningActive,
+                companionId,
+                planningIntent,
+                nextGoalAction == null ? goalAction : nextGoalAction,
+                nextPersistedGoalId,
+                handleLocallyWithoutCloud,
+                activeEvidence,
+                citedEvidenceIds,
+                inventoryAccounting,
+                proposedRoutes,
+                activeGoals,
+                preferences,
+                immediateVerifiableStep,
+                unknownUncertaintiesStated,
+                groundedReplyZh,
+                groundedBubbleZh,
+                budget,
+                turnCloudCallsExpected,
+                guardNotes,
+                nextPendingMutation,
+                externalDocuments,
+                toolHistory,
+                planningRoundsExecuted,
+                externalRetrievalsExecuted,
+                aiDrivenRoutesAdmitted,
+                offlineFallbackUsed,
+                externalRetrievalAvailable);
+    }
+
+    /**
+     * Copy helper updating {@code pendingMutation} while preserving every other field.
+     */
+    public PlanningTurnBundle withPendingMutation(PendingMemoryMutation nextPendingMutation) {
+        return withGoalActionAndMutation(goalAction, persistedGoalId, nextPendingMutation);
+    }
+
+    /**
+     * Copy helper recording a rejected durable memory mutation while preserving every tool-loop,
+     * provenance, and external-retrieval field.
+     */
+    public PlanningTurnBundle withMemoryMutationRejection(
+            String nextPersistedGoalId, List<String> extraGuardNotes) {
+        List<String> mergedNotes = new ArrayList<>(guardNotes);
+        if (extraGuardNotes != null) {
+            for (String note : extraGuardNotes) {
+                if (note != null && !note.isBlank() && !mergedNotes.contains(note)) {
+                    mergedNotes.add(note);
+                }
+            }
+        }
+        return new PlanningTurnBundle(
+                planningActive,
+                companionId,
+                planningIntent,
+                goalAction,
+                nextPersistedGoalId,
+                handleLocallyWithoutCloud,
+                activeEvidence,
+                citedEvidenceIds,
+                inventoryAccounting,
+                proposedRoutes,
+                activeGoals,
+                preferences,
+                immediateVerifiableStep,
+                unknownUncertaintiesStated,
+                groundedReplyZh,
+                groundedBubbleZh,
+                budget,
+                turnCloudCallsExpected,
+                mergedNotes,
+                pendingMutation,
+                externalDocuments,
+                toolHistory,
+                planningRoundsExecuted,
+                externalRetrievalsExecuted,
+                aiDrivenRoutesAdmitted,
+                offlineFallbackUsed,
+                externalRetrievalAvailable);
+    }
+
     private static <T> List<T> boundList(List<T> source, int max) {
         if (source == null || source.isEmpty()) {
             return List.of();

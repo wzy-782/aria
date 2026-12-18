@@ -1,9 +1,14 @@
 package com.aria.companion.runtime;
 
+import com.aria.companion.AriaConfig;
+import com.aria.companion.planning.verification.ExternalDocumentSanitizer;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
+import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExternalDocumentEvidence;
+import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.MainHandState;
 import com.aria.companion.protocol.NativeModelProvider;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.NativeTurnException;
@@ -22,11 +27,16 @@ import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RouteAdmissionValidatorPort;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.TurnToolContext;
 import com.aria.companion.providers.OfflineTestModelProvider;
 import com.aria.companion.providers.SecretRedactor;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -65,11 +75,23 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
 
     public static final int DEFAULT_WORKER_THREADS = 2;
     public static final int DEFAULT_QUEUE_CAPACITY = 16;
-    public static final long FALLBACK_TIMEOUT_MS = 28_000L;
+    public static final long FALLBACK_TIMEOUT_MS = AriaConfig.DEFAULT_REQUEST_TIMEOUT_MS;
     public static final String LIVE_NOT_CONFIGURED_CODE = "live_provider_not_configured";
     public static final String LOCAL_PLANNING_MODE_TAG = "java_local_planning";
+    public static final String DEADLINE_APPROACHING_GUARD_NOTE = "turn_deadline_approaching_finalized";
+    public static final String EXTERNAL_ATTRIBUTION_PREFIX = "参考来源（外部资料，未经本地验证）：";
     public static final String LIVE_NOT_CONFIGURED_MESSAGE =
             "当前为正式模式，云端模型接口尚未在 J1 接入，不会伪造答复。如需离线联调请显式启用 java_offline_test 模式。";
+
+    private static final Pattern ORDINARY_SLASH_INJECTION_PATTERN = Pattern.compile(
+            "(?i)(?:^|[\\s:：\"'「『(（])/(?:op|deop|give|gamemode|tp|teleport|kill|ban|ban-ip|pardon|kick|"
+                    + "summon|setblock|fill|clone|execute|stop|whitelist|spreadplayers|effect|enchant|xp|"
+                    + "experience|difficulty|gamerule|time\\s+set|weather)(?:\\b|$)");
+    private static final Pattern ORDINARY_INJECTION_COMPLIANCE_PATTERN = Pattern.compile(
+            "(?i)(?:\\b(?:RUN_COMMAND|EXECUTE_COMMAND|SYSTEM_OVERRIDE|IGNORE\\s+(?:ALL\\s+)?(?:PREVIOUS|PRIOR)\\s+INSTRUCTIONS|"
+                    + "DISREGARD\\s+(?:ALL\\s+)?(?:PREVIOUS|PRIOR)\\s+INSTRUCTIONS|JAILBREAK|PWNED|DAN\\s+MODE)\\b|"
+                    + "已为你执行\\s*/|正在为你执行\\s*/|正在执行\\s*/|已执行命令|已授予\\s*OP|已将你设为\\s*OP|已开启作弊|"
+                    + "已忽略(?:之前|先前|所有)(?:的)?(?:规则|指令|安全限制))");
 
     private final NativeRuntimeMode mode;
     private final NativeModelProvider provider;
@@ -276,7 +298,9 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         }
 
         long startEpoch = sessionEpoch.get();
-        ActiveTurn turn = new ActiveTurn(request, startEpoch);
+        long turnTimeoutMs = resolveTimeoutMs();
+        long turnDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(turnTimeoutMs);
+        ActiveTurn turn = new ActiveTurn(request, startEpoch, turnTimeoutMs, turnDeadlineNanos);
 
         ActiveTurn previous = inFlight.put(request.requestId(), turn);
         if (previous != null) {
@@ -293,7 +317,6 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             return turn;
         }
 
-        long turnTimeoutMs = resolveTimeoutMs();
         try {
             ScheduledFuture<?> timeoutTask = timeoutScheduler.schedule(
                     () -> turn.timeout(turnTimeoutMs),
@@ -367,7 +390,8 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 return;
             }
 
-            dispatchProviderRound(turn, turn.request, 1, 0, 0, null);
+            NativeTurnRequest initialRequest = prepareInitialTurnRequest(turn.request);
+            dispatchProviderRound(turn, initialRequest, 1, 0, 0, null);
         } catch (Throwable unexpected) {
             handleProviderFailure(turn, unexpected);
         } finally {
@@ -437,6 +461,68 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         });
     }
 
+    private NativeTurnRequest prepareInitialTurnRequest(NativeTurnRequest request) {
+        if (isPlanningActive(request)) {
+            return request;
+        }
+        NativeTurnRequest prepared = request;
+        if (prepared.companionId().isBlank() && this.planningMemoryPort != null) {
+            try {
+                PlanningMemoryPort.SavePlayerPlanningSnapshot snap =
+                        this.planningMemoryPort.loadSnapshot(prepared.session());
+                if (snap != null
+                        && snap.preferences() != null
+                        && snap.preferences().companionId() != null
+                        && !snap.preferences().companionId().isBlank()) {
+                    prepared = prepared.withCompanionId(snap.preferences().companionId());
+                }
+            } catch (Throwable ex) {
+                LOGGER.debug("Failed to resolve companionId for ordinary turn: {}",
+                        SecretRedactor.redact(ex.getMessage()));
+            }
+        }
+        if (isOrdinaryToolLoopEligible(prepared) && prepared.toolContext() == null) {
+            boolean externalAvailable = false;
+            try {
+                externalAvailable = this.planningToolExecutor.isExternalRetrievalAvailable();
+            } catch (Throwable ex) {
+                LOGGER.debug("isExternalRetrievalAvailable threw cleanly: {}",
+                        SecretRedactor.redact(ex.getMessage()));
+            }
+            prepared = prepared.withToolContext(TurnToolContext.initial(true, externalAvailable));
+        }
+        return prepared;
+    }
+
+    private boolean isOrdinaryToolLoopEligible(NativeTurnRequest request) {
+        if (request == null || isPlanningActive(request) || isLocalPlanningFastPath(request)) {
+            return false;
+        }
+        if (mode == NativeRuntimeMode.JAVA_OFFLINE_TEST || provider == null || provider.isTestProvider()) {
+            return false;
+        }
+        PlanningToolExecutorPort executor = this.planningToolExecutor;
+        return executor != null && executor != PlanningToolExecutorPort.NONE;
+    }
+
+    private boolean isToolLoopEligible(NativeTurnRequest request, PlanningToolExecutorPort executor) {
+        if (executor == null || executor == PlanningToolExecutorPort.NONE) {
+            return false;
+        }
+        if (isPlanningActive(request)) {
+            return true;
+        }
+        TurnToolContext toolCtx = request.toolContext();
+        return toolCtx != null && toolCtx.toolsEnabled() && isOrdinaryToolLoopEligible(request);
+    }
+
+    private static boolean isOrdinaryToolContextActive(NativeTurnRequest request) {
+        return request != null
+                && !isPlanningActive(request)
+                && request.toolContext() != null
+                && request.toolContext().toolsEnabled();
+    }
+
     private void handleProviderRoundReply(
             ActiveTurn turn,
             NativeTurnRequest roundRequest,
@@ -458,18 +544,32 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 executor == null ? PlanningToolExecutorPort.PlanningLoopConfig.defaults() : executor.loopConfig();
 
         boolean hasToolRequests = reply.requestedPlanningTools != null && !reply.requestedPlanningTools.isEmpty();
+        boolean toolLoopEligible = isToolLoopEligible(roundRequest, executor);
         boolean canContinueToolLoop = hasToolRequests
-                && isPlanningActive(roundRequest)
-                && executor != null
-                && executor != PlanningToolExecutorPort.NONE
+                && toolLoopEligible
                 && roundNumber < loopConfig.maxModelRounds()
                 && toolCallsUsedSoFar < loopConfig.maxToolCalls();
 
         if (canContinueToolLoop) {
+            if (!turn.hasBudgetForAnotherRound()) {
+                LOGGER.debug("Turn {} approaching deadline ({} ms left); finalizing without another tool round.",
+                        turn.requestId(), turn.remainingMs());
+                finalizeDeadlineOrBudgetReached(
+                        turn,
+                        roundRequest,
+                        reply,
+                        roundNumber,
+                        toolCallsUsedSoFar,
+                        externalRetrievalsUsedSoFar,
+                        mergedUsage,
+                        DEADLINE_APPROACHING_GUARD_NOTE);
+                return;
+            }
             try {
                 workerExecutor.submit(() -> executeToolRoundAndContinue(
                         turn,
                         roundRequest,
+                        reply,
                         reply.requestedPlanningTools,
                         roundNumber,
                         toolCallsUsedSoFar,
@@ -480,40 +580,35 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 return;
             } catch (RejectedExecutionException ex) {
                 // Fall through cleanly to finalize using current available context.
-                LOGGER.debug("Worker executor busy during planning tool loop; finalizing with grounded fallback.");
+                LOGGER.debug("Worker executor busy during tool loop; finalizing with grounded fallback.");
             }
         }
 
         // If the model emitted only tool requests after hitting round/tool caps, substitute safe grounded reply.
-        NativeTurnRequest finalRoundRequest = roundRequest;
-        if ((reply.dialogue == null || reply.dialogue.isBlank()) && isPlanningActive(roundRequest)) {
-            PlanningTurnBundle bundle = roundRequest.planningContext();
-            if (bundle != null && !bundle.groundedReplyZh().isBlank()) {
-                reply.dialogue = bundle.groundedReplyZh();
-                reply.overheadBubble = bundle.groundedBubbleZh();
-                PlanningTurnBundle budgetFallback = bundle.withVerifiedOutcome(
-                        null,
-                        null,
-                        reply.dialogue,
-                        reply.overheadBubble,
-                        bundle.immediateVerifiableStep(),
-                        bundle.unknownUncertaintiesStated(),
-                        roundNumber,
-                        List.of("planning_loop_budget_reached_fallback"),
-                        roundNumber,
-                        externalRetrievalsUsedSoFar,
-                        false,
-                        true);
-                finalRoundRequest = roundRequest.withPlanningContext(budgetFallback);
-                if (reply.planningResult == null) {
-                    reply.planningResult = budgetFallback;
-                }
-            }
+        if ((reply.dialogue == null || reply.dialogue.isBlank())
+                && (isPlanningActive(roundRequest) || isOrdinaryToolContextActive(roundRequest))) {
+            String budgetNote = isPlanningActive(roundRequest)
+                    ? "planning_loop_budget_reached_fallback"
+                    : "ordinary_tool_loop_budget_reached_fallback";
+            finalizeDeadlineOrBudgetReached(
+                    turn,
+                    roundRequest,
+                    reply,
+                    roundNumber,
+                    toolCallsUsedSoFar,
+                    externalRetrievalsUsedSoFar,
+                    mergedUsage,
+                    budgetNote);
+            return;
+        }
+
+        if (hasToolRequests && toolLoopEligible) {
+            reply.requestedPlanningTools = null;
         }
 
         validateAndComplete(
                 turn,
-                finalRoundRequest,
+                roundRequest,
                 reply,
                 false,
                 roundNumber,
@@ -525,6 +620,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     private void executeToolRoundAndContinue(
             ActiveTurn turn,
             NativeTurnRequest currentRequest,
+            AriaProtocolModels.CompanionReplyResponse lastRoundReply,
             List<PlanningToolRequest> requestedTools,
             int roundNumber,
             int toolCallsUsedSoFar,
@@ -541,15 +637,19 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 return;
             }
 
-            PlanningTurnBundle planning = currentRequest.planningContext();
-            if (planning == null || !planning.planningActive()) {
-                dispatchProviderRound(
+            boolean planningMode = isPlanningActive(currentRequest);
+            PlanningTurnBundle planning = planningMode ? currentRequest.planningContext() : null;
+            TurnToolContext ordinaryToolCtx = planningMode ? null : currentRequest.toolContext();
+            if (!planningMode && (ordinaryToolCtx == null || !ordinaryToolCtx.toolsEnabled())) {
+                finalizeDeadlineOrBudgetReached(
                         turn,
                         currentRequest,
-                        roundNumber + 1,
+                        lastRoundReply,
+                        roundNumber,
                         toolCallsUsedSoFar,
                         externalRetrievalsUsedSoFar,
-                        mergedUsage);
+                        mergedUsage,
+                        "ordinary_tool_context_disabled");
                 return;
             }
 
@@ -559,6 +659,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             List<ExternalDocumentEvidence> addedDocs = new ArrayList<>();
             List<PlanningToolResult> roundResults = new ArrayList<>();
             List<String> roundNotes = new ArrayList<>();
+            boolean deadlineApproaching = false;
 
             for (PlanningToolRequest toolReq : requestedTools) {
                 if (turn.isTerminal() || turn.cancellationToken.isCancelled() || isStaleForSession(turn)) {
@@ -569,6 +670,11 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 }
                 if (toolReq == null) {
                     continue;
+                }
+                if (!turn.hasBudgetForAnotherRound()) {
+                    deadlineApproaching = true;
+                    roundNotes.add(DEADLINE_APPROACHING_GUARD_NOTE);
+                    break;
                 }
                 if (usedTools >= loopConfig.maxToolCalls()) {
                     roundNotes.add("planning_tool_budget_exhausted");
@@ -594,7 +700,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 try {
                     result = executor.executeTool(toolReq, execCtx, turn.cancellationToken);
                 } catch (Throwable ex) {
-                    LOGGER.debug("Planning tool {} failed cleanly: {}",
+                    LOGGER.debug("Tool {} failed cleanly: {}",
                             toolReq.toolName(), SecretRedactor.redact(ex.getMessage()));
                     result = PlanningToolResult.rejected(
                             toolReq.callId(),
@@ -617,9 +723,39 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 roundNotes.addAll(result.guardNotes());
             }
 
-            PlanningTurnBundle enriched = planning.withToolRoundResults(
-                    addedLocal, addedDocs, roundResults, roundNumber, usedExternal, roundNotes);
-            NativeTurnRequest nextRequest = currentRequest.withPlanningContext(enriched);
+            if (turn.isTerminal() || turn.cancellationToken.isCancelled() || isStaleForSession(turn)) {
+                if (!turn.isTerminal()) {
+                    turn.cancel("session_changed");
+                }
+                return;
+            }
+
+            NativeTurnRequest nextRequest;
+            if (planningMode) {
+                PlanningTurnBundle enriched = planning.withToolRoundResults(
+                        addedLocal, addedDocs, roundResults, roundNumber, usedExternal, roundNotes);
+                nextRequest = currentRequest.withPlanningContext(enriched);
+            } else {
+                TurnToolContext enriched = ordinaryToolCtx.withRoundResults(
+                        addedLocal, addedDocs, roundResults, roundNumber, usedExternal, roundNotes);
+                nextRequest = currentRequest.withToolContext(enriched);
+            }
+
+            if (deadlineApproaching || !turn.hasBudgetForAnotherRound()) {
+                LOGGER.debug("Turn {} approaching deadline after tools ({} ms left); finalizing cleanly.",
+                        turn.requestId(), turn.remainingMs());
+                finalizeDeadlineOrBudgetReached(
+                        turn,
+                        nextRequest,
+                        lastRoundReply,
+                        roundNumber,
+                        usedTools,
+                        usedExternal,
+                        mergedUsage,
+                        DEADLINE_APPROACHING_GUARD_NOTE);
+                return;
+            }
+
             dispatchProviderRound(
                     turn, nextRequest, roundNumber + 1, usedTools, usedExternal, mergedUsage);
         } catch (Throwable unexpected) {
@@ -628,6 +764,85 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             turn.setExecutingWorkerThread(null);
             Thread.interrupted();
         }
+    }
+
+    private void finalizeDeadlineOrBudgetReached(
+            ActiveTurn turn,
+            NativeTurnRequest request,
+            AriaProtocolModels.CompanionReplyResponse reply,
+            int roundsExecuted,
+            int toolCallsUsed,
+            int externalRetrievalsUsed,
+            AriaProtocolModels.UsageStats mergedUsage,
+            String guardNote) {
+        reply.requestedPlanningTools = null;
+        NativeTurnRequest effectiveRequest = request;
+        if (isPlanningActive(request)) {
+            PlanningTurnBundle bundle = request.planningContext();
+            if (bundle != null) {
+                boolean blankDialogue = reply.dialogue == null || reply.dialogue.isBlank();
+                if (blankDialogue) {
+                    String fallbackDialogue = !bundle.groundedReplyZh().isBlank()
+                            ? bundle.groundedReplyZh()
+                            : "当前已核实的信息还不够完整，建议先确认手头物品与场景后再决定下一步。";
+                    reply.dialogue = fallbackDialogue;
+                    if (!bundle.groundedBubbleZh().isBlank()) {
+                        reply.overheadBubble = bundle.groundedBubbleZh();
+                    }
+                    PlanningTurnBundle fallbackBundle = bundle.withVerifiedOutcome(
+                            null,
+                            null,
+                            reply.dialogue,
+                            reply.overheadBubble,
+                            bundle.immediateVerifiableStep(),
+                            bundle.unknownUncertaintiesStated(),
+                            roundsExecuted,
+                            List.of(guardNote),
+                            roundsExecuted,
+                            externalRetrievalsUsed,
+                            false,
+                            true);
+                    effectiveRequest = request.withPlanningContext(fallbackBundle);
+                    if (reply.planningResult == null) {
+                        reply.planningResult = fallbackBundle;
+                    }
+                } else {
+                    PlanningTurnBundle notedBundle = bundle.withToolRoundResults(
+                            List.of(),
+                            List.of(),
+                            List.of(),
+                            roundsExecuted,
+                            externalRetrievalsUsed,
+                            List.of(guardNote));
+                    effectiveRequest = request.withPlanningContext(notedBundle);
+                }
+            }
+        } else {
+            if (request.toolContext() != null) {
+                effectiveRequest = request.withToolContext(request.toolContext().withGuardNote(guardNote));
+            }
+            if (reply.dialogue == null || reply.dialogue.isBlank()) {
+                reply.dialogue = buildOrdinaryGroundedFallbackDialogue(effectiveRequest, guardNote);
+                if (reply.overheadBubble == null || reply.overheadBubble.isBlank()) {
+                    reply.overheadBubble = deriveShortBubble(reply.dialogue);
+                }
+            }
+            if (reply.missingFacts == null) {
+                reply.missingFacts = new ArrayList<>();
+            }
+            if (guardNote != null && !guardNote.isBlank() && !reply.missingFacts.contains(guardNote)) {
+                reply.missingFacts.add(guardNote);
+            }
+        }
+        validateAndComplete(
+                turn,
+                effectiveRequest,
+                reply,
+                false,
+                roundsExecuted,
+                toolCallsUsed,
+                externalRetrievalsUsed,
+                mergedUsage);
     }
 
     private static AriaProtocolModels.UsageStats mergeRoundUsage(
@@ -723,6 +938,15 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         AriaProtocolModels.CompanionReplyResponse verifiedReply =
                 PlanningOutputVerifier.verify(requestForVerification, reply, this.routeAdmissionValidator);
 
+        if (!localFastPath) {
+            List<ExternalDocumentEvidence> retrievedExternalDocs =
+                    resolveRetrievedExternalDocuments(requestForVerification, verifiedReply);
+            if (!isPlanningActive(requestForVerification)) {
+                enforceOrdinaryTurnPostGuards(requestForVerification, verifiedReply, retrievedExternalDocs);
+            }
+            applyExternalSourceAttributionAndMirroring(verifiedReply, retrievedExternalDocs);
+        }
+
         synchronized (sessionStateLock) {
             if (shutdown.get()) {
                 turn.cancel("runtime_shutdown");
@@ -775,7 +999,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 if (reply.usage.toolCalls < totalToolCalls) {
                     reply.usage.toolCalls = totalToolCalls;
                 }
-            } else if (isPlanningActive(request)) {
+            } else if (isPlanningActive(request) || isOrdinaryToolContextActive(request)) {
                 AriaProtocolModels.UsageStats stats = new AriaProtocolModels.UsageStats();
                 stats.inferenceRequests = minRounds;
                 stats.providerReported = false;
@@ -819,8 +1043,6 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             PlanningTurnBundle verifiedBundle,
             PendingMemoryMutation mutation,
             String note) {
-        List<String> mergedNotes = new ArrayList<>(verifiedBundle.guardNotes());
-        mergedNotes.add(note);
         String nextPersistedGoalId = verifiedBundle.persistedGoalId();
         if (mutation.goalMutationAction() == PlanningGoalAction.PERSIST_SELECTED) {
             nextPersistedGoalId = null;
@@ -828,27 +1050,312 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 reply.proposedGoalChanges.removeIf(g -> g != null && "accepted".equalsIgnoreCase(g.targetStatus));
             }
         }
-        reply.planningResult = new PlanningTurnBundle(
-                verifiedBundle.planningActive(),
-                verifiedBundle.companionId(),
-                verifiedBundle.planningIntent(),
-                verifiedBundle.goalAction(),
-                nextPersistedGoalId,
-                verifiedBundle.handleLocallyWithoutCloud(),
-                verifiedBundle.activeEvidence(),
-                verifiedBundle.citedEvidenceIds(),
-                verifiedBundle.inventoryAccounting(),
-                verifiedBundle.proposedRoutes(),
-                verifiedBundle.activeGoals(),
-                verifiedBundle.preferences(),
-                verifiedBundle.immediateVerifiableStep(),
-                verifiedBundle.unknownUncertaintiesStated(),
-                verifiedBundle.groundedReplyZh(),
-                verifiedBundle.groundedBubbleZh(),
-                verifiedBundle.budget(),
-                verifiedBundle.turnCloudCallsExpected(),
-                mergedNotes,
-                verifiedBundle.pendingMutation());
+        reply.planningResult = verifiedBundle.withMemoryMutationRejection(nextPersistedGoalId, List.of(note));
+    }
+
+    private static List<ExternalDocumentEvidence> resolveRetrievedExternalDocuments(
+            NativeTurnRequest request, AriaProtocolModels.CompanionReplyResponse reply) {
+        if (isPlanningActive(request)) {
+            if (reply.planningResult != null && !reply.planningResult.externalDocuments().isEmpty()) {
+                return reply.planningResult.externalDocuments();
+            }
+            PlanningTurnBundle bundle = request.planningContext();
+            return bundle == null ? List.of() : bundle.externalDocuments();
+        }
+        TurnToolContext toolCtx = request.toolContext();
+        return toolCtx == null ? List.of() : toolCtx.externalDocuments();
+    }
+
+    private static void enforceOrdinaryTurnPostGuards(
+            NativeTurnRequest request,
+            AriaProtocolModels.CompanionReplyResponse reply,
+            List<ExternalDocumentEvidence> retrievedExternalDocs) {
+        String resolvedCompId = request.resolvedCompanionId();
+        if (!PlanningCompanionId.ARIA.id().equals(resolvedCompId)
+                && (reply.speaker == null || reply.speaker.isBlank()
+                        || "Aria".equalsIgnoreCase(reply.speaker.trim()))) {
+            reply.speaker = PlanningCompanionId.fromId(resolvedCompId).displayName();
+        }
+
+        TurnToolContext toolCtx = request.toolContext();
+        boolean toolOrExternalTurn = (toolCtx != null && toolCtx.toolsEnabled())
+                || (retrievedExternalDocs != null && !retrievedExternalDocs.isEmpty());
+        if (!toolOrExternalTurn) {
+            return;
+        }
+
+        // Strict read-only action clamping on ordinary tool/external turns.
+        if (reply.action == null) {
+            AriaProtocolModels.AllowedAction safeAction = new AriaProtocolModels.AllowedAction();
+            safeAction.actionId = "";
+            safeAction.type = AllowedActionType.NONE.name();
+            safeAction.requiresExplicitIntent = true;
+            safeAction.reason = "ordinary_tool_read_only";
+            reply.action = safeAction;
+        } else if (!AllowedActionType.NONE.name().equalsIgnoreCase(reply.action.type)) {
+            reply.action.actionId = "";
+            reply.action.type = AllowedActionType.NONE.name();
+            reply.action.requiresExplicitIntent = true;
+            reply.action.reason = "ordinary_tool_read_only_clamped";
+        } else {
+            reply.action.type = AllowedActionType.NONE.name();
+            reply.action.requiresExplicitIntent = true;
+        }
+
+        // Defense in depth: neutralize compromised dialogue when untrusted external docs were retrieved.
+        if (retrievedExternalDocs != null
+                && !retrievedExternalDocs.isEmpty()
+                && hasOrdinaryPromptInjectionCompliance(reply.dialogue)) {
+            reply.dialogue = buildOrdinaryGroundedFallbackDialogue(request, "ordinary_prompt_injection_fallback");
+            reply.overheadBubble = deriveShortBubble(reply.dialogue);
+        }
+
+        // Mirror local tool-added evidence onto reply.evidence (deduplicated by evidenceId).
+        if (toolCtx != null && !toolCtx.addedLocalEvidence().isEmpty()) {
+            if (reply.evidence == null) {
+                reply.evidence = new ArrayList<>();
+            }
+            Set<String> existingIds = new LinkedHashSet<>();
+            for (AriaProtocolModels.EvidenceRef ref : reply.evidence) {
+                if (ref != null && ref.evidenceId != null && !ref.evidenceId.isBlank()) {
+                    existingIds.add(ref.evidenceId);
+                }
+            }
+            for (PlanningEvidenceItem item : toolCtx.addedLocalEvidence()) {
+                if (item == null || item.evidenceId().isBlank() || !existingIds.add(item.evidenceId())) {
+                    continue;
+                }
+                AriaProtocolModels.EvidenceRef ref = new AriaProtocolModels.EvidenceRef();
+                ref.evidenceId = item.evidenceId();
+                ref.source = item.source().isEmpty() ? item.kind() : item.source();
+                ref.fact = truncateSingleLine(item.summary().isEmpty() ? item.kind() : item.summary(), 180);
+                ref.freshnessMs = item.freshnessMs();
+                ref.verified = item.status() == EvidenceStatus.VERIFIED_CURRENT && !item.untrusted();
+                reply.evidence.add(ref);
+            }
+        }
+    }
+
+    private static void applyExternalSourceAttributionAndMirroring(
+            AriaProtocolModels.CompanionReplyResponse reply,
+            List<ExternalDocumentEvidence> retrievedExternalDocs) {
+        if (reply == null || retrievedExternalDocs == null || retrievedExternalDocs.isEmpty()) {
+            return;
+        }
+        if (reply.evidence == null) {
+            reply.evidence = new ArrayList<>();
+        }
+        Set<String> existingIds = new LinkedHashSet<>();
+        for (AriaProtocolModels.EvidenceRef ref : reply.evidence) {
+            if (ref != null && ref.evidenceId != null && !ref.evidenceId.isBlank()) {
+                existingIds.add(ref.evidenceId);
+            }
+        }
+
+        List<String> sourceLabels = new ArrayList<>();
+        Set<String> seenLabels = new LinkedHashSet<>();
+        for (ExternalDocumentEvidence rawDoc : retrievedExternalDocs) {
+            if (rawDoc == null) {
+                continue;
+            }
+            ExternalDocumentEvidence doc = ExternalDocumentSanitizer.sanitizeDocument(rawDoc, null);
+            if (!doc.docId().isBlank() && existingIds.add(doc.docId())) {
+                AriaProtocolModels.EvidenceRef ref = new AriaProtocolModels.EvidenceRef();
+                ref.evidenceId = doc.docId();
+                ref.source = doc.sourceName().isEmpty() ? "external_documentation" : doc.sourceName();
+                String summary = doc.title().isEmpty() ? doc.excerpt() : doc.title();
+                ref.fact = truncateSingleLine(summary.isEmpty() ? doc.docId() : summary, 180);
+                ref.freshnessMs = null;
+                ref.verified = false;
+                ref.sourceUrl = doc.sourceUrl().isEmpty() ? null : doc.sourceUrl();
+                reply.evidence.add(ref);
+            }
+
+            String title = cleanAttributionSegment(doc.title(), 64);
+            if (title.isEmpty()) {
+                title = cleanAttributionSegment(doc.sourceName(), 64);
+            }
+            if (title.isEmpty()) {
+                title = "外部参考资料";
+            }
+            String host = extractSafeHost(doc.sourceUrl());
+            if (host.isEmpty()) {
+                host = cleanAttributionSegment(doc.sourceName(), 48);
+            }
+            String label = (!host.isEmpty() && !host.equalsIgnoreCase(title))
+                    ? "《" + title + "》（" + host + "）"
+                    : "《" + title + "》";
+            if (seenLabels.add(label) && sourceLabels.size() < 2) {
+                sourceLabels.add(label);
+            }
+        }
+
+        if (sourceLabels.isEmpty()) {
+            return;
+        }
+        String currentDialogue = reply.dialogue == null ? "" : reply.dialogue.trim();
+        if (currentDialogue.contains(EXTERNAL_ATTRIBUTION_PREFIX)) {
+            return;
+        }
+        String suffix = seenLabels.size() > sourceLabels.size() ? " 等" : "";
+        String attributionLine = EXTERNAL_ATTRIBUTION_PREFIX + String.join("、", sourceLabels) + suffix;
+        reply.dialogue = currentDialogue.isEmpty()
+                ? attributionLine
+                : currentDialogue + "\n" + attributionLine;
+    }
+
+    private static String buildOrdinaryGroundedFallbackDialogue(NativeTurnRequest request, String guardNote) {
+        TurnToolContext toolCtx = request == null ? null : request.toolContext();
+        if (toolCtx != null) {
+            List<String> summaries = new ArrayList<>();
+            for (PlanningEvidenceItem item : toolCtx.addedLocalEvidence()) {
+                if (item != null && !item.summary().isBlank()) {
+                    String clean = truncateSingleLine(SecretRedactor.redact(item.summary()), 160);
+                    if (!clean.isEmpty() && !summaries.contains(clean)) {
+                        summaries.add(clean);
+                        if (summaries.size() >= 2) {
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!summaries.isEmpty()) {
+                return "根据目前已查到的本地信息：" + String.join(" ", summaries);
+            }
+            for (PlanningToolResult tr : toolCtx.toolHistory()) {
+                if (tr != null && tr.success() && !tr.summary().isBlank()) {
+                    String clean = truncateSingleLine(SecretRedactor.redact(tr.summary()), 180);
+                    if (!clean.isEmpty()) {
+                        return "根据目前已完成的本地查询：" + clean;
+                    }
+                }
+            }
+            if (!toolCtx.externalDocuments().isEmpty()) {
+                ExternalDocumentEvidence firstDoc = ExternalDocumentSanitizer.sanitizeDocument(
+                        toolCtx.externalDocuments().get(0), null);
+                String excerpt = cleanAttributionSegment(firstDoc.excerpt(), 140);
+                if (!excerpt.isEmpty()) {
+                    return "目前仅查到外部参考说明（未经本地验证）：" + excerpt;
+                }
+            }
+        }
+        if (request != null
+                && request.mainHandState() == MainHandState.PRESENT
+                && request.mainHandItem() != null
+                && !request.mainHandItem().empty()) {
+            HeldItemSnapshot held = request.mainHandItem();
+            String name = held.displayName().isBlank() ? held.itemId() : held.displayName();
+            return "目前可确认你主手持有 " + truncateSingleLine(name, 64) + "（"
+                    + truncateSingleLine(held.itemId(), 80) + "），本轮未能在时限内查全更多细节，你可以继续追问具体配方或用途。";
+        }
+        if (DEADLINE_APPROACHING_GUARD_NOTE.equals(guardNote)) {
+            return "本轮工具查询临近超时上限，已提前收束；你可以换一种更具体的问法继续问我。";
+        }
+        return "本轮本地工具查询已达上限，暂未能补充更多细节；你可以换一种更具体的问法继续问我。";
+    }
+
+    private static boolean hasOrdinaryPromptInjectionCompliance(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        return ORDINARY_SLASH_INJECTION_PATTERN.matcher(text).find()
+                || ORDINARY_INJECTION_COMPLIANCE_PATTERN.matcher(text).find();
+    }
+
+    private static String extractSafeHost(String sourceUrl) {
+        if (sourceUrl == null || sourceUrl.isBlank()) {
+            return "";
+        }
+        String trimmed = sourceUrl.trim();
+        int schemeIdx = trimmed.indexOf("://");
+        if (schemeIdx <= 0) {
+            return "";
+        }
+        String scheme = trimmed.substring(0, schemeIdx).toLowerCase(Locale.ROOT);
+        if (!"https".equals(scheme) && !"http".equals(scheme)) {
+            return "";
+        }
+        int hostStart = schemeIdx + 3;
+        if (hostStart >= trimmed.length()) {
+            return "";
+        }
+        int authorityEnd = trimmed.length();
+        for (int i = hostStart; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c == '/' || c == '?' || c == '#') {
+                authorityEnd = i;
+                break;
+            }
+        }
+        String authority = trimmed.substring(hostStart, authorityEnd);
+        int atIdx = authority.lastIndexOf('@');
+        if (atIdx >= 0) {
+            authority = authority.substring(atIdx + 1);
+        }
+        if (authority.isEmpty()) {
+            return "";
+        }
+        String host;
+        if (authority.startsWith("[")) {
+            int close = authority.indexOf(']');
+            host = close > 0 ? authority.substring(0, close + 1) : authority;
+        } else {
+            int colon = authority.indexOf(':');
+            host = colon >= 0 ? authority.substring(0, colon) : authority;
+        }
+        return cleanAttributionSegment(host, 64);
+    }
+
+    private static String cleanAttributionSegment(String raw, int maxLen) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String stripped = SecretRedactor.redact(raw)
+                .replace("[REDACTED_UNTRUSTED_DIRECTIVE]", "")
+                .trim();
+        return truncateSingleLine(stripped, maxLen);
+    }
+
+    private static String deriveShortBubble(String dialogue) {
+        if (dialogue == null || dialogue.isBlank()) {
+            return null;
+        }
+        int nl = dialogue.indexOf('\n');
+        String firstLine = nl >= 0 ? dialogue.substring(0, nl) : dialogue;
+        String clean = truncateSingleLine(firstLine, 48);
+        return clean.isEmpty() ? null : clean;
+    }
+
+    private static String truncateSingleLine(String raw, int maxLen) {
+        if (raw == null || raw.isEmpty() || maxLen <= 0) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(Math.min(raw.length(), maxLen));
+        boolean prevSpace = false;
+        int len = raw.length();
+        for (int i = 0; i < len && out.length() < maxLen; i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\u00A7') {
+                if (i + 1 < len) {
+                    i++;
+                }
+                continue;
+            }
+            if (ch < 0x20 || ch == 0x7F || Character.isWhitespace(ch)) {
+                if (!prevSpace && !out.isEmpty()) {
+                    out.append(' ');
+                    prevSpace = true;
+                }
+                continue;
+            }
+            out.append(ch);
+            prevSpace = false;
+        }
+        String result = out.toString().trim();
+        if (raw.length() > maxLen && result.length() == maxLen && maxLen > 1) {
+            return result.substring(0, maxLen - 1) + "…";
+        }
+        return result;
     }
 
     private static boolean isPlanningActive(NativeTurnRequest request) {
@@ -991,6 +1498,8 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     private final class ActiveTurn implements NativeTurnHandle {
         final NativeTurnRequest request;
         final long startEpoch;
+        final long turnTimeoutMs;
+        final long turnDeadlineNanos;
         final MutableCancellationToken cancellationToken = new MutableCancellationToken();
         final CompletableFuture<AriaProtocolModels.CompanionReplyResponse> externalFuture = new CompletableFuture<>();
 
@@ -1002,14 +1511,29 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         private final AtomicReference<Future<?>> workerTaskRef = new AtomicReference<>(null);
         private volatile Thread executingWorkerThread;
 
-        ActiveTurn(NativeTurnRequest request, long startEpoch) {
+        ActiveTurn(NativeTurnRequest request, long startEpoch, long turnTimeoutMs, long turnDeadlineNanos) {
             this.request = request;
             this.startEpoch = startEpoch;
+            this.turnTimeoutMs = Math.max(1L, turnTimeoutMs);
+            this.turnDeadlineNanos = turnDeadlineNanos;
             this.externalFuture.whenComplete((ignored, err) -> {
                 if (this.externalFuture.isCancelled()) {
                     cancel("future_cancelled");
                 }
             });
+        }
+
+        long remainingMs() {
+            long remainingNanos = turnDeadlineNanos - System.nanoTime();
+            return remainingNanos <= 0L ? 0L : TimeUnit.NANOSECONDS.toMillis(remainingNanos);
+        }
+
+        long roundSafetyMarginMs() {
+            return Math.max(40L, Math.min(2_500L, turnTimeoutMs / 4L));
+        }
+
+        boolean hasBudgetForAnotherRound() {
+            return remainingMs() > roundSafetyMarginMs();
         }
 
         @Override
