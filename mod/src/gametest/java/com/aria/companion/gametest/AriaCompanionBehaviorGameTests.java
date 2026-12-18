@@ -1475,6 +1475,312 @@ public final class AriaCompanionBehaviorGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "companion_g10", timeoutTicks = 200)
+    public static void g10DamageCapHoldsAcrossTwoThousandZombieHits(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = chunkCenterBase(helper, 12);
+        clearRegion(level, base, 4, -1, 5);
+        buildFlatStonePlatform(level, base, 3);
+
+        AriaCompanionEntity companion = null;
+        Zombie zombie = null;
+        try {
+            companion = AriaEntities.ARIA_COMPANION.get().create(level);
+            zombie = EntityType.ZOMBIE.create(level);
+            helper.assertTrue(companion != null && zombie != null, "Failed to instantiate companion or zombie for g10");
+
+            companion.moveTo(base.getX() + 0.5D, base.getY() + 1.0D, base.getZ() + 0.5D, 0.0F, 0.0F);
+            companion.setCompanionMode(AriaCompanionMode.STAY);
+            zombie.moveTo(base.getX() + 2.5D, base.getY() + 1.0D, base.getZ() + 0.5D, 0.0F, 0.0F);
+            level.addFreshEntity(companion);
+            level.addFreshEntity(zombie);
+
+            final int totalHits = 2000;
+            int withinCapCount = 0;
+            int overCapCount = 0;
+            int approxSixCount = 0;
+            float maxRemoved = 0.0F;
+
+            for (int i = 0; i < totalHits; i++) {
+                companion.setHealth(companion.getMaxHealth());
+                companion.invulnerableTime = 0;
+                boolean hurtOk = companion.hurt(level.damageSources().mobAttack(zombie), 15.0F);
+                float removed = companion.getMaxHealth() - companion.getHealth();
+                helper.assertTrue(hurtOk && removed > 0.0F,
+                        "Expected Zombie mobAttack hit #" + i + " to deal positive damage, hurtOk=" + hurtOk + ", removed=" + removed);
+                if (removed > maxRemoved) {
+                    maxRemoved = removed;
+                }
+                if (removed <= 4.001F) {
+                    withinCapCount++;
+                } else {
+                    overCapCount++;
+                    if (removed >= 5.5F) {
+                        approxSixCount++;
+                    }
+                }
+            }
+
+            LOGGER.info("[ARIA_COMPANION_GT] g10 2000-hit stats: total={}, withinCap<=4.0={}, overCap>4.0={}, approxSix>=5.5={}, maxRemoved={}",
+                    totalHits, withinCapCount, overCapCount, approxSixCount, maxRemoved);
+
+            helper.assertTrue(
+                    overCapCount == 0,
+                    "Damage cap breached on " + overCapCount + "/" + totalHits
+                            + " Zombie hits (withinCap=" + withinCapCount
+                            + ", approxSix=" + approxSixCount
+                            + ", maxRemoved=" + maxRemoved + ")");
+
+            // Verify Resistance II (amplifier 1 = 40% reduction) reduces damage strictly below 4.0F
+            // even on an Apothic 1.5x crit (4.0 * 0.6 = 2.4F; 4.0 * 1.5 * 0.6 = 3.6F < 4.0F -> 0% flake).
+            companion.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 200, 1));
+            float minResistedRemoved = Float.MAX_VALUE;
+            float maxResistedRemoved = 0.0F;
+            for (int i = 0; i < 20; i++) {
+                companion.setHealth(companion.getMaxHealth());
+                companion.invulnerableTime = 0;
+                boolean hurtOk = companion.hurt(level.damageSources().mobAttack(zombie), 15.0F);
+                float removed = companion.getMaxHealth() - companion.getHealth();
+                helper.assertTrue(hurtOk && removed > 0.0F, "Expected resisted hit #" + i + " to deal damage");
+                minResistedRemoved = Math.min(minResistedRemoved, removed);
+                maxResistedRemoved = Math.max(maxResistedRemoved, removed);
+            }
+            helper.assertTrue(
+                    maxResistedRemoved <= 3.65F && minResistedRemoved >= 2.35F,
+                    "Expected Resistance II to keep every hit strictly below 4.0F (2.4F-3.6F): min="
+                            + minResistedRemoved + ", max=" + maxResistedRemoved);
+
+            // Verify owner-attributed damage remains strictly 0.0F.
+            companion.removeEffect(MobEffects.DAMAGE_RESISTANCE);
+            UUID ownerUuid = UUID.randomUUID();
+            ServerPlayer owner = FakePlayerFactory.get(level, new GameProfile(ownerUuid, "AriaG10Owner"));
+            companion.setOwnerUuid(ownerUuid);
+            companion.setHealth(companion.getMaxHealth());
+            companion.invulnerableTime = 0;
+            boolean ownerHurt = companion.hurt(level.damageSources().playerAttack(owner), 15.0F);
+            helper.assertTrue(
+                    !ownerHurt && companion.getHealth() == companion.getMaxHealth(),
+                    "Owner-attributed melee hit must remain 0.0F damage");
+
+            // Verify BYPASSES_INVULNERABILITY (genericKill / /kill) remains uncapped.
+            companion.setHealth(companion.getMaxHealth());
+            companion.invulnerableTime = 0;
+            boolean bypassKilled = companion.hurt(level.damageSources().genericKill(), 100.0F);
+            helper.assertTrue(bypassKilled && !companion.isAlive(),
+                    "BYPASSES_INVULNERABILITY must remain uncapped and kill companion");
+
+            LOGGER.info("[ARIA_COMPANION_GT] g10 PASS: 2000/2000 Zombie hits <= 4.0F (max={}), Resistance II [{}, {}], owner 0.0F, bypass uncapped",
+                    maxRemoved, minResistedRemoved, maxResistedRemoved);
+            helper.succeed();
+        } finally {
+            if (companion != null && !companion.isRemoved()) {
+                companion.discard();
+            }
+            if (zombie != null && !zombie.isRemoved()) {
+                zombie.discard();
+            }
+            clearRegion(level, base, 4, -1, 5);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "companion_g11", timeoutTicks = 200)
+    public static void g11CommandCharacterNamesAndSingleApplyNoDialogueDuplicate(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        BlockPos safeBase = chunkCenterBase(helper, 12);
+        BlockPos lavaBase = safeBase.offset(0, 14, 0);
+
+        String apiKeyEnv = System.getenv("ARIA_LLM_API_KEY");
+        helper.assertTrue(
+                apiKeyEnv == null || apiKeyEnv.isBlank(),
+                "g11 must run with ARIA_LLM_API_KEY unset (0 cloud requests)");
+
+        UUID playerUuid = UUID.randomUUID();
+        RecordingFakePlayer player = new RecordingFakePlayer(level, new GameProfile(playerUuid, "AriaG11Commands"));
+        AriaWorldData worldData = AriaWorldData.get(server);
+        String saveId = worldData.getSaveId();
+        SessionContext session = new SessionContext("sess-companion-g11", saveId, playerUuid.toString());
+        AriaBridgeService globalBridge = McRegistrationHooks.getOrCreateBridgeService();
+        List<AriaProtocolModels.CompanionReplyResponse> recordedUiReplies = new ArrayList<>();
+        boolean prevSilentMode = globalBridge.isSilentMode();
+
+        try {
+            clearRegion(level, safeBase, 4, -1, 5);
+            clearRegion(level, lavaBase, 5, -3, 5);
+            buildFlatStonePlatform(level, safeBase, 3);
+            buildOneByOneBottomSlabOverLava(level, lavaBase);
+            positionPlayer(player, safeBase.getX() + 0.5D, safeBase.getY() + 1.0D, safeBase.getZ() + 0.5D, -90.0F, 0.0F);
+
+            // 1. Switch active character to Ember.
+            player.clearMessages();
+            int switchRc = server.getCommands().getDispatcher()
+                    .execute("aria character ember", player.createCommandSourceStack());
+            helper.assertTrue(switchRc == 1, "Expected /aria character ember to return 1");
+            helper.assertTrue(
+                    worldData.getActiveCharacter(playerUuid) == PlanningCompanionId.EMBER,
+                    "Expected AriaWorldData active character EMBER");
+
+            // 2. Absent /aria follow & /aria stay -> name "Ember" with NO gendered pronouns (她/他/her/him).
+            player.clearMessages();
+            int followAbsentRc = server.getCommands().getDispatcher()
+                    .execute("aria follow", player.createCommandSourceStack());
+            helper.assertTrue(followAbsentRc == 0, "Expected absent /aria follow to return 0");
+            helper.assertTrue(
+                    player.hasTranslationWithArg("message.aria.follow_deferred_absent", "Ember"),
+                    "Absent /aria follow must use follow_deferred_absent(Ember), got " + player.receivedKeys());
+            String followAbsentRendered = player.renderedMessagesJoined();
+            helper.assertTrue(
+                    followAbsentRendered.contains("Ember") && !followAbsentRendered.contains("Aria"),
+                    "Absent /aria follow must name Ember not Aria: " + followAbsentRendered);
+            helper.assertTrue(
+                    containsNoGenderedPronoun(followAbsentRendered),
+                    "Absent /aria follow must not contain gendered pronouns: " + followAbsentRendered);
+
+            player.clearMessages();
+            int stayAbsentRc = server.getCommands().getDispatcher()
+                    .execute("aria stay", player.createCommandSourceStack());
+            helper.assertTrue(stayAbsentRc == 0, "Expected absent /aria stay to return 0");
+            helper.assertTrue(
+                    player.hasTranslationWithArg("message.aria.stay_deferred_absent", "Ember"),
+                    "Absent /aria stay must use stay_deferred_absent(Ember), got " + player.receivedKeys());
+            String stayAbsentRendered = player.renderedMessagesJoined();
+            helper.assertTrue(
+                    stayAbsentRendered.contains("Ember") && !stayAbsentRendered.contains("Aria"),
+                    "Absent /aria stay must name Ember not Aria: " + stayAbsentRendered);
+            helper.assertTrue(
+                    containsNoGenderedPronoun(stayAbsentRendered),
+                    "Absent /aria stay must not contain gendered pronouns: " + stayAbsentRendered);
+
+            // 3. Unsafe 1x1 slab over lava /aria summon -> no_safe_landing names "Ember".
+            positionPlayer(player, lavaBase.getX() + 0.5D, lavaBase.getY() + 0.5D, lavaBase.getZ() + 0.5D, -90.0F, 0.0F);
+            player.clearMessages();
+            int unsafeSummonRc = server.getCommands().getDispatcher()
+                    .execute("aria summon", player.createCommandSourceStack());
+            helper.assertTrue(unsafeSummonRc == 0, "Expected unsafe /aria summon to return 0");
+            helper.assertTrue(
+                    player.hasTranslationWithArg("message.aria.no_safe_landing", "Ember"),
+                    "Unsafe /aria summon must use no_safe_landing(Ember), got " + player.receivedKeys());
+
+            // 4. Safe platform /aria summon (first = summoned, second = moved_to_player), both naming "Ember".
+            positionPlayer(player, safeBase.getX() + 0.5D, safeBase.getY() + 1.0D, safeBase.getZ() + 0.5D, -90.0F, 0.0F);
+            player.clearMessages();
+            int summonRc = server.getCommands().getDispatcher()
+                    .execute("aria summon", player.createCommandSourceStack());
+            helper.assertTrue(summonRc == 1 && player.hasTranslationWithArg("message.aria.summoned", "Ember"),
+                    "Safe /aria summon must use summoned(Ember), got " + player.receivedKeys());
+            AriaCompanionEntity companion = AriaCompanionEntity.findOrDeduplicateCompanion(server, playerUuid).orElse(null);
+            helper.assertTrue(companion != null, "Expected spawned Ember companion");
+
+            player.clearMessages();
+            int recallRc = server.getCommands().getDispatcher()
+                    .execute("aria summon", player.createCommandSourceStack());
+            helper.assertTrue(recallRc == 1 && player.hasTranslationWithArg("message.aria.moved_to_player", "Ember"),
+                    "Second /aria summon must use moved_to_player(Ember), got " + player.receivedKeys());
+
+            // 5. /aria mute and /aria status name "Ember" and NOT "Aria".
+            player.clearMessages();
+            int muteRc = server.getCommands().getDispatcher()
+                    .execute("aria mute on", player.createCommandSourceStack());
+            String muteText = player.renderedMessagesJoined();
+            helper.assertTrue(muteRc == 1 && muteText.contains("Ember") && !muteText.contains("Aria"),
+                    "/aria mute must name Ember not Aria: " + muteText);
+
+            player.clearMessages();
+            int statusRc = server.getCommands().getDispatcher()
+                    .execute("aria status", player.createCommandSourceStack());
+            String statusText = player.renderedMessagesJoined();
+            helper.assertTrue(statusRc == 1 && statusText.contains("Ember") && !statusText.contains("Aria"),
+                    "/aria status must name Ember not Aria: " + statusText);
+
+            // 6. Present /aria follow & /aria stay: applied EXACTLY ONCE, companion bubble set,
+            // 0 dialogue replies on UI callback, and 1 control event enqueued per command.
+            McRegistrationHooks.setUiCallback(new DialogueUiCallback() {
+                @Override
+                public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply) {
+                    recordedUiReplies.add(reply);
+                }
+
+                @Override public void onError(String requestId, String errorCode, String userMessage) {}
+                @Override public void onPendingChanged(boolean pending, String activeRequestId) {}
+                @Override public void onConnectionStateChanged(ConnectionState state, String detail) {}
+                @Override public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {}
+                @Override public void onSessionChanged(SessionContext newSession) {}
+            });
+            globalBridge.onSessionStarted(session);
+            companion.setCompanionMode(AriaCompanionMode.STAY);
+
+            int applyBeforeFollow = companion.getAppliedActionCount();
+            int eventsBeforeFollow = globalBridge.pendingEventCount();
+            player.clearMessages();
+            int followRc = server.getCommands().getDispatcher()
+                    .execute("aria follow", player.createCommandSourceStack());
+            helper.assertTrue(followRc == 1 && player.hasTranslationWithArg("message.aria.follow_set", "Ember"),
+                    "Present /aria follow must return 1 with follow_set(Ember), got " + player.receivedKeys());
+            helper.assertTrue(companion.getCompanionMode() == AriaCompanionMode.FOLLOW,
+                    "Expected companion mode FOLLOW after /aria follow");
+            helper.assertTrue(
+                    companion.getAppliedActionCount() == applyBeforeFollow + 1,
+                    "Expected /aria follow to apply action EXACTLY ONCE, delta="
+                            + (companion.getAppliedActionCount() - applyBeforeFollow));
+            helper.assertTrue(
+                    "好，我跟着你。".equals(companion.getOverheadBubbleText()),
+                    "Expected companion overhead bubble after /aria follow, got '" + companion.getOverheadBubbleText() + "'");
+            helper.assertTrue(
+                    recordedUiReplies.isEmpty(),
+                    "Expected 0 dialogue replies from /aria follow command, got " + recordedUiReplies.size());
+            helper.assertTrue(
+                    globalBridge.pendingEventCount() == eventsBeforeFollow + 1,
+                    "Expected /aria follow to enqueue exactly 1 control event, delta="
+                            + (globalBridge.pendingEventCount() - eventsBeforeFollow));
+
+            int applyBeforeStay = companion.getAppliedActionCount();
+            int eventsBeforeStay = globalBridge.pendingEventCount();
+            player.clearMessages();
+            int stayRc = server.getCommands().getDispatcher()
+                    .execute("aria stay", player.createCommandSourceStack());
+            helper.assertTrue(stayRc == 1 && player.hasTranslationWithArg("message.aria.stay_set", "Ember"),
+                    "Present /aria stay must return 1 with stay_set(Ember), got " + player.receivedKeys());
+            helper.assertTrue(companion.getCompanionMode() == AriaCompanionMode.STAY,
+                    "Expected companion mode STAY after /aria stay");
+            helper.assertTrue(
+                    companion.getAppliedActionCount() == applyBeforeStay + 1,
+                    "Expected /aria stay to apply action EXACTLY ONCE, delta="
+                            + (companion.getAppliedActionCount() - applyBeforeStay));
+            helper.assertTrue(
+                    "行，我先在这儿等你。".equals(companion.getOverheadBubbleText()),
+                    "Expected companion overhead bubble after /aria stay, got '" + companion.getOverheadBubbleText() + "'");
+            helper.assertTrue(
+                    recordedUiReplies.isEmpty(),
+                    "Expected 0 dialogue replies from /aria stay command, got " + recordedUiReplies.size());
+            helper.assertTrue(
+                    globalBridge.pendingEventCount() == eventsBeforeStay + 1,
+                    "Expected /aria stay to enqueue exactly 1 control event, delta="
+                            + (globalBridge.pendingEventCount() - eventsBeforeStay));
+
+            LOGGER.info("[ARIA_COMPANION_GT] g11 PASS: Ember named across all /aria commands, single apply (+1/+1), synced bubbles, 0 dialogue replies, +1/+1 events");
+            helper.succeed();
+        } catch (Exception ex) {
+            helper.fail("g11 threw exception: " + ex.getMessage());
+        } finally {
+            globalBridge.setSilentMode(prevSilentMode);
+            McRegistrationHooks.setUiCallback(null);
+            globalBridge.onSessionEnded();
+            ActiveCompanionRegistry.clear(saveId, playerUuid);
+            discardCompanionsFor(server, playerUuid);
+            clearRegion(level, safeBase, 4, -1, 5);
+            clearRegion(level, lavaBase, 5, -3, 5);
+        }
+    }
+
+    private static boolean containsNoGenderedPronoun(String text) {
+        if (text == null) {
+            return true;
+        }
+        return !text.contains("她")
+                && !text.contains("他")
+                && !text.matches("(?i).*\\b(her|him|she|he)\\b.*");
+    }
+
     private static void sendAndAwait(
             GameTestHelper helper,
             AriaBridgeService bridge,
@@ -1647,6 +1953,17 @@ public final class AriaCompanionBehaviorGameTests {
                 }
             }
             return keys;
+        }
+
+        String renderedMessagesJoined() {
+            StringBuilder sb = new StringBuilder();
+            for (Component c : messages) {
+                if (sb.length() > 0) {
+                    sb.append(" | ");
+                }
+                sb.append(c.getString());
+            }
+            return sb.toString();
         }
     }
 }

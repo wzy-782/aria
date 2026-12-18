@@ -325,7 +325,15 @@ public final class DialogueViewState implements DialogueUiCallback {
         if (!reqId.isEmpty() && cancelledRequestIds.contains(reqId)) {
             return;
         }
-        if (pending && activeRequestId != null && !activeRequestId.isBlank() && !activeRequestId.equals(reqId)) {
+        String mode = reply.mode == null ? "" : reply.mode.trim();
+        boolean localControlReply = "local_command".equalsIgnoreCase(mode)
+                || ("offline_fallback".equalsIgnoreCase(mode)
+                        && (reqId.startsWith("local-")
+                                || (reply.action != null
+                                        && reply.action.actionId != null
+                                        && reply.action.actionId.startsWith("act-local-"))));
+        if (!localControlReply
+                && pending && activeRequestId != null && !activeRequestId.isBlank() && !activeRequestId.equals(reqId)) {
             // A reply for a different/stale request arrived while waiting on activeRequestId.
             return;
         }
@@ -338,18 +346,20 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
         recordSeenReplyId(dedupKey);
 
-        if (Objects.equals(activeRequestId, reqId) || (!reqId.isEmpty() && reqId.equals(activeRequestId))) {
-            this.pending = false;
-            this.activeRequestId = null;
-            this.lastSentText = null;
-            this.lastSentRequestId = null;
-            this.lastRequestCancelled = false;
-        } else if (!reqId.isEmpty() && reqId.equals(this.lastSentRequestId)) {
-            this.lastSentText = null;
-            this.lastSentRequestId = null;
-        }
+        if (!localControlReply) {
+            if (Objects.equals(activeRequestId, reqId) || (!reqId.isEmpty() && reqId.equals(activeRequestId))) {
+                this.pending = false;
+                this.activeRequestId = null;
+                this.lastSentText = null;
+                this.lastSentRequestId = null;
+                this.lastRequestCancelled = false;
+            } else if (!reqId.isEmpty() && reqId.equals(this.lastSentRequestId)) {
+                this.lastSentText = null;
+                this.lastSentRequestId = null;
+            }
 
-        updateModeFromReply(reply.mode);
+            updateModeFromReply(reply.mode);
+        }
 
         String status = reply.status == null ? "ok" : reply.status.trim().toLowerCase(Locale.ROOT);
         if ("cancelled".equals(status) || "silent".equals(status)) {
@@ -388,30 +398,38 @@ public final class DialogueViewState implements DialogueUiCallback {
 
     @Override
     public void onError(String requestId, String errorCode, String userMessage) {
+        if (sessionEnded) {
+            return;
+        }
         String reqId = requestId == null ? "" : requestId.trim();
         if (!reqId.isEmpty() && cancelledRequestIds.contains(reqId)) {
             return;
         }
-        if (pending && activeRequestId != null && !activeRequestId.isBlank()
+        String code = errorCode == null ? "" : errorCode.trim();
+        boolean localControlError = "companion_absent".equalsIgnoreCase(code);
+        if (!localControlError
+                && pending && activeRequestId != null && !activeRequestId.isBlank()
                 && !reqId.isEmpty() && !activeRequestId.equals(reqId)) {
             return;
         }
 
-        boolean matchesActive = reqId.isEmpty() || Objects.equals(activeRequestId, reqId);
-        boolean matchesLastSent = !reqId.isEmpty() && Objects.equals(lastSentRequestId, reqId);
-        if ((pending && matchesActive) || matchesLastSent) {
-            if (pending && matchesActive) {
-                this.pending = false;
-                this.activeRequestId = null;
+        if (!localControlError) {
+            boolean matchesActive = reqId.isEmpty() || Objects.equals(activeRequestId, reqId);
+            boolean matchesLastSent = !reqId.isEmpty() && Objects.equals(lastSentRequestId, reqId);
+            if ((pending && matchesActive) || matchesLastSent) {
+                if (pending && matchesActive) {
+                    this.pending = false;
+                    this.activeRequestId = null;
+                }
+                if (isTransientOutageError(errorCode)
+                        && this.draftInput.isEmpty()
+                        && this.lastSentText != null
+                        && !this.lastSentText.isBlank()) {
+                    this.draftInput = this.lastSentText;
+                }
+                this.lastSentText = null;
+                this.lastSentRequestId = null;
             }
-            if (isTransientOutageError(errorCode)
-                    && this.draftInput.isEmpty()
-                    && this.lastSentText != null
-                    && !this.lastSentText.isBlank()) {
-                this.draftInput = this.lastSentText;
-            }
-            this.lastSentText = null;
-            this.lastSentRequestId = null;
         }
 
         String cleanMsg = sanitizeMultilineText(userMessage);

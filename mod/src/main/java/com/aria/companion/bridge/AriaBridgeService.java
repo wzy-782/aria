@@ -1427,7 +1427,10 @@ public final class AriaBridgeService implements DialogueActionPort {
         }
     }
 
-    private void enqueueCompanionControlEvent(SessionContext session, AllowedActionType action) {
+    public void enqueueCompanionControlEvent(SessionContext session, AllowedActionType action) {
+        if (session == null || action == null || action == AllowedActionType.NONE) {
+            return;
+        }
         long now = System.currentTimeMillis();
         String speaker = resolveActiveCompanionSpeaker(this.gameBridge, session);
         AriaProtocolModels.GameEvent evt = new AriaProtocolModels.GameEvent();
