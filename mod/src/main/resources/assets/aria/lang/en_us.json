@@ -46,6 +46,9 @@
   "message.aria.stay_set": "Aria: Got it, waiting here.",
   "message.aria.bookmark_saved": "Aria bookmarked location: %s",
   "message.aria.no_safe_landing": "Aria: No safe landing spot nearby; call me again once you reach safe ground.",
+  "message.aria.character_current": "Active companion character: %s (options: aria / ember / lyra).",
+  "message.aria.character_switched": "Switched active companion character to %s.",
+  "message.aria.character_switched_absent": "Saved active companion character %s, but no companion is currently present; use /aria summon to call them.",
   "message.aria.follow_deferred_absent": "Saved FOLLOW mode preference, but Aria is not currently present or loaded; use /aria summon to call her.",
   "message.aria.stay_deferred_absent": "Saved STAY mode preference, but Aria is not currently present or loaded; use /aria summon to call her."
 }

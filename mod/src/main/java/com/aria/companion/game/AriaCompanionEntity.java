@@ -1,6 +1,7 @@
 package com.aria.companion.game;
 
 import com.aria.companion.protocol.AllowedActionType;
+import com.aria.companion.protocol.PlanningCompanionId;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -69,9 +70,12 @@ public final class AriaCompanionEntity extends PathfinderMob {
             SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> DATA_BUBBLE_TEXT =
             SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> DATA_CHARACTER_ID =
+            SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.STRING);
 
     private static final String TAG_OWNER_UUID = "OwnerUUID";
     private static final String TAG_MODE = "CompanionMode";
+    private static final String TAG_CHARACTER_ID = "CharacterId";
     private static final double COMPANION_WIDTH = 0.6D;
     private static final double COMPANION_HEIGHT = 1.8D;
     private static final int[] LANDING_Y_OFFSETS = {0, 1, -1, 2};
@@ -117,6 +121,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         builder.define(DATA_OWNER_UUID, Optional.empty());
         builder.define(DATA_MODE, AriaCompanionMode.IDLE.wireName());
         builder.define(DATA_BUBBLE_TEXT, "");
+        builder.define(DATA_CHARACTER_ID, PlanningCompanionId.ARIA.id());
     }
 
     @Override
@@ -154,6 +159,21 @@ public final class AriaCompanionEntity extends PathfinderMob {
             this.setTarget(null);
             this.getNavigation().stop();
         }
+    }
+
+    public PlanningCompanionId getActiveCharacter() {
+        return PlanningCompanionId.fromId(this.entityData.get(DATA_CHARACTER_ID));
+    }
+
+    public String getCharacterId() {
+        return getActiveCharacter().id();
+    }
+
+    public void setActiveCharacter(PlanningCompanionId character) {
+        PlanningCompanionId safe = character == null ? PlanningCompanionId.ARIA : character;
+        this.entityData.set(DATA_CHARACTER_ID, safe.id());
+        this.setCustomName(Component.literal(safe.displayName()));
+        this.setCustomNameVisible(true);
     }
 
     public String getOverheadBubbleText() {
@@ -264,6 +284,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         super.addAdditionalSaveData(tag);
         getOwnerUuid().ifPresent(uuid -> tag.putUUID(TAG_OWNER_UUID, uuid));
         tag.putString(TAG_MODE, getCompanionMode().wireName());
+        tag.putString(TAG_CHARACTER_ID, getCharacterId());
     }
 
     @Override
@@ -275,10 +296,10 @@ public final class AriaCompanionEntity extends PathfinderMob {
         if (tag.contains(TAG_MODE)) {
             setCompanionMode(AriaCompanionMode.fromWireName(tag.getString(TAG_MODE)));
         }
-        if (!this.hasCustomName()) {
-            this.setCustomName(Component.literal(DEFAULT_NAME));
-            this.setCustomNameVisible(true);
-        }
+        PlanningCompanionId restoredCharacter = tag.contains(TAG_CHARACTER_ID)
+                ? PlanningCompanionId.fromId(tag.getString(TAG_CHARACTER_ID))
+                : PlanningCompanionId.ARIA;
+        setActiveCharacter(restoredCharacter);
         this.setPersistenceRequired();
     }
 
@@ -342,9 +363,14 @@ public final class AriaCompanionEntity extends PathfinderMob {
             Entity existing = findEntityAcrossLevels(serverLevel.getServer(), canonical.get());
             if (existing instanceof AriaCompanionEntity other && other.isAlive()) {
                 this.discard();
+                return;
             } else {
                 worldData.setCompanionUuid(ownerId.get(), this.getUUID());
             }
+        }
+        PlanningCompanionId persistedCharacter = worldData.getActiveCharacter(ownerId.get());
+        if (persistedCharacter != getActiveCharacter()) {
+            setActiveCharacter(persistedCharacter);
         }
     }
 
@@ -466,7 +492,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
             return true;
         }
         if (!(target instanceof Enemy) && !(target instanceof NeutralMob)) {
-            return true;
+            return !isActivelyHostileToProtected(mob, owner);
         }
         if (target instanceof NeutralMob neutral) {
             UUID angerTarget = neutral.getPersistentAngerTarget();
@@ -708,6 +734,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         AriaWorldData worldData = AriaWorldData.get(server);
         UUID ownerUuid = player.getUUID();
         AriaCompanionMode persistedMode = worldData.getCompanionMode(ownerUuid);
+        PlanningCompanionId persistedCharacter = worldData.getActiveCharacter(ownerUuid);
         Optional<Vec3> safePosOpt = findSafePositionNearSafe(targetLevel, player);
 
         Optional<AriaCompanionEntity> existingOpt = findOrDeduplicateCompanion(server, ownerUuid);
@@ -732,6 +759,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
             active.setOwnerUuid(ownerUuid);
             active.bindFakeOwnerIfApplicable(player);
             active.setCompanionMode(persistedMode);
+            active.setActiveCharacter(persistedCharacter);
             active.getNavigation().stop();
             active.resetFallDistance();
             active.triggerLookAtPlayer(80);
@@ -746,8 +774,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         spawned.moveTo(safePos.x, safePos.y, safePos.z, player.getYRot() + 180.0F, 0.0F);
         spawned.setOwnerUuid(ownerUuid);
         spawned.bindFakeOwnerIfApplicable(player);
-        spawned.setCustomName(Component.literal(DEFAULT_NAME));
-        spawned.setCustomNameVisible(true);
+        spawned.setActiveCharacter(persistedCharacter);
         spawned.setPersistenceRequired();
         spawned.setCompanionMode(persistedMode);
         spawned.triggerLookAtPlayer(80);

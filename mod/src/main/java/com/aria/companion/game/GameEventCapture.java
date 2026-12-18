@@ -381,6 +381,8 @@ public final class GameEventCapture {
         MinecraftServer server = player.serverLevel().getServer();
         this.activeServer = server;
         AriaWorldData worldData = AriaWorldData.get(server);
+        ActiveCompanionRegistry.put(
+                worldData.getSaveId(), player.getUUID(), worldData.getActiveCharacter(player.getUUID()));
         SessionContext session = new SessionContext(
                 "sess-" + UUID.randomUUID(),
                 worldData.getSaveId(),
@@ -424,6 +426,7 @@ public final class GameEventCapture {
             return;
         }
         SessionContext removed = playerSessions.remove(player.getUUID());
+        ActiveCompanionRegistry.clear(removed == null ? null : removed.saveId(), player.getUUID());
         recentChangesByPlayer.remove(player.getUUID());
         observedContainersByPlayer.remove(player.getUUID());
         observedContainerIdentitiesByPlayer.remove(player.getUUID());
@@ -913,7 +916,21 @@ public final class GameEventCapture {
                                 .executes(ctx -> executeMute(ctx.getSource(), null))
                                 .then(Commands.literal("on").executes(ctx -> executeMute(ctx.getSource(), Boolean.TRUE)))
                                 .then(Commands.literal("off").executes(ctx -> executeMute(ctx.getSource(), Boolean.FALSE))))
-                        .then(Commands.literal("status").executes(ctx -> executeStatus(ctx.getSource()))));
+                        .then(Commands.literal("status").executes(ctx -> executeStatus(ctx.getSource())))
+                        .then(Commands.literal("character")
+                                .executes(ctx -> executeCharacterShow(ctx.getSource()))
+                                .then(Commands.literal("aria")
+                                        .executes(ctx -> executeCharacterSet(
+                                                ctx.getSource(),
+                                                com.aria.companion.protocol.PlanningCompanionId.ARIA)))
+                                .then(Commands.literal("ember")
+                                        .executes(ctx -> executeCharacterSet(
+                                                ctx.getSource(),
+                                                com.aria.companion.protocol.PlanningCompanionId.EMBER)))
+                                .then(Commands.literal("lyra")
+                                        .executes(ctx -> executeCharacterSet(
+                                                ctx.getSource(),
+                                                com.aria.companion.protocol.PlanningCompanionId.LYRA)))));
     }
 
     private int executeSummon(CommandSourceStack source) {
@@ -1037,6 +1054,46 @@ public final class GameEventCapture {
                 bookmarkCount,
                 savePrefix);
         player.sendSystemMessage(Component.literal(statusLine));
+        return 1;
+    }
+
+    private int executeCharacterShow(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
+            return 0;
+        }
+        MinecraftServer server = player.serverLevel().getServer();
+        AriaWorldData worldData = AriaWorldData.get(server);
+        com.aria.companion.protocol.PlanningCompanionId current = worldData.getActiveCharacter(player.getUUID());
+        ActiveCompanionRegistry.put(worldData.getSaveId(), player.getUUID(), current);
+        player.sendSystemMessage(Component.translatable("message.aria.character_current", current.displayName()));
+        return 1;
+    }
+
+    private int executeCharacterSet(
+            CommandSourceStack source, com.aria.companion.protocol.PlanningCompanionId targetCharacter) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
+            return 0;
+        }
+        com.aria.companion.protocol.PlanningCompanionId chosen = targetCharacter == null
+                ? com.aria.companion.protocol.PlanningCompanionId.ARIA
+                : targetCharacter;
+        MinecraftServer server = player.serverLevel().getServer();
+        AriaWorldData worldData = AriaWorldData.get(server);
+        worldData.setActiveCharacter(player.getUUID(), chosen);
+        ActiveCompanionRegistry.put(worldData.getSaveId(), player.getUUID(), chosen);
+        Optional<AriaCompanionEntity> companionOpt =
+                AriaCompanionEntity.findOrDeduplicateCompanion(server, player.getUUID());
+        if (companionOpt.isPresent()) {
+            companionOpt.get().setActiveCharacter(chosen);
+            player.sendSystemMessage(Component.translatable("message.aria.character_switched", chosen.displayName()));
+        } else {
+            player.sendSystemMessage(
+                    Component.translatable("message.aria.character_switched_absent", chosen.displayName()));
+        }
         return 1;
     }
 
@@ -1284,6 +1341,11 @@ public final class GameEventCapture {
                 AriaCompanionEntity.findOrDeduplicateCompanion(server, player.getUUID())
                         .ifPresent(companion -> companion.setOverheadBubble(bubbleText, durationMs));
             });
+        }
+
+        @Override
+        public com.aria.companion.protocol.PlanningCompanionId activeCompanion(SessionContext session) {
+            return ActiveCompanionRegistry.resolve(session);
         }
 
         @Override
