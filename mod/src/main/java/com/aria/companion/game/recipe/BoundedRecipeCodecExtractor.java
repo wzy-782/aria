@@ -13,6 +13,7 @@ import com.google.gson.JsonPrimitive;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -133,6 +134,34 @@ public final class BoundedRecipeCodecExtractor {
         boolean isCustomRecipe = recipe instanceof CustomRecipe;
         boolean isSpecial = RecipeFilterPolicy.safeIsSpecial(recipe);
 
+        return encodePreclassified(
+                recipe,
+                registriesOrNull,
+                cachedRegistryOps,
+                recipeId,
+                modNamespace,
+                recipeType,
+                isVanillaType,
+                serializerId,
+                isSpecial,
+                isCustomRecipe);
+    }
+
+    public static EncodedRecipeEnvelope encodePreclassified(
+            Recipe<?> recipe,
+            HolderLookup.Provider registriesOrNull,
+            DynamicOps<JsonElement> cachedRegistryOps,
+            String recipeId,
+            String modNamespace,
+            String recipeType,
+            boolean isVanillaType,
+            String serializerId,
+            boolean isSpecial,
+            boolean isCustomRecipe) {
+        if (recipe == null) {
+            return new EncodedRecipeEnvelope(
+                    "", "", "unknown", "unknown", false, false, false, false, null, false, "null_recipe");
+        }
         Object registryContextKey = registriesOrNull != null ? registriesOrNull : cachedRegistryOps;
         MemoKey memoKey = new MemoKey(recipe, registryContextKey, recipeId, serializerId);
         EncodedRecipeEnvelope memoized = MEMO_CACHE.get(memoKey);
@@ -149,8 +178,23 @@ public final class BoundedRecipeCodecExtractor {
             DataResult<JsonElement> result = Recipe.CODEC.encodeStart(ops, recipe);
             Optional<JsonElement> ok = result.result();
             if (ok.isPresent() && ok.get() instanceof JsonObject rawObj) {
-                boolean[] truncated = new boolean[1];
-                JsonObject bounded = boundJsonObject(rawObj, 0, truncated);
+                RecipeCaptureContext ctx = RecipeCaptureContext.current();
+                JsonObject bounded;
+                boolean wasTruncated;
+                if (isObjectWithinBounds(rawObj, 0)) {
+                    bounded = rawObj;
+                    wasTruncated = false;
+                    if (ctx != null) {
+                        ctx.recordBoundJsonZeroCopyHit();
+                    }
+                } else {
+                    boolean[] truncated = new boolean[1];
+                    bounded = boundJsonObject(rawObj, 0, truncated);
+                    wasTruncated = truncated[0];
+                    if (ctx != null) {
+                        ctx.recordBoundJsonDeepCopyCall();
+                    }
+                }
                 encoded = new EncodedRecipeEnvelope(
                         recipeId,
                         modNamespace,
@@ -161,7 +205,7 @@ public final class BoundedRecipeCodecExtractor {
                         isVanillaType,
                         true,
                         bounded,
-                        truncated[0],
+                        wasTruncated,
                         "");
             } else {
                 String errorMsg = result.error()
@@ -1088,7 +1132,18 @@ public final class BoundedRecipeCodecExtractor {
         }
 
         if (custom instanceof BlockTagIngredient blockTag) {
-            String tagId = ItemIdentity.normalizeTagId(blockTag.getTag().location().toString());
+            ResourceLocation tagLoc = blockTag.getTag().location();
+            String tagId = ItemIdentity.normalizeTagId(tagLoc.toString());
+            RecipeCaptureContext ctx = RecipeCaptureContext.current();
+            boolean cacheable = ctx != null && ctx.isTrustedDisplayNameMap(displayNameById);
+            if (cacheable) {
+                List<IngredientAlternative> cached = ctx.getRuntimeBlockTagAlts(tagLoc);
+                if (cached != null) {
+                    ctx.recordTagAlternativeCacheHit();
+                    return RecipeIngredientSpec.tag(slotIndex, tagId, cached, 1);
+                }
+                ctx.recordTagAlternativeRegistryScan();
+            }
             List<IngredientAlternative> alts = new ArrayList<>();
             Set<String> seen = new LinkedHashSet<>();
             try {
@@ -1113,7 +1168,11 @@ public final class BoundedRecipeCodecExtractor {
             } catch (Throwable ignored) {
                 // Keep empty alternatives if unbound.
             }
-            return RecipeIngredientSpec.tag(slotIndex, tagId, alts, 1);
+            List<IngredientAlternative> frozen = List.copyOf(alts);
+            if (cacheable) {
+                ctx.putRuntimeBlockTagAlts(tagLoc, frozen);
+            }
+            return RecipeIngredientSpec.tag(slotIndex, tagId, frozen, 1);
         }
 
         boolean isKnownSafeCustom = custom instanceof DataComponentIngredient
@@ -1203,7 +1262,7 @@ public final class BoundedRecipeCodecExtractor {
         String outName = resolveDisplayName(outId, result, registriesOrNull, displayNameById);
         Map<String, Object> components;
         try {
-            components = SnapshotCapture.summarizeStackComponentsForRecipe(result);
+            components = summarizeStackComponentsFast(result);
         } catch (Throwable ignored) {
             components = Map.of();
         }
@@ -1241,24 +1300,81 @@ public final class BoundedRecipeCodecExtractor {
         OPS_CACHE.clear();
     }
 
+    /**
+     * Fast path for recipe stack component extraction: skips allocating a default {@link ItemStack}
+     * inside {@link SnapshotCapture#summarizeStackComponentsForRecipe(ItemStack)} whenever the
+     * stack's component patch is empty (guaranteed identical to {@code new ItemStack(item)}).
+     */
+    public static Map<String, Object> summarizeStackComponentsFast(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            if (stack.isComponentsPatchEmpty()) {
+                RecipeCaptureContext ctx = RecipeCaptureContext.current();
+                if (ctx != null) {
+                    ctx.recordPlainStackFastPathHit();
+                }
+                return Map.of();
+            }
+        } catch (Throwable ignored) {
+            // Fall through defensively on exotic modded stacks.
+        }
+        return SnapshotCapture.summarizeStackComponentsForRecipe(stack);
+    }
+
     private static List<IngredientAlternative> resolveItemTagAlternatives(
             String normTag,
             HolderLookup.Provider registriesOrNull,
             Map<String, String> displayNameById) {
-        return resolveRegistryTagAlternatives(
+        if (registriesOrNull == null || normTag == null || normTag.isEmpty()) {
+            return List.of();
+        }
+        RecipeCaptureContext ctx = RecipeCaptureContext.current();
+        boolean cacheable = ctx != null
+                && registriesOrNull == ctx.registries()
+                && ctx.isTrustedDisplayNameMap(displayNameById);
+        if (cacheable) {
+            List<IngredientAlternative> cached = ctx.getJsonItemTagAlts(normTag);
+            if (cached != null) {
+                ctx.recordTagAlternativeCacheHit();
+                return cached;
+            }
+            ctx.recordTagAlternativeRegistryScan();
+        }
+        List<IngredientAlternative> resolved = resolveRegistryTagAlternatives(
                 normTag,
                 Registries.ITEM,
                 BuiltInRegistries.ITEM,
                 registriesOrNull,
                 item -> item,
                 displayNameById);
+        if (cacheable) {
+            ctx.putJsonItemTagAlts(normTag, resolved);
+        }
+        return resolved;
     }
 
     private static List<IngredientAlternative> resolveBlockTagAlternatives(
             String normTag,
             HolderLookup.Provider registriesOrNull,
             Map<String, String> displayNameById) {
-        return resolveRegistryTagAlternatives(
+        if (registriesOrNull == null || normTag == null || normTag.isEmpty()) {
+            return List.of();
+        }
+        RecipeCaptureContext ctx = RecipeCaptureContext.current();
+        boolean cacheable = ctx != null
+                && registriesOrNull == ctx.registries()
+                && ctx.isTrustedDisplayNameMap(displayNameById);
+        if (cacheable) {
+            List<IngredientAlternative> cached = ctx.getJsonBlockTagAlts(normTag);
+            if (cached != null) {
+                ctx.recordTagAlternativeCacheHit();
+                return cached;
+            }
+            ctx.recordTagAlternativeRegistryScan();
+        }
+        List<IngredientAlternative> resolved = resolveRegistryTagAlternatives(
                 normTag,
                 Registries.BLOCK,
                 BuiltInRegistries.BLOCK,
@@ -1268,6 +1384,10 @@ public final class BoundedRecipeCodecExtractor {
                     return item == Items.AIR ? null : item;
                 },
                 displayNameById);
+        if (cacheable) {
+            ctx.putJsonBlockTagAlts(normTag, resolved);
+        }
+        return resolved;
     }
 
     private static <T> List<IngredientAlternative> resolveRegistryTagAlternatives(
@@ -1346,6 +1466,17 @@ public final class BoundedRecipeCodecExtractor {
         if (tagKey == null) {
             return List.of();
         }
+        ResourceLocation tagLoc = tagKey.location();
+        RecipeCaptureContext ctx = RecipeCaptureContext.current();
+        boolean cacheable = ctx != null && tagLoc != null && ctx.isTrustedDisplayNameMap(displayNameById);
+        if (cacheable) {
+            List<IngredientAlternative> cached = ctx.getRuntimeItemTagAlts(tagLoc);
+            if (cached != null) {
+                ctx.recordTagAlternativeCacheHit();
+                return cached;
+            }
+            ctx.recordTagAlternativeRegistryScan();
+        }
         List<IngredientAlternative> out = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
         try {
@@ -1368,7 +1499,11 @@ public final class BoundedRecipeCodecExtractor {
         } catch (Throwable ignored) {
             // Keep empty alternatives when tag is unbound.
         }
-        return List.copyOf(out);
+        List<IngredientAlternative> frozen = List.copyOf(out);
+        if (cacheable) {
+            ctx.putRuntimeItemTagAlts(tagLoc, frozen);
+        }
+        return frozen;
     }
 
     private static List<IngredientAlternative> extractAlternativesFromIngredient(
@@ -1385,8 +1520,36 @@ public final class BoundedRecipeCodecExtractor {
         if (stacks == null || stacks.length == 0) {
             return List.of();
         }
-        List<IngredientAlternative> out = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
+        if (stacks.length == 1) {
+            ItemStack stack = stacks[0];
+            if (stack == null || stack.isEmpty() || isNeoForgeEmptyTagPlaceholder(stack)) {
+                return List.of();
+            }
+            ResourceLocation key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            if (key == null) {
+                return List.of();
+            }
+            String itemId = key.toString().toLowerCase(Locale.ROOT);
+            if ("minecraft:air".equals(itemId)) {
+                return List.of();
+            }
+            String displayName = resolveDisplayNameFromItem(stack.getItem(), stack, itemId, displayNameById);
+            Map<String, Object> reqComponents;
+            try {
+                reqComponents = summarizeStackComponentsFast(stack);
+            } catch (Throwable ignored) {
+                reqComponents = Map.of();
+            }
+            if (maxAlternatives <= 0) {
+                if (truncatedOut != null && truncatedOut.length > 0) {
+                    truncatedOut[0] = true;
+                }
+                return List.of();
+            }
+            return List.of(new IngredientAlternative(itemId, displayName, reqComponents));
+        }
+        List<IngredientAlternative> out = new ArrayList<>(Math.min(stacks.length, maxAlternatives));
+        Set<String> seen = new LinkedHashSet<>(Math.min(stacks.length, maxAlternatives) * 2);
         for (ItemStack stack : stacks) {
             if (stack == null || stack.isEmpty() || isNeoForgeEmptyTagPlaceholder(stack)) {
                 continue;
@@ -1402,11 +1565,11 @@ public final class BoundedRecipeCodecExtractor {
             String displayName = resolveDisplayNameFromItem(stack.getItem(), stack, itemId, displayNameById);
             Map<String, Object> reqComponents;
             try {
-                reqComponents = SnapshotCapture.summarizeStackComponentsForRecipe(stack);
+                reqComponents = summarizeStackComponentsFast(stack);
             } catch (Throwable ignored) {
                 reqComponents = Map.of();
             }
-            String dedupKey = itemId + "|" + reqComponents;
+            String dedupKey = reqComponents.isEmpty() ? itemId : (itemId + "|" + reqComponents);
             if (seen.add(dedupKey)) {
                 if (out.size() >= maxAlternatives) {
                     if (truncatedOut != null && truncatedOut.length > 0) {
@@ -1430,6 +1593,50 @@ public final class BoundedRecipeCodecExtractor {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static boolean isObjectWithinBounds(JsonObject obj, int depth) {
+        if (obj == null || depth >= MAX_JSON_DEPTH || obj.size() > MAX_COLLECTION_ELEMENTS) {
+            return false;
+        }
+        for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+            if (entry.getKey() == null) {
+                return false;
+            }
+            if (!isElementWithinBounds(entry.getValue(), depth + 1)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isElementWithinBounds(JsonElement el, int depth) {
+        if (el == null) {
+            return false;
+        }
+        if (el.isJsonNull() || el.isJsonPrimitive()) {
+            return true;
+        }
+        if (el.isJsonObject()) {
+            return isObjectWithinBounds(el.getAsJsonObject(), depth);
+        }
+        if (el.isJsonArray()) {
+            if (depth >= MAX_JSON_DEPTH) {
+                return false;
+            }
+            JsonArray arr = el.getAsJsonArray();
+            int size = arr.size();
+            if (size > MAX_COLLECTION_ELEMENTS) {
+                return false;
+            }
+            for (int i = 0; i < size; i++) {
+                if (!isElementWithinBounds(arr.get(i), depth + 1)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     private static JsonObject boundJsonObject(JsonObject obj, int depth, boolean[] truncated) {
@@ -1626,6 +1833,11 @@ public final class BoundedRecipeCodecExtractor {
         if (displayNameById != null) {
             String mapped = displayNameById.get(itemId);
             if (mapped != null && !mapped.isBlank()) {
+                RecipeCaptureContext ctx = RecipeCaptureContext.current();
+                if (ctx != null && ctx.isTrustedDisplayNameMap(displayNameById)) {
+                    ctx.recordTrustedDisplayNameFastHit();
+                    return mapped;
+                }
                 return SnapshotCapture.sanitizeUntrustedInline(mapped, 200);
             }
         }
@@ -1666,6 +1878,11 @@ public final class BoundedRecipeCodecExtractor {
         if (displayNameById != null) {
             String mapped = displayNameById.get(itemId);
             if (mapped != null && !mapped.isBlank()) {
+                RecipeCaptureContext ctx = RecipeCaptureContext.current();
+                if (ctx != null && ctx.isTrustedDisplayNameMap(displayNameById)) {
+                    ctx.recordTrustedDisplayNameFastHit();
+                    return mapped;
+                }
                 return SnapshotCapture.sanitizeUntrustedInline(mapped, 200);
             }
         }
@@ -1825,15 +2042,17 @@ public final class BoundedRecipeCodecExtractor {
     }
 
     private static final class MemoKey {
-        private final Recipe<?> recipe;
-        private final Object registryContext;
+        private final WeakReference<Recipe<?>> recipeRef;
+        private final boolean registryContextIsNull;
+        private final WeakReference<Object> registryContextRef;
         private final String recipeId;
         private final String serializerId;
         private final int hash;
 
         MemoKey(Recipe<?> recipe, Object registryContext, String recipeId, String serializerId) {
-            this.recipe = recipe;
-            this.registryContext = registryContext;
+            this.recipeRef = new WeakReference<>(recipe);
+            this.registryContextIsNull = registryContext == null;
+            this.registryContextRef = registryContext == null ? null : new WeakReference<>(registryContext);
             this.recipeId = recipeId;
             this.serializerId = serializerId;
             int h = System.identityHashCode(recipe);
@@ -1851,9 +2070,22 @@ public final class BoundedRecipeCodecExtractor {
             if (!(obj instanceof MemoKey other)) {
                 return false;
             }
-            return this.recipe == other.recipe
-                    && this.registryContext == other.registryContext
-                    && Objects.equals(this.recipeId, other.recipeId)
+            Recipe<?> r1 = this.recipeRef.get();
+            Recipe<?> r2 = other.recipeRef.get();
+            if (r1 == null || r1 != r2) {
+                return false;
+            }
+            if (this.registryContextIsNull != other.registryContextIsNull) {
+                return false;
+            }
+            if (!this.registryContextIsNull) {
+                Object c1 = this.registryContextRef.get();
+                Object c2 = other.registryContextRef.get();
+                if (c1 == null || c1 != c2) {
+                    return false;
+                }
+            }
+            return Objects.equals(this.recipeId, other.recipeId)
                     && Objects.equals(this.serializerId, other.serializerId);
         }
 

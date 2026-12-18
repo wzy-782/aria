@@ -1,0 +1,53 @@
+{
+  "schema_version": "h-benchmark-wave2-opt-index-v1",
+  "generated_at_utc": "2026-12-18T02:25:53.051450+00:00",
+  "step_id": "01_p0a_single_pass_capture",
+  "base_commit": "50ca4915a064ae6b47c52970953cfa0ef8d6304c",
+  "candidate_ref": "a8563c12+P0a(working-tree)",
+  "jar_sha256": "9fb3ee8b93b020e8312678bc459cdef4b0bc86a97948b22881ba443f2c2973a1",
+  "jar_size_bytes": 1448641,
+  "file_count": 8,
+  "total_bytes": 776311,
+  "files": [
+    {
+      "relative_path": "comparison.json",
+      "size_bytes": 342538,
+      "sha256": "5a33d9bf6689c723e395dc07df6116c17bfdb13641925cb5f511847603dc3a04"
+    },
+    {
+      "relative_path": "gametest/j3_gametest_metrics_run1.json",
+      "size_bytes": 6181,
+      "sha256": "094c724e3673fdff015919ae830ab9cb9e0709fd656fb15e740a86ff73710f62"
+    },
+    {
+      "relative_path": "gametest/j3_gametest_metrics_run2.json",
+      "size_bytes": 6182,
+      "sha256": "2127b564365b7793f7b3248a6d87cf7cc768a834d32998d28dcca72c14621cee"
+    },
+    {
+      "relative_path": "gametest/j3_gametest_metrics_run3.json",
+      "size_bytes": 6181,
+      "sha256": "62c807049cfc6e65cafe9f5e5fd81fbb16c22e3e78448262acbf6f57072d8404"
+    },
+    {
+      "relative_path": "gametest/probe_run1.json",
+      "size_bytes": 132150,
+      "sha256": "8a90fb92d9385dfb0d2073afea7aa11dae4491821d9a6459793fea385f62784b"
+    },
+    {
+      "relative_path": "gametest/probe_run2.json",
+      "size_bytes": 131915,
+      "sha256": "3ff33b044eb56fd8f314f8b9da8a2208c348aa98e4571929137ef9102ebcc550"
+    },
+    {
+      "relative_path": "gametest/probe_run3.json",
+      "size_bytes": 132109,
+      "sha256": "a60dd16a32ea56b905f43682d5cc74f8ce2e7d46b674e5799d7f70fe9dd17d90"
+    },
+    {
+      "relative_path": "summary.md",
+      "size_bytes": 19055,
+      "sha256": "ec87a856e338497f9a904907d4fa810f3d592393af513be129e65ab8788ec95e"
+    }
+  ]
+}

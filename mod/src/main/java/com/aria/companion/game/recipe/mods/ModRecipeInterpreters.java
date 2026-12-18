@@ -5,6 +5,7 @@ import com.aria.companion.game.recipe.BoundedRecipeCodecExtractor;
 import com.aria.companion.game.recipe.EncodedRecipeEnvelope;
 import com.aria.companion.game.recipe.InterpretedRecipeSchema;
 import com.aria.companion.game.recipe.ModRecipeSchemaInterpreter;
+import com.aria.companion.game.recipe.RecipeCaptureContext;
 import com.aria.companion.protocol.IngredientAlternative;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.RecipeIngredientSpec;
@@ -205,6 +206,16 @@ public final class ModRecipeInterpreters {
         if (tagLoc == null) {
             return List.of();
         }
+        RecipeCaptureContext ctx = RecipeCaptureContext.current();
+        boolean cacheable = ctx != null && safeComponents.isEmpty() && ctx.isTrustedDisplayNameMap(displayNameById);
+        if (cacheable) {
+            List<IngredientAlternative> cached = ctx.getFluidTagAlts(tagPath);
+            if (cached != null) {
+                ctx.recordTagAlternativeCacheHit();
+                return cached;
+            }
+            ctx.recordTagAlternativeRegistryScan();
+        }
         List<IngredientAlternative> out = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
         try {
@@ -227,7 +238,11 @@ public final class ModRecipeInterpreters {
         } catch (Throwable ignored) {
             // Unbound or absent fluid tags in isolated unit tests cleanly yield empty alternatives.
         }
-        return List.copyOf(out);
+        List<IngredientAlternative> frozen = List.copyOf(out);
+        if (cacheable) {
+            ctx.putFluidTagAlts(tagPath, frozen);
+        }
+        return frozen;
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -251,6 +266,18 @@ public final class ModRecipeInterpreters {
         ResourceLocation tagLoc = ResourceLocation.tryParse(tagPath);
         if (tagLoc == null) {
             return List.of();
+        }
+        RecipeCaptureContext ctx = RecipeCaptureContext.current();
+        boolean cacheable = ctx != null
+                && registriesOrNull == ctx.registries()
+                && ctx.isTrustedDisplayNameMap(displayNameById);
+        if (cacheable) {
+            List<IngredientAlternative> cached = ctx.getChemicalTagAlts(tagPath);
+            if (cached != null) {
+                ctx.recordTagAlternativeCacheHit();
+                return cached;
+            }
+            ctx.recordTagAlternativeRegistryScan();
         }
         List<IngredientAlternative> out = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
@@ -280,7 +307,11 @@ public final class ModRecipeInterpreters {
         } catch (Throwable ignored) {
             // Optional Mekanism chemical registry may be absent; keep tagId without failing.
         }
-        return List.copyOf(out);
+        List<IngredientAlternative> frozen = List.copyOf(out);
+        if (cacheable) {
+            ctx.putChemicalTagAlts(tagPath, frozen);
+        }
+        return frozen;
     }
 
     /**
@@ -740,11 +771,19 @@ public final class ModRecipeInterpreters {
             if (result == null || result.isEmpty()) {
                 return parsed;
             }
+            if (result.isComponentsPatchEmpty()) {
+                RecipeCaptureContext ctx = RecipeCaptureContext.current();
+                if (ctx != null) {
+                    ctx.recordPlainStackFastPathHit();
+                }
+                return parsed;
+            }
             ResourceLocation key = BuiltInRegistries.ITEM.getKey(result.getItem());
             if (key == null || !parsed.itemId().equals(key.toString().toLowerCase(Locale.ROOT))) {
                 return parsed;
             }
-            Map<String, Object> runtimeComponents = SnapshotCapture.summarizeStackComponentsForRecipe(result);
+            Map<String, Object> runtimeComponents =
+                    BoundedRecipeCodecExtractor.summarizeStackComponentsFast(result);
             if (runtimeComponents.isEmpty()) {
                 return parsed;
             }

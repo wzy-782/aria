@@ -3,8 +3,10 @@ package com.aria.companion.game;
 import com.aria.companion.game.recipe.BoundedRecipeCodecExtractor;
 import com.aria.companion.game.recipe.EncodedRecipeEnvelope;
 import com.aria.companion.game.recipe.InterpretedRecipeSchema;
+import com.aria.companion.game.recipe.RecipeCaptureContext;
 import com.aria.companion.game.recipe.RecipeFilterPolicy;
 import com.aria.companion.game.recipe.mods.ModRecipeInterpreters;
+import com.aria.companion.protocol.IngredientAlternative;
 import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.RecipeIngredientSpec;
@@ -26,6 +28,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -66,6 +70,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.SingleItemRecipe;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
@@ -84,10 +89,49 @@ public final class RuntimeRegistryAndRecipeCapture {
     private static final int MAX_TOOLTIP_LINES = 4;
     private static final int MAX_DESCRIPTION_CHARS = 240;
     private static final int MAX_EXACT_ALTERNATIVES = 4096;
-    private static final int MAX_CACHED_RECIPE_RECORDS = 8192;
-    private static final Map<Integer, List<CachedRecipeEntry>> RECIPE_RECORD_CACHE = new HashMap<>();
+    private static final int MAX_CACHED_RECIPE_RECORDS = 32768;
+    private static final Map<Integer, List<CachedRecipeEntry>> RECIPE_RECORD_CACHE = new LinkedHashMap<>();
+    private static final Object ITEM_CACHE_LOCK = new Object();
+    private static SortedItemsCache sortedItemsCache;
+    private static ItemMetaCache itemMetaCache;
+    private static volatile RecipeCaptureContext.CaptureWorkStats lastCaptureWorkStats =
+            RecipeCaptureContext.CaptureWorkStats.EMPTY;
+
+    private static final ClassValue<ModdedRecipeClassProbe> MODDED_RECIPE_PROBES = new ClassValue<>() {
+        @Override
+        protected ModdedRecipeClassProbe computeValue(Class<?> type) {
+            return new ModdedRecipeClassProbe(
+                    findNoArgMethod(type, "getFluidIngredients"),
+                    findNoArgMethod(type, "getFluidResults"),
+                    findNoArgMethod(type, "getRequiredHeat"),
+                    findNoArgMethod(type, "getTool") != null,
+                    findNoArgMethod(type, "getRollableResults"));
+        }
+    };
+
+    private static final ClassValue<Optional<Method>> CHANCE_METHOD_CACHE = new ClassValue<>() {
+        @Override
+        protected Optional<Method> computeValue(Class<?> type) {
+            return Optional.ofNullable(findNoArgMethod(type, "getChance"));
+        }
+    };
 
     private RuntimeRegistryAndRecipeCapture() {}
+
+    /**
+     * Returns deterministic work-counting statistics from the most recent {@link #captureFrom}
+     * invocation (for regression testing without wall-clock assertions).
+     */
+    public static RecipeCaptureContext.CaptureWorkStats lastCaptureWorkStats() {
+        return lastCaptureWorkStats;
+    }
+
+    static void clearItemMetadataCacheForTesting() {
+        synchronized (ITEM_CACHE_LOCK) {
+            sortedItemsCache = null;
+            itemMetaCache = null;
+        }
+    }
 
     public static RuntimeKnowledgeCapture captureOnServerThread(MinecraftServer server, long generation) {
         Objects.requireNonNull(server, "server");
@@ -116,29 +160,40 @@ public final class RuntimeRegistryAndRecipeCapture {
 
         // 1. Capture registered items + tags + tagToItemIds deterministically.
         Map<String, TreeSet<String>> tagToItemIdsMutable = new TreeMap<>();
-        Map<String, String> displayNameById = new LinkedHashMap<>();
-        List<ItemIdentity> registeredItems = captureRegisteredItems(
-                registries, tagToItemIdsMutable, displayNameById, unknownReasons);
+        Map<String, String> displayNameById = new LinkedHashMap<>(Math.max(16, BuiltInRegistries.ITEM.size() * 2));
+        RecipeCaptureContext captureCtx = new RecipeCaptureContext(registries, displayNameById);
+        List<ItemIdentity> registeredItems;
+        Map<String, List<String>> tagToItemIds;
+        List<RecipeRecord> loadedRecipes;
+        try (RecipeCaptureContext.Scope ignoredScope = captureCtx.enter()) {
+            registeredItems = captureRegisteredItems(
+                    registries, tagToItemIdsMutable, displayNameById, unknownReasons, captureCtx);
 
-        Map<String, List<String>> tagToItemIds = new LinkedHashMap<>(tagToItemIdsMutable.size());
-        for (Map.Entry<String, TreeSet<String>> entry : tagToItemIdsMutable.entrySet()) {
-            tagToItemIds.put(entry.getKey(), List.copyOf(entry.getValue()));
+            tagToItemIds = new LinkedHashMap<>(tagToItemIdsMutable.size() * 2);
+            for (Map.Entry<String, TreeSet<String>> entry : tagToItemIdsMutable.entrySet()) {
+                tagToItemIds.put(entry.getKey(), List.copyOf(entry.getValue()));
+            }
+
+            // 2. Inspect datapack/mod pack provenance for active recipe JSON resources.
+            Map<ResourceLocation, RecipePackProvenance> provenanceMap =
+                    inspectRecipeProvenance(resourceManager, captureCtx);
+
+            // 3. Extract all loaded recipes from RecipeManager (already reflects datapack removals/replacements).
+            long contextFingerprint =
+                    computeContextFingerprint(tagToItemIdsMutable, registeredItems.size(), registries);
+            loadedRecipes = extractAllRecipeRecords(
+                    recipeManager,
+                    registries,
+                    provenanceMap,
+                    displayNameById,
+                    contextFingerprint,
+                    unsupportedCategories,
+                    unknownReasons,
+                    null,
+                    captureCtx);
+        } finally {
+            lastCaptureWorkStats = captureCtx.snapshotStats();
         }
-
-        // 2. Inspect datapack/mod pack provenance for active recipe JSON resources.
-        Map<ResourceLocation, RecipePackProvenance> provenanceMap = inspectRecipeProvenance(resourceManager);
-
-        // 3. Extract all loaded recipes from RecipeManager (already reflects datapack removals/replacements).
-        long contextFingerprint = computeContextFingerprint(tagToItemIdsMutable, registeredItems.size(), registries);
-        List<RecipeRecord> loadedRecipes = extractAllRecipeRecords(
-                recipeManager,
-                registries,
-                provenanceMap,
-                displayNameById,
-                contextFingerprint,
-                unsupportedCategories,
-                unknownReasons,
-                null);
 
         boolean complete = unknownReasons.isEmpty();
         return new RuntimeKnowledgeCapture(
@@ -153,18 +208,18 @@ public final class RuntimeRegistryAndRecipeCapture {
                 installedMods);
     }
 
-    private static List<ItemIdentity> captureRegisteredItems(
-            HolderLookup.Provider registries,
-            Map<String, TreeSet<String>> tagToItemIdsMutable,
-            Map<String, String> displayNameById,
-            List<String> unknownReasons) {
+    private static SortedItemsCache getOrBuildSortedItemsCache() {
+        int currentSize = BuiltInRegistries.ITEM.size();
+        synchronized (ITEM_CACHE_LOCK) {
+            if (sortedItemsCache != null && sortedItemsCache.registrySize() == currentSize) {
+                return sortedItemsCache;
+            }
+        }
         List<ResourceLocation> sortedKeys = new ArrayList<>(BuiltInRegistries.ITEM.keySet());
         sortedKeys.sort(Comparator.comparing(ResourceLocation::toString));
 
-        Item.TooltipContext tooltipContext =
-                registries != null ? Item.TooltipContext.of(registries) : Item.TooltipContext.EMPTY;
-        List<ItemIdentity> items = new ArrayList<>(sortedKeys.size());
-
+        List<SortedItemEntry> entries = new ArrayList<>(sortedKeys.size());
+        IdentityHashMap<Item, String> itemToId = new IdentityHashMap<>(Math.max(16, sortedKeys.size()));
         for (ResourceLocation key : sortedKeys) {
             if (key == null) {
                 continue;
@@ -172,56 +227,90 @@ public final class RuntimeRegistryAndRecipeCapture {
             String itemId = key.toString().toLowerCase(Locale.ROOT);
             String namespace = key.getNamespace().toLowerCase(Locale.ROOT);
             String path = key.getPath().toLowerCase(Locale.ROOT);
-
-            Item item;
+            Item item = null;
+            boolean lookupFailed = false;
             try {
                 item = BuiltInRegistries.ITEM.get(key);
             } catch (Throwable ex) {
-                unknownReasons.add("item_lookup_error:" + itemId);
-                items.add(new ItemIdentity(itemId, namespace, path, itemId, "", List.of(), true));
-                displayNameById.put(itemId, itemId);
+                lookupFailed = true;
+            }
+            entries.add(new SortedItemEntry(key, item, itemId, namespace, path, lookupFailed));
+            if (item != null && !lookupFailed) {
+                itemToId.put(item, itemId);
+            }
+        }
+        SortedItemsCache built = new SortedItemsCache(currentSize, List.copyOf(entries), itemToId);
+        synchronized (ITEM_CACHE_LOCK) {
+            sortedItemsCache = built;
+        }
+        return built;
+    }
+
+    private static IdentityHashMap<Item, BaseItemMeta> getOrBuildItemMetaCache(
+            SortedItemsCache sorted,
+            HolderLookup.Provider registries,
+            boolean dedicatedServer,
+            RecipeCaptureContext ctx) {
+        boolean nullRegistries = registries == null;
+        synchronized (ITEM_CACHE_LOCK) {
+            if (itemMetaCache != null
+                    && itemMetaCache.dedicatedServer() == dedicatedServer
+                    && itemMetaCache.registrySize() == sorted.registrySize()
+                    && itemMetaCache.nullRegistries() == nullRegistries
+                    && (nullRegistries || itemMetaCache.registriesRef().get() == registries)) {
+                return itemMetaCache.byItem();
+            }
+        }
+        Item.TooltipContext tooltipContext =
+                registries != null ? Item.TooltipContext.of(registries) : Item.TooltipContext.EMPTY;
+        IdentityHashMap<Item, BaseItemMeta> byItem = new IdentityHashMap<>(Math.max(16, sorted.entries().size()));
+        List<Component> reusableHoverLines = new ArrayList<>(8);
+
+        for (SortedItemEntry entry : sorted.entries()) {
+            if (entry.lookupFailed() || entry.item() == null) {
                 continue;
             }
-
-            Set<String> itemTags = new TreeSet<>();
-            try {
-                Optional<Holder.Reference<Item>> holderOpt = BuiltInRegistries.ITEM.getHolder(key);
-                if (holderOpt.isPresent()) {
-                    holderOpt.get().tags().forEach(tagKey -> {
-                        String norm = ItemIdentity.normalizeTagId(tagKey.location().toString());
-                        if (!norm.isEmpty()) {
-                            itemTags.add(norm);
-                            tagToItemIdsMutable.computeIfAbsent(norm, ignored -> new TreeSet<>()).add(itemId);
-                        }
-                    });
-                }
-            } catch (Throwable ignored) {
-                // Keep item entry even if a registry holder tag lookup fails in partial test setups.
-            }
-
+            Item item = entry.item();
             ItemStack defaultStack = ItemStack.EMPTY;
             try {
                 defaultStack = new ItemStack(item);
             } catch (Throwable ignored) {
                 // Some special items may fail default stack creation outside full world init.
             }
-
-            String displayName = extractSafeDisplayName(item, defaultStack, itemId);
+            String displayName = extractSafeDisplayName(item, defaultStack, entry.itemId());
             String description = extractSafeItemDescription(
-                    item, defaultStack, namespace, displayName, tooltipContext);
-            displayNameById.put(itemId, displayName);
-            items.add(new ItemIdentity(
-                    itemId,
-                    namespace,
-                    path,
-                    displayName,
-                    description,
-                    List.copyOf(itemTags),
-                    true));
+                    item, defaultStack, entry.namespace(), displayName, tooltipContext, dedicatedServer, reusableHoverLines);
+            byItem.put(item, new BaseItemMeta(displayName, description));
+            if (ctx != null) {
+                ctx.recordItemMetaCacheMiss();
+            }
         }
 
-        // Also sweep BuiltInRegistries.ITEM.getTags() to ensure all bound tag sets (including empty tags)
-        // are represented in tagToItemIds deterministically.
+        ItemMetaCache built = new ItemMetaCache(
+                nullRegistries,
+                nullRegistries ? null : new WeakReference<>(registries),
+                dedicatedServer,
+                sorted.registrySize(),
+                byItem);
+        synchronized (ITEM_CACHE_LOCK) {
+            itemMetaCache = built;
+        }
+        return byItem;
+    }
+
+    private static List<ItemIdentity> captureRegisteredItems(
+            HolderLookup.Provider registries,
+            Map<String, TreeSet<String>> tagToItemIdsMutable,
+            Map<String, String> displayNameById,
+            List<String> unknownReasons,
+            RecipeCaptureContext ctx) {
+        SortedItemsCache sorted = getOrBuildSortedItemsCache();
+        List<SortedItemEntry> entries = sorted.entries();
+        IdentityHashMap<Item, String> itemToId = sorted.itemToId();
+        boolean dedicatedServer = isDedicatedServerDist();
+
+        // 1. Freshly sweep live BuiltInRegistries.ITEM.getTags() on EVERY capture (never cached across reloads).
+        boolean sawRegistryTags = false;
         try {
             BuiltInRegistries.ITEM.getTags().forEach((Pair<TagKey<Item>, HolderSet.Named<Item>> pair) -> {
                 String normTag = ItemIdentity.normalizeTagId(pair.getFirst().location().toString());
@@ -230,11 +319,104 @@ public final class RuntimeRegistryAndRecipeCapture {
                 }
                 TreeSet<String> members = tagToItemIdsMutable.computeIfAbsent(normTag, ignored -> new TreeSet<>());
                 for (Holder<Item> member : pair.getSecond()) {
-                    member.unwrapKey().ifPresent(rk -> members.add(rk.location().toString().toLowerCase(Locale.ROOT)));
+                    String fastId = null;
+                    try {
+                        fastId = itemToId.get(member.value());
+                    } catch (Throwable ignored) {
+                        fastId = null;
+                    }
+                    if (fastId != null) {
+                        members.add(fastId);
+                    } else {
+                        member.unwrapKey().ifPresent(rk -> members.add(rk.location().toString().toLowerCase(Locale.ROOT)));
+                    }
                 }
             });
+            sawRegistryTags = !tagToItemIdsMutable.isEmpty();
         } catch (Throwable ignored) {
-            // Safe fallback when tags are unbound in minimal unit tests.
+            sawRegistryTags = false;
+        }
+
+        // Build per-item sorted tag lists directly from the already-sorted TreeMap tagToItemIdsMutable.
+        Map<String, List<String>> itemTagsByItemId = sawRegistryTags
+                ? new HashMap<>(Math.max(16, entries.size() * 2))
+                : null;
+        if (sawRegistryTags) {
+            for (Map.Entry<String, TreeSet<String>> tagEntry : tagToItemIdsMutable.entrySet()) {
+                String normTag = tagEntry.getKey();
+                for (String memberId : tagEntry.getValue()) {
+                    itemTagsByItemId.computeIfAbsent(memberId, ignored -> new ArrayList<>(4)).add(normTag);
+                }
+            }
+        }
+
+        // 2. Reuse immutable base (displayName, description) keyed by (Item, registries, dist); live tags are always fresh.
+        boolean cacheWasWarm = false;
+        synchronized (ITEM_CACHE_LOCK) {
+            cacheWasWarm = itemMetaCache != null
+                    && itemMetaCache.dedicatedServer() == dedicatedServer
+                    && itemMetaCache.registrySize() == sorted.registrySize()
+                    && itemMetaCache.nullRegistries() == (registries == null)
+                    && (registries == null || itemMetaCache.registriesRef().get() == registries);
+        }
+        IdentityHashMap<Item, BaseItemMeta> metaByItem =
+                getOrBuildItemMetaCache(sorted, registries, dedicatedServer, ctx);
+
+        List<ItemIdentity> items = new ArrayList<>(entries.size());
+        for (SortedItemEntry entry : entries) {
+            String itemId = entry.itemId();
+            if (entry.lookupFailed() || entry.item() == null) {
+                unknownReasons.add("item_lookup_error:" + itemId);
+                items.add(new ItemIdentity(itemId, entry.namespace(), entry.path(), itemId, "", List.of(), true));
+                displayNameById.put(itemId, itemId);
+                continue;
+            }
+
+            List<String> itemTagsList;
+            if (sawRegistryTags) {
+                List<String> rawTags = itemTagsByItemId.get(itemId);
+                itemTagsList = (rawTags == null || rawTags.isEmpty()) ? List.of() : List.copyOf(rawTags);
+            } else {
+                Set<String> itemTags = new TreeSet<>();
+                try {
+                    Optional<Holder.Reference<Item>> holderOpt = BuiltInRegistries.ITEM.getHolder(entry.key());
+                    if (holderOpt.isPresent()) {
+                        holderOpt.get().tags().forEach(tagKey -> {
+                            String norm = ItemIdentity.normalizeTagId(tagKey.location().toString());
+                            if (!norm.isEmpty()) {
+                                itemTags.add(norm);
+                                tagToItemIdsMutable.computeIfAbsent(norm, ignored -> new TreeSet<>()).add(itemId);
+                            }
+                        });
+                    }
+                } catch (Throwable ignored) {
+                    // Keep item entry even if a registry holder tag lookup fails in partial test setups.
+                }
+                itemTagsList = itemTags.isEmpty() ? List.of() : List.copyOf(itemTags);
+            }
+
+            BaseItemMeta meta = metaByItem.get(entry.item());
+            String displayName;
+            String description;
+            if (meta != null) {
+                displayName = meta.displayName();
+                description = meta.description();
+                if (cacheWasWarm && ctx != null) {
+                    ctx.recordItemMetaCacheHit();
+                }
+            } else {
+                displayName = itemId;
+                description = "";
+            }
+            displayNameById.put(itemId, displayName);
+            items.add(new ItemIdentity(
+                    itemId,
+                    entry.namespace(),
+                    entry.path(),
+                    displayName,
+                    description,
+                    itemTagsList,
+                    true));
         }
 
         return items;
@@ -267,31 +449,40 @@ public final class RuntimeRegistryAndRecipeCapture {
             ItemStack stack,
             String itemNamespace,
             String displayName,
-            Item.TooltipContext tooltipContext) {
+            Item.TooltipContext tooltipContext,
+            boolean dedicatedServer,
+            List<Component> reusableHoverLines) {
         if (item == null || stack == null || stack.isEmpty()) {
             return "";
         }
-        List<String> fragments = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
+        List<String> fragments = null;
+        Set<String> seen = null;
 
         // 1. Common-safe Item.appendHoverText (never invokes client-only ItemTooltipEvent or net.minecraft.client.*).
         // On Dist.DEDICATED_SERVER, third-party mod items (e.g., Create/Apotheosis) may reference
         // client-only LocalPlayer inside appendHoverText, triggering RuntimeDistCleaner ERROR logs;
         // preserve appendHoverText for vanilla ("minecraft") items and always extract DataComponents below.
-        if (shouldInvokeAppendHoverText(itemNamespace, isDedicatedServerDist())) {
+        if (shouldInvokeAppendHoverText(itemNamespace, dedicatedServer)) {
             try {
-                List<Component> hoverLines = new ArrayList<>();
-                item.appendHoverText(stack, tooltipContext, hoverLines, TooltipFlag.NORMAL);
-                for (Component line : hoverLines) {
-                    if (fragments.size() >= MAX_TOOLTIP_LINES) {
+                reusableHoverLines.clear();
+                item.appendHoverText(stack, tooltipContext, reusableHoverLines, TooltipFlag.NORMAL);
+                for (int i = 0; i < reusableHoverLines.size(); i++) {
+                    if (fragments != null && fragments.size() >= MAX_TOOLTIP_LINES) {
                         break;
                     }
+                    Component line = reusableHoverLines.get(i);
                     if (line == null) {
                         continue;
                     }
                     String clean = SnapshotCapture.sanitizeUntrustedInline(line.getString(), 120);
-                    if (!clean.isEmpty() && !clean.equals(displayName) && seen.add(clean)) {
-                        fragments.add(clean);
+                    if (!clean.isEmpty() && !clean.equals(displayName)) {
+                        if (seen == null) {
+                            seen = new LinkedHashSet<>(4);
+                            fragments = new ArrayList<>(4);
+                        }
+                        if (seen.add(clean)) {
+                            fragments.add(clean);
+                        }
                     }
                 }
             } catch (Throwable ignored) {
@@ -304,12 +495,18 @@ public final class RuntimeRegistryAndRecipeCapture {
             ItemLore lore = stack.get(DataComponents.LORE);
             if (lore != null && !lore.lines().isEmpty()) {
                 for (Component line : lore.lines()) {
-                    if (fragments.size() >= MAX_TOOLTIP_LINES) {
+                    if (fragments != null && fragments.size() >= MAX_TOOLTIP_LINES) {
                         break;
                     }
                     String clean = SnapshotCapture.sanitizeUntrustedInline(line.getString(), 120);
-                    if (!clean.isEmpty() && !clean.equals(displayName) && seen.add(clean)) {
-                        fragments.add(clean);
+                    if (!clean.isEmpty() && !clean.equals(displayName)) {
+                        if (seen == null) {
+                            seen = new LinkedHashSet<>(4);
+                            fragments = new ArrayList<>(4);
+                        }
+                        if (seen.add(clean)) {
+                            fragments.add(clean);
+                        }
                     }
                 }
             }
@@ -318,13 +515,16 @@ public final class RuntimeRegistryAndRecipeCapture {
         }
 
         // 3. Common-safe food / durability hints if no explicit tooltip lines exist.
-        if (fragments.isEmpty()) {
+        if (fragments == null || fragments.isEmpty()) {
             try {
                 FoodProperties food = stack.getFoodProperties(null);
                 if (food == null) {
                     food = stack.get(DataComponents.FOOD);
                 }
                 if (food != null) {
+                    if (fragments == null) {
+                        fragments = new ArrayList<>(2);
+                    }
                     fragments.add(String.format(
                             Locale.ROOT,
                             "food: nutrition=%d, saturation=%.1f",
@@ -336,6 +536,9 @@ public final class RuntimeRegistryAndRecipeCapture {
             }
             try {
                 if (stack.isDamageableItem() && stack.getMaxDamage() > 0) {
+                    if (fragments == null) {
+                        fragments = new ArrayList<>(2);
+                    }
                     fragments.add("durability=" + stack.getMaxDamage());
                 }
             } catch (Throwable ignored) {
@@ -343,7 +546,7 @@ public final class RuntimeRegistryAndRecipeCapture {
             }
         }
 
-        if (fragments.isEmpty()) {
+        if (fragments == null || fragments.isEmpty()) {
             return "";
         }
         return SnapshotCapture.truncate(String.join("; ", fragments), MAX_DESCRIPTION_CHARS);
@@ -362,25 +565,148 @@ public final class RuntimeRegistryAndRecipeCapture {
     }
 
     static Map<ResourceLocation, RecipePackProvenance> inspectRecipeProvenance(ResourceManager resourceManager) {
+        return inspectRecipeProvenance(resourceManager, RecipeCaptureContext.current());
+    }
+
+    private static Map<ResourceLocation, RecipePackProvenance> inspectRecipeProvenance(
+            ResourceManager resourceManager, RecipeCaptureContext ctx) {
         if (resourceManager == null) {
             return Map.of();
         }
-        Map<ResourceLocation, RecipePackProvenance> out = new LinkedHashMap<>();
         try {
             FileToIdConverter converter = FileToIdConverter.json("recipe");
             Map<ResourceLocation, List<Resource>> stacks = converter.listMatchingResourceStacks(resourceManager);
+            if (stacks.isEmpty()) {
+                return Map.of();
+            }
+            Map<ResourceLocation, RecipePackProvenance> out =
+                    new HashMap<>(Math.max(16, (int) (stacks.size() / 0.75f) + 1));
+            IdentityHashMap<PackResources, CachedPackMeta> packCache = new IdentityHashMap<>(32);
             for (Map.Entry<ResourceLocation, List<Resource>> entry : stacks.entrySet()) {
                 List<Resource> stack = entry.getValue();
                 if (stack == null || stack.isEmpty()) {
                     continue;
                 }
                 ResourceLocation recipeId = converter.fileToId(entry.getKey());
-                out.put(recipeId, classifyResourceStack(recipeId, stack, true));
+                out.put(recipeId, classifyResourceStackCached(recipeId, stack, true, packCache, ctx));
             }
+            return out;
         } catch (Throwable ignored) {
             // Fall back cleanly if ResourceManager is minimal or throws.
+            return Map.of();
         }
-        return out;
+    }
+
+    private static CachedPackMeta resolvePackMeta(
+            Resource resource, IdentityHashMap<PackResources, CachedPackMeta> packCache, RecipeCaptureContext ctx) {
+        if (resource == null) {
+            return CachedPackMeta.FALLBACK;
+        }
+        PackResources pack;
+        try {
+            pack = resource.source();
+        } catch (Throwable ignored) {
+            pack = null;
+        }
+        if (pack == null) {
+            return CachedPackMeta.FALLBACK;
+        }
+        CachedPackMeta cached = packCache.get(pack);
+        if (cached != null) {
+            return cached;
+        }
+        boolean isVanilla = isVanillaBuiltinResource(resource);
+        boolean isExternalDatapack = isExternalDatapackResource(resource);
+        String sourceNormal;
+        String sourceModified;
+        if (isVanilla) {
+            sourceNormal = "vanilla";
+            sourceModified = "vanilla";
+        } else {
+            String packId;
+            try {
+                packId = resource.sourcePackId();
+            } catch (Throwable ignored) {
+                packId = null;
+            }
+            if (isExternalDatapack) {
+                String clean = SnapshotCapture.sanitizeUntrustedInline(packId, 80);
+                if (ctx != null) {
+                    ctx.recordProvenanceUniquePackSanitized();
+                }
+                sourceNormal = "datapack:" + clean;
+                sourceModified = sourceNormal;
+            } else if (packId != null && packId.startsWith("mod/")) {
+                String clean = SnapshotCapture.sanitizeUntrustedInline(packId, 80);
+                if (ctx != null) {
+                    ctx.recordProvenanceUniquePackSanitized();
+                }
+                sourceNormal = "mod:" + clean;
+                sourceModified = "mod_override:" + clean;
+            } else if (packId != null && !packId.isBlank()) {
+                String clean = SnapshotCapture.sanitizeUntrustedInline(packId, 80);
+                if (ctx != null) {
+                    ctx.recordProvenanceUniquePackSanitized();
+                }
+                sourceNormal = "pack:" + clean;
+                sourceModified = sourceNormal;
+            } else {
+                sourceNormal = "minecraft_recipe_manager";
+                sourceModified = "minecraft_recipe_manager";
+            }
+        }
+        CachedPackMeta built = new CachedPackMeta(
+                isVanilla,
+                isExternalDatapack,
+                new RecipePackProvenance(false, false, sourceNormal),
+                new RecipePackProvenance(true, false, sourceModified),
+                new RecipePackProvenance(true, true, sourceModified));
+        packCache.put(pack, built);
+        return built;
+    }
+
+    private static RecipePackProvenance classifyResourceStackCached(
+            ResourceLocation recipeId,
+            List<Resource> stack,
+            boolean ascendingPriority,
+            IdentityHashMap<PackResources, CachedPackMeta> packCache,
+            RecipeCaptureContext ctx) {
+        if (stack == null || stack.isEmpty()) {
+            return RecipePackProvenance.RUNTIME_FALLBACK;
+        }
+        int size = stack.size();
+        Resource winning = ascendingPriority ? stack.get(size - 1) : stack.get(0);
+        CachedPackMeta winningMeta = resolvePackMeta(winning, packCache, ctx);
+        boolean winningIsVanilla = winningMeta.isVanilla();
+        boolean winningIsDatapack = winningMeta.isExternalDatapack();
+        boolean overridden = size > 1;
+        boolean hasVanillaBase = winningIsVanilla;
+        if (!hasVanillaBase && overridden) {
+            for (int i = 0; i < size; i++) {
+                if (resolvePackMeta(stack.get(i), packCache, ctx).isVanilla()) {
+                    hasVanillaBase = true;
+                    break;
+                }
+            }
+        }
+        boolean inMinecraftNamespace = recipeId != null && "minecraft".equals(recipeId.getNamespace());
+
+        boolean datapackModifiedOrAdded = winningIsDatapack
+                || (overridden && !winningIsVanilla)
+                || (inMinecraftNamespace && !winningIsVanilla);
+        boolean overridesVanilla = (hasVanillaBase && !winningIsVanilla)
+                || (inMinecraftNamespace && !winningIsVanilla && overridden);
+
+        if (!datapackModifiedOrAdded && !overridesVanilla) {
+            return winningMeta.normalProv();
+        }
+        if (datapackModifiedOrAdded && !overridesVanilla) {
+            return winningMeta.modifiedProv();
+        }
+        if (datapackModifiedOrAdded && overridesVanilla) {
+            return winningMeta.overrideVanillaProv();
+        }
+        return new RecipePackProvenance(false, true, winningMeta.normalProv().source());
     }
 
     /**
@@ -501,48 +827,77 @@ public final class RuntimeRegistryAndRecipeCapture {
             long contextFingerprint,
             Set<String> unsupportedCategories,
             List<String> unknownReasons,
-            List<ExtractedHolderRecord> holderRecordsOut) {
-        List<RecipeRecord> loadedRecipes = new ArrayList<>();
+            List<ExtractedHolderRecord> holderRecordsOut,
+            RecipeCaptureContext ctx) {
         if (recipeManager == null) {
             unknownReasons.add("recipe_manager_unavailable");
-            return loadedRecipes;
+            return new ArrayList<>();
         }
         Collection<RecipeHolder<?>> rawHolders;
         try {
             rawHolders = recipeManager.getRecipes();
         } catch (Throwable ex) {
             unknownReasons.add("recipe_manager_read_error:" + safeReason(ex));
-            return loadedRecipes;
+            return new ArrayList<>();
         }
-        List<RecipeHolder<?>> sortedHolders = new ArrayList<>(rawHolders);
-        sortedHolders.sort(Comparator.comparing(h -> h.id().toString()));
-
-        DynamicOps<JsonElement> cachedRegistryOps = null;
-        try {
-            cachedRegistryOps = registries != null
-                    ? RegistryOps.create(JsonOps.INSTANCE, registries)
-                    : JsonOps.INSTANCE;
-        } catch (Throwable ignored) {
-            cachedRegistryOps = JsonOps.INSTANCE;
-        }
-
-        for (RecipeHolder<?> holder : sortedHolders) {
+        List<HolderWithId> sortedHolders = new ArrayList<>(rawHolders.size());
+        for (RecipeHolder<?> holder : rawHolders) {
             if (holder == null || holder.id() == null || holder.value() == null) {
                 continue;
             }
+            String rawIdStr = holder.id().toString();
+            String recipeId = rawIdStr.toLowerCase(Locale.ROOT);
+            sortedHolders.add(new HolderWithId(holder, rawIdStr, recipeId));
+        }
+        sortedHolders.sort(Comparator.comparing(HolderWithId::rawIdStr));
+
+        int total = sortedHolders.size();
+        List<RecipeRecord> loadedRecipes = new ArrayList<>(total);
+        RecipePackProvenance[] provenances = new RecipePackProvenance[total];
+        RecipeRecord[] cachedRecords = new RecipeRecord[total];
+        boolean anyMiss = false;
+        synchronized (RECIPE_RECORD_CACHE) {
+            boolean cacheNonEmpty = !RECIPE_RECORD_CACHE.isEmpty();
+            for (int i = 0; i < total; i++) {
+                HolderWithId hwi = sortedHolders.get(i);
+                RecipePackProvenance prov =
+                        provenanceMap.getOrDefault(hwi.holder().id(), RecipePackProvenance.RUNTIME_FALLBACK);
+                provenances[i] = prov;
+                if (cacheNonEmpty) {
+                    RecipeRecord hit = lookupCachedRecipeRecordLocked(
+                            hwi.holder().value(), hwi.recipeId(), prov, registries, contextFingerprint);
+                    if (hit != null) {
+                        cachedRecords[i] = hit;
+                        continue;
+                    }
+                }
+                anyMiss = true;
+            }
+        }
+
+        DynamicOps<JsonElement> cachedRegistryOps = anyMiss
+                ? BoundedRecipeCodecExtractor.createRegistryJsonOps(registries)
+                : JsonOps.INSTANCE;
+
+        List<PendingCacheStore> pendingStores = anyMiss ? new ArrayList<>(total) : null;
+
+        for (int i = 0; i < total; i++) {
+            HolderWithId hwi = sortedHolders.get(i);
+            RecipeHolder<?> holder = hwi.holder();
             ResourceLocation id = holder.id();
-            String recipeId = id.toString().toLowerCase(Locale.ROOT);
-            RecipePackProvenance prov = provenanceMap.getOrDefault(id, RecipePackProvenance.RUNTIME_FALLBACK);
+            String recipeId = hwi.recipeId();
+            RecipePackProvenance prov = provenances[i];
             Recipe<?> recipe = holder.value();
             try {
-                RecipeRecord record = lookupCachedRecipeRecord(
-                        recipe, recipeId, prov, registries, contextFingerprint);
+                RecipeRecord record = cachedRecords[i];
                 if (record == null) {
                     record = extractRecipeRecord(
-                            holder, registries, cachedRegistryOps, prov, displayNameById);
-                    storeCachedRecipeRecord(recipe, recipeId, prov, registries, contextFingerprint, record);
+                            holder, recipeId, registries, cachedRegistryOps, prov, displayNameById, ctx);
+                    pendingStores.add(new PendingCacheStore(recipe, recipeId, prov, record));
                 }
-                unsupportedCategories.addAll(record.unsupportedMechanics());
+                if (!record.unsupportedMechanics().isEmpty()) {
+                    unsupportedCategories.addAll(record.unsupportedMechanics());
+                }
                 loadedRecipes.add(record);
                 if (holderRecordsOut != null) {
                     holderRecordsOut.add(new ExtractedHolderRecord(holder, record));
@@ -551,7 +906,7 @@ public final class RuntimeRegistryAndRecipeCapture {
                 String reason = "recipe_capture_exception:" + safeReason(ex);
                 unknownReasons.add(id + ":" + reason);
                 unsupportedCategories.add("recipe_capture_exception");
-                String serializerId = resolveSerializerId(recipe);
+                String serializerId = resolveSerializerId(recipe, ctx);
                 RecipeProcessMetadata errMeta = new RecipeProcessMetadata(
                         RecipeProcessMetadata.METHOD_UNSUPPORTED_SCHEMA,
                         "",
@@ -565,7 +920,7 @@ public final class RuntimeRegistryAndRecipeCapture {
                         List.of(reason));
                 RecipeRecord failed = new RecipeRecord(
                         recipeId,
-                        resolveRecipeTypeId(recipe),
+                        resolveRecipeTypeId(recipe, ctx),
                         id.getNamespace(),
                         "",
                         RecipeSupportLevel.UNSUPPORTED,
@@ -583,24 +938,29 @@ public final class RuntimeRegistryAndRecipeCapture {
                 }
             }
         }
+
+        if (pendingStores != null && !pendingStores.isEmpty()) {
+            storeCachedRecipeRecordsBatch(pendingStores, registries, contextFingerprint);
+        }
         return loadedRecipes;
     }
 
     private static RecipeRecord extractRecipeRecord(
             RecipeHolder<?> holder,
+            String recipeId,
             HolderLookup.Provider registries,
             DynamicOps<JsonElement> cachedRegistryOps,
             RecipePackProvenance prov,
-            Map<String, String> displayNameById) {
+            Map<String, String> displayNameById,
+            RecipeCaptureContext ctx) {
         ResourceLocation recipeLoc = holder.id();
-        String recipeId = recipeLoc.toString().toLowerCase(Locale.ROOT);
         String modNamespace = recipeLoc.getNamespace().toLowerCase(Locale.ROOT);
         Recipe<?> recipe = holder.value();
 
-        ResourceLocation typeKey = resolveRecipeTypeKey(recipe);
+        ResourceLocation typeKey = resolveRecipeTypeKey(recipe, ctx);
         String recipeType = typeKey == null ? "unknown" : typeKey.toString().toLowerCase(Locale.ROOT);
         String typeNamespace = typeKey == null ? "" : typeKey.getNamespace().toLowerCase(Locale.ROOT);
-        String serializerId = resolveSerializerId(recipe);
+        String serializerId = resolveSerializerId(recipe, ctx);
 
         // 1. Apply precise RecipeFilterPolicy (replaces broad recipe.isSpecial() rejection).
         RecipeFilterPolicy.FilterDecision initial =
@@ -663,15 +1023,32 @@ public final class RuntimeRegistryAndRecipeCapture {
         }
 
         // 2. Encode non-fast-path recipe via bounded Recipe.CODEC with per-recipe exception isolation.
+        boolean isCustomRecipe = recipe instanceof CustomRecipe;
+        boolean isSpecial;
+        try {
+            isSpecial = recipe.isSpecial();
+        } catch (Throwable ignored) {
+            isSpecial = false;
+        }
         EncodedRecipeEnvelope envelope;
         try {
-            envelope = BoundedRecipeCodecExtractor.encode(holder, registries, cachedRegistryOps, serializerId);
+            envelope = BoundedRecipeCodecExtractor.encodePreclassified(
+                    recipe,
+                    registries,
+                    cachedRegistryOps,
+                    recipeId,
+                    modNamespace,
+                    recipeType,
+                    isVanillaType,
+                    serializerId,
+                    isSpecial,
+                    isCustomRecipe);
         } catch (Throwable ex) {
             String err = "codec_encode_exception:" + safeReason(ex);
             mechanics.add(err);
             envelope = new EncodedRecipeEnvelope(
                     recipeId, modNamespace, recipeType, serializerId,
-                    recipe.isSpecial(), recipe instanceof CustomRecipe, isVanillaType,
+                    isSpecial, isCustomRecipe, isVanillaType,
                     false, null, false, err);
         }
 
@@ -1138,7 +1515,7 @@ public final class RuntimeRegistryAndRecipeCapture {
         return h;
     }
 
-    private static RecipeRecord lookupCachedRecipeRecord(
+    private static RecipeRecord lookupCachedRecipeRecordLocked(
             Recipe<?> recipe,
             String recipeId,
             RecipePackProvenance prov,
@@ -1148,70 +1525,101 @@ public final class RuntimeRegistryAndRecipeCapture {
             return null;
         }
         int idHash = System.identityHashCode(recipe);
-        synchronized (RECIPE_RECORD_CACHE) {
-            List<CachedRecipeEntry> bucket = RECIPE_RECORD_CACHE.get(idHash);
-            if (bucket == null) {
-                return null;
+        List<CachedRecipeEntry> bucket = RECIPE_RECORD_CACHE.get(idHash);
+        if (bucket == null) {
+            return null;
+        }
+        for (int i = bucket.size() - 1; i >= 0; i--) {
+            CachedRecipeEntry entry = bucket.get(i);
+            Recipe<?> ref = entry.recipeRef.get();
+            if (ref == null) {
+                bucket.remove(i);
+                continue;
             }
-            for (int i = bucket.size() - 1; i >= 0; i--) {
-                CachedRecipeEntry entry = bucket.get(i);
-                Recipe<?> ref = entry.recipeRef.get();
-                if (ref == null) {
-                    bucket.remove(i);
-                    continue;
-                }
-                if (ref == recipe
-                        && entry.contextFingerprint == contextFingerprint
-                        && entry.registriesRef.get() == registries
-                        && entry.recipeId.equals(recipeId)
-                        && entry.provenance.equals(prov)) {
-                    return entry.record;
-                }
+            if (ref == recipe
+                    && entry.contextFingerprint == contextFingerprint
+                    && entry.registriesRef.get() == registries
+                    && entry.recipeId.equals(recipeId)
+                    && entry.provenance.equals(prov)) {
+                return entry.record;
             }
-            if (bucket.isEmpty()) {
-                RECIPE_RECORD_CACHE.remove(idHash);
-            }
+        }
+        if (bucket.isEmpty()) {
+            RECIPE_RECORD_CACHE.remove(idHash);
         }
         return null;
     }
 
-    private static void storeCachedRecipeRecord(
-            Recipe<?> recipe,
-            String recipeId,
-            RecipePackProvenance prov,
+    private static void storeCachedRecipeRecordsBatch(
+            List<PendingCacheStore> pendingStores,
             HolderLookup.Provider registries,
-            long contextFingerprint,
-            RecipeRecord record) {
-        if (recipe == null || record == null) {
-            return;
-        }
-        int idHash = System.identityHashCode(recipe);
+            long contextFingerprint) {
+        WeakReference<HolderLookup.Provider> sharedRegistriesRef = new WeakReference<>(registries);
         synchronized (RECIPE_RECORD_CACHE) {
-            if (RECIPE_RECORD_CACHE.size() >= MAX_CACHED_RECIPE_RECORDS) {
-                RECIPE_RECORD_CACHE.clear();
+            for (PendingCacheStore item : pendingStores) {
+                Recipe<?> recipe = item.recipe();
+                RecipeRecord record = item.record();
+                if (recipe == null || record == null) {
+                    continue;
+                }
+                if (RECIPE_RECORD_CACHE.size() >= MAX_CACHED_RECIPE_RECORDS) {
+                    evictStaleOrOldestCacheBucketsLocked();
+                }
+                int idHash = System.identityHashCode(recipe);
+                List<CachedRecipeEntry> bucket = RECIPE_RECORD_CACHE.computeIfAbsent(idHash, k -> new ArrayList<>(1));
+                bucket.removeIf(e -> e.recipeRef.get() == null || e.recipeRef.get() == recipe);
+                bucket.add(new CachedRecipeEntry(
+                        new WeakReference<>(recipe),
+                        sharedRegistriesRef,
+                        item.recipeId(),
+                        item.provenance(),
+                        contextFingerprint,
+                        record));
             }
-            List<CachedRecipeEntry> bucket = RECIPE_RECORD_CACHE.computeIfAbsent(idHash, k -> new ArrayList<>(1));
-            bucket.removeIf(e -> e.recipeRef.get() == null || e.recipeRef.get() == recipe);
-            bucket.add(new CachedRecipeEntry(
-                    new WeakReference<>(recipe),
-                    new WeakReference<>(registries),
-                    recipeId,
-                    prov,
-                    contextFingerprint,
-                    record));
         }
     }
 
-    private static String resolveSerializerId(Recipe<?> recipe) {
+    private static void evictStaleOrOldestCacheBucketsLocked() {
+        // First prune entries whose Recipe<?> instances have been garbage-collected (e.g. after /reload).
+        Iterator<Map.Entry<Integer, List<CachedRecipeEntry>>> it = RECIPE_RECORD_CACHE.entrySet().iterator();
+        while (it.hasNext()) {
+            List<CachedRecipeEntry> bucket = it.next().getValue();
+            bucket.removeIf(e -> e.recipeRef.get() == null);
+            if (bucket.isEmpty()) {
+                it.remove();
+            }
+        }
+        // Only if live entries still exceed cap, evict the oldest ~25% buckets (never full-clear mid-loop).
+        int targetSize = MAX_CACHED_RECIPE_RECORDS - (MAX_CACHED_RECIPE_RECORDS / 4);
+        if (RECIPE_RECORD_CACHE.size() > targetSize) {
+            Iterator<Integer> oldest = RECIPE_RECORD_CACHE.keySet().iterator();
+            while (oldest.hasNext() && RECIPE_RECORD_CACHE.size() > targetSize) {
+                oldest.next();
+                oldest.remove();
+            }
+        }
+    }
+
+    private static String resolveSerializerId(Recipe<?> recipe, RecipeCaptureContext ctx) {
         if (recipe == null) {
             return "unknown";
         }
         try {
             RecipeSerializer<?> serializer = recipe.getSerializer();
             if (serializer != null) {
+                if (ctx != null) {
+                    String cached = ctx.getCachedSerializerId(serializer);
+                    if (cached != null) {
+                        return cached;
+                    }
+                }
                 ResourceLocation serKey = BuiltInRegistries.RECIPE_SERIALIZER.getKey(serializer);
                 if (serKey != null) {
-                    return serKey.toString().toLowerCase(Locale.ROOT);
+                    String id = serKey.toString().toLowerCase(Locale.ROOT);
+                    if (ctx != null) {
+                        ctx.putCachedSerializerId(serializer, id);
+                    }
+                    return id;
                 }
             }
         } catch (Throwable ignored) {
@@ -1238,9 +1646,7 @@ public final class RuntimeRegistryAndRecipeCapture {
     private static List<Ingredient> extractSmithingIngredients(Recipe<?> recipe, HolderLookup.Provider registries) {
         // Primary path: public Recipe.CODEC serialization avoids brittle field assumptions.
         try {
-            DynamicOps<JsonElement> ops = registries != null
-                    ? RegistryOps.create(JsonOps.INSTANCE, registries)
-                    : JsonOps.INSTANCE;
+            DynamicOps<JsonElement> ops = BoundedRecipeCodecExtractor.createRegistryJsonOps(registries);
             Optional<JsonElement> encoded = Recipe.CODEC.encodeStart(ops, recipe).result();
             if (encoded.isPresent() && encoded.get() instanceof JsonObject obj) {
                 List<Ingredient> out = new ArrayList<>(3);
@@ -1293,20 +1699,28 @@ public final class RuntimeRegistryAndRecipeCapture {
         if (specs.isEmpty()) {
             return List.of();
         }
-        Map<String, RecipeIngredientSpec> grouped = new LinkedHashMap<>();
+        if (specs.size() == 1) {
+            RecipeIngredientSpec sole = specs.get(0);
+            if (sole == null || RecipeIngredientSpec.KIND_EMPTY.equals(sole.kind())) {
+                return List.of();
+            }
+            return List.of(sole);
+        }
+        Map<SpecCollapseKey, RecipeIngredientSpec> grouped = new LinkedHashMap<>(specs.size() * 2);
         for (RecipeIngredientSpec spec : specs) {
             if (spec == null || RecipeIngredientSpec.KIND_EMPTY.equals(spec.kind())) {
                 continue;
             }
-            String key = spec.kind()
-                    + "|" + Objects.toString(spec.tagId(), "")
-                    + "|" + spec.ingredientRole()
-                    + "|" + spec.unit()
-                    + "|" + spec.perTickUsage()
-                    + "|" + spec.customOrUnsupported()
-                    + "|" + spec.unsupportedReason()
-                    + "|" + (spec.customOrUnsupported() ? spec.rawSummary() : "")
-                    + "|" + spec.alternatives();
+            SpecCollapseKey key = new SpecCollapseKey(
+                    spec.kind(),
+                    spec.tagId() == null ? "" : spec.tagId(),
+                    spec.ingredientRole(),
+                    spec.unit(),
+                    spec.perTickUsage(),
+                    spec.customOrUnsupported(),
+                    spec.unsupportedReason(),
+                    spec.customOrUnsupported() ? spec.rawSummary() : "",
+                    spec.alternatives());
             RecipeIngredientSpec existing = grouped.get(key);
             if (existing == null) {
                 grouped.put(key, spec);
@@ -1366,10 +1780,11 @@ public final class RuntimeRegistryAndRecipeCapture {
             Recipe<?> recipe, String recipeType, String typeNamespace, Set<String> out) {
         out.add("machine_specific:" + recipeType);
         String lowerType = recipeType.toLowerCase(Locale.ROOT);
+        ModdedRecipeClassProbe probe = MODDED_RECIPE_PROBES.get(recipe.getClass());
 
         // Safe reflection probes for common mod recipe fields (Create, Farmer's Delight, etc.)
-        if (hasNonEmptyCollectionMethod(recipe, "getFluidIngredients")
-                || hasNonEmptyCollectionMethod(recipe, "getFluidResults")
+        if (hasNonEmptyCollectionMethod(recipe, probe.getFluidIngredients())
+                || hasNonEmptyCollectionMethod(recipe, probe.getFluidResults())
                 || containsAny(lowerType, "fluid", "filling", "emptying", "washing", "splashing",
                         "dissolution", "evaporating", "rotary", "separating", "crystallizing")) {
             out.add("fluid_mechanics");
@@ -1389,13 +1804,13 @@ public final class RuntimeRegistryAndRecipeCapture {
                 "nucleo", "sps", "boiler", "reaction")) {
             out.add("multiblock");
         }
-        if (hasNonNoneHeat(recipe) || "farmersdelight:cooking".equals(lowerType)) {
+        if (hasNonNoneHeat(recipe, probe.getRequiredHeat()) || "farmersdelight:cooking".equals(lowerType)) {
             out.add("heat_required");
         }
-        if ("farmersdelight:cutting".equals(lowerType) || hasMethod(recipe, "getTool")) {
+        if ("farmersdelight:cutting".equals(lowerType) || probe.hasGetTool()) {
             out.add("tool_action_required");
         }
-        if (hasChanceOrMultiRollableOutputs(recipe)) {
+        if (hasChanceOrMultiRollableOutputs(recipe, probe.getRollableResults())) {
             out.add("chance_based_output");
         }
         if ("apotheosis".equals(typeNamespace)
@@ -1405,9 +1820,19 @@ public final class RuntimeRegistryAndRecipeCapture {
         }
     }
 
-    private static boolean hasNonEmptyCollectionMethod(Object target, String methodName) {
+    private static Method findNoArgMethod(Class<?> type, String methodName) {
         try {
-            Method m = target.getClass().getMethod(methodName);
+            return type.getMethod(methodName);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean hasNonEmptyCollectionMethod(Object target, Method m) {
+        if (m == null) {
+            return false;
+        }
+        try {
             Object res = m.invoke(target);
             return res instanceof Collection<?> col && !col.isEmpty();
         } catch (Throwable ignored) {
@@ -1415,18 +1840,11 @@ public final class RuntimeRegistryAndRecipeCapture {
         }
     }
 
-    private static boolean hasMethod(Object target, String methodName) {
-        try {
-            target.getClass().getMethod(methodName);
-            return true;
-        } catch (Throwable ignored) {
+    private static boolean hasNonNoneHeat(Object recipe, Method m) {
+        if (m == null) {
             return false;
         }
-    }
-
-    private static boolean hasNonNoneHeat(Object recipe) {
         try {
-            Method m = recipe.getClass().getMethod("getRequiredHeat");
             Object heat = m.invoke(recipe);
             return heat != null && !"NONE".equalsIgnoreCase(heat.toString());
         } catch (Throwable ignored) {
@@ -1434,9 +1852,11 @@ public final class RuntimeRegistryAndRecipeCapture {
         }
     }
 
-    private static boolean hasChanceOrMultiRollableOutputs(Object recipe) {
+    private static boolean hasChanceOrMultiRollableOutputs(Object recipe, Method m) {
+        if (m == null) {
+            return false;
+        }
         try {
-            Method m = recipe.getClass().getMethod("getRollableResults");
             Object res = m.invoke(recipe);
             if (!(res instanceof Collection<?> col) || col.isEmpty()) {
                 return false;
@@ -1446,14 +1866,16 @@ public final class RuntimeRegistryAndRecipeCapture {
             }
             Object first = col.iterator().next();
             if (first != null) {
-                try {
-                    Method getChance = first.getClass().getMethod("getChance");
-                    Object chanceObj = getChance.invoke(first);
-                    if (chanceObj instanceof Number n && n.floatValue() < 0.999F) {
-                        return true;
+                Optional<Method> getChanceOpt = CHANCE_METHOD_CACHE.get(first.getClass());
+                if (getChanceOpt.isPresent()) {
+                    try {
+                        Object chanceObj = getChanceOpt.get().invoke(first);
+                        if (chanceObj instanceof Number n && n.floatValue() < 0.999F) {
+                            return true;
+                        }
+                    } catch (Throwable ignored) {
+                        // Ignore if ProcessingOutput signature differs.
                     }
-                } catch (Throwable ignored) {
-                    // Ignore if ProcessingOutput signature differs.
                 }
             }
         } catch (Throwable ignored) {
@@ -1471,21 +1893,34 @@ public final class RuntimeRegistryAndRecipeCapture {
         return false;
     }
 
-    private static ResourceLocation resolveRecipeTypeKey(Recipe<?> recipe) {
-        if (recipe == null || recipe.getType() == null) {
+    private static ResourceLocation resolveRecipeTypeKey(Recipe<?> recipe, RecipeCaptureContext ctx) {
+        if (recipe == null) {
             return null;
         }
-        ResourceLocation registered = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType());
-        if (registered != null) {
-            return registered;
+        RecipeType<?> recipeType = recipe.getType();
+        if (recipeType == null) {
+            return null;
         }
-        String raw = recipe.getType().toString();
-        return raw == null ? null : ResourceLocation.tryParse(raw.trim());
+        if (ctx != null && ctx.hasCachedRecipeTypeKey(recipeType)) {
+            return ctx.getCachedRecipeTypeKey(recipeType);
+        }
+        ResourceLocation registered = BuiltInRegistries.RECIPE_TYPE.getKey(recipeType);
+        ResourceLocation resolved;
+        if (registered != null) {
+            resolved = registered;
+        } else {
+            String raw = recipeType.toString();
+            resolved = raw == null ? null : ResourceLocation.tryParse(raw.trim());
+        }
+        if (ctx != null) {
+            ctx.putCachedRecipeTypeKey(recipeType, resolved);
+        }
+        return resolved;
     }
 
-    private static String resolveRecipeTypeId(Recipe<?> recipe) {
+    private static String resolveRecipeTypeId(Recipe<?> recipe, RecipeCaptureContext ctx) {
         try {
-            ResourceLocation typeKey = resolveRecipeTypeKey(recipe);
+            ResourceLocation typeKey = resolveRecipeTypeKey(recipe, ctx);
             return typeKey == null ? "unknown" : typeKey.toString().toLowerCase(Locale.ROOT);
         } catch (Throwable ignored) {
             return "unknown";
@@ -1509,29 +1944,35 @@ public final class RuntimeRegistryAndRecipeCapture {
             HolderLookup.Provider registries,
             ResourceManager resourceManager) {
         Map<String, TreeSet<String>> tagToItemIdsMutable = new TreeMap<>();
-        Map<String, String> displayNameById = new LinkedHashMap<>();
+        Map<String, String> displayNameById = new LinkedHashMap<>(Math.max(16, BuiltInRegistries.ITEM.size() * 2));
         List<String> ignoredReasons = new ArrayList<>();
-        List<ItemIdentity> registeredItems = captureRegisteredItems(
-                registries, tagToItemIdsMutable, displayNameById, ignoredReasons);
-        Map<ResourceLocation, RecipePackProvenance> provenanceMap = inspectRecipeProvenance(resourceManager);
-
-        if (recipeManager == null) {
-            return new RecipeCoverageReport(0, 0, 0, 0, List.of());
-        }
-
-        long contextFingerprint = computeContextFingerprint(tagToItemIdsMutable, registeredItems.size(), registries);
-        Set<String> localMechs = new TreeSet<>();
-        List<String> localUnknowns = new ArrayList<>();
+        RecipeCaptureContext captureCtx = new RecipeCaptureContext(registries, displayNameById);
         List<ExtractedHolderRecord> extracted = new ArrayList<>();
-        extractAllRecipeRecords(
-                recipeManager,
-                registries,
-                provenanceMap,
-                displayNameById,
-                contextFingerprint,
-                localMechs,
-                localUnknowns,
-                extracted);
+        try (RecipeCaptureContext.Scope ignoredScope = captureCtx.enter()) {
+            List<ItemIdentity> registeredItems = captureRegisteredItems(
+                    registries, tagToItemIdsMutable, displayNameById, ignoredReasons, captureCtx);
+            Map<ResourceLocation, RecipePackProvenance> provenanceMap =
+                    inspectRecipeProvenance(resourceManager, captureCtx);
+
+            if (recipeManager == null) {
+                return new RecipeCoverageReport(0, 0, 0, 0, List.of());
+            }
+
+            long contextFingerprint =
+                    computeContextFingerprint(tagToItemIdsMutable, registeredItems.size(), registries);
+            Set<String> localMechs = new TreeSet<>();
+            List<String> localUnknowns = new ArrayList<>();
+            extractAllRecipeRecords(
+                    recipeManager,
+                    registries,
+                    provenanceMap,
+                    displayNameById,
+                    contextFingerprint,
+                    localMechs,
+                    localUnknowns,
+                    extracted,
+                    captureCtx);
+        }
 
         record BucketKey(
                 String modNamespace,
@@ -1556,7 +1997,7 @@ public final class RuntimeRegistryAndRecipeCapture {
                 case PARTIAL -> partial++;
                 case UNSUPPORTED -> unsupported++;
             }
-            String serializerId = resolveSerializerId(recipe);
+            String serializerId = resolveSerializerId(recipe, captureCtx);
             String primaryReason = record.unsupportedMechanics().isEmpty()
                     ? record.supportLevel().name().toLowerCase(Locale.ROOT)
                     : record.unsupportedMechanics().get(0);
@@ -1599,6 +2040,63 @@ public final class RuntimeRegistryAndRecipeCapture {
                 unsupported,
                 List.copyOf(buckets));
     }
+
+    private record SortedItemEntry(
+            ResourceLocation key,
+            Item item,
+            String itemId,
+            String namespace,
+            String path,
+            boolean lookupFailed) {}
+
+    private record SortedItemsCache(
+            int registrySize, List<SortedItemEntry> entries, IdentityHashMap<Item, String> itemToId) {}
+
+    private record BaseItemMeta(String displayName, String description) {}
+
+    private record ItemMetaCache(
+            boolean nullRegistries,
+            WeakReference<HolderLookup.Provider> registriesRef,
+            boolean dedicatedServer,
+            int registrySize,
+            IdentityHashMap<Item, BaseItemMeta> byItem) {}
+
+    private record CachedPackMeta(
+            boolean isVanilla,
+            boolean isExternalDatapack,
+            RecipePackProvenance normalProv,
+            RecipePackProvenance modifiedProv,
+            RecipePackProvenance overrideVanillaProv) {
+        static final CachedPackMeta FALLBACK = new CachedPackMeta(
+                false,
+                false,
+                RecipePackProvenance.RUNTIME_FALLBACK,
+                new RecipePackProvenance(true, false, "minecraft_recipe_manager"),
+                new RecipePackProvenance(true, true, "minecraft_recipe_manager"));
+    }
+
+    private record HolderWithId(RecipeHolder<?> holder, String rawIdStr, String recipeId) {}
+
+    private record PendingCacheStore(
+            Recipe<?> recipe, String recipeId, RecipePackProvenance provenance, RecipeRecord record) {}
+
+    private record SpecCollapseKey(
+            String kind,
+            String tagId,
+            String ingredientRole,
+            String unit,
+            boolean perTickUsage,
+            boolean customOrUnsupported,
+            String unsupportedReason,
+            String rawSummaryIfCustom,
+            List<IngredientAlternative> alternatives) {}
+
+    private record ModdedRecipeClassProbe(
+            Method getFluidIngredients,
+            Method getFluidResults,
+            Method getRequiredHeat,
+            boolean hasGetTool,
+            Method getRollableResults) {}
 
     private record ExtractedHolderRecord(RecipeHolder<?> holder, RecipeRecord record) {}
 
