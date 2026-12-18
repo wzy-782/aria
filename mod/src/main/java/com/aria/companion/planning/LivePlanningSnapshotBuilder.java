@@ -1,5 +1,6 @@
 package com.aria.companion.planning;
 
+import com.aria.companion.protocol.ActiveCompanionPort;
 import com.aria.companion.protocol.AggregatedItemCount;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExplorationObservation;
@@ -20,6 +21,7 @@ import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.PersistedGoalRecord;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningEvidenceItem;
 import com.aria.companion.protocol.PlanningMemoryPort;
 import com.aria.companion.protocol.PlayerPreferenceProfile;
@@ -68,6 +70,7 @@ final class LivePlanningSnapshotBuilder {
     private final InformationVisibilityPolicy visibilityPolicy;
     private final PlanningMemoryPort memoryPort;
     private final LongSupplier clockMillis;
+    private volatile ActiveCompanionPort activeCompanionPort;
 
     LivePlanningSnapshotBuilder(
             ModpackKnowledgePort knowledgePort,
@@ -75,11 +78,26 @@ final class LivePlanningSnapshotBuilder {
             InformationVisibilityPolicy visibilityPolicy,
             PlanningMemoryPort memoryPort,
             LongSupplier clockMillis) {
+        this(knowledgePort, inventoryPort, visibilityPolicy, memoryPort, clockMillis, null);
+    }
+
+    LivePlanningSnapshotBuilder(
+            ModpackKnowledgePort knowledgePort,
+            InventoryAwarenessPort inventoryPort,
+            InformationVisibilityPolicy visibilityPolicy,
+            PlanningMemoryPort memoryPort,
+            LongSupplier clockMillis,
+            ActiveCompanionPort activeCompanionPort) {
         this.knowledgePort = knowledgePort;
         this.inventoryPort = inventoryPort;
         this.visibilityPolicy = visibilityPolicy;
         this.memoryPort = memoryPort;
         this.clockMillis = clockMillis == null ? System::currentTimeMillis : clockMillis;
+        this.activeCompanionPort = activeCompanionPort;
+    }
+
+    void setActiveCompanionPort(ActiveCompanionPort activeCompanionPort) {
+        this.activeCompanionPort = activeCompanionPort;
     }
 
     PlanningSnapshotInput build(
@@ -109,6 +127,28 @@ final class LivePlanningSnapshotBuilder {
             PlanningQueryBudgetTracker budgetTracker,
             ExplorationObservationPort explorationPort,
             ExternalKnowledgeLookupPort externalLookupPort) {
+        return build(
+                requestId,
+                session,
+                playerMessage,
+                gameContext,
+                rawKnowledgeBundle,
+                budgetTracker,
+                explorationPort,
+                externalLookupPort,
+                null);
+    }
+
+    PlanningSnapshotInput build(
+            String requestId,
+            SessionContext session,
+            String playerMessage,
+            TurnGameContextCapture gameContext,
+            KnowledgeEvidenceBundle rawKnowledgeBundle,
+            PlanningQueryBudgetTracker budgetTracker,
+            ExplorationObservationPort explorationPort,
+            ExternalKnowledgeLookupPort externalLookupPort,
+            String authoritativeCompanionIdOverride) {
         long nowMs = (gameContext != null && gameContext.capturedAtMs() > 0L)
                 ? gameContext.capturedAtMs()
                 : clockMillis.getAsLong();
@@ -118,6 +158,17 @@ final class LivePlanningSnapshotBuilder {
         PlayerPreferenceProfile prefs = memSnapshot != null
                 ? memSnapshot.preferences()
                 : PlayerPreferenceProfile.empty("aria");
+        String authoritativeCompanionId = resolveAuthoritativeCompanionId(
+                authoritativeCompanionIdOverride, this.activeCompanionPort, session);
+        if (authoritativeCompanionId != null && !authoritativeCompanionId.equals(prefs.companionId())) {
+            prefs = new PlayerPreferenceProfile(
+                    authoritativeCompanionId,
+                    prefs.timeLimitMinutes(),
+                    prefs.statedPreferences(),
+                    prefs.rejectedSuggestions(),
+                    prefs.familiarity(),
+                    prefs.preferenceProvenance());
+        }
         List<PersistedGoalRecord> priorAccepted = memSnapshot != null
                 ? memSnapshot.activeAcceptedGoals()
                 : List.of();
@@ -1196,6 +1247,18 @@ final class LivePlanningSnapshotBuilder {
                 false,
                 "",
                 Map.of("descriptors", List.copyOf(descMaps)));
+    }
+
+    private static String resolveAuthoritativeCompanionId(
+            String overrideId, ActiveCompanionPort companionPort, SessionContext session) {
+        if (overrideId != null && !overrideId.isBlank()) {
+            return PlanningCompanionId.fromId(overrideId).id();
+        }
+        if (companionPort != null && session != null) {
+            PlanningCompanionId resolved = companionPort.activeCompanion(session);
+            return (resolved == null ? PlanningCompanionId.ARIA : resolved).id();
+        }
+        return null;
     }
 
     private record CandidateItem(String itemId, String displayName, int totalCount, int salience) {}

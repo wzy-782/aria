@@ -311,6 +311,258 @@ class DeterministicRouteAndBypassedStepsTest {
                 "tagMembers must not use randomized ImmutableCollections$MapN");
     }
 
+    @Test
+    void orderedItemsSortingDeterministicallyControlsFallbackMachineGroupingAndDamagedGearSelection() {
+        DefaultInformationVisibilityPolicy policy = new DefaultInformationVisibilityPolicy();
+
+        // 1) Plain visible items with zero specialized candidates: RouteCandidateEngine's topVisible fallback
+        //    picks the FIRST highest-visibility item from orderedItems(ctx). Without sorting in orderedItems(ctx),
+        //    [mod_z:zeta_stone, mod_a:alpha_stone] would select verify-and-organize-zeta-stone instead of alpha-stone!
+        PlanningSnapshotInput plainUnsorted = buildPlainCarriedItemsSnapshot(false);
+        PlanningSnapshotInput plainCanonical = buildPlainCarriedItemsSnapshot(true);
+
+        PlanningEvidenceAnalyzer.AnalyzedContext plainCtxUnsorted = PlanningEvidenceAnalyzer.analyze(plainUnsorted, policy);
+        PlanningEvidenceAnalyzer.AnalyzedContext plainCtxCanonical = PlanningEvidenceAnalyzer.analyze(plainCanonical, policy);
+
+        // Confirm itemsById itself preserves input insertion order so this test truly exercises RouteCandidateEngine.orderedItems!
+        assertEquals(
+                List.of("mod_z:zeta_stone", "mod_a:alpha_stone"),
+                List.copyOf(plainCtxUnsorted.itemsById().keySet()),
+                "Precondition: AnalyzedContext.itemsById must carry unsorted input order");
+        assertEquals(
+                List.of("mod_a:alpha_stone", "mod_z:zeta_stone"),
+                List.copyOf(plainCtxCanonical.itemsById().keySet()));
+
+        RouteCandidateEngine.RouteGenerationResult plainGenUnsorted = RouteCandidateEngine.generateRoutes(
+                plainUnsorted, plainCtxUnsorted, plainUnsorted.preferences(), "", false,
+                PlanningQueryBudgetTracker.fromExisting(null));
+        RouteCandidateEngine.RouteGenerationResult plainGenCanonical = RouteCandidateEngine.generateRoutes(
+                plainCanonical, plainCtxCanonical, plainCanonical.preferences(), "", false,
+                PlanningQueryBudgetTracker.fromExisting(null));
+
+        List<String> plainIdsUnsorted = plainGenUnsorted.routes().stream().map(PlannedRouteCandidate::routeId).toList();
+        List<String> plainIdsCanonical = plainGenCanonical.routes().stream().map(PlannedRouteCandidate::routeId).toList();
+        assertEquals(List.of("verify-and-organize-alpha-stone"), plainIdsUnsorted,
+                "orderedItems sorting must pick canonical mod_a:alpha_stone even when mod_z:zeta_stone arrives first");
+        assertEquals(plainIdsCanonical, plainIdsUnsorted);
+        assertEquals(List.of("mod_a:alpha_stone"), plainGenUnsorted.routes().get(0).targetItemsOrDevices());
+
+        // 2) Multi-machine grouping (Create): primary machine and targetItemsOrDevices order come directly
+        //    from orderedItems(ctx). Without sorting, [press, mixer] would flip targetItemsOrDevices & primary step!
+        PlanningSnapshotInput machinesUnsorted = buildCreateMachinesSnapshot(false);
+        PlanningSnapshotInput machinesCanonical = buildCreateMachinesSnapshot(true);
+
+        PlanningEvidenceAnalyzer.AnalyzedContext machCtxUnsorted = PlanningEvidenceAnalyzer.analyze(machinesUnsorted, policy);
+        PlanningEvidenceAnalyzer.AnalyzedContext machCtxCanonical = PlanningEvidenceAnalyzer.analyze(machinesCanonical, policy);
+        assertEquals(
+                List.of("create:mechanical_press", "create:mechanical_mixer"),
+                List.copyOf(machCtxUnsorted.itemsById().keySet()),
+                "Precondition: machine itemsById must preserve unsorted insertion order");
+
+        PlannedRouteCandidate createRouteUnsorted = RouteCandidateEngine.generateRoutes(
+                        machinesUnsorted, machCtxUnsorted, machinesUnsorted.preferences(), "", false,
+                        PlanningQueryBudgetTracker.fromExisting(null))
+                .routes().stream()
+                .filter(r -> "prep-create-kinetic-line".equals(r.routeId()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Expected prep-create-kinetic-line route"));
+        PlannedRouteCandidate createRouteCanonical = RouteCandidateEngine.generateRoutes(
+                        machinesCanonical, machCtxCanonical, machinesCanonical.preferences(), "", false,
+                        PlanningQueryBudgetTracker.fromExisting(null))
+                .routes().stream()
+                .filter(r -> "prep-create-kinetic-line".equals(r.routeId()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Expected prep-create-kinetic-line route"));
+
+        assertEquals(
+                List.of("create:mechanical_mixer", "create:mechanical_press"),
+                createRouteUnsorted.targetItemsOrDevices(),
+                "orderedItems sorting must produce canonical machine target ordering");
+        assertEquals(createRouteCanonical.targetItemsOrDevices(), createRouteUnsorted.targetItemsOrDevices());
+        assertEquals(createRouteCanonical.bypassedSteps(), createRouteUnsorted.bypassedSteps());
+        assertEquals(createRouteCanonical.immediateVerifiableStep(), createRouteUnsorted.immediateVerifiableStep());
+        assertTrue(createRouteUnsorted.immediateVerifiableStep().contains("动力搅拌器"),
+                "Canonical primary machine (mechanical_mixer) must anchor immediateVerifiableStep: "
+                        + createRouteUnsorted.immediateVerifiableStep());
+
+        // 3) Multiple severely damaged tools: upkeep-damaged-gear selects first damaged tool from orderedItems(ctx).
+        PlanningSnapshotInput damagedUnsorted = buildSeverelyDamagedToolsSnapshot(false);
+        PlanningSnapshotInput damagedCanonical = buildSeverelyDamagedToolsSnapshot(true);
+        PlanningEvidenceAnalyzer.AnalyzedContext dmgCtxUnsorted = PlanningEvidenceAnalyzer.analyze(damagedUnsorted, policy);
+        PlanningEvidenceAnalyzer.AnalyzedContext dmgCtxCanonical = PlanningEvidenceAnalyzer.analyze(damagedCanonical, policy);
+        assertEquals(
+                List.of("minecraft:iron_pickaxe", "minecraft:diamond_sword"),
+                List.copyOf(dmgCtxUnsorted.itemsById().keySet()),
+                "Precondition: damaged itemsById must preserve unsorted insertion order");
+
+        PlannedRouteCandidate dmgRouteUnsorted = RouteCandidateEngine.generateRoutes(
+                        damagedUnsorted, dmgCtxUnsorted, damagedUnsorted.preferences(), "", false,
+                        PlanningQueryBudgetTracker.fromExisting(null))
+                .routes().stream()
+                .filter(r -> "upkeep-damaged-gear".equals(r.routeId()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Expected upkeep-damaged-gear route"));
+        PlannedRouteCandidate dmgRouteCanonical = RouteCandidateEngine.generateRoutes(
+                        damagedCanonical, dmgCtxCanonical, damagedCanonical.preferences(), "", false,
+                        PlanningQueryBudgetTracker.fromExisting(null))
+                .routes().stream()
+                .filter(r -> "upkeep-damaged-gear".equals(r.routeId()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Expected upkeep-damaged-gear route"));
+
+        assertEquals(List.of("minecraft:diamond_sword"), dmgRouteUnsorted.targetItemsOrDevices(),
+                "orderedItems sorting must pick canonical minecraft:diamond_sword over minecraft:iron_pickaxe");
+        assertEquals(dmgRouteCanonical.targetItemsOrDevices(), dmgRouteUnsorted.targetItemsOrDevices());
+        assertEquals(dmgRouteCanonical.title(), dmgRouteUnsorted.title());
+    }
+
+    private static PlanningSnapshotInput buildPlainCarriedItemsSnapshot(boolean canonicalOrder) {
+        Map<String, Object> alpha = Map.of(
+                "item_id", "mod_a:alpha_stone",
+                "display_name", "阿尔法石",
+                "count", 3);
+        Map<String, Object> zeta = Map.of(
+                "item_id", "mod_z:zeta_stone",
+                "display_name", "泽塔石",
+                "count", 3);
+        List<Object> items = canonicalOrder ? List.of(alpha, zeta) : List.of(zeta, alpha);
+        List<InventoryAccountingRow> rows = canonicalOrder
+                ? List.of(
+                        new InventoryAccountingRow("mod_a:alpha_stone", "plain", 3, null, 0, false, List.of()),
+                        new InventoryAccountingRow("mod_z:zeta_stone", "plain", 3, null, 0, false, List.of()))
+                : List.of(
+                        new InventoryAccountingRow("mod_z:zeta_stone", "plain", 3, null, 0, false, List.of()),
+                        new InventoryAccountingRow("mod_a:alpha_stone", "plain", 3, null, 0, false, List.of()));
+        PlanningEvidenceItem carriedEv = new PlanningEvidenceItem(
+                "ev-carried-stones",
+                "carried_inventory",
+                EvidenceStatus.VERIFIED_CURRENT,
+                10_000L,
+                0L,
+                "carried",
+                "随身携带阿尔法石与泽塔石",
+                false,
+                "",
+                Map.of("items", items));
+        return new PlanningSnapshotInput(
+                "req-det-plain-" + canonicalOrder,
+                SESSION,
+                "我现在能做些什么？",
+                "aria",
+                PlayerPreferenceProfile.empty("aria"),
+                "",
+                List.of(carriedEv),
+                rows,
+                false,
+                EvidenceStatus.VERIFIED_CURRENT,
+                List.of(),
+                List.of(),
+                PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(),
+                10_000L,
+                PlanningQueryBudget.empty());
+    }
+
+    private static PlanningSnapshotInput buildCreateMachinesSnapshot(boolean canonicalOrder) {
+        Map<String, Object> mixer = Map.of(
+                "item_id", "create:mechanical_mixer",
+                "display_name", "动力搅拌器",
+                "count", 1);
+        Map<String, Object> press = Map.of(
+                "item_id", "create:mechanical_press",
+                "display_name", "动力压板机",
+                "count", 1);
+        List<Object> items = canonicalOrder ? List.of(mixer, press) : List.of(press, mixer);
+        List<InventoryAccountingRow> rows = canonicalOrder
+                ? List.of(
+                        new InventoryAccountingRow("create:mechanical_mixer", "plain", 1, null, 0, false, List.of()),
+                        new InventoryAccountingRow("create:mechanical_press", "plain", 1, null, 0, false, List.of()))
+                : List.of(
+                        new InventoryAccountingRow("create:mechanical_press", "plain", 1, null, 0, false, List.of()),
+                        new InventoryAccountingRow("create:mechanical_mixer", "plain", 1, null, 0, false, List.of()));
+        PlanningEvidenceItem carriedEv = new PlanningEvidenceItem(
+                "ev-carried-create-machines",
+                "carried_inventory",
+                EvidenceStatus.VERIFIED_CURRENT,
+                10_000L,
+                0L,
+                "carried",
+                "随身携带机械动力机器",
+                false,
+                "",
+                Map.of("items", items));
+        return new PlanningSnapshotInput(
+                "req-det-create-" + canonicalOrder,
+                SESSION,
+                "我手头的机械动力机器怎么起步？",
+                "aria",
+                PlayerPreferenceProfile.empty("aria"),
+                "",
+                List.of(carriedEv),
+                rows,
+                false,
+                EvidenceStatus.VERIFIED_CURRENT,
+                List.of(),
+                List.of(),
+                PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(),
+                10_000L,
+                PlanningQueryBudget.empty());
+    }
+
+    private static PlanningSnapshotInput buildSeverelyDamagedToolsSnapshot(boolean canonicalOrder) {
+        Map<String, Object> diamondSword = Map.of(
+                "item_id", "minecraft:diamond_sword",
+                "display_name", "钻石剑",
+                "count", 1,
+                "damage", 1500,
+                "max_damage", 1561);
+        Map<String, Object> ironPickaxe = Map.of(
+                "item_id", "minecraft:iron_pickaxe",
+                "display_name", "铁镐",
+                "count", 1,
+                "damage", 240,
+                "max_damage", 250);
+        List<Object> items = canonicalOrder
+                ? List.of(diamondSword, ironPickaxe)
+                : List.of(ironPickaxe, diamondSword);
+        List<InventoryAccountingRow> rows = canonicalOrder
+                ? List.of(
+                        new InventoryAccountingRow("minecraft:diamond_sword", "damaged", 1, null, 0, false, List.of()),
+                        new InventoryAccountingRow("minecraft:iron_pickaxe", "damaged", 1, null, 0, false, List.of()))
+                : List.of(
+                        new InventoryAccountingRow("minecraft:iron_pickaxe", "damaged", 1, null, 0, false, List.of()),
+                        new InventoryAccountingRow("minecraft:diamond_sword", "damaged", 1, null, 0, false, List.of()));
+        PlanningEvidenceItem carriedEv = new PlanningEvidenceItem(
+                "ev-carried-damaged",
+                "carried_inventory",
+                EvidenceStatus.VERIFIED_CURRENT,
+                10_000L,
+                0L,
+                "carried",
+                "随身携带低耐久工具与武器",
+                false,
+                "",
+                Map.of("items", items));
+        return new PlanningSnapshotInput(
+                "req-det-damaged-" + canonicalOrder,
+                SESSION,
+                "我现在准备出门，有什么要先处理的？",
+                "aria",
+                PlayerPreferenceProfile.empty("aria"),
+                "",
+                List.of(carriedEv),
+                rows,
+                false,
+                EvidenceStatus.VERIFIED_CURRENT,
+                List.of(),
+                List.of(),
+                PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(),
+                10_000L,
+                PlanningQueryBudget.empty());
+    }
+
     private static PlanningSnapshotInput buildConsumableAndTagSnapshot(boolean reversed) {
         Map<String, Object> potionItem = Map.of(
                 "item_id", "minecraft:potion",
