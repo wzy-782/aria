@@ -1,13 +1,41 @@
 # Aria Project Status
 
-- **Last updated**: 2026-12-16
-- **Active Track**: **Pure-Java Migration (`J0–J7`) — `J3.2-T1` Native Recipe Compatibility Expansion & Production Integration Verified Complete (QA PASS); Ready for `J3.2-T2` / `J4`** *(Historical Python-bridge "Complete" records below do **not** mean the pure-Java target `J0–J7` is complete.)*
-- **Git Baseline / Branch**: Local branch `b-compatibility/j3.2-t1` based on `main` @ `99b617d` + research commit `a6359b9` (all changes kept local; nothing pushed/published, zero paid API credentials used)
-- **Authoritative Migration Docs**: `docs/java_migration_plan.md`, `docs/j1_contract.md` (`v1.3.0-java-j1`), `docs/j2_contract.md` (`v1.4.0-java-j2`), `docs/j3_contract.md` (`v1.5.1-java-j3.1`), `docs/j3_2_t1_contract.md` (`v1.5.2-java-j3.2-t1`), `qa/j{1,2,3,3_1,3_2_t1}_verification.md`, `reports/j3_2_t1_coverage.{md,json}`, `reports/j3_2_t1_performance.md`
+- **Last updated**: 2026-12-18
+- **Active Track**: **Pure-Java NeoForge `1.21.1` (`21.1.268`) Mod — Wave 2 (Teams A–H) Integrated on `main`, Legacy Python Backend Removed**
+- **Git Baseline / Branch**: Branch `chore/remove-legacy-python-backend` based on `origin/main` @ `2c7ab57f0c3692c83faf40706eaaaf1d7c7c3d98`
+- **Production Runtime**: Pure Java 21 (`mod/src/main/java/com/aria/companion/*`), zero Python / Node.js / local HTTP server prerequisites for players. Legacy Python sidecar (`backend/`, `eval/`, `qa/`, legacy startup scripts, `pyproject.toml`, `requirements.lock`) removed on this cleanup branch and preserved in Git history.
 
 ---
 
-## Pure-Java Migration Queue (`J0–J7`) — Active Track
+## Current Integrated State (`main` @ `2c7ab57f` + Legacy Python Cleanup)
+
+### Wave 2 Merged Deliverables (PRs #10–#24)
+- **Team A (Planning)**: Dynamic AI-driven adventure planning (`AdventurePlanningService`, open-ended route proposals, evidence verification, save-scoped goal persistence).
+- **Team B (Generic Perception)**: Generic item/block/entity/mod metadata perception, `ExplorationObservationRecorder` wired into 7 `GameEventCapture` hooks, save-scoped exploration & inventory evidence.
+- **Team C (Personality)**: Runtime character voice & persona injection (Aria, Ember, Lyra) into cloud prompt assembly.
+- **Team D (Independent Evaluation)**: Two-layer semantic route-equivalence evaluator & adversarial suite (`reports/d-planning/eval/`, `reports/d-acceptance/`, stdlib Python 3).
+- **Team E (Rendering)**: Ember custom model/renderer integration (`CompanionAppearanceId.EMBER`; Aria default renderer; Lyra falls back to default appearance until custom model is added).
+- **Team F (External Knowledge)**: Production external knowledge retrieval (`RouteBExternalKnowledgeService` wired at `McRegistrationHooks`, Modrinth + Minecraft Wiki + official docs, SSRF/TLS pinning, privacy filtering, bounded disk cache).
+- **Team G (Companion Behavior)**: Safe teleportation/movement, negative-command protection, neutral-mob safety, honest pending/failed action feedback, active-character support.
+- **Team H (Performance)**: Current-baseline capture/index/query optimization & benchmark harness (`reports/h-benchmark/`, raw per-sample JSON/CSV dumps removed via PR #23 and gitignored).
+
+### Verified Commands (Zero Paid API Keys, `ARIA_LLM_API_KEY` Unset)
+- `cd mod && env -u ARIA_LLM_API_KEY ./gradlew verifyJavaToolchain test build --rerun-tasks --no-build-cache --no-daemon` -> **744 passed, 0 failed, 2 opt-in live tests skipped** (`79` classes, `746` tests total); clean Java 21 JAR `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` (`1.81 MiB`, `521` classes, `0` gametest/third-party/client leaks).
+- `cd mod && env -u ARIA_LLM_API_KEY ./gradlew runGameTestServer --no-build-cache --no-daemon` -> **39 / 39 real headless NeoForge `1.21.1` (`21.1.268`) GameTests passed** (22-mod fixture).
+- `bash reports/h-benchmark/bench/run_bench.sh --self-test` -> **7 / 7 PASS**.
+- `PYTHONDONTWRITEBYTECODE=1 bash reports/d-planning/eval/run_validation.sh --strict-stage2` & `python3 reports/d-acceptance/runner/acceptance_runner.py self-check` -> **PASS**.
+
+### Unverified Boundaries & Next Runnable Steps
+1. **Real Minecraft `1.21.1` graphical client verification**: Render/animation check for Aria/Ember/Lyra, `AriaSettingsScreen`, Chinese IME, and live event hooks in an isolated local test world.
+2. **Real cloud LLM end-to-end playtest**: Run representative unfamiliar-modpack playthrough with a player-supplied OpenAI-compatible API key.
+3. **Optional follow-up cleanup**: Remove remaining legacy Java `AriaHttpClient` / `NativeRuntimeMode.LEGACY_PYTHON_HTTP` compatibility path in a dedicated PR once no longer needed.
+4. **Pre-release compliance**: Obtain Weird Gloop operator permission for `minecraft.wiki` / `zh.minecraft.wiki` automated retrieval and finalize API key protection review before public distribution.
+
+---
+
+## Historical Archive (Pure-Java Migration `J0–J3.2-T1` & Early Python-Bridge Era)
+
+> Historical milestone notes below are preserved for provenance only; references to removed `backend/`, `eval/`, `qa/`, and `.venv` paths reflect their original completion dates prior to Wave 2 integration and legacy Python removal.
 
 ### Batch `J3.2-T1` — Native Recipe Compatibility Expansion & Production Integration (Verified Complete; QA PASS)
 

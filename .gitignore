@@ -1,12 +1,10 @@
 # Local runtime & secrets
 .env
 .env.*
-!.env.example
 config.json
 .aria_runtime/
 *.token
 *.lock
-!requirements.lock
 *.db
 *.db-shm
 *.db-wal
@@ -43,7 +41,6 @@ mod/run-*/
 
 # Node / temporary test artifacts
 node_modules/
-qa/.tmp/
 
 # Raw benchmark per-sample JSON/CSV dumps (commit Markdown summaries & harness scripts only)
 reports/h-benchmark/raw/
