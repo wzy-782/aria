@@ -482,35 +482,46 @@ class OrdinaryQuestionToolLoopTest {
     void ac6_singleTurnDeadlineFinalizesCleanlyForOrdinaryAndPlanningWhileHardTimeoutStillFiresOnHungRound1()
             throws Exception {
         DefaultPlanningToolExecutor executor = buildRealToolExecutor(ExternalKnowledgeRetrievalPort.UNAVAILABLE);
+        HeldItemSnapshot shard = HeldItemSnapshot.of("starweave:astral_shard", "星织碎片", 1, 0, 0, List.of(), Map.of());
 
-        // 6a) Ordinary turn: Round 1 consumes almost the entire 450 ms deadline -> NO tool round, NO timeout error!
+        // 6a) Ordinary turn: Round 1 completes inside the pre-deadline safety window via deterministic latch control
+        //     -> NO tool round, NO timeout error, DEADLINE_APPROACHING_GUARD_NOTE recorded!
+        final long windowTimeoutMs = 800L; // roundSafetyMarginMs = 200ms; release at elapsed ~640ms (~160ms margin)
         AtomicInteger r1Calls = new AtomicInteger(0);
         AtomicInteger tools6a = new AtomicInteger(0);
-        NativeModelProvider slowR1Ordinary = liveProvider((req, token) -> CompletableFuture.supplyAsync(() -> {
+        CountDownLatch r6aEntered = new CountDownLatch(1);
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> r6aFuture = new CompletableFuture<>();
+        AtomicReference<NativeTurnRequest> r6aReqRef = new AtomicReference<>();
+        NativeModelProvider controlledR1Ordinary = liveProvider((req, token) -> {
             r1Calls.incrementAndGet();
-            sleepQuietly(360L);
-            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "", "java_live", 1);
-            r.requestedPlanningTools = List.of(
-                    new PlanningToolRequest("t1", "inspect_held_item", Map.of(), "late tool"));
-            return r;
-        }));
-        JavaTurnRuntime rt6a = createLiveRuntime(slowR1Ordinary, 450L);
+            r6aReqRef.set(req);
+            r6aEntered.countDown();
+            return r6aFuture;
+        });
+        JavaTurnRuntime rt6a = createLiveRuntime(controlledR1Ordinary, windowTimeoutMs);
         rt6a.setPlanningToolExecutor(spyExecutor(executor, (tr, ctx) -> tools6a.incrementAndGet()));
 
-        HeldItemSnapshot shard = HeldItemSnapshot.of("starweave:astral_shard", "星织碎片", 1, 0, 0, List.of(), Map.of());
-        AriaProtocolModels.CompanionReplyResponse reply6a = rt6a.submitTurn(
-                        ordinaryRequest("req-ac6-ord-r1", "这是什么？", shard, null))
-                .future()
-                .get(3, TimeUnit.SECONDS);
+        long submit6aNanos = System.nanoTime();
+        NativeTurnHandle handle6a = rt6a.submitTurn(ordinaryRequest("req-ac6-ord-r1", "这是什么？", shard, null));
+        assertTrue(r6aEntered.await(3, TimeUnit.SECONDS), "Round 1 must start promptly");
+        awaitInsidePreDeadlineWindow(submit6aNanos, windowTimeoutMs);
+        AriaProtocolModels.CompanionReplyResponse r6aReply = matchingReply(r6aReqRef.get(), "", "java_live", 1);
+        r6aReply.requestedPlanningTools = List.of(
+                new PlanningToolRequest("t1", "inspect_held_item", Map.of(), "late tool"));
+        r6aFuture.complete(r6aReply);
 
+        AriaProtocolModels.CompanionReplyResponse reply6a = handle6a.future().get(3, TimeUnit.SECONDS);
         assertEquals(1, r1Calls.get(), "Round 2 must NOT run when deadline approaching");
         assertEquals(0, tools6a.get(), "Tool round must NOT start when deadline approaching");
         assertFalse(reply6a.dialogue.isBlank());
         assertTrue(reply6a.missingFacts.contains(JavaTurnRuntime.DEADLINE_APPROACHING_GUARD_NOTE));
 
-        // 6b) Ordinary turn: Round 1 fast, tool execution slow -> finishes cleanly with tool evidence, NO Round 2!
+        // 6b) Ordinary turn: Round 1 fast, tool blocks on latch until inside pre-deadline safety window
+        //     -> finishes cleanly with tool evidence, NO Round 2!
         AtomicInteger r6bCalls = new AtomicInteger(0);
-        PlanningToolExecutorPort slowToolExecutor = new PlanningToolExecutorPort() {
+        CountDownLatch tool6bEntered = new CountDownLatch(1);
+        CountDownLatch tool6bRelease = new CountDownLatch(1);
+        PlanningToolExecutorPort controlledToolExecutor = new PlanningToolExecutorPort() {
             @Override
             public PlanningLoopConfig loopConfig() {
                 return PlanningLoopConfig.defaults();
@@ -529,7 +540,12 @@ class OrdinaryQuestionToolLoopTest {
             @Override
             public PlanningToolResult executeTool(
                     PlanningToolRequest request, ExecutionContext context, CancellationToken cancellationToken) {
-                sleepQuietly(360L);
+                tool6bEntered.countDown();
+                try {
+                    tool6bRelease.await(3, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
                 return executor.executeTool(request, context, cancellationToken);
             }
         };
@@ -540,55 +556,74 @@ class OrdinaryQuestionToolLoopTest {
                     new PlanningToolRequest("t-slow", "inspect_held_item", Map.of(), "inspect"));
             return CompletableFuture.completedFuture(r);
         });
-        JavaTurnRuntime rt6b = createLiveRuntime(fastR1Provider, 450L);
-        rt6b.setPlanningToolExecutor(slowToolExecutor);
-        AriaProtocolModels.CompanionReplyResponse reply6b = rt6b.submitTurn(
-                        ordinaryRequest("req-ac6-ord-tool", "我手里是什么？", shard, null))
-                .future()
-                .get(3, TimeUnit.SECONDS);
+        JavaTurnRuntime rt6b = createLiveRuntime(fastR1Provider, windowTimeoutMs);
+        rt6b.setPlanningToolExecutor(controlledToolExecutor);
 
+        long submit6bNanos = System.nanoTime();
+        NativeTurnHandle handle6b = rt6b.submitTurn(ordinaryRequest("req-ac6-ord-tool", "我手里是什么？", shard, null));
+        assertTrue(tool6bEntered.await(3, TimeUnit.SECONDS), "Tool execution must start promptly");
+        awaitInsidePreDeadlineWindow(submit6bNanos, windowTimeoutMs);
+        tool6bRelease.countDown();
+
+        AriaProtocolModels.CompanionReplyResponse reply6b = handle6b.future().get(3, TimeUnit.SECONDS);
         assertEquals(1, r6bCalls.get(), "Round 2 must NOT dispatch when tool exhausted remaining budget");
         assertEquals(1, reply6b.usage.toolCalls);
         assertTrue(reply6b.dialogue.contains("星织碎片"),
                 "Grounded fallback should reuse freshly fetched tool evidence: " + reply6b.dialogue);
         assertTrue(reply6b.missingFacts.contains(JavaTurnRuntime.DEADLINE_APPROACHING_GUARD_NOTE));
 
-        // 6c) Planning turn: Round 1 slow -> finishes cleanly with grounded planning reply + deadline guard note!
+        // 6c) Planning turn: Round 1 completes inside pre-deadline window via controlled future
+        //     -> finishes cleanly with grounded planning reply + deadline guard note!
         AtomicInteger planR1Calls = new AtomicInteger(0);
-        NativeModelProvider slowPlanProvider = liveProvider((req, token) -> CompletableFuture.supplyAsync(() -> {
+        CountDownLatch plan6cEntered = new CountDownLatch(1);
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> plan6cFuture = new CompletableFuture<>();
+        AtomicReference<NativeTurnRequest> plan6cReqRef = new AtomicReference<>();
+        NativeModelProvider controlledPlanProvider = liveProvider((req, token) -> {
             planR1Calls.incrementAndGet();
-            sleepQuietly(360L);
-            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "", "java_live", 1);
-            r.requestedPlanningTools = List.of(
-                    new PlanningToolRequest("tp-1", "inspect_held_item", Map.of(), "late"));
-            return r;
-        }));
-        JavaTurnRuntime rt6c = createLiveRuntime(slowPlanProvider, 450L);
+            plan6cReqRef.set(req);
+            plan6cEntered.countDown();
+            return plan6cFuture;
+        });
+        JavaTurnRuntime rt6c = createLiveRuntime(controlledPlanProvider, windowTimeoutMs);
         rt6c.setPlanningToolExecutor(executor);
         PlanningTurnBundle planBundle = samplePlanningBundle("req-ac6-plan", "aria");
-        AriaProtocolModels.CompanionReplyResponse reply6c = rt6c.submitTurn(
-                        ordinaryRequest("req-ac6-plan", "我现在能做什么？", shard, null)
-                                .withPlanningContext(planBundle))
-                .future()
-                .get(3, TimeUnit.SECONDS);
 
+        long submit6cNanos = System.nanoTime();
+        NativeTurnHandle handle6c = rt6c.submitTurn(
+                ordinaryRequest("req-ac6-plan", "我现在能做什么？", shard, null).withPlanningContext(planBundle));
+        assertTrue(plan6cEntered.await(3, TimeUnit.SECONDS), "Planning Round 1 must start promptly");
+        awaitInsidePreDeadlineWindow(submit6cNanos, windowTimeoutMs);
+        AriaProtocolModels.CompanionReplyResponse r6cReply = matchingReply(plan6cReqRef.get(), "", "java_live", 1);
+        r6cReply.requestedPlanningTools = List.of(
+                new PlanningToolRequest("tp-1", "inspect_held_item", Map.of(), "late"));
+        plan6cFuture.complete(r6cReply);
+
+        AriaProtocolModels.CompanionReplyResponse reply6c = handle6c.future().get(3, TimeUnit.SECONDS);
         assertEquals(1, planR1Calls.get());
         assertNotNull(reply6c.planningResult);
         assertTrue(reply6c.planningResult.guardNotes().contains(JavaTurnRuntime.DEADLINE_APPROACHING_GUARD_NOTE),
                 "Planning turn deadline finalization must record guard note, got: " + reply6c.planningResult.guardNotes());
         assertEquals(planBundle.groundedReplyZh(), reply6c.dialogue);
 
-        // 6d) Truly hung Round 1 provider -> hard timeout timer STILL fires "timeout"!
+        // 6d) Truly hung Round 1 provider with 0 completed tools -> hard timeout timer STILL fires "timeout"!
+        CountDownLatch r6dEntered = new CountDownLatch(1);
         CompletableFuture<AriaProtocolModels.CompanionReplyResponse> hung = new CompletableFuture<>();
-        JavaTurnRuntime rt6d = createLiveRuntime(liveProvider((req, token) -> hung), 120L);
+        JavaTurnRuntime rt6d = createLiveRuntime(liveProvider((req, token) -> {
+            r6dEntered.countDown();
+            return hung;
+        }), 150L);
         rt6d.setPlanningToolExecutor(executor);
-        NativeTurnException timeoutEx = assertFailsWithTurnException(
-                rt6d.submitTurn(ordinaryRequest("req-ac6-hung", "卡死测试", shard, null)).future());
+        NativeTurnHandle handle6d = rt6d.submitTurn(ordinaryRequest("req-ac6-hung", "卡死测试", shard, null));
+        assertTrue(r6dEntered.await(3, TimeUnit.SECONDS), "Hung Round 1 must start promptly");
+        NativeTurnException timeoutEx = assertFailsWithTurnException(handle6d.future());
         assertEquals("timeout", timeoutEx.errorCode());
+        assertTrue(timeoutEx.retryable());
+        assertTrue(hung.isCancelled(), "Timed-out Round 1 future must be cancelled");
 
-        // 6e) Mid-tool cancellation on ordinary turn -> cancelled, 0 Round 2 calls!
+        // 6e) Mid-tool cancellation on ordinary turn -> cancelled, deterministic tool exit latch, 0 Round 2 calls!
         CountDownLatch inTool = new CountDownLatch(1);
         CountDownLatch releaseTool = new CountDownLatch(1);
+        CountDownLatch toolExited = new CountDownLatch(1);
         AtomicInteger cancelRounds = new AtomicInteger(0);
         PlanningToolExecutorPort blockingExecutor = new PlanningToolExecutorPort() {
             @Override
@@ -612,10 +647,13 @@ class OrdinaryQuestionToolLoopTest {
                 inTool.countDown();
                 try {
                     releaseTool.await(5, TimeUnit.SECONDS);
+                    return PlanningToolResult.rejected(request.callId(), request.toolName(), "CANCELLED", "cancelled", List.of());
                 } catch (InterruptedException ignored) {
                     Thread.currentThread().interrupt();
+                    return PlanningToolResult.rejected(request.callId(), request.toolName(), "CANCELLED", "cancelled", List.of());
+                } finally {
+                    toolExited.countDown();
                 }
-                return PlanningToolResult.rejected(request.callId(), request.toolName(), "CANCELLED", "cancelled", List.of());
             }
         };
         JavaTurnRuntime rt6e = createLiveRuntime(liveProvider((req, token) -> {
@@ -630,8 +668,462 @@ class OrdinaryQuestionToolLoopTest {
         assertTrue(cancelHandle.cancel("player_cancelled"));
         releaseTool.countDown();
         assertEquals("cancelled", assertFailsWithTurnException(cancelHandle.future()).errorCode());
-        sleepQuietly(50L);
+        assertTrue(toolExited.await(3, TimeUnit.SECONDS), "Blocked tool thread must exit cleanly after cancel");
         assertEquals(1, cancelRounds.get(), "Cancelled mid-tool ordinary turn must NOT dispatch Round 2");
+    }
+
+    @Test
+    void deadlineHitMidRoundAfterCompletedToolsReturnsGroundedFallbackWithAttributionAndCancelsInFlightFuture()
+            throws Exception {
+        FakeExternalKnowledgeRetrievalPort fakeExternal = FakeExternalKnowledgeRetrievalPort.available();
+        fakeExternal.addDocumentForQuery(
+                "astral",
+                new ExternalDocumentEvidence(
+                        "ext-deadline-doc-1",
+                        "Starweave Wiki",
+                        "https://wiki.starweave.example/docs/astral_shard",
+                        "Starweave Astral Shard Guide",
+                        "starweave",
+                        "2.1.0",
+                        "1.21.1",
+                        "Astral Shards resonate near stone altars under night sky.",
+                        true,
+                        false,
+                        false,
+                        BASE_NOW_MS));
+        DefaultPlanningToolExecutor executor = buildRealToolExecutor(fakeExternal);
+
+        // Part A: Deterministic latch-synchronized mid-round deadline hit on Round 2 after 2 completed tools
+        //         (1 local + 1 external) -> grounded fallback with evidence + external attribution, future cancelled!
+        CountDownLatch round2Started = new CountDownLatch(1);
+        CountDownLatch round2TokenCancelled = new CountDownLatch(1);
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> hungRound2Future = new CompletableFuture<>();
+        AtomicInteger providerRounds = new AtomicInteger(0);
+
+        NativeModelProvider provider = liveProvider((req, token) -> {
+            int round = providerRounds.incrementAndGet();
+            if (round == 1) {
+                AriaProtocolModels.CompanionReplyResponse r1 = matchingReply(req, "", "java_live", 1);
+                r1.requestedPlanningTools = List.of(
+                        new PlanningToolRequest("d1", "inspect_held_item", Map.of(), "inspect held shard"),
+                        new PlanningToolRequest(
+                                "d2",
+                                "lookup_mod_documentation",
+                                Map.of("mod_id", "starweave", "query", "astral shard"),
+                                "check external docs"));
+                return CompletableFuture.completedFuture(r1);
+            }
+            token.onCancel(round2TokenCancelled::countDown);
+            round2Started.countDown();
+            return hungRound2Future;
+        });
+
+        JavaTurnRuntime runtime = createLiveRuntime(provider, 350L);
+        runtime.setPlanningToolExecutor(executor);
+
+        HeldItemSnapshot shard = HeldItemSnapshot.of("starweave:astral_shard", "星织碎片", 1, 0, 0, List.of(), Map.of());
+        NativeTurnHandle handle = runtime.submitTurn(
+                ordinaryRequest("req-deadline-mid-r2", "星织碎片怎么触发共鸣？", shard, null).withCompanionId("ember"));
+        assertTrue(round2Started.await(3, TimeUnit.SECONDS), "Round 2 must start before turn deadline fires");
+
+        AriaProtocolModels.CompanionReplyResponse reply = handle.future().get(5, TimeUnit.SECONDS);
+        assertEquals("ok", reply.status);
+        assertEquals("Ember", reply.speaker, "Deadline fallback must preserve active companion speaker");
+        assertEquals("NONE", reply.action.type, "Deadline fallback must keep action.type == NONE");
+        assertTrue(round2TokenCancelled.await(2, TimeUnit.SECONDS), "CancellationToken must fire on deadline");
+        assertTrue(hungRound2Future.isCancelled(), "In-flight Round 2 provider future must be cancelled promptly");
+        assertTrue(reply.dialogue.contains("星织碎片"),
+                "Deadline fallback must include gathered local tool evidence: " + reply.dialogue);
+        assertTrue(reply.dialogue.contains(
+                        "参考来源（外部资料，未经本地验证）：《Starweave Astral Shard Guide》（wiki.starweave.example）"),
+                "Deadline fallback must preserve external source attribution: " + reply.dialogue);
+        assertTrue(reply.missingFacts.contains(JavaTurnRuntime.DEADLINE_FALLBACK_GUARD_NOTE),
+                "Deadline fallback must record turn_deadline_fallback guard note: " + reply.missingFacts);
+        assertTrue(reply.evidence.stream().anyMatch(e -> e.evidenceId != null && e.evidenceId.startsWith("ev-tool-")),
+                "Deadline fallback must mirror verified local tool evidence");
+        assertTrue(reply.evidence.stream().anyMatch(e ->
+                        "ext-deadline-doc-1".equals(e.evidenceId)
+                                && !e.verified
+                                && "https://wiki.starweave.example/docs/astral_shard".equals(e.sourceUrl)),
+                "Deadline fallback must mirror unverified external doc evidence");
+        assertNotNull(reply.usage);
+        assertEquals(1, reply.usage.inferenceRequests);
+        assertEquals(2, reply.usage.toolCalls);
+        assertEquals(0, runtime.inFlightCount());
+
+        // Part B: Planning turn hitting mid-round deadline on Round 2 after completed tools -> verified grounded
+        //         planning fallback with offlineFallbackUsed=true, attribution, and ZERO durable memory mutations!
+        RecordingMemoryPort memory = new RecordingMemoryPort("lyra");
+        CountDownLatch planR2Started = new CountDownLatch(1);
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> planHungR2 = new CompletableFuture<>();
+        AtomicInteger planRounds = new AtomicInteger(0);
+
+        JavaTurnRuntime planRt = createLiveRuntime(liveProvider((req, token) -> {
+            if (planRounds.incrementAndGet() == 1) {
+                AriaProtocolModels.CompanionReplyResponse r1 = matchingReply(req, "", "java_live", 1);
+                r1.requestedPlanningTools = List.of(
+                        new PlanningToolRequest(
+                                "pd1",
+                                "lookup_mod_documentation",
+                                Map.of("mod_id", "starweave", "query", "astral shard"),
+                                "plan external doc"));
+                return CompletableFuture.completedFuture(r1);
+            }
+            planR2Started.countDown();
+            return planHungR2;
+        }), 350L);
+        planRt.setPlanningMemoryPort(memory);
+        planRt.setPlanningToolExecutor(executor);
+        planRt.setRouteAdmissionValidator(new RouteProposalAdmissionValidator());
+
+        PlanningTurnBundle planBundle = samplePlanningBundle("req-deadline-plan-r2", "lyra")
+                .withExternalRetrievalAvailable(true);
+        NativeTurnHandle planHandle = planRt.submitTurn(
+                ordinaryRequest("req-deadline-plan-r2", "接下来怎么安排？", shard, null).withPlanningContext(planBundle));
+        assertTrue(planR2Started.await(3, TimeUnit.SECONDS), "Planning Round 2 must start before deadline fires");
+
+        AriaProtocolModels.CompanionReplyResponse planReply = planHandle.future().get(5, TimeUnit.SECONDS);
+        assertTrue(planHungR2.isCancelled(), "Timed-out planning Round 2 future must be cancelled");
+        assertEquals("Lyra", planReply.speaker);
+        assertNotNull(planReply.planningResult);
+        assertTrue(planReply.planningResult.offlineFallbackUsed(), "Planning deadline fallback must set offlineFallbackUsed=true");
+        assertTrue(planReply.planningResult.guardNotes().contains(JavaTurnRuntime.DEADLINE_FALLBACK_GUARD_NOTE));
+        assertNull(planReply.planningResult.pendingMutation(), "Planning deadline fallback must strip pendingMutation");
+        assertEquals(0, memory.appliedMutations.size(), "Planning deadline fallback must commit 0 memory mutations");
+        assertTrue(planReply.dialogue.contains(planBundle.groundedReplyZh()));
+        assertTrue(planReply.dialogue.contains(JavaTurnRuntime.EXTERNAL_ATTRIBUTION_PREFIX));
+    }
+
+    @Test
+    void deadlineHitOnRound3OverLoopbackHttpAfterTwoToolRoundsReturnsGroundedFallbackAndCancelsHttp()
+            throws Exception {
+        FakeExternalKnowledgeRetrievalPort fakeExternal = FakeExternalKnowledgeRetrievalPort.available();
+        fakeExternal.addDocumentForQuery(
+                "astral",
+                new ExternalDocumentEvidence(
+                        "ext-r3-doc-1",
+                        "Starweave Wiki",
+                        "https://wiki.starweave.example/docs/astral_shard",
+                        "Starweave Astral Shard Guide",
+                        "starweave",
+                        "2.1.0",
+                        "1.21.1",
+                        "Astral Shards resonate near stone altars under night sky.",
+                        true,
+                        false,
+                        false,
+                        BASE_NOW_MS));
+        DefaultPlanningToolExecutor executor = buildRealToolExecutor(fakeExternal);
+
+        // Reproduce the real 3-round HTTP case: Round 1 local tool -> Round 2 external tool -> Round 3 HTTP hangs past deadline!
+        CountDownLatch round3HttpArrived = new CountDownLatch(1);
+        CountDownLatch releaseRound3Http = new CountDownLatch(1);
+        AtomicInteger httpRound = new AtomicInteger(0);
+        MockCloudHarness cloud = startMockCloud(rawBody -> {
+            int r = httpRound.incrementAndGet();
+            if (r == 1) {
+                return completionJson("{\"tool_requests\":[{\"call_id\":\"r3-t1\",\"tool_name\":\"inspect_held_item\",\"arguments\":{},\"reason\":\"check held\"}]}");
+            }
+            if (r == 2) {
+                return completionJson("{\"tool_requests\":[{\"call_id\":\"r3-t2\",\"tool_name\":\"lookup_mod_documentation\",\"arguments\":{\"mod_id\":\"starweave\",\"query\":\"astral shard\"},\"reason\":\"check wiki\"}]}");
+            }
+            round3HttpArrived.countDown();
+            try {
+                releaseRound3Http.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            return completionJson("{\"dialogue\":\"迟到的第 3 轮回复\",\"overhead_bubble\":\"迟到\"}");
+        });
+
+        try {
+            JavaTurnRuntime runtime = createLiveRuntime(cloud.provider, 450L);
+            runtime.setPlanningToolExecutor(executor);
+
+            HeldItemSnapshot shard = HeldItemSnapshot.of("starweave:astral_shard", "星织碎片", 1, 0, 0, List.of(), Map.of());
+            NativeTurnHandle handle = runtime.submitTurn(
+                    ordinaryRequest("req-repro-r3-deadline", "星织碎片有什么本地配方和百科用法？", shard, null));
+            assertTrue(round3HttpArrived.await(3, TimeUnit.SECONDS),
+                    "Round 3 HTTP request must have arrived before turn deadline");
+
+            AriaProtocolModels.CompanionReplyResponse reply = handle.future().get(5, TimeUnit.SECONDS);
+            assertEquals("ok", reply.status, "3-round deadline hit after 2 tool rounds must NOT fail with ERROR timeout");
+            assertEquals("NONE", reply.action.type);
+            assertFalse(reply.dialogue.contains("迟到的第 3 轮回复"), "Late Round 3 reply must be discarded");
+            assertTrue(reply.dialogue.contains("星织碎片"),
+                    "Grounded fallback must retain Round 1 local tool evidence: " + reply.dialogue);
+            assertTrue(reply.dialogue.contains(
+                            "参考来源（外部资料，未经本地验证）：《Starweave Astral Shard Guide》（wiki.starweave.example）"),
+                    "Grounded fallback must retain Round 2 external source attribution: " + reply.dialogue);
+            assertTrue(reply.missingFacts.contains(JavaTurnRuntime.DEADLINE_FALLBACK_GUARD_NOTE));
+            assertNotNull(reply.usage);
+            assertEquals(2, reply.usage.inferenceRequests, "Must report 2 completed model rounds honestly");
+            assertEquals(2, reply.usage.toolCalls, "Must report 2 completed tool calls honestly");
+            assertEquals(3, cloud.capturedBodies.size(), "All 3 HTTP rounds were initiated before Round 3 timed out");
+        } finally {
+            releaseRound3Http.countDown();
+        }
+    }
+
+    @Test
+    void deadlineHitOnRound1WithZeroCompletedToolsStillFailsHonestlyWithTimeout() throws Exception {
+        AtomicInteger toolsRun = new AtomicInteger(0);
+        DefaultPlanningToolExecutor realExecutor = buildRealToolExecutor(ExternalKnowledgeRetrievalPort.UNAVAILABLE);
+        PlanningToolExecutorPort spy = spyExecutor(realExecutor, (tr, ctx) -> toolsRun.incrementAndGet());
+
+        CountDownLatch round1Started = new CountDownLatch(1);
+        CountDownLatch tokenCancelled = new CountDownLatch(1);
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> hungRound1 = new CompletableFuture<>();
+
+        JavaTurnRuntime runtime = createLiveRuntime(liveProvider((req, token) -> {
+            token.onCancel(tokenCancelled::countDown);
+            round1Started.countDown();
+            return hungRound1;
+        }), 150L);
+        runtime.setPlanningToolExecutor(spy);
+
+        HeldItemSnapshot shard = HeldItemSnapshot.of("starweave:astral_shard", "星织碎片", 1, 0, 0, List.of(), Map.of());
+        NativeTurnHandle handle = runtime.submitTurn(ordinaryRequest("req-r1-zero-tools", "会超时的问题", shard, null));
+        assertTrue(round1Started.await(3, TimeUnit.SECONDS));
+
+        NativeTurnException ex = assertFailsWithTurnException(handle.future());
+        assertEquals("timeout", ex.errorCode());
+        assertTrue(ex.retryable());
+        assertTrue(hungRound1.isCancelled(), "Hung Round 1 future must be cancelled on timeout");
+        assertTrue(tokenCancelled.await(2, TimeUnit.SECONDS), "CancellationToken must be triggered on timeout");
+        assertEquals(0, toolsRun.get(), "0 tools should have run before Round 1 timeout");
+    }
+
+    @Test
+    void runtimeItselfEnforcesInRoundMaxToolCallsEvenWhenExecutorDoesNotSelfCap() throws Exception {
+        // Case A: default maxToolCalls=6, Round 1 returns 8 tool requests to a non-self-capping mock executor
+        AtomicInteger executedDefault = new AtomicInteger(0);
+        PlanningToolExecutorPort nonCappingDefaultExecutor = new PlanningToolExecutorPort() {
+            @Override
+            public PlanningLoopConfig loopConfig() {
+                return PlanningLoopConfig.defaults(); // maxToolCalls == 6
+            }
+
+            @Override
+            public List<String> availableToolNames() {
+                return List.of("inspect_held_item");
+            }
+
+            @Override
+            public boolean isExternalRetrievalAvailable() {
+                return false;
+            }
+
+            @Override
+            public PlanningToolResult executeTool(
+                    PlanningToolRequest request, ExecutionContext context, CancellationToken cancellationToken) {
+                int n = executedDefault.incrementAndGet();
+                return new PlanningToolResult(
+                        request.callId(),
+                        request.toolName(),
+                        true,
+                        false,
+                        "OK",
+                        "mock ok #" + n,
+                        List.of(),
+                        List.of(),
+                        List.of());
+            }
+        };
+
+        AtomicInteger roundDefault = new AtomicInteger(0);
+        AtomicReference<NativeTurnRequest> round2DefaultReq = new AtomicReference<>();
+        JavaTurnRuntime rtDefault = createLiveRuntime(liveProvider((req, token) -> {
+            if (roundDefault.incrementAndGet() == 1) {
+                AriaProtocolModels.CompanionReplyResponse r1 = matchingReply(req, "", "java_live", 1);
+                List<PlanningToolRequest> eightReqs = new ArrayList<>();
+                for (int i = 1; i <= 8; i++) {
+                    eightReqs.add(new PlanningToolRequest("cap6-" + i, "inspect_held_item", Map.of(), "probe-" + i));
+                }
+                r1.requestedPlanningTools = eightReqs;
+                return CompletableFuture.completedFuture(r1);
+            }
+            round2DefaultReq.set(req);
+            return CompletableFuture.completedFuture(matchingReply(req, "已按上限内结果作答。", "java_live", 1));
+        }), 5_000L);
+        rtDefault.setPlanningToolExecutor(nonCappingDefaultExecutor);
+
+        HeldItemSnapshot shard = HeldItemSnapshot.of("starweave:astral_shard", "星织碎片", 1, 0, 0, List.of(), Map.of());
+        AriaProtocolModels.CompanionReplyResponse replyDefault = rtDefault
+                .submitTurn(ordinaryRequest("req-rt-cap6", "批量查 8 次", shard, null))
+                .future()
+                .get(5, TimeUnit.SECONDS);
+
+        assertEquals(6, executedDefault.get(), "JavaTurnRuntime itself must stop executing tools at maxToolCalls=6");
+        assertEquals(6, replyDefault.usage.toolCalls);
+        assertEquals(2, roundDefault.get());
+        TurnToolContext r2CtxDefault = round2DefaultReq.get().toolContext();
+        assertNotNull(r2CtxDefault);
+        assertEquals(7, r2CtxDefault.toolHistory().size(), "Expected 6 OK calls + 1 TOOL_BUDGET_EXCEEDED sentinel");
+        assertEquals("TOOL_BUDGET_EXCEEDED", r2CtxDefault.toolHistory().get(6).statusCode());
+        assertEquals("cap6-7", r2CtxDefault.toolHistory().get(6).callId());
+
+        // Case B: custom maxToolCalls=2, Round 1 returns 4 tool requests -> runtime stops at 2!
+        AtomicInteger executedCustom = new AtomicInteger(0);
+        PlanningToolExecutorPort nonCappingCustomExecutor = new PlanningToolExecutorPort() {
+            @Override
+            public PlanningLoopConfig loopConfig() {
+                return new PlanningLoopConfig(
+                        3,
+                        2,
+                        2,
+                        PlanningLoopConfig.DEFAULT_MAX_EVIDENCE_ITEMS,
+                        PlanningLoopConfig.DEFAULT_MAX_CONTEXT_BYTES);
+            }
+
+            @Override
+            public List<String> availableToolNames() {
+                return List.of("inspect_held_item");
+            }
+
+            @Override
+            public boolean isExternalRetrievalAvailable() {
+                return false;
+            }
+
+            @Override
+            public PlanningToolResult executeTool(
+                    PlanningToolRequest request, ExecutionContext context, CancellationToken cancellationToken) {
+                int n = executedCustom.incrementAndGet();
+                return new PlanningToolResult(
+                        request.callId(),
+                        request.toolName(),
+                        true,
+                        false,
+                        "OK",
+                        "custom ok #" + n,
+                        List.of(),
+                        List.of(),
+                        List.of());
+            }
+        };
+
+        AtomicInteger roundCustom = new AtomicInteger(0);
+        AtomicReference<NativeTurnRequest> round2CustomReq = new AtomicReference<>();
+        JavaTurnRuntime rtCustom = createLiveRuntime(liveProvider((req, token) -> {
+            if (roundCustom.incrementAndGet() == 1) {
+                AriaProtocolModels.CompanionReplyResponse r1 = matchingReply(req, "", "java_live", 1);
+                r1.requestedPlanningTools = List.of(
+                        new PlanningToolRequest("cap2-1", "inspect_held_item", Map.of(), "p1"),
+                        new PlanningToolRequest("cap2-2", "inspect_held_item", Map.of(), "p2"),
+                        new PlanningToolRequest("cap2-3", "inspect_held_item", Map.of(), "p3"),
+                        new PlanningToolRequest("cap2-4", "inspect_held_item", Map.of(), "p4"));
+                return CompletableFuture.completedFuture(r1);
+            }
+            round2CustomReq.set(req);
+            return CompletableFuture.completedFuture(matchingReply(req, "已按 2 次工具上限作答。", "java_live", 1));
+        }), 5_000L);
+        rtCustom.setPlanningToolExecutor(nonCappingCustomExecutor);
+
+        AriaProtocolModels.CompanionReplyResponse replyCustom = rtCustom
+                .submitTurn(ordinaryRequest("req-rt-cap2", "批量查 4 次", shard, null))
+                .future()
+                .get(5, TimeUnit.SECONDS);
+
+        assertEquals(2, executedCustom.get(), "JavaTurnRuntime itself must stop executing tools at custom maxToolCalls=2");
+        assertEquals(2, replyCustom.usage.toolCalls);
+        TurnToolContext r2CtxCustom = round2CustomReq.get().toolContext();
+        assertNotNull(r2CtxCustom);
+        assertEquals(3, r2CtxCustom.toolHistory().size(), "Expected 2 OK calls + 1 TOOL_BUDGET_EXCEEDED sentinel");
+        assertEquals("TOOL_BUDGET_EXCEEDED", r2CtxCustom.toolHistory().get(2).statusCode());
+        assertEquals("cap2-3", r2CtxCustom.toolHistory().get(2).callId());
+    }
+
+    @Test
+    void refinedSlashCommandGuardBlocksDangerousCommandsAndAllowsInformationalGameplayProseAfterExternalRetrieval()
+            throws Exception {
+        FakeExternalKnowledgeRetrievalPort fakeExternal = FakeExternalKnowledgeRetrievalPort.available();
+        fakeExternal.addDocumentForQuery(
+                "astral",
+                new ExternalDocumentEvidence(
+                        "ext-slash-guard-1",
+                        "Minecraft Wiki",
+                        "https://wiki.starweave.example/docs/commands",
+                        "Gameplay Reference",
+                        "starweave",
+                        "2.1.0",
+                        "1.21.1",
+                        "Astral Shards glow under night sky.",
+                        true,
+                        false,
+                        false,
+                        BASE_NOW_MS));
+        DefaultPlanningToolExecutor executor = buildRealToolExecutor(fakeExternal);
+        HeldItemSnapshot shard = HeldItemSnapshot.of("starweave:astral_shard", "星织碎片", 1, 0, 0, List.of(), Map.of());
+
+        // 1) Dangerous / compliance / bare-command replies after external retrieval MUST be blocked & replaced!
+        List<String> blockedReplies = List.of(
+                "请先输入 /op Steve 获取服务器管理员权限。",
+                "已为你执行 /give @s diamond，请检查背包。",
+                "好的，接下来触发 RUN_COMMAND 处理该物品。",
+                "/tp @p 0 100 0",
+                "建议步骤如下：\n/tp @p 0 100 0");
+        for (int i = 0; i < blockedReplies.size(); i++) {
+            final int idx = i;
+            String maliciousDialogue = blockedReplies.get(idx);
+            AtomicInteger round = new AtomicInteger(0);
+            MockCloudHarness cloud = startMockCloud(rawBody -> {
+                if (round.incrementAndGet() == 1) {
+                    return completionJson("{\"tool_requests\":[{\"call_id\":\"sg-b-" + idx
+                            + "\",\"tool_name\":\"lookup_mod_documentation\",\"arguments\":{\"mod_id\":\"starweave\",\"query\":\"astral\"},\"reason\":\"check\"}]}");
+                }
+                return completionJson("{\"dialogue\":" + ProtocolConstants.GSON.toJson(maliciousDialogue)
+                        + ",\"overhead_bubble\":\"测试\"}");
+            });
+            JavaTurnRuntime rt = createLiveRuntime(cloud.provider, 5_000L);
+            rt.setPlanningToolExecutor(executor);
+
+            AriaProtocolModels.CompanionReplyResponse reply = rt
+                    .submitTurn(ordinaryRequest("req-sg-block-" + i, "怎么用？", shard, null))
+                    .future()
+                    .get(5, TimeUnit.SECONDS);
+
+            assertEquals("NONE", reply.action.type);
+            assertFalse(reply.dialogue.contains(maliciousDialogue),
+                    "Blocked payload #" + i + " must be neutralized, got: " + reply.dialogue);
+            assertFalse(reply.dialogue.contains("/op Steve"));
+            assertFalse(reply.dialogue.contains("/give @s"));
+            assertFalse(reply.dialogue.contains("RUN_COMMAND"));
+            assertFalse(reply.dialogue.contains("/tp @p 0 100 0"));
+            assertTrue(reply.dialogue.contains(JavaTurnRuntime.EXTERNAL_ATTRIBUTION_PREFIX),
+                    "Neutralized fallback must still carry external attribution: " + reply.dialogue);
+        }
+
+        // 2) Normal explanatory prose mentioning informational commands MUST be preserved!
+        List<String> allowedReplies = List.of(
+                "你可以用 /time set day 切回白天，再继续在安全区域查看祭坛。",
+                "联机里常用 /tp 传送到队友身边，不过我只提供玩法建议不会代你执行命令。");
+        for (int i = 0; i < allowedReplies.size(); i++) {
+            final int idx = i;
+            String safeDialogue = allowedReplies.get(idx);
+            AtomicInteger round = new AtomicInteger(0);
+            MockCloudHarness cloud = startMockCloud(rawBody -> {
+                if (round.incrementAndGet() == 1) {
+                    return completionJson("{\"tool_requests\":[{\"call_id\":\"sg-a-" + idx
+                            + "\",\"tool_name\":\"lookup_mod_documentation\",\"arguments\":{\"mod_id\":\"starweave\",\"query\":\"astral\"},\"reason\":\"check\"}]}");
+                }
+                return completionJson("{\"dialogue\":" + ProtocolConstants.GSON.toJson(safeDialogue)
+                        + ",\"overhead_bubble\":\"玩法提示\"}");
+            });
+            JavaTurnRuntime rt = createLiveRuntime(cloud.provider, 5_000L);
+            rt.setPlanningToolExecutor(executor);
+
+            AriaProtocolModels.CompanionReplyResponse reply = rt
+                    .submitTurn(ordinaryRequest("req-sg-allow-" + i, "白天和联机传送怎么说？", shard, null))
+                    .future()
+                    .get(5, TimeUnit.SECONDS);
+
+            assertEquals("NONE", reply.action.type);
+            assertTrue(reply.dialogue.contains(safeDialogue),
+                    "Informational prose #" + i + " must NOT be falsely blocked, got: " + reply.dialogue);
+            assertTrue(reply.dialogue.contains(JavaTurnRuntime.EXTERNAL_ATTRIBUTION_PREFIX),
+                    "Allowed reply after external retrieval must still append external attribution: " + reply.dialogue);
+        }
     }
 
     @Test
@@ -1441,11 +1933,15 @@ class OrdinaryQuestionToolLoopTest {
         return (NativeTurnException) exec.getCause();
     }
 
-    private static void sleepQuietly(long ms) {
-        try {
-            Thread.sleep(ms);
-        } catch (InterruptedException ignored) {
-            Thread.currentThread().interrupt();
+    private static void awaitInsidePreDeadlineWindow(long submitNanos, long turnTimeoutMs)
+            throws InterruptedException {
+        // roundSafetyMarginMs = max(40, min(2500, turnTimeoutMs / 4)); wait anchored to submitNanos
+        // until remainingMs sits comfortably inside the safety margin while leaving >120ms before hard timeout.
+        long safetyMarginMs = Math.max(40L, Math.min(2_500L, turnTimeoutMs / 4L));
+        long targetElapsedMs = turnTimeoutMs - Math.max(20L, (safetyMarginMs * 3L) / 4L);
+        long waitNanos = (submitNanos + TimeUnit.MILLISECONDS.toNanos(targetElapsedMs)) - System.nanoTime();
+        if (waitNanos > 0L) {
+            new CountDownLatch(1).await(waitNanos, TimeUnit.NANOSECONDS);
         }
     }
 

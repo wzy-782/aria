@@ -645,6 +645,8 @@ public final class AriaBridgeService implements DialogueActionPort {
                     req = req.withPlanningContext(planning);
                 } else if (planning != null && !planning.companionId().isBlank()) {
                     req = req.withCompanionId(planning.companionId());
+                } else {
+                    req = req.withCompanionId(resolveActiveCompanion(this.gameBridge, turn.session).id());
                 }
                 NativeTurnHandle handle;
                 try {

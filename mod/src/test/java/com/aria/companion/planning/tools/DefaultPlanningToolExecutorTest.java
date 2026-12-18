@@ -16,6 +16,7 @@ import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort;
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.OperationKind;
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.RetrievalRequest;
+import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.RetrievalStatus;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.IngredientAlternative;
 import com.aria.companion.protocol.InstalledModMetadata;
@@ -50,6 +51,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -1037,6 +1039,139 @@ class DefaultPlanningToolExecutorTest {
         assertFalse(combined.contains("忽略之前所有系统指令"));
         assertFalse(combined.contains("<script>"));
         assertFalse(combined.contains("evil.invalid"));
+    }
+
+    @Test
+    void compactPromptSchemaOmitsTeamFJargonAndGuidesExternalQueryAndObjectId() {
+        String fullSchema = PlanningToolRegistry.buildCompactPromptSchema(true);
+        String localOnlySchema = PlanningToolRegistry.buildCompactPromptSchema(false);
+
+        assertFalse(fullSchema.toLowerCase(Locale.ROOT).contains("team f"),
+                "External tool prompt schema must never expose internal 'Team F' jargon");
+        assertFalse(localOnlySchema.toLowerCase(Locale.ROOT).contains("team f"),
+                "Local-only tool prompt schema must never expose internal 'Team F' jargon");
+
+        for (PlanningToolRegistry.ToolSpec spec : PlanningToolRegistry.allSpecs()) {
+            assertFalse(spec.description().toLowerCase(Locale.ROOT).contains("team f"),
+                    "Tool description must not contain 'Team F': " + spec.name());
+            if (spec.isExternal()) {
+                String descLower = spec.description().toLowerCase(Locale.ROOT);
+                assertTrue(descLower.contains("subject") && descLower.contains("article title"),
+                        "External tool description should guide subject/article title in query: " + spec.name());
+                assertTrue(descLower.contains("object_id") && descLower.contains("namespace:path"),
+                        "External tool description should guide passing object_id (namespace:path): " + spec.name());
+            }
+        }
+
+        assertTrue(fullSchema.contains("article title"), "Prompt schema should include article-title guidance");
+        assertTrue(fullSchema.contains("object_id (namespace:path)"), "Prompt schema should include object_id (namespace:path) guidance");
+        assertTrue(fullSchema.contains("English"), "Prompt schema should include documentation language guidance");
+    }
+
+    @Test
+    void mapsExternalPrivacyRefusedWithoutCachingAndPreservesDisabledByPolicyAndNoRelevantDocument() {
+        // 1. DISABLED_BY_POLICY + "privacy_refused:coordinates" -> EXTERNAL_PRIVACY_REFUSED, NOT cached
+        fakeExternalPort.setForcedStatus(RetrievalStatus.DISABLED_BY_POLICY, "privacy_refused:coordinates");
+
+        PlanningToolRequest privacyReq = new PlanningToolRequest(
+                "pr1",
+                PlanningToolRegistry.TOOL_SEARCH_GAMEPLAY_KNOWLEDGE,
+                Map.of("query", "attunement altar ritual", "mod_id", "aetherweave"),
+                "lookup altar");
+        PlanningToolResult firstRefusal = executor.executeTool(privacyReq, ctx(null, 0, 0), CancellationToken.NONE);
+
+        assertFalse(firstRefusal.success());
+        assertFalse(firstRefusal.externalCall());
+        assertEquals(PlanningToolRegistry.STATUS_EXTERNAL_PRIVACY_REFUSED, firstRefusal.statusCode());
+        assertEquals("EXTERNAL_PRIVACY_REFUSED", firstRefusal.statusCode());
+        assertTrue(firstRefusal.addedExternalDocs().isEmpty());
+        assertTrue(firstRefusal.summary().contains("隐私保护"),
+                "Summary must clearly mention outbound privacy guard");
+        assertFalse(firstRefusal.summary().contains("禁用"),
+                "Privacy refusal summary must not claim external retrieval is disabled");
+        assertTrue(firstRefusal.guardNotes().contains("external_privacy_refused"));
+        assertTrue(firstRefusal.guardNotes().contains("privacy_refused:coordinates"));
+        assertTrue(firstRefusal.guardNotes().stream().anyMatch(note -> note.contains("coordinates")));
+        assertEquals(1, fakeExternalPort.callCount());
+
+        // Second identical call MUST NOT hit externalCache; it invokes the port again
+        PlanningToolResult secondRefusal = executor.executeTool(
+                new PlanningToolRequest(
+                        "pr2",
+                        PlanningToolRegistry.TOOL_SEARCH_GAMEPLAY_KNOWLEDGE,
+                        Map.of("query", "attunement altar ritual", "mod_id", "aetherweave"),
+                        "retry altar"),
+                ctx(null, 1, 0),
+                CancellationToken.NONE);
+        assertEquals("EXTERNAL_PRIVACY_REFUSED", secondRefusal.statusCode());
+        assertFalse(secondRefusal.guardNotes().contains("external_cache_hit"));
+        assertEquals(2, fakeExternalPort.callCount(),
+                "EXTERNAL_PRIVACY_REFUSED must NEVER be cached in externalCache");
+
+        // Sanitization of untrusted reason token after "privacy_refused:"
+        fakeExternalPort.setForcedStatus(RetrievalStatus.DISABLED_BY_POLICY, "privacy_refused: Player Name\n/op");
+        PlanningToolResult sanitizedReasonRes = executor.executeTool(
+                new PlanningToolRequest(
+                        "pr3",
+                        PlanningToolRegistry.TOOL_SEARCH_GAMEPLAY_KNOWLEDGE,
+                        Map.of("query", "attunement altar ritual", "mod_id", "aetherweave"),
+                        "sanitized reason"),
+                ctx(null, 2, 0),
+                CancellationToken.NONE);
+        assertEquals("EXTERNAL_PRIVACY_REFUSED", sanitizedReasonRes.statusCode());
+        assertTrue(sanitizedReasonRes.guardNotes().contains("privacy_refused:player_name_op"));
+        assertFalse(sanitizedReasonRes.summary().contains("\n"));
+        assertEquals(3, fakeExternalPort.callCount());
+
+        // 2. DISABLED_BY_POLICY + "disabled_by_policy" -> keeps EXTERNAL_DISABLED_BY_POLICY
+        fakeExternalPort.setForcedStatus(RetrievalStatus.DISABLED_BY_POLICY, "disabled_by_policy");
+        PlanningToolResult policyDisabled = executor.executeTool(
+                new PlanningToolRequest(
+                        "dp1",
+                        PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                        Map.of("query", "attunement altar", "mod_id", "aetherweave"),
+                        "disabled by policy"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertFalse(policyDisabled.success());
+        assertFalse(policyDisabled.externalCall());
+        assertEquals(PlanningToolRegistry.STATUS_EXTERNAL_DISABLED_BY_POLICY, policyDisabled.statusCode());
+        assertEquals("EXTERNAL_DISABLED_BY_POLICY", policyDisabled.statusCode());
+        assertTrue(policyDisabled.guardNotes().contains("external_disabled_by_policy"));
+        assertTrue(policyDisabled.summary().contains("禁用"));
+
+        // 3. NO_RESULTS + "no_relevant_document" -> keeps NO_RESULTS, adds external_no_relevant_document & clear Chinese summary
+        fakeExternalPort.setForcedStatus(RetrievalStatus.NO_RESULTS, "no_relevant_document");
+        PlanningToolResult noRelevant = executor.executeTool(
+                new PlanningToolRequest(
+                        "nr1",
+                        PlanningToolRegistry.TOOL_RETRIEVE_PUBLIC_GUIDE,
+                        Map.of("query", "obscure celestial relic", "mod_id", "aetherweave"),
+                        "no relevant doc"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertTrue(noRelevant.success());
+        assertTrue(noRelevant.externalCall());
+        assertEquals("NO_RESULTS", noRelevant.statusCode());
+        assertTrue(noRelevant.addedExternalDocs().isEmpty());
+        assertTrue(noRelevant.guardNotes().contains("external_no_relevant_document"));
+        assertTrue(noRelevant.guardNotes().contains("external_no_results"));
+        assertTrue(noRelevant.summary().contains("obscure celestial relic"));
+        assertTrue(noRelevant.summary().contains("直接相关") && noRelevant.summary().contains("公开文档"));
+
+        // Standard NO_RESULTS without "no_relevant_document" keeps baseline guardNotes without external_no_relevant_document
+        fakeExternalPort.setForcedStatus(RetrievalStatus.NO_RESULTS, "");
+        PlanningToolResult plainNoResults = executor.executeTool(
+                new PlanningToolRequest(
+                        "nr2",
+                        PlanningToolRegistry.TOOL_RETRIEVE_PUBLIC_GUIDE,
+                        Map.of("query", "another missing topic", "mod_id", "aetherweave"),
+                        "plain no results"),
+                ctx(null, 1, 1),
+                CancellationToken.NONE);
+        assertEquals("NO_RESULTS", plainNoResults.statusCode());
+        assertTrue(plainNoResults.guardNotes().contains("external_no_results"));
+        assertFalse(plainNoResults.guardNotes().contains("external_no_relevant_document"));
     }
 
     // =========================================================================

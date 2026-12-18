@@ -1952,12 +1952,27 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         }
 
         if (response.status() == ExternalKnowledgeRetrievalPort.RetrievalStatus.DISABLED_BY_POLICY) {
+            String detail = response.detailMessage();
+            if (detail != null && detail.startsWith("privacy_refused:")) {
+                String reason = sanitizePrivacyRefusalReason(detail.substring("privacy_refused:".length()));
+                return new PlanningToolResult(
+                        callId,
+                        spec.name(),
+                        false,
+                        false,
+                        PlanningToolRegistry.STATUS_EXTERNAL_PRIVACY_REFUSED,
+                        "本次外部检索查询被出站隐私保护拦截（原因：" + reason
+                                + "）；可改用仅包含公开模组名或物品名的关键词重试，或直接依据已有本地事实作答。",
+                        List.of(),
+                        List.of(),
+                        mergeNotes(guardNotes, List.of("external_privacy_refused", "privacy_refused:" + reason)));
+            }
             return new PlanningToolResult(
                     callId,
                     spec.name(),
                     false,
                     false,
-                    "EXTERNAL_DISABLED_BY_POLICY",
+                    PlanningToolRegistry.STATUS_EXTERNAL_DISABLED_BY_POLICY,
                     "外部知识检索被当前策略禁用，请仅基于本地证据继续规划。",
                     List.of(),
                     List.of(),
@@ -1979,16 +1994,24 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
 
         if (response.status() == ExternalKnowledgeRetrievalPort.RetrievalStatus.NO_RESULTS
                 || response.documents().isEmpty()) {
+            boolean noRelevantDoc = response.status() == ExternalKnowledgeRetrievalPort.RetrievalStatus.NO_RESULTS
+                    && "no_relevant_document".equals(response.detailMessage());
+            String summary = noRelevantDoc
+                    ? "未找到与“" + sanitizedQuery + "”直接相关的公开文档条目，请勿臆测未确认机制，并可尝试改用更准确的条目名或依据本地事实作答。"
+                    : "未检索到与“" + sanitizedQuery + "”匹配的公开外部文档，请勿臆测未确认机制。";
+            List<String> noResultNotes = noRelevantDoc
+                    ? List.of("external_no_results", "external_no_relevant_document", "backend:" + safeBackendId())
+                    : List.of("external_no_results", "backend:" + safeBackendId());
             PlanningToolResult noRes = new PlanningToolResult(
                     callId,
                     spec.name(),
                     true,
                     true,
                     "NO_RESULTS",
-                    "未检索到与“" + sanitizedQuery + "”匹配的公开外部文档，请勿臆测未确认机制。",
+                    summary,
                     List.of(),
                     List.of(),
-                    mergeNotes(guardNotes, List.of("external_no_results", "backend:" + safeBackendId())));
+                    mergeNotes(guardNotes, noResultNotes));
             externalCache.put(cacheKey, new CachedToolOutcome(noRes, nowMs));
             return noRes;
         }
@@ -2175,6 +2198,28 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         }
         working = InstalledModMetadata.sanitizeInline(working, ExternalDocumentEvidence.MAX_EXCERPT_CHARS);
         return new ScrubOutcome(working, matched);
+    }
+
+    private static String sanitizePrivacyRefusalReason(String rawReason) {
+        if (rawReason == null || rawReason.isBlank()) {
+            return "unspecified";
+        }
+        String trimmed = rawReason.trim().toLowerCase(Locale.ROOT);
+        StringBuilder sb = new StringBuilder(Math.min(trimmed.length(), 48));
+        for (int i = 0; i < trimmed.length() && sb.length() < 48; i++) {
+            char c = trimmed.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+                sb.append(c);
+            } else if (Character.isWhitespace(c) || c == ':' || c == '/' || c == '.') {
+                if (!sb.isEmpty() && sb.charAt(sb.length() - 1) != '_') {
+                    sb.append('_');
+                }
+            }
+        }
+        while (!sb.isEmpty() && sb.charAt(sb.length() - 1) == '_') {
+            sb.setLength(sb.length() - 1);
+        }
+        return sb.isEmpty() ? "unspecified" : sb.toString();
     }
 
     private static String scrubCoordinatesFromText(String text) {

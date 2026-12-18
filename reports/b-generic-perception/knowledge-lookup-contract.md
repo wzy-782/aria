@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | **Team F** (External Docs / Wiki / MCMod Lookup) | `ExternalKnowledgeLookupPort` (`DefaultExternalKnowledgeLookupService`) and `KnowledgeEvidenceBundle.externalLookupDescriptors()` | `PerceivedObjectSnapshot`, `InstalledModMetadata`, `ModOwnershipResolution` | Zero player UUIDs, player names, seeds, coordinates, save paths, inventory contents, chat history, credentials, or raw NBT dumps. `declaredUrls` are strictly untrusted (`urlsUntrusted = true`) and filtered to bare `http`/`https`. |
 | **Team A** (Dynamic Adventure Planning) | `ExplorationObservationPort` (`SaveScopedExplorationService`) and `KnowledgeEvidenceBundle.explorationObservations()` | `ExplorationObservationRecorder` (`BIOME_VISITED`, `STRUCTURE_OBSERVED`, `LANDMARK_OBSERVED`, `ENTITY_ENCOUNTERED`, `BLOCK_OBSERVED`, `ITEM_OBSERVED`), backed by `AriaExplorationSavedData` | Isolated by `(saveId, playerUuid)`. Strictly bounded (`DEFAULT_MAX_TOTAL_PER_SCOPE = 256`, per-kind `48..64`). Zero coordinates stored. Separates `OBSERVED`, `VISITED`, `COMPLETED_UNKNOWN`. `VisibilityLevel.PUBLIC` only. |
-| **Game / UI / Dialogue** | `TurnEvidenceProvider.resolveEvidence(...)` (`DefaultTurnEvidenceProvider`) + `McRegistrationHooks.getOrCreateTurnEvidenceProvider()` | `SnapshotCapture.captureTurnContextOnServerThread`, `LocalModpackKnowledgeService`, `SaveScopedInventoryService`, `ObjectTargetingResolver` | Pure Java core, bounded bundle limits (`MAX_PERCEIVED_OBJECTS = 4`, `MAX_EXTERNAL_LOOKUPS = 4`, `MAX_EXPLORATION_OBSERVATIONS = 8`), wire-compatible `contextNotices` within `OpenAiCompatibleCloudProvider`. |
+| **Game / UI / Dialogue** | `TurnEvidenceProvider.resolveEvidence(...)` (`DefaultTurnEvidenceProvider`) + `McRegistrationHooks.getOrCreateTurnEvidenceProvider()` | `SnapshotCapture.captureTurnContextOnServerThread`, `LocalModpackKnowledgeService`, `SaveScopedInventoryService`, `ObjectTargetingResolver`, `KnowledgeEvidenceSerializer` | Pure Java core, bounded bundle limits (`MAX_PERCEIVED_OBJECTS = 4`, `MAX_EXTERNAL_LOOKUPS = 4`, `MAX_EXPLORATION_OBSERVATIONS = 8`), structured `knowledge_evidence` JSON within `MAX_KNOWLEDGE_EVIDENCE_BYTES = 18,432` |
 
 ---
 
@@ -93,12 +93,19 @@ Downstream code also receives pre-built descriptors directly inside `KnowledgeEv
   - UUIDs (`8-4-4-4-12`), `x=..., y=..., z=...` coordinates, `seed=...`, Windows/POSIX filesystem paths (`/home/...`, `/Users/...`, `C:\...`), API keys/tokens (`sk-...`, `access_token=...`, `bearer=...`), and SNBT/NBT dumps (`tag:{...}`).
   - Player entity display names (`minecraft:player`) normalize to `"Player"` so player usernames never leave in lookup queries.
 
-### 3.4 Optional Cloud Provider Wire Extension (Deferred to Provider Owner)
+### 3.4 Cloud Provider Wire Serialization (`KnowledgeEvidenceSerializer.java`) — Implemented (Wave 3)
 
-Per Team B ownership boundaries (§12), `OpenAiCompatibleCloudProvider.java` was **not** modified. Team B currently surfaces concise identification, `OwnershipConfidence`, lookup readiness, and public exploration summaries in `KnowledgeEvidenceBundle.contextNotices()`, `matchedItems()`, and `unknownReasons()`. If the Provider / LLM integration team wishes to emit Team B's strongly-typed structured arrays (`perceived_objects`, `external_lookup_descriptors`, `exploration_observations`) explicitly in outbound chat-completion JSON, the suggested additive schema is:
-- `knowledge_evidence.perceived_objects[]` -> `{object_kind, registry_id, namespace, display_name, ownership_confidence, mod_id, durability_damage, durability_max, block_state_properties, block_entity_type_id, interaction_hint, health, max_health, behavior_or_aggression_state, unknown_fields}`
-- `knowledge_evidence.external_lookup_descriptors[]` -> schema in §3.2
-- `knowledge_evidence.exploration_observations[]` -> `{kind, registry_id, display_name, mod_id, dimension, biome_id, encounter_state, recency_category, observation_count}` (omitting coordinates and timestamps if minimal).
+Outbound cloud requests serialized by [KnowledgeEvidenceSerializer.java](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java) under the hard `18,432` UTF-8 byte `knowledge_evidence` cap now emit full, compact, and minimal structured arrays (empty/null fields omitted):
+
+- `knowledge_evidence.perceived_objects[]` (cap `4` full, `2` compact, `2` minimal):
+  - **Full / Compact**: `object_kind`, `registry_id`, `namespace`, `display_name`, `ownership_confidence`, `mod_id`, `mod_display_name` (when distinct from `mod_id`), `mod_version`, `candidate_mod_ids` (`<=4`), `tags` (`<=8` full / `<=4` compact), `stack_count` (`>0`), `durability_damage` & `durability_max` (`>0`), `tooltip_summaries` (`<=4` full / `<=2` compact, `<=120` chars) + `tooltips_untrusted: true` (when tooltips emitted), `block_state_properties` (`<=8` full / `<=4` compact entries), `block_entity_type_id`, `interaction_hint`, `health`, `max_health`, `behavior_or_aggression_state`, `possession_status`, `possessed_total_count`, `unknown_fields` (`<=6` full / `<=3` compact).
+  - **Minimal (`budget_trimmed: true`)**: retains `<=2` entries with `object_kind`, `registry_id`, `display_name`, `mod_id`, `ownership_confidence`, `behavior_or_aggression_state`, `health`, `max_health`, `interaction_hint`, and `unknown_fields` (`<=3`), prioritized ahead of secondary arrays during progressive shrink fallback so target perception survives extreme overflow while staying `<= 18,432` UTF-8 bytes.
+- `knowledge_evidence.exploration_observations[]` (defense-in-depth `obs.isPublic()` filter prior to cap; `8` full, `4` compact, `2` minimal):
+  - **Full / Compact**: `kind`, `registry_id`, `display_name`, `mod_id`, `dimension`, `encounter_state`, `biome_id`, `observation_count` (`>1`), `recency_category` (derived deterministically from `bundle.dataFreshness().observedAtMs()`, never wall-clock time; omitted when unknown), `note` (e.g. `"completion_unknown"`). Zero coordinates and zero epoch timestamps.
+  - **Minimal**: `{kind, registry_id, display_name, encounter_state, note}`.
+- `knowledge_evidence.external_lookup_descriptors[]` (Full mode only, `<=4`; omitted in compact/minimal):
+  - `{object_type, registry_id, namespace, display_name, mod_id, mod_name, mod_version, minecraft_version, ownership_confidence, lookup_hint, public_tags (<=6), urls_untrusted: true}`. `declared_urls` is **never** serialized to the cloud LLM.
+- `appendKnowledgeEvidenceRefs(...)` remains unchanged; `.response.json` goldens remain unmodified.
 
 ---
 

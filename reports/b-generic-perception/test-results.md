@@ -4,6 +4,32 @@
 
 ---
 
+## Wave 3 Addition (`b-compatibility/perception-wire-serialization`, off `origin/main @ 3fce5815`)
+
+- **Command (Unit + Build + Headless 22-Mod GameTestServer, `--rerun-tasks`)**:
+  ```bash
+  cd /home/wangziyi_google_com/B-Wave3/repo/mod && flock -x /home/wangziyi_google_com/B-Wave3/repo/mod/.gradle-swarm.lock env -u ARIA_LLM_API_KEY JAVA_HOME=/home/wangziyi_google_com/aria/.tools/jdk-21 ./gradlew verifyJavaToolchain test build runGameTestServer --rerun-tasks --console=plain --no-daemon
+  ```
+- **Baseline Reproduced Before Wave 3 Edits**: `61` classes, `553` JUnit tests (`552` passed, `0` failed, `0` errors, `1` skipped: `DPlanningLiveModelEvalExportTest.exportLiveModelDPlanningRunIfOptedIn`), `30/30` GameTests (`8.222 s`).
+- **Post-Wave-3 Full JUnit Suite (`63` classes, `24.989 s`)**: **`571` total tests — `570` passed, `0` failures, `0` errors, `1` opt-in live-model skipped (`DPlanningLiveModelEvalExportTest.exportLiveModelDPlanningRunIfOptedIn()`)**:
+  - `KnowledgeEvidenceSerializerTest` (NEW): `11/11` passed (`0` failures, `0` skipped)
+  - `Wave3PerceptionWireSerializationTest` (NEW, loopback `127.0.0.1` Mock HTTP): `7/7` passed (`0` failures, `0` skipped)
+  - `OpenAiCompatibleCloudProviderGoldenTest`: `10/10` passed (only `case1_ordinary_rich_knowledge.request.json`, `case5_tool_round1_requests.request.json`, `case5_tool_round2_proposed_routes.request.json` updated strictly inside `knowledge_evidence`; `0` `.response.json` changes)
+  - `OpenAiCompatibleCloudProviderTest`: `19/19` passed
+  - `GenericPerceptionBlackBoxTest`: `20/20` passed
+  - `ObjectPerceptionTest`: `8/8` passed; `ObjectTargetingResolverTest`: `6/6` passed
+- **Post-Wave-3 Real 22-Mod Headless `GameTestServer`**:
+  - **31/31 GameTests passed in `8.012 s`** (`All 31 required tests passed :)`, including new `BGenericPerceptionGameTests.b06Wave3RealModdedPerceptionAndCreatureWireSerialization` verifying Farmer's Delight / Artifacts items & cooking block, live aggressive `Zombie`, live angry `Wolf`, exploration landmark wire output without coords/timestamps/UUIDs, and `<= 18,432` B / `<= MAX_REQUEST_BYTES`).
+  - Restored auto-updated `reports/gametest/` and `reports/a-planning/run/` cleanly via `git checkout --` after verification.
+- **Wave 3 JAR Audit (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`)**:
+  - `1,459,275` bytes, `426` entries, SHA-256 `6562f708c82e846afaea8647a45c44dd7fa2b6bbf7f1357bef78a47cfa520c29`.
+  - `javap -v` confirms all `395` compiled `com/aria/companion/*.class` files use `major version: 65` (Java 21).
+  - Zero test/GameTest classes (`LEAKS=[]`), zero third-party mod packages, same `net.minecraft.client.*` references as `origin/main` (zero client imports in `KnowledgeEvidenceSerializer.java`).
+
+---
+
+## Historical Wave 2 Archive (`b-compatibility/generic-perception`)
+
 ## 1. Unit Tests (Pure Java + NeoForge Registry Unit Harness)
 
 Command run (with Gradle swarm lock and `--rerun-tasks`):

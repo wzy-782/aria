@@ -1,61 +1,53 @@
-# Aria A · 动态冒险规划与目标记忆 — 集成与稳定化审查报告 (`REVIEW.md`)
+# Aria Team A · Wave 3 独立审查报告 (`REVIEW.md`)
 
-- **审查对象**: `a-planning/first-playable`（从 `3f11c3a` 合并最新 `origin/main @ 2cbd5d2a1504c7cd352d44733e516e369791502c` 并完成稳定化修复）
-- **审查结论**: **通过稳定化与集成审查（Ready for PR Review；合并 `main` 前附带 Team B `BUG-ME-001` 与 Team D `S1–S5` 评审两项明确外部前置条件）**
-
----
-
-## 1. 跨组兼容性审查（Teams B–H @ `origin/main 2cbd5d2a`）
-
-| 协作团队 | `origin/main` 合入状态 | 兼容性审查结果 |
-|---|---|---|
-| **Team B (`b-compatibility/machine-evidence`)** | 已合入 (`2cbd5d2a`) | **兼容（已补 2 项 Team A 衔接修复）**：① 扩展 `PlanningIntentClassifier.isDirectFactualPassthrough` 保护 `MACHINE_PROCESSING`/`CRAFTING_RECIPE`/`RECIPE_DIAGNOSIS`/`PROCESS_HEATING`/`OUTPUT_PROBABILITY` 不被 J4 抢占；② `LivePlanningSnapshotBuilder` + `PlanningEvidenceAnalyzer` + `RouteCandidateEngine` 透传并汉化 Team B 新增 `default_cfg:`/`runtime_cfg:`/`runtime_cfg_override:`/`next_check:*` 元数据；`CreateMachineEvidenceTest` (5/5)、`MekanismMachineEvidenceTest` (5/5)、`ModRecipeInterpretersTest` (16/16) 全过。严格未触碰 Team B 既有 `BUG-ME-001`（`DefaultTurnEvidenceProvider.java`）。 |
-| **Team C (`c-letters`) & Team E (`e-art`)** | 已合入 (`434cb75`, `898436f`) | **兼容**：纯文稿/美术原型，无 Java 代码冲突；三旅伴标识（`aria`/`ember`/`lyra`）一致。 |
-| **Team D (`d-acceptance`)** | 已合入 (`e873a7a`) | **导出契约已对齐（`1.0.0-run`）**：`DPlanningEvalExportTest.java` 直接输出 `CONTRACT.md` `v1.0.0` 全部 11 项 `manifest.json` 字段与 24 ZH / 10 EN，`acceptance_runner.py evaluate` 实现 `0` intake 错误、`0` `ZH_EN_*` 错误（`10/10 EXACT_MATCH`）、`0` Critical Gate 错误、`0` 非 `CONTRACT-ISSUE-01` 机械错误。未修改 `reports/d-acceptance/**` 或 `reports/d-planning/**`。 |
-| **Team F (`f-search`)** | **未合入 `origin/main`** | 确认当前 `origin/main` 无 `reports/f-search/` 目录。 |
-| **Team G (`g-companion`)** | 报告与未应用补丁已合入 (`c78c826`) | **兼容**：补丁 `0001-companion-safe-landing-and-gametests.patch` 仅涉及 `AriaCompanionEntity` 安全落点，与 Team A 文件零重叠。 |
-| **Team H (`h-benchmark`)** | 报告与基准已合入 (`78785e1`) | **兼容**：纯离线基准报告，无生产代码改动；H 组指出 `DefaultTurnEvidenceProvider` 大标签扫描与主线程采集开销属于既有 J3 共享层性能议题。 |
+- **审查分支**: `a-planning/character-deadline-external-handoff`
+- **基准提交**: `origin/main @ 3fce5815e87a38e6b6eb3b750aea6d2ca01c7c22`（包含 PR #15、#16、#17）
+- **审查结论**: **通过审查，具备推送与技术负责人 PR 审查条件**（全部 6 项 Wave 3 需求与回归/变异测试已闭环，严格遵守跨组文件与行级所有权边界，`563` 非 opt-in 单测 + `31/31` GameTests 全绿，生产 JAR 与 Golden Diff 审计均无越界）。
 
 ---
 
-## 2. 完整生产规划生命周期与 8 项边界审查
+## 1. 文件与行级所有权边界审查
 
-逐段复核 `McRegistrationHooks` → `AriaBridgeService` → `AdventurePlanningService` → `LivePlanningSnapshotBuilder` → `FilePlanningMemoryStore` → `JavaTurnRuntime` → `OpenAiCompatibleCloudProvider` → `PlanningOutputVerifier`：
+逐文件核验 `git status --short` 与 `git diff origin/main`：
 
-1. **提问 → 意图识别 → 本地取证 → 生成路线 → 有界上下文入模 → 输出校验**：全部接线到位，单轮上下文硬上限 `12,288 B`、`<= 3` 路线、`PlanningOutputVerifier` 强校验引用白名单与 `action.type = "NONE"`。
-2. **未经显式选择绝不落盘**：`PlanPersistenceGuard` + `GoalLifecycleEvaluator` 强制首轮 `PROPOSE_ONLY`（`persistedGoalId == null`），含糊确认或越界编号退回 `CLARIFY_ONLY`。
-3. **存档重载持久保留 & 跨档/跨玩家隔离**：`FilePlanningMemoryStore` 按 `(saveId, playerUuid)` SHA-256 原子写盘（`FileChannel.force(true)` + `ATOMIC_MOVE`），损坏文件隔离恢复，临时会话候选重启清空。
-4. **后续提问重新评估进度**：支持中英文复评信号（`hasGoalReevalSignal` 补齐英文 `"old plan"` / `"stick to"`），且不静默覆盖既有已确认目标。
-5. **已取消目标绝不静默回归（本轮修复闭环）**：新增 `CANCEL_GOAL` 意图与全链路处理，显式取消（`"取消当前目标"` / `"cancel my current goal"`）走本地 `0` 云端路径持久化为 `REJECTED`，跨重启与后续泛问不再恢复。
-6. **非规划对话兼容 & 零被动付费推理**：J1/J2/J3/J3.1/J3.2-T1 与 Team B 机器证据直通路径 `237/237` + `26/26` 全过；开箱、读档、移动、收信、等待、记忆读写与纯本地选定/暂停/取消均触发 `0` 次云端 HTTP 请求。
-7. **8 项重点边界核验**：
-   - *过期库存 / 不可用材料*：未开已验证箱子时 `countedAccessible == null`；移出未重开不双算；AE2/RS 保留 `UNKNOWN` 不塌缩为 `0`。
-   - *未知机器条件*：严格分离六态可行性，透传 Team B `default_cfg:`/`runtime_cfg:`/`next_check:*` 同时保持未证实放置/供电机器不可标为 `VERIFIED_CURRENT`。
-   - *隐藏进度 / 玩家偏好假设*：`HIDDEN` 进度剥离、`unknown_marker` 诚实声明；忽略游玩时长遥测不臆测厌恶工业；本轮修复 `BUG-QA-01` 确保显式反工厂/拒绝机器偏好严格排除工业路线。
-   - *取消/超时/迟到结果与异常模型响应*：`JavaTurnRuntime.commitPlanningMutationAfterSuccess` 加固 `!shutdown.get() && !isStaleForSession(turn)` 竞态门禁；`OpenAiCompatibleCloudProvider` + `PlanningOutputVerifier` 针对畸形 JSON、伪造引用、串角、内部 token、指令注入安全退回 Java 已证实内容。
+| 文件 | 允许范围 | 实际变更核验 | 结论 |
+|---|---|---|---|
+| `mod/src/main/java/com/aria/companion/bridge/AriaBridgeService.java` | 仅 `dispatchTurnNative`（约第 597–701 行），不改导入与无关方法 | 仅在第 648–649 行新增 2 行 `else` 分支回退 `resolveActiveCompanion(...)`，零导入或格式改动 | **PASS** |
+| `mod/src/main/java/com/aria/companion/game/McRegistrationHooks.java` | 仅 `getOrCreateTurnPlanningProvider()`（约第 260–273 行），不碰第 1–255 行 | 仅在第 270–271 行追加 `ActiveCompanionRegistry.port()` 参数，第 1–255 行零改动 | **PASS** |
+| `mod/src/main/java/com/aria/companion/protocol/CloudProviderPreset.java` | 仅第 10 行（`DEEPSEEK` -> `"deepseek-flash"`） | 仅第 10 行 1 处改动 | **PASS** |
+| `mod/src/test/java/com/aria/companion/client/dialogue/SettingsViewStateTest.java` | 仅第 189 行（`"deepseek-chat"` -> `"deepseek-flash"`） | 仅第 189 行 1 处改动（未碰第 1–30 行或第 469+ 行） | **PASS** |
+| `mod/src/test/resources/com/aria/companion/providers/golden/*.request.json` | 仅受外部工具描述影响的 4 份文件 | 精确修改 `case2`、`case4a`、`case5_round1`、`case5_round2` 4 份文件；JSON 逐字段核对确认仅 `messages[0].content` 的 3 条外部工具描述行变动 | **PASS** |
+| Team A 独占生产与测试文件 | `runtime/**`、`planning/**`、Team A 测试与 `OrdinaryQuestionToolsGameTests.java`、`reports/a-planning/**` | 仅改动 `AdventurePlanningService`、`LivePlanningSnapshotBuilder`、`PlanningToolRegistry`、`DefaultPlanningToolExecutor`、`JavaTurnRuntime`、5 份单测、1 份 GameTest 及本目录 `HANDOFF.md`/`REVIEW.md` | **PASS** |
+| 禁改文件清单 | `CompanionPersonaPrompt`、`KnowledgeEvidenceSerializer`、`CloudPromptAssembler`、`OpenAiCompatibleCloudProvider`、`external/**`、`tools/**`、`inventory/**`、`AriaCompanionEntity`、`GameEventCapture`、`DialogueViewState`、`SettingsViewState`、`AriaSettingsScreen`、`assets/aria/lang/**`、`mod/build.gradle`、`docs/integrations.md`、根目录 `STATUS.md`、`reports/a-planning/run/**`、`reports/gametest/**` | 全部 **0 改动** | **PASS** |
 
 ---
 
-## 3. 本轮稳定化关闭的全部缺陷与五类问题复核
+## 2. 六项功能与边界正确性审查
 
-- **Category 1（规划实现缺陷 — `0` 项残留）**：
-  - 集成审查关闭 5 项：`CANCEL_GOAL` 生命周期、Team B `MACHINE_PROCESSING` 直通与 `RecipeProcessMetadata` 透传、`"2 分钟前"` 相对过去时间误判、英文既往计划复评信号、`JavaTurnRuntime` 过期提交竞态。
-  - QA 独立逐案审计关闭 4 项：`BUG-QA-01`（反工厂/拒机器绕过）、`BUG-QA-02`（烤肉/烧炼误导工作台）、`BUG-QA-03`（`create:deployer` 硬编码机械辊压机文案）、`BUG-QA-04`（`dp-player-04` `farmersdelight:cooking` 重复工作台路线）。
-- **Category 2（导出与序列化缺陷 — `0` 项残留）**：Java 导出直接产出完整 `1.0.0-run` 清单与 24 ZH / 10 EN，`acceptance_runner.py` 零 intake/manifest/consistency 错误。
-- **Category 3（评测契约差异 — 归属 Team D 评审）**：`CONTRACT-ISSUE-01`（127 条答案私有 `route_id` 不匹配）+ Team D `self-check` 在 git 干净检出下 `neg_01_empty_0_of_24` 空目录失败（未改动 Team D 任何文件）。
-- **Category 4（语义等效路线待人工审 — 归属 Team D）**：`34` 项（24 ZH + 10 EN）进入 `contract_issue_01_review_queue`，11/11 非答案侧机械门禁与 10/10 中英结构完全匹配。
-- **Category 5（离线规则模板真实推荐短板 — 诚实披露）**：见 [QA_REPORT.md](QA_REPORT.md) §4 Category 5（如 `dp-facts-06` 药水/精准采集口头反驳缺失、`dp-loot-08` T2 未识别新捡保护 I 胸甲、`dp-loot-03` 单次稀有件提醒不足、`dp-facts-03` 未做 4 铁双件组合、部分英文名未汉化与模拟模式中英 `reply_zh` 同文），留待下一代 AI 驱动规划架构迭代与真实云端模型验证。
+1. **Active Character 统一**：
+   - 验证了 `ActiveCompanionPort` 为主权威源，即使 `FilePlanningMemoryStore` 仍持久化旧的 `"aria"` 偏好，`/aria character ember` 切换后规划轮与普通轮均立即使用 Ember，切回 `/aria character aria` 后立即恢复 Aria；当端口为 `null`（既有单测与 Team D 离线夹具）时完整回退既有行为，零回归。
+   - 无头 GameTest `characterSwitchViaCommandUpdatesOrdinaryQuestionPromptAndSpeakerEndToEnd` 通过真实 `server.getCommands().performPrefixedCommand(...)` 验证端到端指令到模型请求提示词及回复 `speaker` 全链路一致。
+2. **Turn Deadline 超时降级**：
+   - 核验了 `TurnProgressSnapshot` 的原子更新与 `ActiveTurn.timeout(timeoutMs)` 的无竞态终结路径：取消令牌与在途 HTTP Future 均立即取消；满足 `completedToolCalls >= 1`（普通或规划轮）或 `completedModelRounds >= 1 && planningActive && !groundedReplyZh.isBlank()` 时返回保留既有工具证据、外部来源标注行、`EvidenceRef`、`turn_deadline_fallback` 保护标记和只读 `action.type="NONE"` 的回复；而 Round 1 挂起且 `0` 工具完成时继续诚实返回 `NativeTurnException("timeout", ..., true)`，既修复了 P2 复现缺陷又完整守护既有 Round 1 超时契约测试（`JavaTurnRuntimePlanningTest` / `J4PlanningFirstPlayableTest`）。
+3. **Team F 外部工具交接契约**：
+   - 全仓 `PlanningToolRegistry.java` 不再向 LLM 暴露 `"Team F"` 内部团队名；3 个外部工具描述明确引导 `query` 主题语言与 `object_id`（`namespace:path`）。
+   - `DefaultPlanningToolExecutor.executeExternalTool` 准确区分 `DISABLED_BY_POLICY` + `"privacy_refused:<reason>"`（`EXTERNAL_PRIVACY_REFUSED`、`externalCall=false`、不缓存、保留脱敏原因与重试引导）与常规策略禁用（`EXTERNAL_DISABLED_BY_POLICY`），并为 `NO_RESULTS` + `"no_relevant_document"` 添加 `external_no_relevant_document` 保护标记。
+4. **DeepSeek 默认模型**：
+   - `CloudProviderPreset.DEEPSEEK` 默认模型已切至 `"deepseek-flash"`，并通过 `SettingsViewStateTest` 与 `CloudConfigManagerTest` 全量回归。
+5. **斜杠指令注入防护**：
+   - 验证外部文档返回后，正常解释文本提及 `/time set day`、`/tp` 不再被误替换；同时显式提示词注入服从、行首裸指令回复、以及 `/op`、`/execute`、`/give @a` 等高危接管指令仍稳定回退至受保护文本。
+6. **P3 变异与确定性测试闭环**：
+   - 替换 `OrdinaryQuestionToolLoopTest` 中的睡眠竞态断言为 `CountDownLatch`；新增非自限流 Executor 单测验证 `JavaTurnRuntime` 自身的单轮 `maxToolCalls` 拦截；新增 `CloudReplyParserTest` 直接覆盖 `Ember`/`Lyra`/`Aria` speaker；强化 `DeterministicRouteAndBypassedStepsTest` 覆盖 `RouteCandidateEngine.orderedItems` 排序依赖。
 
 ---
 
-## 4. 最终签收检查表
+## 3. 最终签收检查表
 
-- [x] `origin/main @ 2cbd5d2a` 无冲突合入，保留全部 Team B–H 变更
-- [x] Clean `origin/main` 基线独立复现：`33` 类 / `302` 用例（`301` 通过、`1` 既有 Team B `BUG-ME-001`）
-- [x] 集成分支 `--rerun-tasks` 全量复核：`39` 类 / `372` 用例（`371` 通过、`1` 既有 Team B `BUG-ME-001`、`0` Team A 新增失败、`0` 跳过）
-- [x] 生产 JAR 构建与纯净性审计：`990,605` 字节（SHA-256 `3999672dc9a811b199c65602e1eb457192e8beb27a81f77bfbb581ed25fd4203`），`285` Java 21 类，`0` 违规内容
-- [x] 无头 NeoForge GameTest：`14/14` PASS（`5.537 s`，`0` 服务端错误，`reports/gametest` 已还原）
-- [x] Team D `run_validation.sh --strict-stage2`：PASS（exit `0`）
-- [x] Team D `acceptance_runner.py evaluate`：`0` intake、`0` `ZH_EN_*`（`10/10 EXACT_MATCH`）、`0` Critical Gate、`0` 非 `CONTRACT-ISSUE-01` 机械错误；`127` 条 `contract_issue_01` 完整入队（34 项）
-- [x] 严禁越界核查：`reports/d-acceptance/**`、`reports/d-planning/**`、`DefaultTurnEvidenceProvider.java`、`game/recipe/mods/*`、`STATUS.md` 均 0 改动
-- [ ] *外部前置 / 后续里程碑*：Team B 修复 `BUG-ME-001`、Team D `S1–S5` 人工语义评审、真实云端 LLM 与桌面客户端 GUI 实测
+- [x] `origin/main @ 3fce5815` 基线独立复现：`61` 类 / `553` 用例（`552` 通过、`1` 跳过），`30/30` GameTests（`8.161 s`）
+- [x] 全量 `--rerun-tasks` 构建与单测：`62` 类 / `564` 用例（`563` 通过、`1` opt-in 跳过、`0` 失败、`0` 错误）
+- [x] 无头 NeoForge 1.21.1 / 21.1.268 GameTests：`31/31` PASS（`8.125 s`，22 模组加载无错误，`reports/gametest/` 已复原）
+- [x] 生产 JAR 审计：`1,461,076` 字节（SHA-256 `218edd2e691d3b1d7c48563ceb2f398b631dc8496695733cd8d42f1fee11e70e`），`395/395` Java 21 类，`0` 违规条目，`368/368` 公共类 `0` 客户端引用
+- [x] Golden 请求文件差异：仅 4 份受影响文件且仅外部工具描述行变动
+- [x] Team D 离线验收器：`EVALUATED_SIMULATED_ONLY`，`overall_passed=True`，`failures=0`
+- [x] 严禁越界与洁净工作树检查：所有禁改文件 0 改动，`.tools` 与 `mod/.gametest_mods` 未暂存/提交
+- [ ] *明确留待后续验证*：真实云端 LLM API（含 DeepSeek `"deepseek-flash"`）实测、Team F 合入后真实外部 Wiki 联调、真实桌面 Minecraft 客户端 GUI 实测、Team D 人工 `S1–S5` 语义评审
