@@ -22,6 +22,14 @@ public final class UrlSecurityPolicy {
     public static final int MAX_URL_LENGTH = 512;
     public static final int MAX_REDIRECTS = 2;
     public static final int MAX_RESPONSE_BYTES = 262_144;
+    public static final int MAX_TEXT_RESPONSE_BYTES = 1_048_576;
+
+    private static final Set<String> TRUNCATABLE_TEXT_MEDIA_TYPES = Set.of(
+            "text/html",
+            "application/xhtml+xml",
+            "text/markdown",
+            "text/x-markdown",
+            "text/plain");
 
     private static final Set<String> FIXED_API_HOSTS = Set.of(
             "api.modrinth.com",
@@ -81,7 +89,17 @@ public final class UrlSecurityPolicy {
             "azurewebsites.net",
             "cloudfront.net",
             "amazonaws.com",
+            "s3.amazonaws.com",
             "herokuapp.com",
+            "blogspot.com",
+            "wordpress.com",
+            "wixsite.com",
+            "weebly.com",
+            "tumblr.com",
+            "notion.site",
+            "fly.dev",
+            "render.com",
+            "surge.sh",
             "co.uk",
             "org.uk",
             "ac.uk",
@@ -102,7 +120,8 @@ public final class UrlSecurityPolicy {
             "co.kr",
             "co.nz",
             "com.hk",
-            "com.sg");
+            "com.sg",
+            "co.in");
 
     private static final Pattern NUMERIC_OR_HEX_LABEL =
             Pattern.compile("^(?:0[xX][0-9a-fA-F]+|0[0-7]+|[0-9]+)$");
@@ -116,6 +135,16 @@ public final class UrlSecurityPolicy {
 
     public record ValidatedTarget(URI uri, String normalizedHost, InetAddress pinnedAddress) {}
 
+    record PreValidationOutcome(boolean allowed, URI uri, String normalizedHost, String reason) {
+        static PreValidationOutcome allow(URI uri, String normalizedHost) {
+            return new PreValidationOutcome(true, uri, normalizedHost, "");
+        }
+
+        static PreValidationOutcome deny(String reason) {
+            return new PreValidationOutcome(false, null, "", reason == null ? "blocked" : reason);
+        }
+    }
+
     public record ValidationOutcome(boolean allowed, ValidatedTarget target, String reason) {
         public static ValidationOutcome allow(ValidatedTarget target) {
             return new ValidationOutcome(true, target, "");
@@ -124,6 +153,22 @@ public final class UrlSecurityPolicy {
         public static ValidationOutcome deny(String reason) {
             return new ValidationOutcome(false, null, reason == null ? "blocked" : reason);
         }
+    }
+
+    /**
+     * Returns {@code true} if {@code mediaType} is a text/document media type that may be
+     * truncated cleanly at {@link #MAX_TEXT_RESPONSE_BYTES} (1 MiB) instead of failing with
+     * {@code BODY_TOO_LARGE}.
+     */
+    public static boolean isTruncatableTextContentType(String mediaType) {
+        if (mediaType == null || mediaType.isBlank()) {
+            return false;
+        }
+        int semi = mediaType.indexOf(';');
+        String normalized = (semi >= 0 ? mediaType.substring(0, semi) : mediaType)
+                .trim()
+                .toLowerCase(Locale.ROOT);
+        return TRUNCATABLE_TEXT_MEDIA_TYPES.contains(normalized);
     }
 
     /**
@@ -201,21 +246,42 @@ public final class UrlSecurityPolicy {
      * DNS-to-IP SSRF rules. Fails closed if DNS throws, returns empty, or returns ANY refused IP.
      */
     public static ValidationOutcome validateAndResolve(String rawUrl, DnsResolver dnsResolver) {
+        PreValidationOutcome pre = validateSyntaxAndHost(rawUrl);
+        if (!pre.allowed()) {
+            return ValidationOutcome.deny(pre.reason());
+        }
+        if (dnsResolver == null) {
+            return ValidationOutcome.deny("dns_resolver_missing");
+        }
+        InetAddress[] resolved;
+        try {
+            resolved = dnsResolver.resolveAll(pre.normalizedHost());
+        } catch (UnknownHostException | RuntimeException ex) {
+            return ValidationOutcome.deny("dns_resolution_failed");
+        }
+        return validateResolvedAddresses(pre.uri(), pre.normalizedHost(), resolved);
+    }
+
+    /**
+     * Pure CPU synchronous URL syntax, port, userinfo, IP-literal, local-hostname, and denylist
+     * validation without performing DNS I/O.
+     */
+    static PreValidationOutcome validateSyntaxAndHost(String rawUrl) {
         if (rawUrl == null) {
-            return ValidationOutcome.deny("empty_url");
+            return PreValidationOutcome.deny("empty_url");
         }
         if (containsControlOrBidiChars(rawUrl)) {
-            return ValidationOutcome.deny("control_or_bidi_chars");
+            return PreValidationOutcome.deny("control_or_bidi_chars");
         }
         String trimmed = rawUrl.trim();
         if (trimmed.isEmpty()) {
-            return ValidationOutcome.deny("empty_url");
+            return PreValidationOutcome.deny("empty_url");
         }
         if (trimmed.length() > MAX_URL_LENGTH) {
-            return ValidationOutcome.deny("url_too_long");
+            return PreValidationOutcome.deny("url_too_long");
         }
         if (containsWhitespace(trimmed)) {
-            return ValidationOutcome.deny("malformed_url");
+            return PreValidationOutcome.deny("malformed_url");
         }
 
         // Strip client-side fragment before URI parsing / transport.
@@ -236,10 +302,10 @@ public final class UrlSecurityPolicy {
             }
             String rawAuthSlice = withoutFragment.substring(schemeSep + 3, authEnd);
             if (rawAuthSlice.indexOf('\\') >= 0) {
-                return ValidationOutcome.deny("malformed_url");
+                return PreValidationOutcome.deny("malformed_url");
             }
             if (rawAuthSlice.indexOf('@') >= 0) {
-                return ValidationOutcome.deny("userinfo_forbidden");
+                return PreValidationOutcome.deny("userinfo_forbidden");
             }
         }
 
@@ -247,78 +313,82 @@ public final class UrlSecurityPolicy {
         try {
             parsed = URI.create(withoutFragment);
         } catch (IllegalArgumentException ex) {
-            return ValidationOutcome.deny("malformed_url");
+            return PreValidationOutcome.deny("malformed_url");
         }
 
         String scheme = parsed.getScheme();
         if (scheme == null || !"https".equalsIgnoreCase(scheme)) {
-            return ValidationOutcome.deny("non_https_scheme");
+            return PreValidationOutcome.deny("non_https_scheme");
         }
         if (parsed.getRawUserInfo() != null) {
-            return ValidationOutcome.deny("userinfo_forbidden");
+            return PreValidationOutcome.deny("userinfo_forbidden");
         }
 
         String rawAuthority = parsed.getRawAuthority();
         if (rawAuthority == null || rawAuthority.isEmpty()) {
-            return ValidationOutcome.deny("missing_host");
+            return PreValidationOutcome.deny("missing_host");
         }
         if (rawAuthority.indexOf('@') >= 0) {
-            return ValidationOutcome.deny("userinfo_forbidden");
+            return PreValidationOutcome.deny("userinfo_forbidden");
         }
 
         int port = parsed.getPort();
         if (port != -1 && port != 443) {
-            return ValidationOutcome.deny("non_standard_port");
+            return PreValidationOutcome.deny("non_standard_port");
         }
 
         String rawHost = parsed.getHost();
         if (rawHost == null || rawHost.isEmpty()) {
             String fallbackHost = extractHostFromAuthority(rawAuthority);
             if (looksLikeIpLiteral(fallbackHost)) {
-                return ValidationOutcome.deny("ip_literal_forbidden");
+                return PreValidationOutcome.deny("ip_literal_forbidden");
             }
-            return ValidationOutcome.deny("invalid_host");
+            return PreValidationOutcome.deny("invalid_host");
         }
 
         // Guard against empty/overflowed explicit port syntax like "https://example.com:/".
         if (hasDisallowedExplicitPort(rawAuthority)) {
-            return ValidationOutcome.deny("non_standard_port");
+            return PreValidationOutcome.deny("non_standard_port");
         }
 
         // Reject percent-encoded hostnames and IPv6 bracket forms before IDN normalization.
         if (rawHost.indexOf('%') >= 0) {
-            return ValidationOutcome.deny("invalid_host");
+            return PreValidationOutcome.deny("invalid_host");
         }
         if (looksLikeIpLiteral(rawHost)) {
-            return ValidationOutcome.deny("ip_literal_forbidden");
+            return PreValidationOutcome.deny("ip_literal_forbidden");
         }
 
         String normalizedHost = normalizeHostToken(rawHost);
         if (normalizedHost.isEmpty()) {
-            return ValidationOutcome.deny("invalid_host");
+            return PreValidationOutcome.deny("invalid_host");
         }
         if (looksLikeIpLiteral(normalizedHost)) {
-            return ValidationOutcome.deny("ip_literal_forbidden");
+            return PreValidationOutcome.deny("ip_literal_forbidden");
         }
         if (!isValidPublicHostnameSyntax(normalizedHost)) {
-            return ValidationOutcome.deny("invalid_host");
+            return PreValidationOutcome.deny("invalid_host");
         }
         if (isLocalHostname(normalizedHost)) {
-            return ValidationOutcome.deny("local_hostname_forbidden");
+            return PreValidationOutcome.deny("local_hostname_forbidden");
         }
         if (isDenylistedHost(normalizedHost)) {
-            return ValidationOutcome.deny("denylisted_host");
+            return PreValidationOutcome.deny("denylisted_host");
         }
 
-        if (dnsResolver == null) {
-            return ValidationOutcome.deny("dns_resolver_missing");
+        URI normalizedUri = buildNormalizedHttpsUri(normalizedHost, parsed.getRawPath(), parsed.getRawQuery());
+        if (normalizedUri == null) {
+            return PreValidationOutcome.deny("malformed_url");
         }
-        InetAddress[] resolved;
-        try {
-            resolved = dnsResolver.resolveAll(normalizedHost);
-        } catch (UnknownHostException | RuntimeException ex) {
-            return ValidationOutcome.deny("dns_resolution_failed");
-        }
+        return PreValidationOutcome.allow(normalizedUri, normalizedHost);
+    }
+
+    /**
+     * Validates all resolved IP addresses for a pre-validated URL target, failing closed if empty
+     * or if ANY resolved address is non-public/refused.
+     */
+    static ValidationOutcome validateResolvedAddresses(
+            URI normalizedUri, String normalizedHost, InetAddress[] resolved) {
         if (resolved == null || resolved.length == 0) {
             return ValidationOutcome.deny("dns_resolution_empty");
         }
@@ -340,11 +410,6 @@ public final class UrlSecurityPolicy {
         InetAddress pinned = chosenIpv4 != null ? chosenIpv4 : chosenAny;
         if (pinned == null) {
             return ValidationOutcome.deny("dns_resolution_empty");
-        }
-
-        URI normalizedUri = buildNormalizedHttpsUri(normalizedHost, parsed.getRawPath(), parsed.getRawQuery());
-        if (normalizedUri == null) {
-            return ValidationOutcome.deny("malformed_url");
         }
         return ValidationOutcome.allow(new ValidatedTarget(normalizedUri, normalizedHost, pinned));
     }
@@ -558,6 +623,20 @@ public final class UrlSecurityPolicy {
             return "";
         }
         String lastTwo = labels[labels.length - 2] + "." + labels[labels.length - 1];
+        // Isolate every distinct AWS hostname (s3.amazonaws.com, *.s3.<region>.amazonaws.com, etc.)
+        // so separate buckets/tenants are never treated as same-site.
+        if ("amazonaws.com".equals(lastTwo)) {
+            return labels.length < 3 ? "" : host;
+        }
+        if (labels.length >= 3) {
+            String lastThree = labels[labels.length - 3] + "." + lastTwo;
+            if (MULTI_LABEL_PUBLIC_OR_TENANT_SUFFIXES.contains(lastThree)) {
+                if (labels.length < 4) {
+                    return "";
+                }
+                return labels[labels.length - 4] + "." + lastThree;
+            }
+        }
         if (MULTI_LABEL_PUBLIC_OR_TENANT_SUFFIXES.contains(lastTwo)) {
             if (labels.length < 3) {
                 return "";

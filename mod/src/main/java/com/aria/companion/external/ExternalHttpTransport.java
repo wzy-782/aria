@@ -61,4 +61,33 @@ public interface ExternalHttpTransport {
             int readTimeoutMs,
             int maxResponseBytes,
             CancellationToken cancellationToken) throws TransportFailureException;
+
+    /**
+     * Executes a single HTTP GET request with distinct strict vs. truncatable-text response byte
+     * caps. When {@code allowTextTruncation} is {@code true} and the response {@code Content-Type}
+     * is HTML, XHTML, Markdown, or plain text, implementations should stop cleanly at
+     * {@code maxTextResponseBytes} decompressed bytes, close the socket, and return the bytes read
+     * so far without throwing {@link FailureKind#BODY_TOO_LARGE}. For JSON and non-truncatable
+     * responses (including {@code robots.txt}), exceeding {@code maxStrictResponseBytes} throws
+     * {@link FailureKind#BODY_TOO_LARGE}.
+     */
+    default TransportResponse executeGet(
+            URI uri,
+            InetAddress pinnedAddress,
+            Map<String, String> headers,
+            int connectTimeoutMs,
+            int readTimeoutMs,
+            int maxStrictResponseBytes,
+            int maxTextResponseBytes,
+            boolean allowTextTruncation,
+            CancellationToken cancellationToken) throws TransportFailureException {
+        return executeGet(
+                uri,
+                pinnedAddress,
+                headers,
+                connectTimeoutMs,
+                readTimeoutMs,
+                allowTextTruncation ? maxTextResponseBytes : maxStrictResponseBytes,
+                cancellationToken);
+    }
 }

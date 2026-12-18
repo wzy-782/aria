@@ -29,6 +29,7 @@ public record FetchOutcome(
         REDIRECT_LIMIT,
         OFFLINE_OR_IO,
         TIMEOUT,
+        REQUEST_BUDGET_EXCEEDED,
         CANCELLED,
         HTTP_ERROR
     }

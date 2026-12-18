@@ -107,4 +107,34 @@ public interface ExternalCacheStore {
     Optional<String> getRobotsTxt(String host);
 
     void putRobotsTxt(String host, String rawRules, long ttlSeconds);
+
+    /**
+     * Returns cached same-site navigation links previously extracted from a page (clean URL +
+     * anchor text only; never raw HTML), enabling cached landing pages to follow links identically
+     * to an uncached fetch.
+     */
+    default Optional<List<TextAndHtmlExtractor.ExtractedLink>> getPageLinks(
+            String source, String url, String modVersion, String mcVersion) {
+        return Optional.empty();
+    }
+
+    /**
+     * Stores clean same-site navigation links extracted from a page under the exact fetched URL.
+     */
+    default void putPageLinks(
+            String source,
+            String url,
+            String modVersion,
+            String mcVersion,
+            List<TextAndHtmlExtractor.ExtractedLink> links,
+            long ttlSeconds) {}
+
+    /**
+     * Returns the epoch-millisecond expiry timestamp of a cached page entry if currently present
+     * and unexpired, so query-cache entries never outlive the constituent pages they were built from.
+     */
+    default Optional<Long> getPageExpiresAtMs(
+            String source, String url, String modVersion, String mcVersion) {
+        return Optional.empty();
+    }
 }

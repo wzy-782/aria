@@ -16,4 +16,21 @@ public interface ExternalFetchClient {
             CancellationToken cancellationToken);
 
     boolean isHostCoolingDown(String host);
+
+    /**
+     * Returns a lightweight per-retrieval view sharing underlying cooldowns, pacing, cache, DNS,
+     * and transport while enforcing an upper bound of {@code maxHttpRequests} wire HTTP requests
+     * (including {@code robots.txt} and redirects) for a single {@code retrieve} call.
+     */
+    default ExternalFetchClient withRequestBudget(int maxHttpRequests) {
+        return this;
+    }
+
+    /**
+     * Number of wire HTTP requests executed through this client view (0 when fully served from
+     * cache or policy-blocked before transport).
+     */
+    default int requestCount() {
+        return 0;
+    }
 }

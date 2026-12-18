@@ -3,6 +3,7 @@ package com.aria.companion.external;
 import com.aria.companion.external.ExternalCacheStore.CachedModIdentity;
 import com.aria.companion.external.ExternalCacheStore.CachedPage;
 import com.aria.companion.external.GitHubSourceAdapter.GitHubRepoRef;
+import com.aria.companion.external.GitHubSourceAdapter.PageProvenance;
 import com.aria.companion.protocol.CancellationToken;
 import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
@@ -11,8 +12,6 @@ import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.RetrievalReque
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.RetrievalResponse;
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.RetrievalStatus;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -35,29 +34,33 @@ import java.util.regex.Pattern;
  *
  * <p>Guarantees:
  * <ul>
- *   <li>Checks query-level disk cache first ({@code fromCache == true}, zero network requests).</li>
- *   <li>Routes vanilla Minecraft queries to {@code zh.minecraft.wiki} / {@code minecraft.wiki} and
- *       modded queries to declared URLs + Modrinth-confirmed official links only.</li>
- *   <li>NEVER returns Modrinth {@code body} or {@code description} as a document.</li>
- *   <li>Enforces deadline budgets and cooperative {@link CancellationToken} checks before and
- *       between every step, maps failures honestly, and caches negative results only on genuine
- *       {@link RetrievalStatus#NO_RESULTS}.</li>
+ *   <li>Per-call HTTP request budget ({@value #DEFAULT_MAX_HTTP_REQUESTS}) via
+ *       {@link ExternalFetchClient#withRequestBudget(int)} and accurate {@code fromCache}
+ *       accounting ({@code budgeted.requestCount() == 0}).</li>
+ *   <li>D4 pre-filtering of {@code descriptor.declaredUrls()} removing denylisted hosts, non-HTTPS,
+ *       non-443, userinfo, IP literals, control chars, {@code modrinth.com}, and {@code .json}
+ *       update-check URLs before any candidate runs.</li>
+ *   <li>B3 strict relevance gate and landing-page suppression, returning exact
+ *       {@code no_relevant_document} (negative-cached 15m) when all sources complete cleanly with
+ *       zero relevant matches.</li>
+ *   <li>C3/C7 cache hygiene: never caches partial/failed/deadline-hit/budget-hit results, and caps
+ *       query-cache TTL to the minimum remaining TTL of constituent cached pages.</li>
  * </ul>
  */
 public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetriever {
 
+    public static final int DEFAULT_MAX_HTTP_REQUESTS = 10;
+
     private static final Pattern NUMERIC_VERSION_PATTERN =
-            Pattern.compile("^(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?");
+            Pattern.compile("^(\\d{1,12})(?:\\.(\\d{1,12}))?(?:\\.(\\d{1,12}))?");
     private static final Pattern MC_PREFIX_PATTERN =
             Pattern.compile("^1\\.\\d{1,2}(?:\\.\\d{1,2})?$");
+    private static final Pattern MULTI_VERSION_SPLIT_PATTERN =
+            Pattern.compile("(?:\\s*,\\s*|\\s*/\\s*|\\s*;\\s*|\\s*\\|\\s*|\\s+(?:and|or)\\s+)");
 
     private final ExternalFetchClient fetchClient;
     private final ExternalCacheStore cacheStore;
     private final Clock clock;
-    private final ModrinthIdentityResolver modrinthResolver;
-    private final GitHubSourceAdapter githubAdapter;
-    private final MediaWikiSourceAdapter mediaWikiAdapter;
-    private final GenericHtmlDocAdapter genericHtmlAdapter;
 
     public SourceDiscoveryOrchestrator(
             ExternalFetchClient fetchClient,
@@ -66,10 +69,6 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         this.fetchClient = Objects.requireNonNull(fetchClient, "fetchClient");
         this.cacheStore = cacheStore;
         this.clock = clock == null ? Clock.systemUTC() : clock;
-        this.modrinthResolver = new ModrinthIdentityResolver(this.fetchClient, this.cacheStore, this.clock);
-        this.githubAdapter = new GitHubSourceAdapter(this.fetchClient, this.cacheStore, this.clock);
-        this.mediaWikiAdapter = new MediaWikiSourceAdapter(this.fetchClient, this.cacheStore, this.clock);
-        this.genericHtmlAdapter = new GenericHtmlDocAdapter(this.fetchClient, this.cacheStore, this.clock);
     }
 
     @Override
@@ -96,7 +95,8 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         String mcVer = firstNonBlank(descriptor == null ? "" : descriptor.minecraftVersion(),
                 request.minecraftVersionHint());
 
-        String cacheSource = vanilla ? "query:vanilla" : ("query:mod:" + (effectiveModId.isEmpty() ? "unknown" : effectiveModId));
+        String cacheSource = vanilla ? "query:vanilla"
+                : ("query:mod:" + (effectiveModId.isEmpty() ? "unknown" : effectiveModId));
         String queryKey = buildQueryCacheKey(request, descriptor, effectiveModId);
 
         // 1. Check query-level disk cache FIRST (0 network requests on hit!)
@@ -122,19 +122,31 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             return new RetrievalResponse(RetrievalStatus.ERROR, List.of(), "timeout", false);
         }
 
-        List<ExternalDocumentEvidence> collected = new ArrayList<>();
+        // D2: Per-call HTTP request budget (max 10 requests including robots.txt & redirects)
+        ExternalFetchClient budgeted = fetchClient.withRequestBudget(DEFAULT_MAX_HTTP_REQUESTS);
+        boolean supportsRealRequestCount = budgeted != fetchClient;
+
+        ModrinthIdentityResolver modrinthResolver = new ModrinthIdentityResolver(budgeted, cacheStore, clock);
+        GitHubSourceAdapter githubAdapter = new GitHubSourceAdapter(budgeted, cacheStore, clock);
+        MediaWikiSourceAdapter mediaWikiAdapter = new MediaWikiSourceAdapter(budgeted, cacheStore, clock);
+        GenericHtmlDocAdapter genericHtmlAdapter = new GenericHtmlDocAdapter(budgeted, cacheStore, clock);
+
+        List<DocWithProvenance> collected = new ArrayList<>();
         Set<String> seenCanonicalUrls = new LinkedHashSet<>();
         FailureRecorder failures = new FailureRecorder();
-        boolean allFromCache = false;
+        PartialState partialState = new PartialState();
+        boolean adaptersAllFromCache;
 
         if (vanilla) {
-            allFromCache = executeVanillaRetrieval(
-                    request, descriptor, deadlineEpochMs, cancellationToken,
-                    collected, seenCanonicalUrls, failures);
+            adaptersAllFromCache = executeVanillaRetrieval(
+                    request, mediaWikiAdapter, deadlineEpochMs, cancellationToken,
+                    collected, seenCanonicalUrls, failures, partialState);
         } else {
-            allFromCache = executeModdedRetrieval(
-                    request, descriptor, modVer, mcVer, deadlineEpochMs, cancellationToken,
-                    collected, seenCanonicalUrls, failures);
+            adaptersAllFromCache = executeModdedRetrieval(
+                    request, descriptor, modVer, mcVer,
+                    modrinthResolver, githubAdapter, mediaWikiAdapter, genericHtmlAdapter,
+                    deadlineEpochMs, cancellationToken,
+                    collected, seenCanonicalUrls, failures, partialState);
         }
 
         // Always honor cooperative cancellation promptly
@@ -142,16 +154,32 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             return new RetrievalResponse(RetrievalStatus.CANCELLED, List.of(), "cancelled", false);
         }
 
-        // If we collected at least 1 valid document (even if deadline ran out before filling all slots), return OK!
-        if (!collected.isEmpty()) {
-            List<ExternalDocumentEvidence> bounded = enforceBounds(collected, request.maxDocuments());
+        // B3: Filter by strict relevance gate & never return landing page alongside dedicated subject page
+        List<DocWithProvenance> filtered = filterRelevantAndPruneLanding(collected, request, descriptor);
+
+        if (!filtered.isEmpty()) {
+            List<DocWithProvenance> bounded = enforceBounds(filtered, request.maxDocuments());
             if (!bounded.isEmpty()) {
-                cacheQueryResults(cacheSource, queryKey, modVer, mcVer, bounded);
-                return RetrievalResponse.ok(bounded, allFromCache);
+                List<ExternalDocumentEvidence> docs = new ArrayList<>(bounded.size());
+                for (DocWithProvenance item : bounded) {
+                    docs.add(item.doc());
+                }
+                // C3: Store in query cache ONLY when no source failed, timed out, or hit request budget
+                // C7: Cap query-cache TTL to minimum remaining TTL of constituent pages
+                if (!partialState.hadFailureOrPartial) {
+                    cacheQueryResultsWithCappedTtl(cacheSource, queryKey, modVer, mcVer, bounded);
+                }
+                boolean fromCache = supportsRealRequestCount
+                        ? (budgeted.requestCount() == 0)
+                        : (adaptersAllFromCache && budgeted.requestCount() == 0);
+                return RetrievalResponse.ok(docs, fromCache);
             }
         }
 
-        // Zero documents collected: map failures honestly (never cache non-NO_RESULTS errors!)
+        // Zero relevant documents collected: map failures honestly (C3: NEVER negative-cache failures!)
+        if (failures.status == FetchOutcome.Status.REQUEST_BUDGET_EXCEEDED) {
+            return new RetrievalResponse(RetrievalStatus.NO_RESULTS, List.of(), "request_budget_exceeded", false);
+        }
         if (failures.status != null && failures.status != FetchOutcome.Status.NOT_FOUND) {
             return mapFailureToResponse(failures.status, failures.detail);
         }
@@ -159,77 +187,39 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             return new RetrievalResponse(RetrievalStatus.ERROR, List.of(), "timeout", false);
         }
 
-        // Genuine zero matches -> short negative cache (15m)
-        if (cacheStore != null) {
+        // Genuine zero relevant matches across completed sources -> short negative cache (15m)
+        if (!partialState.hadFailureOrPartial && cacheStore != null) {
             cacheStore.putNegative(
                     cacheSource,
                     queryKey,
                     modVer,
                     mcVer,
-                    "no_results",
+                    "no_relevant_document",
                     ExternalCacheStore.DEFAULT_NEGATIVE_TTL_SECONDS);
         }
-        return new RetrievalResponse(RetrievalStatus.NO_RESULTS, List.of(), "no_results", false);
+        return new RetrievalResponse(RetrievalStatus.NO_RESULTS, List.of(), "no_relevant_document", false);
     }
 
     private boolean executeVanillaRetrieval(
             RetrievalRequest request,
-            ExternalKnowledgeLookupDescriptor descriptor,
+            MediaWikiSourceAdapter mediaWikiAdapter,
             long deadlineEpochMs,
             CancellationToken cancellationToken,
-            List<ExternalDocumentEvidence> collected,
+            List<DocWithProvenance> collected,
             Set<String> seenCanonicalUrls,
-            FailureRecorder failures) {
+            FailureRecorder failures,
+            PartialState partialState) {
         MediaWikiSourceAdapter.AdapterOutcome outcome = mediaWikiAdapter.retrieveVanilla(
                 request, request.maxDocuments(), deadlineEpochMs, cancellationToken);
+        if (outcome.failureStatus() != null && outcome.failureStatus() != FetchOutcome.Status.NOT_FOUND) {
+            failures.record(outcome.failureStatus(), outcome.failureDetail());
+            partialState.markPartial();
+        }
         if (!outcome.documents().isEmpty()) {
-            appendUniqueDocs(outcome.documents(), request.maxDocuments(), collected, seenCanonicalUrls);
+            appendUniqueDocs(
+                    outcome.documents(), outcome.provenances(), request.maxDocuments(), collected, seenCanonicalUrls);
             return outcome.allFromCache();
         }
-
-        // Strictly robots-compliant fallback: when /api.php is disallowed by robots.txt
-        // (e.g., minecraft.wiki's `Disallow: /*api.php`), NEVER bypass /api.php; fall back cleanly
-        // via GenericHtmlDocAdapter to canonical /w/<Encoded_Title> HTML pages still governed by robots.txt.
-        if (outcome.failureStatus() == FetchOutcome.Status.BLOCKED_ROBOTS
-                && !isCancelled(cancellationToken)
-                && !isTimedOut(deadlineEpochMs)) {
-            List<String> fallbackUrls = MediaWikiSourceAdapter.buildVanillaHtmlFallbackUrls(request, descriptor);
-            if (!fallbackUrls.isEmpty()) {
-                FailureRecorder fallbackFailures = new FailureRecorder();
-                boolean anyDocs = false;
-                boolean allFromCache = true;
-                int maxDocs = request.maxDocuments();
-
-                for (String fallbackUrl : fallbackUrls) {
-                    if (collected.size() >= maxDocs || isCancelled(cancellationToken) || isTimedOut(deadlineEpochMs)) {
-                        break;
-                    }
-                    GenericHtmlDocAdapter.AdapterOutcome htmlOutcome = genericHtmlAdapter.retrieve(
-                            fallbackUrl, request, maxDocs - collected.size(), deadlineEpochMs, cancellationToken);
-                    if (!htmlOutcome.documents().isEmpty()) {
-                        appendUniqueDocs(htmlOutcome.documents(), maxDocs, collected, seenCanonicalUrls);
-                        anyDocs = true;
-                        allFromCache = allFromCache && htmlOutcome.allFromCache();
-                        break;
-                    }
-                    if (htmlOutcome.failureStatus() == FetchOutcome.Status.CANCELLED) {
-                        failures.record(FetchOutcome.Status.CANCELLED, "cancelled");
-                        return false;
-                    }
-                    fallbackFailures.record(htmlOutcome.failureStatus(), htmlOutcome.failureDetail());
-                }
-
-                if (anyDocs) {
-                    return allFromCache;
-                }
-                if (fallbackFailures.status != null && fallbackFailures.status != FetchOutcome.Status.NOT_FOUND) {
-                    failures.record(fallbackFailures.status, fallbackFailures.detail);
-                }
-                return false;
-            }
-        }
-
-        failures.record(outcome.failureStatus(), outcome.failureDetail());
         return false;
     }
 
@@ -238,21 +228,26 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             ExternalKnowledgeLookupDescriptor descriptor,
             String modVer,
             String mcVer,
+            ModrinthIdentityResolver modrinthResolver,
+            GitHubSourceAdapter githubAdapter,
+            MediaWikiSourceAdapter mediaWikiAdapter,
+            GenericHtmlDocAdapter genericHtmlAdapter,
             long deadlineEpochMs,
             CancellationToken cancellationToken,
-            List<ExternalDocumentEvidence> collected,
+            List<DocWithProvenance> collected,
             Set<String> seenCanonicalUrls,
-            FailureRecorder failures) {
+            FailureRecorder failures,
+            PartialState partialState) {
         if (descriptor == null) {
             return false;
         }
 
         List<CandidateSource> candidates = new ArrayList<>();
-        // 1. Add declared URLs from the installed mod's own metadata, strictly excluding modrinth.com
-        //    so Modrinth HTML pages (containing body/description) are NEVER fetched as documents!
+        // 1. D4: Pre-filter descriptor.declaredUrls() BEFORE creating candidates (drop denylisted,
+        //    non-HTTPS, non-443, userinfo, IP literals, control chars, modrinth.com, and .json URLs)
         if (descriptor.declaredUrls() != null) {
             for (String url : descriptor.declaredUrls()) {
-                if (url != null && !url.isBlank() && !ModrinthIdentityResolver.isModrinthHost(url)) {
+                if (isEligibleDocumentUrl(url)) {
                     candidates.add(classifyCandidate(url.trim(), false, false));
                 }
             }
@@ -268,24 +263,28 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                     descriptor, modVer, mcVer, deadlineEpochMs, cancellationToken);
             if (modrinth.failureStatus() == FetchOutcome.Status.CANCELLED) {
                 failures.record(FetchOutcome.Status.CANCELLED, "cancelled");
+                partialState.markPartial();
                 return false;
             }
             if (modrinth.confirmed()) {
                 CachedModIdentity id = modrinth.identity();
-                if (!id.wikiUrl().isBlank() && !ModrinthIdentityResolver.isModrinthHost(id.wikiUrl())) {
+                if (isEligibleDocumentUrl(id.wikiUrl())) {
                     candidates.add(classifyCandidate(id.wikiUrl(), true, true));
                 }
-                if (!id.sourceUrl().isBlank() && !ModrinthIdentityResolver.isModrinthHost(id.sourceUrl())) {
+                if (isEligibleDocumentUrl(id.sourceUrl())) {
                     candidates.add(classifyCandidate(id.sourceUrl(), true, false));
                 }
-                // Only use issuesUrl if it points to a GitHub repo and we don't already have sourceUrl
-                if (id.sourceUrl().isBlank() && !id.issuesUrl().isBlank()
-                        && !ModrinthIdentityResolver.isModrinthHost(id.issuesUrl())
+                if (id.sourceUrl().isBlank() && isEligibleDocumentUrl(id.issuesUrl())
                         && GitHubSourceAdapter.parseGitHubUrl(id.issuesUrl()).isPresent()) {
                     candidates.add(classifyCandidate(id.issuesUrl(), true, false));
                 }
-            } else if (modrinth.failureStatus() != null) {
+            } else if (modrinth.failureStatus() != null
+                    && modrinth.failureStatus() != FetchOutcome.Status.NOT_FOUND) {
                 failures.record(modrinth.failureStatus(), modrinth.failureDetail());
+                partialState.markPartial();
+                if (modrinth.failureStatus() == FetchOutcome.Status.REQUEST_BUDGET_EXCEEDED) {
+                    return false;
+                }
             }
         }
 
@@ -304,9 +303,11 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             }
             if (isCancelled(cancellationToken)) {
                 failures.record(FetchOutcome.Status.CANCELLED, "cancelled");
+                partialState.markPartial();
                 return false;
             }
             if (isTimedOut(deadlineEpochMs)) {
+                partialState.markPartial();
                 if (collected.isEmpty()) {
                     failures.record(FetchOutcome.Status.TIMEOUT, "timeout");
                 }
@@ -318,58 +319,164 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                 case GITHUB -> {
                     GitHubSourceAdapter.AdapterOutcome outcome = githubAdapter.retrieve(
                             candidate.url(), request, remainingSlots, deadlineEpochMs, cancellationToken);
+                    if (outcome.failureStatus() != null && outcome.failureStatus() != FetchOutcome.Status.NOT_FOUND) {
+                        failures.record(outcome.failureStatus(), outcome.failureDetail());
+                        partialState.markPartial();
+                    }
                     if (!outcome.documents().isEmpty()) {
-                        appendUniqueDocs(outcome.documents(), maxDocs, collected, seenCanonicalUrls);
+                        appendUniqueDocs(
+                                outcome.documents(), outcome.provenances(), maxDocs, collected, seenCanonicalUrls);
                         anyDocs = true;
                         allFromCache = allFromCache && outcome.allFromCache();
-                    } else {
-                        failures.record(outcome.failureStatus(), outcome.failureDetail());
+                    }
+                    if (isBudgetOrCancel(outcome.failureStatus())) {
+                        return false;
                     }
                 }
                 case MEDIAWIKI_OR_WIKI -> {
                     MediaWikiSourceAdapter.AdapterOutcome wikiOutcome = mediaWikiAdapter.retrieveFromSite(
                             candidate.url(), request, remainingSlots, deadlineEpochMs, cancellationToken);
                     if (!wikiOutcome.documents().isEmpty()) {
-                        appendUniqueDocs(wikiOutcome.documents(), maxDocs, collected, seenCanonicalUrls);
+                        appendUniqueDocs(
+                                wikiOutcome.documents(), wikiOutcome.provenances(), maxDocs, collected, seenCanonicalUrls);
                         anyDocs = true;
                         allFromCache = allFromCache && wikiOutcome.allFromCache();
-                    } else if ((wikiOutcome.notMediaWiki()
-                                    || wikiOutcome.failureStatus() == FetchOutcome.Status.BLOCKED_ROBOTS)
+                    } else if (wikiOutcome.notMediaWiki()
                             && !isCancelled(cancellationToken)
                             && !isTimedOut(deadlineEpochMs)) {
-                        // Clean robots-compliant fallback to generic HTML adapter when a wiki site is
-                        // non-MediaWiki OR disallows /api.php in robots.txt (HTML URL remains robots-checked).
+                        // Direct article title guesses missed -> try declared landing URL via GenericHtmlDocAdapter
                         GenericHtmlDocAdapter.AdapterOutcome htmlOutcome = genericHtmlAdapter.retrieve(
                                 candidate.url(), request, remainingSlots, deadlineEpochMs, cancellationToken);
+                        if (htmlOutcome.failureStatus() != null
+                                && htmlOutcome.failureStatus() != FetchOutcome.Status.NOT_FOUND) {
+                            failures.record(htmlOutcome.failureStatus(), htmlOutcome.failureDetail());
+                            partialState.markPartial();
+                        }
                         if (!htmlOutcome.documents().isEmpty()) {
-                            appendUniqueDocs(htmlOutcome.documents(), maxDocs, collected, seenCanonicalUrls);
+                            appendUniqueDocs(
+                                    htmlOutcome.documents(), htmlOutcome.provenances(),
+                                    maxDocs, collected, seenCanonicalUrls);
                             anyDocs = true;
                             allFromCache = allFromCache && htmlOutcome.allFromCache();
-                        } else {
-                            failures.record(htmlOutcome.failureStatus(), htmlOutcome.failureDetail());
-                            if (htmlOutcome.failureStatus() == null && wikiOutcome.failureStatus() != null) {
-                                failures.record(wikiOutcome.failureStatus(), wikiOutcome.failureDetail());
-                            }
                         }
-                    } else {
+                        if (isBudgetOrCancel(htmlOutcome.failureStatus())) {
+                            return false;
+                        }
+                    } else if (wikiOutcome.failureStatus() != null
+                            && wikiOutcome.failureStatus() != FetchOutcome.Status.NOT_FOUND) {
                         failures.record(wikiOutcome.failureStatus(), wikiOutcome.failureDetail());
+                        partialState.markPartial();
+                        if (isBudgetOrCancel(wikiOutcome.failureStatus())) {
+                            return false;
+                        }
                     }
                 }
                 case GENERIC_HTML -> {
                     GenericHtmlDocAdapter.AdapterOutcome htmlOutcome = genericHtmlAdapter.retrieve(
                             candidate.url(), request, remainingSlots, deadlineEpochMs, cancellationToken);
+                    if (htmlOutcome.failureStatus() != null
+                            && htmlOutcome.failureStatus() != FetchOutcome.Status.NOT_FOUND) {
+                        failures.record(htmlOutcome.failureStatus(), htmlOutcome.failureDetail());
+                        partialState.markPartial();
+                    }
                     if (!htmlOutcome.documents().isEmpty()) {
-                        appendUniqueDocs(htmlOutcome.documents(), maxDocs, collected, seenCanonicalUrls);
+                        appendUniqueDocs(
+                                htmlOutcome.documents(), htmlOutcome.provenances(),
+                                maxDocs, collected, seenCanonicalUrls);
                         anyDocs = true;
                         allFromCache = allFromCache && htmlOutcome.allFromCache();
-                    } else {
-                        failures.record(htmlOutcome.failureStatus(), htmlOutcome.failureDetail());
+                    }
+                    if (isBudgetOrCancel(htmlOutcome.failureStatus())) {
+                        return false;
                     }
                 }
             }
         }
 
         return anyDocs && allFromCache;
+    }
+
+    /**
+     * D4 pre-filter: drops denylisted hosts, non-HTTPS, non-443 ports, userinfo, IP literals,
+     * control/bidi/whitespace chars, {@code modrinth.com}, and {@code .json} update-check URLs so
+     * they never execute and never affect {@link RetrievalStatus}.
+     */
+    static boolean isEligibleDocumentUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return false;
+        }
+        String trimmed = rawUrl.trim();
+        if (trimmed.length() > UrlSecurityPolicy.MAX_URL_LENGTH
+                || UrlSecurityPolicy.containsControlOrBidiChars(trimmed)) {
+            return false;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            if (Character.isWhitespace(trimmed.charAt(i))) {
+                return false;
+            }
+        }
+        if (ModrinthIdentityResolver.isModrinthHost(trimmed)) {
+            return false;
+        }
+        URI uri;
+        try {
+            uri = URI.create(trimmed);
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+        if (uri.getRawUserInfo() != null) {
+            return false;
+        }
+        String rawAuthority = uri.getRawAuthority();
+        if (rawAuthority == null || rawAuthority.isEmpty()
+                || rawAuthority.indexOf('@') >= 0 || rawAuthority.indexOf('\\') >= 0) {
+            return false;
+        }
+        // UrlSecurityPolicy.isSameSite(uri, uri) enforces https, port -1/443, non-empty host,
+        // non-IP-literal (all decimal/octal/hex/IPv6 forms), and non-denylisted host!
+        if (!UrlSecurityPolicy.isSameSite(uri, uri)) {
+            return false;
+        }
+        String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+        if (path.endsWith(".json")) {
+            return false;
+        }
+        return true;
+    }
+
+    private record DocWithProvenance(ExternalDocumentEvidence doc, PageProvenance provenance) {}
+
+    private static List<DocWithProvenance> filterRelevantAndPruneLanding(
+            List<DocWithProvenance> collected,
+            RetrievalRequest request,
+            ExternalKnowledgeLookupDescriptor descriptor) {
+        List<DocWithProvenance> relevant = new ArrayList<>(collected.size());
+        boolean hasDedicated = false;
+        for (DocWithProvenance item : collected) {
+            ExternalDocumentEvidence doc = item.doc();
+            if (doc == null || doc.excerpt().isBlank()) {
+                continue;
+            }
+            if (!PassageSelector.isDocumentRelevant(
+                    doc.title(), doc.excerpt(), request.sanitizedQuery(), descriptor)) {
+                continue;
+            }
+            relevant.add(item);
+            if (!PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title())) {
+                hasDedicated = true;
+            }
+        }
+        if (!hasDedicated || relevant.size() <= 1) {
+            return relevant;
+        }
+        // B3: Never return a landing/index page alongside a page dedicated to the subject!
+        List<DocWithProvenance> pruned = new ArrayList<>(relevant.size());
+        for (DocWithProvenance item : relevant) {
+            if (!PassageSelector.isLandingOrIndexUrl(item.doc().sourceUrl(), item.doc().title())) {
+                pruned.add(item);
+            }
+        }
+        return pruned.isEmpty() ? relevant : pruned;
     }
 
     private enum CandidateKind {
@@ -580,10 +687,10 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             boolean mismatch = isExplicitVersionMismatch(
                     page.pageModVersion(), page.pageMcVersion(), request);
             out.add(new ExternalDocumentEvidence(
-                    buildCacheDocId(page.canonicalUrl()),
+                    PassageSelector.buildUnifiedDocId(page.canonicalUrl()),
                     page.sourceName(),
                     page.canonicalUrl(),
-                    page.title(),
+                    PassageSelector.capTitle(page.title()),
                     page.modId(),
                     page.pageModVersion(),
                     page.pageMcVersion(),
@@ -596,53 +703,81 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         return List.copyOf(out);
     }
 
-    private void cacheQueryResults(
+    /**
+     * C7: Caps query-cache TTL to the minimum remaining TTL of all constituent pages so a query
+     * entry never outlives the cached pages from which it was assembled.
+     */
+    private void cacheQueryResultsWithCappedTtl(
             String cacheSource,
             String queryKey,
             String modVer,
             String mcVer,
-            List<ExternalDocumentEvidence> docs) {
-        if (cacheStore == null || docs == null || docs.isEmpty()) {
+            List<DocWithProvenance> items) {
+        if (cacheStore == null || items == null || items.isEmpty()) {
             return;
         }
-        List<CachedPage> pages = new ArrayList<>(docs.size());
-        for (ExternalDocumentEvidence doc : docs) {
+        long nowMs = clock.millis();
+        long minRemainingSeconds = ExternalCacheStore.DEFAULT_PAGE_TTL_SECONDS;
+        List<CachedPage> pages = new ArrayList<>(items.size());
+
+        for (DocWithProvenance item : items) {
+            ExternalDocumentEvidence doc = item.doc();
             if (doc == null || doc.excerpt().isBlank()) {
                 continue;
+            }
+            PageProvenance prov = item.provenance();
+            if (prov != null) {
+                if (!prov.cacheSource().isEmpty() && !prov.exactCacheUrl().isEmpty()) {
+                    Optional<Long> expiresAtMs = cacheStore.getPageExpiresAtMs(
+                            prov.cacheSource(), prov.exactCacheUrl(), modVer, mcVer);
+                    if (expiresAtMs.isPresent()) {
+                        long remSec = Math.max(0L, (expiresAtMs.get() - nowMs) / 1000L);
+                        minRemainingSeconds = Math.min(minRemainingSeconds, remSec);
+                    }
+                }
+                if (prov.fetchedAtMs() > 0L) {
+                    long derivedExpiryMs = prov.fetchedAtMs()
+                            + ExternalCacheStore.DEFAULT_PAGE_TTL_SECONDS * 1000L;
+                    long remSec = Math.max(0L, (derivedExpiryMs - nowMs) / 1000L);
+                    minRemainingSeconds = Math.min(minRemainingSeconds, remSec);
+                }
             }
             pages.add(new CachedPage(
                     doc.sourceName(),
                     doc.sourceUrl(),
-                    doc.title(),
+                    PassageSelector.capTitle(doc.title()),
                     doc.modId(),
                     doc.modVersion(),
                     doc.minecraftVersion(),
                     doc.excerpt(),
                     doc.retrievedAtMs()));
         }
-        if (!pages.isEmpty()) {
+
+        if (!pages.isEmpty() && minRemainingSeconds > 0L) {
             cacheStore.putQueryResult(
                     cacheSource,
                     queryKey,
                     modVer,
                     mcVer,
                     pages,
-                    ExternalCacheStore.DEFAULT_PAGE_TTL_SECONDS);
+                    minRemainingSeconds);
         }
     }
 
     private static void appendUniqueDocs(
             List<ExternalDocumentEvidence> incoming,
+            List<PageProvenance> provenances,
             int maxDocs,
-            List<ExternalDocumentEvidence> collected,
+            List<DocWithProvenance> collected,
             Set<String> seenUrls) {
         if (incoming == null || incoming.isEmpty()) {
             return;
         }
-        for (ExternalDocumentEvidence doc : incoming) {
+        for (int i = 0; i < incoming.size(); i++) {
             if (collected.size() >= maxDocs) {
                 break;
             }
+            ExternalDocumentEvidence doc = incoming.get(i);
             if (doc == null || doc.excerpt().isBlank()) {
                 continue;
             }
@@ -650,19 +785,23 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             if (!normUrl.isEmpty() && !seenUrls.add(normUrl)) {
                 continue;
             }
-            collected.add(doc);
+            PageProvenance prov = (provenances != null && i < provenances.size())
+                    ? provenances.get(i)
+                    : new PageProvenance("", doc.sourceUrl(), doc.retrievedAtMs());
+            collected.add(new DocWithProvenance(doc, prov));
         }
     }
 
-    private static List<ExternalDocumentEvidence> enforceBounds(
-            List<ExternalDocumentEvidence> raw, int maxDocs) {
-        List<ExternalDocumentEvidence> out = new ArrayList<>();
+    private static List<DocWithProvenance> enforceBounds(
+            List<DocWithProvenance> raw, int maxDocs) {
+        List<DocWithProvenance> out = new ArrayList<>();
         Set<String> seenUrls = new LinkedHashSet<>();
         int cap = Math.max(1, Math.min(RetrievalRequest.MAX_DOCUMENTS_CAP, maxDocs));
-        for (ExternalDocumentEvidence doc : raw) {
+        for (DocWithProvenance item : raw) {
             if (out.size() >= cap) {
                 break;
             }
+            ExternalDocumentEvidence doc = item.doc();
             if (doc == null || doc.excerpt().isBlank()) {
                 continue;
             }
@@ -670,7 +809,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             if (!normUrl.isEmpty() && !seenUrls.add(normUrl)) {
                 continue;
             }
-            out.add(doc);
+            out.add(item);
         }
         return List.copyOf(out);
     }
@@ -679,6 +818,8 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         return switch (status) {
             case CANCELLED -> new RetrievalResponse(RetrievalStatus.CANCELLED, List.of(), "cancelled", false);
             case TIMEOUT -> new RetrievalResponse(RetrievalStatus.ERROR, List.of(), "timeout", false);
+            case REQUEST_BUDGET_EXCEEDED -> new RetrievalResponse(
+                    RetrievalStatus.NO_RESULTS, List.of(), "request_budget_exceeded", false);
             case RATE_LIMITED -> new RetrievalResponse(RetrievalStatus.UNAVAILABLE, List.of(), "rate_limited", false);
             case OFFLINE_OR_IO -> new RetrievalResponse(RetrievalStatus.UNAVAILABLE, List.of(), "offline", false);
             case BLOCKED_BOT_CHALLENGE -> new RetrievalResponse(
@@ -699,14 +840,18 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                     (detail == null || detail.isBlank()) ? "http_error" : ("http_error:" + trimDetail(detail)),
                     false);
             case NOT_FOUND, OK -> new RetrievalResponse(
-                    RetrievalStatus.NO_RESULTS, List.of(), "no_results", false);
+                    RetrievalStatus.NO_RESULTS, List.of(), "no_relevant_document", false);
         };
     }
 
     /**
-     * Returns {@code true} ONLY when the page explicitly stated a mod or Minecraft version that
-     * clearly disagrees with the installed hints in {@code request}. Unspecified ({@code ""})
-     * page versions NEVER trigger a false mismatch.
+     * B8 safe version mismatch evaluator:
+     * <ul>
+     *   <li>Never throws on arbitrary or overflowing numeric tokens (e.g. {@code "4294967296.0"}).</li>
+     *   <li>Returns {@code false} when {@code pageMcVersion} lists multiple versions including the
+     *       installed version.</li>
+     *   <li>Unspecified ({@code ""}) page versions NEVER trigger a false mismatch.</li>
+     * </ul>
      */
     static boolean isExplicitVersionMismatch(
             String pageModVersion, String pageMcVersion, RetrievalRequest request) {
@@ -722,16 +867,32 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                 request.installedModVersionHint());
 
         if (pageMcVersion != null && !pageMcVersion.isBlank() && !targetMc.isBlank()) {
-            if (versionsClearlyDiffer(pageMcVersion, targetMc, true)) {
+            if (isVersionListMismatch(pageMcVersion, targetMc, true)) {
                 return true;
             }
         }
         if (pageModVersion != null && !pageModVersion.isBlank() && !targetMod.isBlank()) {
-            if (versionsClearlyDiffer(pageModVersion, targetMod, false)) {
+            if (isVersionListMismatch(pageModVersion, targetMod, false)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean isVersionListMismatch(String pageRaw, String installedRaw, boolean strictPatch) {
+        String[] parts = MULTI_VERSION_SPLIT_PATTERN.split(pageRaw.trim());
+        boolean sawComparable = false;
+        for (String part : parts) {
+            String trimmed = part.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            sawComparable = true;
+            if (!versionsClearlyDiffer(trimmed, installedRaw, strictPatch)) {
+                return false;
+            }
+        }
+        return sawComparable;
     }
 
     private static boolean versionsClearlyDiffer(String pageRaw, String installedRaw, boolean strictPatch) {
@@ -756,8 +917,8 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             b = partsB[1];
         }
 
-        int[] numsA = parseNumericVersion(a);
-        int[] numsB = parseNumericVersion(b);
+        long[] numsA = parseNumericVersionSafe(a);
+        long[] numsB = parseNumericVersionSafe(b);
         if (numsA != null && numsB != null) {
             if (numsA[0] != numsB[0] || numsA[1] != numsB[1]) {
                 return true;
@@ -783,15 +944,27 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         return s.trim();
     }
 
-    private static int[] parseNumericVersion(String token) {
+    private static long[] parseNumericVersionSafe(String token) {
+        if (token == null || token.isEmpty()) {
+            return null;
+        }
         Matcher m = NUMERIC_VERSION_PATTERN.matcher(token);
         if (!m.find()) {
             return null;
         }
-        int major = Integer.parseInt(m.group(1));
-        int minor = m.group(2) != null ? Integer.parseInt(m.group(2)) : 0;
-        int patch = m.group(3) != null ? Integer.parseInt(m.group(3)) : 0;
-        return new int[] {major, minor, patch};
+        try {
+            long major = Long.parseLong(m.group(1));
+            long minor = m.group(2) != null ? Long.parseLong(m.group(2)) : 0L;
+            long patch = m.group(3) != null ? Long.parseLong(m.group(3)) : 0L;
+            return new long[] {major, minor, patch};
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private static boolean isBudgetOrCancel(FetchOutcome.Status status) {
+        return status == FetchOutcome.Status.CANCELLED
+                || status == FetchOutcome.Status.REQUEST_BUDGET_EXCEEDED;
     }
 
     private static String normalizeUrlForDedup(String rawUrl) {
@@ -803,21 +976,6 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             norm = norm.substring(0, norm.length() - 1);
         }
         return norm;
-    }
-
-    private static String buildCacheDocId(String canonicalUrl) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest((canonicalUrl == null ? "" : canonicalUrl).getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(18);
-            hex.append("ext-doc-");
-            for (int i = 0; i < 4; i++) {
-                hex.append(String.format("%02x", digest[i]));
-            }
-            return hex.toString();
-        } catch (Exception ex) {
-            return "ext-doc-" + Integer.toHexString(Objects.hashCode(canonicalUrl));
-        }
     }
 
     private static String trimDetail(String detail) {
@@ -840,6 +998,14 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         return token != null && token.isCancelled();
     }
 
+    private static final class PartialState {
+        boolean hadFailureOrPartial;
+
+        void markPartial() {
+            this.hadFailureOrPartial = true;
+        }
+    }
+
     private static final class FailureRecorder {
         FetchOutcome.Status status;
         String detail = "";
@@ -857,6 +1023,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         private static int priority(FetchOutcome.Status s) {
             return switch (s) {
                 case CANCELLED -> 100;
+                case REQUEST_BUDGET_EXCEEDED -> 95;
                 case BLOCKED_BOT_CHALLENGE -> 90;
                 case BLOCKED_ROBOTS -> 85;
                 case BLOCKED_POLICY -> 80;

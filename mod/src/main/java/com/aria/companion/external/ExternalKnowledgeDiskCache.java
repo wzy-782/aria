@@ -5,7 +5,6 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import net.neoforged.fml.loading.FMLPaths;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,8 +44,8 @@ import org.slf4j.LoggerFactory;
  *   <li>Flat SHA-256 JSON filenames ({@code <sha256>.json}) with atomic temp-file writes.</li>
  *   <li>LRU eviction strictly enforcing BOTH {@code <= maxEntries} (default 256) and
  *       {@code <= maxTotalBytes} (default 10 MiB).</li>
- *   <li>Defense-in-depth stripping of raw HTML tags before writing to disk; never stores player
- *       or world data.</li>
+ *   <li>Stores caller-extracted text, clean navigation links, {@code robots.txt}, and public
+ *       metadata verbatim without regex post-processing; never stores player or world data.</li>
  * </ul>
  */
 public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
@@ -59,21 +59,12 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
     private static final String INDEX_FILE_NAME = "index.json";
 
     private static final String KIND_PAGE = "PAGE";
+    private static final String KIND_PAGE_LINKS = "PAGE_LINKS";
     private static final String KIND_QUERY = "QUERY";
     private static final String KIND_MOD_IDENTITY = "MOD_IDENTITY";
     private static final String KIND_NEGATIVE = "NEGATIVE";
     private static final String KIND_ROBOTS = "ROBOTS";
 
-    private static final Pattern SCRIPT_BLOCK =
-            Pattern.compile("(?is)<script\\b[^>]*>.*?(?:</script\\s*>|$)");
-    private static final Pattern STYLE_BLOCK =
-            Pattern.compile("(?is)<style\\b[^>]*>.*?(?:</style\\s*>|$)");
-    private static final Pattern HTML_COMMENT =
-            Pattern.compile("(?s)<!--.*?-->");
-    private static final Pattern HTML_TAG =
-            Pattern.compile("<[/!]?[a-zA-Z][a-zA-Z0-9:-]*(?:\\s+[^<>]*)?/?>");
-    private static final Pattern UNCLOSED_TAG_FRAGMENT =
-            Pattern.compile("(?i)</?[a-zA-Z][a-zA-Z0-9:-]*(?:\\s+[^<>]*)?$");
     private static final Pattern VALID_KEY_HASH =
             Pattern.compile("^[0-9a-f]{64}$");
 
@@ -141,12 +132,18 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
         if (obj.isEmpty()) {
             return Optional.empty();
         }
-        JsonObject payload = obj.get().getAsJsonObject("payload");
-        if (payload == null) {
+        try {
+            JsonElement payloadEl = obj.get().get("payload");
+            if (payloadEl == null || !payloadEl.isJsonObject()) {
+                removeCorruptEntry(keyHash);
+                return Optional.empty();
+            }
+            return Optional.of(deserializePage(payloadEl.getAsJsonObject()));
+        } catch (RuntimeException ex) {
+            LOGGER.warn("Corrupt page cache entry {}, removing ({})", keyHash, ex.getClass().getSimpleName());
             removeCorruptEntry(keyHash);
             return Optional.empty();
         }
-        return Optional.of(deserializePage(payload));
     }
 
     @Override
@@ -162,9 +159,93 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
         }
         String keyHash = hashKey(
                 "page", normLower(source), normTrim(urlOrQuery), normLower(modVersion), normLower(mcVersion));
-        CachedPage sanitized = sanitizePage(page);
-        JsonObject payload = serializePage(sanitized);
+        JsonObject payload = serializePage(page);
         writeEntryObject(keyHash, KIND_PAGE, payload, ttlSeconds);
+    }
+
+    @Override
+    public Optional<Long> getPageExpiresAtMs(String source, String url, String modVersion, String mcVersion) {
+        String keyHash = hashKey(
+                "page", normLower(source), normTrim(url), normLower(modVersion), normLower(mcVersion));
+        synchronized (lock) {
+            if (!ensureInitializedLocked(false)) {
+                return Optional.empty();
+            }
+            IndexEntry entry = index.get(keyHash);
+            if (entry == null || !KIND_PAGE.equals(entry.kind)) {
+                return Optional.empty();
+            }
+            long now = clock.millis();
+            if (now >= entry.expiresAtMs || !Files.isRegularFile(entryFilePath(keyHash))) {
+                evictEntryLocked(keyHash);
+                persistIndexLocked();
+                return Optional.empty();
+            }
+            return Optional.of(entry.expiresAtMs);
+        }
+    }
+
+    @Override
+    public Optional<List<TextAndHtmlExtractor.ExtractedLink>> getPageLinks(
+            String source, String url, String modVersion, String mcVersion) {
+        String keyHash = hashKey(
+                "page_links", normLower(source), normTrim(url), normLower(modVersion), normLower(mcVersion));
+        Optional<JsonObject> obj = readEntryObject(keyHash, KIND_PAGE_LINKS);
+        if (obj.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            JsonElement payloadEl = obj.get().get("payload");
+            if (payloadEl == null || !payloadEl.isJsonArray()) {
+                removeCorruptEntry(keyHash);
+                return Optional.empty();
+            }
+            JsonArray arr = payloadEl.getAsJsonArray();
+            List<TextAndHtmlExtractor.ExtractedLink> links = new ArrayList<>(arr.size());
+            for (JsonElement el : arr) {
+                if (el == null || !el.isJsonObject()) {
+                    removeCorruptEntry(keyHash);
+                    return Optional.empty();
+                }
+                JsonObject linkObj = el.getAsJsonObject();
+                String linkUrl = requireString(linkObj, "url");
+                String anchorText = requireString(linkObj, "anchorText");
+                if (!linkUrl.isEmpty()) {
+                    links.add(new TextAndHtmlExtractor.ExtractedLink(linkUrl, anchorText));
+                }
+            }
+            return Optional.of(List.copyOf(links));
+        } catch (RuntimeException ex) {
+            LOGGER.warn("Corrupt page links cache entry {}, removing ({})", keyHash, ex.getClass().getSimpleName());
+            removeCorruptEntry(keyHash);
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public void putPageLinks(
+            String source,
+            String url,
+            String modVersion,
+            String mcVersion,
+            List<TextAndHtmlExtractor.ExtractedLink> links,
+            long ttlSeconds) {
+        if (links == null || ttlSeconds <= 0L) {
+            return;
+        }
+        String keyHash = hashKey(
+                "page_links", normLower(source), normTrim(url), normLower(modVersion), normLower(mcVersion));
+        JsonArray arr = new JsonArray();
+        for (TextAndHtmlExtractor.ExtractedLink link : links) {
+            if (link == null || link.url().isEmpty()) {
+                continue;
+            }
+            JsonObject item = new JsonObject();
+            item.addProperty("url", link.url());
+            item.addProperty("anchorText", link.anchorText());
+            arr.add(item);
+        }
+        writeEntryObject(keyHash, KIND_PAGE_LINKS, arr, ttlSeconds);
     }
 
     @Override
@@ -176,19 +257,31 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
         if (obj.isEmpty()) {
             return Optional.empty();
         }
-        JsonElement payloadEl = obj.get().get("payload");
-        if (payloadEl == null || !payloadEl.isJsonArray()) {
+        try {
+            JsonElement payloadEl = obj.get().get("payload");
+            if (payloadEl == null || !payloadEl.isJsonArray()) {
+                removeCorruptEntry(keyHash);
+                return Optional.empty();
+            }
+            JsonArray arr = payloadEl.getAsJsonArray();
+            List<CachedPage> pages = new ArrayList<>(arr.size());
+            for (JsonElement el : arr) {
+                if (el == null || !el.isJsonObject()) {
+                    removeCorruptEntry(keyHash);
+                    return Optional.empty();
+                }
+                pages.add(deserializePage(el.getAsJsonObject()));
+            }
+            if (pages.isEmpty()) {
+                removeCorruptEntry(keyHash);
+                return Optional.empty();
+            }
+            return Optional.of(List.copyOf(pages));
+        } catch (RuntimeException ex) {
+            LOGGER.warn("Corrupt query cache entry {}, removing ({})", keyHash, ex.getClass().getSimpleName());
             removeCorruptEntry(keyHash);
             return Optional.empty();
         }
-        JsonArray arr = payloadEl.getAsJsonArray();
-        List<CachedPage> pages = new ArrayList<>(arr.size());
-        for (JsonElement el : arr) {
-            if (el != null && el.isJsonObject()) {
-                pages.add(deserializePage(el.getAsJsonObject()));
-            }
-        }
-        return pages.isEmpty() ? Optional.empty() : Optional.of(List.copyOf(pages));
     }
 
     @Override
@@ -207,7 +300,7 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
         JsonArray arr = new JsonArray();
         for (CachedPage page : pages) {
             if (page != null) {
-                arr.add(serializePage(sanitizePage(page)));
+                arr.add(serializePage(page));
             }
         }
         if (arr.isEmpty()) {
@@ -223,12 +316,18 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
         if (obj.isEmpty()) {
             return Optional.empty();
         }
-        JsonObject payload = obj.get().getAsJsonObject("payload");
-        if (payload == null) {
+        try {
+            JsonElement payloadEl = obj.get().get("payload");
+            if (payloadEl == null || !payloadEl.isJsonObject()) {
+                removeCorruptEntry(keyHash);
+                return Optional.empty();
+            }
+            return Optional.of(deserializeModIdentity(payloadEl.getAsJsonObject()));
+        } catch (RuntimeException ex) {
+            LOGGER.warn("Corrupt mod identity cache entry {}, removing ({})", keyHash, ex.getClass().getSimpleName());
             removeCorruptEntry(keyHash);
             return Optional.empty();
         }
-        return Optional.of(deserializeModIdentity(payload));
     }
 
     @Override
@@ -242,8 +341,7 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
             return;
         }
         String keyHash = hashKey("mod_identity", normLower(modKey), normLower(modVersion), normLower(mcVersion));
-        CachedModIdentity sanitized = sanitizeModIdentity(identity);
-        writeEntryObject(keyHash, KIND_MOD_IDENTITY, serializeModIdentity(sanitized), ttlSeconds);
+        writeEntryObject(keyHash, KIND_MOD_IDENTITY, serializeModIdentity(identity), ttlSeconds);
     }
 
     @Override
@@ -254,12 +352,18 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
         if (obj.isEmpty()) {
             return Optional.empty();
         }
-        JsonElement payloadEl = obj.get().get("payload");
-        if (payloadEl == null || !payloadEl.isJsonPrimitive()) {
+        try {
+            JsonElement payloadEl = obj.get().get("payload");
+            if (payloadEl == null || !payloadEl.isJsonPrimitive() || !payloadEl.getAsJsonPrimitive().isString()) {
+                removeCorruptEntry(keyHash);
+                return Optional.empty();
+            }
+            return Optional.of(payloadEl.getAsString());
+        } catch (RuntimeException ex) {
+            LOGGER.warn("Corrupt negative cache entry {}, removing ({})", keyHash, ex.getClass().getSimpleName());
             removeCorruptEntry(keyHash);
             return Optional.empty();
         }
-        return Optional.of(payloadEl.getAsString());
     }
 
     @Override
@@ -275,8 +379,7 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
         }
         String keyHash = hashKey(
                 "negative", normLower(source), normTrim(key), normLower(modVersion), normLower(mcVersion));
-        String cleanReason = stripRawHtml(reason);
-        writeEntryPrimitive(keyHash, KIND_NEGATIVE, cleanReason, ttlSeconds);
+        writeEntryPrimitive(keyHash, KIND_NEGATIVE, reason.trim(), ttlSeconds);
     }
 
     @Override
@@ -290,12 +393,18 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
         if (obj.isEmpty()) {
             return Optional.empty();
         }
-        JsonElement payloadEl = obj.get().get("payload");
-        if (payloadEl == null || !payloadEl.isJsonPrimitive()) {
+        try {
+            JsonElement payloadEl = obj.get().get("payload");
+            if (payloadEl == null || !payloadEl.isJsonPrimitive() || !payloadEl.getAsJsonPrimitive().isString()) {
+                removeCorruptEntry(keyHash);
+                return Optional.empty();
+            }
+            return Optional.of(payloadEl.getAsString());
+        } catch (RuntimeException ex) {
+            LOGGER.warn("Corrupt robots cache entry {}, removing ({})", keyHash, ex.getClass().getSimpleName());
             removeCorruptEntry(keyHash);
             return Optional.empty();
         }
-        return Optional.of(payloadEl.getAsString());
     }
 
     @Override
@@ -305,8 +414,7 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
             return;
         }
         String keyHash = hashKey("robots", normHost);
-        String cleanRules = stripRawHtml(rawRules);
-        writeEntryPrimitive(keyHash, KIND_ROBOTS, cleanRules, ttlSeconds);
+        writeEntryPrimitive(keyHash, KIND_ROBOTS, rawRules, ttlSeconds);
     }
 
     private Optional<JsonObject> readEntryObject(String keyHash, String expectedKind) {
@@ -314,8 +422,6 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
             if (!ensureInitializedLocked(false)) {
                 return Optional.empty();
             }
-            // Check LRU state before touching so we know if LRU order changed.
-            String previousMruKey = lastKeyLocked();
             IndexEntry entry = index.get(keyHash);
             if (entry == null || !expectedKind.equals(entry.kind)) {
                 return Optional.empty();
@@ -338,7 +444,7 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
             try {
                 String raw = Files.readString(filePath, StandardCharsets.UTF_8);
                 JsonElement parsed = JsonParser.parseString(raw);
-                if (!parsed.isJsonObject()) {
+                if (parsed == null || !parsed.isJsonObject()) {
                     evictEntryLocked(keyHash);
                     persistIndexLocked();
                     return Optional.empty();
@@ -352,12 +458,9 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
                     return Optional.empty();
                 }
                 entry.lastAccessedAtMs = now;
-                if (!keyHash.equals(previousMruKey)) {
-                    persistIndexLocked();
-                }
                 return Optional.of(obj);
-            } catch (IOException | JsonParseException | IllegalStateException ex) {
-                LOGGER.warn("Corrupt cache entry {}, removing: {}", keyHash, ex.getMessage());
+            } catch (IOException | RuntimeException ex) {
+                LOGGER.warn("Corrupt cache entry {}, removing ({})", keyHash, ex.getClass().getSimpleName());
                 evictEntryLocked(keyHash);
                 persistIndexLocked();
                 return Optional.empty();
@@ -441,7 +544,7 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
             try {
                 writeAtomic(filePath, serialized);
             } catch (IOException ex) {
-                LOGGER.warn("Failed to persist external cache entry {}: {}", keyHash, ex.getMessage());
+                LOGGER.warn("Failed to persist external cache entry {} ({})", keyHash, ex.getClass().getSimpleName());
                 deleteQuietly(filePath);
                 persistIndexLocked();
                 return;
@@ -490,7 +593,7 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
                 try {
                     Files.createDirectories(resolvedCacheDir);
                 } catch (IOException ex) {
-                    LOGGER.warn("Failed to create external cache dir: {}", ex.getMessage());
+                    LOGGER.warn("Failed to create external cache dir ({})", ex.getClass().getSimpleName());
                     return false;
                 }
             }
@@ -501,7 +604,7 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
         try {
             dir = cacheDirSupplier.get();
         } catch (RuntimeException ex) {
-            LOGGER.warn("Failed to resolve external cache dir: {}", ex.getMessage());
+            LOGGER.warn("Failed to resolve external cache dir ({})", ex.getClass().getSimpleName());
             return false;
         }
         if (dir == null) {
@@ -516,7 +619,7 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
             try {
                 Files.createDirectories(normalizedDir);
             } catch (IOException ex) {
-                LOGGER.warn("Failed to create external cache dir: {}", ex.getMessage());
+                LOGGER.warn("Failed to create external cache dir ({})", ex.getClass().getSimpleName());
                 return false;
             }
         }
@@ -531,56 +634,83 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
         index.clear();
         totalBytes = 0L;
         Path indexPath = resolvedCacheDir.resolve(INDEX_FILE_NAME);
-        if (!Files.isRegularFile(indexPath)) {
+        try {
+            if (Files.isRegularFile(indexPath)) {
+                String raw = Files.readString(indexPath, StandardCharsets.UTF_8);
+                JsonElement parsed = JsonParser.parseString(raw);
+                if (parsed != null && parsed.isJsonObject()) {
+                    JsonObject root = parsed.getAsJsonObject();
+                    JsonElement arrEl = root.get("entries");
+                    if (arrEl != null && arrEl.isJsonArray()) {
+                        JsonArray arr = arrEl.getAsJsonArray();
+                        long now = clock.millis();
+                        List<IndexEntry> loaded = new ArrayList<>(arr.size());
+                        for (JsonElement el : arr) {
+                            if (el == null || !el.isJsonObject()) {
+                                continue;
+                            }
+                            JsonObject item = el.getAsJsonObject();
+                            String keyHash = getString(item, "keyHash");
+                            String kind = getString(item, "kind");
+                            long expiresAtMs = getLong(item, "expiresAtMs", 0L);
+                            long lastAccessedAtMs = getLong(item, "lastAccessedAtMs", 0L);
+                            if (!VALID_KEY_HASH.matcher(keyHash).matches() || kind.isEmpty()) {
+                                continue;
+                            }
+                            Path file = entryFilePath(keyHash);
+                            if (!Files.isRegularFile(file)) {
+                                continue;
+                            }
+                            if (now >= expiresAtMs) {
+                                deleteQuietly(file);
+                                continue;
+                            }
+                            long actualSize = Files.size(file);
+                            loaded.add(new IndexEntry(keyHash, kind, expiresAtMs, lastAccessedAtMs, actualSize));
+                        }
+                        // Insert oldest-accessed first so LinkedHashMap preserves exact LRU order.
+                        loaded.sort(Comparator.comparingLong(e -> e.lastAccessedAtMs));
+                        for (IndexEntry entry : loaded) {
+                            index.put(entry.keyHash, entry);
+                            totalBytes += entry.sizeBytes;
+                        }
+                        enforceBoundsLocked();
+                    }
+                }
+            }
+        } catch (IOException | RuntimeException ex) {
+            LOGGER.warn("Failed to load {} ({}); starting fresh", INDEX_FILE_NAME, ex.getClass().getSimpleName());
+            index.clear();
+            totalBytes = 0L;
+        } finally {
+            deleteOrphanEntryFilesLocked();
+        }
+    }
+
+    private void deleteOrphanEntryFilesLocked() {
+        if (resolvedCacheDir == null || !Files.isDirectory(resolvedCacheDir)) {
             return;
         }
-        try {
-            String raw = Files.readString(indexPath, StandardCharsets.UTF_8);
-            JsonElement parsed = JsonParser.parseString(raw);
-            if (!parsed.isJsonObject()) {
-                return;
-            }
-            JsonObject root = parsed.getAsJsonObject();
-            JsonArray arr = root.getAsJsonArray("entries");
-            if (arr == null) {
-                return;
-            }
-            long now = clock.millis();
-            List<IndexEntry> loaded = new ArrayList<>(arr.size());
-            for (JsonElement el : arr) {
-                if (el == null || !el.isJsonObject()) {
-                    continue;
-                }
-                JsonObject item = el.getAsJsonObject();
-                String keyHash = getString(item, "keyHash");
-                String kind = getString(item, "kind");
-                long expiresAtMs = getLong(item, "expiresAtMs", 0L);
-                long lastAccessedAtMs = getLong(item, "lastAccessedAtMs", 0L);
-                if (!VALID_KEY_HASH.matcher(keyHash).matches() || kind.isEmpty()) {
-                    continue;
-                }
-                Path file = entryFilePath(keyHash);
+        try (Stream<Path> files = Files.list(resolvedCacheDir)) {
+            for (Path file : files.toList()) {
                 if (!Files.isRegularFile(file)) {
                     continue;
                 }
-                if (now >= expiresAtMs) {
-                    deleteQuietly(file);
+                Path fileNamePath = file.getFileName();
+                if (fileNamePath == null) {
                     continue;
                 }
-                long actualSize = Files.size(file);
-                loaded.add(new IndexEntry(keyHash, kind, expiresAtMs, lastAccessedAtMs, actualSize));
+                String fileName = fileNamePath.toString();
+                if (!fileName.endsWith(".json") || INDEX_FILE_NAME.equals(fileName)) {
+                    continue;
+                }
+                String stem = fileName.substring(0, fileName.length() - ".json".length());
+                if (!index.containsKey(stem)) {
+                    deleteQuietly(file);
+                }
             }
-            // Insert oldest-accessed first so LinkedHashMap preserves exact LRU order.
-            loaded.sort(Comparator.comparingLong(e -> e.lastAccessedAtMs));
-            for (IndexEntry entry : loaded) {
-                index.put(entry.keyHash, entry);
-                totalBytes += entry.sizeBytes;
-            }
-            enforceBoundsLocked();
-        } catch (IOException | JsonParseException | IllegalStateException ex) {
-            LOGGER.warn("Failed to load external cache index, starting fresh: {}", ex.getMessage());
-            index.clear();
-            totalBytes = 0L;
+        } catch (IOException ex) {
+            LOGGER.warn("Failed to scan external cache dir for orphans ({})", ex.getClass().getSimpleName());
         }
     }
 
@@ -623,94 +753,12 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
         try {
             writeAtomic(resolvedCacheDir.resolve(INDEX_FILE_NAME), bytes);
         } catch (IOException ex) {
-            LOGGER.warn("Failed to write external cache index: {}", ex.getMessage());
+            LOGGER.warn("Failed to write {} ({})", INDEX_FILE_NAME, ex.getClass().getSimpleName());
         }
-    }
-
-    private String lastKeyLocked() {
-        String last = null;
-        for (String key : index.keySet()) {
-            last = key;
-        }
-        return last;
     }
 
     private Path entryFilePath(String keyHash) {
         return resolvedCacheDir.resolve(keyHash + ".json");
-    }
-
-    private static CachedPage sanitizePage(CachedPage page) {
-        return new CachedPage(
-                stripRawHtml(page.sourceName()),
-                sanitizeUrlField(page.canonicalUrl()),
-                stripRawHtml(page.title()),
-                stripRawHtml(page.modId()),
-                stripRawHtml(page.pageModVersion()),
-                stripRawHtml(page.pageMcVersion()),
-                stripRawHtml(page.extractedText()),
-                page.fetchedAtMs());
-    }
-
-    private static CachedModIdentity sanitizeModIdentity(CachedModIdentity identity) {
-        List<String> cleanMatched = new ArrayList<>(identity.matchedUrls().size());
-        for (String u : identity.matchedUrls()) {
-            String clean = sanitizeUrlField(u);
-            if (!clean.isEmpty()) {
-                cleanMatched.add(clean);
-            }
-        }
-        return new CachedModIdentity(
-                stripRawHtml(identity.modId()),
-                stripRawHtml(identity.modName()),
-                stripRawHtml(identity.projectId()),
-                stripRawHtml(identity.slug()),
-                identity.confirmed(),
-                sanitizeUrlField(identity.wikiUrl()),
-                sanitizeUrlField(identity.sourceUrl()),
-                sanitizeUrlField(identity.issuesUrl()),
-                cleanMatched,
-                identity.fetchedAtMs());
-    }
-
-    static String stripRawHtml(String raw) {
-        if (raw == null || raw.isEmpty()) {
-            return "";
-        }
-        String text = raw;
-        for (int pass = 0; pass < 3; pass++) {
-            String next = SCRIPT_BLOCK.matcher(text).replaceAll(" ");
-            next = STYLE_BLOCK.matcher(next).replaceAll(" ");
-            next = HTML_COMMENT.matcher(next).replaceAll(" ");
-            next = HTML_TAG.matcher(next).replaceAll(" ");
-            next = UNCLOSED_TAG_FRAGMENT.matcher(next).replaceAll(" ");
-            if (next.equals(text)) {
-                break;
-            }
-            text = next;
-        }
-        // Normalize horizontal whitespace while keeping intentional line breaks.
-        String[] lines = text.split("\\r\\n|\\n|\\r", -1);
-        StringBuilder out = new StringBuilder(text.length());
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i].replace('\t', ' ').replaceAll(" {2,}", " ").trim();
-            if (i > 0) {
-                out.append('\n');
-            }
-            out.append(line);
-        }
-        return out.toString().trim();
-    }
-
-    private static String sanitizeUrlField(String rawUrl) {
-        if (rawUrl == null || rawUrl.isBlank()) {
-            return "";
-        }
-        String cleaned = stripRawHtml(rawUrl).replace("<", "").replace(">", "").trim();
-        String lower = cleaned.toLowerCase(Locale.ROOT);
-        if (!lower.startsWith("https://") && !lower.startsWith("http://")) {
-            return "";
-        }
-        return cleaned;
     }
 
     private static JsonObject serializePage(CachedPage page) {
@@ -728,14 +776,14 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
 
     private static CachedPage deserializePage(JsonObject obj) {
         return new CachedPage(
-                getString(obj, "sourceName"),
-                getString(obj, "canonicalUrl"),
-                getString(obj, "title"),
-                getString(obj, "modId"),
-                getString(obj, "pageModVersion"),
-                getString(obj, "pageMcVersion"),
-                getString(obj, "extractedText"),
-                getLong(obj, "fetchedAtMs", 0L));
+                requireString(obj, "sourceName"),
+                requireString(obj, "canonicalUrl"),
+                requireString(obj, "title"),
+                requireString(obj, "modId"),
+                requireString(obj, "pageModVersion"),
+                requireString(obj, "pageMcVersion"),
+                requireString(obj, "extractedText"),
+                requireLong(obj, "fetchedAtMs", 0L));
     }
 
     private static JsonObject serializeModIdentity(CachedModIdentity id) {
@@ -759,52 +807,77 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
 
     private static CachedModIdentity deserializeModIdentity(JsonObject obj) {
         List<String> matchedUrls = new ArrayList<>();
-        JsonArray arr = obj.getAsJsonArray("matchedUrls");
-        if (arr != null) {
-            for (JsonElement el : arr) {
-                if (el != null && el.isJsonPrimitive()) {
-                    matchedUrls.add(el.getAsString());
+        JsonElement urlsEl = obj.get("matchedUrls");
+        if (urlsEl != null) {
+            if (!urlsEl.isJsonArray()) {
+                throw new IllegalStateException("matchedUrls is not a JSON array");
+            }
+            for (JsonElement el : urlsEl.getAsJsonArray()) {
+                if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
+                    throw new IllegalStateException("matchedUrls element is not a string");
                 }
+                matchedUrls.add(el.getAsString());
             }
         }
         return new CachedModIdentity(
-                getString(obj, "modId"),
-                getString(obj, "modName"),
-                getString(obj, "projectId"),
-                getString(obj, "slug"),
-                getBoolean(obj, "confirmed", false),
-                getString(obj, "wikiUrl"),
-                getString(obj, "sourceUrl"),
-                getString(obj, "issuesUrl"),
+                requireString(obj, "modId"),
+                requireString(obj, "modName"),
+                requireString(obj, "projectId"),
+                requireString(obj, "slug"),
+                requireBoolean(obj, "confirmed", false),
+                requireString(obj, "wikiUrl"),
+                requireString(obj, "sourceUrl"),
+                requireString(obj, "issuesUrl"),
                 matchedUrls,
-                getLong(obj, "fetchedAtMs", 0L));
+                requireLong(obj, "fetchedAtMs", 0L));
+    }
+
+    private static String requireString(JsonObject obj, String member) {
+        JsonElement el = obj.get(member);
+        if (el == null) {
+            return "";
+        }
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
+            throw new IllegalStateException("Field '" + member + "' is not a string");
+        }
+        return el.getAsString();
+    }
+
+    private static long requireLong(JsonObject obj, String member, long fallback) {
+        JsonElement el = obj.get(member);
+        if (el == null) {
+            return fallback;
+        }
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalStateException("Field '" + member + "' is not a number");
+        }
+        return el.getAsLong();
+    }
+
+    private static boolean requireBoolean(JsonObject obj, String member, boolean fallback) {
+        JsonElement el = obj.get(member);
+        if (el == null) {
+            return fallback;
+        }
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isBoolean()) {
+            throw new IllegalStateException("Field '" + member + "' is not a boolean");
+        }
+        return el.getAsBoolean();
     }
 
     private static String getString(JsonObject obj, String member) {
         JsonElement el = obj.get(member);
-        return (el != null && el.isJsonPrimitive()) ? el.getAsString() : "";
+        return (el != null && el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) ? el.getAsString() : "";
     }
 
     private static long getLong(JsonObject obj, String member, long fallback) {
         JsonElement el = obj.get(member);
-        if (el == null || !el.isJsonPrimitive()) {
+        if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) {
             return fallback;
         }
         try {
             return el.getAsLong();
         } catch (NumberFormatException | UnsupportedOperationException ex) {
-            return fallback;
-        }
-    }
-
-    private static boolean getBoolean(JsonObject obj, String member, boolean fallback) {
-        JsonElement el = obj.get(member);
-        if (el == null || !el.isJsonPrimitive()) {
-            return fallback;
-        }
-        try {
-            return el.getAsBoolean();
-        } catch (UnsupportedOperationException ex) {
             return fallback;
         }
     }

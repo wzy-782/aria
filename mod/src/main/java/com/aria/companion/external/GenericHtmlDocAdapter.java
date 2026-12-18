@@ -1,6 +1,7 @@
 package com.aria.companion.external;
 
 import com.aria.companion.external.ExternalCacheStore.CachedPage;
+import com.aria.companion.external.GitHubSourceAdapter.PageProvenance;
 import com.aria.companion.external.TextAndHtmlExtractor.ExtractedDocument;
 import com.aria.companion.external.TextAndHtmlExtractor.ExtractedLink;
 import com.aria.companion.protocol.CancellationToken;
@@ -10,7 +11,6 @@ import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.RetrievalReque
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -25,11 +25,15 @@ import java.util.Set;
  * builds (Docusaurus, MkDocs, GuideME, Sphinx, VitePress, GitHub Pages, etc.), and non-MediaWiki
  * wikis.
  *
- * <p>Guarantees:
+ * <p>Guarantees (B3, B5, C1, C4, P3):
  * <ul>
- *   <li>Follows at most 1 same-site link when remaining deadline allows and the link is clearly
- *       more specific to the query/item than the landing page.</li>
- *   <li>Caches strictly clean extracted text (NEVER raw HTML) in {@link ExternalCacheStore}.</li>
+ *   <li>Follows at most 1 same-site link matching subject/query content words via whole-word
+ *       matching (rejecting query-string links and non-article MediaWiki namespaces).</li>
+ *   <li>Caches strictly clean extracted text AND clean same-site navigation links under the EXACT
+ *       fetched URL only (C1 + C4 — never under {@code rel=canonical}), so a cached landing page
+ *       follows the exact same links as an empty cache.</li>
+ *   <li>Drops off-topic pages via B3 relevance gate and never returns a landing page alongside a
+ *       dedicated subject page.</li>
  *   <li>Zero per-mod hardcoding.</li>
  * </ul>
  */
@@ -59,11 +63,21 @@ public final class GenericHtmlDocAdapter {
             List<ExternalDocumentEvidence> documents,
             FetchOutcome.Status failureStatus,
             String failureDetail,
-            boolean allFromCache) {
+            boolean allFromCache,
+            List<PageProvenance> provenances) {
+
+        public AdapterOutcome(
+                List<ExternalDocumentEvidence> documents,
+                FetchOutcome.Status failureStatus,
+                String failureDetail,
+                boolean allFromCache) {
+            this(documents, failureStatus, failureDetail, allFromCache, List.of());
+        }
 
         public AdapterOutcome {
             documents = documents == null ? List.of() : List.copyOf(documents);
             failureDetail = failureDetail == null ? "" : failureDetail.trim();
+            provenances = provenances == null ? List.of() : List.copyOf(provenances);
         }
     }
 
@@ -106,121 +120,176 @@ public final class GenericHtmlDocAdapter {
                 request.minecraftVersionHint());
         String normalizedUrl = stripFragment(targetUri);
 
-        // 1. Check disk page cache first (clean extracted text only, 0 network calls on hit)
+        // 1. Check disk page cache AND cached sameSiteLinks (C1) first!
+        CachedPage landingPage = null;
+        List<ExtractedLink> landingLinks = List.of();
+        URI effectiveLandingUri = targetUri;
+        boolean landingFromCache = false;
+
         Optional<CachedPage> cachedLanding = getCachedPage(normalizedUrl, modVer, mcVer);
         if (cachedLanding.isPresent()) {
-            List<ExternalDocumentEvidence> cachedDocs = new ArrayList<>();
-            addEvidenceFromPage(cachedLanding.get(), request, cachedDocs, new LinkedHashSet<>());
-            return new AdapterOutcome(cachedDocs, null, "", !cachedDocs.isEmpty());
-        }
+            landingPage = cachedLanding.get();
+            landingFromCache = true;
+            if (cacheStore != null) {
+                landingLinks = cacheStore.getPageLinks(CACHE_SOURCE, normalizedUrl, modVer, mcVer)
+                        .orElse(List.of());
+            }
+            URI cachedCanonicalUri = tryParseUri(landingPage.canonicalUrl());
+            if (cachedCanonicalUri != null && cachedCanonicalUri.getHost() != null) {
+                effectiveLandingUri = cachedCanonicalUri;
+            }
+        } else {
+            if (isTimedOut(deadlineEpochMs)) {
+                return new AdapterOutcome(List.of(), FetchOutcome.Status.TIMEOUT, "timeout", false);
+            }
+            String host = targetUri.getHost().toLowerCase(Locale.ROOT);
+            FetchOutcome landingOutcome = fetchClient.get(
+                    normalizedUrl, ACCEPT_DOC, deadlineEpochMs, cancellationToken);
+            if (!landingOutcome.isOk()) {
+                return new AdapterOutcome(List.of(), landingOutcome.status(), landingOutcome.detail(), false);
+            }
 
-        if (isTimedOut(deadlineEpochMs)) {
-            return new AdapterOutcome(List.of(), FetchOutcome.Status.TIMEOUT, "timeout", false);
-        }
-        String host = targetUri.getHost().toLowerCase(Locale.ROOT);
+            effectiveLandingUri = landingOutcome.finalUri() != null ? landingOutcome.finalUri() : targetUri;
+            ExtractedDocument landingDoc = extractByContentType(
+                    landingOutcome.contentType(), landingOutcome.bodyText(), effectiveLandingUri, modName, modId);
+            if (landingDoc == null) {
+                return new AdapterOutcome(
+                        List.of(), FetchOutcome.Status.BAD_CONTENT_TYPE, "unsupported_doc_content", false);
+            }
+            landingLinks = landingDoc.sameSiteLinks();
 
-        // 2. Fetch landing page
-        FetchOutcome landingOutcome = fetchClient.get(normalizedUrl, ACCEPT_DOC, deadlineEpochMs, cancellationToken);
-        if (!landingOutcome.isOk()) {
-            return new AdapterOutcome(List.of(), landingOutcome.status(), landingOutcome.detail(), false);
-        }
-
-        URI effectiveLandingUri = landingOutcome.finalUri() != null ? landingOutcome.finalUri() : targetUri;
-        ExtractedDocument landingDoc = extractByContentType(
-                landingOutcome.contentType(), landingOutcome.bodyText(), effectiveLandingUri, modName, modId);
-        if (landingDoc == null) {
-            return new AdapterOutcome(
-                    List.of(), FetchOutcome.Status.BAD_CONTENT_TYPE, "unsupported_doc_content", false);
-        }
-
-        CachedPage landingPage = null;
-        if (!landingDoc.text().isBlank()) {
-            String canonical = landingDoc.canonicalUrl().isEmpty()
-                    ? stripFragment(effectiveLandingUri)
-                    : landingDoc.canonicalUrl();
-            String sourceHost = effectiveLandingUri.getHost() == null
-                    ? host
-                    : effectiveLandingUri.getHost().toLowerCase(Locale.ROOT);
-            landingPage = new CachedPage(
-                    formatSourceName(sourceHost),
-                    canonical,
-                    landingDoc.title().isEmpty() ? sourceHost : landingDoc.title(),
-                    modId,
-                    landingDoc.versionHints().modVersion(),
-                    landingDoc.versionHints().minecraftVersion(),
-                    landingDoc.text(),
-                    clock.millis());
-            // Cache clean extracted text ONLY (never raw HTML)
-            putCachedPage(normalizedUrl, modVer, mcVer, landingPage);
-            if (!canonical.equalsIgnoreCase(normalizedUrl)) {
-                putCachedPage(canonical, modVer, mcVer, landingPage);
+            if (!landingDoc.text().isBlank()) {
+                String displayUrl = stripFragment(effectiveLandingUri);
+                String sourceHost = effectiveLandingUri.getHost() == null
+                        ? host
+                        : effectiveLandingUri.getHost().toLowerCase(Locale.ROOT);
+                landingPage = new CachedPage(
+                        formatSourceName(sourceHost),
+                        displayUrl,
+                        PassageSelector.capTitle(landingDoc.title().isEmpty() ? sourceHost : landingDoc.title()),
+                        modId,
+                        landingDoc.versionHints().modVersion(),
+                        landingDoc.versionHints().minecraftVersion(),
+                        landingDoc.text(),
+                        clock.millis());
+                // C4: Store strictly under the exact fetched URL normalizedUrl (NEVER under rel=canonical!)
+                putCachedPage(normalizedUrl, modVer, mcVer, landingPage);
+            }
+            // C1: Cache clean same-site navigation links under exact fetched URL normalizedUrl
+            if (cacheStore != null && !landingLinks.isEmpty()) {
+                cacheStore.putPageLinks(
+                        CACHE_SOURCE,
+                        normalizedUrl,
+                        modVer,
+                        mcVer,
+                        landingLinks,
+                        ExternalCacheStore.DEFAULT_PAGE_TTL_SECONDS);
             }
         }
 
-        // 3. Score same-site links and follow AT MOST 1 link if budget allows and link is more specific
+        // 2. Score same-site links (B5 whole-word, no query strings, no non-article namespaces)
+        //    and follow AT MOST 1 link (works identically for fresh AND cached landing pages — C1!)
         CachedPage followedPage = null;
+        String followedCacheUrl = "";
+        boolean followedFromCache = false;
         ScoredLink followedLink = null;
-        if (!landingDoc.sameSiteLinks().isEmpty()
+        FetchOutcome.Status hopFailureStatus = null;
+        String hopFailureDetail = "";
+
+        if (!landingLinks.isEmpty()
                 && remainingMs(deadlineEpochMs) > MIN_REMAINING_MS_FOR_LINK_HOP
                 && !isCancelled(cancellationToken)) {
             ScoredLink bestLink = selectBestSameSiteLink(
-                    landingDoc.sameSiteLinks(), effectiveLandingUri, request, descriptor);
+                    landingLinks, effectiveLandingUri, request, descriptor);
             if (bestLink != null && shouldFollowLink(bestLink, effectiveLandingUri, landingPage, request, descriptor)) {
                 followedLink = bestLink;
-                followedPage = fetchSingleSameSiteLink(
+                LinkHopResult hop = fetchSingleSameSiteLink(
                         bestLink.link().url(), effectiveLandingUri, modId, modName, modVer, mcVer,
                         deadlineEpochMs, cancellationToken);
-                if (isCancelled(cancellationToken)) {
+                if (isCancelled(cancellationToken) || hop.failureStatus == FetchOutcome.Status.CANCELLED) {
                     return new AdapterOutcome(List.of(), FetchOutcome.Status.CANCELLED, "cancelled", false);
+                }
+                followedPage = hop.page;
+                followedCacheUrl = hop.exactCacheUrl;
+                followedFromCache = hop.fromCache;
+                if (hop.failureStatus != null && hop.failureStatus != FetchOutcome.Status.NOT_FOUND) {
+                    hopFailureStatus = hop.failureStatus;
+                    hopFailureDetail = hop.failureDetail;
                 }
             }
         }
 
-        // 4. Rank and assemble final bounded evidence list (preferring the more specific followed page)
+        // 3. Apply B3 strict relevance gate & never return landing/index alongside dedicated subject page!
         List<ExternalDocumentEvidence> results = new ArrayList<>();
+        List<PageProvenance> provenances = new ArrayList<>();
         Set<String> seenUrls = new LinkedHashSet<>();
 
         String landingExcerpt = landingPage == null ? "" : selectExcerpt(landingPage, request);
         String followedExcerpt = followedPage == null ? "" : selectExcerpt(followedPage, request);
 
-        double landingScore = landingExcerpt.isBlank()
-                ? -1.0
-                : PassageSelector.scoreTextRelevance(
-                        landingPage.title() + "\n" + landingExcerpt, request.sanitizedQuery(), descriptor);
-        double followedScore = followedExcerpt.isBlank()
-                ? -1.0
-                : PassageSelector.scoreTextRelevance(
-                        followedPage.title() + "\n" + followedExcerpt, request.sanitizedQuery(), descriptor);
-        if (followedPage != null && !followedExcerpt.isBlank()) {
+        boolean landingRelevant = landingPage != null
+                && !landingExcerpt.isBlank()
+                && PassageSelector.isDocumentRelevant(
+                        landingPage.title(), landingExcerpt, request.sanitizedQuery(), descriptor);
+        boolean followedRelevant = followedPage != null
+                && !followedExcerpt.isBlank()
+                && PassageSelector.isDocumentRelevant(
+                        followedPage.title(), followedExcerpt, request.sanitizedQuery(), descriptor);
+
+        boolean landingIsIndex = landingPage != null
+                && PassageSelector.isLandingOrIndexUrl(landingPage.canonicalUrl(), landingPage.title());
+        boolean followedIsDedicated = followedRelevant
+                && !PassageSelector.isLandingOrIndexUrl(followedPage.canonicalUrl(), followedPage.title());
+
+        if (followedRelevant) {
+            double landingScore = landingRelevant
+                    ? PassageSelector.scoreTextRelevance(
+                            landingPage.title() + "\n" + landingExcerpt, request.sanitizedQuery(), descriptor)
+                    : -1.0;
+            double followedScore = PassageSelector.scoreTextRelevance(
+                    followedPage.title() + "\n" + followedExcerpt, request.sanitizedQuery(), descriptor);
             if (isRootOrIndexPath(effectiveLandingUri.getPath())) {
                 followedScore += 3.0;
             }
             if (followedLink != null && followedLink.exactItemMatch()) {
                 followedScore += 2.0;
             }
+
+            if (followedIsDedicated || !landingRelevant || followedScore >= landingScore - 0.5) {
+                addPreparedEvidence(
+                        followedPage, followedCacheUrl, followedExcerpt, request, results, provenances, seenUrls);
+                // B3: Never return a landing/index page alongside a page dedicated to the subject!
+                if (results.size() < cap && landingRelevant && !(followedIsDedicated && landingIsIndex)) {
+                    addPreparedEvidence(
+                            landingPage, normalizedUrl, landingExcerpt, request, results, provenances, seenUrls);
+                }
+            } else {
+                addPreparedEvidence(
+                        landingPage, normalizedUrl, landingExcerpt, request, results, provenances, seenUrls);
+                if (results.size() < cap) {
+                    addPreparedEvidence(
+                            followedPage, followedCacheUrl, followedExcerpt, request, results, provenances, seenUrls);
+                }
+            }
+        } else if (landingRelevant) {
+            addPreparedEvidence(
+                    landingPage, normalizedUrl, landingExcerpt, request, results, provenances, seenUrls);
         }
 
-        boolean followedFirst = followedPage != null && !followedExcerpt.isBlank()
-                && (landingExcerpt.isBlank() || followedScore >= landingScore - 0.5);
-
-        if (followedFirst) {
-            addPreparedEvidence(followedPage, followedExcerpt, request, results, seenUrls);
-            if (results.size() < cap && landingPage != null && !landingExcerpt.isBlank()) {
-                addPreparedEvidence(landingPage, landingExcerpt, request, results, seenUrls);
-            }
-        } else {
-            if (landingPage != null && !landingExcerpt.isBlank()) {
-                addPreparedEvidence(landingPage, landingExcerpt, request, results, seenUrls);
-            }
-            if (results.size() < cap && followedPage != null && !followedExcerpt.isBlank()) {
-                addPreparedEvidence(followedPage, followedExcerpt, request, results, seenUrls);
-            }
-        }
-
-        return new AdapterOutcome(results, null, "", false);
+        boolean allFromCache = !results.isEmpty() && landingFromCache
+                && (followedPage == null || followedFromCache)
+                && hopFailureStatus == null;
+        return new AdapterOutcome(results, hopFailureStatus, hopFailureDetail, allFromCache, provenances);
     }
 
-    private CachedPage fetchSingleSameSiteLink(
+    private record LinkHopResult(
+            CachedPage page,
+            String exactCacheUrl,
+            boolean fromCache,
+            FetchOutcome.Status failureStatus,
+            String failureDetail) {}
+
+    private LinkHopResult fetchSingleSameSiteLink(
             String linkUrl,
             URI landingUri,
             String modId,
@@ -232,78 +301,79 @@ public final class GenericHtmlDocAdapter {
         URI linkUri = tryParseUri(linkUrl);
         if (linkUri == null || linkUri.getUserInfo() != null
                 || !UrlSecurityPolicy.isSameSite(landingUri, linkUri)) {
-            return null;
+            return new LinkHopResult(null, "", false, null, "");
         }
         String normalizedLinkUrl = stripFragment(linkUri);
         Optional<CachedPage> cached = getCachedPage(normalizedLinkUrl, modVer, mcVer);
         if (cached.isPresent()) {
-            return cached.get();
+            return new LinkHopResult(cached.get(), normalizedLinkUrl, true, null, "");
         }
-        if (isCancelled(cancellationToken) || isTimedOut(deadlineEpochMs)) {
-            return null;
+        if (isCancelled(cancellationToken)) {
+            return new LinkHopResult(null, normalizedLinkUrl, false, FetchOutcome.Status.CANCELLED, "cancelled");
+        }
+        if (isTimedOut(deadlineEpochMs)) {
+            return new LinkHopResult(null, normalizedLinkUrl, false, FetchOutcome.Status.TIMEOUT, "timeout");
         }
         String linkHost = linkUri.getHost() == null ? "" : linkUri.getHost().toLowerCase(Locale.ROOT);
         if (!linkHost.isEmpty() && fetchClient.isHostCoolingDown(linkHost)) {
-            return null;
+            return new LinkHopResult(null, normalizedLinkUrl, false, FetchOutcome.Status.RATE_LIMITED, "host_cooldown");
         }
 
         FetchOutcome outcome = fetchClient.get(normalizedLinkUrl, ACCEPT_DOC, deadlineEpochMs, cancellationToken);
         if (!outcome.isOk()) {
-            return null;
+            return new LinkHopResult(null, normalizedLinkUrl, false, outcome.status(), outcome.detail());
         }
         URI effectiveUri = outcome.finalUri() != null ? outcome.finalUri() : linkUri;
         ExtractedDocument extracted = extractByContentType(
                 outcome.contentType(), outcome.bodyText(), effectiveUri, modName, modId);
         if (extracted == null || extracted.text().isBlank()) {
-            return null;
+            return new LinkHopResult(null, normalizedLinkUrl, false, null, "");
         }
 
-        String canonical = extracted.canonicalUrl().isEmpty()
-                ? stripFragment(effectiveUri)
-                : extracted.canonicalUrl();
+        String displayUrl = stripFragment(effectiveUri);
         String sourceHost = effectiveUri.getHost() == null
                 ? linkHost
                 : effectiveUri.getHost().toLowerCase(Locale.ROOT);
         CachedPage page = new CachedPage(
                 formatSourceName(sourceHost),
-                canonical,
-                extracted.title().isEmpty() ? sourceHost : extracted.title(),
+                displayUrl,
+                PassageSelector.capTitle(extracted.title().isEmpty() ? sourceHost : extracted.title()),
                 modId,
                 extracted.versionHints().modVersion(),
                 extracted.versionHints().minecraftVersion(),
                 extracted.text(),
                 clock.millis());
+        // C4: Store strictly under exact fetched URL normalizedLinkUrl (NEVER under rel=canonical!)
         putCachedPage(normalizedLinkUrl, modVer, mcVer, page);
-        if (!canonical.equalsIgnoreCase(normalizedLinkUrl)) {
-            putCachedPage(canonical, modVer, mcVer, page);
-        }
-        return page;
+        return new LinkHopResult(page, normalizedLinkUrl, false, null, "");
     }
 
     private record ScoredLink(ExtractedLink link, double score, boolean exactItemMatch) {}
 
+    /**
+     * B5 link selector: whole-word matching against subject/query content words only (excluding
+     * question/stop words, mod-name words, and {@code <= 2}-letter ASCII words); rejects links
+     * with query strings or non-article MediaWiki namespaces.
+     */
     static ScoredLink selectBestSameSiteLink(
             List<ExtractedLink> links,
             URI landingUri,
             RetrievalRequest request,
             ExternalKnowledgeLookupDescriptor descriptor) {
-        Set<String> queryTokens = PassageSelector.extractQueryTokens(request.sanitizedQuery(), descriptor);
-        if (queryTokens.isEmpty()) {
+        List<String> targetWords = PassageSelector.extractSubjectOrQueryContentWords(
+                request.sanitizedQuery(), descriptor);
+        if (targetWords.isEmpty()) {
             return null;
         }
 
         List<String> exactTargets = new ArrayList<>();
         if (descriptor != null) {
             if (!descriptor.displayName().isBlank()) {
-                exactTargets.add(descriptor.displayName().trim().toLowerCase(Locale.ROOT));
+                exactTargets.add(descriptor.displayName().trim());
             }
-            if (!descriptor.registryId().isBlank()) {
-                int colon = descriptor.registryId().indexOf(':');
-                String path = colon >= 0 ? descriptor.registryId().substring(colon + 1) : descriptor.registryId();
-                String phrase = path.replace('_', ' ').replace('-', ' ').trim().toLowerCase(Locale.ROOT);
-                if (phrase.length() >= 3) {
-                    exactTargets.add(phrase);
-                }
+            String regPhrase = PassageSelector.extractRegistryPathPhrase(descriptor.registryId());
+            if (regPhrase.length() >= 3) {
+                exactTargets.add(regPhrase);
             }
         }
 
@@ -314,32 +384,37 @@ public final class GenericHtmlDocAdapter {
                     || !UrlSecurityPolicy.isSameSite(landingUri, candidateUri)) {
                 continue;
             }
-            String decodedPath = decodePathSafe(candidateUri.getPath()).toLowerCase(Locale.ROOT);
-            String cleanPathText = decodedPath.replaceAll("\\.(?:html?|md|txt)$", "")
-                    .replace('/', ' ').replace('_', ' ').replace('-', ' ').trim();
-            String lowerAnchor = link.anchorText().toLowerCase(Locale.ROOT);
-            String combined = (lowerAnchor + " " + cleanPathText).trim();
-            if (combined.isEmpty()) {
+            // B5: NEVER follow links with query strings or non-article MediaWiki namespaces
+            if (candidateUri.getRawQuery() != null && !candidateUri.getRawQuery().isEmpty()) {
+                continue;
+            }
+            if (PassageSelector.isNonArticleMediaWikiPath(candidateUri.getRawPath())) {
                 continue;
             }
 
-            Set<String> anchorTokens = PassageSelector.tokenize(lowerAnchor);
-            Set<String> pathTokens = PassageSelector.tokenize(cleanPathText);
+            String decodedPath = decodePathSafe(candidateUri.getPath());
+            String cleanPathText = decodedPath.replaceAll("(?i)\\.(?:html?|md|txt)$", "")
+                    .replace('/', ' ').replace('_', ' ').replace('-', ' ').trim();
+            String anchor = link.anchorText().trim();
+            if (anchor.isEmpty() && cleanPathText.isEmpty()) {
+                continue;
+            }
 
             double score = 0.0;
             boolean exactMatch = false;
 
             for (String target : exactTargets) {
-                if (lowerAnchor.contains(target) || cleanPathText.contains(target)) {
+                if (PassageSelector.containsWholeWordIgnoreCase(anchor, target)
+                        || PassageSelector.containsWholeWordIgnoreCase(cleanPathText, target)) {
                     score += 12.0;
                     exactMatch = true;
                 }
             }
 
             int matchedTokens = 0;
-            for (String qt : queryTokens) {
-                boolean inAnchor = anchorTokens.contains(qt) || lowerAnchor.contains(qt);
-                boolean inPath = pathTokens.contains(qt) || cleanPathText.contains(qt);
+            for (String word : targetWords) {
+                boolean inAnchor = PassageSelector.containsWholeWordIgnoreCase(anchor, word);
+                boolean inPath = PassageSelector.containsWholeWordIgnoreCase(cleanPathText, word);
                 if (inAnchor) {
                     score += 4.0;
                 }
@@ -350,12 +425,14 @@ public final class GenericHtmlDocAdapter {
                     matchedTokens++;
                 }
             }
+            if (matchedTokens == 0 && !exactMatch) {
+                continue;
+            }
             if (matchedTokens >= 2) {
                 score += matchedTokens * 1.5;
             }
 
-            // Bonus for documentation subpaths, penalty for chrome/login/changelog links
-            String[] segments = decodedPath.split("/");
+            String[] segments = decodedPath.toLowerCase(Locale.ROOT).split("/");
             for (String seg : segments) {
                 if (seg.isEmpty()) {
                     continue;
@@ -389,29 +466,15 @@ public final class GenericHtmlDocAdapter {
         if (landingPage == null || landingPage.extractedText().isBlank()) {
             return true;
         }
+        if (isRootOrIndexPath(landingUri.getPath())) {
+            return true;
+        }
         if (bestLink.exactItemMatch()) {
-            // If landing page URL does not already contain the item path, following the dedicated page is much better
-            String landingPath = decodePathSafe(landingUri.getPath()).toLowerCase(Locale.ROOT);
-            boolean landingIsRootOrIndex = pathDepth(landingPath) <= 1
-                    || landingPath.endsWith("/index.html")
-                    || landingPath.endsWith("/index.htm")
-                    || landingPath.endsWith("/home")
-                    || landingPath.endsWith("/docs")
-                    || landingPath.endsWith("/docs/");
-            if (landingIsRootOrIndex) {
-                return true;
-            }
             double landingScore = PassageSelector.scoreTextRelevance(
                     landingPage.title() + "\n" + selectExcerpt(landingPage, request),
                     request.sanitizedQuery(),
                     descriptor);
             return bestLink.score() > landingScore * 0.75 || landingScore < 10.0;
-        }
-
-        // Non-exact match: follow when landing page looks like a directory/landing page or weak relevance
-        String landingPath = decodePathSafe(landingUri.getPath()).toLowerCase(Locale.ROOT);
-        if (pathDepth(landingPath) <= 1) {
-            return true;
         }
         double landingScore = PassageSelector.scoreTextRelevance(
                 landingPage.title() + "\n" + selectExcerpt(landingPage, request),
@@ -432,7 +495,6 @@ public final class GenericHtmlDocAdapter {
         if (ct.contains("text/plain")) {
             return TextAndHtmlExtractor.extractPlainText(body, "", baseUri, modName, modId);
         }
-        // Default to HTML extraction for text/html, application/xhtml+xml, or unspecified
         return TextAndHtmlExtractor.extractHtml(body, baseUri, modName, modId);
     }
 
@@ -445,20 +507,13 @@ public final class GenericHtmlDocAdapter {
                 ExternalDocumentEvidence.MAX_EXCERPT_CHARS);
     }
 
-    private void addEvidenceFromPage(
-            CachedPage page,
-            RetrievalRequest request,
-            List<ExternalDocumentEvidence> out,
-            Set<String> seenUrls) {
-        String excerpt = selectExcerpt(page, request);
-        addPreparedEvidence(page, excerpt, request, out, seenUrls);
-    }
-
     private void addPreparedEvidence(
             CachedPage page,
+            String exactCacheUrl,
             String excerpt,
             RetrievalRequest request,
             List<ExternalDocumentEvidence> out,
+            List<PageProvenance> provenances,
             Set<String> seenUrls) {
         if (page == null || excerpt == null || excerpt.isBlank()) {
             return;
@@ -470,10 +525,10 @@ public final class GenericHtmlDocAdapter {
         boolean mismatch = SourceDiscoveryOrchestrator.isExplicitVersionMismatch(
                 page.pageModVersion(), page.pageMcVersion(), request);
         out.add(new ExternalDocumentEvidence(
-                buildDocId(page.canonicalUrl()),
+                PassageSelector.buildUnifiedDocId(page.canonicalUrl()),
                 page.sourceName(),
                 page.canonicalUrl(),
-                page.title(),
+                PassageSelector.capTitle(page.title()),
                 page.modId(),
                 page.pageModVersion(),
                 page.pageMcVersion(),
@@ -482,6 +537,7 @@ public final class GenericHtmlDocAdapter {
                 false,
                 mismatch,
                 page.fetchedAtMs()));
+        provenances.add(new PageProvenance(CACHE_SOURCE, exactCacheUrl, page.fetchedAtMs()));
     }
 
     private Optional<CachedPage> getCachedPage(String urlKey, String modVer, String mcVer) {
@@ -498,27 +554,13 @@ public final class GenericHtmlDocAdapter {
         }
     }
 
-    private static String buildDocId(String canonicalUrl) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest((canonicalUrl == null ? "" : canonicalUrl).getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(18);
-            hex.append("ext-doc-");
-            for (int i = 0; i < 4; i++) {
-                hex.append(String.format("%02x", digest[i]));
-            }
-            return hex.toString();
-        } catch (Exception ex) {
-            return "ext-doc-" + Integer.toHexString(Objects.hashCode(canonicalUrl));
-        }
-    }
-
     private static boolean isRootOrIndexPath(String rawPath) {
         String p = decodePathSafe(rawPath).toLowerCase(Locale.ROOT);
         return pathDepth(p) <= 1
                 || p.endsWith("/index.html")
                 || p.endsWith("/index.htm")
                 || p.endsWith("/home")
+                || p.endsWith("/main_page")
                 || p.endsWith("/docs")
                 || p.endsWith("/docs/");
     }

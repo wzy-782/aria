@@ -80,7 +80,7 @@ public final class RouteBExternalKnowledgeService implements ExternalKnowledgeRe
         Supplier<Pipeline> lazyPipeline = () -> {
             ExternalKnowledgeDiskCache cache = ExternalKnowledgeDiskCache.createProduction();
             SafeExternalHttpClient client = SafeExternalHttpClient.createProduction(cache);
-            OutboundPrivacyGuard privacyGuard = new OutboundPrivacyGuard();
+            OutboundPrivacyGuard privacyGuard = new OutboundPrivacyGuard(OnlinePlayerNameRegistry::snapshot);
             SourceDiscoveryOrchestrator orchestrator =
                     new SourceDiscoveryOrchestrator(client, cache, utcClock);
             return new Pipeline(privacyGuard, orchestrator);
@@ -116,7 +116,7 @@ public final class RouteBExternalKnowledgeService implements ExternalKnowledgeRe
                 cacheStore,
                 effectiveClock,
                 effectiveIntervalMs);
-        OutboundPrivacyGuard privacyGuard = new OutboundPrivacyGuard();
+        OutboundPrivacyGuard privacyGuard = new OutboundPrivacyGuard(OnlinePlayerNameRegistry::snapshot);
         SourceDiscoveryOrchestrator orchestrator =
                 new SourceDiscoveryOrchestrator(client, cacheStore, effectiveClock);
         return new RouteBExternalKnowledgeService(

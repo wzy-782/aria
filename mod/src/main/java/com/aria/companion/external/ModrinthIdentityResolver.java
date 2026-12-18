@@ -27,12 +27,15 @@ import org.slf4j.LoggerFactory;
  * Local-only Modrinth API v2 metadata resolver for discovering confirmed official documentation
  * links ({@code wiki_url}, {@code source_url}, {@code issues_url}) of installed mods.
  *
- * <p>Hard invariants:
+ * <p>Hard invariants (B7):
  * <ul>
- *   <li>Strict confirmation rule: a Modrinth project is confirmed ONLY if its slug or title matches
- *       normalized {@code modId} or {@code modName} AND it agrees on {@code loader}, OR
- *       {@code minecraftVersion}, OR shares a normalized host/repo with
- *       {@code descriptor.declaredUrls()}.</li>
+ *   <li>Confirmed ONLY when: (slug/title matches normalized {@code modId}/{@code modName}, OR
+ *       declared {@code modrinth.com/mod/<slug>} matches) AND NO conflicting code-host repository
+ *       is declared AND EITHER ({@code loader} AND {@code mcVersion} BOTH match) OR (a declared URL
+ *       and a project URL point to the SAME {@code owner/repo} on a code host: {@code github.com},
+ *       {@code gitlab.com}, {@code codeberg.org}, {@code bitbucket.org}, {@code gitea.*}).</li>
+ *   <li>Community hosts ({@code discord.gg}, {@code curseforge.com}, etc.) NEVER count as a shared
+ *       confirmation URL.</li>
  *   <li>Modrinth {@code body} and {@code description} text are NEVER extracted, cached, or returned
  *       as an {@link com.aria.companion.protocol.ExternalDocumentEvidence}.</li>
  * </ul>
@@ -186,7 +189,7 @@ public final class ModrinthIdentityResolver {
             return new ResolutionOutcome(unconfirmed, null, "", false);
         }
 
-        // Avoid repeating a /v2/project/{id|slug} lookup we already fetched and evaluated above
+        // Avoid repeating a /v2/project/{id|slug} lookup already fetched and evaluated above
         if (attemptedSlugsOrIds.contains(safeLower(candidate.projectId()))
                 || (!candidate.slug().isEmpty() && attemptedSlugsOrIds.contains(safeLower(candidate.slug())))) {
             CachedModIdentity unconfirmed = unconfirmedIdentity(modId, modName);
@@ -230,7 +233,7 @@ public final class ModrinthIdentityResolver {
 
     /**
      * Parses a Modrinth {@code /v2/project/{id|slug}} JSON object strictly for identity and link
-     * fields, ignoring {@code body} and {@code description} completely.
+     * fields, ignoring {@code body} and {@code description} completely, and enforces B7 confirmation.
      */
     Optional<CachedModIdentity> evaluateProjectJson(
             String jsonBody,
@@ -273,12 +276,25 @@ public final class ModrinthIdentityResolver {
             return Optional.of(unconfirmedIdentity(modId, modName));
         }
 
+        // B7 code-host repo verification & conflict veto:
+        // Only code hosts (github.com, gitlab.com, codeberg.org, bitbucket.org, gitea.*) count
+        // as shared repo confirmation; community hosts (discord.gg, curseforge.com, etc.) NEVER count.
+        List<String> projectUrls = List.of(wikiUrl, sourceUrl, issuesUrl);
+        Set<String> declaredCodeRepos = extractCodeHostRepos(declaredUrls);
+        Set<String> projectCodeRepos = extractCodeHostRepos(projectUrls);
+        List<String> sharedCodeRepoUrls = findSharedCodeHostUrls(declaredUrls, projectUrls);
+        boolean sharedCodeRepo = !sharedCodeRepoUrls.isEmpty();
+
+        // Hard veto: if the mod declares a code-host repo and the project lists a DIFFERENT repo -> NOT confirmed!
+        if (!declaredCodeRepos.isEmpty() && !projectCodeRepos.isEmpty() && !sharedCodeRepo) {
+            return Optional.of(unconfirmedIdentity(modId, modName));
+        }
+
         boolean loaderMatches = !targetLoader.isEmpty() && loaders.contains(targetLoader);
         boolean mcVersionMatches = !targetMcVersion.isEmpty() && matchesMcVersion(gameVersions, targetMcVersion);
-        List<String> sharedUrls = findSharedUrls(declaredUrls, List.of(wikiUrl, sourceUrl, issuesUrl));
-        boolean urlSharesHostOrRepo = !sharedUrls.isEmpty() || (nameOrIdMatches && declaredModrinthSlugMatches);
+        boolean bothLoaderAndMcMatch = loaderMatches && mcVersionMatches;
 
-        boolean confirmed = loaderMatches || mcVersionMatches || urlSharesHostOrRepo;
+        boolean confirmed = bothLoaderAndMcMatch || sharedCodeRepo;
         if (!confirmed) {
             return Optional.of(unconfirmedIdentity(modId, modName));
         }
@@ -292,7 +308,7 @@ public final class ModrinthIdentityResolver {
                 isModrinthHost(wikiUrl) ? "" : wikiUrl,
                 isModrinthHost(sourceUrl) ? "" : sourceUrl,
                 isModrinthHost(issuesUrl) ? "" : issuesUrl,
-                sharedUrls,
+                sharedCodeRepoUrls,
                 clock.millis()));
     }
 
@@ -348,6 +364,79 @@ public final class ModrinthIdentityResolver {
             }
         }
         return Optional.empty();
+    }
+
+    static boolean matchesNormalizedNameOrId(String slug, String title, String modId, String modName) {
+        String normSlug = normalizeAlnum(slug);
+        String normTitle = normalizeAlnum(title);
+        String normModId = normalizeAlnum(modId);
+        String normModName = normalizeAlnum(modName);
+
+        if (!normModId.isEmpty() && (normModId.equals(normSlug) || normModId.equals(normTitle))) {
+            return true;
+        }
+        return !normModName.isEmpty() && (normModName.equals(normSlug) || normModName.equals(normTitle));
+    }
+
+    /**
+     * B7 strict code-host URL matching: returns true ONLY when both URLs point to the exact same
+     * {@code owner/repo} on the same code host ({@code github.com}, {@code gitlab.com},
+     * {@code codeberg.org}, {@code bitbucket.org}, or {@code gitea.*}). Community hosts such as
+     * {@code discord.gg} or {@code curseforge.com} ALWAYS return {@code false}.
+     */
+    static boolean sharesNormalizedHostOrRepo(String urlA, String urlB) {
+        String keyA = extractCanonicalCodeRepoKey(urlA);
+        String keyB = extractCanonicalCodeRepoKey(urlB);
+        return !keyA.isEmpty() && keyA.equals(keyB);
+    }
+
+    static List<String> findSharedCodeHostUrls(List<String> declaredUrls, List<String> projectUrls) {
+        if (declaredUrls == null || declaredUrls.isEmpty() || projectUrls == null || projectUrls.isEmpty()) {
+            return List.of();
+        }
+        Set<String> declaredKeys = extractCodeHostRepos(declaredUrls);
+        if (declaredKeys.isEmpty()) {
+            return List.of();
+        }
+        Set<String> matched = new LinkedHashSet<>();
+        for (String proj : projectUrls) {
+            if (proj == null || proj.isBlank()) {
+                continue;
+            }
+            String key = extractCanonicalCodeRepoKey(proj);
+            if (!key.isEmpty() && declaredKeys.contains(key)) {
+                matched.add(proj);
+            }
+        }
+        return List.copyOf(matched);
+    }
+
+    static Set<String> extractCodeHostRepos(List<String> urls) {
+        if (urls == null || urls.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> out = new LinkedHashSet<>();
+        for (String url : urls) {
+            String key = extractCanonicalCodeRepoKey(url);
+            if (!key.isEmpty()) {
+                out.add(key);
+            }
+        }
+        return out;
+    }
+
+    static String extractCanonicalCodeRepoKey(String rawUrl) {
+        URI uri = tryParseUri(rawUrl);
+        if (uri == null || uri.getHost() == null) {
+            return "";
+        }
+        String host = stripWww(safeLower(uri.getHost()));
+        if (!isCodeHost(host)) {
+            return "";
+        }
+        String canonicalHost = "raw.githubusercontent.com".equals(host) ? "github.com" : host;
+        String ownerRepo = extractOwnerRepo(uri.getPath());
+        return ownerRepo.isEmpty() ? "" : (canonicalHost + "/" + ownerRepo);
     }
 
     private static void recordEvaluatedIds(String jsonBody, Set<String> attemptedSlugsOrIds) {
@@ -430,86 +519,6 @@ public final class ModrinthIdentityResolver {
         }
     }
 
-    static boolean matchesNormalizedNameOrId(String slug, String title, String modId, String modName) {
-        String normSlug = normalizeAlnum(slug);
-        String normTitle = normalizeAlnum(title);
-        String normModId = normalizeAlnum(modId);
-        String normModName = normalizeAlnum(modName);
-
-        if (!normModId.isEmpty() && (normModId.equals(normSlug) || normModId.equals(normTitle))) {
-            return true;
-        }
-        return !normModName.isEmpty() && (normModName.equals(normSlug) || normModName.equals(normTitle));
-    }
-
-    static List<String> findSharedUrls(List<String> declaredUrls, List<String> projectUrls) {
-        if (declaredUrls == null || declaredUrls.isEmpty() || projectUrls == null || projectUrls.isEmpty()) {
-            return List.of();
-        }
-        Set<String> matched = new LinkedHashSet<>();
-        for (String proj : projectUrls) {
-            if (proj == null || proj.isBlank()) {
-                continue;
-            }
-            for (String decl : declaredUrls) {
-                if (decl == null || decl.isBlank()) {
-                    continue;
-                }
-                if (sharesNormalizedHostOrRepo(decl, proj)) {
-                    matched.add(proj);
-                    break;
-                }
-            }
-        }
-        return List.copyOf(matched);
-    }
-
-    static boolean sharesNormalizedHostOrRepo(String urlA, String urlB) {
-        URI a = tryParseUri(urlA);
-        URI b = tryParseUri(urlB);
-        if (a == null || b == null) {
-            return false;
-        }
-        String hostA = stripWww(safeLower(a.getHost()));
-        String hostB = stripWww(safeLower(b.getHost()));
-        if (hostA.isEmpty() || hostB.isEmpty()) {
-            return false;
-        }
-
-        // For code hosting platforms (github.com, gitlab.com, codeberg.org), require matching owner/repo
-        if (isCodeHost(hostA) && isCodeHost(hostB)) {
-            if (!hostA.equals(hostB)) {
-                return false;
-            }
-            String repoA = extractOwnerRepo(a.getPath());
-            String repoB = extractOwnerRepo(b.getPath());
-            return !repoA.isEmpty() && repoA.equals(repoB);
-        }
-
-        // Cross-check GitHub repo owner <-> {owner}.github.io
-        if (isCodeHost(hostA) && hostB.endsWith(".github.io")) {
-            String ownerA = extractFirstPathSegment(a.getPath());
-            String ownerB = hostB.substring(0, hostB.length() - ".github.io".length());
-            return !ownerA.isEmpty() && ownerA.equals(ownerB);
-        }
-        if (isCodeHost(hostB) && hostA.endsWith(".github.io")) {
-            String ownerB = extractFirstPathSegment(b.getPath());
-            String ownerA = hostA.substring(0, hostA.length() - ".github.io".length());
-            return !ownerA.isEmpty() && ownerA.equals(ownerB);
-        }
-
-        // For normal sites, compare exact host or shared registrable domain (ignoring multi-tenant)
-        if (hostA.equals(hostB)) {
-            return true;
-        }
-        if (isCodeHost(hostA) || isCodeHost(hostB)) {
-            return false;
-        }
-        String regA = TextAndHtmlExtractor.registrableDomain(hostA);
-        String regB = TextAndHtmlExtractor.registrableDomain(hostB);
-        return !regA.isEmpty() && regA.equals(regB);
-    }
-
     private static boolean matchesMcVersion(Set<String> gameVersions, String targetMcVersion) {
         String target = safeLower(targetMcVersion);
         if (target.isEmpty() || gameVersions.isEmpty()) {
@@ -547,6 +556,7 @@ public final class ModrinthIdentityResolver {
     private static boolean isHardStopFailure(FetchOutcome.Status status) {
         return status == FetchOutcome.Status.CANCELLED
                 || status == FetchOutcome.Status.TIMEOUT
+                || status == FetchOutcome.Status.REQUEST_BUDGET_EXCEEDED
                 || status == FetchOutcome.Status.RATE_LIMITED
                 || status == FetchOutcome.Status.OFFLINE_OR_IO
                 || status == FetchOutcome.Status.BLOCKED_BOT_CHALLENGE
@@ -583,9 +593,15 @@ public final class ModrinthIdentityResolver {
     }
 
     private static boolean isCodeHost(String host) {
-        return "github.com".equals(host) || "gitlab.com".equals(host)
-                || "codeberg.org".equals(host) || "bitbucket.org".equals(host)
-                || "raw.githubusercontent.com".equals(host);
+        if (host == null || host.isEmpty()) {
+            return false;
+        }
+        return "github.com".equals(host)
+                || "gitlab.com".equals(host)
+                || "codeberg.org".equals(host)
+                || "bitbucket.org".equals(host)
+                || "raw.githubusercontent.com".equals(host)
+                || host.startsWith("gitea.");
     }
 
     private static String extractOwnerRepo(String path) {
@@ -607,18 +623,6 @@ public final class ModrinthIdentityResolver {
             repo = repo.substring(0, repo.length() - 4);
         }
         return nonEmpty.get(0) + "/" + repo;
-    }
-
-    private static String extractFirstPathSegment(String path) {
-        if (path == null || path.isBlank()) {
-            return "";
-        }
-        for (String p : path.split("/")) {
-            if (!p.isEmpty()) {
-                return p.toLowerCase(Locale.ROOT);
-            }
-        }
-        return "";
     }
 
     private static String getStringField(JsonObject obj, String key) {

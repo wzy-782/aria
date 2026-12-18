@@ -41,7 +41,7 @@
   "screen.aria.settings.external_knowledge_off": "已关闭",
   "screen.aria.settings.external_knowledge_forced_off": "已由启动参数禁用",
   "screen.aria.settings.external_knowledge_forced_on": "已由启动参数启用",
-  "screen.aria.settings.external_knowledge_note": "隐私说明：仅发送模组名、物品名与问题关键词至 Modrinth、GitHub、Minecraft Wiki 及模组官方文档站；绝不发送背包、坐标或账号信息。",
+  "screen.aria.settings.external_knowledge_note": "隐私说明：联网查阅会将模组名、物品名及最多 160 字的查询文本（作为维基条目标题或检索词）发送至 Modrinth、GitHub、Minecraft Wiki、模组声明的任意 HTTPS 站点及其跳转目标；绝不发送背包、坐标、密钥或账号信息。",
   "screen.aria.dialogue.empty_hint_primary": "私密对话面板：这里的内容不会发送到公共聊天。",
   "screen.aria.dialogue.empty_hint_secondary": "试试问 Aria「我们接下来干嘛？」，或直接用下方本地按钮。",
   "screen.aria.dialogue.silent_active": "免打扰模式已开启：Aria 仅回复你的主动提问。",

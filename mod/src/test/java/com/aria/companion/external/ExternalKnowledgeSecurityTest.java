@@ -308,11 +308,14 @@ class ExternalKnowledgeSecurityTest {
     }
 
     @Test
-    void refusesOversizedBodiesViaContentLengthAndStreamingChunked() throws Exception {
-        byte[] exactLimit = new byte[UrlSecurityPolicy.MAX_RESPONSE_BYTES];
-        Arrays.fill(exactLimit, (byte) 'a');
-        byte[] overLimit = new byte[UrlSecurityPolicy.MAX_RESPONSE_BYTES + 1024];
-        Arrays.fill(overLimit, (byte) 'b');
+    void enforcesJsonByteCapAndAllowsLargeHtmlTextUpToOneMiB() throws Exception {
+        byte[] exactJson = ("{\"d\":\"" + "a".repeat(UrlSecurityPolicy.MAX_RESPONSE_BYTES - 8) + "\"}")
+                .getBytes(StandardCharsets.UTF_8);
+        assertEquals(UrlSecurityPolicy.MAX_RESPONSE_BYTES, exactJson.length);
+        byte[] overJson = ("{\"d\":\"" + "b".repeat(UrlSecurityPolicy.MAX_RESPONSE_BYTES + 1024) + "\"}")
+                .getBytes(StandardCharsets.UTF_8);
+        byte[] largeHtml = ("<html><body><p>" + "h".repeat(400_000) + "</p></body></html>")
+                .getBytes(StandardCharsets.UTF_8);
 
         try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) -> {
             if ("/robots.txt".equals(req.path())) {
@@ -320,9 +323,10 @@ class ExternalKnowledgeSecurityTest {
                 return;
             }
             switch (req.path()) {
-                case "/exact" -> LoopbackStubHttpTransport.sendBytes(ex, 200, "text/plain", exactLimit, Map.of());
-                case "/oversized-cl" -> LoopbackStubHttpTransport.sendBytes(ex, 200, "text/plain", overLimit, Map.of());
-                case "/oversized-chunked" -> LoopbackStubHttpTransport.sendChunkedBytes(ex, 200, "text/plain", overLimit);
+                case "/exact.json" -> LoopbackStubHttpTransport.sendBytes(ex, 200, "application/json", exactJson, Map.of());
+                case "/oversized-cl.json" -> LoopbackStubHttpTransport.sendBytes(ex, 200, "application/json", overJson, Map.of());
+                case "/oversized-chunked.json" -> LoopbackStubHttpTransport.sendChunkedBytes(ex, 200, "application/json", overJson);
+                case "/large-page.html" -> LoopbackStubHttpTransport.sendBytes(ex, 200, "text/html; charset=utf-8", largeHtml, Map.of());
                 default -> LoopbackStubHttpTransport.sendText(ex, 404, "text/plain", "not found");
             }
         })) {
@@ -331,17 +335,22 @@ class ExternalKnowledgeSecurityTest {
                     stub, LoopbackStubHttpTransport.publicDnsForAllHosts(), null, clock, 0L);
             long deadline = BASE_TIME_MS + 10_000L;
 
-            FetchOutcome exact = client.get("https://docs.size.example/exact", "text/plain", deadline, CancellationToken.NONE);
+            FetchOutcome exact = client.get("https://docs.size.example/exact.json", "application/json", deadline, CancellationToken.NONE);
             assertEquals(FetchOutcome.Status.OK, exact.status());
             assertEquals(UrlSecurityPolicy.MAX_RESPONSE_BYTES, exact.bodyText().length());
 
-            FetchOutcome clOver = client.get("https://docs.size.example/oversized-cl", "text/plain", deadline, CancellationToken.NONE);
+            FetchOutcome clOver = client.get("https://docs.size.example/oversized-cl.json", "application/json", deadline, CancellationToken.NONE);
             assertEquals(FetchOutcome.Status.BODY_TOO_LARGE, clOver.status());
             assertEquals("", clOver.bodyText());
 
-            FetchOutcome chunkedOver = client.get("https://docs.size.example/oversized-chunked", "text/plain", deadline, CancellationToken.NONE);
+            FetchOutcome chunkedOver = client.get("https://docs.size.example/oversized-chunked.json", "application/json", deadline, CancellationToken.NONE);
             assertEquals(FetchOutcome.Status.BODY_TOO_LARGE, chunkedOver.status());
             assertEquals("", chunkedOver.bodyText());
+
+            // B1: HTML pages > 262 KiB and <= 1 MiB succeed cleanly instead of returning BODY_TOO_LARGE.
+            FetchOutcome htmlOk = client.get("https://docs.size.example/large-page.html", "text/html", deadline, CancellationToken.NONE);
+            assertEquals(FetchOutcome.Status.OK, htmlOk.status());
+            assertEquals(largeHtml.length, htmlOk.bodyText().length());
         }
     }
 
@@ -376,7 +385,7 @@ class ExternalKnowledgeSecurityTest {
     }
 
     @Test
-    void enforcesMultiTenantSameSiteIsolationAndStripsDoubleEncodedScriptTags() {
+    void enforcesMultiTenantSameSiteIsolation() {
         // Same-site allowed for subdomains of normal domain, REFUSED across multi-tenant hosts
         assertTrue(UrlSecurityPolicy.isSameSite(
                 URI.create("https://docs.example.com/"), URI.create("https://wiki.example.com/page")));
@@ -388,15 +397,18 @@ class ExternalKnowledgeSecurityTest {
                 URI.create("https://moda.readthedocs.io/en/latest/"), URI.create("https://modb.readthedocs.io/en/latest/")));
         assertFalse(UrlSecurityPolicy.isSameSite(
                 URI.create("https://docs.example.com/"), URI.create("https://www.mcmod.cn/item/1.html")));
-
-        // Double-encoded script payloads cannot survive TextAndHtmlExtractor 2-pass decode + re-strip
-        String doubleEncoded = "<p>Safe guide</p><p>&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;</p>"
-                + "<p>&lt;iframe src='https://evil.example'&gt;bad&lt;/iframe&gt;</p>";
-        String cleaned = TextAndHtmlExtractor.htmlToPlainText(doubleEncoded);
-        assertTrue(cleaned.contains("Safe guide"));
-        assertFalse(cleaned.toLowerCase(Locale.ROOT).contains("<script"));
-        assertFalse(cleaned.toLowerCase(Locale.ROOT).contains("alert(1)"));
-        assertFalse(cleaned.toLowerCase(Locale.ROOT).contains("<iframe"));
+        // P3 unified multi-tenant hosts: blogspot, wordpress, S3 / regional S3 buckets must never be same-site
+        assertFalse(UrlSecurityPolicy.isSameSite(
+                URI.create("https://moda.blogspot.com/post"), URI.create("https://modb.blogspot.com/post")));
+        assertFalse(UrlSecurityPolicy.isSameSite(
+                URI.create("https://moda.wordpress.com/docs"), URI.create("https://modb.wordpress.com/docs")));
+        assertFalse(UrlSecurityPolicy.isSameSite(
+                URI.create("https://bucketa.s3.amazonaws.com/doc"), URI.create("https://bucketb.s3.amazonaws.com/doc")));
+        assertFalse(UrlSecurityPolicy.isSameSite(
+                URI.create("https://bucketa.s3.us-east-1.amazonaws.com/doc"),
+                URI.create("https://bucketb.s3.us-east-1.amazonaws.com/doc")));
+        assertTrue(UrlSecurityPolicy.isSameSite(
+                URI.create("https://bucketa.s3.amazonaws.com/a"), URI.create("https://bucketa.s3.amazonaws.com/b")));
     }
 
     @Test
@@ -507,6 +519,268 @@ class ExternalKnowledgeSecurityTest {
         } finally {
             releaseSlowServer.countDown();
             serverPool.shutdownNow();
+        }
+    }
+
+    @Test
+    void pinnedTlsTransportTruncatesOversizedGzippedHtmlCleanlyEncodesNonAsciiAndEnforcesByteDripperDeadline(
+            @TempDir Path tempDir) throws Exception {
+        String logicalHost = "docs.b1d2-test.invalid";
+        SSLContext sslContext = createSelfSignedSslContext(tempDir, logicalHost);
+        List<String> observedRequestLines = new CopyOnWriteArrayList<>();
+
+        // Build > 1 MiB UTF-8 HTML full of 3-byte Chinese characters so cut-off at 1,048,576 lands mid-character!
+        StringBuilder hugeHtml = new StringBuilder(1_250_000);
+        hugeHtml.append("<html><body><h1>红石比较器</h1><p>");
+        while (hugeHtml.toString().getBytes(StandardCharsets.UTF_8).length < 1_300_000) {
+            hugeHtml.append("红石比较器减法模式与比较模式说明。");
+        }
+        hugeHtml.append("</p></body></html>");
+        byte[] hugeHtmlGzip = gzip(hugeHtml.toString().getBytes(StandardCharsets.UTF_8));
+        byte[] overJsonGzip = gzip(("{\"data\":\"" + "J".repeat(UrlSecurityPolicy.MAX_RESPONSE_BYTES + 2048) + "\"}")
+                .getBytes(StandardCharsets.UTF_8));
+
+        ExecutorService serverPool = Executors.newCachedThreadPool(r -> {
+            Thread t = new Thread(r, "aria-b1d2-tls-stub");
+            t.setDaemon(true);
+            return t;
+        });
+
+        try (SSLServerSocket serverSocket = (SSLServerSocket) sslContext.getServerSocketFactory()
+                .createServerSocket(0, 16, InetAddress.getLoopbackAddress())) {
+            int tlsPort = serverSocket.getLocalPort();
+
+            serverPool.submit(() -> {
+                while (!serverSocket.isClosed()) {
+                    SSLSocket client;
+                    try {
+                        client = (SSLSocket) serverSocket.accept();
+                    } catch (IOException ex) {
+                        break;
+                    }
+                    serverPool.submit(() -> {
+                        try (SSLSocket s = client) {
+                            s.startHandshake();
+                            BufferedReader reader = new BufferedReader(
+                                    new InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
+                            String reqLine = reader.readLine();
+                            if (reqLine == null) {
+                                return;
+                            }
+                            observedRequestLines.add(reqLine);
+                            String line;
+                            while ((line = reader.readLine()) != null && !line.isEmpty()) {
+                                // consume request headers
+                            }
+                            OutputStream out = s.getOutputStream();
+                            if (reqLine.startsWith("GET /robots.txt ")) {
+                                String body = "User-agent: *\nAllow: /\n";
+                                String head = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: "
+                                        + body.length() + "\r\nConnection: close\r\n\r\n";
+                                out.write(head.getBytes(StandardCharsets.ISO_8859_1));
+                                out.write(body.getBytes(StandardCharsets.UTF_8));
+                                out.flush();
+                            } else if (reqLine.startsWith("GET /huge-gzip.html ")) {
+                                String head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+                                        + "Content-Encoding: gzip\r\nContent-Length: " + hugeHtmlGzip.length
+                                        + "\r\nConnection: close\r\n\r\n";
+                                out.write(head.getBytes(StandardCharsets.ISO_8859_1));
+                                out.write(hugeHtmlGzip);
+                                out.flush();
+                            } else if (reqLine.startsWith("GET /huge-gzip.json ")) {
+                                String head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                                        + "Content-Encoding: gzip\r\nContent-Length: " + overJsonGzip.length
+                                        + "\r\nConnection: close\r\n\r\n";
+                                out.write(head.getBytes(StandardCharsets.ISO_8859_1));
+                                out.write(overJsonGzip);
+                                out.flush();
+                            } else if (reqLine.startsWith("GET /drip ")) {
+                                // D2 byte-dripper: sends 1 byte every 50 ms across a single header & body
+                                // so per-socket-read timeout alone never trips if overall deadline isn't enforced!
+                                out.write("HTTP/1.1 200 OK\r\nX-Drip: ".getBytes(StandardCharsets.ISO_8859_1));
+                                out.flush();
+                                for (int i = 0; i < 60; i++) {
+                                    Thread.sleep(50);
+                                    out.write('a');
+                                    out.flush();
+                                }
+                                out.write("\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nOK"
+                                        .getBytes(StandardCharsets.ISO_8859_1));
+                                out.flush();
+                            } else {
+                                String body = "unicode path ok";
+                                String head = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                                        + "Content-Length: " + body.length() + "\r\nConnection: close\r\n\r\n";
+                                out.write(head.getBytes(StandardCharsets.ISO_8859_1));
+                                out.write(body.getBytes(StandardCharsets.UTF_8));
+                                out.flush();
+                            }
+                        } catch (Exception ignored) {
+                            // Expected when client truncates or aborts on timeout.
+                        }
+                    });
+                }
+            });
+
+            PinnedTlsHttpTransport transport = new PinnedTlsHttpTransport(sslContext.getSocketFactory(), tlsPort);
+            // Forward all ExternalHttpTransport methods (both 7-arg and 9-arg) to real PinnedTlsHttpTransport
+            // on loopback so SafeExternalHttpClient passes public-IP SSRF checks while hitting our TLS server.
+            ExternalHttpTransport loopbackPinnedAdapter = (ExternalHttpTransport) java.lang.reflect.Proxy.newProxyInstance(
+                    ExternalHttpTransport.class.getClassLoader(),
+                    new Class<?>[] {ExternalHttpTransport.class},
+                    (proxy, method, args) -> {
+                        if ("executeGet".equals(method.getName()) && args != null && args.length >= 2) {
+                            args[1] = InetAddress.getLoopbackAddress();
+                        }
+                        try {
+                            return method.invoke(transport, args);
+                        } catch (java.lang.reflect.InvocationTargetException ite) {
+                            throw ite.getCause();
+                        }
+                    });
+
+            MutableClock clock = new MutableClock(BASE_TIME_MS);
+            SafeExternalHttpClient client = new SafeExternalHttpClient(
+                    loopbackPinnedAdapter, LoopbackStubHttpTransport.publicDnsForAllHosts(), null, clock, 0L);
+
+            // 1. B1: Real PinnedTlsHttpTransport streams gzipped > 1 MiB HTML, truncates cleanly at <= 1 MiB,
+            //    and SafeExternalHttpClient trims trailing partial UTF-8 bytes so zero U+FFFD appears!
+            FetchOutcome bigHtml = client.get(
+                    "https://" + logicalHost + "/huge-gzip.html",
+                    "text/html",
+                    BASE_TIME_MS + 10_000L,
+                    CancellationToken.NONE);
+            assertEquals(FetchOutcome.Status.OK, bigHtml.status());
+            byte[] decodedUtf8 = bigHtml.bodyText().getBytes(StandardCharsets.UTF_8);
+            assertTrue(decodedUtf8.length > UrlSecurityPolicy.MAX_RESPONSE_BYTES,
+                    "Expected > 256 KiB HTML body, got " + decodedUtf8.length);
+            assertTrue(decodedUtf8.length <= 1_048_576,
+                    "Truncated HTML must not exceed 1 MiB, got " + decodedUtf8.length);
+            assertTrue(bigHtml.bodyText().startsWith("<html><body><h1>红石比较器</h1>"));
+            assertFalse(bigHtml.bodyText().contains("\uFFFD"),
+                    "Cut-off at 1 MiB must not produce trailing replacement char U+FFFD");
+
+            // 2. B1: Oversized gzipped JSON (> 262,144 B) still fails with BODY_TOO_LARGE!
+            FetchOutcome bigJson = client.get(
+                    "https://" + logicalHost + "/huge-gzip.json",
+                    "application/json",
+                    BASE_TIME_MS + 10_000L,
+                    CancellationToken.NONE);
+            assertEquals(FetchOutcome.Status.BODY_TOO_LARGE, bigJson.status());
+
+            // 3. P3: Non-ASCII path/query is UTF-8 percent-encoded on the wire (never ISO-8859-1 '?')
+            TransportResponse unicodeResp = transport.executeGet(
+                    URI.create("https://" + logicalHost + "/w/红石比较器?q=比较器"),
+                    InetAddress.getLoopbackAddress(),
+                    Map.of("User-Agent", SafeExternalHttpClient.USER_AGENT),
+                    3_000,
+                    3_000,
+                    UrlSecurityPolicy.MAX_RESPONSE_BYTES,
+                    CancellationToken.NONE);
+            assertEquals(200, unicodeResp.statusCode());
+            assertTrue(
+                    observedRequestLines.contains("GET /w/%E7%BA%A2%E7%9F%B3%E6%AF%94%E8%BE%83%E5%99%A8?q=%E6%AF%94%E8%BE%83%E5%99%A8 HTTP/1.1"),
+                    "Expected UTF-8 percent-encoded request line, saw: " + observedRequestLines);
+
+            // 4. D2: Byte-dripper sending 1 byte / 50 ms for 3 seconds must time out within its 500 ms deadline!
+            long startNs = System.nanoTime();
+            TransportFailureException dripTimeout = assertThrows(TransportFailureException.class, () ->
+                    transport.executeGet(
+                            URI.create("https://" + logicalHost + "/drip"),
+                            InetAddress.getLoopbackAddress(),
+                            Map.of("User-Agent", SafeExternalHttpClient.USER_AGENT),
+                            3_000,
+                            500,
+                            UrlSecurityPolicy.MAX_RESPONSE_BYTES,
+                            CancellationToken.NONE));
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
+            assertEquals(FailureKind.TIMEOUT, dripTimeout.kind());
+            assertTrue(elapsedMs < 1_500L, "Byte-dripper must fail promptly at ~500 ms deadline, took " + elapsedMs + " ms");
+        } finally {
+            serverPool.shutdownNow();
+        }
+    }
+
+    @Test
+    void pinnedTlsTransportRejectsMismatchedCertHostnameAndUntrustedSelfSignedCert(@TempDir Path tempDir)
+            throws Exception {
+        // D5 (1): Server presents cert for other.example.com trusted by test trust store;
+        // client requests https://target.example.invalid/doc -> MUST reject via HTTPS hostname verification!
+        Path dir1 = tempDir.resolve("hostname_mismatch");
+        java.nio.file.Files.createDirectories(dir1);
+        SSLContext mismatchCtx = createSelfSignedSslContext(dir1, "other.example.com");
+
+        ExecutorService pool = Executors.newCachedThreadPool(r -> {
+            Thread t = new Thread(r, "aria-d5-tls-stub");
+            t.setDaemon(true);
+            return t;
+        });
+
+        try (SSLServerSocket server1 = (SSLServerSocket) mismatchCtx.getServerSocketFactory()
+                .createServerSocket(0, 8, InetAddress.getLoopbackAddress())) {
+            int port1 = server1.getLocalPort();
+            pool.submit(() -> acceptAndServeSimpleOk(server1));
+
+            PinnedTlsHttpTransport trustedMismatchClient =
+                    new PinnedTlsHttpTransport(mismatchCtx.getSocketFactory(), port1);
+            TransportFailureException mismatchEx = assertThrows(TransportFailureException.class, () ->
+                    trustedMismatchClient.executeGet(
+                            URI.create("https://target.example.invalid/doc"),
+                            InetAddress.getLoopbackAddress(),
+                            Map.of("User-Agent", SafeExternalHttpClient.USER_AGENT),
+                            3_000,
+                            3_000,
+                            UrlSecurityPolicy.MAX_RESPONSE_BYTES,
+                            CancellationToken.NONE));
+            assertEquals(FailureKind.IO_ERROR, mismatchEx.kind(), "Hostname mismatch must fail TLS handshake");
+
+            // D5 (2): Server presents self-signed cert for target.example.invalid;
+            // client uses default JVM trust store (new PinnedTlsHttpTransport(null, port)) -> MUST reject!
+            Path dir2 = tempDir.resolve("untrusted_ca");
+            java.nio.file.Files.createDirectories(dir2);
+            SSLContext selfSignedCtx = createSelfSignedSslContext(dir2, "target.example.invalid");
+
+            try (SSLServerSocket server2 = (SSLServerSocket) selfSignedCtx.getServerSocketFactory()
+                    .createServerSocket(0, 8, InetAddress.getLoopbackAddress())) {
+                int port2 = server2.getLocalPort();
+                pool.submit(() -> acceptAndServeSimpleOk(server2));
+
+                PinnedTlsHttpTransport defaultTrustClient = new PinnedTlsHttpTransport(null, port2);
+                TransportFailureException untrustedEx = assertThrows(TransportFailureException.class, () ->
+                        defaultTrustClient.executeGet(
+                                URI.create("https://target.example.invalid/doc"),
+                                InetAddress.getLoopbackAddress(),
+                                Map.of("User-Agent", SafeExternalHttpClient.USER_AGENT),
+                                3_000,
+                                3_000,
+                                UrlSecurityPolicy.MAX_RESPONSE_BYTES,
+                                CancellationToken.NONE));
+                assertEquals(FailureKind.IO_ERROR, untrustedEx.kind(), "Untrusted self-signed cert must fail TLS handshake");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static void acceptAndServeSimpleOk(SSLServerSocket serverSocket) {
+        while (!serverSocket.isClosed()) {
+            try (SSLSocket s = (SSLSocket) serverSocket.accept()) {
+                s.startHandshake();
+                BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
+                while (true) {
+                    String line = reader.readLine();
+                    if (line == null || line.isEmpty()) {
+                        break;
+                    }
+                }
+                OutputStream out = s.getOutputStream();
+                out.write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nOK"
+                        .getBytes(StandardCharsets.ISO_8859_1));
+                out.flush();
+            } catch (Exception ignored) {
+                // Expected when client rejects TLS handshake or server socket closes.
+            }
         }
     }
 

@@ -2,12 +2,12 @@ package com.aria.companion.external;
 
 import com.aria.companion.protocol.CancellationToken;
 import java.io.BufferedInputStream;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
@@ -95,6 +95,29 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
             int readTimeoutMs,
             int maxResponseBytes,
             CancellationToken cancellationToken) throws TransportFailureException {
+        return executeGet(
+                uri,
+                pinnedAddress,
+                headers,
+                connectTimeoutMs,
+                readTimeoutMs,
+                maxResponseBytes,
+                maxResponseBytes,
+                false,
+                cancellationToken);
+    }
+
+    @Override
+    public TransportResponse executeGet(
+            URI uri,
+            InetAddress pinnedAddress,
+            Map<String, String> headers,
+            int connectTimeoutMs,
+            int readTimeoutMs,
+            int maxStrictResponseBytes,
+            int maxTextResponseBytes,
+            boolean allowTextTruncation,
+            CancellationToken cancellationToken) throws TransportFailureException {
 
         if (isCancelled(cancellationToken)) {
             throw new TransportFailureException(FailureKind.CANCELLED, "cancelled");
@@ -114,7 +137,8 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
 
         int boundedConnectMs = Math.max(1, connectTimeoutMs);
         int boundedReadMs = Math.max(1, readTimeoutMs);
-        int boundedMaxBytes = Math.max(1, maxResponseBytes);
+        int boundedStrictMax = Math.max(1, maxStrictResponseBytes);
+        int boundedTextMax = Math.max(1, maxTextResponseBytes);
 
         AtomicBoolean cancelled = new AtomicBoolean(false);
         AtomicReference<Socket> activeSocket = new AtomicReference<>();
@@ -130,8 +154,9 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
             }
         }
 
-        long overallDeadlineNs = System.nanoTime()
-                + TimeUnit.MILLISECONDS.toNanos(Math.max(boundedReadMs, boundedConnectMs));
+        long startNs = System.nanoTime();
+        long totalDeadlineNs = startNs + TimeUnit.MILLISECONDS.toNanos(Math.max(boundedReadMs, boundedConnectMs));
+        long overallDeadlineNs = totalDeadlineNs;
 
         try {
             Socket rawSocket = new Socket(Proxy.NO_PROXY);
@@ -141,6 +166,10 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
             // Connect directly to pre-validated InetAddress — ZERO secondary DNS resolution!
             rawSocket.connect(new InetSocketAddress(pinnedAddress, port), boundedConnectMs);
             checkCancelled(cancelled, cancellationToken);
+
+            // Bound read/handshake/body phase strictly by both boundedReadMs and totalDeadlineNs.
+            long readPhaseDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(boundedReadMs);
+            overallDeadlineNs = Math.min(totalDeadlineNs, readPhaseDeadlineNs);
 
             int remainingForHandshake = remainingTimeoutMs(overallDeadlineNs);
             rawSocket.setSoTimeout(remainingForHandshake);
@@ -160,35 +189,35 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
             tlsSocket.startHandshake();
             checkCancelled(cancelled, cancellationToken);
 
+            tlsSocket.setSoTimeout(remainingTimeoutMs(overallDeadlineNs));
             writeHttpRequest(tlsSocket.getOutputStream(), host, requestTarget, headers);
+            checkCancelled(cancelled, cancellationToken);
 
-            BufferedInputStream in = new BufferedInputStream(tlsSocket.getInputStream(), STREAM_BUFFER_SIZE);
-            ParsedHeaders parsed = readStatusAndHeaders(tlsSocket, in, overallDeadlineNs, cancelled, cancellationToken);
+            DeadlineEnforcingInputStream deadlineStream = new DeadlineEnforcingInputStream(
+                    tlsSocket, tlsSocket.getInputStream(), overallDeadlineNs, cancelled, cancellationToken);
+            BufferedInputStream in = new BufferedInputStream(deadlineStream, STREAM_BUFFER_SIZE);
+            ParsedHeaders parsed = readStatusAndHeaders(in, cancelled, cancellationToken);
+
+            String mediaType = extractMediaType(parsed.headers());
+            boolean truncateText = allowTextTruncation && UrlSecurityPolicy.isTruncatableTextContentType(mediaType);
+            int effectiveLimit = truncateText ? boundedTextMax : boundedStrictMax;
 
             long declaredLength = parseDeclaredContentLength(parsed.headers());
-            if (declaredLength > boundedMaxBytes) {
+            if (!truncateText && declaredLength > effectiveLimit) {
                 throw new TransportFailureException(
                         FailureKind.BODY_TOO_LARGE,
-                        "Content-Length exceeds limit (" + declaredLength + " > " + boundedMaxBytes + ")");
+                        "Content-Length exceeds limit (" + declaredLength + " > " + effectiveLimit + ")");
             }
 
-            byte[] wireBody;
-            if (hasNoResponseBody(parsed.statusCode())) {
-                wireBody = new byte[0];
-            } else if (isChunkedTransferEncoding(parsed.headers())) {
-                wireBody = readChunkedBody(
-                        tlsSocket, in, boundedMaxBytes, overallDeadlineNs, cancelled, cancellationToken);
-            } else if (declaredLength >= 0) {
-                wireBody = readFixedLengthBody(
-                        tlsSocket, in, (int) declaredLength, boundedMaxBytes, overallDeadlineNs, cancelled, cancellationToken);
+            byte[] finalBody;
+            if (hasNoResponseBody(parsed.statusCode()) || declaredLength == 0L) {
+                finalBody = new byte[0];
             } else {
-                wireBody = readUntilEofBody(
-                        tlsSocket, in, boundedMaxBytes, overallDeadlineNs, cancelled, cancellationToken);
+                boolean chunked = isChunkedTransferEncoding(parsed.headers());
+                boolean gzipped = isGzipContentEncoding(parsed.headers());
+                finalBody = readResponseBody(
+                        in, chunked, declaredLength, gzipped, truncateText, effectiveLimit, cancelled, cancellationToken);
             }
-
-            byte[] finalBody = isGzipContentEncoding(parsed.headers()) && wireBody.length > 0
-                    ? gunzipBounded(wireBody, boundedMaxBytes, cancelled, cancellationToken)
-                    : wireBody;
 
             return new TransportResponse(parsed.statusCode(), parsed.headers(), finalBody);
         } catch (TransportFailureException ex) {
@@ -199,8 +228,14 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
             }
             throw new TransportFailureException(FailureKind.TIMEOUT, "socket_timeout", ex);
         } catch (IOException ex) {
+            if (ex.getCause() instanceof TransportFailureException tfe) {
+                throw tfe;
+            }
             if (cancelled.get() || isCancelled(cancellationToken)) {
                 throw new TransportFailureException(FailureKind.CANCELLED, "cancelled", ex);
+            }
+            if (System.nanoTime() >= overallDeadlineNs) {
+                throw new TransportFailureException(FailureKind.TIMEOUT, "read_deadline_exceeded", ex);
             }
             throw new TransportFailureException(
                     FailureKind.IO_ERROR,
@@ -265,13 +300,10 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
     private record ParsedHeaders(int statusCode, Map<String, List<String>> headers) {}
 
     private ParsedHeaders readStatusAndHeaders(
-            Socket socket,
             InputStream in,
-            long deadlineNs,
             AtomicBoolean cancelled,
             CancellationToken token) throws IOException {
         while (true) {
-            socket.setSoTimeout(remainingTimeoutMs(deadlineNs));
             String statusLine = readLineBounded(in, MAX_LINE_BYTES);
             checkCancelled(cancelled, token);
             if (statusLine == null) {
@@ -283,7 +315,6 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
             int headerCount = 0;
             int totalHeaderBytes = statusLine.length();
             while (true) {
-                socket.setSoTimeout(remainingTimeoutMs(deadlineNs));
                 String line = readLineBounded(in, MAX_LINE_BYTES);
                 checkCancelled(cancelled, token);
                 if (line == null) {
@@ -341,78 +372,295 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
         }
     }
 
-    private byte[] readFixedLengthBody(
-            Socket socket,
+    private byte[] readResponseBody(
             InputStream in,
-            int expectedLength,
-            int maxBytes,
-            long deadlineNs,
+            boolean chunked,
+            long declaredLength,
+            boolean gzipped,
+            boolean truncateText,
+            int effectiveLimit,
             AtomicBoolean cancelled,
             CancellationToken token) throws IOException {
-        if (expectedLength == 0) {
-            return new byte[0];
+        InputStream framed;
+        if (chunked) {
+            int maxFramingOverhead = Math.max(65_536, effectiveLimit / 2);
+            framed = new ChunkedBodyInputStream(in, truncateText ? -1L : effectiveLimit, maxFramingOverhead);
+        } else if (declaredLength >= 0L) {
+            framed = new FixedLengthInputStream(in, declaredLength);
+        } else {
+            framed = in;
         }
-        if (expectedLength > maxBytes) {
-            throw new TransportFailureException(FailureKind.BODY_TOO_LARGE, "fixed_body_exceeds_limit");
+
+        AtomicBoolean wireCapHit = new AtomicBoolean(false);
+        InputStream bodyStream = framed;
+        GZIPInputStream gzipStream = null;
+        if (gzipped) {
+            InputStream wireBounded = new WireBoundedInputStream(framed, effectiveLimit, !truncateText, wireCapHit);
+            PushbackInputStream peek = new PushbackInputStream(wireBounded, 1);
+            int firstByte = peek.read();
+            if (firstByte == -1) {
+                return new byte[0];
+            }
+            peek.unread(firstByte);
+            gzipStream = new GZIPInputStream(peek, 4_096);
+            bodyStream = gzipStream;
         }
-        byte[] result = new byte[expectedLength];
-        int offset = 0;
-        while (offset < expectedLength) {
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(effectiveLimit, 16_384));
+        byte[] buf = new byte[STREAM_BUFFER_SIZE];
+        int total = 0;
+        try {
+            if (truncateText) {
+                while (total < effectiveLimit) {
+                    checkCancelled(cancelled, token);
+                    int toRead = Math.min(buf.length, effectiveLimit - total);
+                    int n = bodyStream.read(buf, 0, toRead);
+                    if (n == -1) {
+                        break;
+                    }
+                    out.write(buf, 0, n);
+                    total += n;
+                }
+            } else {
+                while (true) {
+                    checkCancelled(cancelled, token);
+                    int n = bodyStream.read(buf);
+                    if (n == -1) {
+                        break;
+                    }
+                    if (n > effectiveLimit - total) {
+                        throw new TransportFailureException(
+                                FailureKind.BODY_TOO_LARGE,
+                                (gzipped ? "Decompressed gzip response" : "Response stream")
+                                        + " exceeded limit of " + effectiveLimit + " bytes");
+                    }
+                    out.write(buf, 0, n);
+                    total += n;
+                }
+            }
+            return out.toByteArray();
+        } catch (EOFException ex) {
+            if (truncateText && gzipped && wireCapHit.get() && out.size() > 0) {
+                return out.toByteArray();
+            }
+            throw ex;
+        } finally {
+            if (gzipStream != null) {
+                try {
+                    gzipStream.close();
+                } catch (IOException ignored) {
+                    // Best-effort native Inflater cleanup; socket closes in executeGet finally.
+                }
+            }
+        }
+    }
+
+    /**
+     * Wraps the raw socket input stream so EVERY underlying read updates {@code soTimeout} strictly
+     * to the remaining monotonic deadline and fails with {@link FailureKind#TIMEOUT} once the
+     * overall deadline expires — even against servers dripping 1 byte every 50 ms.
+     */
+    private static final class DeadlineEnforcingInputStream extends InputStream {
+        private final Socket socket;
+        private final InputStream delegate;
+        private final long deadlineNs;
+        private final AtomicBoolean cancelled;
+        private final CancellationToken token;
+
+        DeadlineEnforcingInputStream(
+                Socket socket,
+                InputStream delegate,
+                long deadlineNs,
+                AtomicBoolean cancelled,
+                CancellationToken token) {
+            this.socket = socket;
+            this.delegate = delegate;
+            this.deadlineNs = deadlineNs;
+            this.cancelled = cancelled;
+            this.token = token;
+        }
+
+        @Override
+        public int read() throws IOException {
             checkCancelled(cancelled, token);
             socket.setSoTimeout(remainingTimeoutMs(deadlineNs));
-            int n = in.read(result, offset, expectedLength - offset);
+            int b = delegate.read();
+            checkCancelled(cancelled, token);
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (len == 0) {
+                return 0;
+            }
+            checkCancelled(cancelled, token);
+            socket.setSoTimeout(remainingTimeoutMs(deadlineNs));
+            int n = delegate.read(b, off, len);
+            checkCancelled(cancelled, token);
+            return n;
+        }
+
+        @Override
+        public void close() throws IOException {
+            delegate.close();
+        }
+    }
+
+    private static final class FixedLengthInputStream extends InputStream {
+        private final InputStream in;
+        private long remaining;
+
+        FixedLengthInputStream(InputStream in, long contentLength) {
+            this.in = in;
+            this.remaining = Math.max(0L, contentLength);
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (remaining <= 0L) {
+                return -1;
+            }
+            int b = in.read();
+            if (b == -1) {
+                throw new EOFException("truncated_fixed_length_body");
+            }
+            remaining--;
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (len == 0) {
+                return 0;
+            }
+            if (remaining <= 0L) {
+                return -1;
+            }
+            int toRead = (int) Math.min(len, remaining);
+            int n = in.read(b, off, toRead);
             if (n == -1) {
                 throw new EOFException("truncated_fixed_length_body");
             }
-            offset += n;
+            remaining -= n;
+            return n;
         }
-        return result;
     }
 
-    private byte[] readUntilEofBody(
-            Socket socket,
-            InputStream in,
-            int maxBytes,
-            long deadlineNs,
-            AtomicBoolean cancelled,
-            CancellationToken token) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(maxBytes, 16_384));
-        byte[] buf = new byte[STREAM_BUFFER_SIZE];
-        int total = 0;
-        while (true) {
-            checkCancelled(cancelled, token);
-            socket.setSoTimeout(remainingTimeoutMs(deadlineNs));
-            int n = in.read(buf);
-            if (n == -1) {
-                break;
+    private static final class WireBoundedInputStream extends InputStream {
+        private final InputStream in;
+        private final long maxWireBytes;
+        private final boolean strict;
+        private final AtomicBoolean capHit;
+        private long totalRead = 0L;
+
+        WireBoundedInputStream(InputStream in, long maxWireBytes, boolean strict, AtomicBoolean capHit) {
+            this.in = in;
+            this.maxWireBytes = maxWireBytes;
+            this.strict = strict;
+            this.capHit = capHit;
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] one = new byte[1];
+            int n = read(one, 0, 1);
+            return n == -1 ? -1 : (one[0] & 0xFF);
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (len == 0) {
+                return 0;
             }
-            total += n;
-            if (total > maxBytes) {
+            if (totalRead >= maxWireBytes) {
+                if (strict) {
+                    int extra = in.read();
+                    if (extra != -1) {
+                        throw new TransportFailureException(
+                                FailureKind.BODY_TOO_LARGE,
+                                "Response stream exceeded wire limit of " + maxWireBytes + " bytes");
+                    }
+                    return -1;
+                }
+                capHit.set(true);
+                return -1;
+            }
+            int toRead = strict ? len : (int) Math.min(len, maxWireBytes - totalRead);
+            int n = in.read(b, off, toRead);
+            if (n == -1) {
+                return -1;
+            }
+            totalRead += n;
+            if (strict && totalRead > maxWireBytes) {
                 throw new TransportFailureException(
                         FailureKind.BODY_TOO_LARGE,
-                        "Response stream exceeded wire limit of " + maxBytes + " bytes");
+                        "Response stream exceeded wire limit of " + maxWireBytes + " bytes");
             }
-            out.write(buf, 0, n);
+            return n;
         }
-        return out.toByteArray();
     }
 
-    private byte[] readChunkedBody(
-            Socket socket,
-            InputStream in,
-            int maxBytes,
-            long deadlineNs,
-            AtomicBoolean cancelled,
-            CancellationToken token) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(maxBytes, 16_384));
-        byte[] buf = new byte[STREAM_BUFFER_SIZE];
-        int totalPayloadBytes = 0;
-        int totalFramingOverhead = 0;
-        int maxFramingOverhead = Math.max(65_536, maxBytes / 2);
+    private static final class ChunkedBodyInputStream extends InputStream {
+        private final InputStream in;
+        private final long maxStrictWireBytes;
+        private final int maxFramingOverhead;
+        private long totalPayloadBytes = 0L;
+        private long remainingInChunk = 0L;
+        private int totalFramingOverhead = 0;
+        private boolean needChunkTerminator = false;
+        private boolean eof = false;
 
-        while (true) {
-            checkCancelled(cancelled, token);
-            socket.setSoTimeout(remainingTimeoutMs(deadlineNs));
+        ChunkedBodyInputStream(InputStream in, long maxStrictWireBytes, int maxFramingOverhead) {
+            this.in = in;
+            this.maxStrictWireBytes = maxStrictWireBytes;
+            this.maxFramingOverhead = maxFramingOverhead;
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] one = new byte[1];
+            int n = read(one, 0, 1);
+            return n == -1 ? -1 : (one[0] & 0xFF);
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (len == 0) {
+                return 0;
+            }
+            if (eof) {
+                return -1;
+            }
+            while (remainingInChunk == 0L) {
+                if (needChunkTerminator) {
+                    consumeChunkTerminator();
+                    needChunkTerminator = false;
+                }
+                if (!readNextChunkHeader()) {
+                    eof = true;
+                    return -1;
+                }
+            }
+            int toRead = (int) Math.min(len, remainingInChunk);
+            int n = in.read(b, off, toRead);
+            if (n == -1) {
+                throw new EOFException("truncated_chunk_payload");
+            }
+            remainingInChunk -= n;
+            totalPayloadBytes += n;
+            if (maxStrictWireBytes >= 0L && totalPayloadBytes > maxStrictWireBytes) {
+                throw new TransportFailureException(
+                        FailureKind.BODY_TOO_LARGE,
+                        "Chunked response exceeded wire limit of " + maxStrictWireBytes + " bytes");
+            }
+            if (remainingInChunk == 0L) {
+                needChunkTerminator = true;
+            }
+            return n;
+        }
+
+        private boolean readNextChunkHeader() throws IOException {
             String sizeLine = readLineBounded(in, 1_024);
             if (sizeLine == null) {
                 throw new EOFException("unexpected_eof_chunk_size");
@@ -433,14 +681,12 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
             } catch (NumberFormatException ex) {
                 throw new TransportFailureException(FailureKind.IO_ERROR, "invalid_chunk_size", ex);
             }
-            if (chunkSize < 0) {
+            if (chunkSize < 0L) {
                 throw new TransportFailureException(FailureKind.IO_ERROR, "negative_chunk_size");
             }
-            if (chunkSize == 0) {
-                // Consume optional trailer lines until blank line.
+            if (chunkSize == 0L) {
                 int trailerBytes = 0;
                 while (true) {
-                    socket.setSoTimeout(remainingTimeoutMs(deadlineNs));
                     String trailer = readLineBounded(in, MAX_LINE_BYTES);
                     if (trailer == null || trailer.isEmpty()) {
                         break;
@@ -450,35 +696,18 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
                         throw new TransportFailureException(FailureKind.BODY_TOO_LARGE, "chunk_trailers_too_large");
                     }
                 }
-                break;
+                return false;
             }
-            if (chunkSize > maxBytes - totalPayloadBytes) {
+            if (maxStrictWireBytes >= 0L && chunkSize > maxStrictWireBytes - totalPayloadBytes) {
                 throw new TransportFailureException(
                         FailureKind.BODY_TOO_LARGE,
-                        "Chunked response exceeded wire limit of " + maxBytes + " bytes");
+                        "Chunked response exceeded wire limit of " + maxStrictWireBytes + " bytes");
             }
+            remainingInChunk = chunkSize;
+            return true;
+        }
 
-            long remainingInChunk = chunkSize;
-            while (remainingInChunk > 0) {
-                checkCancelled(cancelled, token);
-                socket.setSoTimeout(remainingTimeoutMs(deadlineNs));
-                int toRead = (int) Math.min(buf.length, remainingInChunk);
-                int n = in.read(buf, 0, toRead);
-                if (n == -1) {
-                    throw new EOFException("truncated_chunk_payload");
-                }
-                totalPayloadBytes += n;
-                if (totalPayloadBytes > maxBytes) {
-                    throw new TransportFailureException(
-                            FailureKind.BODY_TOO_LARGE,
-                            "Chunked response exceeded wire limit of " + maxBytes + " bytes");
-                }
-                out.write(buf, 0, n);
-                remainingInChunk -= n;
-            }
-
-            // Consume trailing CRLF after chunk payload.
-            socket.setSoTimeout(remainingTimeoutMs(deadlineNs));
+        private void consumeChunkTerminator() throws IOException {
             int c1 = in.read();
             if (c1 == '\r') {
                 int c2 = in.read();
@@ -488,31 +717,6 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
             } else if (c1 != '\n') {
                 throw new TransportFailureException(FailureKind.IO_ERROR, "missing_chunk_terminator");
             }
-        }
-        return out.toByteArray();
-    }
-
-    private static byte[] gunzipBounded(
-            byte[] compressed,
-            int maxBytes,
-            AtomicBoolean cancelled,
-            CancellationToken token) throws IOException {
-        try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(maxBytes, Math.max(1024, compressed.length * 2)));
-            byte[] buf = new byte[STREAM_BUFFER_SIZE];
-            int total = 0;
-            int n;
-            while ((n = gzip.read(buf)) != -1) {
-                checkCancelled(cancelled, token);
-                total += n;
-                if (total > maxBytes) {
-                    throw new TransportFailureException(
-                            FailureKind.BODY_TOO_LARGE,
-                            "Decompressed gzip response exceeded limit of " + maxBytes + " bytes");
-                }
-                out.write(buf, 0, n);
-            }
-            return out.toByteArray();
         }
     }
 
@@ -606,17 +810,60 @@ public final class PinnedTlsHttpTransport implements ExternalHttpTransport {
         return false;
     }
 
+    private static String extractMediaType(Map<String, List<String>> headers) {
+        List<String> values = headers.get("content-type");
+        if (values == null || values.isEmpty() || values.get(0) == null) {
+            return "";
+        }
+        String raw = values.get(0);
+        int semi = raw.indexOf(';');
+        return (semi >= 0 ? raw.substring(0, semi) : raw).trim().toLowerCase(Locale.ROOT);
+    }
+
     private static boolean hasNoResponseBody(int statusCode) {
         return statusCode == 204 || statusCode == 304 || (statusCode >= 100 && statusCode < 200);
     }
 
-    private static String buildRequestTarget(URI uri) {
+    static String buildRequestTarget(URI uri) {
         String rawPath = uri.getRawPath();
         if (rawPath == null || rawPath.isEmpty()) {
             rawPath = "/";
         }
+        String encodedPath = percentEncodeNonAscii(rawPath);
         String rawQuery = uri.getRawQuery();
-        return rawQuery != null ? rawPath + "?" + rawQuery : rawPath;
+        return rawQuery != null ? encodedPath + "?" + percentEncodeNonAscii(rawQuery) : encodedPath;
+    }
+
+    private static String percentEncodeNonAscii(String input) {
+        boolean hasNonAscii = false;
+        for (int i = 0; i < input.length(); i++) {
+            if (input.charAt(i) >= 0x80) {
+                hasNonAscii = true;
+                break;
+            }
+        }
+        if (!hasNonAscii) {
+            return input;
+        }
+        StringBuilder out = new StringBuilder(input.length() + 16);
+        int i = 0;
+        while (i < input.length()) {
+            int cp = input.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            if (cp < 0x80) {
+                out.append((char) cp);
+            } else {
+                byte[] utf8 = input.substring(i, i + charCount).getBytes(StandardCharsets.UTF_8);
+                for (byte b : utf8) {
+                    int unsigned = b & 0xFF;
+                    out.append('%')
+                            .append(Character.toUpperCase(Character.forDigit((unsigned >>> 4) & 0xF, 16)))
+                            .append(Character.toUpperCase(Character.forDigit(unsigned & 0xF, 16)));
+                }
+            }
+            i += charCount;
+        }
+        return out.toString();
     }
 
     private static int remainingTimeoutMs(long deadlineNs) throws TransportFailureException {

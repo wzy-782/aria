@@ -2,6 +2,10 @@ package com.aria.companion.external;
 
 import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -9,22 +13,29 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Query-aware passage ranker and bounded excerpt builder targeting
+ * Unbiased, query-aware passage ranker, relevance gate, and bounded excerpt builder targeting
  * {@link ExternalDocumentEvidence#MAX_EXCERPT_CHARS} (800 chars).
  *
- * <p>Splits extracted documentation into heading-anchored passages, tokenizes both English words
- * and CJK bi-grams/terms, applies IDF weighting, exact phrase/item boosts, generic gameplay
- * mechanic keyword signals, and boilerplate penalties, then trims cleanly at sentence/word
- * boundaries.
+ * <p>Guarantees:
+ * <ul>
+ *   <li>Zero domain/mod/mechanic word bias: ranks passages strictly by query terms, subject
+ *       phrase/words, generic page structure (lead paragraph, generic headings), and boilerplate
+ *       penalties so magic, farming, exploration, and tech mods are treated equally.</li>
+ *   <li>First-paragraph rule: when the query adds no content words beyond the subject/title,
+ *       excerpts always start with the article's first substantive paragraph.</li>
+ *   <li>Strict whole-word (ASCII) / substring (CJK) relevance gate dropping off-topic pages.</li>
+ * </ul>
  */
 public final class PassageSelector {
 
     public static final int DEFAULT_MAX_CHARS = ExternalDocumentEvidence.MAX_EXCERPT_CHARS;
+    public static final int MAX_TITLE_CHARS = 160;
     private static final int LONG_PARAGRAPH_SPLIT_THRESHOLD = 520;
     private static final int WINDOW_TARGET_CHARS = 420;
 
@@ -37,34 +48,32 @@ public final class PassageSelector {
     private static final Pattern SENTENCE_SPLIT_PATTERN =
             Pattern.compile("(?<=[.!?。！？;；])\\s+|(?<=[。！？；])");
 
-    private static final Set<String> EN_STOPWORDS = Set.of(
-            "the", "and", "for", "with", "that", "this", "from", "into", "have", "has", "had",
-            "are", "was", "were", "will", "would", "could", "should", "can", "may", "might",
-            "how", "what", "when", "where", "which", "who", "why", "does", "did", "not", "but",
-            "you", "your", "our", "their", "they", "its", "about", "there", "here", "than",
-            "then", "also", "more", "most", "some", "any", "all", "only", "very", "just",
-            "minecraft", "mod", "mods", "item", "block", "game", "guide", "wiki", "docs");
+    /**
+     * Short language-specific English question/stop words only (zero item/mechanic vocabulary).
+     */
+    static final Set<String> EN_QUESTION_STOPWORDS = Set.of(
+            "the", "and", "for", "with", "that", "this", "these", "those", "from", "into",
+            "have", "has", "had", "are", "was", "were", "will", "would", "could", "should",
+            "can", "may", "might", "how", "what", "when", "where", "which", "who", "why",
+            "does", "did", "not", "but", "you", "your", "our", "their", "they", "them",
+            "its", "about", "there", "here", "than", "then", "also", "more", "most", "some",
+            "any", "all", "only", "very", "just", "been", "being", "please", "tell", "explain",
+            "work", "works", "working", "minecraft", "vanilla", "mod", "mods", "item", "block",
+            "game", "guide", "wiki", "docs");
 
-    private static final Set<String> ZH_STOPWORDS = Set.of(
-            "怎么", "如何", "什么", "为什么", "可以", "能否", "请问", "一下", "这个", "那个",
-            "怎样", "以及", "还是", "或者", "需要", "应该", "我的世界", "模组", "攻略", "教程",
-            "怎么用", "如何用", "怎么给", "如何给", "有没有", "在哪里", "是什么");
+    /**
+     * Short language-specific Chinese question/particle stop words only (zero item/mechanic vocabulary).
+     */
+    static final Set<String> ZH_QUESTION_STOPWORDS = Set.of(
+            "怎么", "怎样", "如何", "什么", "为什么", "为何", "可以", "能否", "能不能", "是否",
+            "请问", "一下", "这个", "那个", "这是", "那是", "是什么", "有什么", "哪里", "在哪",
+            "在哪里", "哪个", "哪些", "以及", "还是", "或者", "需要", "应该", "我的世界", "原版",
+            "模组", "攻略", "教程", "怎么用", "如何用", "怎么给", "如何给", "有没有", "怎么玩");
 
-    private static final Set<String> MECHANIC_KEYWORDS = Set.of(
-            "usage", "use", "operate", "power", "energy", "fe", "rf", "eu", "ae", "su", "stress",
-            "slot", "slots", "input", "output", "side", "sides", "config", "configure", "configuration",
-            "eject", "auto", "gui", "interface", "redstone", "signal", "comparator", "mode", "subtract",
-            "compare", "craft", "crafting", "recipe", "smelt", "fuel", "burn", "infuse", "infusion",
-            "alloy", "chemical", "fluid", "gas", "tank", "pipe", "cable", "wire", "channel", "channels",
-            "upgrade", "upgrades", "speed", "multiblock", "structure", "tier", "tiers", "automate",
-            "automation", "hopper", "mechanic", "mechanics", "behavior", "behaviour", "effect", "buff",
-            "enchant", "enchantment", "villager", "trade", "spawn", "drop", "drops", "loot", "biome",
-            "用法", "使用", "供电", "通电", "能量", "电力", "槽位", "输入", "输出", "侧面", "配置",
-            "界面", "红石", "信号", "模式", "减法", "比较", "合成", "配方", "熔炼", "燃料", "灌注",
-            "合金", "流体", "管道", "线缆", "频道", "升级", "多方块", "结构", "自动化", "机制", "附魔");
-
-    // Generic bilingual Minecraft gameplay concept bridges (strictly non-mod-specific)
-    private static final Map<String, List<String>> GENERIC_ZH_TO_EN_CONCEPTS = buildGenericConceptBridge();
+    private static final Set<String> NON_ARTICLE_WIKI_NAMESPACES = Set.of(
+            "talk", "special", "file", "image", "category", "template", "help",
+            "user", "module", "mediawiki", "minecraft_wiki", "project", "portal",
+            "forum", "draft", "gadget", "timedtext", "translations");
 
     private static final List<String> BOILERPLATE_MARKERS = List.of(
             "cookie policy", "privacy policy", "terms of service", "terms of use",
@@ -104,7 +113,15 @@ public final class PassageSelector {
             return trimToBoundary(extractedText.trim(), budget);
         }
 
-        QueryProfile query = buildQueryProfile(sanitizedQuery, descriptor);
+        String cleanTitle = pageTitle == null ? "" : pageTitle.trim().toLowerCase(Locale.ROOT);
+
+        // B3 first-paragraph rule: when query has no content words besides the subject/title,
+        // the excerpt MUST start with the article's first substantive paragraph.
+        if (isQueryBareSubject(pageTitle, sanitizedQuery, descriptor)) {
+            return buildLeadFirstExcerpt(passages, cleanTitle, budget);
+        }
+
+        QueryProfile query = buildQueryProfile(sanitizedQuery, pageTitle, descriptor);
         Map<String, Double> idf = computeIdf(passages, query.allTerms());
 
         List<ScoredPassage> scored = new ArrayList<>(passages.size());
@@ -119,7 +136,6 @@ public final class PassageSelector {
         });
 
         ScoredPassage best = scored.get(0);
-        String cleanTitle = pageTitle == null ? "" : pageTitle.trim().toLowerCase(Locale.ROOT);
         StringBuilder excerpt = new StringBuilder();
         appendPassageWithHeading(excerpt, best.passage, cleanTitle, true);
 
@@ -153,8 +169,8 @@ public final class PassageSelector {
     }
 
     /**
-     * Computes a relevance score for a candidate passage or link snippet against query/descriptor
-     * signals. Useful for comparing whether a followed page is more relevant than a landing page.
+     * Computes an unbiased relevance score for a candidate text snippet against query/descriptor
+     * signals.
      */
     public static double scoreTextRelevance(
             String text,
@@ -163,7 +179,7 @@ public final class PassageSelector {
         if (text == null || text.isBlank()) {
             return 0.0;
         }
-        QueryProfile query = buildQueryProfile(sanitizedQuery, descriptor);
+        QueryProfile query = buildQueryProfile(sanitizedQuery, "", descriptor);
         if (query.allTerms().isEmpty() && query.exactPhrases().isEmpty()) {
             return 0.0;
         }
@@ -172,7 +188,7 @@ public final class PassageSelector {
 
         double score = 0.0;
         for (String phrase : query.exactPhrases()) {
-            if (lower.contains(phrase)) {
+            if (containsPhraseMatch(text, phrase)) {
                 score += 6.0;
             }
         }
@@ -186,27 +202,630 @@ public final class PassageSelector {
         if (matched >= 2) {
             score += matched * 1.5;
         }
-        int mechanicHits = 0;
-        for (String token : docTokens) {
-            if (MECHANIC_KEYWORDS.contains(token)) {
-                mechanicHits++;
-                if (mechanicHits >= 6) {
-                    break;
-                }
-            }
+        if (text.length() >= 80) {
+            score += 1.0;
         }
-        score += mechanicHits * 0.75;
         score -= boilerplatePenalty(lower);
         return score;
     }
 
     /**
      * Extracts normalized query tokens (English words + CJK bi-grams/terms + descriptor registry
-     * path segments) for reuse by adapters when scoring links or filenames.
+     * path segments) for reuse by adapters.
      */
     public static Set<String> extractQueryTokens(
             String sanitizedQuery, ExternalKnowledgeLookupDescriptor descriptor) {
-        return buildQueryProfile(sanitizedQuery, descriptor).allTerms();
+        return buildQueryProfile(sanitizedQuery, "", descriptor).allTerms();
+    }
+
+    /**
+     * B2/B3 subject derivation:
+     * <ul>
+     *   <li>With descriptor: {@code displayName} if non-blank; else {@code registryId} path with
+     *       {@code _} read as spaces.</li>
+     *   <li>Without descriptor: {@code sanitizedQuery} with short language-specific question words
+     *       removed (zero item/mechanic word lists).</li>
+     * </ul>
+     */
+    public static String deriveSubject(
+            String sanitizedQuery, ExternalKnowledgeLookupDescriptor descriptor) {
+        if (descriptor != null) {
+            if (!descriptor.displayName().isBlank()) {
+                return descriptor.displayName().trim();
+            }
+            String regPath = extractRegistryPathPhrase(descriptor.registryId());
+            if (!regPath.isEmpty()) {
+                return regPath;
+            }
+        }
+        return stripQuestionWordsFromQuery(sanitizedQuery);
+    }
+
+    /**
+     * B3 strict relevance gate:
+     * <ul>
+     *   <li>With descriptor (displayName or registryId present): {@code title} OR {@code excerpt}
+     *       contains {@code displayName}, OR {@code registryId}-path phrase, OR ALL of either's
+     *       content words (whole-word case-insensitive; Chinese by substring; excluding mod-name
+     *       words and {@code <= 2}-letter ASCII words).</li>
+     *   <li>Without descriptor (or mod-only descriptor with no item subject): {@code title} /
+     *       {@code excerpt} contains at least {@code ceil(N / 2)} of the query's content words
+     *       AND at least 1 content word (excluding question/stop words, mod-name words, and
+     *       {@code <= 2}-letter ASCII words).</li>
+     * </ul>
+     */
+    public static boolean isDocumentRelevant(
+            String title,
+            String excerpt,
+            String sanitizedQuery,
+            ExternalKnowledgeLookupDescriptor descriptor) {
+        if (excerpt == null || excerpt.isBlank()) {
+            return false;
+        }
+        String safeTitle = title == null ? "" : title.trim();
+        String safeExcerpt = excerpt.trim();
+        Set<String> modNameWords = extractModNameWords(descriptor);
+
+        if (descriptor != null
+                && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank())) {
+            String displayName = descriptor.displayName().trim();
+            String regPathPhrase = extractRegistryPathPhrase(descriptor.registryId());
+
+            if (!displayName.isEmpty()
+                    && (containsPhraseMatch(safeTitle, displayName)
+                            || containsPhraseMatch(safeExcerpt, displayName))) {
+                return true;
+            }
+            if (!regPathPhrase.isEmpty()
+                    && (containsPhraseMatch(safeTitle, regPathPhrase)
+                            || containsPhraseMatch(safeExcerpt, regPathPhrase))) {
+                return true;
+            }
+
+            List<String> displayWords = extractContentWordsForRelevance(displayName, modNameWords, false);
+            if (!displayWords.isEmpty()
+                    && (containsAllContentWords(safeTitle, displayWords)
+                            || containsAllContentWords(safeExcerpt, displayWords))) {
+                return true;
+            }
+            List<String> regWords = extractContentWordsForRelevance(regPathPhrase, modNameWords, false);
+            if (!regWords.isEmpty()
+                    && (containsAllContentWords(safeTitle, regWords)
+                            || containsAllContentWords(safeExcerpt, regWords))) {
+                return true;
+            }
+            return false;
+        }
+
+        List<String> queryWords = extractContentWordsForRelevance(sanitizedQuery, modNameWords, true);
+        if (queryWords.isEmpty()) {
+            // Mod-level descriptor with a generic/stopword-only query: require mod name/id match
+            if (descriptor != null && !modNameWords.isEmpty()) {
+                for (String mw : modNameWords) {
+                    if (containsContentWord(safeTitle, mw) || containsContentWord(safeExcerpt, mw)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        int required = Math.max(1, (queryWords.size() + 1) / 2);
+        String combined = safeTitle.isEmpty() ? safeExcerpt : (safeTitle + "\n" + safeExcerpt);
+        int matched = 0;
+        for (String word : queryWords) {
+            if (containsContentWord(combined, word)) {
+                matched++;
+            }
+        }
+        return matched >= required;
+    }
+
+    /**
+     * Returns {@code true} when the query contains no content words beyond the subject/title
+     * itself, triggering the B3 first-paragraph rule.
+     */
+    static boolean isQueryBareSubject(
+            String pageTitle,
+            String sanitizedQuery,
+            ExternalKnowledgeLookupDescriptor descriptor) {
+        Set<String> modNameWords = extractModNameWords(descriptor);
+        List<String> queryContentWords = extractContentWordsForRelevance(sanitizedQuery, modNameWords, true);
+        if (queryContentWords.isEmpty()) {
+            return true;
+        }
+
+        // Collect known subject words (descriptor displayName + registryId path + article title prefix)
+        Set<String> subjectWords = new LinkedHashSet<>();
+        if (descriptor != null) {
+            subjectWords.addAll(extractContentWordsForRelevance(descriptor.displayName(), modNameWords, false));
+            subjectWords.addAll(extractContentWordsForRelevance(
+                    extractRegistryPathPhrase(descriptor.registryId()), modNameWords, false));
+        }
+        String baseTitle = stripSiteTitleSuffix(pageTitle);
+        if (!baseTitle.isEmpty()) {
+            subjectWords.addAll(extractContentWordsForRelevance(baseTitle, modNameWords, false));
+        }
+        if (subjectWords.isEmpty()) {
+            return false;
+        }
+
+        for (String qw : queryContentWords) {
+            if (!matchesAnyWordSet(qw, subjectWords)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Extracts content words for B3/B5/B6 matching: excludes question/stop words (when requested),
+     * mod-name words, and {@code <= 2}-letter ASCII words; preserves CJK terms of length {@code >= 2}.
+     */
+    public static List<String> extractContentWords(
+            String text, ExternalKnowledgeLookupDescriptor descriptor, boolean stripQuestionWords) {
+        return extractContentWordsForRelevance(text, extractModNameWords(descriptor), stripQuestionWords);
+    }
+
+    /**
+     * Extracts subject content words (from descriptor {@code displayName} &amp; {@code registryId}
+     * path, or query when no descriptor is present) for B5/B6 whole-word link and file filtering.
+     */
+    public static List<String> extractSubjectOrQueryContentWords(
+            String sanitizedQuery, ExternalKnowledgeLookupDescriptor descriptor) {
+        Set<String> modNameWords = extractModNameWords(descriptor);
+        if (descriptor != null
+                && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank())) {
+            Set<String> out = new LinkedHashSet<>();
+            out.addAll(extractContentWordsForRelevance(descriptor.displayName(), modNameWords, false));
+            out.addAll(extractContentWordsForRelevance(
+                    extractRegistryPathPhrase(descriptor.registryId()), modNameWords, false));
+            if (!out.isEmpty()) {
+                return List.copyOf(out);
+            }
+        }
+        return extractContentWordsForRelevance(sanitizedQuery, modNameWords, true);
+    }
+
+    /**
+     * B5 whole-word matcher for ASCII (never matches {@code "do"} inside {@code "/docs/"}),
+     * with clean singular/plural matching for words {@code >= 5} chars, and substring matching for CJK.
+     */
+    public static boolean containsWholeWordIgnoreCase(String text, String word) {
+        if (text == null || text.isEmpty() || word == null || word.isEmpty()) {
+            return false;
+        }
+        String trimmed = word.trim();
+        if (trimmed.isEmpty()) {
+            return false;
+        }
+        if (containsCjk(trimmed)) {
+            return text.contains(trimmed);
+        }
+        if (trimmed.length() <= 2) {
+            return false;
+        }
+        String lowerText = text.toLowerCase(Locale.ROOT);
+        String lowerWord = trimmed.toLowerCase(Locale.ROOT);
+        if (containsExactAsciiWholeWord(lowerText, lowerWord)) {
+            return true;
+        }
+        String singular = singularizeEnglish(lowerWord);
+        if (!singular.equals(lowerWord) && singular.length() >= 3
+                && containsExactAsciiWholeWord(lowerText, singular)) {
+            return true;
+        }
+        if (!lowerWord.endsWith("s") && lowerWord.length() >= 3
+                && containsExactAsciiWholeWord(lowerText, lowerWord + "s")) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * B3 landing/index page classifier so a landing/index page is never returned alongside a
+     * dedicated subject page.
+     */
+    public static boolean isLandingOrIndexUrl(String rawUrl, String title) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(rawUrl.trim());
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            while (path.length() > 1 && path.endsWith("/")) {
+                path = path.substring(0, path.length() - 1);
+            }
+            if (path.isEmpty() || "/".equals(path)
+                    || "/index.html".equals(path) || "/index.htm".equals(path)
+                    || "/wiki".equals(path) || "/w".equals(path)
+                    || "/docs".equals(path) || "/doc".equals(path)
+                    || "/home".equals(path) || "/readme".equals(path) || "/readme.md".equals(path)) {
+                return true;
+            }
+            if (path.endsWith("/main_page") || path.endsWith("/index.html")
+                    || path.endsWith("/index.htm") || path.endsWith("/readme.md")
+                    || path.endsWith("/readme") || path.endsWith("/home")) {
+                return true;
+            }
+            if ("github.com".equals(host) || "www.github.com".equals(host)) {
+                List<String> segs = splitNonEmptyPath(path);
+                if (segs.size() <= 2) {
+                    return true;
+                }
+                if (segs.size() == 3 && "wiki".equals(segs.get(2))) {
+                    return true;
+                }
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Fall through to title check
+        }
+        String lowTitle = title == null ? "" : title.trim().toLowerCase(Locale.ROOT);
+        return lowTitle.equals("main page") || lowTitle.equals("home") || lowTitle.endsWith(" readme");
+    }
+
+    /**
+     * B5 check rejecting non-article MediaWiki namespaces ({@code Talk:}, {@code Special:},
+     * {@code File:}, {@code Image:}, {@code Category:}, {@code Template:}, {@code Help:},
+     * {@code User:}, {@code Module:}, {@code MediaWiki:}, {@code Minecraft_Wiki:}, {@code *_talk:}).
+     */
+    public static boolean isNonArticleMediaWikiPath(String rawPath) {
+        if (rawPath == null || rawPath.isBlank()) {
+            return false;
+        }
+        String decoded = decodePathSafe(rawPath);
+        List<String> segments = splitNonEmptyPath(decoded);
+        for (String seg : segments) {
+            int colon = seg.indexOf(':');
+            if (colon > 0) {
+                String prefix = seg.substring(0, colon).trim().toLowerCase(Locale.ROOT).replace(' ', '_');
+                if (NON_ARTICLE_WIKI_NAMESPACES.contains(prefix) || prefix.endsWith("_talk")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * P3 unified {@code docId} generator across all adapters and cache hits ({@code ext-doc-*}).
+     */
+    public static String buildUnifiedDocId(String canonicalUrl) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest((canonicalUrl == null ? "" : canonicalUrl).getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(18);
+            hex.append("ext-doc-");
+            for (int i = 0; i < 4; i++) {
+                hex.append(String.format("%02x", digest[i]));
+            }
+            return hex.toString();
+        } catch (Exception ex) {
+            return "ext-doc-" + Integer.toHexString(Objects.hashCode(canonicalUrl));
+        }
+    }
+
+    /**
+     * P3 title cap ({@code <= 160} chars).
+     */
+    public static String capTitle(String rawTitle) {
+        if (rawTitle == null || rawTitle.isBlank()) {
+            return "";
+        }
+        String trimmed = rawTitle.trim();
+        return trimmed.length() <= MAX_TITLE_CHARS ? trimmed : trimmed.substring(0, MAX_TITLE_CHARS).trim();
+    }
+
+    static String extractRegistryPathPhrase(String registryId) {
+        if (registryId == null || registryId.isBlank()) {
+            return "";
+        }
+        int colon = registryId.indexOf(':');
+        String path = colon >= 0 ? registryId.substring(colon + 1) : registryId;
+        return path.replace('_', ' ').replace('/', ' ').replace('-', ' ').replaceAll("\\s+", " ").trim();
+    }
+
+    static String stripQuestionWordsFromQuery(String sanitizedQuery) {
+        if (sanitizedQuery == null || sanitizedQuery.isBlank()) {
+            return "";
+        }
+        String trimmed = sanitizedQuery.trim();
+        if (containsCjk(trimmed)) {
+            String cleaned = trimmed.replaceAll("[?？!！。，,、:：;；\"'“”‘’()（）\\[\\]【】]+", " ").trim();
+            for (String stop : sortedByLengthDesc(ZH_QUESTION_STOPWORDS)) {
+                cleaned = cleaned.replace(stop, " ");
+            }
+            cleaned = cleaned.replaceAll("[吗呢啊吧呀的了在和与对把给让被]+", " ");
+            return cleaned.replaceAll("\\s+", " ").trim();
+        }
+        String cleaned = trimmed.replaceAll("[?!.,:;\"'()\\[\\]{}]+", " ").replace('_', ' ').trim();
+        String[] parts = cleaned.split("\\s+");
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            String low = p.toLowerCase(Locale.ROOT);
+            if (low.isEmpty() || EN_QUESTION_STOPWORDS.contains(low) || isShortEnglishStopword(low)) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(p);
+        }
+        return sb.toString().trim();
+    }
+
+    static String singularizeEnglish(String lowerWord) {
+        if (lowerWord == null || lowerWord.length() < 5) {
+            return lowerWord == null ? "" : lowerWord;
+        }
+        if (lowerWord.endsWith("ies") && lowerWord.length() >= 6) {
+            return lowerWord.substring(0, lowerWord.length() - 3) + "y";
+        }
+        if (lowerWord.endsWith("s")
+                && !lowerWord.endsWith("ss")
+                && !lowerWord.endsWith("us")
+                && !lowerWord.endsWith("is")) {
+            return lowerWord.substring(0, lowerWord.length() - 1);
+        }
+        return lowerWord;
+    }
+
+    private static String buildLeadFirstExcerpt(
+            List<SectionPassage> passages, String lowerPageTitle, int budget) {
+        int startIdx = 0;
+        for (int i = 0; i < passages.size(); i++) {
+            SectionPassage p = passages.get(i);
+            if (boilerplatePenalty(p.lowerCombined) == 0.0 && p.body.length() >= 15) {
+                startIdx = i;
+                break;
+            }
+        }
+        SectionPassage first = passages.get(startIdx);
+        StringBuilder excerpt = new StringBuilder();
+        // Lead paragraph starts directly with its text (omit heading when it is empty or repeats pageTitle)
+        boolean includeFirstHeading = !first.heading.isEmpty()
+                && !first.heading.equalsIgnoreCase(lowerPageTitle)
+                && !stripSiteTitleSuffix(lowerPageTitle).equalsIgnoreCase(first.heading)
+                && !first.body.toLowerCase(Locale.ROOT).startsWith(first.heading.toLowerCase(Locale.ROOT));
+        appendPassageWithHeading(excerpt, first, lowerPageTitle, includeFirstHeading);
+
+        // Fill remaining budget cleanly with following non-boilerplate paragraphs in document order
+        for (int i = startIdx + 1; i < passages.size() && excerpt.length() < budget - 100; i++) {
+            SectionPassage next = passages.get(i);
+            if (boilerplatePenalty(next.lowerCombined) > 0.0 || next.body.length() < 20) {
+                continue;
+            }
+            String lowH = next.heading.toLowerCase(Locale.ROOT);
+            if (isNonOperationalHeading(lowH)) {
+                continue;
+            }
+            boolean includeHeading = !next.heading.isEmpty()
+                    && !next.heading.equalsIgnoreCase(passages.get(i - 1).heading);
+            StringBuilder piece = new StringBuilder();
+            appendPassageWithHeading(piece, next, lowerPageTitle, includeHeading);
+            if (excerpt.length() + 1 + piece.length() <= budget) {
+                excerpt.append('\n').append(piece);
+            } else {
+                int remaining = budget - excerpt.length() - 1;
+                if (remaining >= 100) {
+                    String trimmed = trimToBoundary(piece.toString(), remaining);
+                    if (!trimmed.isBlank()) {
+                        excerpt.append('\n').append(trimmed);
+                    }
+                }
+                break;
+            }
+        }
+        return trimToBoundary(excerpt.toString().trim(), budget);
+    }
+
+    private static boolean containsPhraseMatch(String text, String phrase) {
+        if (text == null || text.isBlank() || phrase == null || phrase.isBlank()) {
+            return false;
+        }
+        String cleanPhrase = phrase.trim();
+        if (containsCjk(cleanPhrase)) {
+            return text.contains(cleanPhrase);
+        }
+        // Normalize spaces/underscores/hyphens when checking multi-word English phrase boundaries
+        String normText = normalizeAsciiSeparators(text);
+        String normPhrase = normalizeAsciiSeparators(cleanPhrase);
+        if (normPhrase.length() <= 2) {
+            return false;
+        }
+        return containsExactAsciiWholeWord(normText, normPhrase);
+    }
+
+    private static String normalizeAsciiSeparators(String text) {
+        StringBuilder sb = new StringBuilder(text.length());
+        boolean prevSpace = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '_' || c == '-' || Character.isWhitespace(c)) {
+                if (!prevSpace) {
+                    sb.append(' ');
+                    prevSpace = true;
+                }
+            } else {
+                sb.append(Character.toLowerCase(c));
+                prevSpace = false;
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    private static boolean containsAllContentWords(String text, List<String> words) {
+        if (words.isEmpty()) {
+            return false;
+        }
+        for (String w : words) {
+            if (!containsContentWord(text, w)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean containsContentWord(String text, String word) {
+        return containsWholeWordIgnoreCase(text, word);
+    }
+
+    private static boolean containsExactAsciiWholeWord(String lowerText, String lowerWord) {
+        int wordLen = lowerWord.length();
+        int textLen = lowerText.length();
+        int idx = 0;
+        while ((idx = lowerText.indexOf(lowerWord, idx)) >= 0) {
+            boolean startOk = idx == 0 || !isAsciiAlnum(lowerText.charAt(idx - 1));
+            int end = idx + wordLen;
+            boolean endOk = end >= textLen || !isAsciiAlnum(lowerText.charAt(end));
+            if (startOk && endOk) {
+                return true;
+            }
+            idx += 1;
+        }
+        return false;
+    }
+
+    private static boolean isAsciiAlnum(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    }
+
+    private static boolean isShortEnglishStopword(String lower) {
+        return lower.length() <= 2 && isPureAscii(lower);
+    }
+
+    private static boolean isPureAscii(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) > 127) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Set<String> extractModNameWords(ExternalKnowledgeLookupDescriptor descriptor) {
+        if (descriptor == null) {
+            return Set.of();
+        }
+        Set<String> words = new LinkedHashSet<>();
+        addRawWords(descriptor.modId(), words);
+        addRawWords(descriptor.modName(), words);
+        words.remove("minecraft");
+        return words;
+    }
+
+    private static void addRawWords(String text, Set<String> out) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        String low = text.trim().toLowerCase(Locale.ROOT);
+        Matcher en = EN_TOKEN_PATTERN.matcher(low);
+        while (en.find()) {
+            String w = en.group();
+            if (w.length() >= 3) {
+                out.add(w);
+            }
+        }
+        Matcher cjk = CJK_RUN_PATTERN.matcher(low);
+        while (cjk.find()) {
+            out.add(cjk.group());
+        }
+    }
+
+    private static List<String> extractContentWordsForRelevance(
+            String rawText, Set<String> modNameWords, boolean stripQuestionWords) {
+        if (rawText == null || rawText.isBlank()) {
+            return List.of();
+        }
+        String cleaned = rawText.trim();
+        Set<String> out = new LinkedHashSet<>();
+
+        // 1. ASCII words >= 3 chars
+        String lower = cleaned.toLowerCase(Locale.ROOT);
+        Matcher en = EN_TOKEN_PATTERN.matcher(lower);
+        while (en.find()) {
+            String w = en.group();
+            if (w.length() <= 2) {
+                continue;
+            }
+            if (stripQuestionWords && EN_QUESTION_STOPWORDS.contains(w)) {
+                continue;
+            }
+            if (modNameWords.contains(w)) {
+                continue;
+            }
+            out.add(w);
+        }
+
+        // 2. CJK segments >= 2 chars (split around question/stop words if requested)
+        if (containsCjk(cleaned)) {
+            String cjkWorking = cleaned;
+            if (stripQuestionWords) {
+                for (String stop : sortedByLengthDesc(ZH_QUESTION_STOPWORDS)) {
+                    cjkWorking = cjkWorking.replace(stop, " ");
+                }
+                cjkWorking = cjkWorking.replaceAll("[吗呢啊吧呀的了在和与对把给让被]+", " ");
+            }
+            Matcher cjk = CJK_RUN_PATTERN.matcher(cjkWorking);
+            while (cjk.find()) {
+                String run = cjk.group();
+                if (stripQuestionWords && ZH_QUESTION_STOPWORDS.contains(run)) {
+                    continue;
+                }
+                if (modNameWords.contains(run)) {
+                    continue;
+                }
+                out.add(run);
+            }
+        }
+
+        // If excluding mod-name words left nothing on an item literally named after its mod, keep raw subject words
+        if (out.isEmpty() && !stripQuestionWords && !modNameWords.isEmpty()) {
+            return extractContentWordsForRelevance(rawText, Set.of(), false);
+        }
+        return List.copyOf(out);
+    }
+
+    private static boolean matchesAnyWordSet(String queryWord, Set<String> targetWords) {
+        if (targetWords.contains(queryWord)) {
+            return true;
+        }
+        if (containsCjk(queryWord)) {
+            for (String tw : targetWords) {
+                if (tw.contains(queryWord) || queryWord.contains(tw)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        String singular = singularizeEnglish(queryWord);
+        for (String tw : targetWords) {
+            if (tw.equals(singular) || singularizeEnglish(tw).equals(singular)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String stripSiteTitleSuffix(String title) {
+        if (title == null || title.isBlank()) {
+            return "";
+        }
+        String t = title.trim();
+        for (String sep : List.of(" - ", " – ", " — ", " | ")) {
+            int idx = t.indexOf(sep);
+            if (idx > 0) {
+                return t.substring(0, idx).trim();
+            }
+        }
+        return t;
+    }
+
+    private static List<String> sortedByLengthDesc(Set<String> words) {
+        List<String> list = new ArrayList<>(words);
+        list.sort((a, b) -> Integer.compare(b.length(), a.length()));
+        return list;
     }
 
     private record SectionPassage(String heading, String body, String lowerCombined, Set<String> tokens) {}
@@ -216,7 +835,8 @@ public final class PassageSelector {
     private record QueryProfile(
             Map<String, Double> termWeights,
             Set<String> exactPhrases,
-            Set<String> itemTerms) {
+            Set<String> itemTerms,
+            Set<String> focusTerms) {
 
         Set<String> allTerms() {
             return termWeights.keySet();
@@ -243,7 +863,6 @@ public final class PassageSelector {
                 continue;
             }
             if (currentParagraph.length() > 0) {
-                // Keep bullet lines clearly separated while merging wrapped prose lines
                 if (line.startsWith("- ") || line.startsWith("• ")) {
                     currentParagraph.append('\n').append(line);
                 } else {
@@ -273,7 +892,6 @@ public final class PassageSelector {
             return;
         }
 
-        // Split long multi-sentence paragraphs into bounded overlapping sentence windows
         String[] sentences = SENTENCE_SPLIT_PATTERN.split(text);
         if (sentences.length <= 1) {
             for (int start = 0; start < text.length(); start += WINDOW_TARGET_CHARS) {
@@ -295,7 +913,6 @@ public final class PassageSelector {
             if (window.length() > 0 && window.length() + sentence.length() + 1 > WINDOW_TARGET_CHARS) {
                 addPassage(out, heading, window.toString().trim());
                 window.setLength(0);
-                // Overlap previous short sentence for context continuity
                 String prev = sentences[i - 1].trim();
                 if (!prev.isEmpty() && prev.length() <= 140) {
                     window.append(prev).append(' ');
@@ -322,10 +939,23 @@ public final class PassageSelector {
     }
 
     private static QueryProfile buildQueryProfile(
-            String sanitizedQuery, ExternalKnowledgeLookupDescriptor descriptor) {
+            String sanitizedQuery, String pageTitle, ExternalKnowledgeLookupDescriptor descriptor) {
         Map<String, Double> weights = new LinkedHashMap<>();
         Set<String> exactPhrases = new LinkedHashSet<>();
         Set<String> itemTerms = new LinkedHashSet<>();
+        Set<String> focusTerms = new LinkedHashSet<>();
+
+        Set<String> titleAndSubjectWords = new LinkedHashSet<>();
+        Set<String> modNameWords = extractModNameWords(descriptor);
+        String baseTitle = stripSiteTitleSuffix(pageTitle);
+        if (!baseTitle.isEmpty()) {
+            titleAndSubjectWords.addAll(extractContentWordsForRelevance(baseTitle, modNameWords, false));
+        }
+        if (descriptor != null) {
+            titleAndSubjectWords.addAll(extractContentWordsForRelevance(descriptor.displayName(), modNameWords, false));
+            titleAndSubjectWords.addAll(extractContentWordsForRelevance(
+                    extractRegistryPathPhrase(descriptor.registryId()), modNameWords, false));
+        }
 
         String query = sanitizedQuery == null ? "" : sanitizedQuery.trim();
         if (!query.isEmpty()) {
@@ -333,36 +963,44 @@ public final class PassageSelector {
             if (lowQuery.length() >= 3 && lowQuery.length() <= 60) {
                 exactPhrases.add(lowQuery);
             }
-            for (String token : tokenize(lowQuery)) {
-                mergeWeight(weights, token, 1.5);
+            for (String cw : extractContentWordsForRelevance(query, modNameWords, true)) {
+                if (!titleAndSubjectWords.isEmpty() && !matchesAnyWordSet(cw, titleAndSubjectWords)) {
+                    focusTerms.add(cw);
+                }
             }
-            addBilingualConceptBridges(lowQuery, weights);
+            for (String token : tokenize(lowQuery)) {
+                double w = focusTerms.contains(token) ? 3.0 : 1.5;
+                mergeWeight(weights, token, w);
+            }
+            for (String ft : focusTerms) {
+                mergeWeight(weights, ft, 3.0);
+            }
         }
+
+        boolean hasFocus = !focusTerms.isEmpty();
+        double subjectWeight = hasFocus ? 1.4 : 2.2;
 
         if (descriptor != null) {
             String displayName = descriptor.displayName();
             if (!displayName.isBlank()) {
                 String lowDisplay = displayName.toLowerCase(Locale.ROOT);
-                if (lowDisplay.length() >= 2) {
+                if (lowDisplay.length() >= 2 && !hasFocus) {
                     exactPhrases.add(lowDisplay);
                 }
                 for (String token : tokenize(lowDisplay)) {
-                    mergeWeight(weights, token, 2.2);
+                    mergeWeight(weights, token, subjectWeight);
                     itemTerms.add(token);
                 }
-                addBilingualConceptBridges(lowDisplay, weights);
             }
 
             String registryId = descriptor.registryId();
             if (!registryId.isBlank()) {
-                int colon = registryId.indexOf(':');
-                String path = colon >= 0 ? registryId.substring(colon + 1) : registryId;
-                String pathPhrase = path.replace('_', ' ').replace('/', ' ').replace('-', ' ').trim();
-                if (pathPhrase.length() >= 3) {
+                String pathPhrase = extractRegistryPathPhrase(registryId).toLowerCase(Locale.ROOT);
+                if (pathPhrase.length() >= 3 && !hasFocus) {
                     exactPhrases.add(pathPhrase);
                 }
                 for (String token : tokenize(pathPhrase)) {
-                    mergeWeight(weights, token, 2.2);
+                    mergeWeight(weights, token, subjectWeight);
                     itemTerms.add(token);
                 }
             }
@@ -370,7 +1008,7 @@ public final class PassageSelector {
             String modName = descriptor.modName();
             if (!modName.isBlank() && !"minecraft".equalsIgnoreCase(modName)) {
                 for (String token : tokenize(modName.toLowerCase(Locale.ROOT))) {
-                    mergeWeight(weights, token, 0.8);
+                    mergeWeight(weights, token, 0.5);
                 }
             }
 
@@ -383,20 +1021,7 @@ public final class PassageSelector {
             }
         }
 
-        return new QueryProfile(weights, exactPhrases, itemTerms);
-    }
-
-    private static void addBilingualConceptBridges(String lowerText, Map<String, Double> weights) {
-        if (!containsCjk(lowerText)) {
-            return;
-        }
-        for (Map.Entry<String, List<String>> entry : GENERIC_ZH_TO_EN_CONCEPTS.entrySet()) {
-            if (lowerText.contains(entry.getKey())) {
-                for (String enTerm : entry.getValue()) {
-                    mergeWeight(weights, enTerm, 1.15);
-                }
-            }
-        }
+        return new QueryProfile(weights, exactPhrases, itemTerms, focusTerms);
     }
 
     private static void mergeWeight(Map<String, Double> map, String token, double weight) {
@@ -437,7 +1062,7 @@ public final class PassageSelector {
 
         // 1. Exact phrase match bonus
         for (String phrase : query.exactPhrases()) {
-            if (lowerHeading.contains(phrase)) {
+            if (!lowerHeading.isEmpty() && lowerHeading.contains(phrase)) {
                 score += 8.0;
             }
             if (lowerBody.contains(phrase)) {
@@ -460,13 +1085,12 @@ public final class PassageSelector {
                 if (query.itemTerms().contains(term)) {
                     itemMatches++;
                 }
-                if (!lowerHeading.isEmpty() && lowerHeading.contains(term)) {
-                    score += weight * 1.4;
+                if (!lowerHeading.isEmpty() && containsWholeWordOrCjk(lowerHeading, term)) {
+                    score += weight * 2.5;
                 }
             }
         }
 
-        // Reward matching multiple distinct query terms & item terms
         if (distinctMatches >= 2) {
             score += distinctMatches * 2.0;
         }
@@ -474,36 +1098,38 @@ public final class PassageSelector {
             score += itemMatches * 1.5;
         }
 
-        // 3. Gameplay mechanic keyword density bonus (capped so boilerplate cannot dominate)
-        int mechanicHits = 0;
-        for (String token : passage.tokens) {
-            if (MECHANIC_KEYWORDS.contains(token)) {
-                mechanicHits++;
-                if (mechanicHits >= 6) {
-                    break;
+        // 2b. Query-focus terms (terms differentiating the requested aspect from the article title/subject):
+        //     strongly reward matching section headings and body so "<title> usage" picks ## Usage
+        //     even if another section repeats "<title>" multiple times or ## Usage spans many paragraphs.
+        if (!query.focusTerms().isEmpty()) {
+            int focusHeadingHits = 0;
+            int focusBodyHits = 0;
+            for (String ft : query.focusTerms()) {
+                if (!lowerHeading.isEmpty() && containsWholeWordIgnoreCase(lowerHeading, ft)) {
+                    focusHeadingHits++;
+                }
+                if (containsWholeWordIgnoreCase(lowerBody, ft)
+                        || matchesToken(passage.tokens, lowerBody, ft)) {
+                    focusBodyHits++;
                 }
             }
+            if (focusHeadingHits > 0) {
+                score += 12.0 + (focusHeadingHits - 1) * 4.0;
+            }
+            if (focusBodyHits > 0) {
+                score += 4.5 * focusBodyHits;
+            }
         }
-        score += mechanicHits * 0.65;
 
-        // 4. Informative section heading bonus
-        if (lowerHeading.contains("usage") || lowerHeading.contains("mechanic")
-                || lowerHeading.contains("power") || lowerHeading.contains("config")
-                || lowerHeading.contains("gui") || lowerHeading.contains("how to")
-                || lowerHeading.contains("overview") || lowerHeading.contains("用法")
-                || lowerHeading.contains("机制") || lowerHeading.contains("使用")) {
-            score += 1.6;
+        // 3. Strictly generic page-structure heading signals (no mod/domain/mechanic bias)
+        if (isGenericInformativeHeading(lowerHeading)) {
+            score += 1.4;
         }
-        if (lowerHeading.contains("history") || lowerHeading.contains("changelog")
-                || lowerHeading.contains("trivia") || lowerHeading.contains("gallery")
-                || lowerHeading.contains("references") || lowerHeading.contains("external links")
-                || lowerHeading.contains("see also") || lowerHeading.contains("license")
-                || lowerHeading.contains("历史") || lowerHeading.contains("画廊")
-                || lowerHeading.contains("冷知识") || lowerHeading.contains("参见")) {
+        if (isNonOperationalHeading(lowerHeading)) {
             score -= 4.5;
         }
 
-        // 5. Length hygiene: prefer substantive passages over tiny fragments
+        // 4. Length hygiene: prefer substantive paragraphs over tiny fragments
         int len = passage.body.length();
         if (len < 25) {
             score -= 4.0;
@@ -513,15 +1139,63 @@ public final class PassageSelector {
             score += 1.0;
         }
 
-        // 6. Boilerplate / navigation / copyright penalty
+        // 5. Boilerplate / navigation / copyright penalty
         score -= boilerplatePenalty(passage.lowerCombined);
 
-        // 7. Gentle lead tie-breaker for early substantive sections
-        if (totalPassages > 1) {
+        // 6. Lead-paragraph structural preference
+        if (index == 0 && passage.heading.isEmpty() && len >= 40) {
+            score += 1.2;
+        } else if (totalPassages > 1) {
             score += 0.35 * (1.0 - ((double) index / totalPassages));
         }
 
         return score;
+    }
+
+    private static boolean containsWholeWordOrCjk(String lowerText, String lowerTerm) {
+        if (containsCjk(lowerTerm)) {
+            return lowerText.contains(lowerTerm);
+        }
+        return containsExactAsciiWholeWord(lowerText, lowerTerm);
+    }
+
+    private static boolean isGenericInformativeHeading(String lowerHeading) {
+        return lowerHeading.contains("usage")
+                || lowerHeading.contains("overview")
+                || lowerHeading.contains("obtaining")
+                || lowerHeading.contains("mechanics")
+                || lowerHeading.contains("behavior")
+                || lowerHeading.contains("behaviour")
+                || lowerHeading.contains("description")
+                || lowerHeading.contains("features")
+                || lowerHeading.contains("getting started")
+                || lowerHeading.contains("introduction")
+                || lowerHeading.contains("how to")
+                || lowerHeading.contains("用法")
+                || lowerHeading.contains("使用")
+                || lowerHeading.contains("概述")
+                || lowerHeading.contains("获取")
+                || lowerHeading.contains("机制")
+                || lowerHeading.contains("简介")
+                || lowerHeading.contains("介绍");
+    }
+
+    private static boolean isNonOperationalHeading(String lowerHeading) {
+        return lowerHeading.contains("history")
+                || lowerHeading.contains("changelog")
+                || lowerHeading.contains("trivia")
+                || lowerHeading.contains("gallery")
+                || lowerHeading.contains("references")
+                || lowerHeading.contains("external links")
+                || lowerHeading.contains("see also")
+                || lowerHeading.contains("license")
+                || lowerHeading.contains("contributing")
+                || lowerHeading.contains("历史")
+                || lowerHeading.contains("更新日志")
+                || lowerHeading.contains("画廊")
+                || lowerHeading.contains("冷知识")
+                || lowerHeading.contains("参见")
+                || lowerHeading.contains("参考");
     }
 
     private static double boilerplatePenalty(String lowerText) {
@@ -531,7 +1205,6 @@ public final class PassageSelector {
                 penalty += 6.0;
             }
         }
-        // Penalize link-farm / menu-like lines full of pipe separators
         int pipes = 0;
         for (int i = 0; i < lowerText.length(); i++) {
             if (lowerText.charAt(i) == '|') {
@@ -546,7 +1219,6 @@ public final class PassageSelector {
 
     private static SectionPassage findBestCompanion(
             ScoredPassage best, List<SectionPassage> allPassages, List<ScoredPassage> sorted) {
-        // First prefer immediate next paragraph in the same section if it is clean and non-trivial
         int nextIdx = best.index + 1;
         if (nextIdx < allPassages.size()) {
             SectionPassage next = allPassages.get(nextIdx);
@@ -556,7 +1228,6 @@ public final class PassageSelector {
                 return next;
             }
         }
-        // Otherwise pick the 2nd highest scoring passage if positively scored and non-boilerplate
         for (int i = 1; i < sorted.size(); i++) {
             ScoredPassage cand = sorted.get(i);
             if (cand.score > 1.5
@@ -572,16 +1243,15 @@ public final class PassageSelector {
             StringBuilder sb, SectionPassage passage, String lowerPageTitle, boolean includeHeading) {
         if (includeHeading && !passage.heading.isEmpty()) {
             String lowH = passage.heading.toLowerCase(Locale.ROOT);
-            if (!lowH.equals(lowerPageTitle) && !passage.body.toLowerCase(Locale.ROOT).startsWith(lowH)) {
+            if (!lowH.equals(lowerPageTitle)
+                    && !stripSiteTitleSuffix(lowerPageTitle).equals(lowH)
+                    && !passage.body.toLowerCase(Locale.ROOT).startsWith(lowH)) {
                 sb.append(passage.heading).append(": ");
             }
         }
         sb.append(passage.body);
     }
 
-    /**
-     * Trims text cleanly to {@code <= maxChars} at sentence or word boundaries.
-     */
     static String trimToBoundary(String text, int maxChars) {
         if (text == null || text.isBlank()) {
             return "";
@@ -594,10 +1264,9 @@ public final class PassageSelector {
             return trimmed.substring(0, maxChars);
         }
 
-        int hardLimit = maxChars - 3; // reserve room for "..."
+        int hardLimit = maxChars - 3;
         int minAcceptable = (int) (hardLimit * 0.62);
 
-        // 1. Try sentence boundary within [minAcceptable, maxChars]
         int bestSentenceEnd = -1;
         for (int i = Math.min(trimmed.length() - 1, maxChars - 1); i >= minAcceptable; i--) {
             char c = trimmed.charAt(i);
@@ -615,7 +1284,6 @@ public final class PassageSelector {
             return trimmed.substring(0, bestSentenceEnd).trim();
         }
 
-        // 2. Try whitespace / punctuation word boundary within [minAcceptable, hardLimit]
         int bestWordEnd = -1;
         for (int i = hardLimit; i >= minAcceptable; i--) {
             char c = trimmed.charAt(i);
@@ -628,7 +1296,6 @@ public final class PassageSelector {
             return trimmed.substring(0, bestWordEnd).trim() + "...";
         }
 
-        // 3. CJK or unbroken token fallback
         return trimmed.substring(0, hardLimit).trim() + "...";
     }
 
@@ -641,10 +1308,10 @@ public final class PassageSelector {
         Matcher en = EN_TOKEN_PATTERN.matcher(lowerText);
         while (en.find()) {
             String word = en.group();
-            if (!EN_STOPWORDS.contains(word)) {
+            if (!EN_QUESTION_STOPWORDS.contains(word)) {
                 tokens.add(word);
                 String stem = lightStem(word);
-                if (!stem.equals(word) && stem.length() >= 3 && !EN_STOPWORDS.contains(stem)) {
+                if (!stem.equals(word) && stem.length() >= 3 && !EN_QUESTION_STOPWORDS.contains(stem)) {
                     tokens.add(stem);
                 }
             }
@@ -653,20 +1320,19 @@ public final class PassageSelector {
         Matcher cjk = CJK_RUN_PATTERN.matcher(lowerText);
         while (cjk.find()) {
             String run = cjk.group();
-            if (run.length() <= 6 && !ZH_STOPWORDS.contains(run)) {
+            if (run.length() <= 6 && !ZH_QUESTION_STOPWORDS.contains(run)) {
                 tokens.add(run);
             }
-            // Add overlapping CJK bi-grams and tri-grams
             for (int i = 0; i + 2 <= run.length(); i++) {
                 String bi = run.substring(i, i + 2);
-                if (!ZH_STOPWORDS.contains(bi)) {
+                if (!ZH_QUESTION_STOPWORDS.contains(bi)) {
                     tokens.add(bi);
                 }
             }
             if (run.length() >= 3 && run.length() <= 12) {
                 for (int i = 0; i + 3 <= run.length(); i++) {
                     String tri = run.substring(i, i + 3);
-                    if (!ZH_STOPWORDS.contains(tri)) {
+                    if (!ZH_QUESTION_STOPWORDS.contains(tri)) {
                         tokens.add(tri);
                     }
                 }
@@ -740,37 +1406,27 @@ public final class PassageSelector {
         return false;
     }
 
-    private static Map<String, List<String>> buildGenericConceptBridge() {
-        Map<String, List<String>> map = new LinkedHashMap<>();
-        map.put("通电", List.of("power", "energy", "fe", "rf", "cable"));
-        map.put("供电", List.of("power", "energy", "fe", "rf", "generator"));
-        map.put("电力", List.of("power", "energy", "fe", "rf"));
-        map.put("能量", List.of("energy", "power", "fe", "rf"));
-        map.put("发电", List.of("generator", "power", "energy", "fuel"));
-        map.put("侧面", List.of("side", "config", "configure", "eject", "input", "output"));
-        map.put("配置", List.of("config", "configure", "side", "gui", "slot"));
-        map.put("槽位", List.of("slot", "gui", "input", "output", "extra"));
-        map.put("输入", List.of("input", "slot", "side", "pipe"));
-        map.put("输出", List.of("output", "eject", "side", "slot"));
-        map.put("自动", List.of("auto", "automate", "automation", "eject", "hopper", "pipe"));
-        map.put("红石", List.of("redstone", "signal", "comparator", "mode"));
-        map.put("减法", List.of("subtract", "subtractor", "mode", "signal"));
-        map.put("比较", List.of("compare", "comparator", "signal"));
-        map.put("合成", List.of("craft", "crafting", "recipe"));
-        map.put("配方", List.of("recipe", "craft", "crafting", "ingredient"));
-        map.put("灌注", List.of("infuse", "infusion", "infuser", "chemical", "extra"));
-        map.put("升级", List.of("upgrade", "upgrades", "speed", "energy", "tier"));
-        map.put("多方块", List.of("multiblock", "structure", "casing", "port"));
-        map.put("应力", List.of("stress", "su", "rpm", "rotation", "kinetic"));
-        map.put("转速", List.of("rpm", "speed", "rotation", "kinetic"));
-        map.put("频道", List.of("channel", "channels", "controller", "cable", "network"));
-        map.put("流体", List.of("fluid", "liquid", "tank", "pipe", "mb"));
-        map.put("气体", List.of("gas", "chemical", "tank", "tube"));
-        map.put("用法", List.of("usage", "use", "operate", "mechanic"));
-        map.put("使用", List.of("usage", "use", "operate", "gui"));
-        map.put("机制", List.of("mechanic", "mechanics", "behavior"));
-        map.put("附魔", List.of("enchant", "enchantment"));
-        map.put("村民", List.of("villager", "trade", "job"));
-        return Map.copyOf(map);
+    private static List<String> splitNonEmptyPath(String path) {
+        List<String> out = new ArrayList<>();
+        if (path == null || path.isBlank()) {
+            return out;
+        }
+        for (String seg : path.split("/")) {
+            if (!seg.isEmpty()) {
+                out.add(seg);
+            }
+        }
+        return out;
+    }
+
+    private static String decodePathSafe(String rawPath) {
+        if (rawPath == null || rawPath.isEmpty()) {
+            return "";
+        }
+        try {
+            return URLDecoder.decode(rawPath, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ex) {
+            return rawPath;
+        }
     }
 }

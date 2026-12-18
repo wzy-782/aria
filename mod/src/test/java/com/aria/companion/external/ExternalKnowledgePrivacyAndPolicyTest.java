@@ -38,6 +38,9 @@ class ExternalKnowledgePrivacyAndPolicyTest {
             "coords: 100, 64, -250",
             "我的基地 坐标 120 64 -300 怎么发电",
             "at 120 64 -300 mekanism",
+            "my base is 1200 64 350",
+            "XYZ: 120.500 / 64.00000 / -30.500",
+            "120.500 / 64.00000 / -30.500",
             // UUIDs
             "player 550e8400-e29b-41d4-a716-446655440000 guide",
             "id 550e8400e29b41d4a716446655440000 help",
@@ -118,8 +121,8 @@ class ExternalKnowledgePrivacyAndPolicyTest {
     }
 
     @Test
-    void privacyGuardAllowsBenignModQueriesAndFourPartVersionsInVersionFields() {
-        OutboundPrivacyGuard guard = new OutboundPrivacyGuard(() -> List.of("Alice"));
+    void privacyGuardAllowsBenignModQueriesCompoundVersionsThousandsNumbersAndPublicFieldPlayerCollision() {
+        OutboundPrivacyGuard guard = new OutboundPrivacyGuard(() -> List.of("Alice", "Miner"));
 
         for (String benign : List.of(
                 "Basic Energy Cube",
@@ -127,21 +130,32 @@ class ExternalKnowledgePrivacyAndPolicyTest {
                 "Mekanism 10.7.19",
                 "ChronoWeave temporal loom FE power",
                 "redstone comparator subtract mode",
-                "红石比较器 减法模式")) {
+                "红石比较器 减法模式",
+                "4,000,000 FE storage",
+                "1,234,567 RF capacity")) {
             RetrievalRequest req = new RetrievalRequest(
-                    OperationKind.SEARCH_GAMEPLAY_KNOWLEDGE, benign, null, "10.7.19.65", "1.21.1", 2);
+                    OperationKind.SEARCH_GAMEPLAY_KNOWLEDGE, benign, null, "1.21.1-10.7.19.65", "1.21.1", 2);
             Optional<String> violation = guard.findViolation(req);
             assertTrue(violation.isEmpty(), "Benign query '" + benign + "' falsely flagged as: " + violation);
         }
 
-        // Exact 4-part mod version in descriptor.modVersion() & installedModVersionHint() is allowed
+        // E2: Compound mod version string like 1.21.1-10.7.19.65 in version fields is allowed
         ExternalKnowledgeLookupDescriptor fourPartDesc = new ExternalKnowledgeLookupDescriptor(
-                "BLOCK", "mekanism:basic_energy_cube", "mekanism", "Basic Energy Cube", "",
-                "mekanism", "Mekanism", "10.7.19.65", "1.21.1", "neoforge",
-                List.of("https://wiki.aidancbrady.com/wiki/Energy_Cube"), "CONFIRMED");
+                "BLOCK", "mekanism:digital_miner", "mekanism", "Digital Miner", "",
+                "mekanism", "Mekanism", "1.21.1-10.7.19.65", "1.21.1", "neoforge",
+                List.of("https://wiki.aidancbrady.com/wiki/Digital_Miner"), "CONFIRMED");
+        // E1: Known player named "Miner" does NOT block querying "Digital Miner" (part of displayName / registryId path!)
         RetrievalRequest descReq = new RetrievalRequest(
-                OperationKind.LOOKUP_MOD_DOCUMENTATION, "Basic Energy Cube", fourPartDesc, "10.7.19.65", "1.21.1", 2);
-        assertTrue(guard.findViolation(descReq).isEmpty(), "4-part mod version in version fields must be allowed");
+                OperationKind.LOOKUP_MOD_DOCUMENTATION, "How do I power the Digital Miner?", fourPartDesc,
+                "1.21.1-10.7.19.65", "1.21.1", 2);
+        assertTrue(guard.findViolation(descReq).isEmpty(),
+                "Compound version in version fields and player-name collision with public displayName must be allowed");
+
+        // E1: Non-public known player name ("Alice") is STILL blocked on the exact same descriptor!
+        RetrievalRequest aliceReq = new RetrievalRequest(
+                OperationKind.LOOKUP_MOD_DOCUMENTATION, "Alice asked how to power the Digital Miner", fourPartDesc,
+                "1.21.1-10.7.19.65", "1.21.1", 2);
+        assertEquals(Optional.of("player_name"), guard.findViolation(aliceReq));
 
         // Finding #6 regression: IPv4 inside URL host OR malformed URL text is caught as ip_address
         ExternalKnowledgeLookupDescriptor ipUrlDesc = new ExternalKnowledgeLookupDescriptor(
@@ -206,6 +220,37 @@ class ExternalKnowledgePrivacyAndPolicyTest {
                 () -> tempDir.resolve("nonexistent.json"), k -> null, k -> null);
         assertEquals(ExternalKnowledgeSettings.DEFAULT_ENABLED, defaults.isEffectivelyEnabled());
         assertFalse(Files.exists(tempDir.resolve("nonexistent.json")));
+
+        // 5. P3: Unrecognized non-blank sysprop/env value ("disabled") fails closed (OFF)
+        ExternalKnowledgeSettings sysPropDisabled = new ExternalKnowledgeSettings(
+                () -> cfg,
+                k -> ExternalKnowledgeSettings.SYS_PROP_ENABLED.equals(k) ? "disabled" : null,
+                k -> null);
+        assertFalse(sysPropDisabled.isEffectivelyEnabled());
+        assertTrue(sysPropDisabled.isOverriddenByEnvironmentOrProperty());
+
+        ExternalKnowledgeSettings envDisabled = new ExternalKnowledgeSettings(
+                () -> cfg,
+                k -> null,
+                k -> ExternalKnowledgeSettings.ENV_VAR_ENABLED.equals(k) ? "disabled" : null);
+        assertFalse(envDisabled.isEffectivelyEnabled());
+        assertTrue(envDisabled.isOverriddenByEnvironmentOrProperty());
+
+        // 6. P3: Non-boolean JSON "enabled" ("false", "disabled", number) fails closed (OFF)
+        Path strFalseCfg = tempDir.resolve("str-false.json");
+        Files.writeString(strFalseCfg, "{\"enabled\": \"false\"}\n");
+        assertFalse(new ExternalKnowledgeSettings(() -> strFalseCfg, k -> null, k -> null).isEffectivelyEnabled());
+
+        Path strDisabledCfg = tempDir.resolve("str-disabled.json");
+        Files.writeString(strDisabledCfg, "{\"enabled\": \"disabled\"}\n");
+        assertFalse(new ExternalKnowledgeSettings(() -> strDisabledCfg, k -> null, k -> null).isEffectivelyEnabled());
+
+        // Syntactically invalid JSON still falls back to DEFAULT_ENABLED
+        Path invalidJsonCfg = tempDir.resolve("invalid.json");
+        Files.writeString(invalidJsonCfg, "{not valid json");
+        assertEquals(
+                ExternalKnowledgeSettings.DEFAULT_ENABLED,
+                new ExternalKnowledgeSettings(() -> invalidJsonCfg, k -> null, k -> null).isEffectivelyEnabled());
     }
 
     @Test

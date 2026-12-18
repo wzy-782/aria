@@ -249,8 +249,8 @@ public final class ExternalKnowledgeSettings {
             case "true", "1", "yes", "on" -> Boolean.TRUE;
             case "false", "0", "no", "off" -> Boolean.FALSE;
             default -> {
-                LOGGER.warn("Ignoring unrecognized boolean flag for {}; expected true/false.", sourceName);
-                yield null;
+                LOGGER.warn("Unrecognized boolean flag for {}; failing closed (disabled).", sourceName);
+                yield Boolean.FALSE;
             }
         };
     }
@@ -266,7 +266,7 @@ public final class ExternalKnowledgeSettings {
             }
             JsonElement parsed = JsonParser.parseString(raw);
             if (!parsed.isJsonObject()) {
-                LOGGER.warn("Ignoring non-object external knowledge config at {}; using default.", file);
+                LOGGER.warn("Ignoring non-object external knowledge config {}; using default.", CONFIG_FILE_NAME);
                 return null;
             }
             JsonObject obj = parsed.getAsJsonObject();
@@ -275,13 +275,13 @@ public final class ExternalKnowledgeSettings {
             }
             JsonElement el = obj.get(FIELD_ENABLED);
             if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isBoolean()) {
-                LOGGER.warn("Ignoring non-boolean '{}' field in {}; using default.", FIELD_ENABLED, file);
-                return null;
+                LOGGER.warn("Non-boolean '{}' field in {}; failing closed (disabled).", FIELD_ENABLED, CONFIG_FILE_NAME);
+                return Boolean.FALSE;
             }
             return el.getAsBoolean();
         } catch (IOException | JsonParseException | IllegalStateException ex) {
-            LOGGER.warn("Failed to read external knowledge config from {}; using default ({}).",
-                    file, ex.getClass().getSimpleName());
+            LOGGER.warn("Failed to read external knowledge config {}; using default ({}).",
+                    CONFIG_FILE_NAME, ex.getClass().getSimpleName());
             return null;
         }
     }
@@ -312,8 +312,8 @@ public final class ExternalKnowledgeSettings {
             }
             tmpFile = null;
         } catch (IOException ex) {
-            LOGGER.warn("Failed to persist external knowledge config to {} ({}).",
-                    file, ex.getClass().getSimpleName());
+            LOGGER.warn("Failed to persist external knowledge config {} ({}).",
+                    CONFIG_FILE_NAME, ex.getClass().getSimpleName());
         } finally {
             if (tmpFile != null) {
                 try {

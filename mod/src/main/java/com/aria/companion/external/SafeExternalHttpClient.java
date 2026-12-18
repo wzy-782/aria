@@ -4,9 +4,11 @@ import com.aria.companion.external.ExternalHttpTransport.FailureKind;
 import com.aria.companion.external.ExternalHttpTransport.TransportFailureException;
 import com.aria.companion.external.ExternalHttpTransport.TransportResponse;
 import com.aria.companion.external.FetchOutcome.Status;
+import com.aria.companion.external.UrlSecurityPolicy.PreValidationOutcome;
 import com.aria.companion.external.UrlSecurityPolicy.ValidatedTarget;
 import com.aria.companion.external.UrlSecurityPolicy.ValidationOutcome;
 import com.aria.companion.protocol.CancellationToken;
+import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
@@ -25,9 +27,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,13 +54,14 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
     public static final String USER_AGENT =
             "wzy-782/aria-companion/0.1.0 (Minecraft 1.21.1 NeoForge; https://github.com/wzy-782/aria)";
 
+    public static final int MAX_SINGLE_REQUEST_MS = 3_000;
+
     private static final long DEFAULT_MIN_HOST_INTERVAL_MS = 250L;
-    private static final int DEFAULT_CONNECT_TIMEOUT_MS = 3_000;
-    private static final int DEFAULT_READ_TIMEOUT_MS = 6_000;
     private static final long MIN_RETRY_AFTER_SECONDS = 5L;
-    private static final long MAX_RETRY_AFTER_SECONDS = 300L;
+    private static final long MAX_RETRY_AFTER_SECONDS = 3_600L;
     private static final long DEFAULT_RETRY_AFTER_SECONDS = 60L;
     private static final long BOT_CHALLENGE_COOLDOWN_MS = 120_000L;
+    private static final int MAX_HOST_STATE_ENTRIES = 256;
     private static final String DEFAULT_ACCEPT =
             "application/json, text/html, text/markdown, text/plain;q=0.8";
 
@@ -85,7 +93,7 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
 
     private static final class HostPaceState {
         long lastClockMs = Long.MIN_VALUE;
-        long lastMonoNs = 0L;
+        volatile long lastMonoNs = System.nanoTime();
     }
 
     private final ExternalHttpTransport transport;
@@ -93,8 +101,10 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
     private final ExternalCacheStore cacheStore;
     private final Clock clock;
     private final long minHostIntervalMs;
-    private final ConcurrentHashMap<String, CooldownEntry> hostCooldowns = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, HostPaceState> hostPaceStates = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CooldownEntry> hostCooldowns;
+    private final ConcurrentHashMap<String, HostPaceState> hostPaceStates;
+    private final int maxHttpRequests;
+    private final AtomicInteger executedRequestCount;
 
     /**
      * Constructs a safe external HTTP client with zero I/O.
@@ -105,11 +115,37 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
             ExternalCacheStore cacheStore,
             Clock clock,
             long minHostIntervalMs) {
+        this(
+                transport,
+                dnsResolver,
+                cacheStore,
+                clock,
+                minHostIntervalMs,
+                new ConcurrentHashMap<>(),
+                new ConcurrentHashMap<>(),
+                Integer.MAX_VALUE,
+                new AtomicInteger(0));
+    }
+
+    private SafeExternalHttpClient(
+            ExternalHttpTransport transport,
+            DnsResolver dnsResolver,
+            ExternalCacheStore cacheStore,
+            Clock clock,
+            long minHostIntervalMs,
+            ConcurrentHashMap<String, CooldownEntry> hostCooldowns,
+            ConcurrentHashMap<String, HostPaceState> hostPaceStates,
+            int maxHttpRequests,
+            AtomicInteger executedRequestCount) {
         this.transport = Objects.requireNonNull(transport, "transport");
         this.dnsResolver = dnsResolver == null ? DnsResolver.SYSTEM : dnsResolver;
         this.cacheStore = cacheStore;
         this.clock = clock == null ? Clock.systemUTC() : clock;
         this.minHostIntervalMs = Math.max(0L, minHostIntervalMs);
+        this.hostCooldowns = hostCooldowns;
+        this.hostPaceStates = hostPaceStates;
+        this.maxHttpRequests = Math.max(0, maxHttpRequests);
+        this.executedRequestCount = executedRequestCount;
     }
 
     /**
@@ -123,6 +159,25 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
                 cacheStore,
                 Clock.systemUTC(),
                 DEFAULT_MIN_HOST_INTERVAL_MS);
+    }
+
+    @Override
+    public ExternalFetchClient withRequestBudget(int maxHttpRequests) {
+        return new SafeExternalHttpClient(
+                this.transport,
+                this.dnsResolver,
+                this.cacheStore,
+                this.clock,
+                this.minHostIntervalMs,
+                this.hostCooldowns,
+                this.hostPaceStates,
+                Math.max(0, maxHttpRequests),
+                new AtomicInteger(0));
+    }
+
+    @Override
+    public int requestCount() {
+        return executedRequestCount.get();
     }
 
     @Override
@@ -157,15 +212,12 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
                 return FetchOutcome.failure(Status.TIMEOUT, "deadline_exceeded");
             }
 
-            ValidationOutcome validation = UrlSecurityPolicy.validateAndResolve(currentUrl, dnsResolver);
-            if (!validation.allowed() || validation.target() == null) {
-                Status failureStatus = isDnsResolutionFailure(validation.reason())
-                        ? Status.OFFLINE_OR_IO
-                        : Status.BLOCKED_POLICY;
-                return FetchOutcome.failure(failureStatus, 0, safeUriOrNull(currentUrl), validation.reason());
+            TargetResolution resolution = resolveTargetBounded(currentUrl, deadlineEpochMs, token);
+            if (resolution.failure() != null) {
+                return resolution.failure();
             }
 
-            ValidatedTarget target = validation.target();
+            ValidatedTarget target = resolution.target();
             String host = target.normalizedHost();
 
             CooldownEntry cooldown = activeCooldown(host);
@@ -180,6 +232,10 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
                 }
             }
 
+            if (isRequestBudgetExhausted()) {
+                return FetchOutcome.failure(Status.REQUEST_BUDGET_EXCEEDED, 0, target.uri(), "request_budget_exceeded");
+            }
+
             FetchOutcome paceFailure = awaitHostInterval(host, target.uri(), deadlineEpochMs, token);
             if (paceFailure != null) {
                 return paceFailure;
@@ -189,9 +245,11 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
             if (remainingMs <= 0L) {
                 return FetchOutcome.failure(Status.TIMEOUT, 0, target.uri(), "deadline_exceeded");
             }
-            int connectTimeoutMs = (int) Math.min(DEFAULT_CONNECT_TIMEOUT_MS, remainingMs);
-            int readTimeoutMs = (int) Math.min(DEFAULT_READ_TIMEOUT_MS, remainingMs);
+            if (!tryConsumeRequestBudget()) {
+                return FetchOutcome.failure(Status.REQUEST_BUDGET_EXCEEDED, 0, target.uri(), "request_budget_exceeded");
+            }
 
+            int singleRequestTimeoutMs = (int) Math.min(MAX_SINGLE_REQUEST_MS, remainingMs);
             Map<String, String> headers = buildSafeHeaders(acceptHeader);
             TransportResponse response;
             try {
@@ -199,9 +257,11 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
                         target.uri(),
                         target.pinnedAddress(),
                         headers,
-                        connectTimeoutMs,
-                        readTimeoutMs,
+                        singleRequestTimeoutMs,
+                        singleRequestTimeoutMs,
                         UrlSecurityPolicy.MAX_RESPONSE_BYTES,
+                        UrlSecurityPolicy.MAX_TEXT_RESPONSE_BYTES,
+                        true,
                         token);
             } catch (TransportFailureException ex) {
                 return mapTransportFailure(ex, target.uri());
@@ -234,11 +294,10 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
                 continue;
             }
 
-            if (status == 429) {
-                long cooldownSec = parseRetryAfterSeconds(
-                        firstHeaderValue(response.headers(), "retry-after"), clock.instant());
+            if (status == 429 || (status == 403 && isZeroRateLimitRemaining(response.headers()))) {
+                long cooldownSec = computeRateLimitCooldownSeconds(response.headers(), clock.instant());
                 recordCooldown(host, cooldownSec * 1000L, CooldownKind.RATE_LIMITED);
-                LOGGER.debug("External host {} rate-limited (429), cooldown={}s", host, cooldownSec);
+                LOGGER.debug("External host {} rate-limited ({}), cooldown={}s", host, status, cooldownSec);
                 return FetchOutcome.failure(
                         Status.RATE_LIMITED, status, target.uri(), "rate_limited:cooldown_" + cooldownSec + "s");
             }
@@ -250,17 +309,23 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
                         Status.BLOCKED_BOT_CHALLENGE, status, target.uri(), "bot_challenge_detected");
             }
 
+            if (status == 503) {
+                String retryAfter = firstHeaderValue(response.headers(), "retry-after");
+                if (!retryAfter.isEmpty()) {
+                    long cooldownSec = parseRetryAfterSeconds(retryAfter, clock.instant());
+                    recordCooldown(host, cooldownSec * 1000L, CooldownKind.RATE_LIMITED);
+                    LOGGER.debug("External host {} unavailable (503 Retry-After), cooldown={}s", host, cooldownSec);
+                    return FetchOutcome.failure(
+                            Status.RATE_LIMITED, status, target.uri(), "rate_limited:cooldown_" + cooldownSec + "s");
+                }
+            }
+
             if (status == 404 || status == 410) {
                 return FetchOutcome.failure(Status.NOT_FOUND, status, target.uri(), "http_" + status);
             }
 
             if (status < 200 || status >= 300) {
                 return FetchOutcome.failure(Status.HTTP_ERROR, status, target.uri(), "http_" + status);
-            }
-
-            if (response.body().length > UrlSecurityPolicy.MAX_RESPONSE_BYTES) {
-                return FetchOutcome.failure(
-                        Status.BODY_TOO_LARGE, status, target.uri(), "response_body_exceeds_limit");
             }
 
             String rawContentType = firstHeaderValue(response.headers(), "content-type");
@@ -273,8 +338,20 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
                         mediaType.isEmpty() ? "missing_content_type" : "bad_content_type:" + mediaType);
             }
 
+            byte[] rawBody = response.body();
             Charset charset = extractCharset(rawContentType);
-            String bodyText = new String(response.body(), charset);
+            String bodyText;
+            if (UrlSecurityPolicy.isTruncatableTextContentType(mediaType)) {
+                int cappedLen = Math.min(rawBody.length, UrlSecurityPolicy.MAX_TEXT_RESPONSE_BYTES);
+                int safeLen = trimIncompleteTrailingSequence(rawBody, cappedLen, charset);
+                bodyText = new String(rawBody, 0, safeLen, charset);
+            } else {
+                if (rawBody.length > UrlSecurityPolicy.MAX_RESPONSE_BYTES) {
+                    return FetchOutcome.failure(
+                            Status.BODY_TOO_LARGE, status, target.uri(), "response_body_exceeds_limit");
+                }
+                bodyText = new String(rawBody, charset);
+            }
             return FetchOutcome.ok(status, target.uri(), mediaType, bodyText, response.headers());
         }
     }
@@ -344,6 +421,13 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
                 return new RobotsFetchOutcome(null, cooldownOutcome(cooldown, currentTarget.uri()));
             }
 
+            if (isRequestBudgetExhausted()) {
+                return new RobotsFetchOutcome(
+                        null,
+                        FetchOutcome.failure(
+                                Status.REQUEST_BUDGET_EXCEEDED, 0, currentTarget.uri(), "request_budget_exceeded"));
+            }
+
             FetchOutcome paceFailure = awaitHostInterval(currentHost, currentTarget.uri(), deadlineEpochMs, token);
             if (paceFailure != null) {
                 return new RobotsFetchOutcome(null, paceFailure);
@@ -354,18 +438,25 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
                 return new RobotsFetchOutcome(
                         null, FetchOutcome.failure(Status.TIMEOUT, 0, currentTarget.uri(), "deadline_exceeded"));
             }
-            int connectTimeoutMs = (int) Math.min(DEFAULT_CONNECT_TIMEOUT_MS, remainingMs);
-            int readTimeoutMs = (int) Math.min(DEFAULT_READ_TIMEOUT_MS, remainingMs);
+            if (!tryConsumeRequestBudget()) {
+                return new RobotsFetchOutcome(
+                        null,
+                        FetchOutcome.failure(
+                                Status.REQUEST_BUDGET_EXCEEDED, 0, currentTarget.uri(), "request_budget_exceeded"));
+            }
 
+            int singleRequestTimeoutMs = (int) Math.min(MAX_SINGLE_REQUEST_MS, remainingMs);
             TransportResponse response;
             try {
                 response = transport.executeGet(
                         currentTarget.uri(),
                         currentTarget.pinnedAddress(),
                         buildSafeHeaders("text/plain, */*;q=0.1"),
-                        connectTimeoutMs,
-                        readTimeoutMs,
+                        singleRequestTimeoutMs,
+                        singleRequestTimeoutMs,
                         UrlSecurityPolicy.MAX_RESPONSE_BYTES,
+                        UrlSecurityPolicy.MAX_RESPONSE_BYTES,
+                        false,
                         token);
             } catch (TransportFailureException ex) {
                 return new RobotsFetchOutcome(null, mapTransportFailure(ex, currentTarget.uri()));
@@ -395,21 +486,16 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
                             FetchOutcome.failure(
                                     Status.BLOCKED_POLICY, status, currentTarget.uri(), "robots_malformed_redirect"));
                 }
-                ValidationOutcome nextVal = UrlSecurityPolicy.validateAndResolve(nextUri.toString(), dnsResolver);
-                if (!nextVal.allowed() || nextVal.target() == null) {
-                    Status failureStatus = isDnsResolutionFailure(nextVal.reason())
-                            ? Status.OFFLINE_OR_IO
-                            : Status.BLOCKED_POLICY;
-                    return new RobotsFetchOutcome(
-                            null, FetchOutcome.failure(failureStatus, status, nextUri, nextVal.reason()));
+                TargetResolution nextRes = resolveTargetBounded(nextUri.toString(), deadlineEpochMs, token);
+                if (nextRes.failure() != null) {
+                    return new RobotsFetchOutcome(null, nextRes.failure());
                 }
-                currentTarget = nextVal.target();
+                currentTarget = nextRes.target();
                 continue;
             }
 
-            if (status == 429) {
-                long cooldownSec = parseRetryAfterSeconds(
-                        firstHeaderValue(response.headers(), "retry-after"), clock.instant());
+            if (status == 429 || (status == 403 && isZeroRateLimitRemaining(response.headers()))) {
+                long cooldownSec = computeRateLimitCooldownSeconds(response.headers(), clock.instant());
                 recordCooldown(originalHost, cooldownSec * 1000L, CooldownKind.RATE_LIMITED);
                 if (!currentHost.equals(originalHost)) {
                     recordCooldown(currentHost, cooldownSec * 1000L, CooldownKind.RATE_LIMITED);
@@ -429,6 +515,21 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
                         null,
                         FetchOutcome.failure(
                                 Status.BLOCKED_BOT_CHALLENGE, status, currentTarget.uri(), "bot_challenge_robots"));
+            }
+
+            if (status == 503) {
+                String retryAfter = firstHeaderValue(response.headers(), "retry-after");
+                if (!retryAfter.isEmpty()) {
+                    long cooldownSec = parseRetryAfterSeconds(retryAfter, clock.instant());
+                    recordCooldown(originalHost, cooldownSec * 1000L, CooldownKind.RATE_LIMITED);
+                    if (!currentHost.equals(originalHost)) {
+                        recordCooldown(currentHost, cooldownSec * 1000L, CooldownKind.RATE_LIMITED);
+                    }
+                    return new RobotsFetchOutcome(
+                            null,
+                            FetchOutcome.failure(
+                                    Status.RATE_LIMITED, status, currentTarget.uri(), "rate_limited:robots"));
+                }
             }
 
             if (status == 404 || status == 410) {
@@ -460,6 +561,102 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
         }
     }
 
+    private record TargetResolution(ValidatedTarget target, FetchOutcome failure) {}
+
+    private record DnsLookupResult(InetAddress[] addresses, Throwable error) {}
+
+    private TargetResolution resolveTargetBounded(String rawUrl, long deadlineEpochMs, CancellationToken token) {
+        PreValidationOutcome pre = UrlSecurityPolicy.validateSyntaxAndHost(rawUrl);
+        if (!pre.allowed()) {
+            return new TargetResolution(
+                    null, FetchOutcome.failure(Status.BLOCKED_POLICY, 0, safeUriOrNull(rawUrl), pre.reason()));
+        }
+        if (token.isCancelled()) {
+            return new TargetResolution(null, FetchOutcome.failure(Status.CANCELLED, 0, pre.uri(), "cancelled"));
+        }
+        long remainingMs = deadlineEpochMs - clock.millis();
+        if (remainingMs <= 0L) {
+            return new TargetResolution(null, FetchOutcome.failure(Status.TIMEOUT, 0, pre.uri(), "deadline_exceeded"));
+        }
+
+        long dnsTimeoutMs = Math.min(MAX_SINGLE_REQUEST_MS, remainingMs);
+        CompletableFuture<DnsLookupResult> future = new CompletableFuture<>();
+        Thread worker = Thread.ofVirtual().name("aria-dns-lookup").start(() -> {
+            try {
+                InetAddress[] resolved = dnsResolver.resolveAll(pre.normalizedHost());
+                future.complete(new DnsLookupResult(resolved, null));
+            } catch (Throwable ex) {
+                future.complete(new DnsLookupResult(null, ex));
+            }
+        });
+        token.onCancel(() -> {
+            if (future.cancel(false)) {
+                worker.interrupt();
+            }
+        });
+        if (token.isCancelled()) {
+            if (future.cancel(false)) {
+                worker.interrupt();
+            }
+            return new TargetResolution(null, FetchOutcome.failure(Status.CANCELLED, 0, pre.uri(), "cancelled"));
+        }
+
+        DnsLookupResult lookup;
+        try {
+            lookup = future.get(dnsTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (CancellationException ex) {
+            worker.interrupt();
+            return new TargetResolution(null, FetchOutcome.failure(Status.CANCELLED, 0, pre.uri(), "cancelled"));
+        } catch (TimeoutException ex) {
+            future.cancel(false);
+            worker.interrupt();
+            return new TargetResolution(null, FetchOutcome.failure(Status.TIMEOUT, 0, pre.uri(), "dns_timeout"));
+        } catch (InterruptedException ex) {
+            future.cancel(false);
+            worker.interrupt();
+            Thread.currentThread().interrupt();
+            return new TargetResolution(null, FetchOutcome.failure(Status.CANCELLED, 0, pre.uri(), "interrupted"));
+        } catch (ExecutionException ex) {
+            return new TargetResolution(
+                    null, FetchOutcome.failure(Status.OFFLINE_OR_IO, 0, pre.uri(), "dns_resolution_failed"));
+        }
+
+        if (token.isCancelled()) {
+            return new TargetResolution(null, FetchOutcome.failure(Status.CANCELLED, 0, pre.uri(), "cancelled"));
+        }
+        if (lookup == null || lookup.error() != null) {
+            return new TargetResolution(
+                    null, FetchOutcome.failure(Status.OFFLINE_OR_IO, 0, pre.uri(), "dns_resolution_failed"));
+        }
+
+        ValidationOutcome validation =
+                UrlSecurityPolicy.validateResolvedAddresses(pre.uri(), pre.normalizedHost(), lookup.addresses());
+        if (!validation.allowed() || validation.target() == null) {
+            Status failureStatus = isDnsResolutionFailure(validation.reason())
+                    ? Status.OFFLINE_OR_IO
+                    : Status.BLOCKED_POLICY;
+            return new TargetResolution(
+                    null, FetchOutcome.failure(failureStatus, 0, pre.uri(), validation.reason()));
+        }
+        return new TargetResolution(validation.target(), null);
+    }
+
+    private boolean isRequestBudgetExhausted() {
+        return executedRequestCount.get() >= maxHttpRequests;
+    }
+
+    private boolean tryConsumeRequestBudget() {
+        while (true) {
+            int current = executedRequestCount.get();
+            if (current >= maxHttpRequests) {
+                return false;
+            }
+            if (executedRequestCount.compareAndSet(current, current + 1)) {
+                return true;
+            }
+        }
+    }
+
     private void cacheRobotsRules(String host, String rawRules) {
         if (cacheStore == null) {
             return;
@@ -467,7 +664,7 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
         try {
             cacheStore.putRobotsTxt(host, rawRules, ExternalCacheStore.DEFAULT_ROBOTS_TTL_SECONDS);
         } catch (RuntimeException ex) {
-            LOGGER.warn("Failed to cache robots.txt for {}: {}", host, ex.getMessage());
+            LOGGER.warn("Failed to cache robots.txt for {} ({})", host, ex.getClass().getSimpleName());
         }
     }
 
@@ -479,6 +676,7 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
         if (minHostIntervalMs <= 0L) {
             return null;
         }
+        evictPaceStatesIfNeeded(host);
         HostPaceState state = hostPaceStates.computeIfAbsent(host, k -> new HostPaceState());
         synchronized (state) {
             if (token.isCancelled()) {
@@ -539,13 +737,60 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
     }
 
     private void recordCooldown(String normalizedHost, long durationMs, CooldownKind kind) {
-        long until = clock.millis() + Math.max(1_000L, durationMs);
+        long nowMs = clock.millis();
+        long until = nowMs + Math.max(1_000L, durationMs);
+        evictCooldownsIfNeeded(normalizedHost, nowMs);
         hostCooldowns.compute(normalizedHost, (k, existing) -> {
             if (existing != null && existing.untilEpochMs() > until) {
                 return existing;
             }
             return new CooldownEntry(until, kind);
         });
+    }
+
+    private void evictCooldownsIfNeeded(String incomingHost, long nowMs) {
+        if (hostCooldowns.size() < MAX_HOST_STATE_ENTRIES || hostCooldowns.containsKey(incomingHost)) {
+            return;
+        }
+        hostCooldowns.entrySet().removeIf(e -> nowMs >= e.getValue().untilEpochMs());
+        while (hostCooldowns.size() >= MAX_HOST_STATE_ENTRIES) {
+            String earliestKey = null;
+            long earliestUntil = Long.MAX_VALUE;
+            for (Map.Entry<String, CooldownEntry> entry : hostCooldowns.entrySet()) {
+                if (entry.getValue().untilEpochMs() < earliestUntil) {
+                    earliestUntil = entry.getValue().untilEpochMs();
+                    earliestKey = entry.getKey();
+                }
+            }
+            if (earliestKey == null) {
+                break;
+            }
+            hostCooldowns.remove(earliestKey);
+        }
+    }
+
+    private void evictPaceStatesIfNeeded(String incomingHost) {
+        if (hostPaceStates.size() < MAX_HOST_STATE_ENTRIES || hostPaceStates.containsKey(incomingHost)) {
+            return;
+        }
+        long nowMonoNs = System.nanoTime();
+        long staleThresholdNs = TimeUnit.MILLISECONDS.toNanos(Math.max(minHostIntervalMs * 4L, 60_000L));
+        hostPaceStates.entrySet().removeIf(e -> (nowMonoNs - e.getValue().lastMonoNs) > staleThresholdNs);
+        while (hostPaceStates.size() >= MAX_HOST_STATE_ENTRIES) {
+            String oldestKey = null;
+            long oldestMonoNs = Long.MAX_VALUE;
+            for (Map.Entry<String, HostPaceState> entry : hostPaceStates.entrySet()) {
+                long mono = entry.getValue().lastMonoNs;
+                if (mono < oldestMonoNs) {
+                    oldestMonoNs = mono;
+                    oldestKey = entry.getKey();
+                }
+            }
+            if (oldestKey == null) {
+                break;
+            }
+            hostPaceStates.remove(oldestKey);
+        }
     }
 
     private static FetchOutcome cooldownOutcome(CooldownEntry cooldown, URI uri) {
@@ -603,6 +848,34 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
         return false;
     }
 
+    static boolean isZeroRateLimitRemaining(Map<String, List<String>> headers) {
+        String raw = firstHeaderValue(headers, "x-ratelimit-remaining");
+        if (raw.isEmpty()) {
+            return false;
+        }
+        try {
+            return Long.parseLong(raw) <= 0L;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    static long computeRateLimitCooldownSeconds(Map<String, List<String>> headers, Instant now) {
+        if (isZeroRateLimitRemaining(headers)) {
+            String rawReset = firstHeaderValue(headers, "x-ratelimit-reset");
+            if (!rawReset.isEmpty()) {
+                try {
+                    long resetEpochSec = Long.parseLong(rawReset);
+                    long deltaSeconds = resetEpochSec - now.getEpochSecond();
+                    return clampRetryAfter(deltaSeconds);
+                } catch (NumberFormatException ignored) {
+                    // Fall through to Retry-After or default cooldown.
+                }
+            }
+        }
+        return parseRetryAfterSeconds(firstHeaderValue(headers, "retry-after"), now);
+    }
+
     static long parseRetryAfterSeconds(String rawRetryAfter, Instant now) {
         if (rawRetryAfter == null || rawRetryAfter.isBlank()) {
             return DEFAULT_RETRY_AFTER_SECONDS;
@@ -625,6 +898,72 @@ public final class SafeExternalHttpClient implements ExternalFetchClient {
 
     private static long clampRetryAfter(long seconds) {
         return Math.max(MIN_RETRY_AFTER_SECONDS, Math.min(MAX_RETRY_AFTER_SECONDS, seconds));
+    }
+
+    /**
+     * Trims any incomplete trailing multi-byte UTF-8 or UTF-16 sequence left by a byte-cap cut-off
+     * so decoding never introduces a spurious trailing {@code \uFFFD} replacement character.
+     */
+    static int trimIncompleteTrailingSequence(byte[] bytes, int length, Charset charset) {
+        if (bytes == null || length <= 0 || charset == null) {
+            return 0;
+        }
+        int len = Math.min(length, bytes.length);
+        if (StandardCharsets.UTF_8.equals(charset)) {
+            int i = len - 1;
+            int contBytes = 0;
+            while (i >= 0 && contBytes < 3 && (bytes[i] & 0xC0) == 0x80) {
+                i--;
+                contBytes++;
+            }
+            if (i < 0) {
+                return len;
+            }
+            int lead = bytes[i] & 0xFF;
+            if ((lead & 0x80) == 0) {
+                return len;
+            }
+            int expectedLen;
+            if ((lead & 0xE0) == 0xC0) {
+                expectedLen = 2;
+            } else if ((lead & 0xF0) == 0xE0) {
+                expectedLen = 3;
+            } else if ((lead & 0xF8) == 0xF0) {
+                expectedLen = 4;
+            } else {
+                return len;
+            }
+            int actualLen = len - i;
+            return actualLen < expectedLen ? i : len;
+        }
+
+        boolean isUtf16Be = StandardCharsets.UTF_16BE.equals(charset);
+        boolean isUtf16Le = StandardCharsets.UTF_16LE.equals(charset);
+        boolean isUtf16Bom = StandardCharsets.UTF_16.equals(charset);
+        if (isUtf16Be || isUtf16Le || isUtf16Bom) {
+            if ((len & 1) != 0) {
+                len--;
+            }
+            if (len < 2) {
+                return len;
+            }
+            boolean littleEndian = isUtf16Le;
+            if (isUtf16Bom && len >= 2) {
+                int b0 = bytes[0] & 0xFF;
+                int b1 = bytes[1] & 0xFF;
+                if (b0 == 0xFF && b1 == 0xFE) {
+                    littleEndian = true;
+                }
+            }
+            char lastUnit = littleEndian
+                    ? (char) (((bytes[len - 1] & 0xFF) << 8) | (bytes[len - 2] & 0xFF))
+                    : (char) (((bytes[len - 2] & 0xFF) << 8) | (bytes[len - 1] & 0xFF));
+            if (Character.isHighSurrogate(lastUnit)) {
+                len -= 2;
+            }
+            return len;
+        }
+        return len;
     }
 
     static boolean isAllowedContentType(String mediaType) {

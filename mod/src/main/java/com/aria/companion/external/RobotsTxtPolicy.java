@@ -102,7 +102,7 @@ public final class RobotsTxtPolicy {
                 String uaLower = value.toLowerCase(Locale.ROOT);
                 if ("*".equals(uaLower)) {
                     matchesWildcard = true;
-                } else if (SPECIFIC_AGENT_TOKENS.contains(uaLower)) {
+                } else if (matchesSpecificAgent(uaLower)) {
                     matchesSpecific = true;
                     hasSpecificGroup = true;
                 }
@@ -119,12 +119,13 @@ public final class RobotsTxtPolicy {
                 if (!value.startsWith("/") && !value.startsWith("*")) {
                     continue;
                 }
+                String normalizedPattern = normalizePercentEncoding(value);
                 boolean allow = "allow".equals(field);
                 if (matchesSpecific) {
-                    specificRules.add(new Rule(allow, value, true));
+                    specificRules.add(new Rule(allow, normalizedPattern, true));
                 }
                 if (matchesWildcard) {
-                    wildcardRules.add(new Rule(allow, value, false));
+                    wildcardRules.add(new Rule(allow, normalizedPattern, false));
                 }
             }
         }
@@ -149,11 +150,79 @@ public final class RobotsTxtPolicy {
         return hash >= 0 ? line.substring(0, hash) : line;
     }
 
+    private static boolean matchesSpecificAgent(String uaLower) {
+        if (uaLower.isEmpty()) {
+            return false;
+        }
+        int ws = 0;
+        while (ws < uaLower.length() && !Character.isWhitespace(uaLower.charAt(ws))) {
+            ws++;
+        }
+        String firstToken = uaLower.substring(0, ws);
+        if (SPECIFIC_AGENT_TOKENS.contains(firstToken)) {
+            return true;
+        }
+        if (firstToken.startsWith("wzy-782/aria-companion/")) {
+            return true;
+        }
+        int slash = firstToken.indexOf('/');
+        if (slash > 0) {
+            String product = firstToken.substring(0, slash);
+            return SPECIFIC_AGENT_TOKENS.contains(product);
+        }
+        return false;
+    }
+
     private static String normalizePath(String pathAndQuery) {
         if (pathAndQuery == null || pathAndQuery.isEmpty()) {
             return "/";
         }
-        return pathAndQuery.startsWith("/") ? pathAndQuery : "/" + pathAndQuery;
+        String withSlash = pathAndQuery.startsWith("/") ? pathAndQuery : "/" + pathAndQuery;
+        return normalizePercentEncoding(withSlash);
+    }
+
+    /**
+     * Decodes percent-encoded RFC 3986 unreserved ASCII characters (A-Z, a-z, 0-9, '-', '.', '_',
+     * '~') and uppercases remaining hex escapes per RFC 9309 §2.2.2 so {@code /%70rivate/x} matches
+     * {@code Disallow: /private/} without altering reserved delimiters such as {@code %2F}.
+     */
+    private static String normalizePercentEncoding(String input) {
+        if (input.indexOf('%') < 0) {
+            return input;
+        }
+        StringBuilder out = new StringBuilder(input.length());
+        int len = input.length();
+        for (int i = 0; i < len; i++) {
+            char c = input.charAt(i);
+            if (c == '%' && i + 2 < len) {
+                int hi = Character.digit(input.charAt(i + 1), 16);
+                int lo = Character.digit(input.charAt(i + 2), 16);
+                if (hi >= 0 && lo >= 0) {
+                    int code = (hi << 4) | lo;
+                    if (isUnreservedAscii(code)) {
+                        out.append((char) code);
+                    } else {
+                        out.append('%')
+                                .append(Character.toUpperCase(input.charAt(i + 1)))
+                                .append(Character.toUpperCase(input.charAt(i + 2)));
+                    }
+                    i += 2;
+                    continue;
+                }
+            }
+            out.append(c);
+        }
+        return out.toString();
+    }
+
+    private static boolean isUnreservedAscii(int ch) {
+        return (ch >= 'A' && ch <= 'Z')
+                || (ch >= 'a' && ch <= 'z')
+                || (ch >= '0' && ch <= '9')
+                || ch == '-'
+                || ch == '.'
+                || ch == '_'
+                || ch == '~';
     }
 
     /**

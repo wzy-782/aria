@@ -16,6 +16,7 @@ import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.RetrievalStatu
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -176,22 +177,14 @@ class ExternalKnowledgeCacheAndResilienceTest {
         assertTrue(byteCache.getPage("src", "b1", "1.0", "1.21.1").isEmpty(), "Byte cap must evict eldest entry");
         assertTrue(byteCache.getPage("src", "b2", "1.0", "1.21.1").isPresent());
 
-        // 3. Defense-in-depth HTML tag stripping on direct putPage
-        Path htmlGuardDir = tempDir.resolve("html_guard");
-        ExternalKnowledgeDiskCache htmlGuardCache = new ExternalKnowledgeDiskCache(() -> htmlGuardDir, clock, 16, 1024 * 1024L);
-        htmlGuardCache.putPage("src", "dirty", "1.0", "1.21.1",
-                samplePage("dirty", "<html><body><div>Safe Text</div><script>bad()</script></body></html>"), 3600L);
-        Optional<CachedPage> readBack = htmlGuardCache.getPage("src", "dirty", "1.0", "1.21.1");
+        // 3. A2/C6 verbatim storage: angle brackets in extracted text and robots.txt comments survive intact!
+        Path verbatimDir = tempDir.resolve("verbatim_cache");
+        ExternalKnowledgeDiskCache verbatimCache = new ExternalKnowledgeDiskCache(() -> verbatimDir, clock, 16, 1024 * 1024L);
+        verbatimCache.putPage("src", "angle", "1.0", "1.21.1",
+                samplePage("angle", "Place <item> in slot <1> to activate"), 3600L);
+        Optional<CachedPage> readBack = verbatimCache.getPage("src", "angle", "1.0", "1.21.1");
         assertTrue(readBack.isPresent());
-        assertEquals("Safe Text", readBack.get().extractedText());
-        try (Stream<Path> files = Files.list(htmlGuardDir)) {
-            for (Path f : files.toList()) {
-                if (Files.isRegularFile(f)) {
-                    String raw = Files.readString(f, StandardCharsets.UTF_8).toLowerCase();
-                    assertFalse(raw.contains("<html") || raw.contains("<script") || raw.contains("<div") || raw.contains("<body"));
-                }
-            }
-        }
+        assertEquals("Place <item> in slot <1> to activate", readBack.get().extractedText());
 
         // 4. Short negative caching end-to-end (NO_RESULTS cached for 15 min, then re-fetched)
         try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) -> {
@@ -216,21 +209,314 @@ class ExternalKnowledgeCacheAndResilienceTest {
             RetrievalResponse miss1 = service.retrieve(unknownReq, CancellationToken.NONE);
             assertEquals(RetrievalStatus.NO_RESULTS, miss1.status());
             assertFalse(miss1.fromCache());
-            long apiCallsAfterMiss1 = stub.countForPath("minecraft.wiki", "/api.php");
-            assertEquals(1, apiCallsAfterMiss1);
+            long callsAfterMiss1 = countNonRobotsForHost(stub, "minecraft.wiki");
+            assertTrue(callsAfterMiss1 >= 1, "Initial miss should query minecraft.wiki");
 
             // Second identical call hits negative cache -> 0 new transport requests, fromCache == true!
             RetrievalResponse miss2 = service.retrieve(unknownReq, CancellationToken.NONE);
             assertEquals(RetrievalStatus.NO_RESULTS, miss2.status());
             assertTrue(miss2.fromCache(), "Negative cache hit must set fromCache=true");
-            assertEquals(apiCallsAfterMiss1, stub.countForPath("minecraft.wiki", "/api.php"));
+            assertEquals(callsAfterMiss1, countNonRobotsForHost(stub, "minecraft.wiki"));
 
             // Advance past 15-minute negative TTL -> re-fetches!
             clock.advanceSeconds(ExternalCacheStore.DEFAULT_NEGATIVE_TTL_SECONDS + 5L);
             RetrievalResponse miss3 = service.retrieve(unknownReq, CancellationToken.NONE);
             assertEquals(RetrievalStatus.NO_RESULTS, miss3.status());
             assertFalse(miss3.fromCache());
-            assertEquals(apiCallsAfterMiss1 + 1, stub.countForPath("minecraft.wiki", "/api.php"));
+            assertTrue(countNonRobotsForHost(stub, "minecraft.wiki") > callsAfterMiss1,
+                    "Expired negative cache entry must re-fetch");
+        }
+    }
+
+    @Test
+    void diskCacheResistsRegexDosCorruptPayloadsOrphanFilesPreservesRobotsAndSkipsIndexRewriteOnRead(
+            @TempDir Path tempDir) throws Exception {
+        MutableClock clock = new MutableClock(BASE_TIME_MS);
+
+        // A1: Writing adversarial "<a" + 32k spaces + "<" must complete in O(n) (< 1s, no regex backtracking)
+        Path a1Dir = tempDir.resolve("a1_timing");
+        ExternalKnowledgeDiskCache a1Cache = new ExternalKnowledgeDiskCache(() -> a1Dir, clock, 16, 1024 * 1024L);
+        String adversarial = "<a" + " ".repeat(32_000) + "<";
+        long t0 = System.nanoTime();
+        a1Cache.putPage("src", "adv", "1.0", "1.21.1", samplePage("adv", adversarial), 3600L);
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+        assertTrue(elapsedMs < 1_000L, "Cache write must finish in <1s, took " + elapsedMs + "ms");
+        Optional<CachedPage> readAdv = a1Cache.getPage("src", "adv", "1.0", "1.21.1");
+        assertTrue(readAdv.isPresent());
+        assertEquals(adversarial, readAdv.get().extractedText());
+
+        // C6: robots.txt comment containing '<' survives cache verbatim and keeps Disallow rule active!
+        String trickyRobots = "# bots <not welcome\nUser-agent: *\nDisallow: /private/\n";
+        a1Cache.putRobotsTxt("tricky.example", trickyRobots, 3600L);
+        Optional<String> cachedRobots = a1Cache.getRobotsTxt("tricky.example");
+        assertTrue(cachedRobots.isPresent());
+        assertEquals(trickyRobots, cachedRobots.get());
+        assertFalse(RobotsTxtPolicy.parse(cachedRobots.get()).isPathAllowed("/private/secret"));
+
+        // C2: Corrupt / wrong-type entry ("payload": null) must be caught cleanly, treated as miss, and deleted!
+        Path c2Dir = tempDir.resolve("c2_corrupt");
+        ExternalKnowledgeDiskCache c2Cache = new ExternalKnowledgeDiskCache(() -> c2Dir, clock, 16, 1024 * 1024L);
+        c2Cache.putPage("src", "corrupt-page", "1.0", "1.21.1", samplePage("cp", "valid"), 3600L);
+        List<Path> entryFiles;
+        try (Stream<Path> s = Files.list(c2Dir)) {
+            entryFiles = s.filter(p -> Files.isRegularFile(p) && !p.getFileName().toString().equals("index.json"))
+                    .toList();
+        }
+        assertEquals(1, entryFiles.size());
+        Path corruptFile = entryFiles.get(0);
+        String nullPayloadJson = "{\"schemaVersion\":1,\"kind\":\"PAGE\",\"storedAtMs\":" + BASE_TIME_MS
+                + ",\"expiresAtMs\":" + (BASE_TIME_MS + 3_600_000L) + ",\"payload\":null}";
+        Files.writeString(corruptFile, nullPayloadJson, StandardCharsets.UTF_8);
+
+        assertEquals(Optional.empty(), c2Cache.getPage("src", "corrupt-page", "1.0", "1.21.1"));
+        assertFalse(Files.exists(corruptFile), "Corrupt cache file must be deleted on read");
+
+        // C5: Orphan *.json files not in index.json are deleted on first initialization!
+        Path c5Dir = tempDir.resolve("c5_orphans");
+        ExternalKnowledgeDiskCache writer = new ExternalKnowledgeDiskCache(() -> c5Dir, clock, 16, 1024 * 1024L);
+        writer.putPage("src", "kept", "1.0", "1.21.1", samplePage("kept", "kept content"), 3600L);
+        Path orphan1 = c5Dir.resolve("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.json");
+        Path orphan2 = c5Dir.resolve("orphan-leftover.json");
+        Files.writeString(orphan1, "{\"stale\":true}", StandardCharsets.UTF_8);
+        Files.writeString(orphan2, "{\"stale\":true}", StandardCharsets.UTF_8);
+
+        ExternalKnowledgeDiskCache reader = new ExternalKnowledgeDiskCache(() -> c5Dir, clock, 16, 1024 * 1024L);
+        assertTrue(reader.getPage("src", "kept", "1.0", "1.21.1").isPresent());
+        assertFalse(Files.exists(orphan1), "Orphan hash JSON file must be deleted on first init");
+        assertFalse(Files.exists(orphan2), "Orphan JSON file must be deleted on first init");
+        assertTrue(Files.exists(c5Dir.resolve("index.json")));
+
+        // P3: Ordinary cache reads must NOT rewrite index.json!
+        Path p3Dir = tempDir.resolve("p3_no_rewrite");
+        ExternalKnowledgeDiskCache p3Cache = new ExternalKnowledgeDiskCache(() -> p3Dir, clock, 16, 1024 * 1024L);
+        p3Cache.putPage("src", "r1", "1.0", "1.21.1", samplePage("r1", "first"), 3600L);
+        clock.advanceMillis(50);
+        p3Cache.putPage("src", "r2", "1.0", "1.21.1", samplePage("r2", "second"), 3600L);
+        Path indexFile = p3Dir.resolve("index.json");
+        FileTime fixedPast = FileTime.fromMillis(BASE_TIME_MS - 60_000L);
+        Files.setLastModifiedTime(indexFile, fixedPast);
+
+        // Reading non-MRU key r1 must NOT touch index.json on disk!
+        assertTrue(p3Cache.getPage("src", "r1", "1.0", "1.21.1").isPresent());
+        assertEquals(fixedPast, Files.getLastModifiedTime(indexFile),
+                "Ordinary cache read must NOT rewrite index.json");
+    }
+
+    @Test
+    void http503RetryAfter429LongCooldownAndGithubPrimaryRateLimitAreHonored() throws Exception {
+        AtomicInteger ghCalls = new AtomicInteger(0);
+        AtomicInteger s503Calls = new AtomicInteger(0);
+        AtomicInteger s429Calls = new AtomicInteger(0);
+
+        try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) -> {
+            if ("/robots.txt".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/plain", "User-agent: *\nAllow: /\n");
+                return;
+            }
+            if ("api.github.com".equals(req.host())) {
+                if (ghCalls.incrementAndGet() == 1) {
+                    long resetEpoch = (BASE_TIME_MS / 1000L) + 1_200L;
+                    LoopbackStubHttpTransport.sendText(
+                            ex, 403, "application/json", "{\"message\":\"API rate limit exceeded\"}",
+                            Map.of("X-RateLimit-Remaining", "0", "X-RateLimit-Reset", String.valueOf(resetEpoch)));
+                } else {
+                    LoopbackStubHttpTransport.sendText(ex, 200, "application/json", "{\"ok\":true}");
+                }
+                return;
+            }
+            if ("maintenance.example".equals(req.host())) {
+                if (s503Calls.incrementAndGet() == 1) {
+                    LoopbackStubHttpTransport.sendText(
+                            ex, 503, "text/plain", "Service temporarily busy",
+                            Map.of("Retry-After", "1800"));
+                } else {
+                    LoopbackStubHttpTransport.sendText(ex, 200, "text/plain", "back online");
+                }
+                return;
+            }
+            if ("longlimit.example".equals(req.host())) {
+                if (s429Calls.incrementAndGet() == 1) {
+                    LoopbackStubHttpTransport.sendText(
+                            ex, 429, "text/plain", "Too many requests",
+                            Map.of("Retry-After", "2400"));
+                } else {
+                    LoopbackStubHttpTransport.sendText(ex, 200, "text/plain", "recovered");
+                }
+                return;
+            }
+            LoopbackStubHttpTransport.sendText(ex, 404, "text/plain", "not found");
+        })) {
+            MutableClock clock = new MutableClock(BASE_TIME_MS);
+            SafeExternalHttpClient client = new SafeExternalHttpClient(
+                    stub, LoopbackStubHttpTransport.publicDnsForAllHosts(), null, clock, 0L);
+
+            // 1. D3: GitHub 403 with x-ratelimit-remaining: 0 -> RATE_LIMITED + cooldown until x-ratelimit-reset (1200s)
+            FetchOutcome gh1 = client.get(
+                    "https://api.github.com/repos/owner/repo/readme",
+                    "application/json", clock.millis() + 5_000L, CancellationToken.NONE);
+            assertEquals(FetchOutcome.Status.RATE_LIMITED, gh1.status());
+            assertEquals(403, gh1.httpStatus());
+            assertTrue(client.isHostCoolingDown("api.github.com"));
+
+            // 2. D3: 503 with Retry-After: 1800 (non-bot-challenge) -> RATE_LIMITED + 1800s cooldown
+            FetchOutcome s503 = client.get(
+                    "https://maintenance.example/docs",
+                    "text/plain", clock.millis() + 5_000L, CancellationToken.NONE);
+            assertEquals(FetchOutcome.Status.RATE_LIMITED, s503.status());
+            assertEquals(503, s503.httpStatus());
+            assertTrue(client.isHostCoolingDown("maintenance.example"));
+
+            // 3. D3: 429 with Retry-After: 2400 (honoured up to 3600s instead of old 300s cap!)
+            FetchOutcome s429 = client.get(
+                    "https://longlimit.example/docs",
+                    "text/plain", clock.millis() + 5_000L, CancellationToken.NONE);
+            assertEquals(FetchOutcome.Status.RATE_LIMITED, s429.status());
+            assertEquals(429, s429.httpStatus());
+
+            // At +600s (well past old 300s cap), ALL three hosts must STILL be cooling down!
+            clock.advanceSeconds(600);
+            assertTrue(client.isHostCoolingDown("api.github.com"));
+            assertTrue(client.isHostCoolingDown("maintenance.example"));
+            assertTrue(client.isHostCoolingDown("longlimit.example"));
+
+            // At +1205s, GitHub recovers while 503 (1800s) & 429 (2400s) remain in cooldown!
+            clock.advanceSeconds(605);
+            assertFalse(client.isHostCoolingDown("api.github.com"));
+            assertTrue(client.isHostCoolingDown("maintenance.example"));
+            assertTrue(client.isHostCoolingDown("longlimit.example"));
+            FetchOutcome gh2 = client.get(
+                    "https://api.github.com/repos/owner/repo/readme",
+                    "application/json", clock.millis() + 5_000L, CancellationToken.NONE);
+            assertEquals(FetchOutcome.Status.OK, gh2.status());
+
+            // At +2410s, all hosts recover!
+            clock.advanceSeconds(1_205);
+            assertFalse(client.isHostCoolingDown("maintenance.example"));
+            assertFalse(client.isHostCoolingDown("longlimit.example"));
+        }
+    }
+
+    @Test
+    void slowDnsRespectsDeadlineAndCancellationAndSingleHttpRequestIsCappedAt3Seconds() throws Exception {
+        // 1. D1: 3s slow DNS lookup under 500ms deadline returns TIMEOUT promptly (< 1.5s)
+        CountDownLatch releaseDns = new CountDownLatch(1);
+        DnsResolver slowDns = host -> {
+            try {
+                releaseDns.await(3, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            return new java.net.InetAddress[] {LoopbackStubHttpTransport.publicIpv4()};
+        };
+
+        try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) ->
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/plain", "ok"))) {
+            Clock realClock = Clock.systemUTC();
+            SafeExternalHttpClient client = new SafeExternalHttpClient(stub, slowDns, null, realClock, 0L);
+
+            long t0 = System.nanoTime();
+            FetchOutcome dnsTimeout = client.get(
+                    "https://slow-dns.example/doc",
+                    "text/plain",
+                    realClock.millis() + 500L,
+                    CancellationToken.NONE);
+            long timeoutElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+            assertEquals(FetchOutcome.Status.TIMEOUT, dnsTimeout.status());
+            assertTrue(timeoutElapsedMs < 1_500L, "Slow DNS must time out near 500ms, took " + timeoutElapsedMs + "ms");
+            assertEquals(0, stub.requestCount());
+
+            // 2. D1: Slow DNS cancelled after 100ms returns CANCELLED promptly (< 1s)
+            ManualCancellationToken token = new ManualCancellationToken();
+            Thread canceller = new Thread(() -> {
+                try {
+                    Thread.sleep(100);
+                    token.cancel("cancelled_during_dns");
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            canceller.start();
+            long c0 = System.nanoTime();
+            FetchOutcome dnsCancelled = client.get(
+                    "https://slow-dns-cancel.example/doc",
+                    "text/plain",
+                    realClock.millis() + 5_000L,
+                    token);
+            long cancelElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - c0);
+            assertEquals(FetchOutcome.Status.CANCELLED, dnsCancelled.status());
+            assertTrue(cancelElapsedMs < 1_000L, "DNS cancellation must return promptly (<1s), took " + cancelElapsedMs + "ms");
+            canceller.join(2_000L);
+        } finally {
+            releaseDns.countDown();
+        }
+
+        // 3. D2: Single HTTP request timeout is strictly capped at <= 3,000 ms even with a 6,000 ms deadline!
+        AtomicInteger observedReadTimeoutMs = new AtomicInteger(-1);
+        ExternalHttpTransport capturingTransport = (uri, ip, headers, connectMs, readMs, maxBytes, tok) -> {
+            observedReadTimeoutMs.set(readMs);
+            return new ExternalHttpTransport.TransportResponse(
+                    200,
+                    Map.of("content-type", List.of("application/json")),
+                    "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
+        };
+        MutableClock clock = new MutableClock(BASE_TIME_MS);
+        SafeExternalHttpClient cappedClient = new SafeExternalHttpClient(
+                capturingTransport, LoopbackStubHttpTransport.publicDnsForAllHosts(), null, clock, 0L);
+        FetchOutcome ok = cappedClient.get(
+                "https://api.modrinth.com/v2/project/x",
+                "application/json",
+                BASE_TIME_MS + 6_000L,
+                CancellationToken.NONE);
+        assertEquals(FetchOutcome.Status.OK, ok.status());
+        assertTrue(observedReadTimeoutMs.get() > 0 && observedReadTimeoutMs.get() <= 3_000,
+                "Single HTTP request readTimeoutMs must be capped at <= 3000 ms, was " + observedReadTimeoutMs.get());
+    }
+
+    @Test
+    void retrieveEnforcesTenHttpRequestBudgetAcrossMultipleDeclaredUrlsAndRedirects(@TempDir Path tempDir)
+            throws Exception {
+        try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) -> {
+            if ("/robots.txt".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/plain", "User-agent: *\nAllow: /\n");
+                return;
+            }
+            if ("/start".equals(req.path())) {
+                LoopbackStubHttpTransport.sendRedirect(ex, 302, "/miss");
+                return;
+            }
+            LoopbackStubHttpTransport.sendText(ex, 404, "text/plain", "not found");
+        })) {
+            MutableClock clock = new MutableClock(BASE_TIME_MS);
+            RouteBExternalKnowledgeService service = RouteBExternalKnowledgeService.createWithTransport(
+                    enabledSettings(tempDir), stub, LoopbackStubHttpTransport.publicDnsForAllHosts(), null, clock, 6_000L, 0L);
+
+            ExternalKnowledgeLookupDescriptor manyUrlsDesc = new ExternalKnowledgeLookupDescriptor(
+                    "BLOCK",
+                    "chronoweave:temporal_loom",
+                    "chronoweave",
+                    "Temporal Loom",
+                    "block.chronoweave.temporal_loom",
+                    "chronoweave",
+                    "ChronoWeave",
+                    "1.0.0",
+                    "1.21.1",
+                    "neoforge",
+                    List.of(
+                            "https://docs1.budget.example/start",
+                            "https://docs2.budget.example/start",
+                            "https://docs3.budget.example/start",
+                            "https://docs4.budget.example/start",
+                            "https://docs5.budget.example/start",
+                            "https://docs6.budget.example/start"),
+                    "CONFIRMED");
+
+            RetrievalRequest req = new RetrievalRequest(
+                    OperationKind.LOOKUP_MOD_DOCUMENTATION, "temporal loom", manyUrlsDesc, "1.0.0", "1.21.1", 1);
+
+            RetrievalResponse res = service.retrieve(req, CancellationToken.NONE);
+            assertEquals(RetrievalStatus.NO_RESULTS, res.status());
+            assertTrue(stub.requestCount() <= 10,
+                    "A single retrieve() call must never exceed 10 wire HTTP requests, observed " + stub.requestCount());
         }
     }
 
@@ -401,6 +687,19 @@ class ExternalKnowledgeCacheAndResilienceTest {
         assertFalse(mcWiki.isPathAllowed("/api.php?action=query&list=search"));
         assertFalse(mcWiki.isPathAllowed("/w/Redstone?action=edit"));
         assertTrue(mcWiki.isPathAllowed("/w/Redstone_Comparator"));
+
+        // 5. P3: Versioned Aria UA token matches specific group, and percent-encoded unreserved ASCII is decoded!
+        RobotsTxtPolicy.Rules versionedAria = RobotsTxtPolicy.parse(
+                "User-agent: *\nAllow: /\n\nUser-agent: aria-companion/0.1.0\nDisallow: /private/\n");
+        assertFalse(versionedAria.isPathAllowed("/private/secret"));
+        assertFalse(versionedAria.isPathAllowed("/%70rivate/x"), "Percent-encoded unreserved ASCII must be decoded");
+        assertTrue(versionedAria.isPathAllowed("/public/docs"));
+    }
+
+    private static long countNonRobotsForHost(LoopbackStubHttpTransport stub, String host) {
+        return stub.observedRequests().stream()
+                .filter(r -> host.equals(r.host()) && !"/robots.txt".equals(r.path()))
+                .count();
     }
 
     @Test

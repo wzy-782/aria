@@ -201,4 +201,70 @@ class ExternalKnowledgeToolExecutorE2ETest {
             assertEquals(0, stub.requestCount());
         }
     }
+
+    @Test
+    void lookupModDocumentationReturnsNoResultsWhenFetchedPageIsOffTopic(@TempDir Path tempDir) throws Exception {
+        String offTopicDoc = """
+                <!DOCTYPE html>
+                <html>
+                <head><title>ChronoWeave Welcome</title></head>
+                <body><main><h1>ChronoWeave</h1><p>Welcome to ChronoWeave mod overview page.</p></main></body>
+                </html>
+                """;
+        try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) -> {
+            if ("/robots.txt".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/plain", "User-agent: *\nAllow: /\n");
+                return;
+            }
+            if ("docs.chronoweave.example".equals(req.host()) && "/guide".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/html; charset=utf-8", offTopicDoc);
+                return;
+            }
+            LoopbackStubHttpTransport.sendText(ex, 404, "text/plain", "not found");
+        })) {
+            MutableClock clock = new MutableClock(BASE_TIME_MS);
+            ExternalKnowledgeDiskCache cache = new ExternalKnowledgeDiskCache(
+                    () -> tempDir.resolve("e2e_offtopic_cache"), clock, 32, 1024 * 1024L);
+            ExternalKnowledgeSettings settings = new ExternalKnowledgeSettings(
+                    () -> tempDir.resolve("aria-external-knowledge.json"), k -> null, k -> null);
+            RouteBExternalKnowledgeService routeB = RouteBExternalKnowledgeService.createWithTransport(
+                    settings, stub, LoopbackStubHttpTransport.publicDnsForAllHosts(), cache, clock, 6_000L, 0L);
+
+            DefaultInformationVisibilityPolicy visibilityPolicy = new DefaultInformationVisibilityPolicy();
+            LocalModpackKnowledgeService knowledgeService =
+                    LocalModpackKnowledgeService.createForLifecycleTesting(Runnable::run, null);
+            InstalledModMetadata chronoMod = new InstalledModMetadata(
+                    "chronoweave", "ChronoWeave", "2.4.0", "1.21.1", "neoforge", "Time mod",
+                    List.of("ChronoDev"), List.of("chronoweave"),
+                    "https://docs.chronoweave.example/guide", "", "",
+                    List.of("https://docs.chronoweave.example/guide"), "chronoweave", true, "CONFIRMED_MODLIST");
+            ItemIdentity item = new ItemIdentity(
+                    "chronoweave:temporal_loom", "chronoweave", "temporal_loom", "Temporal Loom",
+                    "block.chronoweave.temporal_loom", List.of(), true);
+            knowledgeService.updateFromCapture(new RuntimeKnowledgeCapture(
+                    1L, BASE_TIME_MS, List.of(item), Map.of(), List.of(), List.of(), true, List.of(), List.of(chronoMod)));
+
+            DefaultPlanningToolExecutor executor = new DefaultPlanningToolExecutor(
+                    knowledgeService,
+                    new SaveScopedInventoryService(clock::millis, visibilityPolicy),
+                    new SaveScopedExplorationService(clock::millis, visibilityPolicy),
+                    new DefaultExternalKnowledgeLookupService(),
+                    visibilityPolicy,
+                    routeB,
+                    PlanningLoopConfig.defaults(),
+                    clock::millis);
+
+            SessionContext session = new SessionContext("sess-e2e-02", "save-local", "550e8400-e29b-41d4-a716-446655440000");
+            ExecutionContext execCtx = new ExecutionContext(session, null, null, null, 0, 0, PlanningLoopConfig.defaults());
+            PlanningToolRequest toolReq = new PlanningToolRequest(
+                    "call-e2e-offtopic",
+                    PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                    Map.of("mod_id", "chronoweave", "object_id", "chronoweave:temporal_loom", "query", "temporal loom"),
+                    "lookup off-topic page");
+
+            PlanningToolResult result = executor.executeTool(toolReq, execCtx, CancellationToken.NONE);
+            assertEquals("NO_RESULTS", result.statusCode(), "Off-topic page must yield NO_RESULTS");
+            assertTrue(result.addedExternalDocs().isEmpty(), "Off-topic page must not be added as external evidence");
+        }
+    }
 }

@@ -41,7 +41,7 @@
   "screen.aria.settings.external_knowledge_off": "Disabled",
   "screen.aria.settings.external_knowledge_forced_off": "Disabled by Launch Flag",
   "screen.aria.settings.external_knowledge_forced_on": "Enabled by Launch Flag",
-  "screen.aria.settings.external_knowledge_note": "Privacy note: sends only mod names, item names, and question keywords to Modrinth, GitHub, Minecraft Wiki, and the mod's official docs; never inventory, coordinates, or account data.",
+  "screen.aria.settings.external_knowledge_note": "Privacy note: sends mod names, item names, and search text (up to 160 chars, as wiki search or page titles) to Modrinth, GitHub, Minecraft Wiki, every HTTPS site the mod declares, and any sites they redirect to; never inventory, coordinates, keys, or account data.",
   "screen.aria.dialogue.empty_hint_primary": "Private dialogue panel: messages here are never sent to public chat.",
   "screen.aria.dialogue.empty_hint_secondary": "Try asking Aria what to do next, or use the local controls below.",
   "screen.aria.dialogue.silent_active": "Quiet mode active: Aria will only respond when you speak first.",

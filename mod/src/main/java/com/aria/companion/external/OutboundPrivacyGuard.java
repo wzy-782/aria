@@ -62,26 +62,22 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
     private static final Pattern UNDASHED_UUID_32 = Pattern.compile(
             "(?i)(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])");
 
-    // Coordinate patterns (never false-positiving on dotted versions like 1.21.1 or 10.7.19).
+    // Coordinate patterns (never false-positiving on dotted versions like 1.21.1 or thousands-grouped numbers like 4,000,000).
     private static final Pattern LABELED_XYZ_COORDS = Pattern.compile(
             "(?i)\\bx\\s*[:=]\\s*-?\\d+(?:\\.\\d+)?[\\s,;]+y\\s*[:=]\\s*-?\\d+(?:\\.\\d+)?"
                     + "(?:[\\s,;]+z\\s*[:=]\\s*-?\\d+(?:\\.\\d+)?)?");
 
     private static final Pattern KEYWORD_TRIPLE_COORDS = Pattern.compile(
             "(?i)(?:\\b(?:xyz|coords?|coordinates?)\\b|坐标|位置)\\s*[:：=]?\\s*\\(?\\s*-?\\d+(?:\\.\\d+)?"
-                    + "[\\s,，]+-?\\d+(?:\\.\\d+)?[\\s,，]+-?\\d+(?:\\.\\d+)?\\s*\\)?");
+                    + "(?:\\s*[,，/]\\s*|\\s+)-?\\d+(?:\\.\\d+)?(?:\\s*[,，/]\\s*|\\s+)-?\\d+(?:\\.\\d+)?\\s*\\)?");
 
-    private static final Pattern BRACKETED_TRIPLE_COORDS = Pattern.compile(
-            "[\\(\\[]\\s*-?\\d{1,7}(?:\\.\\d+)?\\s*[,，]\\s*-?\\d{1,4}(?:\\.\\d+)?\\s*[,，]\\s*-?\\d{1,7}(?:\\.\\d+)?\\s*[\\)\\]]");
+    private static final Pattern THOUSANDS_GROUPED_NUMBER = Pattern.compile(
+            "(?<![0-9A-Za-z._+-]|\\d,)\\d{1,3}(?:,\\d{3})+(?![0-9A-Za-z._]|,\\d)");
 
-    private static final Pattern COMMA_TRIPLE_COORDS = Pattern.compile(
-            "(?<![0-9A-Za-z.])-?\\d{1,7}\\s*,\\s*-?\\d{1,4}\\s*,\\s*-?\\d{1,7}(?![0-9A-Za-z.])");
-
-    private static final Pattern NEGATIVE_SPACE_TRIPLE_COORDS = Pattern.compile(
-            "(?<![0-9A-Za-z.:/-])(?:-\\d{1,7}\\s+-?\\d{1,4}\\s+-?\\d{1,7}|-?\\d{1,7}\\s+-?\\d{1,4}\\s+-\\d{1,7})(?![0-9A-Za-z.:/-])");
-
-    private static final Pattern AT_SPACE_TRIPLE_COORDS = Pattern.compile(
-            "(?i)(?:\\bat\\b|@|/tp\\b|\\btp\\b|坐标)\\s+-?\\d{1,7}\\s+-?\\d{1,4}\\s+-?\\d{1,7}\\b");
+    private static final Pattern TRIPLE_NUMBER_COORDS = Pattern.compile(
+            "(?<![0-9A-Za-z._])-?\\d+(?:\\.\\d+)?(?:\\s*[,，/]\\s*|\\s+)"
+                    + "-?\\d+(?:\\.\\d+)?(?:\\s*[,，/]\\s*|\\s+)"
+                    + "-?\\d+(?:\\.\\d+)?(?![0-9A-Za-z._])");
 
     private static final Pattern DIMENSION_COORD_KEY = Pattern.compile(
             "(?i)minecraft:(?:overworld|the_nether|the_end):-?\\d+,-?\\d+,-?\\d+");
@@ -105,9 +101,6 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
     private static final Pattern IPV4_PATTERN = Pattern.compile(
             "(?<![0-9.])(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?![0-9.])");
 
-    private static final Pattern FOUR_PART_VERSION_ONLY = Pattern.compile(
-            "^[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}(?:[+-][A-Za-z0-9._-]+)?$");
-
     private static final Pattern BRACKETED_IPV6_PATTERN = Pattern.compile(
             "\\[[0-9a-fA-F:]*:[0-9a-fA-F:.]*:[0-9a-fA-F:.]*\\]");
 
@@ -123,6 +116,30 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
             "(?i)(?:(?<![A-Za-z0-9_])(?:player(?:_?name)?|username|ign)\\s*[:=]\\s*\\S+|玩家\\s*[:：=]\\s*\\S+)");
 
     private static final Pattern ASCII_IDENTIFIER = Pattern.compile("^[A-Za-z0-9_.-]+$");
+    private static final Pattern NON_ALNUM = Pattern.compile("[^A-Za-z0-9]+");
+    private static final Pattern NON_WORD = Pattern.compile("[^A-Za-z0-9_]+");
+
+    private record ExemptPublicTerms(Set<String> tokens, List<String> rawTexts) {
+        static final ExemptPublicTerms EMPTY = new ExemptPublicTerms(Set.of(), List.of());
+
+        boolean isExempt(String playerName) {
+            if (tokens.isEmpty() && rawTexts.isEmpty()) {
+                return false;
+            }
+            String lower = playerName.toLowerCase(Locale.ROOT);
+            if (tokens.contains(lower)) {
+                return true;
+            }
+            if (!ASCII_IDENTIFIER.matcher(playerName).matches()) {
+                for (String pub : rawTexts) {
+                    if (pub.contains(lower)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+    }
 
     private final Supplier<Collection<String>> knownPlayerNamesSupplier;
 
@@ -146,30 +163,22 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
             return Optional.empty();
         }
 
-        List<String> knownPlayers = collectKnownPlayerNames();
         ExternalKnowledgeLookupDescriptor desc = request.lookupDescriptorOrNull();
+        ExemptPublicTerms exemptPublicTerms = collectExemptPublicTerms(desc);
+        List<String> knownPlayers = filterExemptPlayerNames(collectKnownPlayerNames(), exemptPublicTerms);
 
-        // Collect known version strings for version-field exemption of 4-part mod versions (e.g. 10.7.19.65).
-        Set<String> allowedVersionStrings = new LinkedHashSet<>();
-        addNonBlank(allowedVersionStrings, request.installedModVersionHint());
-        addNonBlank(allowedVersionStrings, request.minecraftVersionHint());
-        if (desc != null) {
-            addNonBlank(allowedVersionStrings, desc.modVersion());
-            addNonBlank(allowedVersionStrings, desc.minecraftVersion());
-        }
-
-        // 1. Strictly check sanitizedQuery (IPv4/IPv6 ALWAYS refused here, even if matching a version string).
-        Optional<String> queryViolation = checkField(request.sanitizedQuery(), false, false, allowedVersionStrings, knownPlayers);
+        // 1. Strictly check sanitizedQuery (IPv4/IPv6 ALWAYS refused here).
+        Optional<String> queryViolation = checkField(request.sanitizedQuery(), false, false, knownPlayers);
         if (queryViolation.isPresent()) {
             return queryViolation;
         }
 
-        // 2. Check version hint fields (exact 4-part mod/MC version strings allowed; secrets/UUIDs/paths/IPv6 still refused).
-        Optional<String> v1 = checkField(request.installedModVersionHint(), true, false, allowedVersionStrings, knownPlayers);
+        // 2. Check version hint fields (IP checks skipped on version fields so 1.21.1-10.7.19.65 passes).
+        Optional<String> v1 = checkField(request.installedModVersionHint(), true, false, knownPlayers);
         if (v1.isPresent()) {
             return v1;
         }
-        Optional<String> v2 = checkField(request.minecraftVersionHint(), true, false, allowedVersionStrings, knownPlayers);
+        Optional<String> v2 = checkField(request.minecraftVersionHint(), true, false, knownPlayers);
         if (v2.isPresent()) {
             return v2;
         }
@@ -186,24 +195,24 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
                     desc.loader(),
                     desc.lookupHint());
             for (String field : nonVersionFields) {
-                Optional<String> violation = checkField(field, false, false, allowedVersionStrings, knownPlayers);
+                Optional<String> violation = checkField(field, false, false, knownPlayers);
                 if (violation.isPresent()) {
                     return violation;
                 }
             }
 
-            Optional<String> dv1 = checkField(desc.modVersion(), true, false, allowedVersionStrings, knownPlayers);
+            Optional<String> dv1 = checkField(desc.modVersion(), true, false, knownPlayers);
             if (dv1.isPresent()) {
                 return dv1;
             }
-            Optional<String> dv2 = checkField(desc.minecraftVersion(), true, false, allowedVersionStrings, knownPlayers);
+            Optional<String> dv2 = checkField(desc.minecraftVersion(), true, false, knownPlayers);
             if (dv2.isPresent()) {
                 return dv2;
             }
 
             if (desc.publicTags() != null) {
                 for (String tag : desc.publicTags()) {
-                    Optional<String> violation = checkField(tag, false, false, allowedVersionStrings, knownPlayers);
+                    Optional<String> violation = checkField(tag, false, false, knownPlayers);
                     if (violation.isPresent()) {
                         return violation;
                     }
@@ -212,7 +221,7 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
 
             if (desc.declaredUrls() != null) {
                 for (String url : desc.declaredUrls()) {
-                    Optional<String> violation = checkField(url, false, true, allowedVersionStrings, knownPlayers);
+                    Optional<String> violation = checkField(url, false, true, knownPlayers);
                     if (violation.isPresent()) {
                         return violation;
                     }
@@ -227,7 +236,6 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
             String rawValue,
             boolean isVersionField,
             boolean isUrlField,
-            Set<String> allowedVersionStrings,
             List<String> knownPlayers) {
         if (rawValue == null || rawValue.isBlank()) {
             return Optional.empty();
@@ -249,7 +257,7 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
             if (containsFilePath(text, isUrlField)) {
                 return Optional.of("file_path");
             }
-            if (containsDisallowedIp(text, isVersionField, isUrlField, allowedVersionStrings)) {
+            if (containsDisallowedIp(text, isVersionField, isUrlField)) {
                 return Optional.of("ip_address");
             }
             if (containsPlayerName(text, knownPlayers)) {
@@ -286,13 +294,13 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
     }
 
     private static boolean containsCoordinates(String text) {
-        return LABELED_XYZ_COORDS.matcher(text).find()
+        if (LABELED_XYZ_COORDS.matcher(text).find()
                 || KEYWORD_TRIPLE_COORDS.matcher(text).find()
-                || BRACKETED_TRIPLE_COORDS.matcher(text).find()
-                || COMMA_TRIPLE_COORDS.matcher(text).find()
-                || NEGATIVE_SPACE_TRIPLE_COORDS.matcher(text).find()
-                || AT_SPACE_TRIPLE_COORDS.matcher(text).find()
-                || DIMENSION_COORD_KEY.matcher(text).find();
+                || DIMENSION_COORD_KEY.matcher(text).find()) {
+            return true;
+        }
+        String withoutThousands = THOUSANDS_GROUPED_NUMBER.matcher(text).replaceAll(" NUM ");
+        return TRIPLE_NUMBER_COORDS.matcher(withoutThousands).find();
     }
 
     private static boolean containsFilePath(String text, boolean isUrlField) {
@@ -308,8 +316,10 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
     private static boolean containsDisallowedIp(
             String text,
             boolean isVersionField,
-            boolean isUrlField,
-            Set<String> allowedVersionStrings) {
+            boolean isUrlField) {
+        if (isVersionField) {
+            return false;
+        }
         if (BRACKETED_IPV6_PATTERN.matcher(text).find()
                 || COMPRESSED_IPV6_PATTERN.matcher(text).find()
                 || FULL_IPV6_PATTERN.matcher(text).find()) {
@@ -326,13 +336,6 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
                 }
             } catch (IllegalArgumentException ignored) {
                 // Fall through to general IPv4 check for malformed URL text.
-            }
-        }
-
-        if (isVersionField) {
-            // Exact 4-part mod/MC version strings (e.g. "10.7.19.65") are allowed in version fields.
-            if (FOUR_PART_VERSION_ONLY.matcher(text).matches() && allowedVersionStrings.contains(text)) {
-                return false;
             }
         }
 
@@ -388,10 +391,58 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
         return names;
     }
 
-    private static void addNonBlank(Set<String> target, String value) {
-        if (value != null && !value.isBlank()) {
-            target.add(value.trim());
+    private static ExemptPublicTerms collectExemptPublicTerms(ExternalKnowledgeLookupDescriptor desc) {
+        if (desc == null) {
+            return ExemptPublicTerms.EMPTY;
         }
+        Set<String> tokens = new LinkedHashSet<>();
+        List<String> rawTexts = new ArrayList<>(5);
+        addPublicFieldTokens(tokens, rawTexts, desc.modId());
+        addPublicFieldTokens(tokens, rawTexts, desc.modName());
+        addPublicFieldTokens(tokens, rawTexts, desc.displayName());
+        String regId = desc.registryId();
+        if (regId != null && !regId.isBlank()) {
+            addPublicFieldTokens(tokens, rawTexts, regId);
+            int colon = regId.indexOf(':');
+            if (colon >= 0 && colon + 1 < regId.length()) {
+                addPublicFieldTokens(tokens, rawTexts, regId.substring(colon + 1));
+            }
+        }
+        return tokens.isEmpty() && rawTexts.isEmpty()
+                ? ExemptPublicTerms.EMPTY
+                : new ExemptPublicTerms(Set.copyOf(tokens), List.copyOf(rawTexts));
+    }
+
+    private static void addPublicFieldTokens(Set<String> tokens, List<String> rawTexts, String raw) {
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        String lower = raw.trim().toLowerCase(Locale.ROOT);
+        tokens.add(lower);
+        rawTexts.add(lower);
+        for (String part : NON_WORD.split(lower)) {
+            if (!part.isEmpty()) {
+                tokens.add(part);
+            }
+        }
+        for (String part : NON_ALNUM.split(lower)) {
+            if (!part.isEmpty()) {
+                tokens.add(part);
+            }
+        }
+    }
+
+    private static List<String> filterExemptPlayerNames(List<String> knownPlayers, ExemptPublicTerms exempt) {
+        if (knownPlayers.isEmpty() || (exempt.tokens().isEmpty() && exempt.rawTexts().isEmpty())) {
+            return knownPlayers;
+        }
+        List<String> filtered = new ArrayList<>(knownPlayers.size());
+        for (String name : knownPlayers) {
+            if (!exempt.isExempt(name)) {
+                filtered.add(name);
+            }
+        }
+        return filtered;
     }
 
     private static String tryUrlDecode(String input) {
