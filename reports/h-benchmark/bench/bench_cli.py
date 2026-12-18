@@ -554,6 +554,75 @@ def aggregate_runs(
     ):
         raise RuntimeError(f"Payload size / leak invariant failed: {payload_sizes}")
 
+    # Aggregate GC-settled retained heap of LocalModpackKnowledgeService (cold fresh-JVM trials + warm trials)
+    retained_heap_summary: Dict[str, Any] = {}
+    cold_rh_bytes: List[int] = []
+    cold_rh_trials: List[Dict[str, Any]] = []
+    rh_method = ""
+    rh_meta: Dict[str, Any] = {}
+    for run_idx, cr in enumerate(cold_runs):
+        rh = cr.get("retained_heap")
+        if isinstance(rh, dict) and rh.get("trials"):
+            rh_method = rh.get("method", rh_method)
+            rh_meta = {
+                "target_component": rh.get("target_component", "LocalModpackKnowledgeService(gen1Capture)"),
+                "indexed_items": rh.get("indexed_items"),
+                "indexed_recipes": rh.get("indexed_recipes"),
+                "indexed_tags": rh.get("indexed_tags"),
+            }
+            for tr in rh["trials"]:
+                b = int(tr.get("retained_heap_bytes", 0))
+                cold_rh_bytes.append(b)
+                cold_rh_trials.append({"cold_jvm_index": run_idx + 1, **tr})
+
+    warm_rh = warm_run.get("retained_heap") if (warm_run and isinstance(warm_run.get("retained_heap"), dict)) else None
+    if warm_rh and warm_rh.get("trials"):
+        rh_method = warm_rh.get("method", rh_method)
+        if not rh_meta:
+            rh_meta = {
+                "target_component": warm_rh.get("target_component", "LocalModpackKnowledgeService(gen1Capture)"),
+                "indexed_items": warm_rh.get("indexed_items"),
+                "indexed_recipes": warm_rh.get("indexed_recipes"),
+                "indexed_tags": warm_rh.get("indexed_tags"),
+            }
+
+    if cold_rh_bytes or (warm_rh and warm_rh.get("trials")):
+        retained_heap_summary = {
+            "method": rh_method or "gc_settled_jvm_heap_delta",
+            **rh_meta,
+        }
+        if cold_rh_bytes:
+            s_cold = sorted(cold_rh_bytes)
+            med_b = int(round(percentile_linear_r7(s_cold, 0.50)))
+            retained_heap_summary["cold_fresh_jvm"] = {
+                "sample_count": len(cold_rh_bytes),
+                "raw_bytes": cold_rh_bytes,
+                "raw_mib": [round(b / (1024.0 * 1024.0), 3) for b in cold_rh_bytes],
+                "min_bytes": s_cold[0],
+                "median_bytes": med_b,
+                "max_bytes": s_cold[-1],
+                "min_mib": round(s_cold[0] / (1024.0 * 1024.0), 3),
+                "median_mib": round(med_b / (1024.0 * 1024.0), 3),
+                "max_mib": round(s_cold[-1] / (1024.0 * 1024.0), 3),
+                "trials": cold_rh_trials,
+            }
+        if warm_rh and warm_rh.get("trials"):
+            warm_bytes = [int(tr.get("retained_heap_bytes", 0)) for tr in warm_rh["trials"]]
+            s_warm = sorted(warm_bytes)
+            med_wb = int(round(percentile_linear_r7(s_warm, 0.50)))
+            retained_heap_summary["warm_jvm"] = {
+                "sample_count": len(warm_bytes),
+                "raw_bytes": warm_bytes,
+                "raw_mib": [round(b / (1024.0 * 1024.0), 3) for b in warm_bytes],
+                "min_bytes": s_warm[0],
+                "median_bytes": med_wb,
+                "max_bytes": s_warm[-1],
+                "min_mib": round(s_warm[0] / (1024.0 * 1024.0), 3),
+                "median_mib": round(med_wb / (1024.0 * 1024.0), 3),
+                "max_mib": round(s_warm[-1] / (1024.0 * 1024.0), 3),
+                "trials": warm_rh["trials"],
+            }
+
     environment = {
         "host": host_env,
         "jvm": ref.get("jvm_environment", {}),
@@ -588,6 +657,7 @@ def aggregate_runs(
         "environment": environment,
         "zero_model_calls_guard": guard,
         "payload_sizes": payload_sizes,
+        "retained_heap": retained_heap_summary,
         "boundary_gap_summary": ref.get("boundary_gap_summary", {}),
         "cold": cold_summary,
         "warm": warm_summary,
@@ -681,6 +751,31 @@ def render_summary_markdown(summary: Dict[str, Any]) -> str:
                 raw_ms_str = ", ".join(f"{x:.3f}" for x in st["raw_samples_ms"])
                 lines.append(f"- `{op_name}` (N={st['sample_count']}): `[{raw_ms_str}]` ms")
             lines.append("")
+
+    rh = summary.get("retained_heap", {})
+    if rh:
+        lines.append("## Knowledge Index Retained Heap (GC-Settled JVM Heap Delta)")
+        lines.append("")
+        lines.append(f"- **Method**: `{rh.get('method')}`")
+        lines.append(
+            f"- **Target**: `{rh.get('target_component')}` "
+            f"(items={rh.get('indexed_items')}, recipes={rh.get('indexed_recipes')}, tags={rh.get('indexed_tags')})"
+        )
+        if isinstance(rh.get("cold_fresh_jvm"), dict):
+            c = rh["cold_fresh_jvm"]
+            lines.append(
+                f"- **Cold Fresh JVMs (N={c['sample_count']})**: median=`{c['median_mib']:.3f} MiB` "
+                f"(`{c['median_bytes']}` B), range=`[{c['min_mib']:.3f}, {c['max_mib']:.3f}] MiB`, "
+                f"raw=`{c['raw_mib']}` MiB"
+            )
+        if isinstance(rh.get("warm_jvm"), dict):
+            w = rh["warm_jvm"]
+            lines.append(
+                f"- **Warm JVM Trials (N={w['sample_count']})**: median=`{w['median_mib']:.3f} MiB` "
+                f"(`{w['median_bytes']}` B), range=`[{w['min_mib']:.3f}, {w['max_mib']:.3f}] MiB`, "
+                f"raw=`{w['raw_mib']}` MiB"
+            )
+        lines.append("")
 
     gaps = summary.get("boundary_gap_summary", {})
     if gaps:
@@ -794,6 +889,8 @@ def compare_summaries(
         "correctness_transitions": correctness_transitions,
         "payload_bytes_a": summary_a.get("payload_sizes", {}),
         "payload_bytes_b": summary_b.get("payload_sizes", {}),
+        "retained_heap_a": summary_a.get("retained_heap", {}),
+        "retained_heap_b": summary_b.get("retained_heap", {}),
         "phases": phases_out,
     }
 
@@ -1197,6 +1294,14 @@ def run_self_test() -> int:
                 "jvm_environment": {"java_runtime_version": "21.0.13", "jvm_pid": 10001 + idx},
                 "zero_model_calls_guard": {"passed": True, "http_hits": 0},
                 "payload_sizes": {"all_under_cap": True, "zero_hidden_leaks_verified": True},
+                "retained_heap": {
+                    "method": "gc_settled_jvm_heap_delta",
+                    "target_component": "LocalModpackKnowledgeService(gen1Capture)",
+                    "indexed_items": 1600,
+                    "indexed_recipes": 1500,
+                    "indexed_tags": 60,
+                    "trials": [{"trial_index": 0, "retained_heap_bytes": (10 + idx) * 1024 * 1024}],
+                },
                 "operations": {
                     "index_build": {
                         "warmup_iterations": 0,
@@ -1266,6 +1371,8 @@ def run_self_test() -> int:
         assert sum_a["warm_jvm_pid"] == 20001
         assert sum_a["warm"]["index_build"]["low_sample_raw_only"] is False
         assert sum_a["warm"]["index_build"]["p95_ms"] is not None
+        assert sum_a["retained_heap"]["cold_fresh_jvm"]["sample_count"] == 3
+        assert math.isclose(sum_a["retained_heap"]["cold_fresh_jvm"]["median_mib"], 11.0, rel_tol=1e-9)
         assert len(rows_a) == 3 * 2 + 10 * 2
 
         # Negative test: duplicate cold PIDs MUST be rejected

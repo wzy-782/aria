@@ -1,6 +1,11 @@
 import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.GameThreadBridge;
+import com.aria.companion.inventory.SaveScopedExplorationService;
 import com.aria.companion.inventory.SaveScopedInventoryService;
+import com.aria.companion.planning.AdventurePlanningService;
+import com.aria.companion.planning.tools.DefaultPlanningToolExecutor;
+import com.aria.companion.planning.tools.PlanningToolRegistry;
+import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
 import com.aria.companion.protocol.AggregatedItemCount;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
@@ -9,9 +14,12 @@ import com.aria.companion.protocol.CloudProviderConfig;
 import com.aria.companion.protocol.CloudProviderPreset;
 import com.aria.companion.protocol.ContainerIdentity;
 import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.ExplorationObservation;
+import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.InformationVisibilityPolicy;
 import com.aria.companion.protocol.IngredientAlternative;
+import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.InventoryEvidenceSnapshot;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.ItemStackData;
@@ -19,9 +27,21 @@ import com.aria.companion.protocol.ItemUsageEntry;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.MaterialShortfallEntry;
+import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.ObservedContainerRecord;
+import com.aria.companion.protocol.OwnershipConfidence;
+import com.aria.companion.protocol.PendingMemoryMutation;
+import com.aria.companion.protocol.PerceivedObjectKind;
+import com.aria.companion.protocol.PerceivedObjectSnapshot;
+import com.aria.companion.protocol.PlannedRouteCandidate;
+import com.aria.companion.protocol.PlanningMemoryPort;
+import com.aria.companion.protocol.PlanningToolExecutorPort;
+import com.aria.companion.protocol.PlanningToolRequest;
+import com.aria.companion.protocol.PlanningToolResult;
+import com.aria.companion.protocol.PlanningTurnBundle;
+import com.aria.companion.protocol.PlayerPreferenceProfile;
 import com.aria.companion.protocol.ProgressionEntry;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RecipeIngredientSpec;
@@ -30,11 +50,13 @@ import com.aria.companion.protocol.RecipeRecord;
 import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.SessionProposalState;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.VisibilityLevel;
 import com.aria.companion.providers.OpenAiCompatibleCloudProvider;
 import com.aria.companion.providers.SessionCredentialStore;
 import com.aria.companion.runtime.JavaTurnRuntime;
+import com.aria.companion.tools.DefaultExternalKnowledgeLookupService;
 import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
 import com.aria.companion.tools.DefaultTurnEvidenceProvider;
 import com.aria.companion.tools.LocalModpackKnowledgeService;
@@ -104,8 +126,9 @@ import java.util.zip.GZIPInputStream;
  * </ul>
  */
 public final class AriaPerfBenchmark {
-    private static final String HARNESS_VERSION = "h-benchmark-java-harness-v1";
+    private static final String HARNESS_VERSION = "h-benchmark-java-harness-v2";
     private static final String DUMMY_LOOPBACK_API_KEY = "bench-local-loopback-token-not-secret";
+    private static volatile long RETAINED_HEAP_SINK = 0L;
     private static final Gson PRETTY_GSON = new GsonBuilder()
             .disableHtmlEscaping()
             .serializeNulls()
@@ -161,15 +184,15 @@ public final class AriaPerfBenchmark {
             iterPlan.addProperty("iters_tag_stress", 1);
             iterPlan.addProperty("cold_execution_order",
                     "index_build -> inventory_aggregation -> item_lookup -> item_uses -> find_recipes"
-                            + " -> material_shortfall -> evidence_generation -> serialization_size"
-                            + " -> reload_index -> zero_model_calls_guard (last, guard-only)");
+                            + " -> material_shortfall -> evidence_generation -> planning -> planning_tools"
+                            + " -> serialization_size -> reload_index -> retained_heap -> zero_model_calls_guard (last, guard-only)");
             iterPlan.addProperty("cold_execution_note",
                     "Each cold sample executes in a fresh OS JVM process with 0 warmup. Sequential execution within"
                             + " one cold JVM measures first-ever cold invocation for the leading op of each subsystem"
-                            + " (index_build, ingest_containers, item_lookup, reload_index, openai_http_loopback);"
+                            + " (index_build, ingest_containers, item_lookup, planning, planning_tools, reload_index, openai_http_loopback);"
                             + " sibling sub-ops share classes loaded by earlier ops in the same subsystem."
-                            + " zero_model_calls_guard runs strictly LAST after reload_index and is reported as a"
-                            + " top-level functional guard rather than a latency table row.");
+                            + " retained_heap measures GC-settled JVM heap delta of a live LocalModpackKnowledgeService after shutting down prior instances."
+                            + " zero_model_calls_guard runs strictly LAST and is reported as a top-level functional guard.");
         } else {
             iterPlan.addProperty("warmup_heavy", cfg.warmupHeavy);
             iterPlan.addProperty("iters_heavy", cfg.itersHeavy);
@@ -186,15 +209,17 @@ public final class AriaPerfBenchmark {
         JsonObject payloadSizes = new JsonObject();
         JsonObject zeroCallGuardResult = new JsonObject();
         JsonObject boundaryGapSummary = new JsonObject();
+        JsonObject retainedHeap = new JsonObject();
 
         if ("cold".equals(cfg.mode)) {
-            runColdSuite(fixture, operations, payloadSizes, zeroCallGuardResult, boundaryGapSummary);
+            runColdSuite(fixture, operations, payloadSizes, zeroCallGuardResult, boundaryGapSummary, retainedHeap);
         } else {
-            runWarmSuite(cfg, fixture, operations, payloadSizes, zeroCallGuardResult, boundaryGapSummary);
+            runWarmSuite(cfg, fixture, operations, payloadSizes, zeroCallGuardResult, boundaryGapSummary, retainedHeap);
         }
 
         root.add("operations", operations);
         root.add("payload_sizes", payloadSizes);
+        root.add("retained_heap", retainedHeap);
         root.add("zero_model_calls_guard", zeroCallGuardResult);
         root.add("boundary_gap_summary", boundaryGapSummary);
 
@@ -216,66 +241,99 @@ public final class AriaPerfBenchmark {
             JsonObject ops,
             JsonObject payloadSizes,
             JsonObject zeroCallGuardResult,
-            JsonObject boundaryGapSummary) throws Exception {
+            JsonObject boundaryGapSummary,
+            JsonObject retainedHeap) throws Exception {
 
         // (a) Cold index_build — very first timed op in fresh JVM (0 warmup, untouched classes)
-        LocalModpackKnowledgeService gen1Knowledge = new LocalModpackKnowledgeService();
-        try {
-            ops.add("index_build", runSingleColdOp("index_build", () -> {
-                gen1Knowledge.updateFromCapture(f.gen1Capture);
-                return gen1Knowledge.getMetrics();
-            }, metrics -> verifyIndexBuildGen1(metrics, f)));
+        {
+            LocalModpackKnowledgeService gen1Knowledge = new LocalModpackKnowledgeService();
+            try {
+                ops.add("index_build", runSingleColdOp("index_build", () -> {
+                    gen1Knowledge.updateFromCapture(f.gen1Capture);
+                    return gen1Knowledge.getMetrics();
+                }, metrics -> verifyIndexBuildGen1(metrics, f)));
 
-            // (g.1) Cold inventory_aggregation.ingest_containers — untouched SaveScopedInventoryService
-            DefaultInformationVisibilityPolicy visibility = new DefaultInformationVisibilityPolicy();
-            SaveScopedInventoryService inventory = new SaveScopedInventoryService(
-                    () -> f.baseCapturedAtMs, visibility);
-            ops.add("inventory_aggregation.ingest_containers", runSingleColdOp(
-                    "inventory_aggregation.ingest_containers",
-                    () -> {
-                        populateInventory(inventory, f);
-                        return inventory;
-                    },
-                    inv -> verifyPopulatedInventory(inv, f)));
+                // (g.1) Cold inventory_aggregation.ingest_containers — untouched SaveScopedInventoryService
+                DefaultInformationVisibilityPolicy visibility = new DefaultInformationVisibilityPolicy();
+                SaveScopedInventoryService inventory = new SaveScopedInventoryService(
+                        () -> f.baseCapturedAtMs, visibility);
+                ops.add("inventory_aggregation.ingest_containers", runSingleColdOp(
+                        "inventory_aggregation.ingest_containers",
+                        () -> {
+                            populateInventory(inventory, f);
+                            return inventory;
+                        },
+                        inv -> verifyPopulatedInventory(inv, f)));
 
-            // Build evidence provider wired to gen1Knowledge + inventory + visibility + progression
-            DefaultTurnEvidenceProvider evidenceProvider = new DefaultTurnEvidenceProvider(
-                    gen1Knowledge, inventory, visibility,
-                    (s, m, c) -> f.progressionEntries);
+                SaveScopedExplorationService exploration = buildPopulatedExploration(f, visibility);
+                DefaultExternalKnowledgeLookupService externalLookup = new DefaultExternalKnowledgeLookupService();
 
-            // (g.2..g.5) Cold inventory queries
-            runInventoryQueryOps(ops, f, inventory, 0, 1);
+                // Build evidence provider wired to gen1Knowledge + inventory + visibility + progression + externalLookup + exploration
+                DefaultTurnEvidenceProvider evidenceProvider = new DefaultTurnEvidenceProvider(
+                        gen1Knowledge, inventory, visibility,
+                        (s, m, c) -> f.progressionEntries,
+                        externalLookup,
+                        exploration);
 
-            // (c) Cold item_lookup
-            runItemLookupOps(ops, f, gen1Knowledge, 0, 1, boundaryGapSummary);
+                // (g.2..g.5) Cold inventory queries
+                runInventoryQueryOps(ops, f, inventory, 0, 1);
 
-            // (d) Cold item_uses
-            runItemUsesOps(ops, f, gen1Knowledge, 0, 1);
+                // (c) Cold item_lookup
+                runItemLookupOps(ops, f, gen1Knowledge, 0, 1, boundaryGapSummary);
 
-            // (e) Cold find_recipes
-            runFindRecipesOps(ops, f, gen1Knowledge, 0, 1);
+                // (d) Cold item_uses
+                runItemUsesOps(ops, f, gen1Knowledge, 0, 1);
 
-            // (f) Cold material_shortfall
-            runMaterialShortfallOps(ops, f, evidenceProvider, 0, 1, 0, 1, boundaryGapSummary);
+                // (e) Cold find_recipes
+                runFindRecipesOps(ops, f, gen1Knowledge, 0, 1);
 
-            // (h) Cold evidence_generation (all 6 archetypes + tag count boundaries)
-            Map<String, KnowledgeEvidenceBundle> archetypeBundles =
-                    runEvidenceGenerationOps(ops, f, evidenceProvider, 0, 1, 0, 1, boundaryGapSummary);
+                // (f) Cold material_shortfall
+                runMaterialShortfallOps(ops, f, evidenceProvider, 0, 1, 0, 1, boundaryGapSummary);
 
-            // (i) Cold serialization_size (GSON bundle + real OpenAiCompatibleCloudProvider loopback HTTP)
-            runSerializationSizeOps(ops, payloadSizes, f, archetypeBundles, 0, 1);
+                // (h) Cold evidence_generation (all required 50ca491 question types + tag count boundaries)
+                Map<String, KnowledgeEvidenceBundle> archetypeBundles =
+                        runEvidenceGenerationOps(ops, f, evidenceProvider, 0, 1, 0, 1, boundaryGapSummary);
 
-            // (b) Cold reload_index (gen1 -> gen2 on live gen1Knowledge, BEFORE zero_model_calls_guard)
-            ops.add("reload_index", runSingleColdOp("reload_index", () -> {
-                gen1Knowledge.updateFromCapture(f.gen2Capture);
-                return gen1Knowledge;
-            }, svc -> verifyReloadGen2(svc, f)));
+                // (h2) Cold planning & 8 local planning tools (MEASURE ONLY, 0 external calls)
+                InMemoryPlanningMemoryStub planningMemory = new InMemoryPlanningMemoryStub();
+                DefaultPlanningToolExecutor toolExecutor = new DefaultPlanningToolExecutor(
+                        gen1Knowledge,
+                        inventory,
+                        exploration,
+                        externalLookup,
+                        visibility,
+                        ExternalKnowledgeRetrievalPort.UNAVAILABLE,
+                        PlanningToolExecutorPort.PlanningLoopConfig.defaults());
+                RouteProposalAdmissionValidator routeValidator = new RouteProposalAdmissionValidator(
+                        gen1Knowledge, inventory, exploration, visibility);
+                AdventurePlanningService planningService = new AdventurePlanningService(
+                        gen1Knowledge,
+                        inventory,
+                        visibility,
+                        planningMemory,
+                        exploration,
+                        externalLookup,
+                        toolExecutor,
+                        routeValidator);
+                runPlanningOps(ops, f, planningService, toolExecutor, archetypeBundles, 0, 1, 0, 1);
 
-            // (j) Zero-model-calls guard runs STRICTLY LAST (top-level functional guard only)
-            runZeroModelCallsGuard(zeroCallGuardResult, f);
-        } finally {
-            gen1Knowledge.shutdown();
+                // (i) Cold serialization_size (GSON bundle + real OpenAiCompatibleCloudProvider loopback HTTP)
+                runSerializationSizeOps(ops, payloadSizes, f, archetypeBundles, 0, 1);
+
+                // (b) Cold reload_index (gen1 -> gen2 on live gen1Knowledge, BEFORE retained_heap & zero_model_calls_guard)
+                ops.add("reload_index", runSingleColdOp("reload_index", () -> {
+                    gen1Knowledge.updateFromCapture(f.gen2Capture);
+                    return gen1Knowledge;
+                }, svc -> verifyReloadGen2(svc, f)));
+            } finally {
+                gen1Knowledge.shutdown();
+            }
         }
+        // gen1Knowledge is now out of scope & shut down before measuring isolated retained heap.
+        measureRetainedHeap(retainedHeap, f, 1);
+
+        // (j) Zero-model-calls guard runs STRICTLY LAST (top-level functional guard only)
+        runZeroModelCallsGuard(zeroCallGuardResult, f);
     }
 
     // -------------------------------------------------------------------------
@@ -287,7 +345,8 @@ public final class AriaPerfBenchmark {
             JsonObject ops,
             JsonObject payloadSizes,
             JsonObject zeroCallGuardResult,
-            JsonObject boundaryGapSummary) throws Exception {
+            JsonObject boundaryGapSummary,
+            JsonObject retainedHeap) throws Exception {
 
         // (a) Warm index_build (fresh LocalModpackKnowledgeService per iter, created & shut down outside timer)
         ops.add("index_build", runWarmOpWithLifecycle(
@@ -322,66 +381,100 @@ public final class AriaPerfBenchmark {
                 LocalModpackKnowledgeService::shutdown,
                 svc -> verifyReloadGen2(svc, f)));
 
-        // Steady-state gen1 service + populated inventory + evidence provider for query ops (c)..(i)
-        LocalModpackKnowledgeService gen1Knowledge = new LocalModpackKnowledgeService(f.gen1Capture);
-        DefaultInformationVisibilityPolicy visibility = new DefaultInformationVisibilityPolicy();
-        SaveScopedInventoryService inventory = new SaveScopedInventoryService(
-                () -> f.baseCapturedAtMs, visibility);
-        populateInventory(inventory, f);
-        verifyPopulatedInventory(inventory, f);
-        DefaultTurnEvidenceProvider evidenceProvider = new DefaultTurnEvidenceProvider(
-                gen1Knowledge, inventory, visibility,
-                (s, m, c) -> f.progressionEntries);
+        // Steady-state gen1 service + populated inventory + exploration + evidence provider for query ops (c)..(i)
+        {
+            LocalModpackKnowledgeService gen1Knowledge = new LocalModpackKnowledgeService(f.gen1Capture);
+            DefaultInformationVisibilityPolicy visibility = new DefaultInformationVisibilityPolicy();
+            SaveScopedInventoryService inventory = new SaveScopedInventoryService(
+                    () -> f.baseCapturedAtMs, visibility);
+            populateInventory(inventory, f);
+            verifyPopulatedInventory(inventory, f);
+            SaveScopedExplorationService exploration = buildPopulatedExploration(f, visibility);
+            DefaultExternalKnowledgeLookupService externalLookup = new DefaultExternalKnowledgeLookupService();
+            DefaultTurnEvidenceProvider evidenceProvider = new DefaultTurnEvidenceProvider(
+                    gen1Knowledge, inventory, visibility,
+                    (s, m, c) -> f.progressionEntries,
+                    externalLookup,
+                    exploration);
 
-        try {
-            // (c) Warm item_lookup
-            runItemLookupOps(ops, f, gen1Knowledge, cfg.warmupFast, cfg.itersFast, boundaryGapSummary);
+            try {
+                // (c) Warm item_lookup
+                runItemLookupOps(ops, f, gen1Knowledge, cfg.warmupFast, cfg.itersFast, boundaryGapSummary);
 
-            // (d) Warm item_uses
-            runItemUsesOps(ops, f, gen1Knowledge, cfg.warmupFast, cfg.itersFast, cfg.warmupMedium, cfg.itersMedium);
+                // (d) Warm item_uses
+                runItemUsesOps(ops, f, gen1Knowledge, cfg.warmupFast, cfg.itersFast, cfg.warmupMedium, cfg.itersMedium);
 
-            // (e) Warm find_recipes
-            runFindRecipesOps(ops, f, gen1Knowledge, cfg.warmupFast, cfg.itersFast);
+                // (e) Warm find_recipes
+                runFindRecipesOps(ops, f, gen1Knowledge, cfg.warmupFast, cfg.itersFast);
 
-            // (f) Warm material_shortfall
-            runMaterialShortfallOps(
-                    ops, f, evidenceProvider,
-                    cfg.warmupFast, cfg.itersFast,
-                    cfg.warmupTagStress, cfg.itersTagStress,
-                    boundaryGapSummary);
+                // (f) Warm material_shortfall
+                runMaterialShortfallOps(
+                        ops, f, evidenceProvider,
+                        cfg.warmupFast, cfg.itersFast,
+                        cfg.warmupTagStress, cfg.itersTagStress,
+                        boundaryGapSummary);
 
-            // (g.1) Warm inventory_aggregation.ingest_containers
-            ops.add("inventory_aggregation.ingest_containers", runWarmOpWithLifecycle(
-                    "inventory_aggregation.ingest_containers",
-                    cfg.warmupMedium,
-                    cfg.itersMedium,
-                    () -> new SaveScopedInventoryService(() -> f.baseCapturedAtMs, visibility),
-                    inv -> {
-                        populateInventory(inv, f);
-                        return inv;
-                    },
-                    inv -> {},
-                    inv -> verifyPopulatedInventory(inv, f)));
+                // (g.1) Warm inventory_aggregation.ingest_containers
+                ops.add("inventory_aggregation.ingest_containers", runWarmOpWithLifecycle(
+                        "inventory_aggregation.ingest_containers",
+                        cfg.warmupMedium,
+                        cfg.itersMedium,
+                        () -> new SaveScopedInventoryService(() -> f.baseCapturedAtMs, visibility),
+                        inv -> {
+                            populateInventory(inv, f);
+                            return inv;
+                        },
+                        inv -> {},
+                        inv -> verifyPopulatedInventory(inv, f)));
 
-            // (g.2..g.5) Warm inventory queries
-            runInventoryQueryOps(ops, f, inventory, cfg.warmupFast, cfg.itersFast);
+                // (g.2..g.5) Warm inventory queries
+                runInventoryQueryOps(ops, f, inventory, cfg.warmupFast, cfg.itersFast);
 
-            // (h) Warm evidence_generation
-            Map<String, KnowledgeEvidenceBundle> archetypeBundles =
-                    runEvidenceGenerationOps(
-                            ops, f, evidenceProvider,
-                            cfg.warmupFast, cfg.itersFast,
-                            cfg.warmupTagStress, cfg.itersTagStress,
-                            boundaryGapSummary);
+                // (h) Warm evidence_generation
+                Map<String, KnowledgeEvidenceBundle> archetypeBundles =
+                        runEvidenceGenerationOps(
+                                ops, f, evidenceProvider,
+                                cfg.warmupFast, cfg.itersFast,
+                                cfg.warmupTagStress, cfg.itersTagStress,
+                                boundaryGapSummary);
 
-            // (i) Warm serialization_size (GSON + loopback OpenAI HTTP)
-            runSerializationSizeOps(ops, payloadSizes, f, archetypeBundles, cfg.warmupMedium, cfg.itersMedium);
+                // (h2) Warm planning & 8 local planning tools (MEASURE ONLY, 0 external calls)
+                InMemoryPlanningMemoryStub planningMemory = new InMemoryPlanningMemoryStub();
+                DefaultPlanningToolExecutor toolExecutor = new DefaultPlanningToolExecutor(
+                        gen1Knowledge,
+                        inventory,
+                        exploration,
+                        externalLookup,
+                        visibility,
+                        ExternalKnowledgeRetrievalPort.UNAVAILABLE,
+                        PlanningToolExecutorPort.PlanningLoopConfig.defaults());
+                RouteProposalAdmissionValidator routeValidator = new RouteProposalAdmissionValidator(
+                        gen1Knowledge, inventory, exploration, visibility);
+                AdventurePlanningService planningService = new AdventurePlanningService(
+                        gen1Knowledge,
+                        inventory,
+                        visibility,
+                        planningMemory,
+                        exploration,
+                        externalLookup,
+                        toolExecutor,
+                        routeValidator);
+                runPlanningOps(
+                        ops, f, planningService, toolExecutor, archetypeBundles,
+                        cfg.warmupMedium, cfg.itersMedium,
+                        cfg.warmupFast, cfg.itersFast);
 
-            // (j) Zero-model-calls guard (top-level functional guard only; NOT emitted into warm latency ops)
-            runZeroModelCallsGuard(zeroCallGuardResult, f);
-        } finally {
-            gen1Knowledge.shutdown();
+                // (i) Warm serialization_size (GSON + loopback OpenAI HTTP)
+                runSerializationSizeOps(ops, payloadSizes, f, archetypeBundles, cfg.warmupMedium, cfg.itersMedium);
+            } finally {
+                gen1Knowledge.shutdown();
+            }
         }
+        // Steady-state references are now out of scope before measuring isolated GC-settled retained heap (3 fresh trials).
+        measureRetainedHeap(retainedHeap, f, 3);
+
+        // (j) Zero-model-calls guard (top-level functional guard only; NOT emitted into warm latency ops)
+        runZeroModelCallsGuard(zeroCallGuardResult, f);
     }
 
     // -------------------------------------------------------------------------
@@ -434,21 +527,45 @@ public final class AriaPerfBenchmark {
                                 + ", truncated=" + res.completeness().truncated());
                     }));
 
-            // Also record resolveTagMembers truncation behavior for tag_65/129/256/1000
+            // Also record resolveTagMembers (bounded display API) vs resolveCompleteTagMembership (unbounded counting API)
             List<String> resolvedMax = knowledge.resolveTagMembers(tag, expectedTotal);
+            ModpackKnowledgePort.TagMembershipResolution completeRes =
+                    knowledge.resolveCompleteTagMembership(tag);
             JsonObject gapInfo = new JsonObject();
             gapInfo.addProperty("tag", tag);
             gapInfo.addProperty("true_member_count", expectedTotal);
             gapInfo.addProperty("resolveTagMembers_requested", expectedTotal);
             gapInfo.addProperty("resolveTagMembers_returned", resolvedMax.size());
+            gapInfo.addProperty("resolveCompleteTagMembership_resolved", completeRes.resolved());
+            gapInfo.addProperty("resolveCompleteTagMembership_complete", completeRes.complete());
+            gapInfo.addProperty("resolveCompleteTagMembership_returned", completeRes.memberItemIds().size());
             boolean truncatedAt128 = resolvedMax.size() < expectedTotal;
             gapInfo.addProperty("status", truncatedAt128 ? "BASELINE_GAP_OBSERVED" : "PASS");
             if (truncatedAt128) {
                 gapInfo.addProperty("note",
                         "LocalModpackKnowledgeService.resolveTagMembers capped at " + resolvedMax.size()
-                                + " (HARD_MAX_TAG_MEMBERS=128) for " + expectedTotal + "-member tag");
+                                + " (HARD_MAX_TAG_MEMBERS=128) for " + expectedTotal
+                                + "-member tag; resolveCompleteTagMembership returned "
+                                + completeRes.memberItemIds().size() + " (complete=" + completeRes.complete() + ")");
+            } else {
+                gapInfo.addProperty("note",
+                        "resolveTagMembers returned all " + resolvedMax.size()
+                                + " members; resolveCompleteTagMembership returned "
+                                + completeRes.memberItemIds().size());
             }
             boundaryGapSummary.add("resolveTagMembers_" + sz, gapInfo);
+
+            JsonObject completeGapInfo = new JsonObject();
+            completeGapInfo.addProperty("tag", tag);
+            completeGapInfo.addProperty("true_member_count", expectedTotal);
+            completeGapInfo.addProperty("resolved", completeRes.resolved());
+            completeGapInfo.addProperty("complete", completeRes.complete());
+            completeGapInfo.addProperty("returned_count", completeRes.memberItemIds().size());
+            boolean completePass = completeRes.resolved()
+                    && completeRes.complete()
+                    && completeRes.memberItemIds().size() == expectedTotal;
+            completeGapInfo.addProperty("status", completePass ? "PASS" : "BASELINE_GAP_OBSERVED");
+            boundaryGapSummary.add("resolveCompleteTagMembership_" + sz, completeGapInfo);
         }
     }
 
@@ -1112,7 +1229,411 @@ public final class AriaPerfBenchmark {
                     }));
         }
 
+        // 7. IDENTIFY_OBJECT / MOD_OWNERSHIP for held modded item
+        AtomicReference<KnowledgeEvidenceBundle> heldModRef = new AtomicReference<>();
+        ops.add("evidence_generation.identify_held_mod", runOp(
+                "evidence_generation.identify_held_mod", warmup, iters,
+                () -> provider.resolveEvidence(
+                        f.session, "Which mod is the item in my main hand from?", f.defaultTurnCtx),
+                bundle -> {
+                    require(f.mainHandItem.itemId().equalsIgnoreCase(bundle.resolvedSubjectId()),
+                            "identify_held_mod subject=" + bundle.resolvedSubjectId());
+                    require(bundle.perceivedObjects().stream().anyMatch(
+                                    p -> f.mainHandItem.itemId().equalsIgnoreCase(p.registryId())
+                                            && p.ownership() != null
+                                            && p.ownership().confidence() == OwnershipConfidence.CONFIRMED),
+                            "identify_held_mod missing CONFIRMED perceived object: " + bundle.perceivedObjects());
+                    assertNoLeaks(bundle, f.forbiddenLeakTokens, "evidence_generation.identify_held_mod");
+                    heldModRef.set(bundle);
+                    return CheckOutcome.pass("subject=" + bundle.resolvedSubjectId()
+                            + ", perceived=" + bundle.perceivedObjects().size()
+                            + ", extLookups=" + bundle.externalLookupDescriptors().size());
+                }));
+        samples.put("IDENTIFY_HELD_MOD", heldModRef.get());
+
+        // 8. IDENTIFY_OBJECT targeting modded block via PerceivedObjectSnapshot
+        AtomicReference<KnowledgeEvidenceBundle> blockRef = new AtomicReference<>();
+        ops.add("evidence_generation.targeted_block", runOp(
+                "evidence_generation.targeted_block", warmup, iters,
+                () -> provider.resolveEvidence(
+                        f.session, "What block am I looking at?", f.targetedBlockTurnCtx),
+                bundle -> {
+                    require(f.targetedBlockId.equalsIgnoreCase(bundle.resolvedSubjectId()),
+                            "targeted_block subject=" + bundle.resolvedSubjectId());
+                    PerceivedObjectSnapshot blockSnap = bundle.perceivedObjects().stream()
+                            .filter(p -> f.targetedBlockId.equalsIgnoreCase(p.registryId()))
+                            .findFirst().orElse(null);
+                    require(blockSnap != null && blockSnap.objectKind() == PerceivedObjectKind.BLOCK,
+                            "targeted_block missing BLOCK PerceivedObjectSnapshot: " + bundle.perceivedObjects());
+                    require(blockSnap.ownership() != null
+                                    && blockSnap.ownership().confidence() == OwnershipConfidence.CONFIRMED,
+                            "targeted_block expected CONFIRMED ownership: " + blockSnap.ownership());
+                    assertNoLeaks(bundle, f.forbiddenLeakTokens, "evidence_generation.targeted_block");
+                    blockRef.set(bundle);
+                    return CheckOutcome.pass("subject=" + bundle.resolvedSubjectId()
+                            + ", mod=" + blockSnap.ownership().modId()
+                            + ", extLookups=" + bundle.externalLookupDescriptors().size());
+                }));
+        samples.put("TARGETED_BLOCK", blockRef.get());
+
+        // 9. IDENTIFY_OBJECT / ENTITY_BEHAVIOR targeting modded entity via PerceivedObjectSnapshot
+        AtomicReference<KnowledgeEvidenceBundle> entityRef = new AtomicReference<>();
+        ops.add("evidence_generation.targeted_entity", runOp(
+                "evidence_generation.targeted_entity", warmup, iters,
+                () -> provider.resolveEvidence(
+                        f.session, "What creature am I looking at? Is it hostile?", f.targetedEntityTurnCtx),
+                bundle -> {
+                    require(f.targetedEntityId.equalsIgnoreCase(bundle.resolvedSubjectId()),
+                            "targeted_entity subject=" + bundle.resolvedSubjectId());
+                    PerceivedObjectSnapshot entSnap = bundle.perceivedObjects().stream()
+                            .filter(p -> f.targetedEntityId.equalsIgnoreCase(p.registryId()))
+                            .findFirst().orElse(null);
+                    require(entSnap != null && entSnap.objectKind() == PerceivedObjectKind.ENTITY,
+                            "targeted_entity missing ENTITY PerceivedObjectSnapshot: " + bundle.perceivedObjects());
+                    require(PerceivedObjectSnapshot.AGGRESSION_HOSTILE_TYPE_IDLE
+                                    .equals(entSnap.behaviorOrAggressionState()),
+                            "targeted_entity unexpected aggression=" + entSnap.behaviorOrAggressionState());
+                    assertNoLeaks(bundle, f.forbiddenLeakTokens, "evidence_generation.targeted_entity");
+                    entityRef.set(bundle);
+                    return CheckOutcome.pass("subject=" + bundle.resolvedSubjectId()
+                            + ", aggression=" + entSnap.behaviorOrAggressionState()
+                            + ", extLookups=" + bundle.externalLookupDescriptors().size());
+                }));
+        samples.put("TARGETED_ENTITY", entityRef.get());
+
+        // 10. EXPLORATION query via SaveScopedExplorationService
+        AtomicReference<KnowledgeEvidenceBundle> explorationRef = new AtomicReference<>();
+        ops.add("evidence_generation.exploration", runOp(
+                "evidence_generation.exploration", warmup, iters,
+                () -> provider.resolveEvidence(
+                        f.session, "What biomes or structures have I explored so far?", f.defaultTurnCtx),
+                bundle -> {
+                    require(!bundle.explorationObservations().isEmpty(),
+                            "exploration query returned empty explorationObservations");
+                    for (ExplorationObservation obs : bundle.explorationObservations()) {
+                        require(obs.isPublic(), "non-public exploration observation leaked: " + obs);
+                    }
+                    assertNoLeaks(bundle, f.forbiddenLeakTokens, "evidence_generation.exploration");
+                    explorationRef.set(bundle);
+                    return CheckOutcome.pass("queryKind=" + bundle.queryKind()
+                            + ", observations=" + bundle.explorationObservations().size());
+                }));
+        samples.put("EXPLORATION", explorationRef.get());
+
+        // 11. MACHINE_PROCESSING
+        AtomicReference<KnowledgeEvidenceBundle> machineRef = new AtomicReference<>();
+        ops.add("evidence_generation.machine_processing", runOp(
+                "evidence_generation.machine_processing", warmup, iters,
+                () -> provider.resolveEvidence(
+                        f.session, "What does create:mechanical_mixer process?", f.targetedBlockTurnCtx),
+                bundle -> {
+                    require("MACHINE_PROCESSING".equals(bundle.queryKind()),
+                            "machine_processing queryKind=" + bundle.queryKind());
+                    require(!bundle.recipes().isEmpty(), "machine_processing recipes empty");
+                    assertNoLeaks(bundle, f.forbiddenLeakTokens, "evidence_generation.machine_processing");
+                    machineRef.set(bundle);
+                    return CheckOutcome.pass("recipes=" + bundle.recipes().size()
+                            + ", unknowns=" + bundle.unknownReasons().size());
+                }));
+        samples.put("MACHINE_PROCESSING", machineRef.get());
+
+        // 12. PROCESS_HEATING
+        ops.add("evidence_generation.process_heating", runOp(
+                "evidence_generation.process_heating", warmup, iters,
+                () -> provider.resolveEvidence(
+                        f.session, "Does farmersdelight:cooking_tomato_rice_sentinel require heating?", f.defaultTurnCtx),
+                bundle -> {
+                    require("PROCESS_HEATING".equals(bundle.queryKind()),
+                            "process_heating queryKind=" + bundle.queryKind());
+                    require(!bundle.recipes().isEmpty(), "process_heating recipes empty");
+                    assertNoLeaks(bundle, f.forbiddenLeakTokens, "evidence_generation.process_heating");
+                    return CheckOutcome.pass("recipes=" + bundle.recipes().size()
+                            + ", notices=" + bundle.contextNotices().size());
+                }));
+
+        // 13. OUTPUT_PROBABILITY
+        ops.add("evidence_generation.output_probability", runOp(
+                "evidence_generation.output_probability", warmup, iters,
+                () -> provider.resolveEvidence(
+                        f.session, "Is the output of create:sequenced_brass_hand_upgrade guaranteed?", f.defaultTurnCtx),
+                bundle -> {
+                    require("OUTPUT_PROBABILITY".equals(bundle.queryKind()),
+                            "output_probability queryKind=" + bundle.queryKind());
+                    require(!bundle.recipes().isEmpty(), "output_probability recipes empty");
+                    assertNoLeaks(bundle, f.forbiddenLeakTokens, "evidence_generation.output_probability");
+                    return CheckOutcome.pass("recipes=" + bundle.recipes().size()
+                            + ", notices=" + bundle.contextNotices().size());
+                }));
+
+        // 14. RECIPE_DIAGNOSIS
+        ops.add("evidence_generation.recipe_diagnosis", runOp(
+                "evidence_generation.recipe_diagnosis", warmup, iters,
+                () -> provider.resolveEvidence(
+                        f.session, "Why isn't minecraft:shield crafting working?", f.defaultTurnCtx),
+                bundle -> {
+                    require("RECIPE_DIAGNOSIS".equals(bundle.queryKind()),
+                            "recipe_diagnosis queryKind=" + bundle.queryKind());
+                    require(!bundle.recipes().isEmpty(), "recipe_diagnosis recipes empty");
+                    require(!bundle.shortfalls().isEmpty(), "recipe_diagnosis shortfalls empty");
+                    assertNoLeaks(bundle, f.forbiddenLeakTokens, "evidence_generation.recipe_diagnosis");
+                    return CheckOutcome.pass("recipes=" + bundle.recipes().size()
+                            + ", shortfalls=" + bundle.shortfalls().size());
+                }));
+
         return samples;
+    }
+
+    private static void runPlanningOps(
+            JsonObject ops,
+            LoadedFixture f,
+            AdventurePlanningService planningService,
+            DefaultPlanningToolExecutor toolExecutor,
+            Map<String, KnowledgeEvidenceBundle> archetypeBundles,
+            int warmupMed,
+            int itersMed,
+            int warmupFast,
+            int itersFast) {
+        require(!toolExecutor.isExternalRetrievalAvailable(),
+                "Benchmark planning tool executor must keep ExternalKnowledgeRetrievalPort.UNAVAILABLE");
+
+        KnowledgeEvidenceBundle craftBundle = archetypeBundles.get("CRAFTING_RECIPE");
+        KnowledgeEvidenceBundle explorationBundle = archetypeBundles.get("EXPLORATION");
+        KnowledgeEvidenceBundle blockBundle = archetypeBundles.get("TARGETED_BLOCK");
+
+        // 1. AdventurePlanningService.preparePlanningTurn — passthrough factual query
+        ops.add("planning.prepare_turn_passthrough", runOp(
+                "planning.prepare_turn_passthrough", warmupFast, itersFast,
+                () -> planningService.preparePlanningTurn(
+                        "bench-plan-pt",
+                        f.session,
+                        "How do I craft minecraft:iron_pickaxe?",
+                        f.defaultTurnCtx,
+                        craftBundle),
+                bundle -> {
+                    require(!bundle.planningActive(),
+                            "prepare_turn_passthrough expected planningActive=false");
+                    require("PASSTHROUGH".equals(bundle.planningIntent()),
+                            "prepare_turn_passthrough intent=" + bundle.planningIntent());
+                    return CheckOutcome.pass("planningActive=false, intent=" + bundle.planningIntent());
+                }));
+
+        // 2. AdventurePlanningService.preparePlanningTurn — open-ended planning query
+        ops.add("planning.prepare_turn_open_ended", runOp(
+                "planning.prepare_turn_open_ended", warmupMed, itersMed,
+                () -> planningService.preparePlanningTurn(
+                        "bench-plan-oe",
+                        f.session,
+                        "What should I do next with my iron and copper?",
+                        f.defaultTurnCtx,
+                        explorationBundle),
+                bundle -> {
+                    require(bundle.planningActive(),
+                            "prepare_turn_open_ended expected planningActive=true");
+                    require(!bundle.activeEvidence().isEmpty(),
+                            "prepare_turn_open_ended activeEvidence empty");
+                    require(!bundle.externalRetrievalAvailable(),
+                            "prepare_turn_open_ended must keep externalRetrievalAvailable=false");
+                    assertStringHasNoLeaks(
+                            ProtocolConstants.GSON.toJson(bundle),
+                            f.forbiddenLeakTokens,
+                            "planning.prepare_turn_open_ended");
+                    return CheckOutcome.pass("intent=" + bundle.planningIntent()
+                            + ", evidence=" + bundle.activeEvidence().size()
+                            + ", routes=" + bundle.proposedRoutes().size());
+                }));
+
+        // Shared execution contexts for the 8 local tools (0 tool calls used so far, full default budget)
+        PlanningToolExecutorPort.ExecutionContext defaultExecCtx = new PlanningToolExecutorPort.ExecutionContext(
+                f.session,
+                f.defaultTurnCtx,
+                explorationBundle,
+                null,
+                0,
+                0,
+                PlanningToolExecutorPort.PlanningLoopConfig.defaults());
+        PlanningToolExecutorPort.ExecutionContext targetedBlockExecCtx = new PlanningToolExecutorPort.ExecutionContext(
+                f.session,
+                f.targetedBlockTurnCtx,
+                blockBundle,
+                null,
+                0,
+                0,
+                PlanningToolExecutorPort.PlanningLoopConfig.defaults());
+
+        // Tool 1: inspect_target (uncached)
+        PlanningToolRequest reqInspectTarget = new PlanningToolRequest(
+                "bench-t1", PlanningToolRegistry.TOOL_INSPECT_TARGET, Map.of(), "bench");
+        ops.add("planning_tool.inspect_target", runOpWithPreHook(
+                "planning_tool.inspect_target", warmupFast, itersFast,
+                toolExecutor::clearCaches,
+                () -> toolExecutor.executeTool(reqInspectTarget, targetedBlockExecCtx, CancellationToken.NONE),
+                res -> verifyLocalToolResult(res, PlanningToolRegistry.TOOL_INSPECT_TARGET, f.forbiddenLeakTokens)));
+
+        // Tool 2: inspect_held_item (uncached)
+        PlanningToolRequest reqInspectHeld = new PlanningToolRequest(
+                "bench-t2", PlanningToolRegistry.TOOL_INSPECT_HELD_ITEM, Map.of(), "bench");
+        ops.add("planning_tool.inspect_held_item", runOpWithPreHook(
+                "planning_tool.inspect_held_item", warmupFast, itersFast,
+                toolExecutor::clearCaches,
+                () -> toolExecutor.executeTool(reqInspectHeld, defaultExecCtx, CancellationToken.NONE),
+                res -> verifyLocalToolResult(res, PlanningToolRegistry.TOOL_INSPECT_HELD_ITEM, f.forbiddenLeakTokens)));
+
+        // Tool 3: identify_mod (uncached)
+        PlanningToolRequest reqIdentifyMod = new PlanningToolRequest(
+                "bench-t3", PlanningToolRegistry.TOOL_IDENTIFY_MOD, Map.of("query", "create:brass_hand"), "bench");
+        ops.add("planning_tool.identify_mod", runOpWithPreHook(
+                "planning_tool.identify_mod", warmupFast, itersFast,
+                toolExecutor::clearCaches,
+                () -> toolExecutor.executeTool(reqIdentifyMod, defaultExecCtx, CancellationToken.NONE),
+                res -> verifyLocalToolResult(res, PlanningToolRegistry.TOOL_IDENTIFY_MOD, f.forbiddenLeakTokens)));
+
+        // Tool 4a: query_inventory concrete (uncached)
+        PlanningToolRequest reqQueryInvConcrete = new PlanningToolRequest(
+                "bench-t4a", PlanningToolRegistry.TOOL_QUERY_INVENTORY, Map.of("item", "minecraft:iron_ingot"), "bench");
+        ops.add("planning_tool.query_inventory", runOpWithPreHook(
+                "planning_tool.query_inventory", warmupFast, itersFast,
+                toolExecutor::clearCaches,
+                () -> toolExecutor.executeTool(reqQueryInvConcrete, defaultExecCtx, CancellationToken.NONE),
+                res -> verifyLocalToolResult(res, PlanningToolRegistry.TOOL_QUERY_INVENTORY, f.forbiddenLeakTokens)));
+
+        // Tool 4b: query_inventory large #bench:tag_1000 (uncached)
+        PlanningToolRequest reqQueryInvTag = new PlanningToolRequest(
+                "bench-t4b", PlanningToolRegistry.TOOL_QUERY_INVENTORY, Map.of("item", "#bench:tag_1000"), "bench");
+        ops.add("planning_tool.query_inventory_tag_1000", runOpWithPreHook(
+                "planning_tool.query_inventory_tag_1000", warmupMed, itersMed,
+                toolExecutor::clearCaches,
+                () -> toolExecutor.executeTool(reqQueryInvTag, defaultExecCtx, CancellationToken.NONE),
+                res -> verifyLocalToolResult(res, PlanningToolRegistry.TOOL_QUERY_INVENTORY, f.forbiddenLeakTokens)));
+
+        // Tool 5: query_recipe (uncached) — leaves entry in localCache after final measured sample
+        PlanningToolRequest reqQueryRecipe = new PlanningToolRequest(
+                "bench-t5", PlanningToolRegistry.TOOL_QUERY_RECIPE, Map.of("item", "minecraft:iron_pickaxe"), "bench");
+        ops.add("planning_tool.query_recipe", runOpWithPreHook(
+                "planning_tool.query_recipe", warmupFast, itersFast,
+                toolExecutor::clearCaches,
+                () -> toolExecutor.executeTool(reqQueryRecipe, defaultExecCtx, CancellationToken.NONE),
+                res -> verifyLocalToolResult(res, PlanningToolRegistry.TOOL_QUERY_RECIPE, f.forbiddenLeakTokens)));
+
+        // Tool 5b: query_recipe cached hit reference (same request immediately after Tool 5 without clearCaches)
+        ops.add("planning_tool.query_recipe_cached_hit", runOp(
+                "planning_tool.query_recipe_cached_hit", warmupFast, itersFast,
+                () -> toolExecutor.executeTool(reqQueryRecipe, defaultExecCtx, CancellationToken.NONE),
+                res -> verifyLocalToolResult(res, PlanningToolRegistry.TOOL_QUERY_RECIPE, f.forbiddenLeakTokens)));
+
+        // Tool 6: query_item_uses (uncached)
+        PlanningToolRequest reqQueryUses = new PlanningToolRequest(
+                "bench-t6", PlanningToolRegistry.TOOL_QUERY_ITEM_USES, Map.of("item", "minecraft:iron_ingot"), "bench");
+        ops.add("planning_tool.query_item_uses", runOpWithPreHook(
+                "planning_tool.query_item_uses", warmupFast, itersFast,
+                toolExecutor::clearCaches,
+                () -> toolExecutor.executeTool(reqQueryUses, defaultExecCtx, CancellationToken.NONE),
+                res -> verifyLocalToolResult(res, PlanningToolRegistry.TOOL_QUERY_ITEM_USES, f.forbiddenLeakTokens)));
+
+        // Tool 7: query_observations (uncached)
+        PlanningToolRequest reqQueryObs = new PlanningToolRequest(
+                "bench-t7", PlanningToolRegistry.TOOL_QUERY_OBSERVATIONS, Map.of("kind", "STRUCTURE_OBSERVED"), "bench");
+        ops.add("planning_tool.query_observations", runOpWithPreHook(
+                "planning_tool.query_observations", warmupFast, itersFast,
+                toolExecutor::clearCaches,
+                () -> toolExecutor.executeTool(reqQueryObs, defaultExecCtx, CancellationToken.NONE),
+                res -> verifyLocalToolResult(res, PlanningToolRegistry.TOOL_QUERY_OBSERVATIONS, f.forbiddenLeakTokens)));
+
+        // Tool 8: find_cross_mod_links (uncached)
+        PlanningToolRequest reqCrossMod = new PlanningToolRequest(
+                "bench-t8", PlanningToolRegistry.TOOL_FIND_CROSS_MOD_LINKS, Map.of("item", "minecraft:iron_ingot"), "bench");
+        ops.add("planning_tool.find_cross_mod_links", runOpWithPreHook(
+                "planning_tool.find_cross_mod_links", warmupMed, itersMed,
+                toolExecutor::clearCaches,
+                () -> toolExecutor.executeTool(reqCrossMod, defaultExecCtx, CancellationToken.NONE),
+                res -> verifyLocalToolResult(res, PlanningToolRegistry.TOOL_FIND_CROSS_MOD_LINKS, f.forbiddenLeakTokens)));
+    }
+
+    private static CheckOutcome verifyLocalToolResult(
+            PlanningToolResult res, String expectedTool, List<String> forbiddenTokens) {
+        require(res != null, expectedTool + " returned null");
+        require(expectedTool.equals(res.toolName()),
+                expectedTool + " mismatched toolName=" + res.toolName());
+        require(!res.externalCall(), expectedTool + " unexpectedly marked externalCall=true");
+        require(res.success() && PlanningToolRegistry.STATUS_OK.equals(res.statusCode()),
+                expectedTool + " failed: status=" + res.statusCode() + ", summary=" + res.summary());
+        require(!res.addedLocalEvidence().isEmpty(),
+                expectedTool + " returned empty addedLocalEvidence");
+        assertStringHasNoLeaks(ProtocolConstants.GSON.toJson(res), forbiddenTokens, "planning_tool." + expectedTool);
+        return CheckOutcome.pass("status=" + res.statusCode()
+                + ", evidence=" + res.addedLocalEvidence().size());
+    }
+
+    private static void measureRetainedHeap(
+            JsonObject out, LoadedFixture f, int trials) throws Exception {
+        out.addProperty("method",
+                "gc_settled_jvm_heap_delta (3x System.gc + 20ms sleep before and after building & retaining live LocalModpackKnowledgeService)");
+        out.addProperty("target_component", "LocalModpackKnowledgeService(gen1Capture)");
+        out.addProperty("trial_count", trials);
+        out.addProperty("indexed_items", f.expGen1Items);
+        out.addProperty("indexed_recipes", f.expGen1Recipes);
+        out.addProperty("indexed_tags", f.expGen1Tags);
+
+        JsonArray trialArray = new JsonArray();
+        List<Long> retainedBytesList = new ArrayList<>(trials);
+        for (int t = 0; t < trials; t++) {
+            long beforeBytes = settleAndReadUsedHeapBytes();
+            LocalModpackKnowledgeService live = new LocalModpackKnowledgeService();
+            try {
+                live.updateFromCapture(f.gen1Capture);
+                ModpackKnowledgePort.KnowledgeMetrics m = live.getMetrics();
+                require(m.indexReady() && m.indexedRecipeCount() == f.expGen1Recipes,
+                        "retained_heap trial " + t + " failed build verification");
+                long afterBytes = settleAndReadUsedHeapBytes();
+                // Keep live strongly reachable strictly past afterBytes measurement.
+                RETAINED_HEAP_SINK ^= live.currentGeneration() + m.indexedItemCount() + m.indexedRecipeCount();
+                long signedDelta = afterBytes - beforeBytes;
+                long clampedDelta = Math.max(0L, signedDelta);
+                retainedBytesList.add(clampedDelta);
+
+                JsonObject tr = new JsonObject();
+                tr.addProperty("trial_index", t);
+                tr.addProperty("heap_before_bytes", beforeBytes);
+                tr.addProperty("heap_after_bytes", afterBytes);
+                tr.addProperty("signed_delta_bytes", signedDelta);
+                tr.addProperty("retained_heap_bytes", clampedDelta);
+                tr.addProperty("retained_heap_mib", round3(clampedDelta / (1024.0 * 1024.0)));
+                trialArray.add(tr);
+            } finally {
+                live.shutdown();
+            }
+            live = null;
+            settleAndReadUsedHeapBytes();
+        }
+        Collections.sort(retainedBytesList);
+        long medianBytes = retainedBytesList.get(retainedBytesList.size() / 2);
+        long maxBytes = retainedBytesList.get(retainedBytesList.size() - 1);
+        out.add("trials", trialArray);
+        out.addProperty("median_retained_heap_bytes", medianBytes);
+        out.addProperty("median_retained_heap_mib", round3(medianBytes / (1024.0 * 1024.0)));
+        out.addProperty("max_retained_heap_bytes", maxBytes);
+        out.addProperty("max_retained_heap_mib", round3(maxBytes / (1024.0 * 1024.0)));
+    }
+
+    private static long settleAndReadUsedHeapBytes() throws InterruptedException {
+        for (int i = 0; i < 3; i++) {
+            System.gc();
+            Thread.sleep(20L);
+        }
+        Runtime rt = Runtime.getRuntime();
+        return rt.totalMemory() - rt.freeMemory();
+    }
+
+    private static double round3(double v) {
+        return Math.round(v * 1000.0) / 1000.0;
+    }
+
+    private static SaveScopedExplorationService buildPopulatedExploration(
+            LoadedFixture f, InformationVisibilityPolicy visibility) {
+        SaveScopedExplorationService svc = new SaveScopedExplorationService(() -> f.baseCapturedAtMs, visibility);
+        for (ExplorationObservation obs : f.explorationObservations) {
+            svc.recordObservation(f.session, obs);
+        }
+        return svc;
     }
 
     private static void runSerializationSizeOps(
@@ -1685,6 +2206,63 @@ public final class AriaPerfBenchmark {
                 blockBefore, blockAfter, finalOutcome, true);
     }
 
+    private static <T> JsonObject runOpWithPreHook(
+            String opName,
+            int warmupIters,
+            int measuredIters,
+            Runnable preHookOutsideTimer,
+            Supplier<T> action,
+            ResultVerifier<T> verifier) {
+        if (warmupIters == 0 && measuredIters == 1) {
+            if (preHookOutsideTimer != null) {
+                preHookOutsideTimer.run();
+            }
+            return runSingleColdOp(opName, action, verifier);
+        }
+
+        T lastWarmupResult = null;
+        for (int w = 0; w < warmupIters; w++) {
+            if (preHookOutsideTimer != null) {
+                preHookOutsideTimer.run();
+            }
+            lastWarmupResult = action.get();
+        }
+        if (lastWarmupResult == null) {
+            if (preHookOutsideTimer != null) {
+                preHookOutsideTimer.run();
+            }
+            lastWarmupResult = action.get();
+        }
+        CheckOutcome preOutcome = verifier.verify(lastWarmupResult);
+
+        JsonArray samplesNs = new JsonArray();
+        JsonArray gcCountDeltas = new JsonArray();
+        JsonArray gcTimeDeltas = new JsonArray();
+        GcSnapshot blockBefore = captureGc();
+
+        CheckOutcome finalOutcome = preOutcome;
+        for (int i = 0; i < measuredIters; i++) {
+            if (preHookOutsideTimer != null) {
+                preHookOutsideTimer.run();
+            }
+            GcSnapshot sBefore = captureGc();
+            long t0 = System.nanoTime();
+            T res = action.get();
+            long elapsedNs = System.nanoTime() - t0;
+            GcSnapshot sAfter = captureGc();
+
+            finalOutcome = verifier.verify(res);
+            samplesNs.add(elapsedNs);
+            gcCountDeltas.add(Math.max(0L, sAfter.count - sBefore.count));
+            gcTimeDeltas.add(Math.max(0L, sAfter.timeMs - sBefore.timeMs));
+        }
+        GcSnapshot blockAfter = captureGc();
+
+        return buildOpRecord(
+                opName, warmupIters, measuredIters, samplesNs, gcCountDeltas, gcTimeDeltas,
+                blockBefore, blockAfter, finalOutcome, true);
+    }
+
     private static <S, R> JsonObject runWarmOpWithLifecycle(
             String opName,
             int warmupIters,
@@ -1922,8 +2500,18 @@ public final class AriaPerfBenchmark {
         List<ObservedContainerRecord> containerObservations;
         List<UnsupportedStorageSpec> unsupportedStorage;
         List<ProgressionEntry> progressionEntries;
+        List<InstalledModMetadata> installedMods;
+        List<ExplorationObservation> explorationObservations;
+
+        String targetedBlockId = "create:mechanical_mixer";
+        String targetedEntityId = "packmod_00:clockwork_sentinel";
+        PerceivedObjectSnapshot heldItemPerception;
+        PerceivedObjectSnapshot targetedBlockPerception;
+        PerceivedObjectSnapshot targetedEntityPerception;
 
         TurnGameContextCapture defaultTurnCtx;
+        TurnGameContextCapture targetedBlockTurnCtx;
+        TurnGameContextCapture targetedEntityTurnCtx;
         TurnGameContextCapture unknownCarriedTurnCtx;
         TurnGameContextCapture unopenedLootTurnCtx;
         TurnGameContextCapture historicalDoubleChestTurnCtx;
@@ -2000,17 +2588,47 @@ public final class AriaPerfBenchmark {
         List<String> unsupportedCats1 = strList(bc, "unsupportedCategories");
 
         List<ItemIdentity> items = new ArrayList<>();
+        Set<String> observedNamespaces = new LinkedHashSet<>();
         for (JsonElement el : arr(bc, "registeredItems")) {
             JsonObject o = el.getAsJsonObject();
+            String ns = str(o, "namespace", "");
+            if (!ns.isBlank()) {
+                observedNamespaces.add(ns.toLowerCase(Locale.ROOT));
+            }
             items.add(new ItemIdentity(
                     str(o, "itemId", ""),
-                    str(o, "namespace", ""),
+                    ns,
                     str(o, "path", ""),
                     str(o, "displayName", ""),
                     str(o, "description", ""),
                     strList(o, "tags"),
                     bool(o, "registered", true)));
         }
+
+        // Synthesize deterministic InstalledModMetadata from the fixture's namespaces (strictly untimed).
+        List<InstalledModMetadata> installedMods = new ArrayList<>();
+        for (String ns : observedNamespaces) {
+            String display = "minecraft".equals(ns)
+                    ? "Minecraft"
+                    : Character.toUpperCase(ns.charAt(0)) + ns.substring(1).replace('_', ' ');
+            installedMods.add(new InstalledModMetadata(
+                    ns,
+                    display,
+                    "minecraft".equals(ns) ? "1.21.1" : "1.0.0-bench",
+                    "1.21.1",
+                    "neoforge",
+                    "Synthetic benchmark mod metadata for " + ns,
+                    List.of("AriaBench"),
+                    List.of(ns),
+                    "",
+                    "",
+                    "",
+                    List.of(),
+                    ns,
+                    true,
+                    "CONFIRMED_MODLIST"));
+        }
+        f.installedMods = List.copyOf(installedMods);
 
         Map<String, List<String>> tagToItems = new LinkedHashMap<>();
         JsonObject tagObj = obj(bc, "tagToItemIds");
@@ -2039,7 +2657,7 @@ public final class AriaPerfBenchmark {
         }
 
         f.gen1Capture = new RuntimeKnowledgeCapture(
-                gen1, capMs1, items, tagToItems, gen1Recipes, unsupportedCats1, complete1, unknownReasons1);
+                gen1, capMs1, items, tagToItems, gen1Recipes, unsupportedCats1, complete1, unknownReasons1, f.installedMods);
 
         // Build gen2Capture by applying reloadPatch strictly outside timers
         JsonObject rp = obj(root, "reloadPatch");
@@ -2064,7 +2682,7 @@ public final class AriaPerfBenchmark {
         }
         List<RecipeRecord> gen2Recipes = new ArrayList<>(gen2Map.values());
         f.gen2Capture = new RuntimeKnowledgeCapture(
-                gen2, capMs2, items, tagToItems, gen2Recipes, unsupportedCats1, complete1, unknownReasons1);
+                gen2, capMs2, items, tagToItems, gen2Recipes, unsupportedCats1, complete1, unknownReasons1, f.installedMods);
 
         // Parse inventoryFixture
         JsonObject invF = obj(root, "inventoryFixture");
@@ -2129,6 +2747,135 @@ public final class AriaPerfBenchmark {
                     str(o, "unknownReason", "")));
         }
 
+        // Build deterministic public (+ hidden guard) exploration observations strictly untimed.
+        List<ExplorationObservation> obsList = new ArrayList<>();
+        obsList.add(new ExplorationObservation(
+                ExplorationObservation.ObservationKind.BIOME_VISITED,
+                "minecraft:plains", "平原", "minecraft",
+                "minecraft:overworld", "minecraft:plains",
+                ExplorationObservation.EncounterState.VISITED, VisibilityLevel.PUBLIC,
+                capMs1 - 180_000L, capMs1 - 5_000L, 4, "Visited starting plains"));
+        obsList.add(new ExplorationObservation(
+                ExplorationObservation.ObservationKind.BIOME_VISITED,
+                "minecraft:forest", "森林", "minecraft",
+                "minecraft:overworld", "minecraft:forest",
+                ExplorationObservation.EncounterState.VISITED, VisibilityLevel.PUBLIC,
+                capMs1 - 150_000L, capMs1 - 15_000L, 2, "Visited oak forest"));
+        obsList.add(new ExplorationObservation(
+                ExplorationObservation.ObservationKind.STRUCTURE_OBSERVED,
+                "minecraft:ruined_portal", "废弃传送门", "minecraft",
+                "minecraft:overworld", "minecraft:plains",
+                ExplorationObservation.EncounterState.COMPLETED_UNKNOWN, VisibilityLevel.PUBLIC,
+                capMs1 - 120_000L, capMs1 - 10_000L, 1, "completion_unknown"));
+        obsList.add(new ExplorationObservation(
+                ExplorationObservation.ObservationKind.STRUCTURE_OBSERVED,
+                "minecraft:village_plains", "平原村庄", "minecraft",
+                "minecraft:overworld", "minecraft:plains",
+                ExplorationObservation.EncounterState.COMPLETED_UNKNOWN, VisibilityLevel.PUBLIC,
+                capMs1 - 100_000L, capMs1 - 20_000L, 2, "completion_unknown"));
+        obsList.add(new ExplorationObservation(
+                ExplorationObservation.ObservationKind.LANDMARK_OBSERVED,
+                "packmod_00:clockwork_tower", "发条高塔", "packmod_00",
+                "minecraft:overworld", "minecraft:forest",
+                ExplorationObservation.EncounterState.COMPLETED_UNKNOWN, VisibilityLevel.PUBLIC,
+                capMs1 - 90_000L, capMs1 - 12_000L, 1, "Observed from afar; completion_unknown"));
+        obsList.add(new ExplorationObservation(
+                ExplorationObservation.ObservationKind.ENTITY_ENCOUNTERED,
+                f.targetedEntityId, "发条守卫", "packmod_00",
+                "minecraft:overworld", "minecraft:plains",
+                ExplorationObservation.EncounterState.OBSERVED, VisibilityLevel.PUBLIC,
+                capMs1 - 60_000L, capMs1 - 4_000L, 1, "Idle sentry near tower"));
+        obsList.add(new ExplorationObservation(
+                ExplorationObservation.ObservationKind.BLOCK_OBSERVED,
+                f.targetedBlockId, "动力搅拌器", "create",
+                "minecraft:overworld", "minecraft:plains",
+                ExplorationObservation.EncounterState.OBSERVED, VisibilityLevel.PUBLIC,
+                capMs1 - 45_000L, capMs1 - 3_000L, 2, "Create mixer setup"));
+        obsList.add(new ExplorationObservation(
+                ExplorationObservation.ObservationKind.ITEM_OBSERVED,
+                f.mainHandItem.itemId(), f.mainHandItem.displayName(), "create",
+                "minecraft:overworld", "minecraft:plains",
+                ExplorationObservation.EncounterState.OBSERVED, VisibilityLevel.PUBLIC,
+                capMs1 - 30_000L, capMs1 - 2_000L, 1, "Held brass hand"));
+        // Hidden guard entry carrying forbidden spoiler token (must be stripped by SaveScopedExplorationService!)
+        obsList.add(new ExplorationObservation(
+                ExplorationObservation.ObservationKind.STRUCTURE_OBSERVED,
+                "bench:secret_vault", "BENCH_HIDDEN_SPOILER_TITLE_999", "bench",
+                "minecraft:overworld", "minecraft:plains",
+                ExplorationObservation.EncounterState.COMPLETED_UNKNOWN, VisibilityLevel.HIDDEN,
+                capMs1 - 10_000L, capMs1 - 10_000L, 1, "hidden_progression BENCH_HIDDEN_REWARD_999"));
+        f.explorationObservations = List.copyOf(obsList);
+
+        // Build deterministic PerceivedObjectSnapshots for held item, targeted modded block, and targeted modded entity
+        InstalledModMetadata createMod = f.installedMods.stream()
+                .filter(m -> "create".equals(m.modId()))
+                .findFirst().orElse(InstalledModMetadata.minimal("create", "Create", "1.0.0-bench", "1.21.1", "neoforge", true));
+        InstalledModMetadata packMod0 = f.installedMods.stream()
+                .filter(m -> "packmod_00".equals(m.modId()))
+                .findFirst().orElse(InstalledModMetadata.minimal("packmod_00", "Packmod 00", "1.0.0-bench", "1.21.1", "neoforge", true));
+
+        f.heldItemPerception = new PerceivedObjectSnapshot(
+                PerceivedObjectKind.ITEM,
+                f.mainHandItem.itemId(),
+                "create",
+                f.mainHandItem.displayName(),
+                "item.create.brass_hand",
+                ModOwnershipResolution.confirmed(createMod, "matched_installed_mod"),
+                List.of("c:brass_parts", "create:mechanical"),
+                f.mainHandItem.count(),
+                f.mainHandItem.damage(),
+                f.mainHandItem.maxDamage(),
+                List.of("Mechanical deployer hand"),
+                Map.of(),
+                "",
+                "",
+                null,
+                null,
+                "",
+                EvidenceStatus.VERIFIED_CURRENT,
+                f.mainHandItem.count(),
+                List.of());
+
+        f.targetedBlockPerception = new PerceivedObjectSnapshot(
+                PerceivedObjectKind.BLOCK,
+                f.targetedBlockId,
+                "create",
+                "动力搅拌器",
+                "block.create.mechanical_mixer",
+                ModOwnershipResolution.confirmed(createMod, "matched_installed_mod"),
+                List.of("c:machines/mixer", "create:kinetic_machines"),
+                0, 0, 0,
+                List.of(),
+                Map.of("facing", "north", "powered", "true"),
+                "create:mechanical_mixer",
+                "Place above a basin with rotational power",
+                null,
+                null,
+                "",
+                EvidenceStatus.UNKNOWN,
+                null,
+                List.of());
+
+        f.targetedEntityPerception = new PerceivedObjectSnapshot(
+                PerceivedObjectKind.ENTITY,
+                f.targetedEntityId,
+                "packmod_00",
+                "发条守卫",
+                "entity.packmod_00.clockwork_sentinel",
+                ModOwnershipResolution.confirmed(packMod0, "matched_installed_mod"),
+                List.of("c:clockwork_mobs"),
+                0, 0, 0,
+                List.of(),
+                Map.of(),
+                "",
+                "Guarding clockwork ruin",
+                24.0,
+                30.0,
+                PerceivedObjectSnapshot.AGGRESSION_HOSTILE_TYPE_IDLE,
+                EvidenceStatus.UNKNOWN,
+                null,
+                List.of());
+
         // Construct TurnGameContextCaptures
         ContainerIdentity openTargetId = f.openContainerNow == null ? null : f.openContainerNow.identity();
         f.defaultTurnCtx = new TurnGameContextCapture(
@@ -2147,7 +2894,39 @@ public final class AriaPerfBenchmark {
                 f.openContainerNow,
                 capMs1,
                 "minecraft:overworld",
-                List.of());
+                List.of()).withPerceptions(f.heldItemPerception, null, "minecraft:plains");
+
+        f.targetedBlockTurnCtx = new TurnGameContextCapture(
+                f.mainHandPresent,
+                null,
+                List.of(),
+                f.carriedStacks,
+                EvidenceStatus.VERIFIED_CURRENT,
+                "block",
+                f.targetedBlockId,
+                "动力搅拌器",
+                12, 64, 18,
+                null,
+                null,
+                capMs1,
+                "minecraft:overworld",
+                List.of()).withPerceptions(f.heldItemPerception, f.targetedBlockPerception, "minecraft:plains");
+
+        f.targetedEntityTurnCtx = new TurnGameContextCapture(
+                f.mainHandPresent,
+                null,
+                List.of(),
+                f.carriedStacks,
+                EvidenceStatus.VERIFIED_CURRENT,
+                "entity",
+                f.targetedEntityId,
+                "发条守卫",
+                null, null, null,
+                null,
+                null,
+                capMs1,
+                "minecraft:overworld",
+                List.of()).withPerceptions(f.heldItemPerception, f.targetedEntityPerception, "minecraft:plains");
 
         f.unknownCarriedTurnCtx = new TurnGameContextCapture(
                 MainHandCaptureResult.unavailable("main_hand_unavailable"),
@@ -2576,6 +3355,82 @@ public final class AriaPerfBenchmark {
             }
         }
         return out;
+    }
+
+    // -------------------------------------------------------------------------
+    // In-Memory PlanningMemoryPort Stub (Zero Disk I/O, Measure-Only Planning)
+    // -------------------------------------------------------------------------
+
+    private static final class InMemoryPlanningMemoryStub implements PlanningMemoryPort {
+        private final Map<String, SessionProposalState> proposalsByScope = new HashMap<>();
+        private final Map<String, HomeCoordinate> homeByScope = new HashMap<>();
+
+        private static String scopeKey(SessionContext s) {
+            return s == null ? "" : s.saveId() + "|" + s.playerUuid();
+        }
+
+        @Override
+        public SavePlayerPlanningSnapshot loadSnapshot(SessionContext session) {
+            if (session == null) {
+                return new SavePlayerPlanningSnapshot("", "", PlayerPreferenceProfile.empty("aria"), List.of(), null, null, false, "");
+            }
+            String key = scopeKey(session);
+            return new SavePlayerPlanningSnapshot(
+                    session.saveId(),
+                    session.playerUuid(),
+                    PlayerPreferenceProfile.empty("aria"),
+                    List.of(),
+                    proposalsByScope.get(key),
+                    homeByScope.get(key),
+                    false,
+                    "");
+        }
+
+        @Override
+        public Optional<SessionProposalState> getSessionProposals(SessionContext session) {
+            return Optional.ofNullable(proposalsByScope.get(scopeKey(session)));
+        }
+
+        @Override
+        public void recordSessionProposals(SessionContext session, SessionProposalState proposals) {
+            if (session != null && proposals != null) {
+                proposalsByScope.put(scopeKey(session), proposals);
+            }
+        }
+
+        @Override
+        public void clearSessionProposals(SessionContext session) {
+            proposalsByScope.remove(scopeKey(session));
+        }
+
+        @Override
+        public SelectionResolution resolvePlayerSelection(
+                SessionContext session, String playerMessage, String explicitRouteIdOrNull) {
+            return SelectionResolution.noActiveProposals();
+        }
+
+        @Override
+        public MemoryMutationOutcome applyGuardedMutation(
+                SessionContext session, PendingMemoryMutation mutation, boolean turnStillCurrentAndUninterrupted) {
+            return MemoryMutationOutcome.rejected("benchmark_read_only_stub");
+        }
+
+        @Override
+        public void onSessionEnded(SessionContext session) {
+            proposalsByScope.remove(scopeKey(session));
+        }
+
+        @Override
+        public Optional<HomeCoordinate> getHome(SessionContext session) {
+            return Optional.ofNullable(homeByScope.get(scopeKey(session)));
+        }
+
+        @Override
+        public void setHome(SessionContext session, HomeCoordinate home) {
+            if (session != null && home != null) {
+                homeByScope.put(scopeKey(session), home);
+            }
+        }
     }
 
     // -------------------------------------------------------------------------

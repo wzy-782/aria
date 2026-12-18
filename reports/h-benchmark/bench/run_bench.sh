@@ -8,7 +8,7 @@ set -euo pipefail
 #   ./run_bench.sh --tier <pilot|small|medium|large> --jar <path> --fixture <path> --out-dir <path> [options...]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HBENCH_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 BENCH_CLI="$SCRIPT_DIR/bench_cli.py"
 JAVA_SRC="$SCRIPT_DIR/AriaPerfBenchmark.java"
 
@@ -26,8 +26,8 @@ done
 DEFAULT_JAVA_HOME="/home/wangziyi_google_com/aria/.tools/jdk-21"
 DEFAULT_GSON_JAR="/home/wangziyi_google_com/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.10.1/b3add478d4382b78ea20b1671390a858002feb6c/gson-2.10.1.jar"
 DEFAULT_SLF4J_JAR="/home/wangziyi_google_com/.gradle/caches/modules-2/files-2.1/org.slf4j/slf4j-api/2.0.13/80229737f704b121a318bba5d5deacbcf395bc77/slf4j-api-2.0.13.jar"
-DEFAULT_BUILD_DIR="$HBENCH_ROOT/scratch/bench/classes"
-DEFAULT_REPO_DIR="$HBENCH_ROOT/scratch/repo"
+DEFAULT_BUILD_DIR="${TMPDIR:-/tmp}/aria_hbench_classes"
+DEFAULT_REPO_DIR="$REPO_ROOT"
 
 has_flag() {
   local needle="$1"

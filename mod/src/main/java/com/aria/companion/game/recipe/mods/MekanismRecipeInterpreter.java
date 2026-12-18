@@ -107,9 +107,16 @@ public final class MekanismRecipeInterpreter implements ModRecipeSchemaInterpret
             HolderLookup.Provider registriesOrNull,
             Map<String, String> displayNameById) {
         String machineType = envelope == null ? "" : resolveMachineType(envelope);
-        MachineRuleConfigSnapshot snapshot = machineType.isEmpty()
-                ? MachineRuleConfigSnapshot.defaults()
-                : ModMachineConfigProbe.captureMekanismFor(machineType);
+        com.aria.companion.game.recipe.RecipeCaptureContext ctx =
+                com.aria.companion.game.recipe.RecipeCaptureContext.current();
+        MachineRuleConfigSnapshot snapshot;
+        if (machineType.isEmpty()) {
+            snapshot = MachineRuleConfigSnapshot.defaults();
+        } else if (ctx != null) {
+            snapshot = ctx.getOrCaptureMekanismConfig(machineType, ModMachineConfigProbe::captureMekanismBundle);
+        } else {
+            snapshot = ModMachineConfigProbe.captureMekanismFor(machineType);
+        }
         return interpret(envelope, recipeOrNull, registriesOrNull, displayNameById, snapshot);
     }
 

@@ -54,6 +54,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 /**
  * Pure-Java {@link TurnEvidenceProvider} assembling strictly bounded, visibility-filtered,
@@ -75,6 +76,39 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
 
     private static final int MAX_RECIPES_FOR_SHORTFALL = 4;
     private static final int MAX_WIRE_NOTICE_CHARS = 140;
+    private static final int SHORTFALL_SNAPSHOT_MAX_CONTAINERS = 64;
+    private static final int SHORTFALL_SNAPSHOT_MAX_ITEMS = 256;
+    private static final Pattern TRIVIAL_FROM_BLOCK_PATTERN =
+            Pattern.compile(".*_from_[a-z0-9_]+_block$");
+    private static final Pattern TRIVIAL_FROM_NUGGETS_PATTERN =
+            Pattern.compile(".*_from_[a-z0-9_]+_nuggets$");
+    private static final Pattern WHITESPACE_SPLIT_PATTERN = Pattern.compile("\\s+");
+    private static final String[] EXPLORATION_OR_ADVICE_MARKERS = {
+        "what should i do next",
+        "what to do next",
+        "where should i go",
+        "remember seeing",
+        "saw earlier",
+        "ruins",
+        "ruin",
+        "biome",
+        "structure",
+        "landmark",
+        "explore",
+        "discovered",
+        "encounter",
+        "接下来",
+        "下一步",
+        "该做什么",
+        "探索",
+        "遗迹",
+        "废墟",
+        "群系",
+        "结构",
+        "地标",
+        "见过",
+        "去过"
+    };
 
     private final ModpackKnowledgePort knowledgePort;
     private final InventoryAwarenessPort inventoryPort;
@@ -82,6 +116,8 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
     private final ProgressionSupplier progressionSupplier;
     private final ExternalKnowledgeLookupPort externalLookupPort;
     private final ExplorationObservationPort explorationPort;
+    private volatile int lastInspectInventoryForItemsCalls;
+    private volatile int lastCountItemsCalls;
 
     public DefaultTurnEvidenceProvider(
             ModpackKnowledgePort knowledgePort,
@@ -126,11 +162,23 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         return new DefaultTurnEvidenceProvider(knowledgePort, inventoryPort, visibilityPolicy, supplier);
     }
 
+    /** Package-private deterministic work counter for Step 3 regression tests. */
+    int lastInspectInventoryForItemsCalls() {
+        return lastInspectInventoryForItemsCalls;
+    }
+
+    /** Package-private deterministic work counter for Step 3 regression tests. */
+    int lastCountItemsCalls() {
+        return lastCountItemsCalls;
+    }
+
     @Override
     public KnowledgeEvidenceBundle resolveEvidence(
             SessionContext session,
             String playerMessage,
             TurnGameContextCapture gameContext) {
+        this.lastInspectInventoryForItemsCalls = 0;
+        this.lastCountItemsCalls = 0;
         if (session == null) {
             return new KnowledgeEvidenceBundle(
                     QuestionAnalysis.QueryKind.GENERAL_MODPACK.name(),
@@ -299,11 +347,12 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         ModpackKnowledgePort.RecipeQueryResult recipeRes = knowledgePort.findRecipes(
                 resolvedId, true, KnowledgeEvidenceBundle.MAX_RECIPES);
         if (recipeRes.recipes().isEmpty() && knowledgePort instanceof LocalModpackKnowledgeService svc) {
+            long pubBefore = knowledgePort.publishedGeneration();
             RecipeRecord byId = svc.findRecipeById(resolvedId);
             if (byId != null) {
                 acc.addRecipe(byId);
                 acc.unsupportedMechanicsNotes.addAll(byId.unsupportedMechanics());
-                acc.markVerified(ctx.capturedAtMs(), "local_modpack_index");
+                markRecipeByIdFreshness(ctx, pubBefore, acc);
             }
         }
         absorbRecipeResultSorted(recipeRes, acc, craftingPreferenceFor(resolvedId));
@@ -544,12 +593,13 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         }
         String normSubject = KnowledgeTextNormalizer.normalizeId(subject);
         if (knowledgePort instanceof LocalModpackKnowledgeService svc) {
+            long pubBefore = knowledgePort.publishedGeneration();
             RecipeRecord byId = svc.findRecipeById(normSubject);
             if (byId != null) {
                 acc.resolvedSubjectId = byId.recipeId();
                 acc.addRecipe(byId);
                 acc.unsupportedMechanicsNotes.addAll(byId.unsupportedMechanics());
-                acc.markVerified(ctx.capturedAtMs(), "local_modpack_index");
+                markRecipeByIdFreshness(ctx, pubBefore, acc);
                 return List.of(byId);
             }
         }
@@ -560,7 +610,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         ModpackKnowledgePort.RecipeQueryResult byOutput = knowledgePort.findRecipes(
                 resolvedId, true, KnowledgeEvidenceBundle.MAX_RECIPES);
         if (byOutput.recipes().size() > 1 && subject.contains(" ")) {
-            String[] words = KnowledgeTextNormalizer.normalizeLookup(subject).split("\\s+");
+            String[] words = WHITESPACE_SPLIT_PATTERN.split(KnowledgeTextNormalizer.normalizeLookup(subject));
             if (words.length >= 2) {
                 List<RecipeRecord> narrowed = byOutput.recipes().stream()
                         .filter(r -> matchesAllSubjectWords(r, words))
@@ -594,7 +644,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             }
 
             // Multi-word fallback e.g. "brass mixing" -> filter recipes matching output + process words
-            String[] words = KnowledgeTextNormalizer.normalizeLookup(subject).split("\\s+");
+            String[] words = WHITESPACE_SPLIT_PATTERN.split(KnowledgeTextNormalizer.normalizeLookup(subject));
             if (words.length >= 2) {
                 for (String w : words) {
                     if (w.length() < 2) {
@@ -622,6 +672,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             }
 
             // Input usage fallback when player asks about an input item/process
+            long pubBefore = knowledgePort.publishedGeneration();
             ModpackKnowledgePort.UsageQueryResult usages = knowledgePort.findItemUses(
                     resolvedId, true, KnowledgeEvidenceBundle.MAX_RECIPES);
             List<RecipeRecord> usageRecipes = new ArrayList<>();
@@ -637,6 +688,9 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 acc.unsupportedMechanicsNotes.addAll(rec.unsupportedMechanics());
             }
             absorbFreshnessAndCompleteness(usages.freshness(), usages.completeness(), acc);
+            if (!usages.usages().isEmpty()) {
+                absorbRecipeByIdRebuildIfPending(ctx, pubBefore, acc);
+            }
         }
         return List.copyOf(acc.recipes.values());
     }
@@ -707,12 +761,16 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             return false;
         }
         String id = recipe.recipeId();
-        return id.contains("_from_compacting")
+        if (id.contains("_from_compacting")
                 || id.contains("_from_decompacting")
                 || id.endsWith("_from_nuggets")
-                || id.endsWith("_from_block")
-                || id.matches(".*_from_[a-z0-9_]+_block$")
-                || id.matches(".*_from_[a-z0-9_]+_nuggets$");
+                || id.endsWith("_from_block")) {
+            return true;
+        }
+        if (id.endsWith("_block") && TRIVIAL_FROM_BLOCK_PATTERN.matcher(id).matches()) {
+            return true;
+        }
+        return id.endsWith("_nuggets") && TRIVIAL_FROM_NUGGETS_PATTERN.matcher(id).matches();
     }
 
     private static int maxHeatRank(RecipeRecord recipe) {
@@ -1755,32 +1813,8 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             return false;
         }
         String lower = playerMessage.toLowerCase(Locale.ROOT);
-        for (String marker : List.of(
-                "what should i do next",
-                "what to do next",
-                "where should i go",
-                "remember seeing",
-                "saw earlier",
-                "ruins",
-                "ruin",
-                "biome",
-                "structure",
-                "landmark",
-                "explore",
-                "discovered",
-                "encounter",
-                "接下来",
-                "下一步",
-                "该做什么",
-                "探索",
-                "遗迹",
-                "废墟",
-                "群系",
-                "结构",
-                "地标",
-                "见过",
-                "去过")) {
-            if (lower.contains(marker)) {
+        for (int i = 0; i < EXPLORATION_OR_ADVICE_MARKERS.length; i++) {
+            if (lower.contains(EXPLORATION_OR_ADVICE_MARKERS[i])) {
                 return true;
             }
         }
@@ -1979,7 +2013,13 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             counts = safeCountItems(session, ctx, queryTargets, tagMembersMap, acc);
             addBoundedItemCounts(counts, acc);
             containerSnapshot = safeInspectInventoryForItems(
-                    session, ctx, queryTargets, tagMembersMap, 64, 256, acc);
+                    session,
+                    ctx,
+                    queryTargets,
+                    tagMembersMap,
+                    SHORTFALL_SNAPSHOT_MAX_CONTAINERS,
+                    SHORTFALL_SNAPSHOT_MAX_ITEMS,
+                    acc);
         }
 
         boolean carriedVerified = ctx.carriedStatus() == EvidenceStatus.VERIFIED_CURRENT;
@@ -2009,7 +2049,11 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             for (int i = 0; i < recipeShortfalls.size(); i++) {
                 if (acc.shortfalls.size() >= KnowledgeEvidenceBundle.MAX_SHORTFALLS) {
                     acc.omittedReasons.add("shortfalls_bounded");
-                    return new ShortfallMissingTargets(Set.copyOf(neededTargets), Map.copyOf(neededTagMembers));
+                    return new ShortfallMissingTargets(
+                            Set.copyOf(neededTargets),
+                            Map.copyOf(neededTagMembers),
+                            containerSnapshot,
+                            SHORTFALL_SNAPSHOT_MAX_CONTAINERS);
                 }
                 MaterialShortfallEntry shortfall = recipeShortfalls.get(i);
                 acc.shortfalls.add(shortfall);
@@ -2021,7 +2065,11 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 }
             }
         }
-        return new ShortfallMissingTargets(Set.copyOf(neededTargets), Map.copyOf(neededTagMembers));
+        return new ShortfallMissingTargets(
+                Set.copyOf(neededTargets),
+                Map.copyOf(neededTagMembers),
+                containerSnapshot,
+                SHORTFALL_SNAPSHOT_MAX_CONTAINERS);
     }
 
     private static void addBoundedItemCounts(List<AggregatedItemCount> counts, EvidenceAccumulator acc) {
@@ -2362,12 +2410,12 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             List<AggregatedItemCount> counts,
             InventoryPools pools) {
         GroupedIngredient ing = group.ing;
-        Integer carriedCount = pools.carriedVerified ? sumMatchingStacks(group, pools.carriedStacks) : null;
-        Integer accessibleCount = pools.anyVerifiedContainer
-                ? sumMatchingStacks(group, pools.verifiedAccessibleStacks)
+        Integer carriedCount = pools.carriedVerified ? sumMatchingStacks(group, pools.carriedStacks()) : null;
+        Integer accessibleCount = pools.anyVerifiedContainer()
+                ? sumMatchingStacks(group, pools.verifiedAccessibleStacks())
                 : null;
-        Integer historicalCount = pools.anyHistoricalContainer
-                ? sumMatchingStacks(group, pools.historicalStacks)
+        Integer historicalCount = pools.anyHistoricalContainer()
+                ? sumMatchingStacks(group, pools.historicalStacks())
                 : null;
 
         boolean hasUnknown = !pools.carriedVerified || group.tagIncomplete || pools.anyUnknownContainer;
@@ -2415,13 +2463,13 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             MaterialShortfallEntry[] out) {
         int gCount = component.size();
         int[] carriedAllocated = pools.carriedVerified
-                ? allocatePoolWithMaxFlow(component, pools.carriedStacks)
+                ? allocatePoolWithMaxFlow(component, pools.carriedStacks())
                 : null;
-        int[] accessibleAllocated = pools.anyVerifiedContainer
-                ? allocatePoolWithMaxFlow(component, pools.verifiedAccessibleStacks)
+        int[] accessibleAllocated = pools.anyVerifiedContainer()
+                ? allocatePoolWithMaxFlow(component, pools.verifiedAccessibleStacks())
                 : null;
-        int[] historicalAllocated = pools.anyHistoricalContainer
-                ? allocatePoolWithMaxFlow(component, pools.historicalStacks)
+        int[] historicalAllocated = pools.anyHistoricalContainer()
+                ? allocatePoolWithMaxFlow(component, pools.historicalStacks())
                 : null;
 
         for (int i = 0; i < gCount; i++) {
@@ -2625,98 +2673,56 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             TurnGameContextCapture ctx,
             boolean carriedVerified,
             InventoryEvidenceSnapshot containerSnapshot) {
-        List<ItemStackData> carriedStacks = List.of();
-        if (carriedVerified) {
-            List<ItemStackData> tmpCarried = new ArrayList<>();
-            for (ItemStackData stack : ctx.carriedInventory()) {
-                if (stack != null && !stack.isEmpty()) {
-                    tmpCarried.add(stack);
-                }
-            }
-            if (ctx.offHandItem() != null && !ctx.offHandItem().isEmpty()) {
-                tmpCarried.add(ctx.offHandItem());
-            }
-            for (ItemStackData eq : ctx.equipmentAndAccessories()) {
-                if (eq != null && !eq.isEmpty()) {
-                    tmpCarried.add(eq);
-                }
-            }
-            carriedStacks = List.copyOf(tmpCarried);
-        }
+        boolean anyUnknown = computeAnyUnknownContainer(ctx, containerSnapshot);
+        return new InventoryPools(ctx, carriedVerified, containerSnapshot, anyUnknown);
+    }
 
-        List<ObservedContainerRecord> containers = new ArrayList<>();
+    private static boolean computeAnyUnknownContainer(
+            TurnGameContextCapture ctx, InventoryEvidenceSnapshot containerSnapshot) {
+        if (containerSnapshot != null && !containerSnapshot.unknownReasons().isEmpty()) {
+            List<String> reasons = containerSnapshot.unknownReasons();
+            for (int i = 0; i < reasons.size(); i++) {
+                String reason = reasons.get(i);
+                if (reason != null && !reason.isBlank() && !"carried_inventory_unknown".equals(reason)) {
+                    return true;
+                }
+            }
+        }
         if (containerSnapshot != null) {
-            for (ObservedContainerRecord c : containerSnapshot.containers()) {
+            List<ObservedContainerRecord> containers = containerSnapshot.containers();
+            for (int i = 0; i < containers.size(); i++) {
+                ObservedContainerRecord c = containers.get(i);
                 if (c != null && !DefaultInformationVisibilityPolicy.isRestrictedOrHiddenContainer(c)) {
-                    containers.add(c);
+                    EvidenceStatus st = c.status();
+                    if (st != EvidenceStatus.VERIFIED_CURRENT && st != EvidenceStatus.HISTORICAL_OBSERVATION) {
+                        return true;
+                    }
                 }
             }
         }
         ObservedContainerRecord liveOpen = ctx.openContainerNow();
         if (liveOpen != null && !DefaultInformationVisibilityPolicy.isRestrictedOrHiddenContainer(liveOpen)) {
-            boolean alreadyIncluded = false;
-            for (ObservedContainerRecord existing : containers) {
-                if (identitiesOverlap(existing.identity(), liveOpen.identity())) {
-                    alreadyIncluded = true;
-                    break;
-                }
-            }
-            if (!alreadyIncluded) {
-                containers.add(liveOpen);
-            }
-        }
-
-        boolean anyVerified = false;
-        boolean anyHistorical = false;
-        boolean anyUnknown = false;
-        List<ItemStackData> accessibleStacks = new ArrayList<>();
-        List<ItemStackData> historicalStacks = new ArrayList<>();
-
-        for (ObservedContainerRecord container : containers) {
-            if (container.status() == EvidenceStatus.VERIFIED_CURRENT) {
-                anyVerified = true;
-                for (ItemStackData stack : container.stacks()) {
-                    if (stack != null && !stack.isEmpty()) {
-                        accessibleStacks.add(stack);
+            EvidenceStatus st = liveOpen.status();
+            if (st != EvidenceStatus.VERIFIED_CURRENT && st != EvidenceStatus.HISTORICAL_OBSERVATION) {
+                boolean alreadyIncluded = false;
+                if (containerSnapshot != null) {
+                    List<ObservedContainerRecord> containers = containerSnapshot.containers();
+                    for (int i = 0; i < containers.size(); i++) {
+                        ObservedContainerRecord existing = containers.get(i);
+                        if (existing != null
+                                && !DefaultInformationVisibilityPolicy.isRestrictedOrHiddenContainer(existing)
+                                && identitiesOverlap(existing.identity(), liveOpen.identity())) {
+                            alreadyIncluded = true;
+                            break;
+                        }
                     }
                 }
-            } else if (container.status() == EvidenceStatus.HISTORICAL_OBSERVATION) {
-                anyHistorical = true;
-                for (ItemStackData stack : container.stacks()) {
-                    if (stack != null && !stack.isEmpty()) {
-                        historicalStacks.add(stack);
-                    }
-                }
-            } else if (container.status() == EvidenceStatus.INCOMPLETE) {
-                anyHistorical = true;
-                anyUnknown = true;
-                for (ItemStackData stack : container.stacks()) {
-                    if (stack != null && !stack.isEmpty()) {
-                        historicalStacks.add(stack);
-                    }
-                }
-            } else {
-                anyUnknown = true;
-            }
-        }
-
-        if (containerSnapshot != null && !containerSnapshot.unknownReasons().isEmpty()) {
-            for (String reason : containerSnapshot.unknownReasons()) {
-                if (reason != null && !reason.isBlank() && !"carried_inventory_unknown".equals(reason)) {
-                    anyUnknown = true;
-                    break;
+                if (!alreadyIncluded) {
+                    return true;
                 }
             }
         }
-
-        return new InventoryPools(
-                carriedVerified,
-                carriedStacks,
-                anyVerified,
-                List.copyOf(accessibleStacks),
-                anyHistorical,
-                List.copyOf(historicalStacks),
-                anyUnknown);
+        return false;
     }
 
     private static boolean identitiesOverlap(ContainerIdentity a, ContainerIdentity b) {
@@ -3007,6 +3013,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             Collection<String> targetIdsOrTags,
             Map<String, Set<String>> tagMembers,
             EvidenceAccumulator acc) {
+        this.lastCountItemsCalls++;
         List<AggregatedItemCount> results = inventoryPort.countItems(session, ctx, targetIdsOrTags, tagMembers);
         if (results == null) {
             acc.unknownReasons.add("inventory_count_unavailable");
@@ -3040,6 +3047,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             int maxContainers,
             int maxItems,
             EvidenceAccumulator acc) {
+        this.lastInspectInventoryForItemsCalls++;
         InventoryEvidenceSnapshot inv = inventoryPort.inspectInventoryForItems(
                 session, ctx, targetIdsOrTags, tagMembers, null, maxContainers, maxItems);
         if (inv != null) {
@@ -3089,7 +3097,23 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
 
     private static Set<String> expandAllowedItemIds(
             Collection<String> targetIdsOrTags, Map<String, Set<String>> tagMembers) {
-        LinkedHashSet<String> out = new LinkedHashSet<>();
+        if (targetIdsOrTags.size() == 1) {
+            String only = targetIdsOrTags.iterator().next();
+            if (only == null || only.isBlank()) {
+                return Set.of();
+            }
+            String norm = KnowledgeTextNormalizer.normalizeId(only);
+            if (norm.startsWith("#")) {
+                if (tagMembers == null) {
+                    return Set.of();
+                }
+                Set<String> members = tagMembers.get(ItemIdentity.normalizeTagId(norm));
+                return members == null ? Set.of() : members;
+            }
+            return Set.of(norm);
+        }
+        Set<String> singleTagReuse = null;
+        LinkedHashSet<String> out = null;
         for (String target : targetIdsOrTags) {
             if (target == null || target.isBlank()) {
                 continue;
@@ -3099,15 +3123,36 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 String tagKey = ItemIdentity.normalizeTagId(norm);
                 if (tagMembers != null) {
                     Set<String> members = tagMembers.get(tagKey);
-                    if (members != null) {
-                        out.addAll(members);
+                    if (members != null && !members.isEmpty()) {
+                        if (out == null && singleTagReuse == null) {
+                            singleTagReuse = members;
+                        } else {
+                            if (out == null) {
+                                out = new LinkedHashSet<>(singleTagReuse.size() + members.size() + 8);
+                                out.addAll(singleTagReuse);
+                                singleTagReuse = null;
+                            }
+                            out.addAll(members);
+                        }
                     }
                 }
             } else {
+                if (out == null) {
+                    if (singleTagReuse != null) {
+                        out = new LinkedHashSet<>(singleTagReuse.size() + targetIdsOrTags.size() + 4);
+                        out.addAll(singleTagReuse);
+                        singleTagReuse = null;
+                    } else {
+                        out = new LinkedHashSet<>(Math.max(4, targetIdsOrTags.size() * 2));
+                    }
+                }
                 out.add(norm);
             }
         }
-        return out;
+        if (singleTagReuse != null) {
+            return singleTagReuse;
+        }
+        return out == null ? Set.of() : out;
     }
 
     private static ObservedContainerRecord projectContainerToAllowedItems(
@@ -3121,17 +3166,34 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                             container.unknownReason(),
                             container.unsupportedReasons());
         }
-        List<ItemStackData> matchingStacks = new ArrayList<>();
-        for (ItemStackData stack : container.stacks()) {
+        List<ItemStackData> stacks = container.stacks();
+        int size = stacks.size();
+        if (size == 0) {
+            return null;
+        }
+        boolean allMatch = true;
+        for (int i = 0; i < size; i++) {
+            ItemStackData stack = stacks.get(i);
+            if (stack == null || stack.isEmpty() || !allowedItemIds.contains(stack.itemId())) {
+                allMatch = false;
+                break;
+            }
+        }
+        if (allMatch) {
+            return container;
+        }
+        List<ItemStackData> matchingStacks = null;
+        for (int i = 0; i < size; i++) {
+            ItemStackData stack = stacks.get(i);
             if (stack != null && !stack.isEmpty() && allowedItemIds.contains(stack.itemId())) {
+                if (matchingStacks == null) {
+                    matchingStacks = new ArrayList<>(Math.min(size, 16));
+                }
                 matchingStacks.add(stack);
             }
         }
-        if (matchingStacks.isEmpty()) {
+        if (matchingStacks == null || matchingStacks.isEmpty()) {
             return null;
-        }
-        if (matchingStacks.size() == container.stacks().size()) {
-            return container;
         }
         return new ObservedContainerRecord(
                 container.identity(),
@@ -3147,13 +3209,15 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             TurnGameContextCapture ctx,
             ShortfallMissingTargets missingTargets,
             EvidenceAccumulator acc) {
-        LinkedHashSet<String> neededTargets = new LinkedHashSet<>();
-        Map<String, Set<String>> neededTagMembers = new LinkedHashMap<>();
-        if (missingTargets != null) {
-            neededTargets.addAll(missingTargets.targets());
-            neededTagMembers.putAll(missingTargets.tagMembers());
-        }
-        if (neededTargets.isEmpty()) {
+        boolean fromMissingTargetsDirectly = missingTargets != null && !missingTargets.targets().isEmpty();
+        Collection<String> neededTargets;
+        Map<String, Set<String>> neededTagMembers;
+        if (fromMissingTargetsDirectly) {
+            neededTargets = missingTargets.targets();
+            neededTagMembers = missingTargets.tagMembers();
+        } else {
+            LinkedHashSet<String> fallbackTargets = new LinkedHashSet<>();
+            Map<String, Set<String>> fallbackTagMembers = new LinkedHashMap<>();
             for (MaterialShortfallEntry entry : acc.shortfalls) {
                 if (entry.missingFromCarried() == null || entry.missingFromCarried() > 0) {
                     String req = entry.requiredItemOrTag();
@@ -3162,18 +3226,59 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                         ModpackKnowledgePort.TagMembershipResolution res =
                                 knowledgePort.resolveCompleteTagMembership(normTag);
                         if (res.resolved() && !res.memberItemIds().isEmpty()) {
-                            neededTargets.add("#" + normTag);
-                            neededTagMembers.put(normTag, res.memberItemIds());
+                            fallbackTargets.add("#" + normTag);
+                            fallbackTagMembers.put(normTag, res.memberItemIds());
                         }
                     } else if (req.contains(":")) {
                         for (String part : req.split("\\|")) {
                             String item = part.trim().split(" ")[0];
                             if (!item.isEmpty()) {
-                                neededTargets.add(item);
+                                fallbackTargets.add(item);
                             }
                         }
                     }
                 }
+            }
+            neededTargets = fallbackTargets;
+            neededTagMembers = fallbackTagMembers;
+        }
+        if (neededTargets.isEmpty()) {
+            return;
+        }
+        // Reuse the shortfall snapshot already fetched for queryTargets (missingTargets is a subset of queryTargets)
+        // to avoid issuing a redundant 2nd inspectInventoryForItems call per crafting/shortfall request.
+        if (fromMissingTargetsDirectly && missingTargets.prefetchedSnapshot() != null) {
+            Set<String> allowedItemIds = expandAllowedItemIds(neededTargets, neededTagMembers);
+            if (allowedItemIds.isEmpty()) {
+                return;
+            }
+            int remainingSlots = KnowledgeEvidenceBundle.MAX_RELEVANT_CONTAINERS - acc.relevantContainers.size();
+            if (remainingSlots <= 0) {
+                return;
+            }
+            InventoryEvidenceSnapshot prefetched = missingTargets.prefetchedSnapshot();
+            List<ObservedContainerRecord> prefetchedContainers = prefetched.containers();
+            Map<String, ObservedContainerRecord> matched = new LinkedHashMap<>(remainingSlots * 2);
+            for (int i = 0; i < prefetchedContainers.size() && matched.size() < remainingSlots; i++) {
+                ObservedContainerRecord container = prefetchedContainers.get(i);
+                if (container == null || DefaultInformationVisibilityPolicy.isRestrictedOrHiddenContainer(container)) {
+                    continue;
+                }
+                ObservedContainerRecord projected = projectContainerToAllowedItems(container, allowedItemIds);
+                if (projected != null) {
+                    String key = projected.identity().canonicalKey();
+                    if (!acc.relevantContainers.containsKey(key)) {
+                        matched.putIfAbsent(key, projected);
+                    }
+                }
+            }
+            boolean prefetchedComplete = prefetchedContainers.size() < missingTargets.prefetchedContainerLimit()
+                    || matched.size() >= remainingSlots;
+            if (prefetchedComplete) {
+                for (ObservedContainerRecord projected : matched.values()) {
+                    acc.addContainer(projected);
+                }
+                return;
             }
         }
         attachContainersForTargets(session, ctx, neededTargets, neededTagMembers, acc);
@@ -3238,6 +3343,30 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         acc.returnedMatched += added;
     }
 
+    private boolean absorbRecipeByIdRebuildIfPending(
+            TurnGameContextCapture ctx, long publishedBeforeLookup, EvidenceAccumulator acc) {
+        long reqGen = knowledgePort.requestedGeneration();
+        long pubGen = Math.min(publishedBeforeLookup, knowledgePort.publishedGeneration());
+        if (reqGen > pubGen) {
+            absorbFreshnessAndCompleteness(
+                    DataFreshness.incomplete(
+                            ctx.capturedAtMs(),
+                            "local_modpack_index",
+                            "index_rebuilding_pending_gen_" + reqGen),
+                    null,
+                    acc);
+            return true;
+        }
+        return false;
+    }
+
+    private void markRecipeByIdFreshness(
+            TurnGameContextCapture ctx, long publishedBeforeLookup, EvidenceAccumulator acc) {
+        if (!absorbRecipeByIdRebuildIfPending(ctx, publishedBeforeLookup, acc)) {
+            acc.markVerified(ctx.capturedAtMs(), "local_modpack_index");
+        }
+    }
+
     private void absorbRecipeResult(ModpackKnowledgePort.RecipeQueryResult result, EvidenceAccumulator acc) {
         absorbFreshnessAndCompleteness(result.freshness(), result.completeness(), acc);
         for (RecipeRecord recipe : result.recipes()) {
@@ -3296,7 +3425,9 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
 
     private record ShortfallMissingTargets(
             Set<String> targets,
-            Map<String, Set<String>> tagMembers) {}
+            Map<String, Set<String>> tagMembers,
+            InventoryEvidenceSnapshot prefetchedSnapshot,
+            int prefetchedContainerLimit) {}
 
     private record ResolvableGroup(
             int originalIndex,
@@ -3306,14 +3437,136 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             boolean tagIncomplete,
             String tagIncompleteReason) {}
 
-    private record InventoryPools(
-            boolean carriedVerified,
-            List<ItemStackData> carriedStacks,
-            boolean anyVerifiedContainer,
-            List<ItemStackData> verifiedAccessibleStacks,
-            boolean anyHistoricalContainer,
-            List<ItemStackData> historicalStacks,
-            boolean anyUnknownContainer) {}
+    private static final class InventoryPools {
+        private final TurnGameContextCapture ctx;
+        final boolean carriedVerified;
+        private final InventoryEvidenceSnapshot containerSnapshot;
+        final boolean anyUnknownContainer;
+
+        private boolean stacksInitialized;
+        private List<ItemStackData> carriedStacks = List.of();
+        private boolean anyVerifiedContainer;
+        private List<ItemStackData> verifiedAccessibleStacks = List.of();
+        private boolean anyHistoricalContainer;
+        private List<ItemStackData> historicalStacks = List.of();
+
+        InventoryPools(
+                TurnGameContextCapture ctx,
+                boolean carriedVerified,
+                InventoryEvidenceSnapshot containerSnapshot,
+                boolean anyUnknownContainer) {
+            this.ctx = ctx;
+            this.carriedVerified = carriedVerified;
+            this.containerSnapshot = containerSnapshot;
+            this.anyUnknownContainer = anyUnknownContainer;
+        }
+
+        List<ItemStackData> carriedStacks() {
+            ensureStacksInitialized();
+            return carriedStacks;
+        }
+
+        boolean anyVerifiedContainer() {
+            ensureStacksInitialized();
+            return anyVerifiedContainer;
+        }
+
+        List<ItemStackData> verifiedAccessibleStacks() {
+            ensureStacksInitialized();
+            return verifiedAccessibleStacks;
+        }
+
+        boolean anyHistoricalContainer() {
+            ensureStacksInitialized();
+            return anyHistoricalContainer;
+        }
+
+        List<ItemStackData> historicalStacks() {
+            ensureStacksInitialized();
+            return historicalStacks;
+        }
+
+        private void ensureStacksInitialized() {
+            if (stacksInitialized) {
+                return;
+            }
+            stacksInitialized = true;
+            if (carriedVerified) {
+                List<ItemStackData> tmpCarried = new ArrayList<>();
+                for (ItemStackData stack : ctx.carriedInventory()) {
+                    if (stack != null && !stack.isEmpty()) {
+                        tmpCarried.add(stack);
+                    }
+                }
+                if (ctx.offHandItem() != null && !ctx.offHandItem().isEmpty()) {
+                    tmpCarried.add(ctx.offHandItem());
+                }
+                for (ItemStackData eq : ctx.equipmentAndAccessories()) {
+                    if (eq != null && !eq.isEmpty()) {
+                        tmpCarried.add(eq);
+                    }
+                }
+                this.carriedStacks = List.copyOf(tmpCarried);
+            }
+
+            List<ObservedContainerRecord> containers = new ArrayList<>();
+            if (containerSnapshot != null) {
+                for (ObservedContainerRecord c : containerSnapshot.containers()) {
+                    if (c != null && !DefaultInformationVisibilityPolicy.isRestrictedOrHiddenContainer(c)) {
+                        containers.add(c);
+                    }
+                }
+            }
+            ObservedContainerRecord liveOpen = ctx.openContainerNow();
+            if (liveOpen != null && !DefaultInformationVisibilityPolicy.isRestrictedOrHiddenContainer(liveOpen)) {
+                boolean alreadyIncluded = false;
+                for (ObservedContainerRecord existing : containers) {
+                    if (identitiesOverlap(existing.identity(), liveOpen.identity())) {
+                        alreadyIncluded = true;
+                        break;
+                    }
+                }
+                if (!alreadyIncluded) {
+                    containers.add(liveOpen);
+                }
+            }
+
+            boolean anyVerified = false;
+            boolean anyHistorical = false;
+            List<ItemStackData> accessible = new ArrayList<>();
+            List<ItemStackData> historical = new ArrayList<>();
+
+            for (ObservedContainerRecord container : containers) {
+                if (container.status() == EvidenceStatus.VERIFIED_CURRENT) {
+                    anyVerified = true;
+                    for (ItemStackData stack : container.stacks()) {
+                        if (stack != null && !stack.isEmpty()) {
+                            accessible.add(stack);
+                        }
+                    }
+                } else if (container.status() == EvidenceStatus.HISTORICAL_OBSERVATION) {
+                    anyHistorical = true;
+                    for (ItemStackData stack : container.stacks()) {
+                        if (stack != null && !stack.isEmpty()) {
+                            historical.add(stack);
+                        }
+                    }
+                } else if (container.status() == EvidenceStatus.INCOMPLETE) {
+                    anyHistorical = true;
+                    for (ItemStackData stack : container.stacks()) {
+                        if (stack != null && !stack.isEmpty()) {
+                            historical.add(stack);
+                        }
+                    }
+                }
+            }
+
+            this.anyVerifiedContainer = anyVerified;
+            this.verifiedAccessibleStacks = List.copyOf(accessible);
+            this.anyHistoricalContainer = anyHistorical;
+            this.historicalStacks = List.copyOf(historical);
+        }
+    }
 
     private record StackVariantKey(
             String itemId,

@@ -1,5 +1,6 @@
 package com.aria.companion.game.recipe.mods;
 
+import com.aria.companion.game.recipe.RecipeCaptureContext;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
@@ -169,8 +170,59 @@ final class ModMachineConfigProbe {
         return captureInternal(true, false, targetBlock, null);
     }
 
+    static MachineRuleConfigSnapshot captureCreateAll() {
+        return captureInternal(true, false, null, null);
+    }
+
     static MachineRuleConfigSnapshot captureMekanismFor(String recipeType) {
         return captureInternal(false, true, null, recipeType);
+    }
+
+    static RecipeCaptureContext.MekanismConfigBundle captureMekanismBundle() {
+        boolean generalLoaded = false;
+        boolean mekLoaded = false;
+        double mekConversionRate = MachineRuleConfigSnapshot.DEFAULT_MEKANISM_FORGE_CONVERSION_RATE;
+        Map<String, Long> mekUsage = new LinkedHashMap<>();
+
+        if (MekanismReflection.GENERAL_FIELD != null
+                && MekanismReflection.USAGE_FIELD != null
+                && MekanismReflection.CONFIG_IS_LOADED != null) {
+            try {
+                Object general = MekanismReflection.GENERAL_FIELD.get(null);
+                Object usage = MekanismReflection.USAGE_FIELD.get(null);
+                if (general != null && Boolean.TRUE.equals(MekanismReflection.CONFIG_IS_LOADED.invoke(general))) {
+                    Object rateVal = MekanismReflection.FORGE_CONVERSION_RATE_FIELD.get(general);
+                    if (rateVal != null) {
+                        Object raw = MekanismReflection.DOUBLE_GET.invoke(rateVal);
+                        if (raw instanceof Number n && Double.isFinite(n.doubleValue()) && n.doubleValue() > 0.0d) {
+                            mekConversionRate = n.doubleValue();
+                            generalLoaded = true;
+                            mekLoaded = true;
+                        }
+                    }
+                }
+                if (usage != null && Boolean.TRUE.equals(MekanismReflection.CONFIG_IS_LOADED.invoke(usage))) {
+                    for (Map.Entry<String, Field> entry : MekanismReflection.USAGE_FIELDS_BY_TYPE.entrySet()) {
+                        if (readMekUsageEntry(usage, entry.getKey(), entry.getValue(), mekUsage)) {
+                            mekLoaded = true;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+                generalLoaded = false;
+                mekLoaded = false;
+                mekUsage.clear();
+            }
+        }
+        MachineRuleConfigSnapshot full = new MachineRuleConfigSnapshot(
+                false,
+                MachineRuleConfigSnapshot.DEFAULT_CREATE_MEDIUM_SPEED_RPM,
+                MachineRuleConfigSnapshot.DEFAULT_CREATE_FAST_SPEED_RPM,
+                Map.of(),
+                mekLoaded,
+                mekConversionRate,
+                mekUsage);
+        return new RecipeCaptureContext.MekanismConfigBundle(generalLoaded, full);
     }
 
     static MachineRuleConfigSnapshot captureSafe() {
@@ -321,9 +373,15 @@ final class ModMachineConfigProbe {
         if (Math.abs(value - rounded) < 1e-6d) {
             return Long.toString(rounded);
         }
-        return String.format(Locale.ROOT, "%.2f", value)
-                .replaceAll("0+$", "")
-                .replaceAll("\\.$", "");
+        String formatted = String.format(Locale.ROOT, "%.2f", value);
+        int end = formatted.length();
+        while (end > 0 && formatted.charAt(end - 1) == '0') {
+            end--;
+        }
+        if (end > 0 && formatted.charAt(end - 1) == '.') {
+            end--;
+        }
+        return end == formatted.length() ? formatted : formatted.substring(0, end);
     }
 
     static String boundWireToken(String token) {

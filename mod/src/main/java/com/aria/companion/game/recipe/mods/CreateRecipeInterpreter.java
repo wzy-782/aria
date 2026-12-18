@@ -325,7 +325,11 @@ public final class CreateRecipeInterpreter implements ModRecipeSchemaInterpreter
         if (machineType.isEmpty()) {
             return InterpretedRecipeSchema.unhandled();
         }
-        MachineRuleConfigSnapshot snapshot = ModMachineConfigProbe.captureCreateFor(machineType);
+        com.aria.companion.game.recipe.RecipeCaptureContext ctx =
+                com.aria.companion.game.recipe.RecipeCaptureContext.current();
+        MachineRuleConfigSnapshot snapshot = ctx != null
+                ? ctx.getOrCaptureCreateConfig(ModMachineConfigProbe::captureCreateAll)
+                : ModMachineConfigProbe.captureCreateFor(machineType);
         return interpret(envelope, recipeOrNull, registriesOrNull, displayNameById, snapshot);
     }
 
