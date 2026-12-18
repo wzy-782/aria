@@ -108,6 +108,14 @@ public interface GameThreadBridge {
 
     boolean isSessionStillCurrent(SessionContext session);
 
+    /**
+     * Returns the active companion character for {@code session}.
+     * Thread-safe and callable off the server thread; defaults to {@code ARIA} for backward compatibility.
+     */
+    default com.aria.companion.protocol.PlanningCompanionId activeCompanion(SessionContext session) {
+        return com.aria.companion.protocol.PlanningCompanionId.ARIA;
+    }
+
     GameThreadBridge NO_OP = new GameThreadBridge() {
         @Override
         public void runOnServerThread(Runnable task) {

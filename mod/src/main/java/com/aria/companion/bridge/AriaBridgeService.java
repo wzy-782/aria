@@ -317,24 +317,31 @@ public final class AriaBridgeService implements DialogueActionPort {
         Optional<AllowedActionType> directLocal = ActionAllowlist.detectDirectLocalCommand(trimmed);
         AllowedActionType directAction = directLocal.orElse(null);
 
+        CompletableFuture<GameThreadBridge.ApplyOutcome> directOutcomeFuture = null;
         if (directAction != null) {
-            applyDirectLocalActionAsync(session, directAction, "direct_player_message");
+            directOutcomeFuture = applyDirectLocalActionAsync(session, directAction, "direct_player_message");
         }
 
         if (nativeRuntime != null) {
             if (directAction != null) {
-                deliverLocalDirectReply(requestId, session, directAction);
+                deliverLocalDirectReply(requestId, session, directAction, directOutcomeFuture);
                 return requestId;
             }
             return sendMessageNative(requestId, session, trimmed, detailRequested);
         }
 
         // If this is a direct local control AND backend is currently offline in backoff,
-        // respond locally immediately with zero blocking or delay.
+        // respond locally based on the actual server-thread outcome with zero blocking.
         if (directAction != null
                 && (connectionState.get() == ConnectionState.OFFLINE || httpClient.isInBackoffWindow())) {
-            deliverLocalDirectReply(requestId, session, directAction);
+            deliverLocalDirectReply(requestId, session, directAction, directOutcomeFuture);
             return requestId;
+        }
+
+        if (directAction != null) {
+            pendingDirectLocalOutcome.set(java.util.Map.entry(requestId, directOutcomeFuture));
+        } else {
+            pendingDirectLocalOutcome.set(null);
         }
 
         ActiveTurn turn = new ActiveTurn(requestId, session, trimmed, directAction);
@@ -372,20 +379,17 @@ public final class AriaBridgeService implements DialogueActionPort {
 
     @Override
     public boolean issueLocalControl(AllowedActionType action) {
-        if (action == null || action == AllowedActionType.NONE) {
+        if (action == null || action == AllowedActionType.NONE || shutdownFlag.get()) {
             return false;
         }
         SessionContext session = activeSession.get();
         if (session == null) {
             return false;
         }
-        applyDirectLocalActionAsync(session, action, "local_control");
-        if (action == AllowedActionType.FOLLOW || action == AllowedActionType.STAY) {
-            String bubble = action == AllowedActionType.FOLLOW ? "好，我跟着你。" : "行，我先在这儿等你。";
-            notifyUi(cb -> cb.onOverheadBubble("Aria", bubble, DEFAULT_BUBBLE_DURATION_MS));
-            gameBridge.showOverheadBubbleOnCompanion(session, bubble, DEFAULT_BUBBLE_DURATION_MS);
-        }
-        enqueueCompanionControlEvent(session, action);
+        String requestId = "local-" + UUID.randomUUID();
+        CompletableFuture<GameThreadBridge.ApplyOutcome> outcomeFuture =
+                applyDirectLocalActionAsync(session, action, "local_control");
+        deliverLocalDirectReply(requestId, session, action, outcomeFuture);
         return true;
     }
 
@@ -1114,9 +1118,19 @@ public final class AriaBridgeService implements DialogueActionPort {
             updateConnectionState(ConnectionState.DEGRADED, "本地后端响应异常（" + code + "）");
         }
 
-        // If this turn was already a direct local command, give an immediate local reply rather than an error.
+        // If this turn was already a direct local command, reflect its real server-thread outcome.
         if (turn.directLocalAction != null) {
-            deliverLocalDirectReply(turn.requestId, turn.session, turn.directLocalAction);
+            java.util.Map.Entry<String, CompletableFuture<GameThreadBridge.ApplyOutcome>> pending =
+                    pendingDirectLocalOutcome.get();
+            CompletableFuture<GameThreadBridge.ApplyOutcome> outcomeFuture;
+            if (pending != null && Objects.equals(turn.requestId, pending.getKey())) {
+                pendingDirectLocalOutcome.compareAndSet(pending, null);
+                outcomeFuture = pending.getValue();
+            } else {
+                outcomeFuture = applyDirectLocalActionAsync(
+                        turn.session, turn.directLocalAction, "direct_player_message");
+            }
+            deliverLocalDirectReply(turn.requestId, turn.session, turn.directLocalAction, outcomeFuture);
             return;
         }
 
@@ -1135,47 +1149,192 @@ public final class AriaBridgeService implements DialogueActionPort {
         notifyUi(cb -> cb.onError(turn.requestId, code, userMsg));
     }
 
-    private void deliverLocalDirectReply(String requestId, SessionContext session, AllowedActionType action) {
-        String text = switch (action) {
-            case FOLLOW -> "好，我跟着你。";
-            case STAY -> "行，我先在这儿等你。";
-            case LOOK_AT_PLAYER -> "我在听。";
-            case NONE -> "";
-        };
-        AriaProtocolModels.CompanionReplyResponse localReply = new AriaProtocolModels.CompanionReplyResponse();
-        localReply.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
-        localReply.requestId = requestId;
-        localReply.sessionId = session.sessionId();
-        localReply.saveId = session.saveId();
-        localReply.playerUuid = session.playerUuid();
-        localReply.timestampMs = System.currentTimeMillis();
-        localReply.status = nativeRuntime != null ? "ok" : "degraded";
-        localReply.speaker = "Aria";
-        localReply.dialogue = text;
-        localReply.overheadBubble = text;
-        localReply.mode = nativeRuntime != null ? "local_command" : "offline_fallback";
-        localReply.action = new AriaProtocolModels.AllowedAction();
-        localReply.action.actionId = "act-local-" + UUID.randomUUID();
-        localReply.action.type = action.name();
-        localReply.action.requiresExplicitIntent = true;
-        localReply.action.reason = nativeRuntime != null
-                ? "Executed locally on game thread without model inference."
-                : "Executed locally without backend.";
+    private final AtomicReference<java.util.Map.Entry<String, CompletableFuture<GameThreadBridge.ApplyOutcome>>>
+            pendingDirectLocalOutcome = new AtomicReference<>(null);
 
-        notifyUi(cb -> cb.onReplyReceived(localReply));
-        if (!text.isEmpty()) {
-            notifyUi(cb -> cb.onOverheadBubble("Aria", text, DEFAULT_BUBBLE_DURATION_MS));
-            gameBridge.showOverheadBubbleOnCompanion(session, text, DEFAULT_BUBBLE_DURATION_MS);
+    private void deliverLocalDirectReply(
+            String requestId,
+            SessionContext session,
+            AllowedActionType action,
+            CompletableFuture<GameThreadBridge.ApplyOutcome> outcomeFuture) {
+        if (session == null || action == null || action == AllowedActionType.NONE) {
+            return;
+        }
+        GameThreadBridge bridge = this.gameBridge;
+        CompletableFuture<GameThreadBridge.ApplyOutcome> effectiveFuture = outcomeFuture != null
+                ? outcomeFuture
+                : CompletableFuture.completedFuture(GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE);
+        AtomicBoolean delivered = new AtomicBoolean(false);
+        effectiveFuture.whenComplete((rawOutcome, err) -> {
+            if (!delivered.compareAndSet(false, true)) {
+                return;
+            }
+            if (shutdownFlag.get()) {
+                return;
+            }
+            GameThreadBridge.ApplyOutcome outcome =
+                    (err != null || rawOutcome == null) ? GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE : rawOutcome;
+            if (outcome == GameThreadBridge.ApplyOutcome.REJECTED_STALE) {
+                return;
+            }
+            if (!isDirectLocalSessionCurrent(bridge, session)) {
+                return;
+            }
+
+            String speaker = resolveActiveCompanionSpeaker(bridge, session);
+            if (outcome != GameThreadBridge.ApplyOutcome.APPLIED) {
+                String absentMsg = buildCompanionAbsentMessage(speaker, action);
+                notifyUi(cb -> {
+                    if (!isDirectLocalSessionCurrent(bridge, session)) {
+                        return;
+                    }
+                    cb.onError(requestId, "companion_absent", absentMsg);
+                });
+                return;
+            }
+
+            String text = switch (action) {
+                case FOLLOW -> "好，我跟着你。";
+                case STAY -> "行，我先在这儿等你。";
+                case LOOK_AT_PLAYER -> "我在听。";
+                case NONE -> "";
+            };
+            AriaProtocolModels.CompanionReplyResponse localReply = new AriaProtocolModels.CompanionReplyResponse();
+            localReply.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+            localReply.requestId = requestId;
+            localReply.sessionId = session.sessionId();
+            localReply.saveId = session.saveId();
+            localReply.playerUuid = session.playerUuid();
+            localReply.timestampMs = System.currentTimeMillis();
+            localReply.status = nativeRuntime != null ? "ok" : "degraded";
+            localReply.speaker = speaker;
+            localReply.dialogue = text;
+            localReply.overheadBubble = text;
+            localReply.mode = nativeRuntime != null ? "local_command" : "offline_fallback";
+            localReply.action = new AriaProtocolModels.AllowedAction();
+            localReply.action.actionId = "act-local-" + UUID.randomUUID();
+            localReply.action.type = action.name();
+            localReply.action.requiresExplicitIntent = true;
+            localReply.action.reason = nativeRuntime != null
+                    ? "Executed locally on game thread without model inference."
+                    : "Executed locally without backend.";
+
+            notifyUi(cb -> {
+                if (!isDirectLocalSessionCurrent(bridge, session)) {
+                    return;
+                }
+                cb.onReplyReceived(localReply);
+            });
+            if (!text.isEmpty()) {
+                notifyUi(cb -> {
+                    if (!isDirectLocalSessionCurrent(bridge, session)) {
+                        return;
+                    }
+                    cb.onOverheadBubble(speaker, text, DEFAULT_BUBBLE_DURATION_MS);
+                });
+                if (bridge != null) {
+                    try {
+                        bridge.showOverheadBubbleOnCompanion(session, text, DEFAULT_BUBBLE_DURATION_MS);
+                    } catch (Throwable ex) {
+                        LOGGER.debug("showOverheadBubbleOnCompanion failed safely: {}", ex.getMessage());
+                    }
+                }
+            }
+            enqueueCompanionControlEvent(session, action);
+        });
+    }
+
+    private boolean isDirectLocalSessionCurrent(GameThreadBridge bridge, SessionContext session) {
+        if (shutdownFlag.get() || session == null) {
+            return false;
+        }
+        SessionContext current = activeSession.get();
+        if (current == null || !current.equals(session)) {
+            return false;
+        }
+        if (bridge != null && bridge != GameThreadBridge.NO_OP) {
+            try {
+                return bridge.isSessionStillCurrent(session);
+            } catch (Throwable ex) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static com.aria.companion.protocol.PlanningCompanionId resolveActiveCompanion(
+            GameThreadBridge bridge, SessionContext session) {
+        if (bridge == null) {
+            return com.aria.companion.protocol.PlanningCompanionId.ARIA;
+        }
+        try {
+            com.aria.companion.protocol.PlanningCompanionId companion = bridge.activeCompanion(session);
+            return companion == null ? com.aria.companion.protocol.PlanningCompanionId.ARIA : companion;
+        } catch (Throwable ex) {
+            return com.aria.companion.protocol.PlanningCompanionId.ARIA;
         }
     }
 
-    private void applyDirectLocalActionAsync(SessionContext session, AllowedActionType action, String reason) {
-        gameBridge.runOnServerThread(() -> {
-            SessionContext current = activeSession.get();
-            if (current != null && current.equals(session)) {
-                gameBridge.applyCompanionActionOnServerThread(session, action, reason);
-            }
-        });
+    private static String resolveActiveCompanionSpeaker(GameThreadBridge bridge, SessionContext session) {
+        String displayName = resolveActiveCompanion(bridge, session).displayName();
+        return (displayName == null || displayName.isBlank()) ? "Aria" : displayName;
+    }
+
+    private static String buildCompanionAbsentMessage(String speaker, AllowedActionType action) {
+        String name = (speaker == null || speaker.isBlank()) ? "Aria" : speaker;
+        String actionLabel = switch (action) {
+            case FOLLOW -> "跟随";
+            case STAY -> "原地停留";
+            case LOOK_AT_PLAYER -> "互动";
+            case NONE -> "该指令";
+        };
+        return "当前附近没有已召唤的 " + name + "，本次“" + actionLabel
+                + "”指令未生效。请先按 J 或输入 /aria summon 呼唤 " + name + "。";
+    }
+
+    private CompletableFuture<GameThreadBridge.ApplyOutcome> applyDirectLocalActionAsync(
+            SessionContext session, AllowedActionType action, String reason) {
+        if (shutdownFlag.get() || session == null) {
+            return CompletableFuture.completedFuture(GameThreadBridge.ApplyOutcome.REJECTED_STALE);
+        }
+        if (action == null || action == AllowedActionType.NONE) {
+            return CompletableFuture.completedFuture(GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE);
+        }
+        GameThreadBridge bridge = this.gameBridge;
+        if (bridge == null || bridge == GameThreadBridge.NO_OP) {
+            return CompletableFuture.completedFuture(GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE);
+        }
+        CompletableFuture<GameThreadBridge.ApplyOutcome> outcomeFuture = new CompletableFuture<>();
+        try {
+            bridge.runOnServerThread(() -> {
+                try {
+                    if (shutdownFlag.get()) {
+                        outcomeFuture.complete(GameThreadBridge.ApplyOutcome.REJECTED_STALE);
+                        return;
+                    }
+                    SessionContext current = activeSession.get();
+                    if (current == null
+                            || !current.equals(session)
+                            || !bridge.isSessionStillCurrent(session)) {
+                        outcomeFuture.complete(GameThreadBridge.ApplyOutcome.REJECTED_STALE);
+                        return;
+                    }
+                    GameThreadBridge.ApplyOutcome applied =
+                            bridge.applyCompanionActionOnServerThread(session, action, reason);
+                    outcomeFuture.complete(
+                            applied == null ? GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE : applied);
+                } catch (Throwable ex) {
+                    LOGGER.debug("Direct local action execution failed on server thread: {}", ex.getMessage());
+                    outcomeFuture.complete(GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE);
+                }
+            });
+        } catch (Throwable ex) {
+            LOGGER.debug("Failed to schedule direct local action on server thread: {}", ex.getMessage());
+            outcomeFuture.complete(shutdownFlag.get()
+                    ? GameThreadBridge.ApplyOutcome.REJECTED_STALE
+                    : GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE);
+        }
+        return outcomeFuture;
     }
 
     private boolean cancelTurnInternal(String reason, boolean notifyBackend) {
@@ -1268,6 +1427,7 @@ public final class AriaBridgeService implements DialogueActionPort {
 
     private void enqueueCompanionControlEvent(SessionContext session, AllowedActionType action) {
         long now = System.currentTimeMillis();
+        String speaker = resolveActiveCompanionSpeaker(this.gameBridge, session);
         AriaProtocolModels.GameEvent evt = new AriaProtocolModels.GameEvent();
         evt.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
         evt.eventId = "evt-" + UUID.randomUUID();
@@ -1277,7 +1437,7 @@ public final class AriaBridgeService implements DialogueActionPort {
         evt.playerUuid = session.playerUuid();
         evt.timestampMs = now;
         evt.eventType = "companion_control";
-        evt.summary = "Player set Aria mode to " + action.name();
+        evt.summary = "Player set " + speaker + " mode to " + action.name();
         evt.provenance = "player_input";
         evt.importance = "low";
         evt.untrusted = false;

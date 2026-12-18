@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.aria.companion.game.AriaCompanionClientRenderer;
 import com.aria.companion.game.AriaCompanionMode;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -590,44 +591,81 @@ class EmberCompanionRendererTest {
         assertNull(CompanionAppearanceId.fromToken("unknown_token"));
         assertNull(CompanionAppearanceId.fromToken("Remember"));
 
-        // Priority 1: Explicit override > JVM property > custom name > ARIA fallback.
+        // Priority 1: Explicit override > JVM property > entity character id > ARIA fallback.
         assertEquals(
                 CompanionAppearanceId.ARIA,
-                CompanionAppearanceResolver.resolve("Ember", CompanionAppearanceId.ARIA, "ember"));
+                CompanionAppearanceResolver.resolve(PlanningCompanionId.EMBER, CompanionAppearanceId.ARIA, "ember"));
         assertEquals(
                 CompanionAppearanceId.EMBER,
-                CompanionAppearanceResolver.resolve("Aria", CompanionAppearanceId.EMBER, "aria"));
+                CompanionAppearanceResolver.resolve(PlanningCompanionId.ARIA, CompanionAppearanceId.EMBER, "aria"));
+        assertEquals(
+                CompanionAppearanceId.ARIA,
+                CompanionAppearanceResolver.resolve("ember", CompanionAppearanceId.ARIA, "ember"));
+        assertEquals(
+                CompanionAppearanceId.EMBER,
+                CompanionAppearanceResolver.resolve("aria", CompanionAppearanceId.EMBER, "aria"));
 
-        // Priority 2: JVM property > custom name.
+        // Priority 2: JVM property > entity character id.
         assertEquals(
                 CompanionAppearanceId.EMBER,
-                CompanionAppearanceResolver.resolve("Aria", null, "ember"));
+                CompanionAppearanceResolver.resolve(PlanningCompanionId.ARIA, null, "ember"));
         assertEquals(
                 CompanionAppearanceId.ARIA,
-                CompanionAppearanceResolver.resolve("Ember", null, "aria"));
-        // Invalid property token cleanly falls through to custom name.
+                CompanionAppearanceResolver.resolve(PlanningCompanionId.EMBER, null, "aria"));
+        // Invalid property token cleanly falls through to entity character id.
         assertEquals(
                 CompanionAppearanceId.EMBER,
-                CompanionAppearanceResolver.resolve("Ember", null, "unknown_token"));
+                CompanionAppearanceResolver.resolve(PlanningCompanionId.EMBER, null, "unknown_token"));
         assertEquals(
                 CompanionAppearanceId.ARIA,
-                CompanionAppearanceResolver.resolve("Aria", null, "unknown_token"));
+                CompanionAppearanceResolver.resolve(PlanningCompanionId.LYRA, null, "unknown_token"));
+        assertEquals(
+                CompanionAppearanceId.EMBER,
+                CompanionAppearanceResolver.resolve("ember", null, "unknown_token"));
+        assertEquals(
+                CompanionAppearanceId.ARIA,
+                CompanionAppearanceResolver.resolve("aria", null, "unknown_token"));
 
-        // Priority 3: Custom name matching.
-        for (String matchingName : List.of("Ember", "ember", "EMBER", "Ember 艾姆柏", "艾姆柏", " [Ember] ", "伙伴-艾姆柏")) {
+        // Priority 3: Entity character id (EMBER -> EMBER; ARIA and LYRA -> ARIA).
+        assertEquals(
+                CompanionAppearanceId.EMBER,
+                CompanionAppearanceResolver.resolve(PlanningCompanionId.EMBER, null, null));
+        assertEquals(
+                CompanionAppearanceId.ARIA,
+                CompanionAppearanceResolver.resolve(PlanningCompanionId.ARIA, null, null));
+        assertEquals(
+                CompanionAppearanceId.ARIA,
+                CompanionAppearanceResolver.resolve(PlanningCompanionId.LYRA, null, null));
+        assertEquals(
+                CompanionAppearanceId.ARIA,
+                CompanionAppearanceResolver.resolve((PlanningCompanionId) null, null, null));
+        for (String emberCharacterId : List.of("ember", "Ember", "EMBER", "  ember  ")) {
             assertEquals(
                     CompanionAppearanceId.EMBER,
-                    CompanionAppearanceResolver.resolve(matchingName, null, null),
-                    "Expected EMBER for custom name: " + matchingName);
+                    CompanionAppearanceResolver.resolve(emberCharacterId, null, null),
+                    "Expected EMBER for character id: " + emberCharacterId);
         }
 
-        // Priority 4: Non-matches & edge cases cleanly resolve to ARIA without throwing.
-        for (String nonMatchingName :
-                Arrays.asList(null, "", "   ", "Aria", "Remember", "September", "December", "ember1", "unknown_token")) {
+        // Priority 4: Non-EMBER ids, legacy custom-name strings, and edge cases cleanly fall back to ARIA.
+        for (String fallbackCharacterId : Arrays.asList(
+                null,
+                "",
+                "   ",
+                "aria",
+                "lyra",
+                "Ember 艾姆柏",
+                "艾姆柏",
+                " [Ember] ",
+                "伙伴-艾姆柏",
+                "Remember",
+                "September",
+                "December",
+                "ember1",
+                "unknown_token")) {
             assertEquals(
                     CompanionAppearanceId.ARIA,
-                    CompanionAppearanceResolver.resolve(nonMatchingName, null, null),
-                    "Expected ARIA fallback for custom name: " + nonMatchingName);
+                    CompanionAppearanceResolver.resolve(fallbackCharacterId, null, null),
+                    "Expected ARIA fallback for character id: " + fallbackCharacterId);
         }
 
         // Static override & system property lifecycle (restored cleanly in finally).
