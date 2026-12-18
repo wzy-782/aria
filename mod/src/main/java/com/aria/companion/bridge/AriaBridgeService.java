@@ -639,6 +639,8 @@ public final class AriaBridgeService implements DialogueActionPort {
                 NativeTurnRequest req = evidence == null ? baseReq : baseReq.withKnowledgeEvidence(evidence);
                 if (planning != null && planning.planningActive()) {
                     req = req.withPlanningContext(planning);
+                } else if (planning != null && !planning.companionId().isBlank()) {
+                    req = req.withCompanionId(planning.companionId());
                 }
                 NativeTurnHandle handle;
                 try {

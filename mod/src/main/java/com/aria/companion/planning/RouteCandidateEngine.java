@@ -7,14 +7,15 @@ import com.aria.companion.protocol.RecipeSupportLevel;
 import com.aria.companion.protocol.RouteFeasibilityState;
 import com.aria.companion.protocol.RouteOrigin;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Pure-Java deterministic adventure route synthesis, six-state feasibility evaluation,
@@ -106,7 +107,9 @@ final class RouteCandidateEngine {
             // If ALL candidates exceeded the time limit, keep the shortest single quick-check prep route if feasible
             if (afterTimeLimit.isEmpty() && !afterRejection.isEmpty()) {
                 afterRejection.sort(Comparator.comparingInt(
-                        sc -> sc.route.estimatedMinutes() == null ? 999 : sc.route.estimatedMinutes()));
+                                (ScoredCandidate sc) -> sc.route.estimatedMinutes() == null ? 999 : sc.route.estimatedMinutes())
+                        .thenComparing((a, b) -> Integer.compare(b.score, a.score))
+                        .thenComparing(sc -> sc.route.routeId()));
                 ScoredCandidate shortest = afterRejection.get(0);
                 if (shortest.route.estimatedMinutes() == null
                         || shortest.route.estimatedMinutes() <= constraints.timeLimitMinutes + 10) {
@@ -181,12 +184,22 @@ final class RouteCandidateEngine {
         return ordered;
     }
 
+    private static List<PlanningEvidenceAnalyzer.ItemInfo> orderedItems(
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx) {
+        if (ctx == null || ctx.itemsById().isEmpty()) {
+            return List.of();
+        }
+        List<PlanningEvidenceAnalyzer.ItemInfo> sorted = new ArrayList<>(ctx.itemsById().values());
+        sorted.sort(Comparator.comparing(PlanningEvidenceAnalyzer.ItemInfo::itemId));
+        return sorted;
+    }
+
     private static void generateEquipCandidates(
             PlanningSnapshotInput input,
             PlanningEvidenceAnalyzer.AnalyzedContext ctx,
             EffectiveConstraints constraints,
             List<ScoredCandidate> out) {
-        for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+        for (PlanningEvidenceAnalyzer.ItemInfo item : orderedItems(ctx)) {
             if (!isEquipableTrinketOrAccessory(item.itemId())) {
                 continue;
             }
@@ -519,8 +532,15 @@ final class RouteCandidateEngine {
             }
             if (readyNow) {
                 bypassed.add("随身现货已覆盖全部必需材料，无需外出额外采集");
-            } else if (eval.satisfiedSlotCount > 0) {
-                bypassed.add("已具备部分现成材料，减少了从零收集的前置耗时");
+            } else if (!eval.requiredCountsByItem.isEmpty()) {
+                String heldSummary = formatConfirmedPartialSummary(eval.requiredCountsByItem, ctx);
+                bypassed.add(heldSummary.isEmpty()
+                        ? "已具备部分现成材料，减少了从零收集的前置耗时"
+                        : "已核实持有部分现成材料（" + heldSummary + "），减少了从零收集的前置耗时");
+            } else if (!eval.historicalObservedLabels.isEmpty() && !eval.staleDoubleCountRisk) {
+                bypassed.add("历史箱子快照曾记录部分所需材料（"
+                        + String.join("、", eval.historicalObservedLabels)
+                        + "，未重开前不计入确认现货）；若先回箱核实仍在，可减少从零补齐全部材料的前置采集量");
             }
             if (singleUse) {
                 bypassed.add("仅限单次消耗跳过当前步骤（非永久科技跳过）");
@@ -667,7 +687,7 @@ final class RouteCandidateEngine {
         List<PlanningEvidenceAnalyzer.ItemInfo> mekMachines = new ArrayList<>();
         List<PlanningEvidenceAnalyzer.ItemInfo> otherMachines = new ArrayList<>();
 
-        for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+        for (PlanningEvidenceAnalyzer.ItemInfo item : orderedItems(ctx)) {
             if (!isIndustrialMachine(item.itemId())) {
                 continue;
             }
@@ -1008,7 +1028,8 @@ final class RouteCandidateEngine {
             PlanningEvidenceAnalyzer.AnalyzedContext ctx,
             EffectiveConstraints constraints,
             List<ScoredCandidate> out) {
-        for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+        List<PlanningEvidenceAnalyzer.ItemInfo> consumables = new ArrayList<>();
+        for (PlanningEvidenceAnalyzer.ItemInfo item : orderedItems(ctx)) {
             if (!item.singleUseConsumable()) {
                 continue;
             }
@@ -1017,6 +1038,14 @@ final class RouteCandidateEngine {
             if (!heldNow && !histOnly) {
                 continue;
             }
+            consumables.add(item);
+        }
+        consumables.sort(Comparator.comparing((PlanningEvidenceAnalyzer.ItemInfo item) ->
+                        !item.isHeldNow(input.hasOpenVerifiedContainer()))
+                .thenComparing(PlanningEvidenceAnalyzer.ItemInfo::itemId));
+
+        for (PlanningEvidenceAnalyzer.ItemInfo item : consumables) {
+            boolean heldNow = item.isHeldNow(input.hasOpenVerifiedContainer());
             String name = item.displayName();
             RouteFeasibilityState feasibility = new RouteFeasibilityState(
                     false,
@@ -1275,7 +1304,8 @@ final class RouteCandidateEngine {
             if ("COMPLETED_UNKNOWN".equalsIgnoreCase(obs.encounterState())) {
                 rank += 15;
             }
-            if (rank > bestRank) {
+            if (rank > bestRank
+                    || (rank == bestRank && (best == null || obs.registryId().compareTo(best.registryId()) < 0))) {
                 bestRank = rank;
                 best = obs;
             }
@@ -1299,7 +1329,7 @@ final class RouteCandidateEngine {
     }
 
     private static boolean hasNoIndustrialContext(PlanningEvidenceAnalyzer.AnalyzedContext ctx) {
-        for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+        for (PlanningEvidenceAnalyzer.ItemInfo item : orderedItems(ctx)) {
             if (isIndustrialMachine(item.itemId())) {
                 return false;
             }
@@ -1374,7 +1404,7 @@ final class RouteCandidateEngine {
 
         // If a carried tool/armor is severely damaged and no routes were produced yet, suggest safe gear upkeep
         if (out.isEmpty() && input.carriedStatus() == EvidenceStatus.VERIFIED_CURRENT && !ctx.itemsById().isEmpty()) {
-            for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+            for (PlanningEvidenceAnalyzer.ItemInfo item : orderedItems(ctx)) {
                 if (item.severelyDamaged() && item.isHeldNow(input.hasOpenVerifiedContainer())) {
                     out.add(new ScoredCandidate(
                             new PlannedRouteCandidate(
@@ -1404,15 +1434,17 @@ final class RouteCandidateEngine {
         // and no specialized recipe/equip/kitchen candidate matched.
         if (out.isEmpty() && input.carriedStatus() == EvidenceStatus.VERIFIED_CURRENT && !ctx.itemsById().isEmpty()) {
             PlanningEvidenceAnalyzer.ItemInfo topVisible = null;
-            for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+            int topVisibilityRank = 0;
+            for (PlanningEvidenceAnalyzer.ItemInfo item : orderedItems(ctx)) {
                 if (constraints.antiFactory && isIndustrialMachine(item.itemId())) {
                     continue;
                 }
-                if (item.isHeldNow(input.hasOpenVerifiedContainer())
-                        || item.isOnlyHistorical(input.hasOpenVerifiedContainer())
-                        || item.placedInWorld()) {
+                int visibilityRank = item.isHeldNow(input.hasOpenVerifiedContainer())
+                        ? 3
+                        : (item.placedInWorld() ? 2 : (item.isOnlyHistorical(input.hasOpenVerifiedContainer()) ? 1 : 0));
+                if (visibilityRank > topVisibilityRank) {
+                    topVisibilityRank = visibilityRank;
                     topVisible = item;
-                    break;
                 }
             }
             if (topVisible != null) {
@@ -1555,9 +1587,9 @@ final class RouteCandidateEngine {
         }
 
         // Build mutable confirmed-now pool & separate historical pool (NEVER summed together!)
-        Map<String, Integer> confirmedPool = new HashMap<>();
-        Map<String, Integer> historicalPool = new HashMap<>();
-        for (PlanningEvidenceAnalyzer.ItemInfo info : ctx.itemsById().values()) {
+        Map<String, Integer> confirmedPool = new LinkedHashMap<>();
+        Map<String, Integer> historicalPool = new LinkedHashMap<>();
+        for (PlanningEvidenceAnalyzer.ItemInfo info : orderedItems(ctx)) {
             int conf = info.confirmedNowOrZero(input.hasOpenVerifiedContainer());
             if (conf > 0) {
                 confirmedPool.put(info.itemId(), conf);
@@ -1570,10 +1602,12 @@ final class RouteCandidateEngine {
 
         // Process most-constrained slots first (exact items and smallest tag sets before broad tags)
         List<PlanningEvidenceAnalyzer.ParsedIngredient> ordered = new ArrayList<>(recipe.ingredients());
-        ordered.sort(Comparator.comparingInt(ing -> {
-            int matches = resolveMatchingItemIds(ing, ctx).size();
-            return (ing.tag().isEmpty() ? 0 : 1000) + matches;
-        }));
+        ordered.sort(Comparator.comparingInt((PlanningEvidenceAnalyzer.ParsedIngredient ing) -> {
+                    int matches = resolveMatchingItemIds(ing, ctx).size();
+                    return (ing.tag().isEmpty() ? 0 : 1000) + matches;
+                })
+                .thenComparing(PlanningEvidenceAnalyzer.ParsedIngredient::itemId)
+                .thenComparing(PlanningEvidenceAnalyzer.ParsedIngredient::tag));
 
         boolean allConfirmed = input.carriedStatus() == EvidenceStatus.VERIFIED_CURRENT;
         boolean anySeen = false;
@@ -1586,6 +1620,7 @@ final class RouteCandidateEngine {
         List<String> missingDescs = new ArrayList<>();
         Set<String> evIds = new LinkedHashSet<>();
         Map<String, Integer> reqCounts = new LinkedHashMap<>();
+        Set<String> historicalObservedLabels = new LinkedHashSet<>();
         List<String> inputLabels = new ArrayList<>();
 
         for (PlanningEvidenceAnalyzer.ParsedIngredient ing : ordered) {
@@ -1643,6 +1678,7 @@ final class RouteCandidateEngine {
                 histAvail += historicalPool.getOrDefault(candidateId, 0);
             }
             if (histAvail > 0 && !staleDoubleCountRisk) {
+                historicalObservedLabels.add("「" + label + "」");
                 if (histAvail >= deficit) {
                     // Consume from historical pool only to evaluate whether chest reopen *might* cover it
                     int rem = deficit;
@@ -1694,8 +1730,31 @@ final class RouteCandidateEngine {
                 matStatus,
                 List.copyOf(missingDescs),
                 List.copyOf(evIds),
-                Map.copyOf(reqCounts),
+                Collections.unmodifiableMap(new LinkedHashMap<>(reqCounts)),
+                List.copyOf(historicalObservedLabels),
                 String.join(" + ", inputLabels));
+    }
+
+    private static String formatConfirmedPartialSummary(
+            Map<String, Integer> requiredCountsByItem,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx) {
+        if (requiredCountsByItem == null || requiredCountsByItem.isEmpty()) {
+            return "";
+        }
+        List<String> parts = new ArrayList<>(requiredCountsByItem.size());
+        for (Map.Entry<String, Integer> entry : requiredCountsByItem.entrySet()) {
+            int count = entry.getValue() == null ? 0 : entry.getValue();
+            if (count <= 0) {
+                continue;
+            }
+            String itemId = entry.getKey();
+            PlanningEvidenceAnalyzer.ItemInfo info = ctx.itemsById().get(itemId);
+            String disp = (info != null && !info.displayName().isBlank())
+                    ? info.displayName()
+                    : PlanningEvidenceAnalyzer.humanizeItemId(itemId);
+            parts.add("「" + disp + "」x" + count);
+        }
+        return String.join("、", parts);
     }
 
     private static List<String> resolveMatchingItemIds(
@@ -1706,15 +1765,17 @@ final class RouteCandidateEngine {
             matches.add(ing.itemId());
         }
         if (!ing.tag().isEmpty()) {
+            Set<String> tagMatched = new TreeSet<>();
             Set<String> known = ctx.tagMembers().get(ing.tag());
             if (known != null) {
-                matches.addAll(known);
+                tagMatched.addAll(known);
             }
             for (String itemId : ctx.itemsById().keySet()) {
                 if (matchesCommonTag(itemId, ing.tag())) {
-                    matches.add(itemId);
+                    tagMatched.add(itemId);
                 }
             }
+            matches.addAll(tagMatched);
         }
         return List.copyOf(matches);
     }
@@ -1854,8 +1915,8 @@ final class RouteCandidateEngine {
                 prefersFarming,
                 wantsTeaching,
                 List.copyOf(rejectedTokens),
-                Set.copyOf(familiarDomains),
-                Set.copyOf(unfamiliarDomains));
+                Collections.unmodifiableSet(new LinkedHashSet<>(familiarDomains)),
+                Collections.unmodifiableSet(new LinkedHashSet<>(unfamiliarDomains)));
     }
 
     private static boolean isRejectedRoute(PlannedRouteCandidate route, EffectiveConstraints constraints) {
@@ -2284,6 +2345,7 @@ final class RouteCandidateEngine {
             List<String> missingDescriptions,
             List<String> evidenceIds,
             Map<String, Integer> requiredCountsByItem,
+            List<String> historicalObservedLabels,
             String inputSummaryZh) {
 
         static IngredientEval historicalOrPartial() {
@@ -2293,6 +2355,7 @@ final class RouteCandidateEngine {
                     List.of("食材当前记录于未重开的历史箱子中，需先开箱核实"),
                     List.of(),
                     Map.of(),
+                    List.of(),
                     "箱内食材与碗");
         }
 
@@ -2303,6 +2366,7 @@ final class RouteCandidateEngine {
                     List.of("配方原料信息不完整，需进游戏核对"),
                     List.of(),
                     Map.of(),
+                    List.of(),
                     "待核对原料");
         }
     }

@@ -516,7 +516,7 @@ final class CloudReplyParser {
         response.playerUuid = request.session().playerUuid();
         response.timestampMs = nowMs;
         response.status = "ok";
-        response.speaker = "Aria";
+        response.speaker = PlanningCompanionId.fromId(request.resolvedCompanionId()).displayName();
         response.dialogue = SecretRedactor.redact(parsed.dialogue, apiKey);
         response.overheadBubble = parsed.overheadBubble == null
                 ? null
@@ -560,14 +560,15 @@ final class CloudReplyParser {
                     request.requestId(), nowMs, bundle, response.evidence);
         }
 
+        if (!parsed.toolRequests.isEmpty()) {
+            response.requestedPlanningTools = parsed.toolRequests;
+        }
+
         PlanningTurnBundle planning = request.planningContext();
         if (planning != null && planning.planningActive()) {
             PlanningCompanionId companion = PlanningCompanionId.fromId(planning.companionId());
             response.speaker = companion.displayName();
             response.planningResult = buildCandidatePlanningResult(planning, parsed, response);
-            if (!parsed.toolRequests.isEmpty()) {
-                response.requestedPlanningTools = parsed.toolRequests;
-            }
             if (!parsed.proposedAiRoutes.isEmpty()) {
                 response.proposedAiRoutes = parsed.proposedAiRoutes;
             }
