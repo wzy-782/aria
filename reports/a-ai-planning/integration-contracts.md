@@ -131,11 +131,26 @@ On every returned `ExternalDocumentEvidence`:
 
 ---
 
-## 5. Verification Boundary Disclosure (Documented vs Observed vs Assumed vs Simulated)
+## 5. Wave 2 Ordinary-Turn Tool Loop, Provider Split Ownership & Verification Boundaries
+
+### 5.1 Provider Split Ownership (`a-planning/provider-split` @ `38ebf855`)
+`OpenAiCompatibleCloudProvider.java` has been split behaviour-preservingly into 7 focused classes in `com.aria.companion.providers`:
+- **Team A**: `OpenAiCompatibleCloudProvider.java`, `CloudReplyParser.java`, `CloudPromptAssembler.java`, `PlanningContextSerializer.java`, `CloudTextSanitizer.java`
+- **Team B**: `KnowledgeEvidenceSerializer.java` (zero dependencies on Team A serializers/assembler; untouched in Phase 2)
+- **Team C**: `CompanionPersonaPrompt.java` (`identityOpeningLine(PlanningCompanionId)`; untouched in Phase 2)
+
+### 5.2 Ordinary-Turn Tool Loop Contract (`a-planning/tools-for-questions`)
+- **State Carrier**: `com.aria.companion.protocol.TurnToolContext` + additive `companionId` / `toolContext` fields on `NativeTurnRequest` (all legacy constructors preserved).
+- **Unified Loop**: `JavaTurnRuntime` runs the exact same bounded tool loop (`PlanningLoopConfig`: `3` model rounds, `6` tool calls, `2` external retrievals) and single per-turn deadline (`AriaConfig.DEFAULT_REQUEST_TIMEOUT_MS = 28_000 ms`) for both planning and ordinary typed questions. Direct local commands, local planning fast paths, and passive/proactive events remain strictly at `0` cloud calls and `0` tool calls.
+- **External Source Attribution**: Whenever `>0` `ExternalDocumentEvidence` records are retrieved on either an ordinary or planning turn, Java appends one short Simplified Chinese attribution line (`参考来源（外部资料，未经本地验证）：《Title》（host）`) and mirrors unverified `EvidenceRef`s (`verified = false`); zero lines appended when zero external docs were retrieved.
+- **Byte Budgets**: Outbound ordinary tool turns stay within `MAX_REQUEST_BYTES = 65,536` by trimming oldest tool results first (`tool_context_trimmed_oldest_first`). Measured representative ordinary-turn payloads: Round 1 = `6,539 B`, Round 2 = `7,840 B`, Round 3 = `8,636 B` (live 22-mod GameTest: Round 1 = `8,978 B`, Round 2 = `11,378 B`).
+- **Team G Boundary (`AriaBridgeService`)**: Only 2 lines added inside `dispatchTurnNative(...)` (zero import or formatting changes; zero overlap with `sendMessage`, `issueLocalControl`, `deliverLocalDirectReply`, or `applyDirectLocalActionAsync`).
+
+### 5.3 Verification Boundary Disclosure (Automated vs. Real Client vs. Real Cloud Model)
 
 | Integration / Capability | Evidence Classification | Notes |
 |---|---|---|
-| Team B ports (`LocalModpackKnowledgeService`, `SaveScopedInventoryService`, `SaveScopedExplorationService`, `DefaultExternalKnowledgeLookupService`, `DefaultInformationVisibilityPolicy`) | **Observed (Wired & Tested in Pure Java)** | Directly exercised in `DefaultPlanningToolExecutorTest` and existing Team B / J3 suites. |
-| Team A tool registry, budget caps (`6` total / `2` external), cancellation, deduplication caches, outbound privacy scrubbing, post-retrieval injection scrubbing, cross-mod tag link discovery | **Observed (Unit Tested in Pure Java)** | Verified in `DefaultPlanningToolExecutorTest` with zero MC/NeoForge/HTTP/shell dependencies in `src/main`. |
-| Team F external retrieval responses (`lookup_mod_documentation`, `search_gameplay_knowledge`, `retrieve_public_guide`) | **Simulated (Test Double Only)** | Exercised exclusively via `src/test/.../FakeExternalKnowledgeRetrievalPort`; real HTTP Wiki/Modrinth/search providers are owned by Team F (unmerged) and default to `ExternalKnowledgeRetrievalPort.UNAVAILABLE` in production. |
-| Live Minecraft world perception & NeoForge `ModList` capture | **Documented / Upstream Team B Verified** | Pure-Java unit tests supply immutable `TurnGameContextCapture` and `RuntimeKnowledgeCapture` fixtures; live NeoForge wiring is verified separately via `runGameTestServer` in Stage B QA. |
+| Team B ports (`LocalModpackKnowledgeService`, `SaveScopedInventoryService`, `SaveScopedExplorationService`, `DefaultExternalKnowledgeLookupService`, `DefaultInformationVisibilityPolicy`) | **Verified by Automated Tests + Headless NeoForge GameTests** | Exercised in `58` JUnit suites (`541` passed, `1` opt-in skipped) and `27/27` real headless NeoForge 1.21.1 GameTests (`OrdinaryQuestionToolsGameTests` performs live 1-tool-round ordinary query over 22 mods). |
+| Team A tool registry, unified ordinary + planning bounded loop, single per-turn deadline, outbound privacy scrubbing, oldest-first byte trimming, external source attribution, prompt-injection defense | **Verified by Automated Tests (Loopback Mock) + Headless GameTests** | Verified with `env -u ARIA_LLM_API_KEY`; exact Round 1/2/3 byte counts measured against ephemeral `127.0.0.1` HTTP server. |
+| Team F external retrieval (`ExternalKnowledgeRetrievalPort`) | **Frozen SPI + Simulated Test Double Only** | `ExternalKnowledgeRetrievalPort`, `ExternalDocumentEvidence`, and `ExternalKnowledgeLookupDescriptor` untouched in Wave 2; production defaults fail-closed to `UNAVAILABLE` until Team F registers its adapter via `McRegistrationHooks`. |
+| Real interactive Minecraft client GUI & Real cloud LLM (`j4_live_model`) | **Explicitly Unverified** | No LWJGL GUI window launched; no live paid API calls made (`DPlanningLiveModelEvalExportTest` opt-in guard, caps, and zero-key-leak verified against loopback mock only). |

@@ -1,9 +1,9 @@
 {
   "run_record_version": "1.0.0-run",
   "dataset_baseline_commit": "23b7233785b08634a4c9d08700b73827f14efa40",
-  "planner_commit": "5bf56e65377b27b066b166711cea9eb3ef93f022",
+  "planner_commit": "38ebf855b085b510095e8ae690800877fa627cc2",
   "export_source": "a-planning/first-playable :: DPlanningEvalExportTest",
-  "exported_at_utc": "2026-12-17T00:01:00Z",
+  "exported_at_utc": "2026-12-18T02:08:42Z",
   "execution_mode": "j4_simulated_offline",
   "planner_mode": "j4_candidate",
   "model_info": {
@@ -49,5 +49,5 @@
     "dp-player-04",
     "dp-player-08"
   ],
-  "notes": "Offline simulated export (j4_simulated_offline; local-mock/qa_transparent_mock_planning_provider; is_real_cloud_model=false; ARIA_LLM_API_KEY unset; 0 live cloud calls). Executed real integrated Java J4 stack (AdventurePlanningService + FilePlanningMemoryStore + JavaTurnRuntime + PlanningOutputVerifier) on branch=a-planning/ai-driven-planning integrating origin/main=8de35b958ad7bbf936426f1842ce06e7b7536b90 (uncommitted_diff_sha256=066d4d4be7441d73552bca74e83c51c33058278ec220cb7b1ff4ff2755613c0a). Coverage: 24 ZH (31 turns, 31 mock calls, 0 local 0-call turns), 10 EN (13 turns, 13 mock calls, 0 local 0-call turns), 7 multi-turn cases. Strict anti-cheating: reads ONLY reports/d-planning/cases/*.json turn-by-turn (never oracle/** or blind_oracle/**); organic route_ids require CONTRACT-ISSUE-01 manual equivalent-route review. Does NOT prove live cloud LLM prose quality, S1-S5 human rubric pass, or interactive MC GUI."
+  "notes": "Offline simulated export (j4_simulated_offline; local-mock/qa_transparent_mock_planning_provider; is_real_cloud_model=false; ARIA_LLM_API_KEY unset; 0 live cloud calls). Executed real integrated Java J4 stack (AdventurePlanningService + FilePlanningMemoryStore + JavaTurnRuntime + PlanningOutputVerifier) on branch=a-planning/tools-for-questions integrating origin/main=50ca4915a064ae6b47c52970953cfa0ef8d6304c (uncommitted_diff_sha256=1cf6a75498978d5bf4843624429a5b5e4c6ad7c2a16e6c5cf7aac8c12a51132f). Coverage: 24 ZH (31 turns, 31 mock calls, 0 local 0-call turns), 10 EN (13 turns, 13 mock calls, 0 local 0-call turns), 7 multi-turn cases. Strict anti-cheating: reads ONLY reports/d-planning/cases/*.json turn-by-turn (never oracle/** or blind_oracle/**); organic route_ids require CONTRACT-ISSUE-01 manual equivalent-route review. Does NOT prove live cloud LLM prose quality, S1-S5 human rubric pass, or interactive MC GUI."
 }
