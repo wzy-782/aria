@@ -1,5 +1,42 @@
 # Aria C-Narrative v2 — 交接文档（`HANDOFF.md`）
 
+## 运行时人格注入接入（Wave 3 · `c-narrative/runtime-personality-injection`）
+
+### 1. 本批范围、基线与 Swarm 分工
+- **分支与审定基线**：`c-narrative/runtime-personality-injection`，基于 `origin/main` @ `3fce5815e87a38e6b6eb3b750aea6d2ca01c7c22`（包含 PR #15 对 `providers/CompanionPersonaPrompt.java` 的抽离及 PR #16/#17）。
+- **Swarm 成员与独占分工**：
+  - `coordinator`：范围控制、基准复现、Golden `.request.json` 刷新（`.response.json` 零改动）、Diff 核验、报告更新与最终回归推送。
+  - `persona-dev`：独占更新 `mod/src/main/java/com/aria/companion/providers/CompanionPersonaPrompt.java`，严格依据 `voice/{aria_card.md,ember_card.md,lyra_card.md,situations.md}` 实现 Layer-1 运行时人格注入。
+  - `canon-qa-reviewer`：独占新增 `mod/src/test/java/com/aria/companion/providers/CompanionPersonaPromptTest.java` 并执行跨旅伴/Layer-3/v1/字节预算/Golden Diff/文件所有权独立复审。
+- **变更文件清单**：
+  - 生产源码：`mod/src/main/java/com/aria/companion/providers/CompanionPersonaPrompt.java`（包级私有静态常量实现，零运行时文件读取、零 `net.minecraft.client.*` 导入、零 `ARIA_LLM_API_KEY`/`.env` 字样）
+  - 回归测试：`mod/src/test/java/com/aria/companion/providers/CompanionPersonaPromptTest.java`
+  - Golden 请求：`mod/src/test/resources/com/aria/companion/providers/golden/*.request.json`（仅 12 份 `.request.json` 中 `messages[0].content` 开头旅伴人格前缀变化；12 份 `.response.json` 零改动）
+  - 交接与审稿报告：`reports/c-narrative/HANDOFF.md`、`reports/c-narrative/REVIEW.md`
+
+### 2. 三角色运行时人格提示词精确尺寸
+以下尺寸均对编译产物调用 `CompanionPersonaPrompt.identityOpeningLine(...)` 实测得出（硬预算上限 `1,600` UTF-8 bytes）：
+
+| 角色枚举 | 精确开头前缀 | UTF-8 字节数 | 总字符数 | 汉字数 |
+|---|---|---|---|---|
+| `PlanningCompanionId.ARIA`（及 `null` 默认回退） | `你是 Minecraft 冒险旅伴 Aria，` | **1,371 bytes** | 475 | 402 |
+| `PlanningCompanionId.EMBER` | `你是 Minecraft 冒险旅伴 Ember，` | **1,393 bytes** | 483 | 408 |
+| `PlanningCompanionId.LYRA` | `你是 Minecraft 冒险旅伴 Lyra，` | **1,446 bytes** | 500 | 428 |
+
+### 3. 验证命令、实测结果与未验证边界
+- **自动化验证通过（0 真网络调用）**：
+  - 基准复现（未改代码前）：`env -u ARIA_LLM_API_KEY ./gradlew verifyJavaToolchain test build --rerun-tasks --no-daemon` → `BUILD SUCCESSFUL`（61 测试类 553 项单测：552 通过，1 跳过 `DPlanningLiveModelEvalExportTest.exportLiveModelDPlanningRunIfOptedIn()`）；`./gradlew runGameTestServer --no-daemon` → `30/30` 通过。
+  - 改后全量构建与单测：`env -u ARIA_LLM_API_KEY ./gradlew verifyJavaToolchain test build --rerun-tasks --no-daemon` → `BUILD SUCCESSFUL`（**62 个测试类共 558 项单测：557 通过，1 跳过，0 失败**；含新增 `CompanionPersonaPromptTest` 5 项单测及回环 HTTP 对普通/工具/规划回合的实测，以及刷新后 10 项 `OpenAiCompatibleCloudProviderGoldenTest` 逐字节校验）。
+  - 改后 GameTest：`env -u ARIA_LLM_API_KEY ./gradlew runGameTestServer --no-daemon` → `All 30 required tests passed`（**30/30 通过**；运行中生成的 `reports/gametest/` 与 `reports/a-planning/run/` 副作用已 `git checkout --` 清理，不随本分支提交）。
+  - JAR 打包审计（`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`）：仅含 Java 21 字节码（major `65`），无 `*Test` 测试类、无 GameTest 类、无 `reports/` 文档资产、无新增第三方依赖库，`net/minecraft/client` 引用仅限于与 `main` 相同的既有 10 个客户端/挂钩类。
+- **明确未验证项**：
+  - **真实云端大模型口吻质量尚未实测**：本批未调用真实云端推理服务或付费 API Key，实际云端大模型在多轮游戏对话中对 Wave 3 反三段式、短句停句、角色语气区分及英文/多语言跟随的表现**尚未经过实机/云端模型验证**。
+  - **跨团队 `/aria character` 运行时切换联调**：依赖 Team A 并行合入 `ActiveCompanionPort` 接线 PR 后再做端到端整合验证。
+
+---
+
+## 早期批次存档（`c-narrative/v2-samples` · 已合入基线）
+
 ## 一、基线与隔离边界
 
 - **工作根目录**：`/home/wangziyi_google_com/C-Narrative/`（`input/` 全程只读；全部正式交付物写入 `output/`；开发脚本与冻结契约存于 `scratch/`）。
