@@ -189,6 +189,11 @@ public final class GameEventCapture {
 
     /**
      * Triggers an on-demand server-thread registry & recipe recapture (never invoked per-tick).
+     *
+     * <p>The returned future completes incrementally across subsequent server ticks via
+     * {@code ServerTickEvent.Post} whenever capture work exceeds a single tick slice. Callers
+     * must <strong>not</strong> synchronously block on it (e.g. {@code .get()} or {@code .join()})
+     * from the server thread, as doing so would starve the tick loop and deadlock completion.
      */
     public CompletableFuture<RuntimeKnowledgeCapture> recaptureKnowledgeAsync() {
         MinecraftServer server = activeServer;
@@ -249,6 +254,8 @@ public final class GameEventCapture {
         }
 
         long stopGen = knowledgeGeneration.incrementAndGet();
+        cancelActiveCaptureSession("server_stopping");
+        this.activeCaptureGeneration = stopGen;
         RuntimeKnowledgeCapture emptyStop = RuntimeKnowledgeCapture.empty(stopGen, "server_stopping");
         this.latestKnowledgeCapture = emptyStop;
         this.lastCapturedRecipeManager = null;

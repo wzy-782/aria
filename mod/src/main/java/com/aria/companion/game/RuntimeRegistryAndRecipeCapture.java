@@ -46,6 +46,7 @@ import net.minecraft.core.HolderSet;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.RegistryOps;
@@ -120,6 +121,8 @@ public final class RuntimeRegistryAndRecipeCapture {
             };
     private static final ResourceLocation MEKANISM_CHEMICAL_REGISTRY_ID =
             ResourceLocation.fromNamespaceAndPath("mekanism", "chemical");
+    private static final Set<String> RUNTIME_RECIPE_MUTATOR_MOD_IDS = Set.of(
+            "kubejs", "crafttweaker", "zenscript", "morejs");
     private static final Object ITEM_CACHE_LOCK = new Object();
     private static SortedItemsCache sortedItemsCache;
     private static ItemMetaCache itemMetaCache;
@@ -177,6 +180,123 @@ public final class RuntimeRegistryAndRecipeCapture {
         }
         synchronized (IMMUTABLE_PACK_PROVENANCE_CACHE) {
             IMMUTABLE_PACK_PROVENANCE_CACHE.clear();
+        }
+    }
+
+    static RuntimeKnowledgeCapture captureFromWithModsForTesting(
+            RecipeManager recipeManager,
+            HolderLookup.Provider registries,
+            ResourceManager resourceManager,
+            long generation,
+            List<InstalledModMetadata> installedModsOverride) {
+        return new IncrementalCaptureSession(
+                        recipeManager, registries, resourceManager, generation, null, installedModsOverride)
+                .completeSynchronously();
+    }
+
+    static boolean detectRuntimeRecipeMutatorEnvironment(
+            Collection<InstalledModMetadata> installedMods, ResourceManager resourceManager) {
+        if (hasRecipeMutatorMod(installedMods)) {
+            return true;
+        }
+        if (resourceManager == null) {
+            return false;
+        }
+        try {
+            return hasVirtualScriptPack(resourceManager.listPacks().toList());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static boolean hasRecipeMutatorMod(Collection<InstalledModMetadata> installedMods) {
+        if (installedMods == null || installedMods.isEmpty()) {
+            return false;
+        }
+        for (InstalledModMetadata mod : installedMods) {
+            if (mod == null) {
+                continue;
+            }
+            String id = mod.modId();
+            if (id != null && RUNTIME_RECIPE_MUTATOR_MOD_IDS.contains(id.trim().toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean hasVirtualScriptPack(Collection<? extends PackResources> packs) {
+        if (packs == null || packs.isEmpty()) {
+            return false;
+        }
+        for (PackResources pack : packs) {
+            if (isPotentialRuntimeScriptPack(pack)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isPotentialRuntimeScriptPack(PackResources pack) {
+        if (pack == null) {
+            return false;
+        }
+        String packId = null;
+        try {
+            packId = pack.packId();
+        } catch (Throwable ignored) {
+            packId = null;
+        }
+        PackLocationInfo info = null;
+        try {
+            info = pack.location();
+        } catch (Throwable ignored) {
+            info = null;
+        }
+        String infoId = info != null ? info.id() : null;
+        if (containsKnownRecipeMutatorToken(packId) || containsKnownRecipeMutatorToken(infoId)) {
+            return true;
+        }
+        String effectiveId = (packId != null && !packId.isBlank()) ? packId : infoId;
+        String lowerId = effectiveId == null ? "" : effectiveId.trim().toLowerCase(Locale.ROOT);
+        if (isVanillaBuiltinPack(pack)
+                || "vanilla".equals(lowerId)
+                || "mod_data".equals(lowerId)
+                || "mod_resources".equals(lowerId)
+                || "programer_art".equals(lowerId)
+                || "programmer_art".equals(lowerId)
+                || "high_contrast".equals(lowerId)
+                || lowerId.startsWith("mod/")
+                || lowerId.startsWith("file/")
+                || lowerId.startsWith("server/")) {
+            return false;
+        }
+        PackSource source = info != null ? info.source() : null;
+        if (source == PackSource.BUILT_IN
+                || source == PackSource.WORLD
+                || source == PackSource.SERVER
+                || source == PackSource.FEATURE) {
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean containsKnownRecipeMutatorToken(String rawPackId) {
+        if (rawPackId == null || rawPackId.isBlank()) {
+            return false;
+        }
+        String lower = rawPackId.trim().toLowerCase(Locale.ROOT);
+        return lower.contains("kubejs")
+                || lower.contains("crafttweaker")
+                || lower.contains("zenscript")
+                || lower.contains("morejs");
+    }
+
+    private static Language safeCurrentLanguage() {
+        try {
+            return Language.getInstance();
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
@@ -240,6 +360,7 @@ public final class RuntimeRegistryAndRecipeCapture {
         private final HolderLookup.Provider registries;
         private ResourceManager resourceManager;
         private final List<ExtractedHolderRecord> holderRecordsOut;
+        private final List<InstalledModMetadata> installedModsOverride;
 
         private final List<String> unknownReasons = new ArrayList<>();
         private final Set<String> unsupportedCategories = new TreeSet<>();
@@ -257,8 +378,10 @@ public final class RuntimeRegistryAndRecipeCapture {
 
         // Phase 1 (INIT_AND_ITEMS) working state
         private List<InstalledModMetadata> installedMods = List.of();
+        private boolean runtimeRecipeMutatorDetected;
         private SortedItemsCache sortedItems;
         private boolean dedicatedServer;
+        private Language capturedLanguage;
         private boolean itemMetaCacheWasWarm;
         private boolean itemPhaseInitialized;
         private Item.TooltipContext tooltipContext;
@@ -305,14 +428,29 @@ public final class RuntimeRegistryAndRecipeCapture {
                 ResourceManager resourceManager,
                 long generation,
                 List<ExtractedHolderRecord> holderRecordsOut) {
+            this(recipeManager, registries, resourceManager, generation, holderRecordsOut, null);
+        }
+
+        IncrementalCaptureSession(
+                RecipeManager recipeManager,
+                HolderLookup.Provider registries,
+                ResourceManager resourceManager,
+                long generation,
+                List<ExtractedHolderRecord> holderRecordsOut,
+                List<InstalledModMetadata> installedModsOverride) {
             this.generation = generation;
             this.capturedAtMs = System.currentTimeMillis();
             this.recipeManager = recipeManager;
             this.registries = registries;
             this.resourceManager = resourceManager;
             this.holderRecordsOut = holderRecordsOut;
+            this.installedModsOverride = installedModsOverride;
             this.displayNameById = new LinkedHashMap<>(Math.max(16, BuiltInRegistries.ITEM.size() * 2));
             this.captureCtx = new RecipeCaptureContext(registries, this.displayNameById);
+        }
+
+        boolean isRuntimeRecipeMutatorDetected() {
+            return runtimeRecipeMutatorDetected;
         }
 
         public long generation() {
@@ -394,12 +532,20 @@ public final class RuntimeRegistryAndRecipeCapture {
         private SliceResult stepInitAndItems(long sliceStartNs, long budgetNanos, int workCap) {
             if (!itemPhaseInitialized) {
                 itemPhaseInitialized = true;
-                installedMods = InstalledModMetadataCapture.captureInstalledMods();
+                installedMods = installedModsOverride != null
+                        ? List.copyOf(installedModsOverride)
+                        : InstalledModMetadataCapture.captureInstalledMods();
+                runtimeRecipeMutatorDetected = hasRecipeMutatorMod(installedMods);
                 sortedItems = getOrBuildSortedItemsCache();
                 dedicatedServer = isDedicatedServerDist();
+                Language currentLanguage = safeCurrentLanguage();
+                capturedLanguage = currentLanguage;
                 boolean nullRegistries = registries == null;
                 synchronized (ITEM_CACHE_LOCK) {
                     if (itemMetaCache != null
+                            && currentLanguage != null
+                            && itemMetaCache.languageRef() != null
+                            && itemMetaCache.languageRef().get() == currentLanguage
                             && itemMetaCache.dedicatedServer() == dedicatedServer
                             && itemMetaCache.registrySize() == sortedItems.registrySize()
                             && itemMetaCache.nullRegistries() == nullRegistries
@@ -453,15 +599,18 @@ public final class RuntimeRegistryAndRecipeCapture {
             }
 
             if (itemMetaCursor >= totalEntries) {
-                boolean nullRegistries = registries == null;
-                ItemMetaCache built = new ItemMetaCache(
-                        nullRegistries,
-                        nullRegistries ? null : new WeakReference<>(registries),
-                        dedicatedServer,
-                        sortedItems.registrySize(),
-                        workingMetaByItem);
-                synchronized (ITEM_CACHE_LOCK) {
-                    itemMetaCache = built;
+                if (capturedLanguage != null && safeCurrentLanguage() == capturedLanguage) {
+                    boolean nullRegistries = registries == null;
+                    ItemMetaCache built = new ItemMetaCache(
+                            nullRegistries,
+                            nullRegistries ? null : new WeakReference<>(registries),
+                            new WeakReference<>(capturedLanguage),
+                            dedicatedServer,
+                            sortedItems.registrySize(),
+                            workingMetaByItem);
+                    synchronized (ITEM_CACHE_LOCK) {
+                        itemMetaCache = built;
+                    }
                 }
                 reusableHoverLines = null;
                 phase = Phase.TAGS_SWEEP;
@@ -489,7 +638,8 @@ public final class RuntimeRegistryAndRecipeCapture {
             tagToItemIds = frozenTags;
             tagMemberHashes = tagHashes;
             displayNamesFingerprint = computeDisplayNamesFingerprint(displayNameById);
-            contextFingerprint = computeContextFingerprint(tagToItemIdsMutable, registeredItems.size(), registries);
+            contextFingerprint = computeContextFingerprint(
+                    tagToItemIdsMutable, registeredItems.size(), registries, displayNamesFingerprint);
             phase = Phase.PROVENANCE;
             return new SliceResult(Phase.TAGS_SWEEP.name(), 1, 0, false, null);
         }
@@ -503,6 +653,16 @@ public final class RuntimeRegistryAndRecipeCapture {
                     return new SliceResult(Phase.PROVENANCE.name(), 1, 0, false, null);
                 }
                 if (!(resourceManager instanceof MultiPackResourceManager)) {
+                    if (!runtimeRecipeMutatorDetected) {
+                        try {
+                            List<PackResources> activePacks = resourceManager.listPacks().toList();
+                            if (hasVirtualScriptPack(activePacks)) {
+                                runtimeRecipeMutatorDetected = true;
+                            }
+                        } catch (Throwable ignored) {
+                            // Ignore minimal test ResourceManagers whose listPacks() throws.
+                        }
+                    }
                     provenanceMap = inspectRecipeProvenanceFallback(resourceManager, captureCtx);
                     phase = Phase.RECIPES_INIT;
                     return new SliceResult(Phase.PROVENANCE.name(), 1, 0, false, null);
@@ -513,6 +673,9 @@ public final class RuntimeRegistryAndRecipeCapture {
                     provenanceMap = inspectRecipeProvenanceFallback(resourceManager, captureCtx);
                     phase = Phase.RECIPES_INIT;
                     return new SliceResult(Phase.PROVENANCE.name(), 1, 0, false, null);
+                }
+                if (!runtimeRecipeMutatorDetected && hasVirtualScriptPack(provPacks)) {
+                    runtimeRecipeMutatorDetected = true;
                 }
                 if (provPacks.isEmpty()) {
                     provenanceMap = Map.of();
@@ -683,8 +846,17 @@ public final class RuntimeRegistryAndRecipeCapture {
                         candidateImmutableEntries = new ImmutablePackCacheEntry[total];
                         for (int i = 0; i < total; i++) {
                             if (cachedRecords[i] == null && isImmutablePackEligible(provenances[i])) {
-                                candidateImmutableEntries[i] =
-                                        IMMUTABLE_PACK_RECIPE_CACHE.get(sortedHolders.get(i).recipeId());
+                                HolderWithId hwi = sortedHolders.get(i);
+                                if (!isSmithingRecipe(hwi.holder().value())) {
+                                    ImmutablePackCacheEntry cand =
+                                            IMMUTABLE_PACK_RECIPE_CACHE.get(hwi.recipeId());
+                                    if (cand != null
+                                            && (!runtimeRecipeMutatorDetected
+                                                    || (cand.shallowVanillaSig() != null
+                                                            && cand.shallowSigComplete()))) {
+                                        candidateImmutableEntries[i] = cand;
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -729,6 +901,7 @@ public final class RuntimeRegistryAndRecipeCapture {
                                     displayNamesFingerprint,
                                     tagMemberHashes,
                                     nonItemTagHashCache,
+                                    runtimeRecipeMutatorDetected,
                                     captureCtx);
                         }
                         if (record != null) {
@@ -736,7 +909,7 @@ public final class RuntimeRegistryAndRecipeCapture {
                                 pendingRecordStores.add(new PendingCacheStore(recipe, recipeId, prov, record));
                             }
                         } else {
-                            boolean immutableEligible = isImmutablePackEligible(prov);
+                            boolean immutableEligible = isImmutablePackEligible(prov) && !isSmithingRecipe(recipe);
                             if (immutableEligible) {
                                 captureCtx.beginRecipeDependencyTracking();
                             }
@@ -773,6 +946,7 @@ public final class RuntimeRegistryAndRecipeCapture {
                                         nonItemTagHashCache,
                                         depTrace,
                                         record,
+                                        runtimeRecipeMutatorDetected,
                                         captureCtx);
                                 if (immStore != null) {
                                     pendingImmutableStores.add(immStore);
@@ -880,6 +1054,7 @@ public final class RuntimeRegistryAndRecipeCapture {
             pendingRecordStores = null;
             pendingImmutableStores = null;
             reusableHoverLines = null;
+            capturedLanguage = null;
         }
     }
 
@@ -941,58 +1116,6 @@ public final class RuntimeRegistryAndRecipeCapture {
             sortedItemsCache = built;
         }
         return built;
-    }
-
-    private static IdentityHashMap<Item, BaseItemMeta> getOrBuildItemMetaCache(
-            SortedItemsCache sorted,
-            HolderLookup.Provider registries,
-            boolean dedicatedServer,
-            RecipeCaptureContext ctx) {
-        boolean nullRegistries = registries == null;
-        synchronized (ITEM_CACHE_LOCK) {
-            if (itemMetaCache != null
-                    && itemMetaCache.dedicatedServer() == dedicatedServer
-                    && itemMetaCache.registrySize() == sorted.registrySize()
-                    && itemMetaCache.nullRegistries() == nullRegistries
-                    && (nullRegistries || itemMetaCache.registriesRef().get() == registries)) {
-                return itemMetaCache.byItem();
-            }
-        }
-        Item.TooltipContext tooltipContext =
-                registries != null ? Item.TooltipContext.of(registries) : Item.TooltipContext.EMPTY;
-        IdentityHashMap<Item, BaseItemMeta> byItem = new IdentityHashMap<>(Math.max(16, sorted.entries().size()));
-        List<Component> reusableHoverLines = new ArrayList<>(8);
-
-        for (SortedItemEntry entry : sorted.entries()) {
-            if (entry.lookupFailed() || entry.item() == null) {
-                continue;
-            }
-            Item item = entry.item();
-            ItemStack defaultStack = ItemStack.EMPTY;
-            try {
-                defaultStack = new ItemStack(item);
-            } catch (Throwable ignored) {
-                // Some special items may fail default stack creation outside full world init.
-            }
-            String displayName = extractSafeDisplayName(item, defaultStack, entry.itemId());
-            String description = extractSafeItemDescription(
-                    item, defaultStack, entry.namespace(), displayName, tooltipContext, dedicatedServer, reusableHoverLines);
-            byItem.put(item, new BaseItemMeta(displayName, description));
-            if (ctx != null) {
-                ctx.recordItemMetaCacheMiss();
-            }
-        }
-
-        ItemMetaCache built = new ItemMetaCache(
-                nullRegistries,
-                nullRegistries ? null : new WeakReference<>(registries),
-                dedicatedServer,
-                sorted.registrySize(),
-                byItem);
-        synchronized (ITEM_CACHE_LOCK) {
-            itemMetaCache = built;
-        }
-        return byItem;
     }
 
     private static List<ItemIdentity> assembleRegisteredItemsAndLiveTags(
@@ -1798,6 +1921,10 @@ public final class RuntimeRegistryAndRecipeCapture {
         return src.startsWith("mod_override:");
     }
 
+    private static boolean isSmithingRecipe(Recipe<?> recipe) {
+        return recipe instanceof SmithingTransformRecipe || recipe instanceof SmithingTrimRecipe;
+    }
+
     private static boolean isModOverrideOnlyEligible(RecipePackProvenance prov) {
         return prov != null && prov.source() != null && prov.source().startsWith("mod_override:");
     }
@@ -1842,17 +1969,77 @@ public final class RuntimeRegistryAndRecipeCapture {
             }
             long shapeHash = 1469598103934665603L;
             int size = ings.size();
+            boolean hasNonEmptyIngredient = false;
             shapeHash = (shapeHash ^ size) * 1099511628211L;
             for (int i = 0; i < size; i++) {
-                long nextHash = hashIngredientShape(ings.get(i), shapeHash, 0);
+                Ingredient ing = ings.get(i);
+                if (ing != null && !ing.isEmpty()) {
+                    hasNonEmptyIngredient = true;
+                }
+                long nextHash = hashIngredientShape(ing, shapeHash, 0);
                 if (nextHash == Long.MIN_VALUE) {
                     return null;
                 }
                 shapeHash = nextHash;
             }
-            return new ShallowVanillaSignature(size, shapeHash, resItem, resCount);
+            int cookingTime = (recipe instanceof AbstractCookingRecipe cooking)
+                    ? cooking.getCookingTime()
+                    : -1;
+            return new ShallowVanillaSignature(
+                    size, shapeHash, resItem, resCount, cookingTime, hasNonEmptyIngredient);
         } catch (Throwable ignored) {
             return null;
+        }
+    }
+
+    private static boolean matchesShallowVanillaSignature(
+            Recipe<?> recipe, HolderLookup.Provider registries, ShallowVanillaSignature expected) {
+        if (expected == null) {
+            return false;
+        }
+        try {
+            int cookingTime = (recipe instanceof AbstractCookingRecipe cooking)
+                    ? cooking.getCookingTime()
+                    : -1;
+            if (cookingTime != expected.cookingTime()) {
+                return false;
+            }
+            ItemStack res = recipe.getResultItem(registries);
+            Item resItem = null;
+            int resCount = 0;
+            if (res != null && !res.isEmpty()) {
+                if (!res.isComponentsPatchEmpty()) {
+                    return false;
+                }
+                resItem = res.getItem();
+                resCount = res.getCount();
+            }
+            if (!Objects.equals(resItem, expected.resultItem()) || resCount != expected.resultCount()) {
+                return false;
+            }
+            List<Ingredient> ings = recipe.getIngredients();
+            if (ings == null || ings.size() != expected.ingredientCount()) {
+                return false;
+            }
+            long shapeHash = 1469598103934665603L;
+            int size = ings.size();
+            boolean hasNonEmptyIngredient = false;
+            shapeHash = (shapeHash ^ size) * 1099511628211L;
+            for (int i = 0; i < size; i++) {
+                Ingredient ing = ings.get(i);
+                if (ing != null && !ing.isEmpty()) {
+                    hasNonEmptyIngredient = true;
+                }
+                long nextHash = hashIngredientShape(ing, shapeHash, 0);
+                if (nextHash == Long.MIN_VALUE) {
+                    return false;
+                }
+                shapeHash = nextHash;
+            }
+            return shapeHash == expected.ingredientShapeHash()
+                    && hasNonEmptyIngredient == expected.hasNonEmptyIngredient();
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -1976,7 +2163,15 @@ public final class RuntimeRegistryAndRecipeCapture {
             long displayNamesFingerprint,
             Map<String, Long> tagMemberHashes,
             Map<String, Long> nonItemTagHashCache,
+            boolean runtimeRecipeMutatorDetected,
             RecipeCaptureContext ctx) {
+        if (isSmithingRecipe(recipe)) {
+            return null;
+        }
+        if (runtimeRecipeMutatorDetected
+                && (entry.shallowVanillaSig() == null || !entry.shallowSigComplete())) {
+            return null;
+        }
         if (entry.recipeClass() != recipe.getClass()) {
             return null;
         }
@@ -2028,8 +2223,7 @@ public final class RuntimeRegistryAndRecipeCapture {
             }
         }
         if (entry.shallowVanillaSig() != null) {
-            ShallowVanillaSignature liveSig = computeShallowVanillaSignature(recipe, registries);
-            if (liveSig == null || !liveSig.equals(entry.shallowVanillaSig())) {
+            if (!matchesShallowVanillaSignature(recipe, registries, entry.shallowVanillaSig())) {
                 return null;
             }
         }
@@ -2047,21 +2241,36 @@ public final class RuntimeRegistryAndRecipeCapture {
             Map<String, Long> nonItemTagHashCache,
             RecipeCaptureContext.RecipeDependencyTrace depTrace,
             RecipeRecord record,
+            boolean runtimeRecipeMutatorDetected,
             RecipeCaptureContext ctx) {
+        if (isSmithingRecipe(recipe)) {
+            return null;
+        }
         ResourceLocation typeKey = resolveRecipeTypeKey(recipe, ctx);
         String recipeType = resolveRecipeTypeId(recipe, ctx);
         String typeNamespace = typeKey == null ? "" : typeKey.getNamespace().toLowerCase(Locale.ROOT);
         String serializerId = resolveSerializerId(recipe, ctx);
 
+        boolean fastVanilla = isFastVanillaRecipeCandidate(recipe, typeNamespace, serializerId);
         ShallowVanillaSignature shallowSig = null;
-        if (isFastVanillaRecipeCandidate(recipe, typeNamespace, serializerId)) {
+        boolean shallowSigComplete = false;
+        if (fastVanilla) {
             shallowSig = computeShallowVanillaSignature(recipe, registries);
             if (shallowSig == null) {
                 return null;
             }
-        } else if (isModOverrideOnlyEligible(prov)) {
-            // Never cache non-vanilla mod_override stacks without a live shallow signature.
-            return null;
+            shallowSigComplete = true;
+        } else {
+            if (runtimeRecipeMutatorDetected || isModOverrideOnlyEligible(prov)) {
+                // Never store non-vanilla entries lacking a complete live shallow signature when a
+                // runtime recipe-mutator mod/virtual pack is active, nor under mod_override stacks.
+                return null;
+            }
+            ShallowVanillaSignature nonVanillaSig = computeShallowVanillaSignature(recipe, registries);
+            if (nonVanillaSig != null
+                    && (nonVanillaSig.hasNonEmptyIngredient() || nonVanillaSig.resultItem() != null)) {
+                shallowSig = nonVanillaSig;
+            }
         }
 
         List<String> tagIds = depTrace.consultedItemTags();
@@ -2111,6 +2320,7 @@ public final class RuntimeRegistryAndRecipeCapture {
                 consultedHashes,
                 consultedNonItemHashes,
                 shallowSig,
+                shallowSigComplete,
                 record);
         return new PendingImmutablePackStore(recipeId, entry);
     }
@@ -2706,10 +2916,12 @@ public final class RuntimeRegistryAndRecipeCapture {
     private static long computeContextFingerprint(
             Map<String, TreeSet<String>> tagToItemIdsMutable,
             int itemCount,
-            HolderLookup.Provider registries) {
+            HolderLookup.Provider registries,
+            long displayNamesFingerprint) {
         long h = 1469598103934665603L;
         h = (h ^ itemCount) * 1099511628211L;
         h = (h ^ (registries == null ? 0 : System.identityHashCode(registries))) * 1099511628211L;
+        h = (h ^ displayNamesFingerprint) * 1099511628211L;
         for (Map.Entry<String, TreeSet<String>> entry : tagToItemIdsMutable.entrySet()) {
             h = (h ^ entry.getKey().hashCode()) * 1099511628211L;
             h = (h ^ entry.getValue().size()) * 1099511628211L;
@@ -3255,6 +3467,7 @@ public final class RuntimeRegistryAndRecipeCapture {
     private record ItemMetaCache(
             boolean nullRegistries,
             WeakReference<HolderLookup.Provider> registriesRef,
+            WeakReference<Language> languageRef,
             boolean dedicatedServer,
             int registrySize,
             IdentityHashMap<Item, BaseItemMeta> byItem) {}
@@ -3283,7 +3496,12 @@ public final class RuntimeRegistryAndRecipeCapture {
     private record ConsultedTagHash(String tagId, long memberHash) {}
 
     private record ShallowVanillaSignature(
-            int ingredientCount, long ingredientShapeHash, Item resultItem, int resultCount) {}
+            int ingredientCount,
+            long ingredientShapeHash,
+            Item resultItem,
+            int resultCount,
+            int cookingTime,
+            boolean hasNonEmptyIngredient) {}
 
     private record ImmutablePackCacheEntry(
             String recipeType,
@@ -3300,6 +3518,7 @@ public final class RuntimeRegistryAndRecipeCapture {
             ConsultedTagHash[] consultedItemTags,
             ConsultedTagHash[] consultedNonItemTags,
             ShallowVanillaSignature shallowVanillaSig,
+            boolean shallowSigComplete,
             RecipeRecord record) {}
 
     private record PendingImmutablePackStore(

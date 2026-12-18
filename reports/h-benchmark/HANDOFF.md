@@ -93,7 +93,7 @@
 
 ## 4. 修改的生产文件清单（供 Team B 规划参考，相对 `origin/main` 仅 13 个文件）
 
-- `mod/src/main/java/com/aria/companion/game/GameEventCapture.java`（**`0` 行 import 修改**，仅修改允许的知识采集方法与 `onServerTickPost` 并新增私有字段/辅助方法；已与 Team G PR #16 零冲突合并）
+- `mod/src/main/java/com/aria/companion/game/GameEventCapture.java`（**`0` 行 import 修改**，仅修改允许的知识采集方法、`onServerTickPost`、经主审授权的 `onServerStopping` 两行停服清理及 `recaptureKnowledgeAsync` Javadoc，并新增私有字段/辅助方法；已与 Team G PR #16 零冲突合并）
 - `mod/src/main/java/com/aria/companion/game/RuntimeRegistryAndRecipeCapture.java`
 - `mod/src/main/java/com/aria/companion/game/recipe/BoundedRecipeCodecExtractor.java`
 - `mod/src/main/java/com/aria/companion/game/recipe/RecipeCaptureContext.java` *(新增)*
@@ -130,3 +130,31 @@
 2. **Gap 4a 派发前窗口**：当前 `ModpackKnowledgePort` 保持不变，主线程 `/reload` 采集期间（已压至 `40–48 ms`）旧快照仍带 `VERIFIED_CURRENT`；若后续允许扩展 `ModpackKnowledgePort` 增加 `markReloadPending(long nextGen)`，可将 Gap 4a 彻底归零。
 3. **跨重载不可变包缓存假设**：依赖第三方模组（如 KubeJS / CraftTweaker）通过非 `vanilla`/`mod:*` 来源包注入修改；若未来接入直接反射篡改内存 `Recipe<?>` 实例且伪装为 `mod:*` 来源的模组，建议提供配置开关关闭 `IMMUTABLE_PACK_RECIPE_CACHE`。
 4. **技术负责人合入前动作**：审阅已推送分支 `origin h-benchmark/main-baseline-optimization` 与 [`REVIEW.md`](REVIEW.md)，确认 13 个生产文件变更列表后发起 PR。
+
+---
+
+## 7. 主审代码评审缺陷闭环附注（Lead Review Fix Round）
+
+在推送分支 `2d72180c` 之上合并最新 `origin/main`（`c998cc1a03e74fc49f5bd06590e69e192029f4d2`，合并提交 `a973cdef`，含 PR #18/#19/#20，**`0` 冲突**，无 rebase），并按主审意见闭环全部 `2` 项 P1、`2` 项 P2 与 `5` 项 P3 清理（仅修改已授权的 5 个自有生产文件 + 3 个测试文件，未新增任何多 MB `raw/` 归档）：
+
+### 7.1 闭环清单（全部配套零墙钟断言的确定性单测）
+- **[P1-1] `RuntimeRegistryAndRecipeCapture.java`**（关闭 `IMMUTABLE_PACK_RECIPE_CACHE` 跨 `/reload` 过时配方漏洞）：
+  1. `ShallowVanillaSignature` 纳入 `AbstractCookingRecipe.getCookingTime()` 及零分配校验 `matchesShallowVanillaSignature`。
+  2. `SmithingTransformRecipe` / `SmithingTrimRecipe` 跳过 `IMMUTABLE_PACK_RECIPE_CACHE` 读写。
+  3. 每次采集自动检测运行时配方改写环境（`installedMods` 含 `kubejs`/`crafttweaker`/`zenscript`/`morejs` 或 `ResourceManager.listPacks()` 含非标准虚拟脚本包，且对 `vanilla`/`mod/*`/`mod_data`/`create:dynamic_data` 等标准/内建包零误报）；检测到后禁用无完整实时签名的缓存命中与写入。
+  4. 即使未检测到脚本模组，对具备非空原料或非空产物的非原版单包配方也附加并校验实时浅层签名。
+- **[P1-2] `GameEventCapture.java`**：在 `onServerStopping` 中 `knowledgeGeneration.incrementAndGet()` 之后立即调用 `cancelActiveCaptureSession("server_stopping")` 并设置 `this.activeCaptureGeneration = stopGen`（`0` 行 import 修改），防止退出单人存档时泄漏停服 `MinecraftServer` 引用或遗留未完成 future。
+- **[P2-1] `InventoryScopeStore.java`**：修正 `STORAGE_VARIANT_ORDER` 比较器为 `Boolean.compare(a.componentSensitive, b.componentSensitive)`，与 `SaveScopedInventoryService.ITEM_TOTAL_ORDER` 一致（平庸普通变体优先于带组件变体）。
+- **[P2-2] `RuntimeRegistryAndRecipeCapture.java`**：`ItemMetaCache` 增加 `WeakReference<net.minecraft.locale.Language>`（取自 common 安全的 `Language.getInstance()`，零 `client` 引用）并在 `computeContextFingerprint` 混入 `displayNamesFingerprint`，确保单人服切换语言（`en_us` ↔ `zh_cn`）后立即刷新物品与配方显示名。
+- **[P3-1..4] 清理与补齐**：`InventoryScopeStore.onSessionEnded` 降级 `VERIFIED_CURRENT` 时同步清理 `containersWithUnsupportedReasons`；`DefaultTurnEvidenceProvider` 第 3 处 `svc.findRecipeById(usage.recipeId())` 回退循环补齐 `publishedGeneration()` 异步重载新鲜度检查；删除死私有方法 `RuntimeRegistryAndRecipeCapture.getOrBuildItemMetaCache` 与 `InventoryContainerSanitizer.containsAny`；补充 `GameEventCapture.recaptureKnowledgeAsync()` 分帧完成且禁止主线程同步阻塞的 Javadoc。
+
+### 7.2 缺陷闭环终验结果（合并 `c998cc1a` 后）
+
+| 检查项 | 精确命令 | 实测结果 |
+|---|---|---|
+| 1. 工具链 + 全量单测 + 构建 | `cd mod && env -u ARIA_LLM_API_KEY ./gradlew verifyJavaToolchain test build --rerun-tasks --no-build-cache --no-daemon` | **PASS**（43s；**`606` 单元测试 / `71` 测试类：`605` PASS、`0` FAIL、`0` ERROR、`1` SKIP** — 跳过项为 `DPlanningLiveModelEvalExportTest#exportLiveModelDPlanningRunIfOptedIn`；新增 8 项确定性回归测试零墙钟断言） |
+| 2. 22-Mod 真实 GameTestServer（3 次复验） | `cd mod && env -u ARIA_LLM_API_KEY ./gradlew runGameTestServer --no-build-cache --no-daemon` | **PASS**（3/3 次 **`37/37` GameTest 全通过**，`13.26–13.94 s`；冷分帧切片 P95 `[13.40, 10.52, 14.31]` ms；真实 `/reload` Aria 主线程原值加载 `[45.04, 54.24, 45.38]` ms（中位 **`45.38 ms`**）、移除 `[38.24, 33.81, 36.58]` ms（中位 **`36.58 ms`**）；已还原 `reports/gametest` 与 `reports/a-planning/run`） |
+| 3. 压测框架无依赖自检 | `env -i PATH="/usr/bin:/bin" reports/h-benchmark/bench/run_bench.sh --self-test` | **PASS**（**`7/7`**） |
+| 4. 产物 JAR 与 import 审计 | `aria-neoforge-1.21.1-0.1.0.jar`（SHA-256 `22f9eb011f408aa6cd7af7876dce9334d01c5157fa199fe0b83516da26bcb5ef`） | **PASS**（`439/439` 类均为 Java 21 `major=65`，`409` 个 common 类 `0` 处 `client` 引用，`0` 测试/GameTest/基准类，`GameEventCapture.java` `0` 行 import 修改） |
+
+- **剩余边界说明**：对于**未声明脚本模组/虚拟包**的未知模组在内存中直接篡改纯流体或自定义字段配方（`getIngredients()` 为空且 `getResultItem()` 为空），跨重载不可变包缓存仍无法通过通用浅层签名感知（详见 [`REVIEW.md`](REVIEW.md) §8）；真实 200–400 Mod 大包、客户端 GUI/IME 与实装 KubeJS/CraftTweaker 运行时仍未实测。

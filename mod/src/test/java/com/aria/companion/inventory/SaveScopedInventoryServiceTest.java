@@ -19,6 +19,7 @@ import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.VisibilityLevel;
 import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -1170,6 +1171,132 @@ class SaveScopedInventoryServiceTest {
         }
         assertEquals(1, projected1000.carriedInventory().size());
         assertEquals("test:item_1000_1000", projected1000.carriedInventory().get(0).itemId());
+    }
+
+    @Test
+    void p2_1_fastFullInspectStorageVariantOrderPrefersPlainOverComponentSensitiveOnTie() {
+        SaveScopedInventoryService service = new SaveScopedInventoryService();
+        ContainerIdentity armoryChest = ContainerIdentity.single(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 60, 64, 60, "minecraft:chest", "武器箱");
+
+        ItemStackData enchantedSword = ItemStackData.of(
+                "minecraft:diamond_sword",
+                "钻石剑",
+                1,
+                0,
+                1561,
+                List.of("minecraft:sharpness 5"),
+                Map.of());
+        ItemStackData plainSword = ItemStackData.of(
+                "minecraft:diamond_sword",
+                "钻石剑",
+                1,
+                0,
+                1561,
+                List.of(),
+                Map.of());
+
+        // Place enchanted variant first to guarantee ordering comes from STORAGE_VARIANT_ORDER, not insertion order.
+        service.recordContainerObservation(
+                SAVE_A_P1,
+                ObservedContainerRecord.historical(armoryChest, 1000L, List.of(enchantedSword, plainSword)));
+
+        TurnGameContextCapture emptyCarriedCtx = verifiedContext(2000L, null, null, List.of(), List.of(), null);
+
+        // maxItems = 1 triggers tryFastFullInspect and takes the top-ranked variant from STORAGE_VARIANT_ORDER.
+        InventoryEvidenceSnapshot snap1 = service.inspectInventory(SAVE_A_P1, emptyCarriedCtx, null, null, 64, 1);
+        assertEquals(1, snap1.itemTotals().size());
+        AggregatedItemCount topRow = snap1.itemTotals().get(0);
+        assertEquals("minecraft:diamond_sword", topRow.itemId());
+        assertFalse(
+                topRow.componentSensitive(),
+                "P2-1 regression: STORAGE_VARIANT_ORDER must place plain variant before component-sensitive variant on tie");
+        assertEquals("plain", topRow.componentSignature());
+        assertEquals(1, topRow.historicalObservedStorageCount());
+
+        // Second call hits cached full projection (0 containers scanned) and keeps identical plain-first tie-breaking.
+        InventoryEvidenceSnapshot snap2 = service.inspectInventory(SAVE_A_P1, emptyCarriedCtx, null, null, 64, 1);
+        assertEquals(0, service.lastContainersScannedCount());
+        assertEquals(1, snap2.itemTotals().size());
+        assertEquals("plain", snap2.itemTotals().get(0).componentSignature());
+        assertFalse(snap2.itemTotals().get(0).componentSensitive());
+    }
+
+    @Test
+    void p3_1_onSessionEndedClearsContainersWithUnsupportedReasonsWithoutLeakingKeys() throws Exception {
+        AtomicLong clock = new AtomicLong(5000L);
+        SaveScopedInventoryService service = new SaveScopedInventoryService(clock::get, null);
+        ContainerIdentity chest = ContainerIdentity.single(
+                "save-alpha", PLAYER_A, "minecraft:overworld", 70, 64, 70, "minecraft:chest", "混合储物箱");
+
+        // Record a VERIFIED_CURRENT container carrying a benign non-empty unsupportedReasons list.
+        ObservedContainerRecord verifiedWithBenignReason = new ObservedContainerRecord(
+                chest,
+                EvidenceStatus.VERIFIED_CURRENT,
+                3000L,
+                List.of(plainStack("minecraft:iron_ingot", "铁锭", 8)),
+                List.of("partial_auxiliary_fluid_slot_ignored"),
+                "");
+        service.recordContainerObservation(SAVE_A_P1, verifiedWithBenignReason);
+
+        ObservedContainerRecord storedBeforeEnd = service.inspectContainer(SAVE_A_P1, chest, null).orElseThrow();
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, storedBeforeEnd.status());
+        assertEquals(List.of("partial_auxiliary_fluid_slot_ignored"), storedBeforeEnd.unsupportedReasons());
+        assertEquals(
+                Set.of(chest.canonicalKey()),
+                inspectContainersWithUnsupportedReasons(service, SAVE_A_P1),
+                "Precondition: verified container with benign unsupportedReasons should be tracked");
+
+        // Session end downgrades VERIFIED_CURRENT -> HISTORICAL_OBSERVATION (clearing unsupportedReasons)
+        // and MUST also remove the key from containersWithUnsupportedReasons.
+        service.onSessionEnded(SAVE_A_P1);
+
+        ObservedContainerRecord storedAfterEnd = service.inspectContainer(SAVE_A_P1, chest, null).orElseThrow();
+        assertEquals(EvidenceStatus.HISTORICAL_OBSERVATION, storedAfterEnd.status());
+        assertTrue(storedAfterEnd.unsupportedReasons().isEmpty());
+        assertTrue(
+                inspectContainersWithUnsupportedReasons(service, SAVE_A_P1).isEmpty(),
+                "P3-1 regression: onSessionEnded leaked key in containersWithUnsupportedReasons");
+
+        // Invalidating and overwriting the container afterwards must leave containersWithUnsupportedReasons empty.
+        service.invalidateContainerAt("save-alpha", PLAYER_A, "minecraft:overworld", 70, 64, 70, "container_destroyed");
+        assertTrue(inspectContainersWithUnsupportedReasons(service, SAVE_A_P1).isEmpty());
+
+        service.recordContainerObservation(
+                SAVE_A_P1,
+                ObservedContainerRecord.historical(
+                        chest, 6000L, List.of(plainStack("minecraft:iron_ingot", "铁锭", 4))));
+        assertTrue(
+                inspectContainersWithUnsupportedReasons(service, SAVE_A_P1).isEmpty(),
+                "P3-1 regression: containersWithUnsupportedReasons must remain empty after overwrite");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Set<String> inspectContainersWithUnsupportedReasons(
+            SaveScopedInventoryService service, SessionContext session) throws Exception {
+        Field storeField = SaveScopedInventoryService.class.getDeclaredField("store");
+        storeField.setAccessible(true);
+        Object store = storeField.get(service);
+
+        Field scopesField = store.getClass().getDeclaredField("scopes");
+        scopesField.setAccessible(true);
+        Map<?, ?> scopes = (Map<?, ?>) scopesField.get(store);
+
+        for (Map.Entry<?, ?> entry : scopes.entrySet()) {
+            Object key = entry.getKey();
+            Field saveIdField = key.getClass().getDeclaredField("saveId");
+            Field playerUuidField = key.getClass().getDeclaredField("playerUuid");
+            saveIdField.setAccessible(true);
+            playerUuidField.setAccessible(true);
+            if (session.saveId().equals(saveIdField.get(key))
+                    && session.playerUuid().equals(playerUuidField.get(key))) {
+                Object state = entry.getValue();
+                Field unsupField = state.getClass().getDeclaredField("containersWithUnsupportedReasons");
+                unsupField.setAccessible(true);
+                return Set.copyOf((Set<String>) unsupField.get(state));
+            }
+        }
+        return Set.of();
     }
 
     private static ItemStackData plainStack(String itemId, String displayName, int count) {

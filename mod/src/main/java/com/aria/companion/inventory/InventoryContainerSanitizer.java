@@ -465,17 +465,5 @@ final class InventoryContainerSanitizer {
         return List.copyOf(merged);
     }
 
-    private static boolean containsAny(String haystack, String... needles) {
-        if (haystack == null || haystack.isEmpty()) {
-            return false;
-        }
-        for (String needle : needles) {
-            if (haystack.contains(needle)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     record SanitizedObservation(ObservedContainerRecord record, String detectedUnsupportedSystem) {}
 }

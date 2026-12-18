@@ -127,3 +127,28 @@
 ## 7. Wave 1 历史基线审校档案说明
 
 Wave 1 原始基线（`30363f3fce92d64a106391eed2f660282293e095`）的全部实测报告、Phase 1 Pilot 闭环（`PILOT-01..04`）、静态代码审计与原始数据继续完整保留于 [`baseline.md`](baseline.md)、[`checks/static_code_audit.md`](checks/static_code_audit.md)、[`checks/pilot_review.md`](checks/pilot_review.md) 与 [`raw/INDEX.json`](raw/INDEX.json) 供历史溯源。
+
+---
+
+## 8. 主审缺陷修复轮复审记录（Lead Review Fix Round Addendum）
+
+- **合并基线**：已无冲突合入最新 `origin/main`（`c998cc1a03e74fc49f5bd06590e69e192029f4d2`，合并提交 `a973cdef`，无 rebase）。
+- **修改范围核验**：仅触碰授权的 5 个自有生产文件（`RuntimeRegistryAndRecipeCapture.java`、`GameEventCapture.java`、`InventoryScopeStore.java`、`InventoryContainerSanitizer.java`、`DefaultTurnEvidenceProvider.java`）及 3 个测试文件（新增 `CaptureLeadReviewRegressionTest.java`、更新 `SaveScopedInventoryServiceTest.java` 与 `DefaultTurnEvidenceProviderReloadFreshnessTest.java`），`GameEventCapture.java` 保持 **`0` 行 import 变更**，未触碰任何禁止目录，未新增多 MB `raw/` 归档，未提交 `reports/gametest/` 或 `reports/a-planning/run/`。
+- **8 项新增确定性回归测试（`0` 处墙钟断言）全部通过**：
+  1. `P1-1a`：`AbstractCookingRecipe.getCookingTime()` 变更（`200 -> 400`）使跨重载不可变包缓存失效并返回 `processingTimeTicks == 400`。
+  2. `P1-1b`：`SmithingTransformRecipe` 绝不写入/命中 `IMMUTABLE_PACK_RECIPE_CACHE`，重载后立即反映变更。
+  3. `P1-1c`：`kubejs` / `crafttweaker` 模组 ID 或非标准虚拟 `PackResources` 存在时禁用未校验缓存命中与写入（同时验证对 `mod/create`、`mod_data`、`create:dynamic_data` 零误报）；无脚本模组时，含物品原料或产物的非原版单包配方亦通过实时浅层签名捕获内存改写。
+  4. `P1-2`：`GameEventCapture.onServerStopping` 立即取消在途多切片 `IncrementalCaptureSession`、完结 pending future 并同步 `activeCaptureGeneration == stopGen`。
+  5. `P2-1`：`InventoryScopeStore.STORAGE_VARIANT_ORDER` 相等数量时优先保留 `"plain"` 变体（与 `SaveScopedInventoryService.ITEM_TOTAL_ORDER` 一致）。
+  6. `P2-2`：`Language.inject` 切换语言（同 `RegistryAccess`）触发 `ItemMetaCache` 与 `RECIPE_RECORD_CACHE` 失效并更新物品/配方显示名。
+  7. `P3-1`：`InventoryScopeStore.onSessionEnded` 降级 `VERIFIED_CURRENT` 后清理 `containersWithUnsupportedReasons`（不残留过时键）。
+  8. `P3-2`：`DefaultTurnEvidenceProvider` 第 3 处 `findRecipeById(usage.recipeId())` 回退路径在异步重载启动时诚实标记 `INCOMPLETE (index_rebuilding_pending_gen_*)`。
+- **行为变更与残余边界明示**：
+  - **[P3-5] `LocalModpackKnowledgeService.collectCandidateUsages` 精确 ID 行为说明**：当查询为已注册的规范 `namespace:path` 物品 ID 时，不再追加子串兄弟物品（例如以该 ID 为前缀的其他物品）的用途条目；此为相对 `origin/main` 的有意精度提升，且全部 62 项合成测试与 37 项 GameTest 均一致通过。
+  - **跨重载不可变包缓存残余边界**：若未加载已知脚本模组（`kubejs`/`crafttweaker`/`zenscript`/`morejs`）且不存在非标准虚拟资源包，某个未知模组却在内存中直接原地篡改**纯流体或纯自定义字段配方**（`getIngredients()` 为空且 `getResultItem()` 为空），则通用实时浅层签名无法覆盖该类自定义字段变更。
+  - **未实测边界**：真实 200–400 Mod 大型整合包、实装 KubeJS / CraftTweaker / AE2 / RS / FTB Quests 运行时、桌面 OpenGL GUI/IME 及付费云端模型均仍未实测。
+- **终验门禁结论（APPROVED / PASS）**：
+  - `verifyJavaToolchain test build --rerun-tasks --no-build-cache --no-daemon`：**`606` 单测 / `71` 类：`605` PASS、`0` FAIL、`0` ERROR、`1` opt-in SKIP**。
+  - `runGameTestServer --no-build-cache --no-daemon`：3/3 次 **`37/37` PASS**（`13.26–13.94 s`；冷分帧 P95 `[13.40, 10.52, 14.31]` ms；`/reload` Aria 主线程加载 `[45.04, 54.24, 45.38]` ms 中位 `45.38 ms`、移除 `[38.24, 33.81, 36.58]` ms 中位 `36.58 ms`）。
+  - `run_bench.sh --self-test`：**`7/7` PASS**。
+  - JAR 审计（`22f9eb011f408aa6...`）：**`439/439` Java 21 `major=65`，`409` common 类 `0` client 引用，`0` 测试/基准类，`GameEventCapture.java` `0` 行 import 修改**。

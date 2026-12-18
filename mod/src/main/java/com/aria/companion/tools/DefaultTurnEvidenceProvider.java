@@ -672,6 +672,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             }
 
             // Input usage fallback when player asks about an input item/process
+            long pubBefore = knowledgePort.publishedGeneration();
             ModpackKnowledgePort.UsageQueryResult usages = knowledgePort.findItemUses(
                     resolvedId, true, KnowledgeEvidenceBundle.MAX_RECIPES);
             List<RecipeRecord> usageRecipes = new ArrayList<>();
@@ -687,6 +688,9 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 acc.unsupportedMechanicsNotes.addAll(rec.unsupportedMechanics());
             }
             absorbFreshnessAndCompleteness(usages.freshness(), usages.completeness(), acc);
+            if (!usages.usages().isEmpty()) {
+                absorbRecipeByIdRebuildIfPending(ctx, pubBefore, acc);
+            }
         }
         return List.copyOf(acc.recipes.values());
     }
@@ -3339,7 +3343,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         acc.returnedMatched += added;
     }
 
-    private void markRecipeByIdFreshness(
+    private boolean absorbRecipeByIdRebuildIfPending(
             TurnGameContextCapture ctx, long publishedBeforeLookup, EvidenceAccumulator acc) {
         long reqGen = knowledgePort.requestedGeneration();
         long pubGen = Math.min(publishedBeforeLookup, knowledgePort.publishedGeneration());
@@ -3351,7 +3355,14 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                             "index_rebuilding_pending_gen_" + reqGen),
                     null,
                     acc);
-        } else {
+            return true;
+        }
+        return false;
+    }
+
+    private void markRecipeByIdFreshness(
+            TurnGameContextCapture ctx, long publishedBeforeLookup, EvidenceAccumulator acc) {
+        if (!absorbRecipeByIdRebuildIfPending(ctx, publishedBeforeLookup, acc)) {
             acc.markVerified(ctx.capturedAtMs(), "local_modpack_index");
         }
     }

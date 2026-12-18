@@ -56,7 +56,7 @@ final class InventoryScopeStore {
         if (idCmp != 0) {
             return idCmp;
         }
-        int plainCmp = Boolean.compare(!a.componentSensitive, !b.componentSensitive);
+        int plainCmp = Boolean.compare(a.componentSensitive, b.componentSensitive);
         if (plainCmp != 0) {
             return plainCmp;
         }
@@ -260,6 +260,9 @@ final class InventoryScopeStore {
                     entry.setValue(ObservedContainerRecord.historical(rec.identity(), ts, rec.stacks()));
                     state.verifiedContainerCount--;
                     state.historicalOrIncompleteContainerCount++;
+                    if (!rec.unsupportedReasons().isEmpty()) {
+                        state.containersWithUnsupportedReasons.remove(entry.getKey());
+                    }
                     anyChanged = true;
                 }
             }
