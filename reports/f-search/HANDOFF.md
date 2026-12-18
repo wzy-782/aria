@@ -109,3 +109,20 @@
   - `docs/integrations.md`（§8）、`reports/f-search/{live-acceptance-log.md,HANDOFF.md,REVIEW.md}`
 - **本轮新增/修改的测试文件**：`mod/src/test/java/com/aria/companion/external/` 全部 9 个文件（新增 `ExternalKnowledgeExtractionTest.java`、`ExternalKnowledgeOnlinePlayerTest.java`）
 - **Wave 2 初版保留改动（本轮未触碰）**：`McRegistrationHooks.java`（L73）、`SettingsViewState.java`、`AriaSettingsScreen.java`、`SettingsViewStateTest.java`、`mod/build.gradle`（`+2` 行）及 `reports/f-search/` Wave 1 研究归档。
+
+---
+
+## 6. 附注：对抗性审计离线定点修复轮（基于 `12d33fe6`，`2026-12-18`）
+
+本轮严格离线定点修复对抗性审计发现的 **6 项 P1**、**7 项 P2** 与 **3 项 P3** 缺陷，仅修改允许列表内的 9 个 `external/` 主源码文件、4 个 `external/` 测试文件及本交接/审查附注（零实网请求，未修改 `live-acceptance-log.md`、`docs/integrations.md`、`lang/*.json`、`client/**`、`McRegistrationHooks.java` 或 `mod/build.gradle`）：
+
+- **P1 修复**：
+  1. `TextAndHtmlExtractor.findTagEnd`：`quote == 0` 抵达边界返回 `-1`；未闭合引号回退（`firstGtInQuote`）每遍上限 `MAX_UNCLOSED_QUOTE_FALLBACKS = 4`，覆盖全部 5 处调用点并保留单未闭合引号正文恢复（`"<a'>'".repeat(200_000)` 实测 `16 ms`，加 `"` `22 ms`）。
+  2. `TextAndHtmlExtractor` 全量切片扫描改用 JDK 21 三参 `String.indexOf(..., end)`（`hasDisplayNoneStyle`、`percentDecodeUtf8Lenient`、`scanMarkdownLineLinks`、`appendDecodedEntitiesOnce` 等全部有界切片，1 MiB 病态用例实测 `38–213 ms`）。
+  3. `ModrinthIdentityResolver.selectBestSearchCandidate`（及全部 `ModrinthIdentityResolver` / `GitHubSourceAdapter` Gson 解析）改用 `isJsonArray()` 类型检查并捕获 `JsonParseException | IllegalStateException | ClassCastException`，确保 `{"hits":null|"err"|{}}` 绝不抛出 `ClassCastException` 变成 `ERROR`。
+- **P2 / P3 修复**：`OutboundPrivacyGuard` 收紧 `THOUSANDS_GROUPED_NUMBER` 负向前瞻拒绝 `120,100,-30`/`120,100, 64` 同时放行 `4,000,000 FE`；`PassageSelector` 删除 `HEADING_LINE_PATTERN` 正则改线性 `parseHeadingLine`（50k 空格标题 `1–2 ms`）并支持无空格中文主题+方面查询（`"红石比较器合成配方"` / `"红石比较器减法模式"`）；`SourceDiscoveryOrchestrator.isEligibleDocumentUrl` 改用 `UrlSecurityPolicy.validateSyntaxAndHost(trimmed).allowed()` 预过滤 `localhost`/`dev.local`/`intranet`/`example.com:`；`MediaWikiSourceAdapter` 传播中转英及多候选瞬态失败防 48h 误缓存，且非标模组首页 `/wiki/MyMod` 优先尝试 `/wiki/<Subject>` 并在 404 后回落链接跟随；`GitHubSourceAdapter` 在 `docs/` 遭遇 `TIMEOUT`/`REQUEST_BUDGET_EXCEEDED` 时零网络返回磁盘缓存 README（`CANCELLED` 仍立即中止）；`ExternalKnowledgeDiskCache` 拒收并清理空 `{"payload":{}}` 与残留 `*.tmp`；`RobotsTxtPolicy.normalizePath` 对非 ASCII 路径执行 UTF-8 百分号编码匹配。
+- **离线验证结果**（`env -u ARIA_LLM_API_KEY -u ARIA_EXTERNAL_LIVE_SMOKE`，`--no-build-cache --no-daemon`）：
+  - `verifyJavaToolchain test build --rerun-tasks --no-build-cache --no-daemon`：**`BUILD SUCCESSFUL`**（1m 5s）；**`73` 类 / `724` 测：`722` 通过、`2` 跳过（显式 opt-in）、`0` 失败、`0` 错误**（其中 `com.aria.companion.external.*` 8 类 `133` 通过、`1` 跳过、`0` 失败；`0` 次外网请求）。
+  - `runGameTestServer --no-build-cache --no-daemon`：**`BUILD SUCCESSFUL`**（27s）；**`32/32` GameTests 通过**（`8.875 s`）。
+  - 发布 JAR 复核（`1,755,052` B）：`479/479` 纯 Java 21（major `65`）、`0` 测试类、`external/*` `0` 客户端引用、`0` 新增打包依赖。
+

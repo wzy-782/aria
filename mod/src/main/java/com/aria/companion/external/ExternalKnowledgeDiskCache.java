@@ -701,6 +701,10 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
                     continue;
                 }
                 String fileName = fileNamePath.toString();
+                if (fileName.endsWith(".tmp")) {
+                    deleteQuietly(file);
+                    continue;
+                }
                 if (!fileName.endsWith(".json") || INDEX_FILE_NAME.equals(fileName)) {
                     continue;
                 }
@@ -775,14 +779,19 @@ public final class ExternalKnowledgeDiskCache implements ExternalCacheStore {
     }
 
     private static CachedPage deserializePage(JsonObject obj) {
+        String canonicalUrl = requireString(obj, "canonicalUrl");
+        String extractedText = requireString(obj, "extractedText");
+        if (canonicalUrl.isBlank() || extractedText.isBlank()) {
+            throw new IllegalStateException("CachedPage missing required canonicalUrl or extractedText");
+        }
         return new CachedPage(
                 requireString(obj, "sourceName"),
-                requireString(obj, "canonicalUrl"),
+                canonicalUrl,
                 requireString(obj, "title"),
                 requireString(obj, "modId"),
                 requireString(obj, "pageModVersion"),
                 requireString(obj, "pageMcVersion"),
-                requireString(obj, "extractedText"),
+                extractedText,
                 requireLong(obj, "fetchedAtMs", 0L));
     }
 

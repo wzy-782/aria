@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.aria.companion.external.ExternalCacheStore.CachedPage;
+import com.aria.companion.external.LoopbackStubHttpTransport.ManualCancellationToken;
 import com.aria.companion.external.LoopbackStubHttpTransport.MutableClock;
 import com.aria.companion.protocol.CancellationToken;
 import com.aria.companion.protocol.ExternalDocumentEvidence;
@@ -1357,6 +1359,439 @@ class ExternalKnowledgeOperationsTest {
                     "Must NOT re-fetch /v2/project/{id} already evaluated via /v2/project/{slug}");
 
             stub.assertAllRequestsHygiene();
+        }
+    }
+
+    @Test
+    void modrinthMalformedHitsJsonAndGithubMalformedJsonNeverReturnError(@TempDir Path tempDir) throws Exception {
+        String validFallbackHtml = """
+                <html><head><title>Resilient Loom Guide</title></head><body><main>
+                <h1>Resilient Loom</h1>
+                <p>The Resilient Loom weaves astral fabric even when external metadata APIs misbehave.</p>
+                </main></body></html>
+                """;
+        String validReadme = "# MalformedGhMod\n\n## Warp Coil\n\nThe Warp Coil channels kinetic pulses safely.\n";
+
+        try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) -> {
+            if ("/robots.txt".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/plain", "User-agent: *\nAllow: /\n");
+                return;
+            }
+            if ("api.modrinth.com".equals(req.host())) {
+                if ("/v2/search".equals(req.path())) {
+                    String q = req.rawQuery();
+                    if (q.contains("NullHits")) {
+                        LoopbackStubHttpTransport.sendText(ex, 200, "application/json", "{\"hits\":null}");
+                        return;
+                    }
+                    if (q.contains("StrHits")) {
+                        LoopbackStubHttpTransport.sendText(ex, 200, "application/json", "{\"hits\":\"err\"}");
+                        return;
+                    }
+                    if (q.contains("ObjHits")) {
+                        LoopbackStubHttpTransport.sendText(ex, 200, "application/json", "{\"hits\":{}}");
+                        return;
+                    }
+                    if (q.contains("FallbackHits")) {
+                        LoopbackStubHttpTransport.sendText(ex, 200, "application/json", "{\"hits\":\"err\"}");
+                        return;
+                    }
+                }
+                LoopbackStubHttpTransport.sendText(ex, 404, "application/json", "{\"error\":\"not_found\"}");
+                return;
+            }
+            if ("docs.fallback.example".equals(req.host()) && "/resilient_loom".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/html; charset=utf-8", validFallbackHtml);
+                return;
+            }
+            if ("api.github.com".equals(req.host())) {
+                if ("/repos/badjsonorg/MalformedGhMod/contents/docs".equals(req.path())) {
+                    LoopbackStubHttpTransport.sendText(
+                            ex, 200, "application/vnd.github+json",
+                            "[null, \"bad\", {\"type\":{},\"name\":[],\"path\":null}]");
+                    return;
+                }
+                if ("/repos/badjsonorg/MalformedGhMod/readme".equals(req.path())) {
+                    LoopbackStubHttpTransport.sendText(
+                            ex, 200, "application/vnd.github.raw+json", validReadme);
+                    return;
+                }
+            }
+            LoopbackStubHttpTransport.sendText(ex, 404, "text/plain", "not found");
+        })) {
+            MutableClock clock = new MutableClock(BASE_TIME_MS);
+            ExternalKnowledgeDiskCache cache = new ExternalKnowledgeDiskCache(
+                    () -> tempDir.resolve("malformed_json_cache"), clock, 64, 2 * 1024 * 1024L);
+            RouteBExternalKnowledgeService service = RouteBExternalKnowledgeService.createWithTransport(
+                    enabledSettings(tempDir), stub, LoopbackStubHttpTransport.publicDnsForAllHosts(), cache, clock, 6_000L, 0L);
+
+            // 1. Modrinth /v2/search returning {"hits":null}, {"hits":"err"}, {"hits":{}} -> NO_RESULTS, NEVER ERROR
+            for (String variant : List.of("NullHits", "StrHits", "ObjHits")) {
+                String modId = variant.toLowerCase();
+                ExternalKnowledgeLookupDescriptor desc = new ExternalKnowledgeLookupDescriptor(
+                        "BLOCK", modId + ":widget", modId, "Widget", "",
+                        modId, variant, "1.0.0", "1.21.1", "neoforge", List.of(), "CONFIRMED");
+                RetrievalResponse res = service.retrieve(
+                        new RetrievalRequest(OperationKind.LOOKUP_MOD_DOCUMENTATION, "widget", desc, "1.0.0", "1.21.1", 1),
+                        CancellationToken.NONE);
+                assertEquals(RetrievalStatus.NO_RESULTS, res.status(),
+                        "Malformed Modrinth search JSON (" + variant + ") must return NO_RESULTS, never ERROR");
+            }
+
+            // 2. With valid declaredUrls, malformed Modrinth search JSON still falls back cleanly to declaredUrls
+            ExternalKnowledgeLookupDescriptor fallbackDesc = new ExternalKnowledgeLookupDescriptor(
+                    "BLOCK", "fallbackhits:resilient_loom", "fallbackhits", "Resilient Loom", "",
+                    "fallbackhits", "FallbackHits", "1.0.0", "1.21.1", "neoforge",
+                    List.of("https://docs.fallback.example/resilient_loom"), "CONFIRMED");
+            RetrievalResponse fallbackRes = service.retrieve(
+                    new RetrievalRequest(OperationKind.LOOKUP_MOD_DOCUMENTATION, "resilient loom", fallbackDesc, "1.0.0", "1.21.1", 1),
+                    CancellationToken.NONE);
+            assertEquals(RetrievalStatus.OK, fallbackRes.status());
+            assertEquals("https://docs.fallback.example/resilient_loom", fallbackRes.documents().get(0).sourceUrl());
+
+            // 3. Malformed GitHub contents/docs JSON array items must never throw / turn into ERROR
+            ExternalKnowledgeLookupDescriptor ghDesc = new ExternalKnowledgeLookupDescriptor(
+                    "BLOCK", "malformedgh:warp_coil", "malformedgh", "Warp Coil", "",
+                    "malformedgh", "MalformedGhMod", "1.0.0", "1.21.1", "neoforge",
+                    List.of("https://github.com/badjsonorg/MalformedGhMod"), "CONFIRMED");
+            RetrievalResponse ghRes = service.retrieve(
+                    new RetrievalRequest(OperationKind.LOOKUP_MOD_DOCUMENTATION, "warp coil", ghDesc, "1.0.0", "1.21.1", 1),
+                    CancellationToken.NONE);
+            assertEquals(RetrievalStatus.OK, ghRes.status());
+            assertTrue(ghRes.documents().get(0).excerpt().contains("Warp Coil"));
+        }
+    }
+
+    @Test
+    void declaredUrlPreFilterDropsLocalSingleLabelAndEmptyPortUrlsWithoutPolicyError(@TempDir Path tempDir)
+            throws Exception {
+        List<String> disallowedDeclared = List.of(
+                "https://localhost/docs",
+                "https://dev.local/wiki",
+                "https://intranet/docs",
+                "https://example.com:/docs");
+        for (String badUrl : disallowedDeclared) {
+            assertFalse(SourceDiscoveryOrchestrator.isEligibleDocumentUrl(badUrl),
+                    "D4 pre-filter must drop non-public / malformed port URL: " + badUrl);
+        }
+
+        try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) -> {
+            if ("api.modrinth.com".equals(req.host()) && "/v2/search".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "application/json", "{\"hits\":[]}");
+                return;
+            }
+            LoopbackStubHttpTransport.sendText(ex, 404, "application/json", "{\"error\":\"not_found\"}");
+        })) {
+            MutableClock clock = new MutableClock(BASE_TIME_MS);
+            ExternalKnowledgeDiskCache cache = new ExternalKnowledgeDiskCache(
+                    () -> tempDir.resolve("d4_local_cache"), clock, 64, 2 * 1024 * 1024L);
+            RouteBExternalKnowledgeService service = RouteBExternalKnowledgeService.createWithTransport(
+                    enabledSettings(tempDir), stub, LoopbackStubHttpTransport.publicDnsForAllHosts(), cache, clock, 6_000L, 0L);
+
+            ExternalKnowledgeLookupDescriptor localOnlyDesc = new ExternalKnowledgeLookupDescriptor(
+                    "BLOCK", "localmod:gear", "localmod", "Gear", "",
+                    "localmod", "LocalMod", "1.0.0", "1.21.1", "neoforge",
+                    disallowedDeclared, "CONFIRMED");
+            assertEquals(4, localOnlyDesc.declaredUrls().size(),
+                    "All 4 test URLs must reach SourceDiscoveryOrchestrator D4 pre-filtering");
+
+            RetrievalResponse res = service.retrieve(
+                    new RetrievalRequest(OperationKind.LOOKUP_MOD_DOCUMENTATION, "gear", localOnlyDesc, "1.0.0", "1.21.1", 1),
+                    CancellationToken.NONE);
+            assertEquals(RetrievalStatus.NO_RESULTS, res.status(),
+                    "Dropped local/empty-port declared URLs must yield NO_RESULTS, never DISABLED_BY_POLICY");
+            assertFalse(res.detailMessage().contains("blocked:url_policy"),
+                    "Must never produce blocked:url_policy: " + res.detailMessage());
+            assertEquals(0, stub.countForHost("localhost"));
+            assertEquals(0, stub.countForHost("dev.local"));
+            assertEquals(0, stub.countForHost("intranet"));
+            assertEquals(0, stub.countForHost("example.com"));
+        }
+    }
+
+    @Test
+    void mediaWikiTransientFailurePreventsQueryCacheOnZhFallbackAndLaterCandidateSuccess(@TempDir Path tempDir)
+            throws Exception {
+        AtomicInteger zhAttempts = new AtomicInteger(0);
+        AtomicInteger enFirstCandidateAttempts = new AtomicInteger(0);
+
+        String zhComparatorHtml = """
+                <html><head><title>比较器 - Minecraft Wiki</title></head><body><main>
+                <h1>比较器</h1>
+                <p>红石比较器可以比较或相减红石信号强度。</p>
+                </main></body></html>
+                """;
+        String enComparatorHtml = """
+                <html><head><title>Comparator - Minecraft Wiki</title></head><body><main>
+                <h1>Comparator</h1>
+                <p>A redstone comparator maintains, compares, or subtracts signal strength.</p>
+                </main></body></html>
+                """;
+        String enTradingHtml = """
+                <html><head><title>Villager Trading - Minecraft Wiki</title></head><body><main>
+                <h1>Villager Trading</h1>
+                <p>Villager trading allows players to exchange emeralds for enchanted gear and supplies.</p>
+                </main></body></html>
+                """;
+        String enVillagerHtml = """
+                <html><head><title>Villager - Minecraft Wiki</title></head><body><main>
+                <h1>Villager</h1>
+                <p>Villagers inhabit villages and offer emerald trading deals based on their profession.</p>
+                </main></body></html>
+                """;
+
+        try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) -> {
+            if ("/robots.txt".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/plain", "User-agent: *\nAllow: /\n");
+                return;
+            }
+            if ("zh.minecraft.wiki".equals(req.host()) && "/w/%E6%AF%94%E8%BE%83%E5%99%A8".equals(req.path())) {
+                if (zhAttempts.incrementAndGet() == 1) {
+                    LoopbackStubHttpTransport.sendText(ex, 500, "text/plain", "upstream error");
+                } else {
+                    LoopbackStubHttpTransport.sendText(ex, 200, "text/html; charset=utf-8", zhComparatorHtml);
+                }
+                return;
+            }
+            if ("minecraft.wiki".equals(req.host())) {
+                if ("/w/Comparator".equals(req.path())) {
+                    LoopbackStubHttpTransport.sendText(ex, 200, "text/html; charset=utf-8", enComparatorHtml);
+                    return;
+                }
+                if ("/w/Villager_Trading".equals(req.path())) {
+                    if (enFirstCandidateAttempts.incrementAndGet() == 1) {
+                        LoopbackStubHttpTransport.sendText(ex, 500, "text/plain", "temporary 500");
+                    } else {
+                        LoopbackStubHttpTransport.sendText(ex, 200, "text/html; charset=utf-8", enTradingHtml);
+                    }
+                    return;
+                }
+                if ("/w/Villager".equals(req.path())) {
+                    LoopbackStubHttpTransport.sendText(ex, 200, "text/html; charset=utf-8", enVillagerHtml);
+                    return;
+                }
+            }
+            LoopbackStubHttpTransport.sendText(ex, 404, "text/plain", "not found");
+        })) {
+            MutableClock clock = new MutableClock(BASE_TIME_MS);
+            ExternalKnowledgeDiskCache cache = new ExternalKnowledgeDiskCache(
+                    () -> tempDir.resolve("c3_mw_cache"), clock, 64, 2 * 1024 * 1024L);
+            RouteBExternalKnowledgeService service = RouteBExternalKnowledgeService.createWithTransport(
+                    enabledSettings(tempDir), stub, LoopbackStubHttpTransport.publicDnsForAllHosts(), cache, clock, 6_000L, 0L);
+
+            // 1. C3: zh.minecraft.wiki returns 500 -> English minecraft.wiki succeeds as fallback,
+            //    MUST NOT write 48h query cache under the Chinese query!
+            ExternalKnowledgeLookupDescriptor zhDesc = new ExternalKnowledgeLookupDescriptor(
+                    "BLOCK", "minecraft:comparator", "minecraft", "比较器", "",
+                    "minecraft", "Minecraft", "1.21.1", "1.21.1", "neoforge", List.of(), "CONFIRMED");
+            RetrievalRequest zhReq = new RetrievalRequest(
+                    OperationKind.SEARCH_GAMEPLAY_KNOWLEDGE, "比较器怎么用", zhDesc, "", "1.21.1", 1);
+
+            RetrievalResponse fallbackRes = service.retrieve(zhReq, CancellationToken.NONE);
+            assertEquals(RetrievalStatus.OK, fallbackRes.status());
+            assertFalse(fallbackRes.fromCache());
+            assertEquals("https://minecraft.wiki/w/Comparator", fallbackRes.documents().get(0).sourceUrl());
+
+            // Second call re-queries zh.minecraft.wiki (not query-cached!) and now receives the Chinese page!
+            RetrievalResponse recoveredZh = service.retrieve(zhReq, CancellationToken.NONE);
+            assertEquals(RetrievalStatus.OK, recoveredZh.status());
+            assertFalse(recoveredZh.fromCache(),
+                    "C3: EN fallback after ZH 500 must NOT be served from 48h query cache");
+            assertEquals("https://zh.minecraft.wiki/w/%E6%AF%94%E8%BE%83%E5%99%A8",
+                    recoveredZh.documents().get(0).sourceUrl());
+            assertEquals(2, zhAttempts.get());
+
+            // 2. C3: Transient 500 on candidate 1 (/w/Villager_Trading) before candidate 2 (/w/Villager) succeeds
+            //    must also prevent 48h query-cache write!
+            RetrievalRequest tradeReq = new RetrievalRequest(
+                    OperationKind.SEARCH_GAMEPLAY_KNOWLEDGE, "villager trading", null, "", "1.21.1", 1);
+
+            RetrievalResponse trade1 = service.retrieve(tradeReq, CancellationToken.NONE);
+            assertEquals(RetrievalStatus.OK, trade1.status());
+            assertFalse(trade1.fromCache());
+            assertEquals("https://minecraft.wiki/w/Villager", trade1.documents().get(0).sourceUrl());
+
+            RetrievalResponse trade2 = service.retrieve(tradeReq, CancellationToken.NONE);
+            assertEquals(RetrievalStatus.OK, trade2.status());
+            assertFalse(trade2.fromCache(),
+                    "C3: candidate 2 success after candidate 1 HTTP 500 must NOT be query-cached");
+            assertEquals("https://minecraft.wiki/w/Villager_Trading", trade2.documents().get(0).sourceUrl());
+            assertEquals(2, enFirstCandidateAttempts.get());
+        }
+    }
+
+    @Test
+    void githubAdapterServesCachedReadmeOnDocsTimeoutOrBudgetExhaustedButAbortsImmediatelyOnCancel(
+            @TempDir Path tempDir) {
+        MutableClock clock = new MutableClock(BASE_TIME_MS);
+        ExternalKnowledgeDiskCache cache = new ExternalKnowledgeDiskCache(
+                () -> tempDir.resolve("b6_readme_fallback_cache"), clock, 32, 1024 * 1024L);
+        String readmeApiUrl = "https://api.github.com/repos/cacheorg/CacheMod/readme";
+        CachedPage cachedReadme = new CachedPage(
+                "GitHub (cacheorg/CacheMod)",
+                "https://github.com/cacheorg/CacheMod",
+                "CacheMod",
+                "cachemod",
+                "1.0.0",
+                "1.21.1",
+                "# CacheMod\n\n## Chrono Beacon\n\nPlace a Chrono Beacon above emerald blocks to accelerate nearby crops.",
+                BASE_TIME_MS);
+        cache.putPage("github", readmeApiUrl, "1.0.0", "1.21.1", cachedReadme, 3600L);
+
+        ExternalKnowledgeLookupDescriptor desc = new ExternalKnowledgeLookupDescriptor(
+                "BLOCK", "cachemod:chrono_beacon", "cachemod", "Chrono Beacon", "",
+                "cachemod", "CacheMod", "1.0.0", "1.21.1", "neoforge",
+                List.of("https://github.com/cacheorg/CacheMod"), "CONFIRMED");
+        RetrievalRequest req = new RetrievalRequest(
+                OperationKind.LOOKUP_MOD_DOCUMENTATION, "chrono beacon crops", desc, "1.0.0", "1.21.1", 1);
+
+        // 1. Uncached contents/docs hits TIMEOUT -> serves cached README with 0 /readme network calls!
+        AtomicInteger timeoutCalls = new AtomicInteger(0);
+        AtomicInteger readmeNetworkCalls = new AtomicInteger(0);
+        ExternalHttpTransport timeoutTransport = (uri, ip, headers, connectMs, readMs, maxBytes, tok) -> {
+            if (uri.getPath().endsWith("/readme")) {
+                readmeNetworkCalls.incrementAndGet();
+            }
+            timeoutCalls.incrementAndGet();
+            throw new ExternalHttpTransport.TransportFailureException(
+                    ExternalHttpTransport.FailureKind.TIMEOUT, "simulated_timeout");
+        };
+        SafeExternalHttpClient timeoutClient = new SafeExternalHttpClient(
+                timeoutTransport, LoopbackStubHttpTransport.publicDnsForAllHosts(), cache, clock, 0L);
+        GitHubSourceAdapter timeoutAdapter = new GitHubSourceAdapter(timeoutClient, cache, clock);
+
+        GitHubSourceAdapter.AdapterOutcome timeoutOut = timeoutAdapter.retrieve(
+                "https://github.com/cacheorg/CacheMod", req, 1, BASE_TIME_MS + 6_000L, CancellationToken.NONE);
+        assertEquals(1, timeoutOut.documents().size(),
+                "Cached README must be served when uncached contents/docs hits TIMEOUT");
+        assertTrue(timeoutOut.documents().get(0).excerpt().contains("accelerate nearby crops"));
+        assertEquals(FetchOutcome.Status.TIMEOUT, timeoutOut.failureStatus());
+        assertEquals(1, timeoutCalls.get());
+        assertEquals(0, readmeNetworkCalls.get(), "Serving cached README must make 0 network calls");
+
+        // 2. Uncached contents/docs hits REQUEST_BUDGET_EXCEEDED -> serves cached README with 0 network calls!
+        AtomicInteger budgetTransportCalls = new AtomicInteger(0);
+        ExternalHttpTransport neverCalledTransport = (uri, ip, headers, connectMs, readMs, maxBytes, tok) -> {
+            budgetTransportCalls.incrementAndGet();
+            throw new AssertionError("Transport must not be called when request budget is 0");
+        };
+        ExternalFetchClient exhaustedClient = new SafeExternalHttpClient(
+                neverCalledTransport, LoopbackStubHttpTransport.publicDnsForAllHosts(), cache, clock, 0L)
+                .withRequestBudget(0);
+        GitHubSourceAdapter budgetAdapter = new GitHubSourceAdapter(exhaustedClient, cache, clock);
+
+        GitHubSourceAdapter.AdapterOutcome budgetOut = budgetAdapter.retrieve(
+                "https://github.com/cacheorg/CacheMod", req, 1, BASE_TIME_MS + 6_000L, CancellationToken.NONE);
+        assertEquals(1, budgetOut.documents().size(),
+                "Cached README must be served when contents/docs hits REQUEST_BUDGET_EXCEEDED");
+        assertTrue(budgetOut.documents().get(0).excerpt().contains("accelerate nearby crops"));
+        assertEquals(FetchOutcome.Status.REQUEST_BUDGET_EXCEEDED, budgetOut.failureStatus());
+        assertEquals(0, budgetTransportCalls.get());
+
+        // 3. CANCELLED during contents/docs MUST abort immediately and NEVER serve cached README!
+        ManualCancellationToken cancelToken = new ManualCancellationToken();
+        ExternalHttpTransport cancelTransport = (uri, ip, headers, connectMs, readMs, maxBytes, tok) -> {
+            cancelToken.cancel("player_cancelled");
+            throw new ExternalHttpTransport.TransportFailureException(
+                    ExternalHttpTransport.FailureKind.CANCELLED, "cancelled");
+        };
+        SafeExternalHttpClient cancelClient = new SafeExternalHttpClient(
+                cancelTransport, LoopbackStubHttpTransport.publicDnsForAllHosts(), cache, clock, 0L);
+        GitHubSourceAdapter cancelAdapter = new GitHubSourceAdapter(cancelClient, cache, clock);
+
+        GitHubSourceAdapter.AdapterOutcome cancelOut = cancelAdapter.retrieve(
+                "https://github.com/cacheorg/CacheMod", req, 1, BASE_TIME_MS + 6_000L, cancelToken);
+        assertEquals(FetchOutcome.Status.CANCELLED, cancelOut.failureStatus());
+        assertTrue(cancelOut.documents().isEmpty(),
+                "CANCELLED must return immediately without serving cached README");
+    }
+
+    @Test
+    void mediaWikiNonStandardModLandingUrlTriesSubjectFirstAndFallsBackToGenericHtmlLinkFollow(
+            @TempDir Path tempDir) throws Exception {
+        String directMinerHtml = """
+                <html><head><title>Digital Miner - MyMod Wiki</title></head><body><main>
+                <h1>Digital Miner</h1>
+                <p>The Digital Miner extracts filtered ores automatically using configurable radius filters.</p>
+                </main></body></html>
+                """;
+        String modLandingHtml = """
+                <html><head><title>MyMod Wiki</title></head><body><main>
+                <h1>MyMod Documentation</h1>
+                <p>Welcome to MyMod official wiki hub.</p>
+                <ul><li><a href="/wiki/Machines/Digital_Miner">Digital Miner</a></li></ul>
+                </main></body></html>
+                """;
+        String nestedMinerHtml = """
+                <html><head><title>Digital Miner - Machines</title></head><body><main>
+                <h1>Digital Miner</h1>
+                <p>The Digital Miner supports Silk Touch mode and tag-based ore filtering.</p>
+                </main></body></html>
+                """;
+
+        try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) -> {
+            if ("/robots.txt".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/plain", "User-agent: *\nAllow: /\n");
+                return;
+            }
+            if ("wiki.direct.example".equals(req.host())) {
+                if ("/wiki/Digital_Miner".equals(req.path())) {
+                    LoopbackStubHttpTransport.sendText(ex, 200, "text/html; charset=utf-8", directMinerHtml);
+                    return;
+                }
+                if ("/wiki/MyMod".equals(req.path())) {
+                    LoopbackStubHttpTransport.sendText(ex, 200, "text/html; charset=utf-8", modLandingHtml);
+                    return;
+                }
+            }
+            if ("wiki.fallback.example".equals(req.host())) {
+                if ("/wiki/MyMod".equals(req.path())) {
+                    LoopbackStubHttpTransport.sendText(ex, 200, "text/html; charset=utf-8", modLandingHtml);
+                    return;
+                }
+                if ("/wiki/Machines/Digital_Miner".equals(req.path())) {
+                    LoopbackStubHttpTransport.sendText(ex, 200, "text/html; charset=utf-8", nestedMinerHtml);
+                    return;
+                }
+            }
+            LoopbackStubHttpTransport.sendText(ex, 404, "text/plain", "not found");
+        })) {
+            MutableClock clock = new MutableClock(BASE_TIME_MS);
+            ExternalKnowledgeDiskCache cache = new ExternalKnowledgeDiskCache(
+                    () -> tempDir.resolve("b2_b3_mod_landing_cache"), clock, 64, 2 * 1024 * 1024L);
+            RouteBExternalKnowledgeService service = RouteBExternalKnowledgeService.createWithTransport(
+                    enabledSettings(tempDir), stub, LoopbackStubHttpTransport.publicDnsForAllHosts(), cache, clock, 6_000L, 0L);
+
+            // 1. Non-standard landing URL https://wiki.direct.example/wiki/MyMod tries /wiki/Digital_Miner FIRST!
+            ExternalKnowledgeLookupDescriptor directDesc = new ExternalKnowledgeLookupDescriptor(
+                    "BLOCK", "mymod:digital_miner", "mymod", "Digital Miner", "",
+                    "mymod", "MyMod", "1.0.0", "1.21.1", "neoforge",
+                    List.of("https://wiki.direct.example/wiki/MyMod"), "CONFIRMED");
+            RetrievalResponse directRes = service.retrieve(
+                    new RetrievalRequest(OperationKind.LOOKUP_MOD_DOCUMENTATION, "digital miner", directDesc, "1.0.0", "1.21.1", 1),
+                    CancellationToken.NONE);
+            assertEquals(RetrievalStatus.OK, directRes.status());
+            assertEquals("https://wiki.direct.example/wiki/Digital_Miner", directRes.documents().get(0).sourceUrl());
+            assertEquals(1, stub.countForPath("wiki.direct.example", "/wiki/Digital_Miner"));
+            assertEquals(0, stub.countForPath("wiki.direct.example", "/wiki/MyMod"),
+                    "Non-matching landing URL /wiki/MyMod must NOT be tried ahead of /wiki/Digital_Miner");
+
+            // 2. When /wiki/Digital_Miner returns 404, cleanly falls back to GenericHtmlDocAdapter on /wiki/MyMod
+            //    and follows the link to /wiki/Machines/Digital_Miner!
+            ExternalKnowledgeLookupDescriptor fallbackDesc = new ExternalKnowledgeLookupDescriptor(
+                    "BLOCK", "mymod:digital_miner", "mymod", "Digital Miner", "",
+                    "mymod", "MyMod", "1.0.0", "1.21.1", "neoforge",
+                    List.of("https://wiki.fallback.example/wiki/MyMod"), "CONFIRMED");
+            RetrievalResponse fallbackRes = service.retrieve(
+                    new RetrievalRequest(OperationKind.LOOKUP_MOD_DOCUMENTATION, "digital miner silk touch", fallbackDesc, "1.0.0", "1.21.1", 1),
+                    CancellationToken.NONE);
+            assertEquals(RetrievalStatus.OK, fallbackRes.status());
+            assertEquals("https://wiki.fallback.example/wiki/Machines/Digital_Miner",
+                    fallbackRes.documents().get(0).sourceUrl());
+            assertTrue(fallbackRes.documents().get(0).excerpt().contains("Silk Touch"));
+            assertEquals(1, stub.countForPath("wiki.fallback.example", "/wiki/Digital_Miner"));
+            assertEquals(1, stub.countForPath("wiki.fallback.example", "/wiki/MyMod"));
+            assertEquals(1, stub.countForPath("wiki.fallback.example", "/wiki/Machines/Digital_Miner"));
         }
     }
 

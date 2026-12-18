@@ -129,6 +129,174 @@ class ExternalKnowledgeExtractionTest {
         assertEquals("Trailing entity &amp", midEntityDoc.text());
     }
 
+    @Test
+    void a1AuditRegressionPathologicalInputsAndSingleUnclosedQuoteRecovery() {
+        // Warm up JIT on tiny inputs
+        TextAndHtmlExtractor.extractHtml("<main><p>warmup</p></main>", BASE_URI);
+        TextAndHtmlExtractor.extractMarkdown("# warmup\n\n[link](/a)", BASE_URI);
+
+        // 1a. findTagEnd: quoted '>' with balanced quotes and zero unquoted '>'
+        String quotedGtBalanced = "<a'>'".repeat(200_000);
+        assertUnderBudget("extractHtml(\"<a'>'\".repeat(200_000))", 1_000L,
+                () -> TextAndHtmlExtractor.extractHtml(quotedGtBalanced, BASE_URI));
+
+        // 1b. findTagEnd: quoted '>' ending with trailing unclosed quote
+        String quotedGtTrailingUnclosed = "<a'>'".repeat(200_000) + "\"";
+        assertUnderBudget("extractHtml(\"<a'>'\".repeat(200_000) + '\"')", 1_000L,
+                () -> TextAndHtmlExtractor.extractHtml(quotedGtTrailingUnclosed, BASE_URI));
+
+        // 1c. Single unclosed quote recovery in malformed real HTML still extracts following body
+        ExtractedDocument unclosedSingleQuote = TextAndHtmlExtractor.extractHtml(
+                "<a title=\"oops>x</a><p>Body</p>", BASE_URI);
+        assertTrue(unclosedSingleQuote.text().contains("Body"),
+                "Single unclosed quote must recover and extract 'Body', got: " + unclosedSingleQuote.text());
+        ExtractedDocument unclosedWithLaterQuotedTag = TextAndHtmlExtractor.extractHtml(
+                "<a title=\"oops>x</a><p class=\"lead\">Body</p>", BASE_URI);
+        assertTrue(unclosedWithLaterQuotedTag.text().contains("Body"),
+                "Single unclosed quote followed by quoted tag must extract 'Body', got: " + unclosedWithLaterQuotedTag.text());
+
+        // 2a. hasDisplayNoneStyle: bounded ':' scan on 400k semicolons
+        String manyStyleSemis = "<div style=\"" + ";".repeat(400_000) + "\">x</div>";
+        ExtractedDocument styleSemiDoc = assertUnderBudget("extractHtml(style=';;;...')", 1_000L,
+                () -> TextAndHtmlExtractor.extractHtml(manyStyleSemis, BASE_URI));
+        assertEquals("x", styleSemiDoc.text());
+
+        // 2b. hasDisplayNoneStyle: bounded '!' scan on 71k display:block; declarations
+        String manyDisplayBlocks = "<div style=\"" + "display:block;".repeat(71_000) + "\">x</div>";
+        ExtractedDocument displayBlockDoc = assertUnderBudget("extractHtml(style='display:block;...')", 1_000L,
+                () -> TextAndHtmlExtractor.extractHtml(manyDisplayBlocks, BASE_URI));
+        assertEquals("x", displayBlockDoc.text());
+
+        // 2c. percentDecodeUtf8Lenient: bounded '%' scan on 500k path segments
+        String hugePathLink = "<a href=\"https://wiki.fictional-test.example" + "/a".repeat(500_000) + "\">x</a>";
+        ExtractedDocument hugePathDoc = assertUnderBudget("extractHtml(href='.../a'.repeat(500_000))", 1_000L,
+                () -> TextAndHtmlExtractor.extractHtml(hugePathLink, BASE_URI));
+        assertEquals("x", hugePathDoc.text());
+
+        // 2d. scanMarkdownLineLinks: bounded '[' scan on 500k lines
+        String manyMdLines = "a\n".repeat(500_000);
+        ExtractedDocument manyMdLinesDoc = assertUnderBudget("extractMarkdown('a\\n'.repeat(500_000))", 1_000L,
+                () -> TextAndHtmlExtractor.extractMarkdown(manyMdLines, BASE_URI));
+        assertTrue(manyMdLinesDoc.text().startsWith("a"));
+
+        // 2e. appendDecodedEntitiesOnce: bounded '&' scan on 250k short text runs
+        String manyParagraphRuns = "<p>a".repeat(250_000);
+        ExtractedDocument manyParaDoc = assertUnderBudget("extractHtml('<p>a'.repeat(250_000))", 1_000L,
+                () -> TextAndHtmlExtractor.extractHtml(manyParagraphRuns, BASE_URI));
+        assertTrue(manyParaDoc.text().startsWith("a"));
+
+        // 2f. parseMarkdownLinkParen: bounded closing-quote scan across lines
+        String unclosedParenQuotes = "[a](u \"\n".repeat(50_000);
+        assertUnderBudget("extractMarkdown('[a](u \"\\n'.repeat(50_000))", 1_000L,
+                () -> TextAndHtmlExtractor.extractMarkdown(unclosedParenQuotes, BASE_URI));
+    }
+
+    @Test
+    void a1PassageSelectorLinearHeadingParsing() {
+        // Warm up PassageSelector
+        PassageSelector.selectBestPassage("# warmup\n\nBody paragraph.", "T", "T", null);
+
+        String hugeSpacedHeading = "# a" + " ".repeat(50_000) + "b";
+        String excerpt = assertUnderBudget("PassageSelector.selectBestPassage(50k-space heading)", 250L,
+                () -> PassageSelector.selectBestPassage(hugeSpacedHeading, "T", "T", null));
+        assertFalse(excerpt.isBlank());
+
+        String hugeSpacedHeadingWithBody = "# a" + " ".repeat(50_000) + "b\n\nSubstantive body paragraph text.";
+        String bodyExcerpt = assertUnderBudget("PassageSelector.selectBestPassage(50k-space heading + body)", 250L,
+                () -> PassageSelector.selectBestPassage(hugeSpacedHeadingWithBody, "T", "T", null));
+        assertTrue(bodyExcerpt.contains("Substantive body paragraph text."), bodyExcerpt);
+
+        String hugeMediaWikiHeading = "== a" + " ".repeat(50_000) + "b ==\n\nMediaWiki section body.";
+        String mwExcerpt = assertUnderBudget("PassageSelector.selectBestPassage(50k-space MW heading)", 250L,
+                () -> PassageSelector.selectBestPassage(hugeMediaWikiHeading, "T", "T", null));
+        assertTrue(mwExcerpt.contains("MediaWiki section body."), mwExcerpt);
+
+        // Verify linear heading helper syntax coverage
+        assertEquals("Usage", PassageSelector.parseHeadingLine("## Usage"));
+        assertEquals("Usage", PassageSelector.parseHeadingLine("## Usage ##"));
+        assertEquals("C#", PassageSelector.parseHeadingLine("## C#"));
+        assertEquals("Sub Section", PassageSelector.parseHeadingLine("=== Sub Section ==="));
+        assertEquals(null, PassageSelector.parseHeadingLine("#NoSpace"));
+        assertEquals(null, PassageSelector.parseHeadingLine("####### TooManyHashes"));
+        assertEquals(null, PassageSelector.parseHeadingLine("======"));
+    }
+
+    @Test
+    void b3B4UnspacedChineseSubjectAndAspectQueries() {
+        // 1. B3 relevance without descriptor: unspaced long CJK query matches relevant article via bigram coverage
+        String comparatorTitle = "红石比较器 - Minecraft Wiki";
+        String comparatorExcerpt = "红石比较器有两种模式：比较模式和减法模式。";
+        assertTrue(PassageSelector.isDocumentRelevant(
+                        comparatorTitle, comparatorExcerpt, "红石比较器减法模式", null),
+                "Unspaced long CJK query '红石比较器减法模式' must match 红石比较器 article");
+
+        // Off-topic Chinese pages MUST remain strictly rejected
+        assertFalse(PassageSelector.isDocumentRelevant(
+                        "附魔台 - Minecraft Wiki",
+                        "附魔台是一种可以为工具、武器和盔甲附魔的方块，周围摆放书架可提升附魔等级。",
+                        "红石比较器减法模式",
+                        null),
+                "Off-topic 附魔台 page must be rejected");
+        assertFalse(PassageSelector.isDocumentRelevant(
+                        "村民 - Minecraft Wiki",
+                        "村民是居住在村庄中的被动型生物，玩家可以与村民交易绿宝石和各种物品。",
+                        "红石比较器减法模式",
+                        null),
+                "Off-topic 村民交易 page must be rejected");
+        assertFalse(PassageSelector.isDocumentRelevant(
+                        "红石中继器 - Minecraft Wiki",
+                        "红石中继器是一种用于红石电路中延迟、锁存和中继红石信号的方块。",
+                        "红石比较器减法模式",
+                        null),
+                "Semi-related off-topic 红石中继器 page (only 1/8 bigram) must be rejected");
+
+        // 2. B3/B4 subject+aspect unspaced CJK query: "红石比较器合成配方" with descriptor "红石比较器"
+        //    MUST NOT be misclassified as bare-subject and MUST rank ## 合成 ahead of lead paragraph
+        ExternalKnowledgeLookupDescriptor comparatorDesc = new ExternalKnowledgeLookupDescriptor(
+                "BLOCK",
+                "minecraft:comparator",
+                "minecraft",
+                "红石比较器",
+                "block.minecraft.comparator",
+                "minecraft",
+                "Minecraft",
+                "1.21.1",
+                "1.21.1",
+                "neoforge",
+                List.of(),
+                "CONFIRMED");
+
+        String leadParagraph = "红石比较器是一种用于红石电路的方块，红石比较器可以维持、比较或相减红石信号强度，是红石比较器回路中的核心元件。";
+        String craftingParagraph = "在工作台中使用3个石头、3根红石火把和1个下界石英即可制作该方块。";
+        String usageParagraph = "右击红石比较器点亮前端火把进入减法模式：输出信号强度等于后端输入减去左右两侧最大输入值。";
+        String articleText = leadParagraph + "\n\n"
+                + "## 合成\n" + craftingParagraph + "\n\n"
+                + "## 用法\n" + usageParagraph + "\n";
+
+        assertFalse(PassageSelector.isQueryBareSubject(comparatorTitle, "红石比较器合成配方", comparatorDesc),
+                "Unspaced '红石比较器合成配方' must NOT be misclassified as bare-subject");
+        assertTrue(PassageSelector.isQueryBareSubject(comparatorTitle, "红石比较器", comparatorDesc),
+                "Bare subject '红石比较器' must still trigger first-paragraph rule");
+
+        String craftingExcerpt = PassageSelector.selectBestPassage(
+                articleText, comparatorTitle, "红石比较器合成配方", comparatorDesc);
+        assertTrue(craftingExcerpt.startsWith("合成: " + craftingParagraph),
+                "Expected '## 合成' ranked FIRST ahead of lead paragraph, got: " + craftingExcerpt);
+
+        String bareExcerpt = PassageSelector.selectBestPassage(
+                articleText, comparatorTitle, "红石比较器", comparatorDesc);
+        assertTrue(bareExcerpt.startsWith(leadParagraph),
+                "Bare subject query must still start with lead paragraph, got: " + bareExcerpt);
+
+        // Also verify unspaced CJK aspect query WITHOUT descriptor ranks ## 用法 ahead of lead paragraph
+        assertFalse(PassageSelector.isQueryBareSubject(comparatorTitle, "红石比较器减法模式", null),
+                "Unspaced '红石比较器减法模式' without descriptor must NOT be bare-subject");
+        String subtractExcerpt = PassageSelector.selectBestPassage(
+                articleText, comparatorTitle, "红石比较器减法模式", null);
+        assertTrue(subtractExcerpt.startsWith("用法: " + usageParagraph),
+                "Expected '## 用法' ranked FIRST for '红石比较器减法模式', got: " + subtractExcerpt);
+    }
+
     // -------------------------------------------------------------------------
     // A2: HTML correctness (rawtext script/style, hidden skipping, single decode)
     // -------------------------------------------------------------------------
@@ -541,13 +709,20 @@ class ExternalKnowledgeExtractionTest {
     // -------------------------------------------------------------------------
 
     private static <T> T assertUnderOneSecond(String label, java.util.function.Supplier<T> action) {
+        return assertUnderBudget(label, 1_000L, action);
+    }
+
+    private static <T> T assertUnderBudget(
+            String label, long budgetMs, java.util.function.Supplier<T> action) {
         long startNs = System.nanoTime();
         T result = assertTimeoutPreemptively(
-                Duration.ofMillis(1_000),
+                Duration.ofMillis(budgetMs),
                 action::get,
-                label + " exceeded 1,000 ms budget");
+                label + " exceeded " + budgetMs + " ms budget");
         long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
-        assertTrue(elapsedMs < 1_000L, label + " took " + elapsedMs + " ms (budget < 1,000 ms)");
+        System.out.println("[A1-AUDIT] " + label + " -> " + elapsedMs + " ms (budget < " + budgetMs + " ms)");
+        assertTrue(elapsedMs < budgetMs,
+                label + " took " + elapsedMs + " ms (budget < " + budgetMs + " ms)");
         return result;
     }
 

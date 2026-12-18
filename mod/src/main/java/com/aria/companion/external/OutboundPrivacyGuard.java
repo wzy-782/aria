@@ -72,7 +72,7 @@ public final class OutboundPrivacyGuard implements ExternalQueryPrivacyGuard {
                     + "(?:\\s*[,，/]\\s*|\\s+)-?\\d+(?:\\.\\d+)?(?:\\s*[,，/]\\s*|\\s+)-?\\d+(?:\\.\\d+)?\\s*\\)?");
 
     private static final Pattern THOUSANDS_GROUPED_NUMBER = Pattern.compile(
-            "(?<![0-9A-Za-z._+-]|\\d,)\\d{1,3}(?:,\\d{3})+(?![0-9A-Za-z._]|,\\d)");
+            "(?<![0-9A-Za-z._+-]|\\d,)\\d{1,3}(?:,\\d{3})+(?![0-9A-Za-z._]|,\\s*-?\\d)");
 
     private static final Pattern TRIPLE_NUMBER_COORDS = Pattern.compile(
             "(?<![0-9A-Za-z._])-?\\d+(?:\\.\\d+)?(?:\\s*[,，/]\\s*|\\s+)"

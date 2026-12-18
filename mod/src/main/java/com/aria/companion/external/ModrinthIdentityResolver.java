@@ -6,8 +6,8 @@ import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-import com.google.gson.JsonSyntaxException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -245,28 +245,35 @@ public final class ModrinthIdentityResolver {
         if (jsonBody == null || jsonBody.isBlank()) {
             return Optional.empty();
         }
-        JsonObject obj;
+        String projectId;
+        String slug;
+        String title;
+        Set<String> loaders;
+        Set<String> gameVersions;
+        String wikiUrl;
+        String sourceUrl;
+        String issuesUrl;
         try {
             JsonElement parsed = JsonParser.parseString(jsonBody);
-            if (!parsed.isJsonObject()) {
+            if (parsed == null || !parsed.isJsonObject()) {
                 return Optional.empty();
             }
-            obj = parsed.getAsJsonObject();
-        } catch (JsonSyntaxException ex) {
+            JsonObject obj = parsed.getAsJsonObject();
+
+            // Explicitly inspect ONLY identity, loader/version lists, and official links.
+            // NEVER read "body" or "description".
+            projectId = getStringField(obj, "id");
+            slug = getStringField(obj, "slug");
+            title = getStringField(obj, "title");
+            loaders = getStringSet(obj, "loaders");
+            gameVersions = getStringSet(obj, "game_versions");
+            wikiUrl = sanitizeHttpsUrl(getStringField(obj, "wiki_url"));
+            sourceUrl = sanitizeHttpsUrl(getStringField(obj, "source_url"));
+            issuesUrl = sanitizeHttpsUrl(getStringField(obj, "issues_url"));
+        } catch (JsonParseException | IllegalStateException | ClassCastException ex) {
             LOGGER.debug("Ignoring malformed Modrinth project JSON: {}", ex.getMessage());
             return Optional.empty();
         }
-
-        // Explicitly inspect ONLY identity, loader/version lists, and official links.
-        // NEVER read "body" or "description".
-        String projectId = getStringField(obj, "id");
-        String slug = getStringField(obj, "slug");
-        String title = getStringField(obj, "title");
-        Set<String> loaders = getStringSet(obj, "loaders");
-        Set<String> gameVersions = getStringSet(obj, "game_versions");
-        String wikiUrl = sanitizeHttpsUrl(getStringField(obj, "wiki_url"));
-        String sourceUrl = sanitizeHttpsUrl(getStringField(obj, "source_url"));
-        String issuesUrl = sanitizeHttpsUrl(getStringField(obj, "issues_url"));
 
         boolean nameOrIdMatches = matchesNormalizedNameOrId(slug, title, modId, modName);
         boolean declaredModrinthSlugMatches = extractModrinthSlugHint(declaredUrls)
@@ -445,7 +452,7 @@ public final class ModrinthIdentityResolver {
         }
         try {
             JsonElement parsed = JsonParser.parseString(jsonBody);
-            if (!parsed.isJsonObject()) {
+            if (parsed == null || !parsed.isJsonObject()) {
                 return;
             }
             JsonObject obj = parsed.getAsJsonObject();
@@ -457,7 +464,7 @@ public final class ModrinthIdentityResolver {
             if (!slug.isEmpty()) {
                 attemptedSlugsOrIds.add(slug);
             }
-        } catch (JsonSyntaxException ignored) {
+        } catch (JsonParseException | IllegalStateException | ClassCastException ignored) {
             // Ignored
         }
     }
@@ -475,17 +482,21 @@ public final class ModrinthIdentityResolver {
         }
         try {
             JsonElement parsed = JsonParser.parseString(jsonBody);
-            if (!parsed.isJsonObject()) {
+            if (parsed == null || !parsed.isJsonObject()) {
                 return null;
             }
-            JsonArray hits = parsed.getAsJsonObject().getAsJsonArray("hits");
-            if (hits == null || hits.isEmpty()) {
+            JsonElement hitsEl = parsed.getAsJsonObject().get("hits");
+            if (hitsEl == null || !hitsEl.isJsonArray()) {
+                return null;
+            }
+            JsonArray hits = hitsEl.getAsJsonArray();
+            if (hits.isEmpty()) {
                 return null;
             }
             SearchCandidate best = null;
             int bestScore = -1;
             for (JsonElement elem : hits) {
-                if (!elem.isJsonObject()) {
+                if (elem == null || !elem.isJsonObject()) {
                     continue;
                 }
                 JsonObject hit = elem.getAsJsonObject();
@@ -513,7 +524,7 @@ public final class ModrinthIdentityResolver {
                 }
             }
             return best;
-        } catch (JsonSyntaxException ex) {
+        } catch (JsonParseException | IllegalStateException | ClassCastException ex) {
             LOGGER.debug("Ignoring malformed Modrinth search JSON: {}", ex.getMessage());
             return null;
         }
@@ -626,23 +637,38 @@ public final class ModrinthIdentityResolver {
     }
 
     private static String getStringField(JsonObject obj, String key) {
-        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+        if (obj == null) {
             return "";
         }
         JsonElement el = obj.get(key);
-        return el.isJsonPrimitive() ? el.getAsString().trim() : "";
+        if (el == null || el.isJsonNull() || !el.isJsonPrimitive()) {
+            return "";
+        }
+        try {
+            return el.getAsString().trim();
+        } catch (IllegalStateException | ClassCastException | UnsupportedOperationException ex) {
+            return "";
+        }
     }
 
     private static Set<String> getStringSet(JsonObject obj, String key) {
         Set<String> out = new LinkedHashSet<>();
-        if (obj == null || !obj.has(key) || !obj.get(key).isJsonArray()) {
+        if (obj == null) {
             return out;
         }
-        for (JsonElement el : obj.getAsJsonArray(key)) {
+        JsonElement arrEl = obj.get(key);
+        if (arrEl == null || !arrEl.isJsonArray()) {
+            return out;
+        }
+        for (JsonElement el : arrEl.getAsJsonArray()) {
             if (el != null && el.isJsonPrimitive()) {
-                String val = el.getAsString().trim().toLowerCase(Locale.ROOT);
-                if (!val.isEmpty()) {
-                    out.add(val);
+                try {
+                    String val = el.getAsString().trim().toLowerCase(Locale.ROOT);
+                    if (!val.isEmpty()) {
+                        out.add(val);
+                    }
+                } catch (IllegalStateException | ClassCastException | UnsupportedOperationException ignored) {
+                    // Ignore malformed element
                 }
             }
         }

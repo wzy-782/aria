@@ -69,3 +69,19 @@
 
 ## 4. 历史归档
 - Wave 2 初版独立审查（`b37e4d6`：`59` 类 `609/609` 离线单测 + `26/26` GameTests，Findings #1–#7 闭环）与 Wave 1 可行性研究审查（`25bd65f`：9 场景 122 断言离线 PoC）均完整保留在 Git 提交历史及 `reports/f-search/` 归档目录中。
+
+---
+
+## 5. 附注：对抗性审计离线定点修复轮独立复验（`qa-verifier`，`2026-12-18`）
+
+- **审查结论**: **PASS**（基于 `12d33fe6`，仅改 9 个允许的 `external/` 主源码文件 + 4 个 `external/` 测试文件 + 本附注，零越界修改，零实网请求，`/home/wangziyi_google_com/aria` 干净）。
+- **12 项缺陷全覆盖复核**：
+  - `ExternalKnowledgeExtractionTest`（9/9）：覆盖全部 5 类新 1 MiB A1 二次方退化复现用例（`16–213 ms`，均 `< 1,000 ms`）、单未闭合引号正文恢复、50k 空格标题（`1–2 ms`，`< 50 ms`）及无空格中文查询（`"红石比较器合成配方"` 优先 `## 合成`、`"红石比较器减法模式"` 放行相关页并拒无关页）。
+  - `ExternalKnowledgeOperationsTest`（18/18）：新增 5 项回归测试覆盖 Modrinth `{"hits":null|"err"|{}}` 与 GitHub 畸形 JSON、D4 预过滤 `localhost`/`dev.local`/`intranet`/`example.com:`、C3 瞬态失败不写入 48h 查询缓存、B6 `TIMEOUT`/`REQUEST_BUDGET_EXCEEDED` 返回磁盘缓存 README（`CANCELLED` 立即中止）、以及 B2-B3 非标模组维基首页优先查 `/wiki/<Subject>` 与 404 回落。
+  - `ExternalKnowledgePrivacyAndPolicyTest`（33/33）：验证拒绝 `"120,100,-30"` / `"120,100,-350"` / `"120,100, 64"` 同时放行 `"4,000,000 FE"` / `"1,024"`。
+  - `ExternalKnowledgeCacheAndResilienceTest`（11/11）：验证 `{"payload":{}}` 视作损坏删除、初始化清理残留 `*.tmp` 及 `RobotsTxtPolicy` 非 ASCII 路径 `/w/红石比较器` 匹配 `Disallow: /w/%E7%BA%A2%E7%9F%B3`。
+- **全量离线构建与 GameTest 复验**（`env -u ARIA_LLM_API_KEY -u ARIA_EXTERNAL_LIVE_SMOKE`）：
+  - `verifyJavaToolchain test build --rerun-tasks --no-build-cache --no-daemon`：`BUILD SUCCESSFUL`（1m 5s）；**`73` 类 / `724` 测：`722` 通过、`2` 跳过（opt-in）、`0` 失败、`0` 错误**。
+  - `runGameTestServer --no-build-cache --no-daemon`：`BUILD SUCCESSFUL`（27s）；**`32/32` GameTests 通过**（`8.875 s`）。
+  - 重建 JAR 审计：`479/479` Java 21（major `65`），`0` 测试类，`com.aria.companion.external.*`（82 类）`0` 客户端引用，`0` 打包第三方 JAR。
+

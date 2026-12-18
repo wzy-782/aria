@@ -39,8 +39,6 @@ public final class PassageSelector {
     private static final int LONG_PARAGRAPH_SPLIT_THRESHOLD = 520;
     private static final int WINDOW_TARGET_CHARS = 420;
 
-    private static final Pattern HEADING_LINE_PATTERN =
-            Pattern.compile("^\\s*(?:#{1,6}\\s+(.+?)|={2,6}\\s*(.+?)\\s*={2,6})\\s*$");
     private static final Pattern EN_TOKEN_PATTERN =
             Pattern.compile("[a-z0-9]{2,}");
     private static final Pattern CJK_RUN_PATTERN =
@@ -312,9 +310,16 @@ public final class PassageSelector {
 
         int required = Math.max(1, (queryWords.size() + 1) / 2);
         String combined = safeTitle.isEmpty() ? safeExcerpt : (safeTitle + "\n" + safeExcerpt);
+        int cjkWordCount = 0;
+        for (String word : queryWords) {
+            if (containsCjk(word)) {
+                cjkWordCount++;
+            }
+        }
         int matched = 0;
         for (String word : queryWords) {
-            if (containsContentWord(combined, word)) {
+            if (containsContentWord(combined, word)
+                    || (cjkWordCount == 1 && matchesLongCjkBigramCoverage(combined, word))) {
                 matched++;
             }
         }
@@ -787,21 +792,156 @@ public final class PassageSelector {
         return List.copyOf(out);
     }
 
+    private static boolean matchesLongCjkBigramCoverage(String combined, String cjkWord) {
+        if (combined == null || combined.isEmpty()
+                || cjkWord == null || cjkWord.length() < 5 || !containsCjk(cjkWord)) {
+            return false;
+        }
+        Set<String> bigrams = new LinkedHashSet<>();
+        for (int i = 0; i + 2 <= cjkWord.length(); i++) {
+            char c0 = cjkWord.charAt(i);
+            char c1 = cjkWord.charAt(i + 1);
+            if (!isCjkChar(c0) || !isCjkChar(c1)) {
+                continue;
+            }
+            String bi = cjkWord.substring(i, i + 2);
+            if (!ZH_QUESTION_STOPWORDS.contains(bi)) {
+                bigrams.add(bi);
+            }
+        }
+        if (bigrams.size() < 2) {
+            return false;
+        }
+        int matchedBigrams = 0;
+        for (String bi : bigrams) {
+            if (combined.contains(bi)) {
+                matchedBigrams++;
+            }
+        }
+        return matchedBigrams >= 2 && matchedBigrams * 2 >= bigrams.size();
+    }
+
     private static boolean matchesAnyWordSet(String queryWord, Set<String> targetWords) {
         if (targetWords.contains(queryWord)) {
             return true;
         }
         if (containsCjk(queryWord)) {
             for (String tw : targetWords) {
-                if (tw.contains(queryWord) || queryWord.contains(tw)) {
+                if (tw.contains(queryWord)) {
                     return true;
                 }
+            }
+            boolean containsShorterTarget = false;
+            for (String tw : targetWords) {
+                if (containsCjk(tw) && queryWord.length() > tw.length() && queryWord.contains(tw)) {
+                    containsShorterTarget = true;
+                    break;
+                }
+            }
+            if (containsShorterTarget) {
+                return extractUnmatchedCjkRemainders(queryWord, targetWords).isEmpty();
             }
             return false;
         }
         String singular = singularizeEnglish(queryWord);
         for (String tw : targetWords) {
             if (tw.equals(singular) || singularizeEnglish(tw).equals(singular)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Strips matched shorter CJK subject words from an unspaced compound CJK query word
+     * (e.g., {@code "红石比较器合成配方"} with subject {@code "红石比较器"} -> {@code ["合成配方"]}),
+     * returning substantive remainders of {@code >= 2} CJK characters after trimming stop words
+     * and leading/trailing stop particles.
+     */
+    private static List<String> extractUnmatchedCjkRemainders(String queryWord, Set<String> targetWords) {
+        if (queryWord == null || queryWord.isEmpty() || targetWords == null || targetWords.isEmpty()) {
+            return List.of();
+        }
+        List<String> cjkTargets = new ArrayList<>();
+        for (String tw : targetWords) {
+            if (tw != null && tw.length() >= 2 && containsCjk(tw) && queryWord.length() > tw.length()) {
+                cjkTargets.add(tw);
+            }
+        }
+        if (cjkTargets.isEmpty()) {
+            return List.of();
+        }
+        cjkTargets.sort((a, b) -> Integer.compare(b.length(), a.length()));
+
+        String working = queryWord;
+        boolean strippedAny = false;
+        for (String tw : cjkTargets) {
+            if (working.contains(tw)) {
+                working = working.replace(tw, " ");
+                strippedAny = true;
+            }
+        }
+        if (!strippedAny) {
+            return List.of();
+        }
+
+        for (String stop : sortedByLengthDesc(ZH_QUESTION_STOPWORDS)) {
+            if (working.contains(stop)) {
+                working = working.replace(stop, " ");
+            }
+        }
+
+        List<String> remainders = new ArrayList<>();
+        int len = working.length();
+        int i = 0;
+        while (i < len) {
+            while (i < len && !isCjkChar(working.charAt(i))) {
+                i++;
+            }
+            int runStart = i;
+            while (i < len && isCjkChar(working.charAt(i))) {
+                i++;
+            }
+            int runEnd = i;
+            while (runStart < runEnd && isZhStopChar(working.charAt(runStart))) {
+                runStart++;
+            }
+            while (runEnd > runStart && isZhStopChar(working.charAt(runEnd - 1))) {
+                runEnd--;
+            }
+            if (runEnd - runStart >= 2) {
+                String rem = working.substring(runStart, runEnd);
+                if (!ZH_QUESTION_STOPWORDS.contains(rem)) {
+                    remainders.add(rem);
+                }
+            }
+        }
+        return remainders;
+    }
+
+    private static void addCjkFocusBigrams(String cjkTerm, Set<String> out) {
+        if (cjkTerm == null || cjkTerm.length() < 3) {
+            return;
+        }
+        for (int i = 0; i + 2 <= cjkTerm.length(); i++) {
+            char c0 = cjkTerm.charAt(i);
+            char c1 = cjkTerm.charAt(i + 1);
+            if (!isCjkChar(c0) || !isCjkChar(c1)) {
+                continue;
+            }
+            String bi = cjkTerm.substring(i, i + 2);
+            if (!ZH_QUESTION_STOPWORDS.contains(bi)) {
+                out.add(bi);
+            }
+        }
+    }
+
+    private static boolean isStrictCjkSubstringOfAny(String token, Set<String> subjectWords) {
+        if (token == null || token.isEmpty() || !containsCjk(token)) {
+            return false;
+        }
+        for (String sw : subjectWords) {
+            if (sw != null && sw.length() > token.length() && containsCjk(sw) && sw.contains(token)) {
                 return true;
             }
         }
@@ -855,11 +995,10 @@ public final class PassageSelector {
                 flushParagraph(out, currentHeading, currentParagraph);
                 continue;
             }
-            Matcher hm = HEADING_LINE_PATTERN.matcher(line);
-            if (hm.matches()) {
+            String heading = parseHeadingLine(line);
+            if (heading != null) {
                 flushParagraph(out, currentHeading, currentParagraph);
-                String h = hm.group(1) != null ? hm.group(1) : hm.group(2);
-                currentHeading = h == null ? "" : h.trim();
+                currentHeading = heading;
                 continue;
             }
             if (currentParagraph.length() > 0) {
@@ -874,6 +1013,123 @@ public final class PassageSelector {
         }
         flushParagraph(out, currentHeading, currentParagraph);
         return out;
+    }
+
+    /**
+     * Linear-time heading parser replacing regex backtracking:
+     * supports Markdown ATX headings ({@code #..###### title [##]}) and MediaWiki headings
+     * ({@code ==..====== title ==..======}).
+     */
+    static String parseHeadingLine(String trimmedLine) {
+        if (trimmedLine == null || trimmedLine.isEmpty()) {
+            return null;
+        }
+        int len = trimmedLine.length();
+        int start = 0;
+        while (start < len && Character.isWhitespace(trimmedLine.charAt(start))) {
+            start++;
+        }
+        int end = len;
+        while (end > start && Character.isWhitespace(trimmedLine.charAt(end - 1))) {
+            end--;
+        }
+        if (start >= end) {
+            return null;
+        }
+
+        char first = trimmedLine.charAt(start);
+        if (first == '#') {
+            int i = start;
+            int hashes = 0;
+            while (i < end && trimmedLine.charAt(i) == '#' && hashes < 7) {
+                hashes++;
+                i++;
+            }
+            if (hashes < 1 || hashes > 6 || i >= end || !Character.isWhitespace(trimmedLine.charAt(i))) {
+                return null;
+            }
+            while (i < end && Character.isWhitespace(trimmedLine.charAt(i))) {
+                i++;
+            }
+            if (i >= end) {
+                return null;
+            }
+            int contentEnd = end;
+            int hashEnd = contentEnd;
+            while (hashEnd > i && trimmedLine.charAt(hashEnd - 1) == '#') {
+                hashEnd--;
+            }
+            if (hashEnd < contentEnd && hashEnd > i && Character.isWhitespace(trimmedLine.charAt(hashEnd - 1))) {
+                contentEnd = hashEnd;
+                while (contentEnd > i && Character.isWhitespace(trimmedLine.charAt(contentEnd - 1))) {
+                    contentEnd--;
+                }
+            }
+            return contentEnd > i ? collapseHeadingWhitespace(trimmedLine, i, contentEnd) : null;
+        }
+
+        if (first == '=' && trimmedLine.charAt(end - 1) == '=') {
+            int left = 0;
+            while (start + left < end && trimmedLine.charAt(start + left) == '=' && left < 7) {
+                left++;
+            }
+            if (left < 2 || left > 6) {
+                return null;
+            }
+            int right = 0;
+            while (end - right > start + left && trimmedLine.charAt(end - 1 - right) == '=' && right < 7) {
+                right++;
+            }
+            if (right < 2 || right > 6) {
+                return null;
+            }
+            int innerStart = start + left;
+            while (innerStart < end - right && Character.isWhitespace(trimmedLine.charAt(innerStart))) {
+                innerStart++;
+            }
+            int innerEnd = end - right;
+            while (innerEnd > innerStart && Character.isWhitespace(trimmedLine.charAt(innerEnd - 1))) {
+                innerEnd--;
+            }
+            return innerEnd > innerStart ? collapseHeadingWhitespace(trimmedLine, innerStart, innerEnd) : null;
+        }
+
+        return null;
+    }
+
+    private static String collapseHeadingWhitespace(String s, int start, int end) {
+        boolean needCollapse = false;
+        boolean prevSpace = false;
+        for (int i = start; i < end; i++) {
+            char c = s.charAt(i);
+            if (Character.isWhitespace(c)) {
+                if (c != ' ' || prevSpace) {
+                    needCollapse = true;
+                    break;
+                }
+                prevSpace = true;
+            } else {
+                prevSpace = false;
+            }
+        }
+        if (!needCollapse) {
+            return s.substring(start, end);
+        }
+        StringBuilder sb = new StringBuilder(Math.min(end - start, 128));
+        prevSpace = false;
+        for (int i = start; i < end; i++) {
+            char c = s.charAt(i);
+            if (Character.isWhitespace(c)) {
+                if (!prevSpace) {
+                    sb.append(' ');
+                    prevSpace = true;
+                }
+            } else {
+                sb.append(c);
+                prevSpace = false;
+            }
+        }
+        return sb.toString();
     }
 
     private static void flushParagraph(
@@ -965,10 +1221,28 @@ public final class PassageSelector {
             }
             for (String cw : extractContentWordsForRelevance(query, modNameWords, true)) {
                 if (!titleAndSubjectWords.isEmpty() && !matchesAnyWordSet(cw, titleAndSubjectWords)) {
-                    focusTerms.add(cw);
+                    List<String> cjkRemainders = containsCjk(cw)
+                            ? extractUnmatchedCjkRemainders(cw, titleAndSubjectWords)
+                            : List.of();
+                    if (!cjkRemainders.isEmpty()) {
+                        for (String rem : cjkRemainders) {
+                            focusTerms.add(rem);
+                            addCjkFocusBigrams(rem, focusTerms);
+                        }
+                    } else {
+                        focusTerms.add(cw);
+                        if (containsCjk(cw) && cw.length() >= 3) {
+                            addCjkFocusBigrams(cw, focusTerms);
+                        }
+                    }
                 }
             }
+            boolean hasFocusNow = !focusTerms.isEmpty();
             for (String token : tokenize(lowQuery)) {
+                if (hasFocusNow && !focusTerms.contains(token)
+                        && isStrictCjkSubstringOfAny(token, titleAndSubjectWords)) {
+                    continue;
+                }
                 double w = focusTerms.contains(token) ? 3.0 : 1.5;
                 mergeWeight(weights, token, w);
             }
@@ -980,6 +1254,14 @@ public final class PassageSelector {
         boolean hasFocus = !focusTerms.isEmpty();
         double subjectWeight = hasFocus ? 1.4 : 2.2;
 
+        if (hasFocus) {
+            for (String sw : titleAndSubjectWords) {
+                if (containsCjk(sw)) {
+                    mergeWeight(weights, sw, subjectWeight);
+                }
+            }
+        }
+
         if (descriptor != null) {
             String displayName = descriptor.displayName();
             if (!displayName.isBlank()) {
@@ -988,8 +1270,20 @@ public final class PassageSelector {
                     exactPhrases.add(lowDisplay);
                 }
                 for (String token : tokenize(lowDisplay)) {
+                    if (hasFocus && !focusTerms.contains(token)
+                            && isStrictCjkSubstringOfAny(token, titleAndSubjectWords)) {
+                        continue;
+                    }
                     mergeWeight(weights, token, subjectWeight);
                     itemTerms.add(token);
+                }
+                if (hasFocus && containsCjk(lowDisplay)) {
+                    for (String sw : extractContentWordsForRelevance(lowDisplay, modNameWords, false)) {
+                        if (containsCjk(sw)) {
+                            mergeWeight(weights, sw, subjectWeight);
+                            itemTerms.add(sw);
+                        }
+                    }
                 }
             }
 
@@ -1398,12 +1692,21 @@ public final class PassageSelector {
             return false;
         }
         for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c >= '\u4E00' && c <= '\u9FFF') {
+            if (isCjkChar(text.charAt(i))) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean isCjkChar(char c) {
+        return c >= '\u4E00' && c <= '\u9FFF';
+    }
+
+    private static boolean isZhStopChar(char c) {
+        return c == '吗' || c == '呢' || c == '啊' || c == '吧' || c == '呀'
+                || c == '的' || c == '了' || c == '在' || c == '和' || c == '与'
+                || c == '对' || c == '把' || c == '给' || c == '让' || c == '被';
     }
 
     private static List<String> splitNonEmptyPath(String path) {

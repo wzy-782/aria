@@ -8,6 +8,7 @@ import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.RetrievalRequest;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -127,8 +128,24 @@ public final class MediaWikiSourceAdapter {
                         request,
                         deadlineEpochMs,
                         cancellationToken);
+                boolean zhHadTransientFailure = zhOutcome.failureStatus() != null
+                        && zhOutcome.failureStatus() != FetchOutcome.Status.NOT_FOUND;
                 if (!enOutcome.documents().isEmpty()) {
-                    return enOutcome;
+                    boolean enHadTransientFailure = enOutcome.failureStatus() != null
+                            && enOutcome.failureStatus() != FetchOutcome.Status.NOT_FOUND;
+                    FetchOutcome.Status combinedFailure = enHadTransientFailure
+                            ? enOutcome.failureStatus()
+                            : (zhHadTransientFailure ? zhOutcome.failureStatus() : null);
+                    String combinedDetail = enHadTransientFailure
+                            ? enOutcome.failureDetail()
+                            : (zhHadTransientFailure ? zhOutcome.failureDetail() : "");
+                    return new AdapterOutcome(
+                            enOutcome.documents(),
+                            combinedFailure,
+                            combinedDetail,
+                            enOutcome.notMediaWiki(),
+                            enOutcome.allFromCache() && combinedFailure == null,
+                            enOutcome.provenances());
                 }
                 if (enOutcome.failureStatus() != null) {
                     return enOutcome;
@@ -183,11 +200,12 @@ public final class MediaWikiSourceAdapter {
         List<String> candidateUrls = new ArrayList<>(MAX_CANDIDATES_PER_SITE);
         Set<String> seen = new LinkedHashSet<>();
 
-        // If the declared URL already points to a specific non-landing article, try it first
+        // If the declared URL already points to a specific non-landing article matching the subject, try it first
         String normalizedDeclared = stripFragment(siteUri);
         boolean declaredIsSpecificArticle = !PassageSelector.isLandingOrIndexUrl(normalizedDeclared, "")
                 && !PassageSelector.isNonArticleMediaWikiPath(siteUri.getRawPath())
-                && (siteUri.getRawQuery() == null || siteUri.getRawQuery().isEmpty());
+                && (siteUri.getRawQuery() == null || siteUri.getRawQuery().isEmpty())
+                && declaredPathMatchesSubject(siteUri, request, descriptor);
         if (declaredIsSpecificArticle) {
             addUniqueUrl(candidateUrls, seen, normalizedDeclared);
         }
@@ -442,6 +460,7 @@ public final class MediaWikiSourceAdapter {
 
         FetchOutcome.Status failureStatus = null;
         String failureDetail = "";
+        boolean anyNetworkCall = false;
         int attempts = 0;
 
         for (String candidateUrl : candidateUrls) {
@@ -463,6 +482,7 @@ public final class MediaWikiSourceAdapter {
                 page = cached.get();
                 fromCache = true;
             } else {
+                anyNetworkCall = true;
                 FetchOutcome outcome = fetchClient.get(candidateUrl, ACCEPT_HTML, deadlineEpochMs, cancellationToken);
                 if (!outcome.isOk()) {
                     // 404 is normal on direct article guesses and starts no cooldown; try next candidate
@@ -545,10 +565,111 @@ public final class MediaWikiSourceAdapter {
                     mismatch,
                     page.fetchedAtMs());
             PageProvenance prov = new PageProvenance(CACHE_SOURCE, candidateUrl, page.fetchedAtMs());
-            return new AdapterOutcome(List.of(doc), null, "", false, fromCache, List.of(prov));
+            FetchOutcome.Status recordedFailure = (failureStatus != null && failureStatus != FetchOutcome.Status.NOT_FOUND)
+                    ? failureStatus
+                    : null;
+            String recordedDetail = recordedFailure != null ? failureDetail : "";
+            return new AdapterOutcome(
+                    List.of(doc),
+                    recordedFailure,
+                    recordedDetail,
+                    false,
+                    fromCache && !anyNetworkCall && recordedFailure == null,
+                    List.of(prov));
         }
 
         return new AdapterOutcome(List.of(), failureStatus, failureDetail, false, false, List.of());
+    }
+
+    private static boolean declaredPathMatchesSubject(
+            URI siteUri,
+            RetrievalRequest request,
+            ExternalKnowledgeLookupDescriptor descriptor) {
+        if (siteUri == null) {
+            return false;
+        }
+        String lastSegment = extractNormalizedLastPathSegment(siteUri.getRawPath());
+        if (lastSegment.isEmpty()) {
+            return false;
+        }
+
+        if (descriptor != null
+                && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank())) {
+            String displayName = descriptor.displayName().trim();
+            if (!displayName.isEmpty() && matchesSegmentPhraseOrWords(lastSegment, displayName, descriptor)) {
+                return true;
+            }
+            String regPhrase = PassageSelector.extractRegistryPathPhrase(descriptor.registryId());
+            if (!regPhrase.isEmpty() && matchesSegmentPhraseOrWords(lastSegment, regPhrase, descriptor)) {
+                return true;
+            }
+            return false;
+        }
+
+        String subject = PassageSelector.stripQuestionWordsFromQuery(request.sanitizedQuery());
+        if (!subject.isEmpty() && PassageSelector.containsWholeWordIgnoreCase(lastSegment, subject)) {
+            return true;
+        }
+        List<String> queryWords = PassageSelector.extractSubjectOrQueryContentWords(
+                request.sanitizedQuery(), descriptor);
+        if (queryWords.isEmpty()) {
+            return false;
+        }
+        int required = Math.max(1, (queryWords.size() + 1) / 2);
+        int matched = 0;
+        for (String word : queryWords) {
+            if (PassageSelector.containsWholeWordIgnoreCase(lastSegment, word)) {
+                matched++;
+            }
+        }
+        return matched >= required;
+    }
+
+    private static boolean matchesSegmentPhraseOrWords(
+            String normalizedSegment,
+            String subjectPhrase,
+            ExternalKnowledgeLookupDescriptor descriptor) {
+        if (PassageSelector.containsWholeWordIgnoreCase(normalizedSegment, subjectPhrase)) {
+            return true;
+        }
+        List<String> words = PassageSelector.extractContentWords(subjectPhrase, descriptor, false);
+        if (words.isEmpty()) {
+            return false;
+        }
+        for (String w : words) {
+            if (!PassageSelector.containsWholeWordIgnoreCase(normalizedSegment, w)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String extractNormalizedLastPathSegment(String rawPath) {
+        if (rawPath == null || rawPath.isBlank()) {
+            return "";
+        }
+        String[] parts = rawPath.split("/");
+        String last = "";
+        for (int i = parts.length - 1; i >= 0; i--) {
+            if (!parts[i].isEmpty()) {
+                last = parts[i];
+                break;
+            }
+        }
+        if (last.isEmpty()) {
+            return "";
+        }
+        String decoded;
+        try {
+            decoded = URLDecoder.decode(last.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ex) {
+            decoded = last;
+        }
+        return decoded.replaceAll("(?i)\\.(?:html?|php)$", "")
+                .replace('_', ' ')
+                .replace('-', ' ')
+                .replaceAll("\\s+", " ")
+                .trim();
     }
 
     private static ExtractedDocument extractByContentType(

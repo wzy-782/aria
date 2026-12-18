@@ -41,6 +41,9 @@ class ExternalKnowledgePrivacyAndPolicyTest {
             "my base is 1200 64 350",
             "XYZ: 120.500 / 64.00000 / -30.500",
             "120.500 / 64.00000 / -30.500",
+            "120,100,-30",
+            "120,100,-350",
+            "120,100, 64",
             // UUIDs
             "player 550e8400-e29b-41d4-a716-446655440000 guide",
             "id 550e8400e29b41d4a716446655440000 help",
@@ -132,6 +135,8 @@ class ExternalKnowledgePrivacyAndPolicyTest {
                 "redstone comparator subtract mode",
                 "红石比较器 减法模式",
                 "4,000,000 FE storage",
+                "4,000,000 FE",
+                "1,024",
                 "1,234,567 RF capacity")) {
             RetrievalRequest req = new RetrievalRequest(
                     OperationKind.SEARCH_GAMEPLAY_KNOWLEDGE, benign, null, "1.21.1-10.7.19.65", "1.21.1", 2);
@@ -175,6 +180,15 @@ class ExternalKnowledgePrivacyAndPolicyTest {
         RetrievalRequest malformedIpUrlReq = new RetrievalRequest(
                 OperationKind.LOOKUP_MOD_DOCUMENTATION, "item guide", malformedIpUrlDesc, "1.0.0", "1.21.1", 1);
         assertEquals(Optional.of("ip_address"), guard.findViolation(malformedIpUrlReq));
+
+        // E2 regression: compact signed / spaced triple coordinates must be refused as "coordinates"
+        // while thousands-grouped numbers ("4,000,000 FE", "1,024") remain allowed.
+        for (String coordQuery : List.of("120,100,-30", "120,100,-350", "120,100, 64")) {
+            RetrievalRequest coordReq = new RetrievalRequest(
+                    OperationKind.SEARCH_GAMEPLAY_KNOWLEDGE, coordQuery, null, "", "1.21.1", 1);
+            assertEquals(Optional.of("coordinates"), guard.findViolation(coordReq),
+                    "Must refuse as coordinates: " + coordQuery);
+        }
     }
 
     @Test

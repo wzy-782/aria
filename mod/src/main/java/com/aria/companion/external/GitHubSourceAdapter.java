@@ -11,8 +11,8 @@ import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.RetrievalReque
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
-import com.google.gson.JsonSyntaxException;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
@@ -275,7 +275,21 @@ public final class GitHubSourceAdapter {
             fetchDocsDirectory(
                     repoRef, docsPath, request, modId, modName, modVer, mcVer, cap,
                     deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
-            if (collected.size() >= cap || failure.isHardAbort()) {
+            if (isCancelled(cancellationToken) || failure.status == FetchOutcome.Status.CANCELLED) {
+                return buildOutcome(collected, provenances, failure, cacheTracker);
+            }
+            if (collected.size() >= cap) {
+                return buildOutcome(collected, provenances, failure, cacheTracker);
+            }
+            if (failure.isHardAbort()) {
+                // B6: When docs/ timed out or exhausted request budget (NOT cancelled), still serve
+                // a relevant cached README from disk with 0 network calls.
+                if (collected.isEmpty()
+                        && (failure.status == FetchOutcome.Status.TIMEOUT
+                                || failure.status == FetchOutcome.Status.REQUEST_BUDGET_EXCEEDED)) {
+                    tryServeCachedReadme(
+                            repoRef, request, modVer, mcVer, collected, provenances, seenUrls, cacheTracker);
+                }
                 return buildOutcome(collected, provenances, failure, cacheTracker);
             }
         }
@@ -283,11 +297,17 @@ public final class GitHubSourceAdapter {
         // Case 3b: Repository README via documented GitHub REST endpoint (always checks cache BEFORE rate-limit/network!)
         // B3: Do not fetch/append README landing page if we already found a dedicated matching docs/ or wiki page!
         boolean hasDedicatedDoc = hasDedicatedNonLandingDoc(collected);
-        if (!hasDedicatedDoc && collected.size() < cap && !isTimedOut(deadlineEpochMs)
-                && !isCancelled(cancellationToken) && !failure.isHardAbort()) {
-            fetchReadme(
-                    repoRef, request, modId, modName, modVer, mcVer,
-                    deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
+        if (!hasDedicatedDoc && collected.size() < cap && !isCancelled(cancellationToken) && !failure.isHardAbort()) {
+            if (isTimedOut(deadlineEpochMs)) {
+                if (collected.isEmpty()) {
+                    tryServeCachedReadme(
+                            repoRef, request, modVer, mcVer, collected, provenances, seenUrls, cacheTracker);
+                }
+            } else {
+                fetchReadme(
+                        repoRef, request, modId, modName, modVer, mcVer,
+                        deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
+            }
         }
 
         // Case 3c: If README wasn't prioritized after docs and we still have no dedicated doc, check docs/
@@ -311,6 +331,24 @@ public final class GitHubSourceAdapter {
         // B3: Never return a landing/README page alongside a dedicated subject page
         pruneLandingIfDedicatedExists(collected, provenances);
         return buildOutcome(collected, provenances, failure, cacheTracker);
+    }
+
+    private void tryServeCachedReadme(
+            GitHubRepoRef repoRef,
+            RetrievalRequest request,
+            String modVer,
+            String mcVer,
+            List<ExternalDocumentEvidence> collected,
+            List<PageProvenance> provenances,
+            Set<String> seenUrls,
+            CacheTracker cacheTracker) {
+        String apiUrl = buildReadmeApiUrl(repoRef);
+        Optional<CachedPage> cached = getCachedPage(apiUrl, modVer, mcVer);
+        if (cached.isPresent()) {
+            cacheTracker.recordHit();
+            addRelevantEvidenceFromPage(
+                    cached.get(), CACHE_SOURCE, apiUrl, request, collected, provenances, seenUrls);
+        }
     }
 
     private void fetchReadme(
@@ -727,11 +765,11 @@ public final class GitHubSourceAdapter {
         JsonArray entries;
         try {
             JsonElement parsed = JsonParser.parseString(jsonBody);
-            if (!parsed.isJsonArray()) {
+            if (parsed == null || !parsed.isJsonArray()) {
                 return out;
             }
             entries = parsed.getAsJsonArray();
-        } catch (JsonSyntaxException ex) {
+        } catch (JsonParseException | IllegalStateException | ClassCastException ex) {
             LOGGER.debug("Ignoring malformed GitHub contents JSON: {}", ex.getMessage());
             return out;
         }
@@ -744,40 +782,44 @@ public final class GitHubSourceAdapter {
         }
 
         for (JsonElement el : entries) {
-            if (!el.isJsonObject()) {
+            if (el == null || !el.isJsonObject()) {
                 continue;
             }
-            JsonObject item = el.getAsJsonObject();
-            String type = getStringField(item, "type");
-            if (!"file".equalsIgnoreCase(type)) {
-                continue;
-            }
-            String name = getStringField(item, "name");
-            String lowerName = name.toLowerCase(Locale.ROOT);
-            if (!lowerName.endsWith(".md") && !lowerName.endsWith(".txt")) {
-                continue;
-            }
-            String path = getStringField(item, "path");
-            Optional<String> safeEncodedPath = encodeSafePath(path);
-            if (safeEncodedPath.isEmpty()) {
-                continue;
-            }
+            try {
+                JsonObject item = el.getAsJsonObject();
+                String type = getStringField(item, "type");
+                if (!"file".equalsIgnoreCase(type)) {
+                    continue;
+                }
+                String name = getStringField(item, "name");
+                String lowerName = name.toLowerCase(Locale.ROOT);
+                if (!lowerName.endsWith(".md") && !lowerName.endsWith(".txt")) {
+                    continue;
+                }
+                String path = getStringField(item, "path");
+                Optional<String> safeEncodedPath = encodeSafePath(path);
+                if (safeEncodedPath.isEmpty()) {
+                    continue;
+                }
 
-            double score = scoreDocsFilenameStrict(name, path, targetWords, descriptor);
-            if (score <= 0.0) {
-                continue;
-            }
+                double score = scoreDocsFilenameStrict(name, path, targetWords, descriptor);
+                if (score <= 0.0) {
+                    continue;
+                }
 
-            String rawDownload = sanitizeAndEncodeDownloadUrl(
-                    getStringField(item, "download_url"), repoRef, safeEncodedPath.get());
-            if (rawDownload.isEmpty()) {
-                continue;
-            }
-            String refSeg = encodeSegment(repoRef.ref().isEmpty() ? "HEAD" : repoRef.ref());
-            String htmlUrl = sanitizeAndEncodeHtmlUrl(
-                    getStringField(item, "html_url"), repoRef, refSeg, safeEncodedPath.get());
+                String rawDownload = sanitizeAndEncodeDownloadUrl(
+                        getStringField(item, "download_url"), repoRef, safeEncodedPath.get());
+                if (rawDownload.isEmpty()) {
+                    continue;
+                }
+                String refSeg = encodeSegment(repoRef.ref().isEmpty() ? "HEAD" : repoRef.ref());
+                String htmlUrl = sanitizeAndEncodeHtmlUrl(
+                        getStringField(item, "html_url"), repoRef, refSeg, safeEncodedPath.get());
 
-            out.add(new DocsFileCandidate(path, rawDownload, htmlUrl, score));
+                out.add(new DocsFileCandidate(path, rawDownload, htmlUrl, score));
+            } catch (JsonParseException | IllegalStateException | ClassCastException ex) {
+                LOGGER.debug("Skipping malformed GitHub contents item: {}", ex.getMessage());
+            }
         }
 
         out.sort(Comparator.comparingDouble(DocsFileCandidate::score).reversed()
@@ -838,12 +880,12 @@ public final class GitHubSourceAdapter {
         }
         try {
             JsonElement parsed = JsonParser.parseString(rawJson);
-            if (!parsed.isJsonArray()) {
+            if (parsed == null || !parsed.isJsonArray()) {
                 return "";
             }
             JsonArray compact = new JsonArray();
             for (JsonElement el : parsed.getAsJsonArray()) {
-                if (!el.isJsonObject()) {
+                if (el == null || !el.isJsonObject()) {
                     continue;
                 }
                 JsonObject src = el.getAsJsonObject();
@@ -859,7 +901,7 @@ public final class GitHubSourceAdapter {
                 compact.add(dst);
             }
             return compact.toString();
-        } catch (JsonSyntaxException ex) {
+        } catch (JsonParseException | IllegalStateException | ClassCastException ex) {
             return "";
         }
     }
@@ -928,10 +970,11 @@ public final class GitHubSourceAdapter {
         if (trimmed.startsWith("{")) {
             try {
                 JsonElement el = JsonParser.parseString(trimmed);
-                if (el.isJsonObject()) {
+                if (el != null && el.isJsonObject()) {
                     JsonObject obj = el.getAsJsonObject();
-                    if (obj.has("content") && obj.get("content").isJsonPrimitive()) {
-                        String rawContent = obj.get("content").getAsString();
+                    JsonElement contentEl = obj.get("content");
+                    if (contentEl != null && contentEl.isJsonPrimitive()) {
+                        String rawContent = contentEl.getAsString();
                         String encoding = getStringField(obj, "encoding");
                         String htmlUrl = getStringField(obj, "html_url");
                         String canonical = htmlUrl.startsWith("https://") ? htmlUrl : defaultCanonicalUrl;
@@ -948,7 +991,7 @@ public final class GitHubSourceAdapter {
                         return new DecodedReadme(rawContent, canonical);
                     }
                 }
-            } catch (JsonSyntaxException ignored) {
+            } catch (JsonParseException | IllegalStateException | ClassCastException ignored) {
                 // Not JSON — fall through and treat as raw Markdown
             }
         }
@@ -1216,11 +1259,18 @@ public final class GitHubSourceAdapter {
     }
 
     private static String getStringField(JsonObject obj, String key) {
-        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+        if (obj == null) {
             return "";
         }
         JsonElement el = obj.get(key);
-        return el.isJsonPrimitive() ? el.getAsString().trim() : "";
+        if (el == null || el.isJsonNull() || !el.isJsonPrimitive()) {
+            return "";
+        }
+        try {
+            return el.getAsString().trim();
+        } catch (IllegalStateException | ClassCastException | UnsupportedOperationException ex) {
+            return "";
+        }
     }
 
     private static URI tryCreateUri(String raw) {

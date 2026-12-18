@@ -1,5 +1,6 @@
 package com.aria.companion.external;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -119,7 +120,7 @@ public final class RobotsTxtPolicy {
                 if (!value.startsWith("/") && !value.startsWith("*")) {
                     continue;
                 }
-                String normalizedPattern = normalizePercentEncoding(value);
+                String normalizedPattern = normalizePercentEncoding(percentEncodeNonAscii(value));
                 boolean allow = "allow".equals(field);
                 if (matchesSpecific) {
                     specificRules.add(new Rule(allow, normalizedPattern, true));
@@ -178,7 +179,44 @@ public final class RobotsTxtPolicy {
             return "/";
         }
         String withSlash = pathAndQuery.startsWith("/") ? pathAndQuery : "/" + pathAndQuery;
-        return normalizePercentEncoding(withSlash);
+        return normalizePercentEncoding(percentEncodeNonAscii(withSlash));
+    }
+
+    /**
+     * UTF-8 percent-encodes raw non-ASCII characters ({@code >= 0x80}) identically to
+     * {@link PinnedTlsHttpTransport} so unencoded paths like {@code /w/红石比较器} match
+     * percent-encoded rules like {@code Disallow: /w/%E7%BA%A2%E7%9F%B3}.
+     */
+    private static String percentEncodeNonAscii(String input) {
+        boolean hasNonAscii = false;
+        for (int i = 0; i < input.length(); i++) {
+            if (input.charAt(i) >= 0x80) {
+                hasNonAscii = true;
+                break;
+            }
+        }
+        if (!hasNonAscii) {
+            return input;
+        }
+        StringBuilder out = new StringBuilder(input.length() + 16);
+        int i = 0;
+        while (i < input.length()) {
+            int cp = input.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            if (cp < 0x80) {
+                out.append((char) cp);
+            } else {
+                byte[] utf8 = input.substring(i, i + charCount).getBytes(StandardCharsets.UTF_8);
+                for (byte b : utf8) {
+                    int unsigned = b & 0xFF;
+                    out.append('%')
+                            .append(Character.toUpperCase(Character.forDigit((unsigned >>> 4) & 0xF, 16)))
+                            .append(Character.toUpperCase(Character.forDigit(unsigned & 0xF, 16)));
+                }
+            }
+            i += charCount;
+        }
+        return out.toString();
     }
 
     /**

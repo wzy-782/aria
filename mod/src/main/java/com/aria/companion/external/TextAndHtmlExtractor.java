@@ -41,6 +41,7 @@ public final class TextAndHtmlExtractor {
     private static final int MAX_FRONTMATTER_SCAN_CHARS = 16_384;
     private static final int MAX_VERSION_SCAN_CHARS = 4_096;
     private static final int MAX_ENTITY_SCAN_CHARS = 16;
+    private static final int MAX_UNCLOSED_QUOTE_FALLBACKS = 4;
 
     private static final Set<String> VOID_ELEMENTS = Set.of(
             "area", "base", "br", "col", "embed", "hr", "img", "input",
@@ -441,6 +442,7 @@ public final class TextAndHtmlExtractor {
         boolean inH1 = false;
         boolean h1InHeader = false;
         StringBuilder h1Buf = null;
+        int[] tagEndFallbackBudget = {MAX_UNCLOSED_QUOTE_FALLBACKS};
 
         int pos = 0;
         while (pos < len) {
@@ -491,7 +493,7 @@ public final class TextAndHtmlExtractor {
                 continue;
             }
 
-            int gt = findTagEnd(html, lt, len);
+            int gt = findTagEnd(html, lt, len, tagEndFallbackBudget);
             if (gt < 0) {
                 // Truncated tag at EOF: finish cleanly in O(n)
                 break;
@@ -709,11 +711,12 @@ public final class TextAndHtmlExtractor {
         boolean inHeading = false;
         String skipTag = null;
         int skipDepth = 0;
+        int[] tagEndFallbackBudget = {MAX_UNCLOSED_QUOTE_FALLBACKS};
 
         int pos = start;
         while (pos < end) {
-            int lt = html.indexOf('<', pos);
-            if (lt < 0 || lt >= end) {
+            int lt = html.indexOf('<', pos, end);
+            if (lt < 0) {
                 if (skipTag == null) {
                     appendDecodedEntitiesOnce(inHeading ? headingBuf : out, html, pos, end, Integer.MAX_VALUE);
                 }
@@ -724,9 +727,9 @@ public final class TextAndHtmlExtractor {
             }
 
             // HTML comment
-            if (matchesLiteral(html, lt, "<!--")) {
-                int commentEnd = html.indexOf("-->", lt + 4);
-                if (commentEnd < 0 || commentEnd >= end) {
+            if (lt + 4 <= end && matchesLiteral(html, lt, "<!--")) {
+                int commentEnd = html.indexOf("-->", lt + 4, end);
+                if (commentEnd < 0) {
                     break;
                 }
                 pos = commentEnd + 3;
@@ -735,9 +738,9 @@ public final class TextAndHtmlExtractor {
 
             // CDATA / DOCTYPE / processing instruction
             if (lt + 1 < end && (html.charAt(lt + 1) == '!' || html.charAt(lt + 1) == '?')) {
-                if (matchesLiteralIgnoreCase(html, lt, "<![cdata[")) {
-                    int cdataEnd = html.indexOf("]]>", lt + 9);
-                    if (cdataEnd < 0 || cdataEnd >= end) {
+                if (lt + 9 <= end && matchesLiteralIgnoreCase(html, lt, "<![cdata[")) {
+                    int cdataEnd = html.indexOf("]]>", lt + 9, end);
+                    if (cdataEnd < 0) {
                         break;
                     }
                     if (skipTag == null) {
@@ -746,8 +749,8 @@ public final class TextAndHtmlExtractor {
                     pos = cdataEnd + 3;
                     continue;
                 }
-                int gt = html.indexOf('>', lt + 2);
-                if (gt < 0 || gt >= end) {
+                int gt = html.indexOf('>', lt + 2, end);
+                if (gt < 0) {
                     break;
                 }
                 pos = gt + 1;
@@ -762,7 +765,7 @@ public final class TextAndHtmlExtractor {
                 continue;
             }
 
-            int gt = findTagEnd(html, lt, end);
+            int gt = findTagEnd(html, lt, end, tagEndFallbackBudget);
             if (gt < 0) {
                 // Truncated tag at end of slice
                 break;
@@ -900,6 +903,7 @@ public final class TextAndHtmlExtractor {
         String activeUrl = null;
         String activeFallbackAnchor = "";
         StringBuilder activeAnchorBuf = new StringBuilder(64);
+        int[] tagEndFallbackBudget = {MAX_UNCLOSED_QUOTE_FALLBACKS};
 
         int pos = 0;
         while (pos < len) {
@@ -948,7 +952,7 @@ public final class TextAndHtmlExtractor {
                 continue;
             }
 
-            int gt = findTagEnd(html, lt, len);
+            int gt = findTagEnd(html, lt, len, tagEndFallbackBudget);
             if (gt < 0) {
                 break;
             }
@@ -1140,8 +1144,11 @@ public final class TextAndHtmlExtractor {
     }
 
     private static String percentDecodeUtf8Lenient(String s, int start, int end) {
-        int pct = s.indexOf('%', start);
-        if (pct < 0 || pct >= end) {
+        if (start >= end) {
+            return "";
+        }
+        int pct = s.indexOf('%', start, end);
+        if (pct < 0) {
             return s.substring(start, end);
         }
         byte[] buf = new byte[end - start];
@@ -1196,10 +1203,24 @@ public final class TextAndHtmlExtractor {
         }
 
         int scanLimit = Math.min(len, firstLineEnd + MAX_FRONTMATTER_SCAN_CHARS);
+        int searchEnd = Math.min(len, scanLimit + 2);
         int lineStart = firstLineEnd;
         while (lineStart < scanLimit) {
-            int nl = rawMarkdown.indexOf('\n', lineStart);
-            int lineEnd = (nl < 0 || nl >= scanLimit) ? scanLimit : nl;
+            int nl = rawMarkdown.indexOf('\n', lineStart, searchEnd);
+            int lineEnd;
+            int bodyStart;
+            if (nl >= 0 && nl <= scanLimit) {
+                lineEnd = nl;
+                bodyStart = nl + 1;
+            } else if (nl == scanLimit + 1 && rawMarkdown.charAt(scanLimit) == '\r') {
+                lineEnd = scanLimit;
+                bodyStart = nl + 1;
+            } else if (nl < 0 && scanLimit == len) {
+                lineEnd = len;
+                bodyStart = len;
+            } else {
+                break;
+            }
             int contentEnd = (lineEnd > lineStart && rawMarkdown.charAt(lineEnd - 1) == '\r')
                     ? lineEnd - 1
                     : lineEnd;
@@ -1208,7 +1229,6 @@ public final class TextAndHtmlExtractor {
                     && rawMarkdown.charAt(lineStart + 1) == '-'
                     && rawMarkdown.charAt(lineStart + 2) == '-') {
                 String fm = rawMarkdown.substring(firstLineEnd, lineStart);
-                int bodyStart = nl < 0 ? len : nl + 1;
                 return new FrontmatterSplit(fm, rawMarkdown.substring(bodyStart));
             }
             if (nl < 0 || nl >= scanLimit) {
@@ -1340,8 +1360,8 @@ public final class TextAndHtmlExtractor {
         int i = lineStart;
         boolean noCloseBracket = false;
         while (i < lineEnd && uniqueLinks.size() < MAX_EXTRACTED_LINKS) {
-            int open = s.indexOf('[', i);
-            if (open < 0 || open >= lineEnd || noCloseBracket) {
+            int open = s.indexOf('[', i, lineEnd);
+            if (open < 0 || noCloseBracket) {
                 break;
             }
             boolean isImage = open > lineStart && s.charAt(open - 1) == '!';
@@ -1656,8 +1676,8 @@ public final class TextAndHtmlExtractor {
                     return new ParenUrlMatch(start, urlEnd, j);
                 }
                 if (next == '"' || next == '\'') {
-                    int closeQuote = s.indexOf(next, j + 1);
-                    if (closeQuote < 0 || closeQuote >= lineEnd) {
+                    int closeQuote = s.indexOf(next, j + 1, lineEnd);
+                    if (closeQuote < 0) {
                         return null;
                     }
                     int afterQuote = skipHorizontalWs(s, closeQuote + 1, lineEnd);
@@ -1867,6 +1887,7 @@ public final class TextAndHtmlExtractor {
         StringBuilder out = new StringBuilder(len);
         String skipTag = null;
         int skipDepth = 0;
+        int[] tagEndFallbackBudget = {MAX_UNCLOSED_QUOTE_FALLBACKS};
 
         int pos = 0;
         while (pos < len) {
@@ -1918,7 +1939,7 @@ public final class TextAndHtmlExtractor {
                 continue;
             }
 
-            int gt = findTagEnd(input, lt, len);
+            int gt = findTagEnd(input, lt, len, tagEndFallbackBudget);
             if (gt < 0) {
                 break;
             }
@@ -1995,15 +2016,15 @@ public final class TextAndHtmlExtractor {
         int limit = Math.min(text.length(), maxChars);
         int pos = 0;
         while (pos < limit) {
-            int nl = text.indexOf('\n', pos);
-            int end = (nl < 0 || nl > limit) ? limit : nl;
+            int nl = text.indexOf('\n', pos, limit);
+            int end = nl < 0 ? limit : nl;
             int lineEnd = (end > pos && text.charAt(end - 1) == '\r') ? end - 1 : end;
             int s = skipHorizontalWs(text, pos, lineEnd);
             int e = trimHorizontalWsEnd(text, s, lineEnd);
             if (isHistorySectionHeading(text, s, e)) {
                 return text.substring(0, pos);
             }
-            if (nl < 0 || nl >= limit) {
+            if (nl < 0) {
                 break;
             }
             pos = nl + 1;
@@ -2300,10 +2321,12 @@ public final class TextAndHtmlExtractor {
         if (end <= windowStart) {
             return false;
         }
-        // Only inspect within the same line
-        int nl = text.lastIndexOf('\n', end - 1);
-        if (nl >= windowStart) {
-            windowStart = nl + 1;
+        // Only inspect within the same line (bounded to the 36-char window)
+        for (int i = end - 1; i >= windowStart; i--) {
+            if (text.charAt(i) == '\n') {
+                windowStart = i + 1;
+                break;
+            }
         }
         String before = text.substring(windowStart, end).toLowerCase(Locale.ROOT);
         for (String suffix : HISTORICAL_PHRASE_SUFFIXES) {
@@ -2517,11 +2540,16 @@ public final class TextAndHtmlExtractor {
     }
 
     /**
-     * Finds the closing {@code '>'} of a tag starting at {@code ltIndex} in amortized {@code O(1)}
-     * per character (strictly {@code O(n)} over an entire document even with unclosed quotes or
-     * unclosed tags).
+     * Finds the closing {@code '>'} of a tag starting at {@code ltIndex} in strictly linear
+     * amortized time across a pass, even on pathological quoted {@code '>'} runs or unclosed
+     * quotes.
+     *
+     * <p>When {@code endLimit} is reached with {@code quote == 0}, zero unquoted {@code '>'} remain
+     * in the slice so {@code -1} is returned immediately. When {@code quote != 0} (an unclosed
+     * quote), falls back to {@code firstGtInQuote} at most {@code fallbackBudget[0]} times per pass
+     * to recover from malformed HTML without allowing quadratic rescans.
      */
-    private static int findTagEnd(String html, int ltIndex, int endLimit) {
+    private static int findTagEnd(String html, int ltIndex, int endLimit, int[] fallbackBudget) {
         char quote = 0;
         int firstGtInQuote = -1;
         for (int i = ltIndex + 1; i < endLimit; i++) {
@@ -2541,7 +2569,11 @@ public final class TextAndHtmlExtractor {
                 }
             }
         }
-        return firstGtInQuote;
+        if (quote != 0 && firstGtInQuote >= 0 && fallbackBudget != null && fallbackBudget[0] > 0) {
+            fallbackBudget[0]--;
+            return firstGtInQuote;
+        }
+        return -1;
     }
 
     /**
@@ -2560,7 +2592,7 @@ public final class TextAndHtmlExtractor {
         int nameLen = tagName.length();
         int i = from;
         while (i < endLimit) {
-            int lt = html.indexOf('<', i);
+            int lt = html.indexOf('<', i, endLimit);
             if (lt < 0 || lt + 2 + nameLen > endLimit) {
                 return -1;
             }
@@ -2581,8 +2613,12 @@ public final class TextAndHtmlExtractor {
     }
 
     private static int advancePastTagClose(String html, int closeTagLt, int endLimit) {
-        int gt = html.indexOf('>', closeTagLt + 2);
-        return (gt < 0 || gt >= endLimit) ? endLimit : gt + 1;
+        int searchStart = closeTagLt + 2;
+        if (searchStart >= endLimit) {
+            return endLimit;
+        }
+        int gt = html.indexOf('>', searchStart, endLimit);
+        return gt < 0 ? endLimit : gt + 1;
     }
 
     private static ParsedTag parseTag(String html, int lt, int gt, boolean needAttrs) {
@@ -2738,18 +2774,18 @@ public final class TextAndHtmlExtractor {
         int len = style.length();
         int declStart = 0;
         while (declStart < len) {
-            int semi = style.indexOf(';', declStart);
+            int semi = style.indexOf(';', declStart, len);
             int declEnd = semi < 0 ? len : semi;
-            int colon = style.indexOf(':', declStart);
-            if (colon > declStart && colon < declEnd) {
+            int colon = style.indexOf(':', declStart, declEnd);
+            if (colon > declStart) {
                 int pStart = skipAsciiWs(style, declStart, colon);
                 int pEnd = trimAsciiWsEnd(style, pStart, colon);
                 if (pEnd - pStart == 7 && style.regionMatches(true, pStart, "display", 0, 7)) {
                     int vStart = skipAsciiWs(style, colon + 1, declEnd);
                     int vEnd = trimAsciiWsEnd(style, vStart, declEnd);
                     // Strip optional trailing !important
-                    int bang = style.indexOf('!', vStart);
-                    if (bang >= vStart && bang < vEnd) {
+                    int bang = style.indexOf('!', vStart, vEnd);
+                    if (bang >= vStart) {
                         vEnd = trimAsciiWsEnd(style, vStart, bang);
                     }
                     if (vEnd - vStart == 4 && style.regionMatches(true, vStart, "none", 0, 4)) {
@@ -2847,8 +2883,8 @@ public final class TextAndHtmlExtractor {
             StringBuilder sb, String input, int start, int end, int maxOutLen) {
         int i = start;
         while (i < end && sb.length() < maxOutLen) {
-            int amp = input.indexOf('&', i);
-            if (amp < 0 || amp >= end) {
+            int amp = input.indexOf('&', i, end);
+            if (amp < 0) {
                 appendBounded(sb, input, i, end, maxOutLen);
                 break;
             }
@@ -2937,10 +2973,11 @@ public final class TextAndHtmlExtractor {
             String html, int start, int end, StringBuilder out, int maxLen) {
         String skipTag = null;
         int skipDepth = 0;
+        int[] tagEndFallbackBudget = {MAX_UNCLOSED_QUOTE_FALLBACKS};
         int pos = start;
         while (pos < end && out.length() < maxLen) {
-            int lt = html.indexOf('<', pos);
-            if (lt < 0 || lt >= end) {
+            int lt = html.indexOf('<', pos, end);
+            if (lt < 0) {
                 if (skipTag == null) {
                     appendDecodedEntitiesOnce(out, html, pos, end, maxLen);
                 }
@@ -2949,17 +2986,17 @@ public final class TextAndHtmlExtractor {
             if (lt > pos && skipTag == null) {
                 appendDecodedEntitiesOnce(out, html, pos, lt, maxLen);
             }
-            if (matchesLiteral(html, lt, "<!--")) {
-                int commentEnd = html.indexOf("-->", lt + 4);
-                if (commentEnd < 0 || commentEnd >= end) {
+            if (lt + 4 <= end && matchesLiteral(html, lt, "<!--")) {
+                int commentEnd = html.indexOf("-->", lt + 4, end);
+                if (commentEnd < 0) {
                     break;
                 }
                 pos = commentEnd + 3;
                 continue;
             }
             if (lt + 1 < end && (html.charAt(lt + 1) == '!' || html.charAt(lt + 1) == '?')) {
-                int gt = html.indexOf('>', lt + 2);
-                if (gt < 0 || gt >= end) {
+                int gt = html.indexOf('>', lt + 2, end);
+                if (gt < 0) {
                     break;
                 }
                 pos = gt + 1;
@@ -2972,7 +3009,7 @@ public final class TextAndHtmlExtractor {
                 pos = lt + 1;
                 continue;
             }
-            int gt = findTagEnd(html, lt, end);
+            int gt = findTagEnd(html, lt, end, tagEndFallbackBudget);
             if (gt < 0) {
                 break;
             }

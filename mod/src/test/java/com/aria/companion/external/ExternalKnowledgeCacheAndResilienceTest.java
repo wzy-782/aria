@@ -271,19 +271,41 @@ class ExternalKnowledgeCacheAndResilienceTest {
         assertEquals(Optional.empty(), c2Cache.getPage("src", "corrupt-page", "1.0", "1.21.1"));
         assertFalse(Files.exists(corruptFile), "Corrupt cache file must be deleted on read");
 
-        // C5: Orphan *.json files not in index.json are deleted on first initialization!
+        // C2: Empty-object payload ("payload": {}) missing canonicalUrl/extractedText must also be deleted as corrupt!
+        c2Cache.putPage("src", "empty-payload-page", "1.0", "1.21.1", samplePage("ep", "valid"), 3600L);
+        List<Path> emptyPayloadFiles;
+        try (Stream<Path> s = Files.list(c2Dir)) {
+            emptyPayloadFiles = s.filter(p -> Files.isRegularFile(p) && !p.getFileName().toString().equals("index.json"))
+                    .toList();
+        }
+        assertEquals(1, emptyPayloadFiles.size());
+        Path emptyPayloadFile = emptyPayloadFiles.get(0);
+        String emptyObjPayloadJson = "{\"schemaVersion\":1,\"kind\":\"PAGE\",\"storedAtMs\":" + BASE_TIME_MS
+                + ",\"expiresAtMs\":" + (BASE_TIME_MS + 3_600_000L) + ",\"payload\":{}}";
+        Files.writeString(emptyPayloadFile, emptyObjPayloadJson, StandardCharsets.UTF_8);
+
+        assertEquals(Optional.empty(), c2Cache.getPage("src", "empty-payload-page", "1.0", "1.21.1"));
+        assertFalse(Files.exists(emptyPayloadFile), "Corrupt empty-object payload file must be deleted on read");
+
+        // C5: Orphan *.json files not in index.json AND leftover *.tmp files are deleted on first initialization!
         Path c5Dir = tempDir.resolve("c5_orphans");
         ExternalKnowledgeDiskCache writer = new ExternalKnowledgeDiskCache(() -> c5Dir, clock, 16, 1024 * 1024L);
         writer.putPage("src", "kept", "1.0", "1.21.1", samplePage("kept", "kept content"), 3600L);
         Path orphan1 = c5Dir.resolve("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.json");
         Path orphan2 = c5Dir.resolve("orphan-leftover.json");
+        Path orphanTmp1 = c5Dir.resolve("index.json.12345.tmp");
+        Path orphanTmp2 = c5Dir.resolve("abandoned-entry.json.67890.tmp");
         Files.writeString(orphan1, "{\"stale\":true}", StandardCharsets.UTF_8);
         Files.writeString(orphan2, "{\"stale\":true}", StandardCharsets.UTF_8);
+        Files.writeString(orphanTmp1, "partial write", StandardCharsets.UTF_8);
+        Files.writeString(orphanTmp2, "partial entry", StandardCharsets.UTF_8);
 
         ExternalKnowledgeDiskCache reader = new ExternalKnowledgeDiskCache(() -> c5Dir, clock, 16, 1024 * 1024L);
         assertTrue(reader.getPage("src", "kept", "1.0", "1.21.1").isPresent());
         assertFalse(Files.exists(orphan1), "Orphan hash JSON file must be deleted on first init");
         assertFalse(Files.exists(orphan2), "Orphan JSON file must be deleted on first init");
+        assertFalse(Files.exists(orphanTmp1), "Leftover *.tmp index file must be deleted on first init");
+        assertFalse(Files.exists(orphanTmp2), "Leftover *.tmp entry file must be deleted on first init");
         assertTrue(Files.exists(c5Dir.resolve("index.json")));
 
         // P3: Ordinary cache reads must NOT rewrite index.json!
@@ -694,6 +716,14 @@ class ExternalKnowledgeCacheAndResilienceTest {
         assertFalse(versionedAria.isPathAllowed("/private/secret"));
         assertFalse(versionedAria.isPathAllowed("/%70rivate/x"), "Percent-encoded unreserved ASCII must be decoded");
         assertTrue(versionedAria.isPathAllowed("/public/docs"));
+
+        // 6. P3: Raw non-ASCII path (/w/红石比较器) UTF-8 percent-encodes to match Disallow: /w/%E7%BA%A2%E7%9F%B3
+        RobotsTxtPolicy.Rules zhRobots = RobotsTxtPolicy.parse(
+                "User-agent: *\nDisallow: /w/%E7%BA%A2%E7%9F%B3\n");
+        assertFalse(zhRobots.isPathAllowed("/w/红石比较器"),
+                "Unencoded UTF-8 path must match percent-encoded Disallow rule");
+        assertFalse(zhRobots.isPathAllowed("/w/%E7%BA%A2%E7%9F%B3%E6%AF%94%E8%BE%83%E5%99%A8"));
+        assertTrue(zhRobots.isPathAllowed("/w/村民"));
     }
 
     private static long countNonRobotsForHost(LoopbackStubHttpTransport stub, String host) {

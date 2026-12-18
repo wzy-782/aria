@@ -336,6 +336,11 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                 case MEDIAWIKI_OR_WIKI -> {
                     MediaWikiSourceAdapter.AdapterOutcome wikiOutcome = mediaWikiAdapter.retrieveFromSite(
                             candidate.url(), request, remainingSlots, deadlineEpochMs, cancellationToken);
+                    if (wikiOutcome.failureStatus() != null
+                            && wikiOutcome.failureStatus() != FetchOutcome.Status.NOT_FOUND) {
+                        failures.record(wikiOutcome.failureStatus(), wikiOutcome.failureDetail());
+                        partialState.markPartial();
+                    }
                     if (!wikiOutcome.documents().isEmpty()) {
                         appendUniqueDocs(
                                 wikiOutcome.documents(), wikiOutcome.provenances(), maxDocs, collected, seenCanonicalUrls);
@@ -362,13 +367,9 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                         if (isBudgetOrCancel(htmlOutcome.failureStatus())) {
                             return false;
                         }
-                    } else if (wikiOutcome.failureStatus() != null
-                            && wikiOutcome.failureStatus() != FetchOutcome.Status.NOT_FOUND) {
-                        failures.record(wikiOutcome.failureStatus(), wikiOutcome.failureDetail());
-                        partialState.markPartial();
-                        if (isBudgetOrCancel(wikiOutcome.failureStatus())) {
-                            return false;
-                        }
+                    }
+                    if (isBudgetOrCancel(wikiOutcome.failureStatus())) {
+                        return false;
                     }
                 }
                 case GENERIC_HTML -> {
@@ -405,39 +406,19 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         if (rawUrl == null || rawUrl.isBlank()) {
             return false;
         }
+        if (UrlSecurityPolicy.containsControlOrBidiChars(rawUrl)) {
+            return false;
+        }
         String trimmed = rawUrl.trim();
-        if (trimmed.length() > UrlSecurityPolicy.MAX_URL_LENGTH
-                || UrlSecurityPolicy.containsControlOrBidiChars(trimmed)) {
+        UrlSecurityPolicy.PreValidationOutcome pre = UrlSecurityPolicy.validateSyntaxAndHost(trimmed);
+        if (!pre.allowed() || pre.uri() == null) {
             return false;
         }
-        for (int i = 0; i < trimmed.length(); i++) {
-            if (Character.isWhitespace(trimmed.charAt(i))) {
-                return false;
-            }
-        }
-        if (ModrinthIdentityResolver.isModrinthHost(trimmed)) {
+        if (ModrinthIdentityResolver.isModrinthHost(trimmed)
+                || ModrinthIdentityResolver.isModrinthHost(pre.uri().toASCIIString())) {
             return false;
         }
-        URI uri;
-        try {
-            uri = URI.create(trimmed);
-        } catch (IllegalArgumentException ex) {
-            return false;
-        }
-        if (uri.getRawUserInfo() != null) {
-            return false;
-        }
-        String rawAuthority = uri.getRawAuthority();
-        if (rawAuthority == null || rawAuthority.isEmpty()
-                || rawAuthority.indexOf('@') >= 0 || rawAuthority.indexOf('\\') >= 0) {
-            return false;
-        }
-        // UrlSecurityPolicy.isSameSite(uri, uri) enforces https, port -1/443, non-empty host,
-        // non-IP-literal (all decimal/octal/hex/IPv6 forms), and non-denylisted host!
-        if (!UrlSecurityPolicy.isSameSite(uri, uri)) {
-            return false;
-        }
-        String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+        String path = pre.uri().getPath() == null ? "" : pre.uri().getPath().toLowerCase(Locale.ROOT);
         if (path.endsWith(".json")) {
             return false;
         }
