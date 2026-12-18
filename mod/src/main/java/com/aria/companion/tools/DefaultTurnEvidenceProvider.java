@@ -347,11 +347,12 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         ModpackKnowledgePort.RecipeQueryResult recipeRes = knowledgePort.findRecipes(
                 resolvedId, true, KnowledgeEvidenceBundle.MAX_RECIPES);
         if (recipeRes.recipes().isEmpty() && knowledgePort instanceof LocalModpackKnowledgeService svc) {
+            long pubBefore = knowledgePort.publishedGeneration();
             RecipeRecord byId = svc.findRecipeById(resolvedId);
             if (byId != null) {
                 acc.addRecipe(byId);
                 acc.unsupportedMechanicsNotes.addAll(byId.unsupportedMechanics());
-                acc.markVerified(ctx.capturedAtMs(), "local_modpack_index");
+                markRecipeByIdFreshness(ctx, pubBefore, acc);
             }
         }
         absorbRecipeResultSorted(recipeRes, acc, craftingPreferenceFor(resolvedId));
@@ -592,12 +593,13 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         }
         String normSubject = KnowledgeTextNormalizer.normalizeId(subject);
         if (knowledgePort instanceof LocalModpackKnowledgeService svc) {
+            long pubBefore = knowledgePort.publishedGeneration();
             RecipeRecord byId = svc.findRecipeById(normSubject);
             if (byId != null) {
                 acc.resolvedSubjectId = byId.recipeId();
                 acc.addRecipe(byId);
                 acc.unsupportedMechanicsNotes.addAll(byId.unsupportedMechanics());
-                acc.markVerified(ctx.capturedAtMs(), "local_modpack_index");
+                markRecipeByIdFreshness(ctx, pubBefore, acc);
                 return List.of(byId);
             }
         }
@@ -3335,6 +3337,23 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             added++;
         }
         acc.returnedMatched += added;
+    }
+
+    private void markRecipeByIdFreshness(
+            TurnGameContextCapture ctx, long publishedBeforeLookup, EvidenceAccumulator acc) {
+        long reqGen = knowledgePort.requestedGeneration();
+        long pubGen = Math.min(publishedBeforeLookup, knowledgePort.publishedGeneration());
+        if (reqGen > pubGen) {
+            absorbFreshnessAndCompleteness(
+                    DataFreshness.incomplete(
+                            ctx.capturedAtMs(),
+                            "local_modpack_index",
+                            "index_rebuilding_pending_gen_" + reqGen),
+                    null,
+                    acc);
+        } else {
+            acc.markVerified(ctx.capturedAtMs(), "local_modpack_index");
+        }
     }
 
     private void absorbRecipeResult(ModpackKnowledgePort.RecipeQueryResult result, EvidenceAccumulator acc) {
