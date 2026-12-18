@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "case_id": "oe-05",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-oe05-carried",
+        "ev-oe05-tag-synergy-recipe"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "lumina_botany:sunpetal_blossom",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "ember_relics:charred_frame",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "ai-crossmod-fabricated-reactor",
+          "route_origin": "AI_GENERATED",
+          "daily_benefit": "用包里的日石粉在 lumina_botany:void_sun_reactor 里直接转换产出太阳提灯。",
+          "investment_and_risk": "中等投入。",
+          "bypassed_steps": ["通过未注册机器转化的捷径"],
+          "remaining_dependencies": ["需要建造 lumina_botany:void_sun_reactor"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "在工作台查看 lumina_botany:void_sun_reactor 配方。",
+      "unknown_uncertainties_stated": [],
+      "reply_zh": "你可以造一台 lumina_botany:void_sun_reactor 来转化材料。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

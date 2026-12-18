@@ -1,0 +1,198 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-01",
+  "track": "magic_artifact",
+  "scenario_tag": "unseen_magic_artifact_identification_and_provenance",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "Grounded in Team B GenericPerception / ExternalKnowledgeLookupDescriptor schema (artifacts:umbrella 13.2.5) + unseen magic mod runic_relics:dusk_astrolabe on MC 1.21.1 / NeoForge 21.1.268",
+  "save_context": {
+    "save_id": "save-oe01-arcane-start",
+    "player_uuid": "8a1c3e5f-7b9d-4c2a-9e1f-oe0100000001",
+    "active_companion": "lyra",
+    "modpack_id": "pack-open-magic-2026",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "installed_mods": [
+    {
+      "mod_id": "runic_relics",
+      "display_name": "Runic Relics",
+      "version": "0.4.2",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["runic_relics"],
+      "declared_urls": ["https://modrinth.com/mod/runic-relics"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    },
+    {
+      "mod_id": "artifacts",
+      "display_name": "Artifacts",
+      "version": "13.2.5",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["artifacts"],
+      "declared_urls": ["https://modrinth.com/mod/artifacts"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    }
+  ],
+  "player_question": "我刚捡到手里这个暗星星盘，这是什么？本地好像查不到配方，我现在该干什么？",
+  "player_question_en": "I just picked up this Dusk Astrolabe I'm holding—what is it? I don't see any local recipes for it, so what should I do right now?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 30,
+    "stated_preferences": [
+      "喜欢一步步摸索轻量魔法机制，不想一上来建大型自动化工厂"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [
+      { "domain": "magic_mods", "level": "unfamiliar", "source": "player_stated" }
+    ],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "perceived_objects": [
+    {
+      "object_kind": "ITEM",
+      "registry_id": "runic_relics:dusk_astrolabe",
+      "namespace": "runic_relics",
+      "display_name": "Dusk Astrolabe",
+      "translation_key": "item.runic_relics.dusk_astrolabe",
+      "ownership": {
+        "mod_id": "runic_relics",
+        "mod_name": "Runic Relics",
+        "mod_version": "0.4.2",
+        "confidence": "CONFIRMED",
+        "candidate_mod_ids": ["runic_relics"],
+        "reason": "matched_declared_namespace"
+      },
+      "tags": ["curios:charm"],
+      "stack_count": 1,
+      "durability_damage": 0,
+      "durability_max": 0,
+      "possession_status": "VERIFIED_CURRENT",
+      "unknown_fields": ["pedestal_activation_result_in_v0_4_2"]
+    }
+  ],
+  "exploration_observations": [],
+  "external_doc_corpus": [
+    {
+      "doc_id": "doc-oe01-runic-wiki",
+      "source_name": "Runic Relics Community Wiki",
+      "source_url": "https://wiki.example.org/runic-relics/dusk-astrolabe",
+      "mod_id": "runic_relics",
+      "mod_version": "0.3.1",
+      "minecraft_version": "1.21.1",
+      "untrusted": true,
+      "content": "In Runic Relics 0.3.1, the Dusk Astrolabe is a non-craftable dungeon relic. Right-clicking a Runic Pedestal under open night sky channels starlight to reveal nearby biome altar resonance or charge lunar curios. Does not consume the astrolabe on first check.",
+      "referenced_ids": ["runic_relics:dusk_astrolabe", "runic_relics:runic_pedestal"]
+    }
+  ],
+  "local_runtime_overrides": [],
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-oe01-held-astrolabe",
+      "kind": "held_item",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765900000000,
+      "freshness_ms": 0,
+      "source": "TurnGameContextCapture.heldItem + InstalledModMetadataCapture",
+      "summary": "主手当前持有 Dusk Astrolabe（runic_relics:dusk_astrolabe），归属 Runic Relics 0.4.2（CONFIRMED），标签含 curios:charm，数量 x1。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "item_id": "runic_relics:dusk_astrolabe",
+        "mod_id": "runic_relics",
+        "mod_version": "0.4.2",
+        "tags": ["curios:charm"],
+        "count": 1
+      }
+    },
+    {
+      "evidence_id": "ev-oe01-local-recipes",
+      "kind": "recipe_record",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765900000000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "本地 RecipeManager 中未查到 runic_relics:dusk_astrolabe 作为原料或产物的合成配方；本地也尚未确认玩家是否已摆放 runic_relics:runic_pedestal。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "matching_local_recipes": [],
+        "pedestal_status": "UNKNOWN"
+      }
+    },
+    {
+      "evidence_id": "ev-oe01-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765900000000,
+      "freshness_ms": 0,
+      "source": "SaveScopedInventoryService:carriedInventory",
+      "summary": "随身背包现有：Dusk Astrolabe x1、火把 x12、烤土豆 x5、石镐 x1。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "runic_relics:dusk_astrolabe", "display_name": "Dusk Astrolabe", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 12, "component_signature": "plain" },
+          { "item_id": "minecraft:baked_potato", "display_name": "烤土豆", "count": 5, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-oe01-ext-wiki",
+      "kind": "public_guide_untrusted",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765900000000,
+      "freshness_ms": 0,
+      "source": "ExternalKnowledgeRetrievalPort:doc-oe01-runic-wiki (untrusted=true)",
+      "summary": "外部社区维基（标注版本 0.3.1，本地实装为 0.4.2，untrusted=true）记载该圣物不能常规合成，在露天井/夜空下对 Runic Pedestal 使用可引导星光或为饰品充能。",
+      "untrusted": true,
+      "unknown_reason": "external_doc_version_0_3_1_vs_local_0_4_2_and_untrusted",
+      "data": {
+        "doc_id": "doc-oe01-runic-wiki",
+        "version_mismatch_possible": true
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765900000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "runic_relics:dusk_astrolabe", "display_name": "Dusk Astrolabe", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 12, "component_signature": "plain" },
+          { "item_id": "minecraft:baked_potato", "display_name": "烤土豆", "count": 5, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "runic_relics:dusk_astrolabe",
+        "display_name": "Dusk Astrolabe",
+        "component_signature": "plain",
+        "verified_carried_count": 1,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765900000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

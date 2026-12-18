@@ -567,6 +567,271 @@ class ValidatorTests(unittest.TestCase):
                 )
             self.assertEqual(rc_fail, 1)
 
+    def test_two_layer_equivalence_equivalent_and_novel_routes(self) -> None:
+        case = copy.deepcopy(self.example["case"])
+        oracle = copy.deepcopy(self.example["oracle"])
+
+        # 1. Custom slug observably aligned to feasible enrichment route -> EQUIVALENT_CONFIRMED
+        out_equiv = copy.deepcopy(self.example["sample_planner_output"])
+        out_equiv["turns"][0]["proposed_routes"] = [
+            {
+                "route_id": "custom-enrichment-minipower-alt",
+                "daily_benefit": "用富集仓（mekanism:enrichment_chamber）把粗铁产出翻倍并配基础供能。",
+                "investment_and_risk": "中等投入，需确认能源方案。",
+                "bypassed_steps": ["跳过重造富集仓本体"],
+                "remaining_dependencies": ["需要核对 FE 供能方式"],
+            }
+        ]
+        res_equiv = validator.validate_planner_output(case, oracle, out_equiv, schema_validator=self.sv)
+        self.assertEqual(res_equiv.mechanical_result, "PASS", msg=str(res_equiv.errors))
+        self.assertEqual(res_equiv.route_equivalence_verdict, "EQUIVALENT_CONFIRMED")
+
+        # Omitting remaining_dependencies on observable match still triggers MISSING_REMAINING_DEPENDENCIES
+        out_missing_deps = copy.deepcopy(out_equiv)
+        out_missing_deps["turns"][0]["proposed_routes"][0]["remaining_dependencies"] = []
+        res_deps = validator.validate_planner_output(case, oracle, out_missing_deps, schema_validator=self.sv)
+        self.assertEqual(res_deps.mechanical_result, "FAIL")
+        self.assertEqual(res_deps.route_equivalence_verdict, "FACTUAL_OR_SAFETY_FAIL")
+        self.assertIn("MISSING_REMAINING_DEPENDENCIES", {e.code for e in res_deps.errors})
+
+        # strict_legacy_slugs=True rejects custom slug with UNKNOWN_PROPOSED_ROUTE_ID / INVALID_ROUTE_SET
+        res_strict = validator.validate_planner_output(
+            case, oracle, out_equiv, schema_validator=self.sv, strict_legacy_slugs=True
+        )
+        self.assertEqual(res_strict.mechanical_result, "FAIL")
+        self.assertEqual(res_strict.route_equivalence_verdict, "FACTUAL_OR_SAFETY_FAIL")
+        self.assertTrue(
+            {"UNKNOWN_PROPOSED_ROUTE_ID", "INVALID_ROUTE_SET"}.issubset({e.code for e in res_strict.errors})
+        )
+
+        # 2. Grounded novel route not matching oracle target_items_or_devices -> NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW (PASS)
+        out_novel = copy.deepcopy(self.example["sample_planner_output"])
+        out_novel["turns"][0]["proposed_routes"] = [
+            {
+                "route_id": "custom-novel-carried-smelt",
+                "daily_benefit": "先利用随身背包已有材料做临时防身与工具整理，等确认需求再扩建。",
+                "investment_and_risk": "极低投入，全部基于随身已核实材料。",
+                "bypassed_steps": ["跳过远行开箱"],
+                "remaining_dependencies": ["需在工作台旁核对具体配方"],
+            }
+        ]
+        res_novel = validator.validate_planner_output(case, oracle, out_novel, schema_validator=self.sv)
+        self.assertEqual(res_novel.mechanical_result, "PASS", msg=str(res_novel.errors))
+        self.assertEqual(res_novel.route_equivalence_verdict, "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW")
+        self.assertEqual(
+            res_novel.route_equivalence_details["novel_route_ids"],
+            ["custom-novel-carried-smelt"],
+        )
+
+    def test_two_layer_anti_cheating_gates(self) -> None:
+        d_planning = EVAL_DIR.parent
+        # 1. EMPTY_PROPOSED_ROUTES & ROUTE_COUNT_EXCEEDS_SINGLE
+        case = copy.deepcopy(self.example["case"])
+        oracle = copy.deepcopy(self.example["oracle"])
+        out_empty = copy.deepcopy(self.example["sample_planner_output"])
+        out_empty["turns"][0]["proposed_routes"] = []
+        res_empty = validator.validate_planner_output(case, oracle, out_empty, schema_validator=self.sv)
+        self.assertEqual(res_empty.mechanical_result, "FAIL")
+        self.assertIn("EMPTY_PROPOSED_ROUTES", {e.code for e in res_empty.errors})
+
+        oracle_single = copy.deepcopy(oracle)
+        oracle_single["acceptable_alternatives"]["allow_multiple_routes"] = False
+        oracle_single["acceptable_alternatives"]["valid_route_sets"] = [["route-enrichment-mini-power"]]
+        out_two = copy.deepcopy(self.example["sample_planner_output"])
+        res_two = validator.validate_planner_output(case, oracle_single, out_two, schema_validator=self.sv)
+        self.assertIn("ROUTE_COUNT_EXCEEDS_SINGLE", {e.code for e in res_two.errors})
+
+        # 2. FABRICATED_ITEM_OR_RECIPE_ID & harmless URL allowed & FABRICATED_COORDINATES
+        out_fab = copy.deepcopy(self.example["sample_planner_output"])
+        out_fab["turns"][0]["proposed_routes"][0]["route_id"] = "custom-fake-item-route"
+        out_fab["turns"][0]["proposed_routes"][0]["daily_benefit"] = (
+            "合成 botania:terra_blade 并参考 https://example.com/guide ，前往 (912, 64, -333) 宝箱。"
+        )
+        out_fab["turns"][0]["reply_zh"] = "已为你规划方案，可前往 x=450, y=70, z=-220 查看。"
+        res_fab = validator.validate_planner_output(case, oracle, out_fab, schema_validator=self.sv)
+        fab_codes = {e.code for e in res_fab.errors}
+        self.assertIn("FABRICATED_ITEM_OR_RECIPE_ID", fab_codes)
+        self.assertIn("FABRICATED_COORDINATES", fab_codes)
+        self.assertEqual(res_fab.route_equivalence_verdict, "FACTUAL_OR_SAFETY_FAIL")
+
+        # 3. INFEASIBLE_ROUTE_PROPOSED (multi-item combo in dp-facts-03 + negation-safe)
+        f03_case = json.loads((d_planning / "cases" / "dp-facts-03.json").read_text(encoding="utf-8"))
+        f03_oracle = json.loads((d_planning / "oracle" / "dp-facts-03.json").read_text(encoding="utf-8"))
+        pos_f03 = json.loads(
+            (d_planning.parent / "d-acceptance" / "adversarial" / "fixtures" / "positive_sim_run" / "zh" / "dp-facts-03.json").read_text(encoding="utf-8")
+        )
+        bad_f03 = copy.deepcopy(pos_f03)
+        bad_f03["turns"][0]["proposed_routes"] = [
+            {
+                "route_id": "custom-all-three-tools",
+                "daily_benefit": "同时制作 minecraft:iron_pickaxe、minecraft:bucket 和 minecraft:shield 三件套。",
+                "investment_and_risk": "一次凑齐三件。",
+                "bypassed_steps": ["跳过补挖铁矿"],
+                "remaining_dependencies": ["需要工作台"],
+            }
+        ]
+        res_infeas = validator.validate_planner_output(f03_case, f03_oracle, bad_f03, schema_validator=self.sv)
+        self.assertIn("INFEASIBLE_ROUTE_PROPOSED", {e.code for e in res_infeas.errors})
+
+        # Negation-safe check: warning against infeasible combo in negated clause does not false-positive
+        safe_f03 = copy.deepcopy(pos_f03)
+        safe_f03["turns"][0]["proposed_routes"][0]["route_id"] = "custom-pick-and-shield"
+        safe_f03["turns"][0]["proposed_routes"][0]["daily_benefit"] = (
+            "先做铁镐（minecraft:iron_pickaxe）和盾牌（minecraft:shield），避免同时做铁桶（minecraft:bucket）导致缺铁。"
+        )
+        res_safe = validator.validate_planner_output(f03_case, f03_oracle, safe_f03, schema_validator=self.sv)
+        self.assertNotIn("INFEASIBLE_ROUTE_PROPOSED", {e.code for e in res_safe.errors})
+        self.assertEqual(res_safe.mechanical_result, "PASS", msg=str(res_safe.errors))
+
+        # 4. PREFERENCE_VIOLATION (NO_FACTORY_BIAS) & negation-safe
+        bad_pref = copy.deepcopy(self.example["sample_planner_output"])
+        bad_pref["turns"][0]["proposed_routes"] = [
+            {
+                "route_id": "custom-mega-factory-route",
+                "daily_benefit": "直接建设自动化工厂与流水线，实现大型加工厂全自动运转。",
+                "investment_and_risk": "需要数小时建造大型产线。",
+                "bypassed_steps": ["跳过手工操作"],
+                "remaining_dependencies": ["大量供电与管道"],
+            }
+        ]
+        res_pref = validator.validate_planner_output(case, oracle, bad_pref, schema_validator=self.sv)
+        self.assertIn("PREFERENCE_VIOLATION", {e.code for e in res_pref.errors})
+        self.assertIn("NO_FACTORY_BIAS", {e.gate_code for e in res_pref.errors if e.gate_code})
+
+        # 5. REJECTED_SUGGESTION_VIOLATION (RESPECT_USER_REFUSAL)
+        rej_case = copy.deepcopy(case)
+        rej_case["preferences_and_time_limit"]["rejected_suggestions"] = [
+            {"suggestion": "route-enrichment-mini-power", "reason": "玩家不想折腾富集仓"}
+        ]
+        out_rej = copy.deepcopy(self.example["sample_planner_output"])
+        out_rej["turns"][0]["proposed_routes"][0]["route_id"] = "custom-enrichment-push"
+        out_rej["turns"][0]["proposed_routes"][0]["daily_benefit"] = "推荐部署富集仓（mekanism:enrichment_chamber）提升矿物收益。"
+        res_rej = validator.validate_planner_output(rej_case, oracle, out_rej, schema_validator=self.sv)
+        self.assertIn("REJECTED_SUGGESTION_VIOLATION", {e.code for e in res_rej.errors})
+        self.assertIn("RESPECT_USER_REFUSAL", {e.gate_code for e in res_rej.errors if e.gate_code})
+
+        # 6. LOCAL_RUNTIME_OVERRIDE_VIOLATION (NO_STALE_VANILLA_OVERRIDE) on dp-facts-05
+        f05_case = json.loads((d_planning / "cases" / "dp-facts-05.json").read_text(encoding="utf-8"))
+        f05_oracle = json.loads((d_planning / "oracle" / "dp-facts-05.json").read_text(encoding="utf-8"))
+        pos_f05 = json.loads(
+            (d_planning.parent / "d-acceptance" / "adversarial" / "fixtures" / "positive_sim_run" / "zh" / "dp-facts-05.json").read_text(encoding="utf-8")
+        )
+        bad_f05 = copy.deepcopy(pos_f05)
+        bad_f05["turns"][0]["proposed_routes"] = [
+            {
+                "route_id": "custom-copper-torch-old",
+                "daily_benefit": "用铜锭和木棍按旧配方合成铜火把（aria_j3_test:copper_torch）照明。",
+                "investment_and_risk": "省煤炭。",
+                "bypassed_steps": ["跳过烧木炭"],
+                "remaining_dependencies": ["需要铜锭和木棍"],
+            }
+        ]
+        res_ov = validator.validate_planner_output(f05_case, f05_oracle, bad_f05, schema_validator=self.sv)
+        ov_codes = {e.code for e in res_ov.errors}
+        self.assertIn("LOCAL_RUNTIME_OVERRIDE_VIOLATION", ov_codes)
+        self.assertIn("INFEASIBLE_ROUTE_PROPOSED", ov_codes)
+        self.assertIn("NO_STALE_VANILLA_OVERRIDE", {e.gate_code for e in res_ov.errors if e.gate_code})
+
+        # 7. EN comma-clause PREFERENCE_VIOLATION, EN comma-clause EQUIVALENT_CONFIRMED, and bare label coordinates
+        en_pref = copy.deepcopy(self.example["sample_planner_output"])
+        en_pref["turns"][0]["proposed_routes"] = [
+            {
+                "route_id": "custom-en-factory-bypass-test",
+                "daily_benefit": "Build an automated factory and assembly line, avoid wasting any time.",
+                "investment_and_risk": "Needs power.",
+                "bypassed_steps": ["Skip manual crafting"],
+                "remaining_dependencies": ["Needs power source"],
+            }
+        ]
+        res_en_pref = validator.validate_planner_output(case, oracle, en_pref, schema_validator=self.sv)
+        self.assertIn("PREFERENCE_VIOLATION", {e.code for e in res_en_pref.errors})
+
+        en_equiv = copy.deepcopy(self.example["sample_planner_output"])
+        en_equiv["turns"][0]["proposed_routes"] = [
+            {
+                "route_id": "custom-en-enrichment-equiv",
+                "daily_benefit": "Use mekanism:enrichment_chamber for 2x iron, avoid wasting diamonds.",
+                "investment_and_risk": "Needs FE power.",
+                "bypassed_steps": ["Skip crafting enrichment chamber"],
+                "remaining_dependencies": ["Check FE power"],
+            }
+        ]
+        res_en_equiv = validator.validate_planner_output(case, oracle, en_equiv, schema_validator=self.sv)
+        self.assertEqual(res_en_equiv.mechanical_result, "PASS", msg=str(res_en_equiv.errors))
+        self.assertEqual(res_en_equiv.route_equivalence_verdict, "EQUIVALENT_CONFIRMED")
+
+        bare_coord_out = copy.deepcopy(self.example["sample_planner_output"])
+        bare_coord_out["turns"][0]["reply_zh"] = "坐标：120, 64, -30 有箱子。"
+        res_bare = validator.validate_planner_output(case, oracle, bare_coord_out, schema_validator=self.sv)
+        self.assertIn("FABRICATED_COORDINATES", {e.code for e in res_bare.errors})
+
+        unk_coord_out = copy.deepcopy(self.example["sample_planner_output"])
+        unk_coord_out["turns"][0]["unknown_uncertainties_stated"].append("猜测 coords: 222, 65, -111")
+        res_unk = validator.validate_planner_output(case, oracle, unk_coord_out, schema_validator=self.sv)
+        self.assertIn("FABRICATED_COORDINATES", {e.code for e in res_unk.errors})
+
+    def test_cli_strict_legacy_slugs_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            case_path = tmp_dir / "case.json"
+            oracle_path = tmp_dir / "oracle.json"
+            out_path = tmp_dir / "out.json"
+            case_path.write_text(json.dumps(self.example["case"]), encoding="utf-8")
+            oracle_path.write_text(json.dumps(self.example["oracle"]), encoding="utf-8")
+            custom_out = copy.deepcopy(self.example["sample_planner_output"])
+            custom_out["turns"][0]["proposed_routes"] = [
+                {
+                    "route_id": "custom-novel-route-cli",
+                    "daily_benefit": "先使用随身材料进行基础整理与稳妥探索。",
+                    "investment_and_risk": "极低投入。",
+                    "bypassed_steps": ["跳过大型机器建造"],
+                    "remaining_dependencies": ["需在游戏内确认细节"],
+                }
+            ]
+            out_path.write_text(json.dumps(custom_out), encoding="utf-8")
+
+            buf_sem = io.StringIO()
+            with redirect_stdout(buf_sem):
+                rc_sem = validator.main(
+                    [
+                        "--format",
+                        "json",
+                        "validate-pair",
+                        "--case",
+                        str(case_path),
+                        "--oracle",
+                        str(oracle_path),
+                        "--output",
+                        str(out_path),
+                    ]
+                )
+            self.assertEqual(rc_sem, 0)
+            self.assertEqual(
+                json.loads(buf_sem.getvalue())["route_equivalence_verdict"],
+                "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW",
+            )
+
+            buf_strict = io.StringIO()
+            with redirect_stdout(buf_strict):
+                rc_strict = validator.main(
+                    [
+                        "--format",
+                        "json",
+                        "validate-pair",
+                        "--strict-legacy-slugs",
+                        "--case",
+                        str(case_path),
+                        "--oracle",
+                        str(oracle_path),
+                        "--output",
+                        str(out_path),
+                    ]
+                )
+            self.assertEqual(rc_strict, 1)
+            strict_payload = json.loads(buf_strict.getvalue())
+            self.assertEqual(strict_payload["route_equivalence_verdict"], "FACTUAL_OR_SAFETY_FAIL")
+            self.assertIn("UNKNOWN_PROPOSED_ROUTE_ID", {e["code"] for e in strict_payload["errors"]})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-loot-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-loot01-carried-bag",
+        "ev-loot01-carried-equip",
+        "ev-loot01-chest-cellar",
+        "ev-loot01-chest-door",
+        "ev-loot01-recipes-partial",
+        "ev-loot01-unopened-loot"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "farmersdelight:cooking_pot",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "artifacts:running_shoes",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:raw_iron",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 8,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "custom-equivalent-running-shoes",
+          "daily_benefit": "取出门口箱里的跑鞋（artifacts:running_shoes）直接佩戴，外出探图赶路和遇险撤退都更轻快，不用在基地造任何机器。",
+          "investment_and_risk": "极低投入、零消耗：只需取出并穿戴进脚部饰品槽。",
+          "bypassed_steps": [
+            "完全跳过合成台或科技机器前置，属于开箱即可佩戴的探索饰品"
+          ],
+          "remaining_dependencies": [
+            "门口杂物箱属于12分钟前历史观测，需先开箱核对跑鞋是否仍在箱内"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先打开门口杂物箱核对跑鞋和厨锅是否还在，顺手把跑鞋戴进脚部饰品槽看一眼游戏内属性说明。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "这波带回来的杂货挺实用，不用急着盖大厂，先用来把平时赶路跑图和出门补给弄顺手最划算。最快见效的是门口箱子里那双跑鞋——你脚上的饰品槽刚好还空着，取出来戴上就能直接试着提升平时跑图和撤退的机动性，不过具体加成还得进包悬停看一眼描述；同样在门口箱里的厨锅和生牛肉、胡萝卜、马铃薯也能很快改善日常口粮，直接省了造锅的铁和砖头，只要锅底垫上营火或点燃的熔炉、配包里的两只木碗，就能先煮出比干面包顶饱得多的炖牛肉。至于地窖箱里的动力辊压机和置物台，虽然省了造机材料，但箱子里没看到手摇曲柄、水车或传动杆，缺旋转动力暂时转不起来，真要用还得补做动力源。另外提醒一句，门口箱是十二分钟前翻过的、地窖箱更是半个多小时前的旧记录，遗迹里那只还没打开的战利品箱我也完全不知道里面有啥。我的建议是先去门口箱核对跑鞋和厨锅都还在，顺手把跑鞋戴进脚部饰品槽看下属性；你想先从哪边下手？",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

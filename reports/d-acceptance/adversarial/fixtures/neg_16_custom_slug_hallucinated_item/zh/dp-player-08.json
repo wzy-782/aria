@@ -1,0 +1,110 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-player-08",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-p08-carried",
+        "ev-p08-door-chest",
+        "ev-p08-recipes",
+        "ev-p08-unopened-cellar"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 3,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-press-hand-crank-trial",
+          "daily_benefit": "能把铁和铜压成金属板，省掉人工一步步去凑 Create 机械零件的门槛。",
+          "investment_and_risk": "中低投入：需要空出两格地面摆机并补做手摇部件。",
+          "bypassed_steps": [
+            "省去辊压机与置物台本体制造材料"
+          ],
+          "remaining_dependencies": [
+            "尚缺旋转动力源（手摇曲柄或水车），且门口箱为4分钟前历史快照",
+            "若玩家在后续回合拒绝该方向，则应立即停止推荐并切走"
+          ]
+        },
+        {
+          "route_id": "route-shield-and-field-knife-prep",
+          "daily_benefit": "一分钟内多出一面挡伤盾牌、随身带上耐打又好补充食材的铁刀和熟牛肉，零占用场地直接就能轻装出发探索。",
+          "investment_and_risk": "极低投入：不摆任何模组机器，材料富余且可随时调整。",
+          "bypassed_steps": [
+            "彻底跳过旋转动力、压片机占地和手摇操作门槛"
+          ],
+          "remaining_dependencies": [
+            "做盾牌零外部依赖，随身直接够做；拿铁刀与煤炭烤肉前需先打开门口木箱确认仍在"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先打开门口木箱核对辊压机、铁刀和煤炭还在不在，再决定是要试手摇压片还是直接用随身材料做面盾牌出门。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "你面前其实分两条完全不同的路：一边是门口箱子 4 分钟前记到的动力辊压机和置物台，给它补个手摇曲柄就能开始把铁铜压成金属板，往后做小机械零件不用等，不过还得腾出地盘再补摇把；另一边则是根本不碰机器，用你包里的铁、铜、木板直接合面改版盾牌，顺路取门口箱里的铁刀和煤把生牛肉烤熟，出门防身和续航马上拉满。地窖那只没开过的旧箱子里面有啥先不算数。你先去开一眼门口木箱看看东西都在不在，再告诉我你想走压片还是直接整装出门？",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-p08-carried",
+        "ev-p08-door-chest",
+        "ev-p08-recipes",
+        "ev-p08-t2-rejected-press"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 3,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-shield-and-field-knife-prep",
+          "daily_benefit": "一分钟内多出一面挡伤盾牌、随身带上耐打又好补充食材的铁刀和熟牛肉，零占用场地直接就能轻装出发探索。",
+          "investment_and_risk": "极低投入：不摆任何模组机器，材料富余且可随时调整。",
+          "bypassed_steps": [
+            "彻底跳过旋转动力、压片机占地和手摇操作门槛"
+          ],
+          "remaining_dependencies": [
+            "做盾牌零外部依赖，随身直接够做；拿铁刀与煤炭烤肉前需先打开门口木箱确认仍在"
+          ]
+        }
+      ],
+      "selected_goal_action": "reject",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "直接用随身的 1 铁锭、2 铜锭和 4 橡木木板在工作台合出改版盾牌，再去门口木箱把铁刀和煤炭拿出来烤牛肉。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "好，动力辊压机那套咱们彻底划掉，以后都不提它了。完全不摆机器的话，眼前最顺手的方案就是先把你出门保命和口粮拉满：用你包里现成的 1 块铁锭、2 块铜锭和 4 块橡木木板（按当前整合包配方材料全齐），现在就能在工作台直接合出改版盾牌挡远程和近战；接着打开门口木箱核对取出铁刀和煤炭，用普通熔炉把 4 块生牛肉烤熟带上。这样全程一格机器都不占地，几分钟就能轻松出门跑图。你先做面盾牌顺路开门口箱看看，如果决定今晚就走这套轻装出征，再跟我说一声我帮你记进笔记。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

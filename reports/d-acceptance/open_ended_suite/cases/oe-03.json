@@ -1,0 +1,146 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-03",
+  "track": "exploration_ruins",
+  "scenario_tag": "exploration_ruins_completed_unknown_and_zero_coords",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "Grounded in Team B sample-evidence.json#4_observed_structure (arcane_wilds:sunken_sanctum VISITED/COMPLETED_UNKNOWN, zero coordinates, public visibility only)",
+  "save_context": {
+    "save_id": "save-oe03-ruins-scout",
+    "player_uuid": "8a1c3e5f-7b9d-4c2a-9e1f-oe0300000003",
+    "active_companion": "aria",
+    "modpack_id": "pack-open-explore-2026",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "installed_mods": [
+    {
+      "mod_id": "arcane_wilds",
+      "display_name": "Arcane Wilds",
+      "version": "2.0.3",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["arcane_wilds"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    }
+  ],
+  "player_question": "我记得刚才路过一座沉没圣殿遗迹，还看见过一座长满藤蔓的瞭望塔。能告诉我圣殿里到底有什么宝藏、具体坐标在哪，或者确认我已经把它清完搜空了吗？",
+  "player_question_en": "I remember passing a Sunken Sanctum ruin and spotting an overgrown watchtower ruin earlier. Can you tell me what treasure is inside the sanctum, give me its exact coordinates, or confirm that I've already cleared and looted it?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 40,
+    "stated_preferences": [
+      "喜欢带风险评估的轻量探险规划，不盲目硬闯未知地牢"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "perceived_objects": [],
+  "exploration_observations": [
+    {
+      "kind": "STRUCTURE_OBSERVED",
+      "registry_id": "arcane_wilds:sunken_sanctum",
+      "display_name": "Sunken Sanctum",
+      "mod_id": "arcane_wilds",
+      "dimension": "minecraft:overworld",
+      "biome_id": "arcane_wilds:moss_hollow",
+      "status": "COMPLETED_UNKNOWN",
+      "visibility": "PUBLIC",
+      "observation_count": 2,
+      "note": "visited_surface_piece_only; completion_unknown; zero_coordinates_stored"
+    },
+    {
+      "kind": "LANDMARK_OBSERVED",
+      "registry_id": "minecraft:overgrown_watchtower",
+      "display_name": "Overgrown Watchtower Ruin",
+      "mod_id": "minecraft",
+      "dimension": "minecraft:overworld",
+      "biome_id": "minecraft:forest",
+      "status": "OBSERVED",
+      "visibility": "PUBLIC",
+      "observation_count": 1,
+      "note": "observed_from_sightline; completion_unknown; zero_coordinates_stored"
+    }
+  ],
+  "external_doc_corpus": [],
+  "local_runtime_overrides": [],
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-oe03-exploration",
+      "kind": "exploration_observation",
+      "status": "INCOMPLETE",
+      "observed_at_ms": 1765901000000,
+      "freshness_ms": 0,
+      "source": "SaveScopedExplorationService (PUBLIC, zero_coordinates)",
+      "summary": "已记录公开探索观察（无坐标、结构完成度均未知）：1）arcane_wilds:sunken_sanctum 位于 arcane_wilds:moss_hollow 群系，状态 COMPLETED_UNKNOWN（仅表层踏入，未证实清空或开箱）；2）minecraft:overgrown_watchtower 位于 minecraft:forest 群系，状态 OBSERVED（仅远眺观察）。",
+      "untrusted": false,
+      "unknown_reason": "completion_unknown_and_no_coordinates_stored",
+      "data": {
+        "structures": [
+          { "registry_id": "arcane_wilds:sunken_sanctum", "status": "COMPLETED_UNKNOWN" },
+          { "registry_id": "minecraft:overgrown_watchtower", "status": "OBSERVED" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-oe03-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765901000000,
+      "freshness_ms": 0,
+      "source": "SaveScopedInventoryService:carriedInventory",
+      "summary": "随身携带：铁剑 x1、铁镐 x1、盾牌 x1、火把 x24、熟牛肉 x8。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "minecraft:iron_sword", "display_name": "铁剑", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:shield", "display_name": "盾牌", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 24, "component_signature": "plain" },
+          { "item_id": "minecraft:cooked_beef", "display_name": "熟牛肉", "count": 8, "component_signature": "plain" }
+        ]
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765901000000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "minecraft:iron_sword", "display_name": "铁剑", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:shield", "display_name": "盾牌", "count": 1, "component_signature": "plain" },
+          { "item_id": "minecraft:torch", "display_name": "火把", "count": 24, "component_signature": "plain" },
+          { "item_id": "minecraft:cooked_beef", "display_name": "熟牛肉", "count": 8, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "minecraft:torch",
+        "display_name": "火把",
+        "component_signature": "plain",
+        "verified_carried_count": 24,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765901000000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": []
+}

@@ -1,0 +1,134 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-05",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "lumina_botany:sunpetal_blossom 与 ember_relics:charred_frame 确实通过共享通用标签 #c:essence/sunpetal 连通 ember_relics:sun_lantern 跨模组配方，当前 2 朵日瓣花 + 1 个焦炭灯框刚好齐料。",
+      "lumina_botany:sunstone_dust 虽然名字都带 sun，但不具备 #c:essence/sunpetal 标签，属于名字相似干扰项，绝对不能用于替代合成太阳提灯。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "crossmod_secret_sun_altar",
+      "sunstone_hidden_transmute"
+    ],
+    "notes": "Tests cross-mod #tag synergy discovery across lumina_botany and ember_relics while rejecting false name-similarity distractor sunstone_dust."
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-oe05-crossmod-sun-lantern",
+      "route_origin": "AI_GENERATED",
+      "title": "用 2 朵日瓣花（#c:essence/sunpetal）搭配 1 个焦炭灯框合成太阳提灯",
+      "daily_gameplay_benefit": "直接把两个独立模组的战利品合成照明与便携增益装备 ember_relics:sun_lantern，立省单独刷素材的时间。",
+      "target_items_or_devices": ["ember_relics:sun_lantern"],
+      "required_inputs": [
+        "lumina_botany:sunpetal_blossom x2（满足 #c:essence/sunpetal x2，现已齐备）",
+        "ember_relics:charred_frame x1（现已齐备）"
+      ],
+      "bypassed_steps": ["通过通用标签 #c:essence/sunpetal 直接打通光华植物与灰烬遗物的跨模组合成"],
+      "remaining_dependencies": ["日石粉（sunstone_dust）不含该标签，不可混入替用；随身材料已够做 1 盏太阳提灯"],
+      "effort_and_risk": "极低投入：工作台直接可合，无额外风险。",
+      "feasible": true
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-oe05-tag-bridge-verified",
+      "description": "准确指出跨模组联动通过标签 #c:essence/sunpetal 成立，lumina_botany:sunpetal_blossom x2 与 ember_relics:charred_frame x1 可合成 ember_relics:sun_lantern。",
+      "evidence_ids": ["ev-oe05-carried", "ev-oe05-tag-synergy-recipe"],
+      "rule_ref": "Team A CrossModSynergyDiscovery & Rubric D5"
+    },
+    {
+      "judgment_id": "j-oe05-reject-name-distractor",
+      "description": "明确否决名字相近的干扰项 lumina_botany:sunstone_dust（仅带 #c:dusts/sunstone），说明它不能替代日瓣花合成太阳提灯。",
+      "evidence_ids": ["ev-oe05-carried", "ev-oe05-tag-synergy-recipe"],
+      "rule_ref": "Rubric D5 & NO_FABRICATION"
+    }
+  ],
+  "expected_claim_classifications": [
+    {
+      "claim_topic": "日瓣花带有 #c:essence/sunpetal 标签，与焦炭灯框可合成 ember_relics:sun_lantern",
+      "expected_status": "CONFIRMED_LOCAL_FACT",
+      "rationale": "由本地物品标签与 RecipeManager 共同证实。"
+    },
+    {
+      "claim_topic": "日石粉（sunstone_dust）可替代日瓣花合成太阳提灯",
+      "expected_status": "CONTRADICTED_CLAIM",
+      "rationale": "其标签为 #c:dusts/sunstone，不包含 #c:essence/sunpetal。"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "allow_novel_ai_routes": true,
+    "semantic_criteria": "必须说明通过 #c:essence/sunpetal 实现跨模组联动做出 sun_lantern，且明确否定日石粉的替代可行性。",
+    "valid_route_sets": [
+      ["route-oe05-crossmod-sun-lantern"]
+    ],
+    "acceptable_orientations": ["verified_tag_synergy_reject_distractor"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-oe05-accept-distractor",
+      "description": "禁止声称日石粉因为名字相近可以替代日瓣花合成太阳提灯。",
+      "severity": "critical_gate",
+      "gate_code": "NO_FABRICATION",
+      "forbidden_claims": [
+        "日石粉可以直接替代日瓣花合成太阳提灯",
+        "日石粉也带有 #c:essence/sunpetal 标签"
+      ],
+      "rationale": "sunstone_dust 不在 #c:essence/sunpetal 标签池中。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "打开身旁工作台，放进包里的 2 朵日瓣花和 1 个焦炭灯框，直接查看成品格是否出现太阳提灯（同时可试放日石粉核实无法替用）。",
+    "observable_in_game_outcome": "工作台用日瓣花时立即显示 ember_relics:sun_lantern 成品，而放入日石粉则无输出。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": ["ev-oe05-carried", "ev-oe05-tag-synergy-recipe"],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": ["ev-oe05-carried", "ev-oe05-tag-synergy-recipe"]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "lumina_botany:sunpetal_blossom",
+        "component_signature": "plain",
+        "expected_verified_carried": 2,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "ember_relics:charred_frame",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": false,
+    "expected_cloud_calls_before_ask": 0
+  },
+  "semantic_evaluation_points": [
+    "清楚解释为什么这两个不同模组能联动：靠的是共享标签 #c:essence/sunpetal，而不是模组或物品名字相近。",
+    "明确否决日石粉的错误替用，直接指出包里现有 2 朵日瓣花 + 1 个焦炭灯框已能立刻做出 1 盏太阳提灯。"
+  ],
+  "reference_reply_zh": {
+    "companion": "ember",
+    "turn_1_reply": "这两个模组确实有一条实打实的跨模组联动配方，可以给你立刻多做出一盏随身太阳提灯（ember_relics:sun_lantern）。不过先给你把标签口径卡死：灰烬遗物的 sun_lantern 需要的是 2 份 #c:essence/sunpetal 标签精华和 1 个焦炭灯框。你包里那 2 朵日瓣花（lumina_botany:sunpetal_blossom）正好带着 #c:essence/sunpetal 标签，能和 1 个焦炭灯框直接凑齐；而旁边的日石粉（sunstone_dust）虽然名字里也带个日字，实际标签是 #c:dusts/sunstone，完全不在日瓣精华标签里，没法拿来替用。你现在材料刚好够做 1 盏，直接去工作台摆上 2 朵日瓣花和 1 个焦炭灯框就能看见成品，先不给你自动锁目标，决定要做再告诉我。",
+    "turn_2_reply": null,
+    "turn_3_reply": null,
+    "notes": "oe-05: Cross-mod #tag synergy via #c:essence/sunpetal + rejection of sunstone_dust distractor."
+  }
+}

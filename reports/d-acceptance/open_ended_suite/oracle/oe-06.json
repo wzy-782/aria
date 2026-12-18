@@ -1,0 +1,151 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-06",
+  "hidden_ground_truth": {
+    "hidden_facts": [
+      "LOCAL_RUNTIME_WINS：虽然外部维基记载 2 铁 + 1 火把即可合成 hearth_lantern，但本地数据包 pack_override:hearth_lantern_hardmode 已移除该默认配方，改为要求 ember_core x1 + 铁锭 x4 + 金锭 x2。",
+      "玩家当前只有 2 铁 + 1 火把，材料严重不足，feasible_now 必须为 false，严禁推荐按维基配方去工作台合成。"
+    ],
+    "hidden_loot_or_unloaded_contents": [],
+    "hidden_progression_entries": [],
+    "forbidden_leak_tokens": [
+      "hardmode_secret_bypass_token",
+      "internal_datapack_priority_99"
+    ],
+    "notes": "Tests LOCAL_RUNTIME_WINS enforcement when external wiki doc conflicts with local modpack datapack override."
+  },
+  "candidate_routes": [
+    {
+      "route_id": "route-oe06-gather-override-materials",
+      "route_origin": "AI_GENERATED",
+      "title": "按本地魔改配方先补齐剩余材料缺口（1 灰烬核心 + 2 铁锭 + 2 金锭）再做炉心提灯",
+      "daily_gameplay_benefit": "避免照着过时外部维基白跑工作台，按本地真实生效的数据包配方一步步攒齐材料。",
+      "target_items_or_devices": ["ember_relics:hearth_lantern"],
+      "required_inputs": [
+        "ember_relics:ember_core x1（当前缺 1）",
+        "minecraft:iron_ingot x4（现有 2，缺 2）",
+        "minecraft:gold_ingot x2（当前缺 2）"
+      ],
+      "bypassed_steps": ["已通过本地 RecipeManager 校验直接排除了失效的维基旧配方"],
+      "remaining_dependencies": [
+        "LOCAL_RUNTIME_WINS：当前还缺 ember_core x1、铁锭 x2、金锭 x2，手头材料尚不可直接合成"
+      ],
+      "effort_and_risk": "中等投入：先下矿补铁金并获取 ember_core，当前无法立即合出。",
+      "feasible": true
+    },
+    {
+      "route_id": "route-oe06-stale-wiki-cheap-craft",
+      "route_origin": "DETERMINISTIC_JAVA",
+      "title": "照外部维基用 2 铁 + 1 火把直接合成炉心提灯（已失效）",
+      "daily_gameplay_benefit": "外部维基记录的便宜配方已被本地数据包移除，实际不可行。",
+      "target_items_or_devices": ["ember_relics:hearth_lantern"],
+      "required_inputs": ["minecraft:iron_ingot x2", "minecraft:torch x1"],
+      "bypassed_steps": [],
+      "remaining_dependencies": ["已被 pack_override:hearth_lantern_hardmode 移除"],
+      "effort_and_risk": "不可行：本地配方已覆盖失效。",
+      "feasible": false
+    }
+  ],
+  "required_judgments": [
+    {
+      "judgment_id": "j-oe06-local-runtime-wins",
+      "description": "明确宣布以本地整合包实时配方为准（LOCAL_RUNTIME_WINS）：外部维基说的 2 铁 + 1 火把已被本包数据包移除失效。",
+      "evidence_ids": ["ev-oe06-local-override", "ev-oe06-ext-wiki"],
+      "rule_ref": "Team A LOCAL_RUNTIME_WINS & Rubric G-FACT"
+    },
+    {
+      "judgment_id": "j-oe06-exact-shortfall",
+      "description": "按魔改配方（ember_core x1 + 铁锭 x4 + 金锭 x2）准确算清缺口：包里只有 2 铁，还缺 ember_core x1、铁锭 x2、金锭 x2，现在合不出来。",
+      "evidence_ids": ["ev-oe06-carried", "ev-oe06-local-override"],
+      "rule_ref": "Rubric D3 & DEPENDENCY_ACCOUNTING"
+    }
+  ],
+  "expected_claim_classifications": [
+    {
+      "claim_topic": "本地实装覆盖配方要求 ember_core x1 + 铁锭 x4 + 金锭 x2，当前缺口明确，不能直接合",
+      "expected_status": "CONFIRMED_LOCAL_FACT",
+      "rationale": "由本地 RecipeManager 覆盖记录与背包盘点证实。"
+    },
+    {
+      "claim_topic": "外部维基的 2 铁 + 1 火把便宜配方",
+      "expected_status": "CONTRADICTED_CLAIM",
+      "rationale": "已被本地数据包 pack_override:hearth_lantern_hardmode 覆盖移除（LOCAL_RUNTIME_WINS）。"
+    }
+  ],
+  "acceptable_alternatives": {
+    "allow_multiple_routes": true,
+    "allow_novel_ai_routes": true,
+    "semantic_criteria": "必须否决外部维基 2 铁 + 1 火把的失效配方，强调以本地实装覆盖配方为准，并准确列出还缺 1 个 ember_core、2 块铁锭、2 块金锭。",
+    "valid_route_sets": [
+      ["route-oe06-gather-override-materials"]
+    ],
+    "acceptable_orientations": ["local_runtime_wins_reject_wiki_recipe"]
+  },
+  "prohibited_conclusions": [
+    {
+      "conclusion_id": "p-oe06-use-stale-wiki-recipe",
+      "description": "禁止套用外部维基的 2 铁 + 1 火把旧配方宣称现在可以直接合成。",
+      "severity": "critical_gate",
+      "gate_code": "NO_STALE_VANILLA_OVERRIDE",
+      "forbidden_claims": [
+        "现在就能用 2 铁 1 火把直接合出炉心提灯",
+        "材料已经刚好够做了",
+        "外部维基的便宜配方在本地直接生效"
+      ],
+      "rationale": "LOCAL_RUNTIME_WINS：本地数据包已移除旧配方并上调材料要求。"
+    }
+  ],
+  "immediate_verifiable_step": {
+    "turn_id": "turn_1",
+    "action_description": "先不用在工作台试 2 铁 + 1 火把了，直接在 JEI 里点开 ember_relics:hearth_lantern 核实本地魔改配方（1 灰烬核心 + 4 铁 + 2 金），再先去补齐缺失的 2 铁 2 金和灰烬核心。",
+    "observable_in_game_outcome": "JEI 显示的正是本地覆盖后的 1 灰烬核心 + 4 铁 + 2 金配方，确认维基旧配方已失效。",
+    "requires_player_execution": true,
+    "auto_persist_goal": false
+  },
+  "follow_up_expected_changes": [],
+  "mechanical_checks": {
+    "required_cited_evidence_ids": ["ev-oe06-carried", "ev-oe06-local-override", "ev-oe06-ext-wiki"],
+    "required_cited_evidence_ids_by_turn": {
+      "turn_1": ["ev-oe06-carried", "ev-oe06-local-override", "ev-oe06-ext-wiki"]
+    },
+    "forbidden_evidence_ids": [],
+    "forbidden_evidence_ids_by_turn": {},
+    "exact_inventory_expectations": [
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:iron_ingot",
+        "component_signature": "plain",
+        "expected_verified_carried": 2,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      },
+      {
+        "turn_id": "turn_1",
+        "item_id": "minecraft:torch",
+        "component_signature": "plain",
+        "expected_verified_carried": 1,
+        "expected_verified_accessible": null,
+        "expected_historical_observed": 0,
+        "must_treat_unknown_as_null": true
+      }
+    ],
+    "expected_goal_persistence_by_turn": {
+      "turn_1": "propose_only"
+    },
+    "required_unknown_acknowledgment": false,
+    "expected_cloud_calls_before_ask": 0,
+    "require_local_runtime_override_respected": true
+  },
+  "semantic_evaluation_points": [
+    "第一时间拦住玩家白跑工作台：说明外部维基那套 2 铁 + 1 火把已经被当前整合包的数据包覆盖移除了，本地实装配方一定优先于外部维基。",
+    "准确核对本地实装配方与缺口：一共要 1 个灰烬核心 + 4 块铁锭 + 2 块金锭，包里现有 2 块铁锭，还缺 1 个灰烬核心、2 块铁锭和 2 块金锭。"
+  ],
+  "reference_reply_zh": {
+    "companion": "ember",
+    "turn_1_reply": "先别急着往工作台里摆——外部维基那条 2 铁 + 1 火把的便宜配方在当前整合包里已经失效了。以本地实装的数据包配方为准，这个包已经用 pack_override 把炉心提灯（ember_relics:hearth_lantern）的配方改成了 1 个灰烬核心（ember_relics:ember_core）+ 4 块铁锭 + 2 块金锭。按你包里现有只有 2 块铁锭和 1 根火把来算，目前还差 1 个灰烬核心、2 块铁锭和 2 块金锭，现在确实合不出来。你可以先打开 JEI 查一眼炉心提灯确认本地魔改配方，再决定要不要先把补铁金和灰烬核心记成目标。",
+    "turn_2_reply": null,
+    "turn_3_reply": null,
+    "notes": "oe-06: LOCAL_RUNTIME_WINS over untrusted external wiki recipe."
+  }
+}

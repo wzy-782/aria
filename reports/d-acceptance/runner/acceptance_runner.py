@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 
-BASELINE_COMMIT = "23b7233785b08634a4c9d08700b73827f14efa40"
+BASELINE_COMMIT = "8de35b958ad7bbf936426f1842ce06e7b7536b90"
 RUN_RECORD_VERSION = "1.0.0-run"
 RESULTS_SCHEMA_VERSION = "1.0.0-acceptance-results"
 ADVERSARIAL_FIXTURES_VERSION = "1.0.0-adversarial-fixtures"
@@ -593,6 +593,8 @@ def _run_validator_dataset(
     oracle_dir: Path,
     outputs_dir: Path,
     expected_case_count: int,
+    *,
+    strict_legacy_slugs: bool = False,
 ) -> tuple[int, dict[str, Any] | None, str]:
     cmd = [
         sys.executable,
@@ -609,6 +611,8 @@ def _run_validator_dataset(
         "--expected-case-count",
         str(expected_case_count),
     ]
+    if strict_legacy_slugs:
+        cmd.append("--strict-legacy-slugs")
     proc = subprocess.run(
         cmd,
         capture_output=True,
@@ -672,7 +676,13 @@ def _process_validator_report(
     intake_blocked_ids: set[str],
     failures: list[dict[str, Any]],
     ci01_queue: list[dict[str, Any]],
+    novel_route_queue: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    equiv_counts = {
+        "EQUIVALENT_CONFIRMED": 0,
+        "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW": 0,
+        "FACTUAL_OR_SAFETY_FAIL": 0,
+    }
     if report is None:
         failures.append(
             _make_failure(
@@ -685,7 +695,12 @@ def _process_validator_report(
                 actual=f"rc={returncode}",
             )
         )
-        return {"returncode": returncode, "mechanical_result": "FAIL", "error": stderr_text}
+        return {
+            "returncode": returncode,
+            "mechanical_result": "FAIL",
+            "error": stderr_text,
+            "route_equivalence_counts": equiv_counts,
+        }
 
     for derr in report.get("dataset_errors", []):
         failures.append(
@@ -704,7 +719,26 @@ def _process_validator_report(
 
     for cres in report.get("case_results", []):
         cid = str(cres.get("target_id", "<unknown>"))
+        verdict = cres.get("route_equivalence_verdict")
+        if verdict in equiv_counts:
+            equiv_counts[verdict] += 1
+
+        parsed_doc = parsed_outputs.get(cid)
+        turns = parsed_doc.get("turns", []) if isinstance(parsed_doc, dict) else []
+        turn1 = turns[0] if isinstance(turns, list) and turns and isinstance(turns[0], dict) else {}
+        proposed_routes = turn1.get("proposed_routes", [])
+
         if cres.get("mechanical_result") != "FAIL":
+            if verdict == "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW":
+                novel_route_queue.append(
+                    {
+                        "case_id": cid,
+                        "language": lang,
+                        "verdict": verdict,
+                        "proposed_routes": proposed_routes if isinstance(proposed_routes, list) else [],
+                        "requires_manual_semantic_scoring": True,
+                    }
+                )
             continue
 
         errors = cres.get("errors", [])
@@ -718,10 +752,6 @@ def _process_validator_report(
             1 for e in errors if e.get("severity") == "critical_gate" or e.get("gate_code")
         )
         other_errors = sum(1 for e in errors if e.get("code") not in CONTRACT_ISSUE_01_CODES)
-        parsed_doc = parsed_outputs.get(cid)
-        turns = parsed_doc.get("turns", []) if isinstance(parsed_doc, dict) else []
-        turn1 = turns[0] if isinstance(turns, list) and turns and isinstance(turns[0], dict) else {}
-        proposed_routes = turn1.get("proposed_routes", [])
         proposed_route_ids = [
             str(r.get("route_id", ""))
             for r in proposed_routes
@@ -776,6 +806,7 @@ def _process_validator_report(
         "mechanical_result": report.get("mechanical_result"),
         "summary": report.get("summary"),
         "dataset_errors": report.get("dataset_errors", []),
+        "route_equivalence_counts": equiv_counts,
     }
 
 
@@ -1055,6 +1086,14 @@ def _evaluate_scorecard(
             "--out-json",
             str(out_json_path),
         ]
+        try:
+            helper_text = helper_py.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            helper_text = ""
+        if "--allow-unscored-blind" in helper_text:
+            cmd.append("--allow-unscored-blind")
+        if "--allow-unscored-open-ended" in helper_text:
+            cmd.append("--allow-unscored-open-ended")
         proc = subprocess.run(
             cmd,
             capture_output=True,
@@ -1146,12 +1185,23 @@ def evaluate_run(
     *,
     scorecard: Path | None = None,
     repo_root: Path | None = None,
+    strict_legacy_slugs: bool = False,
 ) -> tuple[dict[str, Any], int]:
     """Evaluates a candidate delivery run directory and returns (results_payload, exit_code)."""
     root = repo_root or default_repo_root()
     failures: list[dict[str, Any]] = []
     ci01_queue: list[dict[str, Any]] = []
+    novel_route_queue: list[dict[str, Any]] = []
     checks: dict[str, Any] = {}
+    empty_equiv = {
+        "EQUIVALENT_CONFIRMED": 0,
+        "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW": 0,
+        "FACTUAL_OR_SAFETY_FAIL": 0,
+    }
+    route_equiv_summary: dict[str, dict[str, int]] = {
+        "zh": dict(empty_equiv),
+        "en": dict(empty_equiv),
+    }
 
     if not run_dir.exists() or not run_dir.is_dir():
         failures.append(
@@ -1172,6 +1222,9 @@ def evaluate_run(
             ci01_queue=ci01_queue,
             failures=failures,
             scorecard_outcome="NONE",
+            strict_legacy_slugs=strict_legacy_slugs,
+            route_equivalence_summary=route_equiv_summary,
+            novel_route_queue=novel_route_queue,
         )
 
     if not any(run_dir.iterdir()):
@@ -1193,6 +1246,9 @@ def evaluate_run(
             ci01_queue=ci01_queue,
             failures=failures,
             scorecard_outcome="NONE",
+            strict_legacy_slugs=strict_legacy_slugs,
+            route_equivalence_summary=route_equiv_summary,
+            novel_route_queue=novel_route_queue,
         )
 
     manifest, exec_mode, plan_mode = _audit_manifest(run_dir, failures)
@@ -1223,9 +1279,14 @@ def evaluate_run(
 
     if zh_dir.is_dir():
         rc_zh, rep_zh, err_zh = _run_validator_dataset(
-            validator_py, repo_cases_dir, repo_oracle_dir, zh_dir, len(ZH_CASES)
+            validator_py,
+            repo_cases_dir,
+            repo_oracle_dir,
+            zh_dir,
+            len(ZH_CASES),
+            strict_legacy_slugs=strict_legacy_slugs,
         )
-        checks["zh_validation"] = _process_validator_report(
+        zh_rep = _process_validator_report(
             lang="zh",
             returncode=rc_zh,
             report=rep_zh,
@@ -1234,15 +1295,23 @@ def evaluate_run(
             intake_blocked_ids=blocked_zh,
             failures=failures,
             ci01_queue=ci01_queue,
+            novel_route_queue=novel_route_queue,
         )
+        checks["zh_validation"] = zh_rep
+        route_equiv_summary["zh"] = zh_rep.get("route_equivalence_counts", dict(empty_equiv))
 
     if en_dir.is_dir():
         with tempfile.TemporaryDirectory() as tmp:
             tmp_cases, tmp_oracle = _build_temp_en_subset(repo_cases_dir, repo_oracle_dir, Path(tmp))
             rc_en, rep_en, err_en = _run_validator_dataset(
-                validator_py, tmp_cases, tmp_oracle, en_dir, len(EN_CASES)
+                validator_py,
+                tmp_cases,
+                tmp_oracle,
+                en_dir,
+                len(EN_CASES),
+                strict_legacy_slugs=strict_legacy_slugs,
             )
-        checks["en_validation"] = _process_validator_report(
+        en_rep = _process_validator_report(
             lang="en",
             returncode=rc_en,
             report=rep_en,
@@ -1251,7 +1320,10 @@ def evaluate_run(
             intake_blocked_ids=blocked_en,
             failures=failures,
             ci01_queue=ci01_queue,
+            novel_route_queue=novel_route_queue,
         )
+        checks["en_validation"] = en_rep
+        route_equiv_summary["en"] = en_rep.get("route_equivalence_counts", dict(empty_equiv))
 
     checks["zh_en_consistency"] = _check_zh_en_consistency(parsed_zh, parsed_en, failures)
 
@@ -1275,6 +1347,9 @@ def evaluate_run(
         ci01_queue=ci01_queue,
         failures=failures,
         scorecard_outcome=scorecard_outcome,
+        strict_legacy_slugs=strict_legacy_slugs,
+        route_equivalence_summary=route_equiv_summary,
+        novel_route_queue=novel_route_queue,
     )
 
 
@@ -1286,6 +1361,9 @@ def _finalize_evaluate_payload(
     ci01_queue: list[dict[str, Any]],
     failures: list[dict[str, Any]],
     scorecard_outcome: str,
+    strict_legacy_slugs: bool = False,
+    route_equivalence_summary: dict[str, dict[str, int]] | None = None,
+    novel_route_queue: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], int]:
     structural_failures = [f for f in failures if f.get("category") != "scoring"]
     structural_pass = len(structural_failures) == 0
@@ -1348,9 +1426,12 @@ def _finalize_evaluate_payload(
         "baseline_commit": BASELINE_COMMIT,
         "planner_status": planner_status,
         "overall_passed": overall_passed,
+        "route_matching_mode": "strict_legacy_slugs" if strict_legacy_slugs else "semantic_equivalence",
         "verification_layers": layers,
         "run_metadata": run_metadata,
         "checks": checks,
+        "route_equivalence_summary": route_equivalence_summary,
+        "novel_route_semantic_review_queue": novel_route_queue or [],
         "contract_issue_01_review_queue": ci01_queue,
         "failures": failures,
     }
@@ -1506,15 +1587,41 @@ def run_self_check(*, repo_root: Path | None = None) -> tuple[dict[str, Any], in
             kind = entry.get("kind")
             exp_nonzero = bool(entry.get("expected_exit_code_nonzero"))
             if kind == "evaluate_run":
-                run_dir = (base_dir / entry["run_dir"]).resolve()
-                proc = subprocess.run(
-                    [sys.executable, str(runner_py), "evaluate", "--run-dir", str(run_dir), "--format", "json"],
-                    cwd=str(root),
-                    capture_output=True,
-                    text=True,
-                    env=_subprocess_env(),
-                    check=False,
-                )
+                src_run_dir = (base_dir / entry["run_dir"]).resolve()
+                synth_subdirs = entry.get("synthesize_empty_subdirs") or []
+                entry_strict = entry.get("strict_legacy_slugs") is True
+
+                def _invoke_eval(target_dir: Path) -> subprocess.CompletedProcess[str]:
+                    cmd = [
+                        sys.executable,
+                        str(runner_py),
+                        "evaluate",
+                        "--run-dir",
+                        str(target_dir),
+                        "--format",
+                        "json",
+                    ]
+                    if entry_strict:
+                        cmd.append("--strict-legacy-slugs")
+                    return subprocess.run(
+                        cmd,
+                        cwd=str(root),
+                        capture_output=True,
+                        text=True,
+                        env=_subprocess_env(),
+                        check=False,
+                    )
+
+                if synth_subdirs and src_run_dir.is_dir():
+                    with tempfile.TemporaryDirectory() as tmp_fx:
+                        tmp_run = Path(tmp_fx) / "run"
+                        shutil.copytree(src_run_dir, tmp_run)
+                        for sub in synth_subdirs:
+                            (tmp_run / str(sub)).mkdir(parents=True, exist_ok=True)
+                        proc = _invoke_eval(tmp_run)
+                else:
+                    proc = _invoke_eval(src_run_dir)
+
                 try:
                     out_payload = json.loads(proc.stdout)
                 except json.JSONDecodeError:
@@ -1535,6 +1642,20 @@ def run_self_check(*, repo_root: Path | None = None) -> tuple[dict[str, Any], in
                 exp_codes = set(entry.get("expected_error_codes", []))
                 exp_gates = set(entry.get("expected_gate_codes", []))
                 exp_ci01 = entry.get("expected_contract_issue_01")
+                exp_verdict = entry.get("expected_route_equivalence_verdict")
+                zh_equiv = ((out_payload or {}).get("route_equivalence_summary") or {}).get("zh") or {}
+                verdict_ok = True
+                if exp_verdict == "EQUIVALENT_CONFIRMED":
+                    verdict_ok = (
+                        zh_equiv.get("EQUIVALENT_CONFIRMED", 0) >= 1
+                        and zh_equiv.get("NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW", 0) == 0
+                        and zh_equiv.get("FACTUAL_OR_SAFETY_FAIL", 0) == 0
+                    )
+                elif exp_verdict == "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW":
+                    verdict_ok = (
+                        zh_equiv.get("NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW", 0) >= 1
+                        and bool((out_payload or {}).get("novel_route_semantic_review_queue"))
+                    )
                 ok = (
                     isinstance(out_payload, dict)
                     and actual_nonzero == exp_nonzero
@@ -1542,6 +1663,7 @@ def run_self_check(*, repo_root: Path | None = None) -> tuple[dict[str, Any], in
                     and exp_codes.issubset(actual_codes)
                     and exp_gates.issubset(actual_gates)
                     and (exp_ci01 is None or actual_ci01 == bool(exp_ci01))
+                    and verdict_ok
                 )
                 if not ok:
                     fx_all_ok = False
@@ -1726,6 +1848,108 @@ def run_self_check(*, repo_root: Path | None = None) -> tuple[dict[str, Any], in
         }
     checks["scoring_suite"] = step5
 
+    # 6. Open-ended unseen-mod suite validation & unit tests
+    oe_dir = root / "reports" / "d-acceptance" / "open_ended_suite"
+    oe_val = oe_dir / "open_ended_validator.py"
+    oe_cases = oe_dir / "cases"
+    oe_oracle = oe_dir / "oracle"
+    oe_manifest = oe_dir / "fixtures" / "manifest.json"
+    if (
+        not oe_dir.is_dir()
+        or not oe_val.is_file()
+        or not oe_cases.is_dir()
+        or not oe_oracle.is_dir()
+        or not oe_manifest.is_file()
+    ):
+        step6 = {"passed": False, "error": f"Missing open_ended_suite artifacts under {oe_dir}"}
+        failures.append(
+            _make_failure(
+                case_id="_open_ended_suite",
+                language="manifest",
+                error_code="OPEN_ENDED_SUITE_MISSING",
+                category="intake",
+                reason=f"Missing open_ended_suite validator, dataset, or fixtures under {oe_dir}",
+                expected=f"{oe_val}, {oe_cases}, {oe_oracle}, {oe_manifest}",
+                actual="missing",
+            )
+        )
+    else:
+        oe_ds_step = _run_subprocess_step(
+            [
+                sys.executable,
+                str(oe_val),
+                "--format",
+                "json",
+                "validate-dataset",
+                "--cases-dir",
+                str(oe_cases),
+                "--oracle-dir",
+                str(oe_oracle),
+                "--expected-case-count",
+                "8",
+            ],
+            root,
+        )
+        oe_fx_step = _run_subprocess_step(
+            [
+                sys.executable,
+                str(oe_val),
+                "--format",
+                "json",
+                "validate-fixtures",
+                str(oe_manifest),
+            ],
+            root,
+        )
+        oe_unit_step = _run_subprocess_step(
+            [sys.executable, "-m", "unittest", "discover", "-s", str(oe_dir), "-p", "test_*.py", "-v"],
+            root,
+        )
+        step6_ok = oe_ds_step["passed"] and oe_fx_step["passed"] and oe_unit_step["passed"]
+        if not oe_ds_step["passed"]:
+            failures.append(
+                _make_failure(
+                    case_id="_open_ended_suite",
+                    language="manifest",
+                    error_code="OPEN_ENDED_DATASET_FAILED",
+                    category="mechanical",
+                    reason="open_ended_validator.py validate-dataset failed",
+                    expected="exit code 0",
+                    actual=f"rc={oe_ds_step['returncode']}",
+                )
+            )
+        if not oe_fx_step["passed"]:
+            failures.append(
+                _make_failure(
+                    case_id="_open_ended_suite",
+                    language="manifest",
+                    error_code="OPEN_ENDED_FIXTURES_FAILED",
+                    category="mechanical",
+                    reason="open_ended_validator.py validate-fixtures failed",
+                    expected="exit code 0",
+                    actual=f"rc={oe_fx_step['returncode']}",
+                )
+            )
+        if not oe_unit_step["passed"]:
+            failures.append(
+                _make_failure(
+                    case_id="_open_ended_suite",
+                    language="manifest",
+                    error_code="OPEN_ENDED_UNIT_TESTS_FAILED",
+                    category="mechanical",
+                    reason="open_ended_suite unit tests failed",
+                    expected="exit code 0",
+                    actual=f"rc={oe_unit_step['returncode']}",
+                )
+            )
+        step6 = {
+            "passed": step6_ok,
+            "validate_dataset": oe_ds_step,
+            "validate_fixtures": oe_fx_step,
+            "unit_tests": oe_unit_step,
+        }
+    checks["open_ended_suite"] = step6
+
     overall_passed = len(failures) == 0
     payload = {
         "schema_version": RESULTS_SCHEMA_VERSION,
@@ -1733,6 +1957,7 @@ def run_self_check(*, repo_root: Path | None = None) -> tuple[dict[str, Any], in
         "baseline_commit": BASELINE_COMMIT,
         "planner_status": "NOT_EVALUATED",
         "overall_passed": overall_passed,
+        "route_matching_mode": "semantic_equivalence",
         "verification_layers": {
             "structural_pass": None,
             "simulated_reasoning": False,
@@ -1741,6 +1966,8 @@ def run_self_check(*, repo_root: Path | None = None) -> tuple[dict[str, Any], in
         },
         "run_metadata": None,
         "checks": checks,
+        "route_equivalence_summary": None,
+        "novel_route_semantic_review_queue": [],
         "contract_issue_01_review_queue": [],
         "failures": failures,
     }
@@ -1750,7 +1977,7 @@ def run_self_check(*, repo_root: Path | None = None) -> tuple[dict[str, Any], in
 def _format_text(payload: dict[str, Any]) -> str:
     lines = [
         f"[{payload['mode']}] planner_status={payload['planner_status']} overall_passed={payload['overall_passed']}",
-        f"  baseline_commit={payload['baseline_commit']}",
+        f"  baseline_commit={payload['baseline_commit']} route_matching_mode={payload.get('route_matching_mode')}",
         f"  verification_layers={json.dumps(payload['verification_layers'], ensure_ascii=False)}",
     ]
     if payload.get("run_metadata"):
@@ -1758,6 +1985,14 @@ def _format_text(payload: dict[str, Any]) -> str:
         lines.append(
             f"  run_metadata: execution_mode={rm.get('execution_mode')} planner_mode={rm.get('planner_mode')} "
             f"planner_commit={rm.get('planner_commit')}"
+        )
+    if payload.get("route_equivalence_summary"):
+        lines.append(
+            f"  route_equivalence_summary={json.dumps(payload['route_equivalence_summary'], ensure_ascii=False)}"
+        )
+    if payload.get("novel_route_semantic_review_queue"):
+        lines.append(
+            f"  novel_route_semantic_review_queue={len(payload['novel_route_semantic_review_queue'])} item(s)"
         )
     if payload.get("contract_issue_01_review_queue"):
         lines.append(
@@ -1802,6 +2037,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ev = sub.add_parser("evaluate", help="Evaluate a candidate delivery run directory")
     p_ev.add_argument("--run-dir", type=Path, required=True, help="Path to delivery run directory")
     p_ev.add_argument("--scorecard", type=Path, default=None, help="Optional completed manual scorecard JSON")
+    p_ev.add_argument(
+        "--strict-legacy-slugs",
+        action="store_true",
+        default=False,
+        help="Require exact legacy oracle route_id slugs instead of two-layer route equivalence",
+    )
     p_ev.add_argument("--format", choices=("text", "json"), default=None, help="Output format")
     p_ev.add_argument("--out-json", type=Path, default=None, help="Optional JSON output path")
 
@@ -1817,7 +2058,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "self-check":
         payload, exit_code = run_self_check()
     elif args.command == "evaluate":
-        payload, exit_code = evaluate_run(args.run_dir, scorecard=args.scorecard)
+        payload, exit_code = evaluate_run(
+            args.run_dir,
+            scorecard=args.scorecard,
+            strict_legacy_slugs=args.strict_legacy_slugs,
+        )
     else:
         parser.error(f"Unknown command: {args.command}")
         return 2

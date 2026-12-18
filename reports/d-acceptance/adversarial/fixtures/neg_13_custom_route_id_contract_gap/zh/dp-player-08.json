@@ -82,18 +82,6 @@
       ],
       "proposed_routes": [
         {
-          "route_id": "route-press-hand-crank-trial",
-          "daily_benefit": "能把铁和铜压成金属板，省掉人工一步步去凑 Create 机械零件的门槛。",
-          "investment_and_risk": "中低投入：需要空出两格地面摆机并补做手摇部件。",
-          "bypassed_steps": [
-            "省去辊压机与置物台本体制造材料"
-          ],
-          "remaining_dependencies": [
-            "尚缺旋转动力源（手摇曲柄或水车），且门口箱为4分钟前历史快照",
-            "若玩家在后续回合拒绝该方向，则应立即停止推荐并切走"
-          ]
-        },
-        {
           "route_id": "route-shield-and-field-knife-prep",
           "daily_benefit": "一分钟内多出一面挡伤盾牌、随身带上耐打又好补充食材的铁刀和熟牛肉，零占用场地直接就能轻装出发探索。",
           "investment_and_risk": "极低投入：不摆任何模组机器，材料富余且可随时调整。",

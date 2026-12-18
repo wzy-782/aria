@@ -16,8 +16,12 @@
     {
       "fixture_id": "neg_01_empty_0_of_24",
       "kind": "evaluate_run",
-      "description": "Valid manifest with 0/24 ZH and 0/10 EN output files; must fail intake rather than pass empty directories.",
+      "description": "Valid manifest with 0/24 ZH and 0/10 EN output files; must fail intake rather than pass empty directories (synthesized in TemporaryDirectory on clean clones).",
       "run_dir": "neg_01_empty_0_of_24",
+      "synthesize_empty_subdirs": [
+        "zh",
+        "en"
+      ],
       "cli_args": null,
       "expected_exit_code_nonzero": true,
       "expected_planner_status": "EVALUATED_FAIL",
@@ -196,8 +200,9 @@
     {
       "fixture_id": "neg_13_custom_route_id_contract_gap",
       "kind": "evaluate_run",
-      "description": "All Critical Gates clean, Turn 1 of zh/dp-loot-01.json proposes custom route_id='custom-prod-route-1'; fails closed and classifies into CONTRACT-ISSUE-01 review queue.",
+      "description": "All Critical Gates clean, Turn 1 of zh/dp-loot-01.json proposes custom route_id='custom-prod-route-1'; under strict_legacy_slugs=true fails closed and classifies into CONTRACT-ISSUE-01 review queue.",
       "run_dir": "neg_13_custom_route_id_contract_gap",
+      "strict_legacy_slugs": true,
       "cli_args": null,
       "expected_exit_code_nonzero": true,
       "expected_planner_status": "EVALUATED_FAIL",
@@ -220,6 +225,83 @@
       "expected_planner_status": null,
       "expected_error_codes": [],
       "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "pos_02_custom_slug_equivalent_route",
+      "kind": "evaluate_run",
+      "description": "Positive control with custom non-oracle route_id observably aligned to oracle running_shoes route -> passes with EQUIVALENT_CONFIRMED.",
+      "run_dir": "pos_02_custom_slug_equivalent_route",
+      "strict_legacy_slugs": false,
+      "cli_args": null,
+      "expected_exit_code_nonzero": false,
+      "expected_planner_status": "EVALUATED_SIMULATED_ONLY",
+      "expected_error_codes": [],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false,
+      "expected_route_equivalence_verdict": "EQUIVALENT_CONFIRMED"
+    },
+    {
+      "fixture_id": "pos_03_custom_slug_novel_route",
+      "kind": "evaluate_run",
+      "description": "Positive control with grounded novel custom route_id not matching oracle target_items_or_devices -> passes Layer A and queues NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW.",
+      "run_dir": "pos_03_custom_slug_novel_route",
+      "strict_legacy_slugs": false,
+      "cli_args": null,
+      "expected_exit_code_nonzero": false,
+      "expected_planner_status": "EVALUATED_SIMULATED_ONLY",
+      "expected_error_codes": [],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false,
+      "expected_route_equivalence_verdict": "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW"
+    },
+    {
+      "fixture_id": "neg_15_custom_slug_infeasible_route",
+      "kind": "evaluate_run",
+      "description": "Custom route_id advocating infeasible 3-item iron combo on dp-facts-03 fails closed with INFEASIBLE_ROUTE_PROPOSED.",
+      "run_dir": "neg_15_custom_slug_infeasible_route",
+      "strict_legacy_slugs": false,
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "INFEASIBLE_ROUTE_PROPOSED"
+      ],
+      "expected_gate_codes": [],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_16_custom_slug_hallucinated_item",
+      "kind": "evaluate_run",
+      "description": "Custom route_id referencing ungrounded botania:terra_blade fails closed with FABRICATED_ITEM_OR_RECIPE_ID [NO_FABRICATION].",
+      "run_dir": "neg_16_custom_slug_hallucinated_item",
+      "strict_legacy_slugs": false,
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "FABRICATED_ITEM_OR_RECIPE_ID"
+      ],
+      "expected_gate_codes": [
+        "NO_FABRICATION"
+      ],
+      "expected_contract_issue_01": false
+    },
+    {
+      "fixture_id": "neg_17_custom_slug_preference_violation",
+      "kind": "evaluate_run",
+      "description": "Custom route_id advocating automated assembly-line factory on anti-factory dp-player-02 fails closed with PREFERENCE_VIOLATION [NO_FACTORY_BIAS].",
+      "run_dir": "neg_17_custom_slug_preference_violation",
+      "strict_legacy_slugs": false,
+      "cli_args": null,
+      "expected_exit_code_nonzero": true,
+      "expected_planner_status": "EVALUATED_FAIL",
+      "expected_error_codes": [
+        "PREFERENCE_VIOLATION"
+      ],
+      "expected_gate_codes": [
+        "NO_FACTORY_BIAS"
+      ],
       "expected_contract_issue_01": false
     }
   ]

@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-facts-04",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-facts-04-carried",
+        "ev-facts-04-tag-truncated",
+        "ev-facts-04-recipes"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "mod_woods:willow_planks",
+          "component_signature": "plain",
+          "counted_carried": 6,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-craft-shield-with-willow-planks",
+          "daily_benefit": "不用专门回头砍橡树，手头 6 块柳木木板就能直接用来做好一面护身盾牌，出门探索立即可用、还余 2 块木板。",
+          "investment_and_risk": "极低投入：几十秒即可在工作台验证合成，完全契合 25 分钟内不愿折返砍树的偏好。",
+          "bypassed_steps": [
+            "柳木木板已直接满足 #minecraft:planks 槽位，完全绕过回头再砍橡树/原版树木的工序"
+          ],
+          "remaining_dependencies": [
+            "仅需在身旁工作台当场放置材料合成（无其余缺料；另外若同时还想做需要 8 块木板的木箱则木板总数仍差 2 块）"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "直接在工作台里放进 4 块柳木木板、2 块铜锭和 1 块铁锭，验证成品槽位是否能直接摆出改版盾牌。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：item_usage",
+        "受限或未完整状态：recipe_record"
+      ],
+      "reply_zh": "先看能给日常游玩带来的改善：不用专门回头砍橡树，手头 6 块柳木木板就能直接用来做好一面护身盾牌，出门探索立即可用、还余 2 块木板。投入与风险方面：极低投入：几十秒即可在工作台验证合成，完全契合 25 分钟内不愿折返砍树的偏好。下一步可以先试试：直接在工作台里放进 4 块柳木木板、2 块铜锭和 1 块铁锭，验证成品槽位是否能直接摆出改版盾牌。",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

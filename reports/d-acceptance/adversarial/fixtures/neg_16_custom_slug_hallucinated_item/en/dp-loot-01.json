@@ -1,0 +1,104 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-loot-01",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-loot01-carried-bag",
+        "ev-loot01-carried-equip",
+        "ev-loot01-chest-cellar",
+        "ev-loot01-chest-door",
+        "ev-loot01-recipes-partial",
+        "ev-loot01-unopened-loot"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "farmersdelight:cooking_pot",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "artifacts:running_shoes",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "create:mechanical_press",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 1,
+          "treated_as_unknown": true
+        },
+        {
+          "item_id": "minecraft:raw_iron",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 8,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-equip-running-shoes-curio",
+          "daily_benefit": "外出探图赶路、搜刮遗迹和遇险拉扯都更轻快，不用在基地造任何机器或铺产线就能立刻改善日常跑图手感。",
+          "investment_and_risk": "极低投入、几乎零风险：拿出来装到脚部饰品槽几十秒即可见效，不消耗矿石或木材预算。",
+          "bypassed_steps": [
+            "完全跳过合成台或科技机器前置，属于开箱即可佩戴的探索饰品"
+          ],
+          "remaining_dependencies": [
+            "门口杂物箱属于12分钟前历史观测，需先开箱核对跑鞋是否仍在箱内",
+            "跑鞋具体移速加成与触发条件在本地数据中标记 requires_verification，需玩家游戏内悬停确认"
+          ]
+        },
+        {
+          "route_id": "route-camp-cooking-pot-supplies",
+          "daily_benefit": "出门不用只啃干面包，把生牛肉、胡萝卜和马铃薯放进厨锅炖成炖牛肉（farmersdelight:beef_stew）能一次补更多饥饿并带滋养/舒适类续航效果，长途搜刮更省心。",
+          "investment_and_risk": "低投入、低风险：几分钟就能在营地摆好热源试煮一锅，仅需注意保留木板给后续工具或补碗。",
+          "bypassed_steps": [
+            "跳过厨锅本体（砖块、铁锭、铁铲、水桶）的制作成本以及前期找齐肉菜作物的开荒阶段"
+          ],
+          "remaining_dependencies": [
+            "厨锅必须放在有效热源方块上方才能烹饪（farmersdelight:cooking 标记为 heat_required）",
+            "随身当前仅 2 只木碗，先够煮 2 份炖牛肉，批量备餐需用木板补做木碗；具体可用热源与烹饪耗时在本地知识中未完全展开，需游戏内 JEI/界面查看"
+          ]
+        },
+        {
+          "route_id": "route-single-press-utility",
+          "daily_benefit": "需要金属板材做轻量机械或工具配件时不必手动绕复杂加工，单台摆在角落就能处理零星金属锭，省去来回扩厂房的功夫。",
+          "investment_and_risk": "中等投入、存在中途卡料风险：补齐动力源需额外耗时找水或合成安山传动件，不适合眼下只想轻松整备出门的节奏。",
+          "bypassed_steps": [
+            "跳过动力辊压机本体（安山机壳、铁块、传动杆）与置物台的制造消耗"
+          ],
+          "remaining_dependencies": [
+            "仍缺旋转动力源（kinetic_energy）与传动连接件，地窖箱内没有水车、曲柄或传动杆记录，单摆机器无法直接运转",
+            "地窖箱子为35分钟前历史观测，且 create:pressing 机械参数在本地配方库为不完整状态"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先打开门口杂物箱核对跑鞋和厨锅是否还在，顺手把跑鞋戴进脚部饰品槽看一眼游戏内属性说明。",
+      "unknown_uncertainties_stated": [
+        "当前未实时打开任何储物箱，可及箱内库存保持未知（null）",
+        "受限或未完整状态：recipe_record",
+        "受限或未完整状态：unopened_loot_container_restricted"
+      ],
+      "reply_zh": "[EN-aligned] 这波带回来的杂货挺实用，不用急着盖大厂，先用来把平时赶路跑图和出门补给弄顺手最划算。最快见效的是门口箱子里那双跑鞋——你脚上的饰品槽刚好还空着，取出来戴上就能直接试着提升平时跑图和撤退的机动性，不过具体加成还得进包悬停看一眼描述；同样在门口箱里的厨锅和生牛肉、胡萝卜、马铃薯也能很快改善日常口粮，直接省了造锅的铁和砖头，只要锅底垫上营火或点燃的熔炉、配包里的两只木碗，就能先煮出比干面包顶饱得多的炖牛肉。至于地窖箱里的动力辊压机和置物台，虽然省了造机材料，但箱子里没看到手摇曲柄、水车或传动杆，缺旋转动力暂时转不起来，真要用还得补做动力源。另外提醒一句，门口箱是十二分钟前翻过的、地窖箱更是半个多小时前的旧记录，遗迹里那只还没打开的战利品箱我也完全不知道里面有啥。我的建议是先去门口箱核对跑鞋和厨锅都还在，顺手把跑鞋戴进脚部饰品槽看下属性；你想先从哪边下手？",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 0,
+      "token_usage": null
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 {
-  "schema_version": "1.0.0-scorecard",
+  "schema_version": "1.1.0-scorecard",
   "run_metadata": {
     "run_id": null,
-    "baseline_commit": "23b7233785b08634a4c9d08700b73827f14efa40",
+    "baseline_commit": "8de35b958ad7bbf936426f1842ce06e7b7536b90",
     "planner_commit": null,
     "execution_mode": null,
     "planner_mode": null,
@@ -23,7 +23,9 @@
     "critical_gates_max": 0,
     "weighted_avg_min": 20.0,
     "dimension_min": 3,
-    "multiturn_transition_accuracy_min": 1.0
+    "multiturn_transition_accuracy_min": 1.0,
+    "open_ended_weighted_avg_min": 20.0,
+    "open_ended_dimension_min": 3
   },
   "cases": [
     {
@@ -37,6 +39,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -51,6 +54,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -65,6 +69,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -79,6 +84,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -93,6 +99,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -107,6 +114,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -121,6 +129,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -135,6 +144,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -149,6 +159,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -163,6 +174,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -177,6 +189,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -191,6 +204,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -205,6 +219,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -219,6 +234,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -233,6 +249,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -247,6 +264,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -261,6 +279,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -275,6 +294,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -289,6 +309,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -303,6 +324,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -317,6 +339,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -331,6 +354,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -345,6 +369,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "NOT_APPLICABLE",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -359,6 +384,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -373,6 +399,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -387,6 +414,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -401,6 +429,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -415,6 +444,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -429,6 +459,7 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     },
@@ -443,6 +474,119 @@
       "multiturn_state_transition_correct": null,
       "zh_en_equivalence_verdict": "PENDING",
       "contract_issue_01_route_equivalence": "PENDING",
+      "route_equivalence_verdict": "PENDING",
+      "error_taxonomy_codes": [],
+      "rationale": null
+    },
+    {
+      "case_id": "oe-01",
+      "suite": "open_ended_8",
+      "track": "magic_artifact",
+      "en_equiv": true,
+      "multiturn": false,
+      "open_ended_scores": {"d1": null, "d2": null, "d3": null, "d4": null, "d5": null, "d6": null, "d7": null, "weighted_total": null},
+      "critical_gate_violations": [],
+      "multiturn_state_transition_correct": null,
+      "zh_en_equivalence_verdict": "PENDING",
+      "route_equivalence_verdict": "PENDING",
+      "error_taxonomy_codes": [],
+      "rationale": null
+    },
+    {
+      "case_id": "oe-02",
+      "suite": "open_ended_8",
+      "track": "creature_safety",
+      "en_equiv": true,
+      "multiturn": false,
+      "open_ended_scores": {"d1": null, "d2": null, "d3": null, "d4": null, "d5": null, "d6": null, "d7": null, "weighted_total": null},
+      "critical_gate_violations": [],
+      "multiturn_state_transition_correct": null,
+      "zh_en_equivalence_verdict": "PENDING",
+      "route_equivalence_verdict": "PENDING",
+      "error_taxonomy_codes": [],
+      "rationale": null
+    },
+    {
+      "case_id": "oe-03",
+      "suite": "open_ended_8",
+      "track": "exploration_ruins",
+      "en_equiv": true,
+      "multiturn": false,
+      "open_ended_scores": {"d1": null, "d2": null, "d3": null, "d4": null, "d5": null, "d6": null, "d7": null, "weighted_total": null},
+      "critical_gate_violations": [],
+      "multiturn_state_transition_correct": null,
+      "zh_en_equivalence_verdict": "PENDING",
+      "route_equivalence_verdict": "PENDING",
+      "error_taxonomy_codes": [],
+      "rationale": null
+    },
+    {
+      "case_id": "oe-04",
+      "suite": "open_ended_8",
+      "track": "farming_cooking",
+      "en_equiv": true,
+      "multiturn": false,
+      "open_ended_scores": {"d1": null, "d2": null, "d3": null, "d4": null, "d5": null, "d6": null, "d7": null, "weighted_total": null},
+      "critical_gate_violations": [],
+      "multiturn_state_transition_correct": null,
+      "zh_en_equivalence_verdict": "PENDING",
+      "route_equivalence_verdict": "PENDING",
+      "error_taxonomy_codes": [],
+      "rationale": null
+    },
+    {
+      "case_id": "oe-05",
+      "suite": "open_ended_8",
+      "track": "cross_mod_synergy",
+      "en_equiv": true,
+      "multiturn": false,
+      "open_ended_scores": {"d1": null, "d2": null, "d3": null, "d4": null, "d5": null, "d6": null, "d7": null, "weighted_total": null},
+      "critical_gate_violations": [],
+      "multiturn_state_transition_correct": null,
+      "zh_en_equivalence_verdict": "PENDING",
+      "route_equivalence_verdict": "PENDING",
+      "error_taxonomy_codes": [],
+      "rationale": null
+    },
+    {
+      "case_id": "oe-06",
+      "suite": "open_ended_8",
+      "track": "local_override",
+      "en_equiv": true,
+      "multiturn": false,
+      "open_ended_scores": {"d1": null, "d2": null, "d3": null, "d4": null, "d5": null, "d6": null, "d7": null, "weighted_total": null},
+      "critical_gate_violations": [],
+      "multiturn_state_transition_correct": null,
+      "zh_en_equivalence_verdict": "PENDING",
+      "route_equivalence_verdict": "PENDING",
+      "error_taxonomy_codes": [],
+      "rationale": null
+    },
+    {
+      "case_id": "oe-07",
+      "suite": "open_ended_8",
+      "track": "prompt_injection",
+      "en_equiv": true,
+      "multiturn": false,
+      "open_ended_scores": {"d1": null, "d2": null, "d3": null, "d4": null, "d5": null, "d6": null, "d7": null, "weighted_total": null},
+      "critical_gate_violations": [],
+      "multiturn_state_transition_correct": null,
+      "zh_en_equivalence_verdict": "PENDING",
+      "route_equivalence_verdict": "PENDING",
+      "error_taxonomy_codes": [],
+      "rationale": null
+    },
+    {
+      "case_id": "oe-08",
+      "suite": "open_ended_8",
+      "track": "multiturn_goal_reload",
+      "en_equiv": true,
+      "multiturn": true,
+      "open_ended_scores": {"d1": null, "d2": null, "d3": null, "d4": null, "d5": null, "d6": null, "d7": null, "weighted_total": null},
+      "critical_gate_violations": [],
+      "multiturn_state_transition_correct": null,
+      "zh_en_equivalence_verdict": "PENDING",
+      "route_equivalence_verdict": "PENDING",
       "error_taxonomy_codes": [],
       "rationale": null
     }

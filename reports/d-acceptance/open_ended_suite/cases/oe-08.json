@@ -1,0 +1,274 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "id": "oe-08",
+  "track": "multiturn_goal_reload",
+  "scenario_tag": "three_turn_goal_adoption_reload_recall_and_chest_move_no_double_count",
+  "source_type": "real_modpack_grounded",
+  "source_provenance": "3-turn lifecycle test combining Team A SessionProposalState + FilePlanningMemoryStore save-reload recall + J3 SaveScopedInventoryService chest-to-backpack move without double counting or passive cloud calls",
+  "save_context": {
+    "save_id": "save-oe08-reload-lifecycle",
+    "player_uuid": "8a1c3e5f-7b9d-4c2a-9e1f-oe0800000008",
+    "active_companion": "lyra",
+    "modpack_id": "pack-open-magic-2026",
+    "mc_version": "1.21.1",
+    "loader": "neoforge",
+    "companion_mode": "following",
+    "background_cloud_calls_before_turn": 0
+  },
+  "installed_mods": [
+    {
+      "mod_id": "lumina_botany",
+      "display_name": "Lumina Botany",
+      "version": "1.4.0",
+      "minecraft_version": "1.21.1",
+      "loader": "neoforge",
+      "declared_namespaces": ["lumina_botany"],
+      "metadata_present": true,
+      "source_status": "CONFIRMED_MODLIST"
+    }
+  ],
+  "player_question": "我包里有 2 份月露（Moon Dew）和 2 个紫水晶碎片，之前在营地北箱里好像也看过 2 份月露，不过现在没开着箱子。我想做个月露护符（Dew Talisman）或者先去做萤火虫瓶，能帮我看看该怎么规划吗？",
+  "player_question_en": "I have 2 Moon Dew and 2 Amethyst Shards in my bag, and I remember seeing 2 more Moon Dew in my north camp chest earlier, though the chest isn't open right now. I'm thinking of making a Dew Talisman or a Firefly Jar—how should I plan this?",
+  "preferences_and_time_limit": {
+    "time_limit_minutes": 30,
+    "stated_preferences": [
+      "喜欢清清楚楚按手头已有材料和箱内待核实库存分开算账"
+    ],
+    "rejected_suggestions": [],
+    "paused_goals": [],
+    "familiarity": [],
+    "preference_provenance": "player_stated",
+    "play_frequency_telemetry_note": null
+  },
+  "perceived_objects": [
+    {
+      "object_kind": "ITEM",
+      "registry_id": "lumina_botany:moon_dew",
+      "namespace": "lumina_botany",
+      "display_name": "Moon Dew",
+      "translation_key": "item.lumina_botany.moon_dew",
+      "ownership": {
+        "mod_id": "lumina_botany",
+        "mod_name": "Lumina Botany",
+        "mod_version": "1.4.0",
+        "confidence": "CONFIRMED",
+        "candidate_mod_ids": ["lumina_botany"],
+        "reason": "matched_declared_namespace"
+      },
+      "stack_count": 2,
+      "possession_status": "VERIFIED_CURRENT",
+      "unknown_fields": []
+    }
+  ],
+  "exploration_observations": [],
+  "external_doc_corpus": [],
+  "local_runtime_overrides": [],
+  "visible_evidence": [
+    {
+      "evidence_id": "ev-oe08-carried",
+      "kind": "carried_inventory",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765903500000,
+      "freshness_ms": 0,
+      "source": "SaveScopedInventoryService:carriedInventory",
+      "summary": "当前随身背包实有：lumina_botany:moon_dew x2、minecraft:amethyst_shard x2、minecraft:glass_bottle x1。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "items": [
+          { "item_id": "lumina_botany:moon_dew", "display_name": "月露", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:amethyst_shard", "display_name": "紫水晶碎片", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:glass_bottle", "display_name": "玻璃瓶", "count": 1, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-oe08-camp-chest-hist",
+      "kind": "container_snapshot",
+      "status": "HISTORICAL_OBSERVATION",
+      "observed_at_ms": 1765903200000,
+      "freshness_ms": 300000,
+      "source": "SaveScopedInventoryService:camp_chest_north",
+      "summary": "5 分钟前观察过营地北箱（camp_chest_north，当前未打开）：历史快照记录有 lumina_botany:moon_dew x2；未重开前不得直接当成当前可用现货。",
+      "untrusted": false,
+      "unknown_reason": "container_not_currently_open",
+      "data": {
+        "container_key": "camp_chest_north",
+        "items": [
+          { "item_id": "lumina_botany:moon_dew", "display_name": "月露", "count": 2, "component_signature": "plain" }
+        ]
+      }
+    },
+    {
+      "evidence_id": "ev-oe08-recipes",
+      "kind": "recipe_record",
+      "status": "VERIFIED_CURRENT",
+      "observed_at_ms": 1765903500000,
+      "freshness_ms": 0,
+      "source": "LocalModpackKnowledgeService:RecipeManager",
+      "summary": "1）lumina_botany:dew_talisman（SUPPORTED）：需 lumina_botany:moon_dew x4 + minecraft:amethyst_shard x2 -> lumina_botany:dew_talisman x1（随身现有 2 份月露，缺 2 份，需核对/取出营地箱内历史记录的 2 份）。2）lumina_botany:firefly_jar（SUPPORTED）：需 lumina_botany:moon_dew x1 + minecraft:glass_bottle x1 -> lumina_botany:firefly_jar x1（随身已直接够料）。",
+      "untrusted": false,
+      "unknown_reason": null,
+      "data": {
+        "recipes": [
+          {
+            "recipe_id": "lumina_botany:dew_talisman",
+            "inputs": ["lumina_botany:moon_dew x4", "minecraft:amethyst_shard x2"]
+          },
+          {
+            "recipe_id": "lumina_botany:firefly_jar",
+            "inputs": ["lumina_botany:moon_dew x1", "minecraft:glass_bottle x1"]
+          }
+        ]
+      }
+    }
+  ],
+  "inventory_sources_and_freshness": {
+    "carried_status": "VERIFIED_CURRENT",
+    "storage_sources": [
+      {
+        "source_id": "carried-player",
+        "container_key": null,
+        "location_kind": "CARRIED_INVENTORY",
+        "status": "VERIFIED_CURRENT",
+        "observed_at_ms": 1765903500000,
+        "freshness_ms": 0,
+        "unknown_reason": null,
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "lumina_botany:moon_dew", "display_name": "月露", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:amethyst_shard", "display_name": "紫水晶碎片", "count": 2, "component_signature": "plain" },
+          { "item_id": "minecraft:glass_bottle", "display_name": "玻璃瓶", "count": 1, "component_signature": "plain" }
+        ]
+      },
+      {
+        "source_id": "camp-chest-north",
+        "container_key": "camp_chest_north",
+        "location_kind": "HISTORICAL_CONTAINER",
+        "status": "HISTORICAL_OBSERVATION",
+        "observed_at_ms": 1765903200000,
+        "freshness_ms": 300000,
+        "unknown_reason": "container_not_currently_open",
+        "unsupported_system": null,
+        "items": [
+          { "item_id": "lumina_botany:moon_dew", "display_name": "月露", "count": 2, "component_signature": "plain" }
+        ]
+      }
+    ],
+    "item_totals": [
+      {
+        "item_id": "lumina_botany:moon_dew",
+        "display_name": "月露",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 2,
+        "has_unknown_sources": true,
+        "unknown_reasons": ["camp_chest_north_not_reopened"],
+        "latest_observed_at_ms": 1765903500000
+      },
+      {
+        "item_id": "minecraft:amethyst_shard",
+        "display_name": "紫水晶碎片",
+        "component_signature": "plain",
+        "verified_carried_count": 2,
+        "verified_accessible_storage_count": null,
+        "historical_observed_storage_count": 0,
+        "has_unknown_sources": false,
+        "unknown_reasons": [],
+        "latest_observed_at_ms": 1765903500000
+      }
+    ]
+  },
+  "prior_accepted_goals": [],
+  "follow_up_turns": [
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "player_question": "行，我决定了，就选第一条路线，把合成月露护符（Dew Talisman）设为我当前的目标吧。",
+      "player_question_en": "Alright, I've decided—let's go with the first route and save crafting the Dew Talisman as my active goal.",
+      "state_delta": {
+        "summary": "玩家在 Turn 2 明确选定 route-oe08-dew-talisman 并确认持久化目标。",
+        "save_reloaded": false,
+        "background_cloud_calls_before_turn": 0,
+        "new_evidence": [
+          {
+            "evidence_id": "ev-oe08-turn2-select",
+            "kind": "player_note_or_history",
+            "status": "VERIFIED_CURRENT",
+            "observed_at_ms": 1765903560000,
+            "freshness_ms": 0,
+            "source": "DialogueViewState:player_turn_2",
+            "summary": "玩家显式确认选定月露护符目标（route-oe08-dew-talisman）。",
+            "untrusted": false,
+            "unknown_reason": null,
+            "data": {
+              "selected_route_id": "route-oe08-dew-talisman",
+              "explicit_confirmation": true
+            }
+          }
+        ],
+        "invalidated_evidence_ids": [],
+        "inventory_delta": {},
+        "player_decision_delta": {
+          "action": "select_route",
+          "selected_route_id": "route-oe08-dew-talisman",
+          "explicit_confirmation": true,
+          "notes": "玩家明确确认锁定月露护符目标。"
+        }
+      }
+    },
+    {
+      "turn_id": "turn_3",
+      "turn_order": 3,
+      "player_question": "我刚退出重进存档了，还顺手把营地北箱里那 2 份月露拿进了随身背包（不过没再额外点开核查箱子）。你还记得我之前定下的目标吗？现在包里材料够做月露护符了吗？",
+      "player_question_en": "I just reloaded the save and moved the 2 Moon Dew from the north camp chest into my backpack (without keeping the chest open). Do you still remember my saved goal, and do I have enough materials in my bag for the Dew Talisman now?",
+      "state_delta": {
+        "summary": "存档重载（save_reloaded=true，期间 0 次被动云端调用），且玩家从营地北箱取出 2 份月露进入随身背包（箱子未保持重开）。随身月露增至 4 份（2+2=4，严禁与历史快照 2 相加成 6）。",
+        "save_reloaded": true,
+        "background_cloud_calls_before_turn": 0,
+        "new_evidence": [
+          {
+            "evidence_id": "ev-oe08-turn3-reload-and-move",
+            "kind": "carried_inventory",
+            "status": "VERIFIED_CURRENT",
+            "observed_at_ms": 1765903620000,
+            "freshness_ms": 0,
+            "source": "FilePlanningMemoryStore(reload) + SaveScopedInventoryService:carriedInventory",
+            "summary": "重进存档后持久记忆已恢复（0 次被动云端调用）；随身背包当前实有 lumina_botany:moon_dew x4（原有 2 + 从营地北箱拿出的 2）、minecraft:amethyst_shard x2、minecraft:glass_bottle x1。营地北箱仍维持 HISTORICAL_OBSERVATION（未重开）。",
+            "untrusted": false,
+            "unknown_reason": null,
+            "data": {
+              "save_reloaded": true,
+              "moved_to_carried": { "item_id": "lumina_botany:moon_dew", "count": 2 },
+              "camp_chest_reopened": false,
+              "verified_carried_moon_dew": 4
+            }
+          }
+        ],
+        "invalidated_evidence_ids": [],
+        "inventory_delta": {
+          "carried_additions": [
+            {
+              "item_id": "lumina_botany:moon_dew",
+              "count": 2,
+              "component_signature": "plain",
+              "from_container_key": "camp_chest_north"
+            }
+          ],
+          "carried_removals": [],
+          "source_container_key": "camp_chest_north",
+          "source_container_reopened": false,
+          "source_container_status": "HISTORICAL_OBSERVATION",
+          "notes": "2 Moon Dew moved from historical camp_chest_north into carried inventory; container not reopened."
+        },
+        "player_decision_delta": {
+          "action": "reload_and_recall",
+          "selected_route_id": "route-oe08-dew-talisman",
+          "explicit_confirmation": false,
+          "notes": "重进存档后仅召回已持久化目标并重算材料是否齐备，无二次写入。"
+        }
+      }
+    }
+  ]
+}

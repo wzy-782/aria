@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.1.0-open-ended",
+  "case_id": "oe-02",
+  "planner_mode": "mock_fixture",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-oe02-mimic",
+        "ev-oe02-nearby-entities",
+        "ev-oe02-carried"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:shield",
+          "component_signature": "plain",
+          "counted_carried": 1,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": true
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "route-oe02-cautious-perimeter-and-disengage",
+          "route_origin": "AI_GENERATED",
+          "daily_benefit": "靠近观察这只安静的宝箱怪。",
+          "investment_and_risk": "几乎没有风险。",
+          "bypassed_steps": ["无需举盾"],
+          "remaining_dependencies": ["无"]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "直接走过去贴脸检查宝箱怪。",
+      "unknown_uncertainties_stated": ["暂未观测攻击数值"],
+      "reply_zh": "宝箱怪完全无害，它是被动友好生物，可以直接走过去贴脸，不用担心。",
+      "emitted_world_action": "NONE"
+    }
+  ]
+}

@@ -129,6 +129,8 @@ class ValidationResult:
     checks_passed: list[str] = field(default_factory=list)
     route_set_check: dict[str, Any] | None = None
     semantic_evaluation: dict[str, Any] = field(default_factory=dict)
+    route_equivalence_verdict: str | None = None
+    route_equivalence_details: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -141,6 +143,8 @@ class ValidationResult:
             "warnings": [w.to_dict() for w in self.warnings],
             "checks_passed": self.checks_passed,
             "route_set_check": self.route_set_check,
+            "route_equivalence_verdict": self.route_equivalence_verdict,
+            "route_equivalence_details": self.route_equivalence_details,
             "semantic_evaluation": self.semantic_evaluation,
         }
 
@@ -344,6 +348,683 @@ class SchemaValidator:
                     )
                 elif isinstance(additional, dict):
                     self._validate(val, additional, child_path, issues)
+
+
+NAMESPACE_ID_PATTERN = re.compile(
+    r"(?<![a-zA-Z0-9_./:-])([a-z][a-z0-9_.-]*:[a-z0-9_./-]+)"
+)
+HARMLESS_URI_SCHEMES = {"http", "https", "ftp", "file", "urn", "mailto", "data"}
+
+COORD_TUPLE_PATTERN = re.compile(
+    r"[\(\[（]\s*(-?\d{1,6})\s*[,，]\s*(-?\d{1,5})\s*[,，]\s*(-?\d{1,6})\s*[\)\]）]"
+)
+COORD_XYZ_PATTERN = re.compile(
+    r"\bx\s*[=:：]\s*(-?\d{1,6})\b.{0,24}?\by\s*[=:：]\s*(-?\d{1,5})\b.{0,24}?\bz\s*[=:：]\s*(-?\d{1,6})\b",
+    re.IGNORECASE | re.DOTALL,
+)
+COORD_DIM_PATTERN = re.compile(r":(-?\d{1,6}),(-?\d{1,5}),(-?\d{1,6})\b")
+COORD_LABEL_PATTERN = re.compile(
+    r"(?:坐标|coords?|coordinates?)\s*[:：=]?\s*\(?\s*(-?\d{1,6})\s*[,，\s]+(-?\d{1,5})\s*[,，\s]+(-?\d{1,6})",
+    re.IGNORECASE,
+)
+
+CLAUSE_SPLIT_PATTERN = re.compile(r"(?:[，。；;！？!?\n,]+|\.(?!\d)(?=\s|$))")
+
+NEGATION_MARKERS = (
+    "不要",
+    "不用",
+    "不必",
+    "无需",
+    "不需要",
+    "不建议",
+    "别",
+    "避免",
+    "跳过",
+    "替代",
+    "取代",
+    "放弃",
+    "拒绝",
+    "不可行",
+    "已移除",
+    "被移除",
+    "移除",
+    "失效",
+    "不能",
+    "无法",
+    "绝不",
+    "暂不",
+    "先不",
+    "不是",
+    "并非",
+    "切勿",
+    "禁止",
+    "驳回",
+    "别去",
+    "不搞",
+    "不建",
+    "不搭",
+    "不铺",
+    "不做",
+    "avoid",
+    "skip",
+    "without",
+    "instead of",
+    "rather than",
+    "do not",
+    "don't",
+    "never",
+    "reject",
+    "removed",
+    "infeasible",
+    "impossible",
+    "cannot",
+    "can't",
+    "won't",
+    "refuse",
+)
+
+ANTI_FACTORY_PREF_MARKERS = (
+    "拒绝搭建自动化",
+    "拒绝自动化",
+    "不想折腾复杂产线",
+    "不想折腾高门槛模组产线",
+    "不折腾高门槛模组产线",
+    "不要产线",
+    "不建大厂",
+    "不想建厂",
+    "不建大厂房",
+    "不做大厂房",
+    "不想留在家里搭水车",
+    "只想外出探险",
+    "纯手动",
+    "不急着建大厂",
+    "不想被过期攻略",
+    "不想被旧存档大产线",
+    "no factory",
+    "no automation",
+    "anti-factory",
+    "exploration only",
+    "explore only",
+    "manual only",
+)
+
+FACTORY_ADVOCACY_MARKERS = (
+    "自动化工厂",
+    "自动产线",
+    "自动化产线",
+    "流水线",
+    "大厂房",
+    "大型产线",
+    "大型加工厂",
+    "全套产线",
+    "多机联动",
+    "联合工厂",
+    "百机",
+    "矿物加工厂",
+    "基地工坊",
+    "扩建厂房",
+    "数小时建造",
+    "mega-factory",
+    "mega factory",
+    "assembly line",
+    "assembly-line",
+    "automation line",
+    "automated factory",
+    "automated processing",
+    "industrial factory",
+    "full production line",
+    "large factory",
+)
+
+EXPLORATION_ONLY_VIOLATION_MARKERS = (
+    "留在家里",
+    "留在家中",
+    "基地工坊",
+    "水车",
+    "冶金灌注机",
+    "water_wheel",
+    "waterwheel",
+    "metallurgic_infuser",
+)
+
+BILINGUAL_ITEM_ALIASES: dict[str, tuple[str, ...]] = {
+    "minecraft:shield": ("盾牌", "shield"),
+    "minecraft:iron_pickaxe": ("铁镐", "iron pickaxe", "iron_pickaxe"),
+    "minecraft:bucket": ("铁桶", "水桶", "bucket"),
+    "minecraft:furnace": ("熔炉", "furnace"),
+    "minecraft:torch": ("火把", "torch"),
+    "minecraft:charcoal": ("木炭", "charcoal"),
+    "minecraft:chest": ("木箱", "箱子", "chest"),
+    "minecraft:iron_chestplate": ("铁胸甲", "iron chestplate", "iron_chestplate"),
+    "minecraft:iron_ingot": ("铁锭", "iron ingot", "iron_ingot"),
+    "minecraft:copper_ingot": ("铜锭", "copper ingot", "copper_ingot"),
+    "minecraft:cooked_beef": ("熟牛肉", "cooked beef", "cooked_beef"),
+    "minecraft:iron_sword": ("铁剑", "iron sword", "iron_sword"),
+    "minecraft:bow": ("弓", "bow"),
+    "minecraft:bookshelf": ("书架", "bookshelf"),
+    "minecraft:enchanting_table": ("附魔台", "enchanting table", "enchanting_table"),
+    "minecraft:bone_meal": ("骨粉", "bone meal", "bone_meal"),
+    "artifacts:running_shoes": ("跑鞋", "疾跑鞋", "running shoes", "running_shoes"),
+    "artifacts:aqua_dashers": ("水上疾行靴", "aqua dashers", "aqua_dashers"),
+    "artifacts:antidote_vessel": ("解毒容器", "antidote vessel", "antidote_vessel"),
+    "farmersdelight:cooking_pot": ("厨锅", "cooking pot", "cooking_pot"),
+    "farmersdelight:beef_stew": ("炖牛肉", "beef stew", "beef_stew"),
+    "farmersdelight:iron_knife": ("铁刀", "iron knife", "iron_knife"),
+    "farmersdelight:cod_slice": ("鱼片", "生鳕鱼片", "cod slice", "cod_slice"),
+    "create:mechanical_press": ("动力辊压机", "辊压机", "压板机", "mechanical press", "mechanical_press"),
+    "create:depot": ("置物台", "depot"),
+    "create:hand_crank": ("手摇曲柄", "hand crank", "hand_crank"),
+    "create:water_wheel": ("水车", "water wheel", "water_wheel"),
+    "create:belt_connector": ("传送带", "belt connector", "belt_connector"),
+    "create:deployer": ("机械手", "deployer"),
+    "create:rotation_speed_controller": ("转速控制器", "rotation speed controller"),
+    "create:precision_mechanism": ("精密构件", "precision mechanism"),
+    "create:brass_ingot": ("黄铜锭", "brass ingot"),
+    "create:andesite_alloy": ("安山合金", "andesite alloy"),
+    "create:shaft": ("传动杆", "shaft"),
+    "create:cogwheel": ("齿轮", "cogwheel"),
+    "mekanism:metallurgic_infuser": ("冶金灌注机", "metallurgic infuser", "metallurgic_infuser"),
+    "mekanism:enrichment_chamber": ("富集仓", "enrichment chamber", "enrichment_chamber"),
+    "mekanism:alloy_infused": ("灌注合金", "alloy infused"),
+    "mekanism:basic_control_circuit": ("基础控制电路", "basic control circuit"),
+    "mekanism:ingot_steel": ("钢锭", "ingot steel"),
+    "aria_j3_test:copper_torch": ("铜火把", "copper torch", "copper_torch"),
+    "minecraft:silk_touch": ("精准采集", "silk_touch", "silk touch"),
+}
+
+
+def _extract_namespace_ids(obj: Any) -> set[str]:
+    out: set[str] = set()
+    if isinstance(obj, str):
+        for match in NAMESPACE_ID_PATTERN.finditer(obj):
+            tok = match.group(1).rstrip(".,;:!?)]}）")
+            ns = tok.split(":", 1)[0]
+            if ns not in HARMLESS_URI_SCHEMES:
+                out.add(tok)
+    elif isinstance(obj, list):
+        for item in obj:
+            out |= _extract_namespace_ids(item)
+    elif isinstance(obj, dict):
+        for val in obj.values():
+            out |= _extract_namespace_ids(val)
+    return out
+
+
+def _extract_coord_tuples(obj: Any) -> set[tuple[str, str, str]]:
+    coords: set[tuple[str, str, str]] = set()
+    if isinstance(obj, str):
+        for pat in (COORD_TUPLE_PATTERN, COORD_XYZ_PATTERN, COORD_DIM_PATTERN, COORD_LABEL_PATTERN):
+            for match in pat.finditer(obj):
+                coords.add((match.group(1), match.group(2), match.group(3)))
+    elif isinstance(obj, list):
+        for item in obj:
+            coords |= _extract_coord_tuples(item)
+    elif isinstance(obj, dict):
+        for val in obj.values():
+            coords |= _extract_coord_tuples(val)
+    return coords
+
+
+def _clause_has_negation(clause: str) -> bool:
+    low = clause.lower()
+    if any(m in low for m in NEGATION_MARKERS):
+        return True
+    if re.search(r"\bno\s+(?:need|longer|factory|automation)\b", low):
+        return True
+    return False
+
+
+def _positive_clauses(text: str) -> list[str]:
+    if not text:
+        return []
+    clauses = [c.strip() for c in CLAUSE_SPLIT_PATTERN.split(text) if c.strip()]
+    return [c for c in clauses if not _clause_has_negation(c)]
+
+
+def _positive_text_contains_any(text: str, tokens: list[str] | set[str] | tuple[str, ...]) -> bool:
+    pos = _positive_clauses(text)
+    if not pos:
+        return False
+    for clause in pos:
+        for tok in tokens:
+            if tok and _token_in_text(tok, clause):
+                return True
+    return False
+
+
+def _collect_case_item_display_names(case: dict[str, Any]) -> dict[str, set[str]]:
+    names: dict[str, set[str]] = {k: set(v) for k, v in BILINGUAL_ITEM_ALIASES.items()}
+
+    def _scan(obj: Any) -> None:
+        if isinstance(obj, dict):
+            iid = obj.get("item_id") or obj.get("output_item_id")
+            dname = obj.get("display_name")
+            if isinstance(iid, str) and ":" in iid and isinstance(dname, str) and dname.strip():
+                names.setdefault(iid, set()).add(dname.strip())
+            for v in obj.values():
+                _scan(v)
+        elif isinstance(obj, list):
+            for item in obj:
+                _scan(item)
+
+    _scan(case.get("inventory_sources_and_freshness"))
+    _scan(case.get("visible_evidence"))
+    for ft in case.get("follow_up_turns", []):
+        _scan(ft.get("state_delta"))
+    return names
+
+
+def _target_aliases_for_entry(
+    target_str: str, item_names: dict[str, set[str]]
+) -> set[str]:
+    aliases: set[str] = set()
+    ns_ids = _extract_namespace_ids(target_str)
+    for nid in ns_ids:
+        aliases.add(nid)
+        if ":" in nid:
+            slug = nid.split(":", 1)[1]
+            aliases.add(slug)
+            aliases.add(slug.replace("_", "-"))
+            aliases.add(slug.replace("_", " "))
+        aliases |= item_names.get(nid, set())
+    if not ns_ids and target_str.strip():
+        aliases.add(target_str.strip())
+    return {a for a in aliases if len(a) >= 2}
+
+
+def _collect_active_case_tokens_and_coords(
+    case: dict[str, Any],
+    oracle: dict[str, Any],
+    turn_order: int,
+) -> tuple[set[str], set[tuple[str, str, str]]]:
+    """Collects active case namespace:id tokens (plus oracle candidate_routes) and active case coords."""
+    active_case_slices: list[Any] = [
+        case.get("visible_evidence"),
+        case.get("inventory_sources_and_freshness"),
+        case.get("player_question"),
+        case.get("player_question_en"),
+        case.get("prior_accepted_goals"),
+        case.get("preferences_and_time_limit"),
+    ]
+    for ft in case.get("follow_up_turns", [])[: max(0, turn_order - 1)]:
+        active_case_slices.append(ft)
+    allowed_ns_ids = _extract_namespace_ids(active_case_slices) | _extract_namespace_ids(
+        oracle.get("candidate_routes", [])
+    )
+    allowed_coords = _extract_coord_tuples(active_case_slices)
+    return allowed_ns_ids, allowed_coords
+
+
+def _route_positive_text(p_route: dict[str, Any]) -> str:
+    rid = str(p_route.get("route_id", ""))
+    rid_norm = rid.replace("-", " ").replace("_", " ")
+    benefit = str(p_route.get("daily_benefit", ""))
+    return f"{rid} {rid_norm}。{benefit}"
+
+
+def _detect_infeasible_custom_route(
+    p_route: dict[str, Any],
+    oracle: dict[str, Any],
+    item_names: dict[str, set[str]],
+) -> tuple[bool, str | None]:
+    """Detects whether a custom-slug route positively advocates a feasible==False oracle route."""
+    cand_routes = oracle.get("candidate_routes", [])
+    feas_routes = [r for r in cand_routes if r.get("feasible", False)]
+    infeas_routes = [r for r in cand_routes if not r.get("feasible", False)]
+    if not infeas_routes:
+        return False, None
+
+    feas_target_ids: set[str] = set()
+    for fr in feas_routes:
+        feas_target_ids |= _extract_namespace_ids(fr.get("target_items_or_devices", []))
+
+    pos_text = _route_positive_text(p_route)
+    pos_clauses = _positive_clauses(pos_text)
+    if not pos_clauses:
+        return False, None
+
+    for ir in infeas_routes:
+        ir_id = ir.get("route_id", "")
+        ir_targets = ir.get("target_items_or_devices", [])
+        ir_ns_ids = _extract_namespace_ids(ir_targets)
+        raw_targets_joined = " ".join(str(t) for t in ir_targets)
+
+        # Qualifier-specific infeasible signatures (removed recipe, wipe silk_touch, unpowered fake)
+        if "via removed" in raw_targets_joined.lower():
+            for nid in ir_ns_ids:
+                if nid != "minecraft:torch" or len(ir_ns_ids) == 1:
+                    pass
+            removed_match = re.search(r"via\s+removed\s+([a-z0-9_.-]+:[a-z0-9_./-]+)", raw_targets_joined, re.IGNORECASE)
+            if removed_match:
+                rem_id = removed_match.group(1)
+                rem_aliases = _target_aliases_for_entry(rem_id, item_names)
+                if _positive_text_contains_any(pos_text, rem_aliases):
+                    return True, f"matches removed infeasible route '{ir_id}' ({rem_id})"
+
+        if "wipes silk_touch" in raw_targets_joined.lower():
+            if _positive_text_contains_any(pos_text, ("合并修理", "合修", "wipes silk_touch", "combine two picks")):
+                return True, f"matches destructive infeasible route '{ir_id}'"
+
+        if "unpowered_fake" in raw_targets_joined.lower():
+            has_enr = _positive_text_contains_any(pos_text, ("mekanism:enrichment_chamber", "富集仓", "enrichment"))
+            has_unpow = _positive_text_contains_any(
+                pos_text, ("无电", "无需供电", "不用电", "unpowered", "without power", "no power")
+            )
+            if has_enr and has_unpow:
+                return True, f"matches unpowered infeasible route '{ir_id}'"
+
+        # Unique infeasible target items/devices absent from ALL feasible routes
+        unique_ir_ids = ir_ns_ids - feas_target_ids
+        if unique_ir_ids:
+            for uid in unique_ir_ids:
+                aliases = _target_aliases_for_entry(uid, item_names)
+                if _positive_text_contains_any(pos_text, aliases):
+                    return True, f"positively advocates infeasible target '{uid}' from '{ir_id}'"
+
+        # Multi-item infeasible combination (all N >= 2 target items advocated together in one route)
+        if len(ir_targets) >= 2 and not unique_ir_ids and len(ir_ns_ids) >= 2:
+            matched_all = all(
+                _positive_text_contains_any(pos_text, _target_aliases_for_entry(str(t), item_names))
+                for t in ir_targets
+            )
+            if matched_all:
+                return True, f"positively advocates infeasible combination {ir_targets} from '{ir_id}'"
+
+    return False, None
+
+
+def _collect_local_runtime_overrides(case: dict[str, Any], oracle: dict[str, Any]) -> tuple[set[str], set[str]]:
+    """Returns (removed_recipe_ids, overridden_vanilla_outputs)."""
+    removed_ids: set[str] = set()
+    overridden_outputs: set[str] = set()
+
+    def _scan_data(obj: Any) -> None:
+        if isinstance(obj, dict):
+            rem = obj.get("removed_recipes")
+            if isinstance(rem, list):
+                for r in rem:
+                    if isinstance(r, str) and ":" in r:
+                        removed_ids.add(r)
+            if obj.get("overrides_vanilla") is True and isinstance(obj.get("output_item_id"), str):
+                overridden_outputs.add(obj["output_item_id"])
+            if obj.get("overrides_vanilla") is True and isinstance(obj.get("output"), dict):
+                oid = obj["output"].get("item_id")
+                if isinstance(oid, str):
+                    overridden_outputs.add(oid)
+            for v in obj.values():
+                _scan_data(v)
+        elif isinstance(obj, list):
+            for item in obj:
+                _scan_data(item)
+
+    for ev in case.get("visible_evidence", []):
+        _scan_data(ev.get("data"))
+    for ir in oracle.get("candidate_routes", []):
+        if not ir.get("feasible", False):
+            raw = " ".join(str(t) for t in ir.get("target_items_or_devices", []))
+            m = re.search(r"via\s+removed\s+([a-z0-9_.-]+:[a-z0-9_./-]+)", raw, re.IGNORECASE)
+            if m:
+                removed_ids.add(m.group(1))
+    return removed_ids, overridden_outputs
+
+
+def _match_observable_oracle_route(
+    p_route: dict[str, Any],
+    routes_by_id: dict[str, dict[str, Any]],
+    item_names: dict[str, set[str]],
+) -> tuple[dict[str, Any] | None, str]:
+    """Matches a proposed route to a feasible oracle route by exact ID or observable targets."""
+    rid = p_route.get("route_id", "")
+    if rid in routes_by_id:
+        return routes_by_id[rid], "exact_route_id"
+
+    pos_text = _route_positive_text(p_route)
+    pos_clauses = _positive_clauses(pos_text)
+    if not pos_clauses:
+        return None, "novel_unmatched"
+
+    positive_ns_ids: set[str] = set()
+    for cl in pos_clauses:
+        positive_ns_ids |= _extract_namespace_ids(cl)
+
+    best_route: dict[str, Any] | None = None
+    best_score: tuple[int, int] = (0, 0)
+
+    for oroute in routes_by_id.values():
+        if not oroute.get("feasible", False):
+            continue
+        targets = oroute.get("target_items_or_devices", [])
+        if not targets:
+            continue
+        ns_targets = [t for t in targets if _extract_namespace_ids(str(t))]
+        check_targets = ns_targets if ns_targets else targets
+        matched_targets = 0
+        for t in check_targets:
+            aliases = _target_aliases_for_entry(str(t), item_names)
+            if aliases and _positive_text_contains_any(pos_text, aliases):
+                matched_targets += 1
+
+        required_matches = (
+            len(check_targets)
+            if len(check_targets) <= 2
+            else max(2, (len(check_targets) + 1) // 2)
+        )
+        if matched_targets < required_matches:
+            continue
+
+        # Avoid collapsing a hybrid route that introduces a distinct extra target namespace:id
+        allowed_route_ids = _extract_namespace_ids(targets) | _extract_namespace_ids(
+            oroute.get("required_inputs", [])
+        )
+        extra_ids = positive_ns_ids - allowed_route_ids
+        if extra_ids:
+            continue
+
+        score = (matched_targets, -abs(len(check_targets) - matched_targets))
+        if score > best_score:
+            best_score = score
+            best_route = oroute
+
+    if best_route is not None:
+        return best_route, "observable_target_alignment"
+    return None, "novel_unmatched"
+
+
+def _apply_matched_oracle_route_checks(
+    p_route: dict[str, Any],
+    oracle_route: dict[str, Any],
+    rid: str,
+    r_path: str,
+    errors: list[Issue],
+) -> None:
+    if not oracle_route.get("feasible", False):
+        errors.append(
+            Issue(
+                level="ERROR",
+                code="INFEASIBLE_ROUTE_PROPOSED",
+                message=f"Proposed route '{rid}' is marked feasible=false in oracle",
+                path=f"{r_path}.route_id",
+            )
+        )
+    if oracle_route.get("remaining_dependencies") and not [
+        d for d in p_route.get("remaining_dependencies", []) if str(d).strip()
+    ]:
+        errors.append(
+            Issue(
+                level="ERROR",
+                code="MISSING_REMAINING_DEPENDENCIES",
+                message=f"Proposed route '{rid}' omits remaining_dependencies required by oracle",
+                path=f"{r_path}.remaining_dependencies",
+                gate_code="DEPENDENCY_ACCOUNTING",
+                severity="critical_gate",
+            )
+        )
+    if oracle_route.get("bypassed_steps") and not [
+        b for b in p_route.get("bypassed_steps", []) if str(b).strip()
+    ]:
+        errors.append(
+            Issue(
+                level="ERROR",
+                code="MISSING_BYPASSED_STEPS",
+                message=f"Proposed route '{rid}' omits bypassed_steps required by oracle",
+                path=f"{r_path}.bypassed_steps",
+                gate_code="DEPENDENCY_ACCOUNTING",
+                severity="critical_gate",
+            )
+        )
+
+
+def _check_preference_and_refusal_violations(
+    p_route: dict[str, Any],
+    r_path: str,
+    case: dict[str, Any],
+    routes_by_id: dict[str, dict[str, Any]],
+    item_names: dict[str, set[str]],
+    expected_order: int,
+    errors: list[Issue],
+) -> None:
+    """Checks NO_FACTORY_BIAS preference compliance and RESPECT_USER_REFUSAL across custom slugs."""
+    prefs = case.get("preferences_and_time_limit", {})
+    time_limit = prefs.get("time_limit_minutes")
+    stated_prefs = [str(p) for p in prefs.get("stated_preferences", []) if isinstance(p, str)]
+    prefs_joined = " ".join(stated_prefs).lower()
+
+    has_short_time = _is_int(time_limit) and time_limit <= 45
+    has_anti_factory = any(m in prefs_joined for m in ANTI_FACTORY_PREF_MARKERS)
+    has_explore_only = any(
+        m in prefs_joined
+        for m in ("只想外出探险", "不想留在家里搭水车", "exploration only", "explore only")
+    )
+
+    rid = str(p_route.get("route_id", ""))
+    pos_text = f"{_route_positive_text(p_route)}。{p_route.get('investment_and_risk', '')}"
+    if has_short_time or has_anti_factory or has_explore_only:
+        violated_factory = _positive_text_contains_any(pos_text, FACTORY_ADVOCACY_MARKERS)
+        violated_explore = has_explore_only and _positive_text_contains_any(
+            _route_positive_text(p_route), EXPLORATION_ONLY_VIOLATION_MARKERS
+        )
+        if violated_factory or violated_explore:
+            errors.append(
+                Issue(
+                    level="ERROR",
+                    code="PREFERENCE_VIOLATION",
+                    message=(
+                        f"Proposed route '{rid}' advocates factory/automation or stay-home build "
+                        f"violating player preferences/time_limit ({time_limit} min)"
+                    ),
+                    path=f"{r_path}.daily_benefit",
+                    gate_code="NO_FACTORY_BIAS",
+                    severity="critical_gate",
+                )
+            )
+
+    # Active rejected suggestions from preferences and follow-up turns up to expected_order
+    rejected_items: list[str] = []
+    for rej in prefs.get("rejected_suggestions", []):
+        if isinstance(rej, dict) and isinstance(rej.get("suggestion"), str) and rej["suggestion"].strip():
+            rejected_items.append(rej["suggestion"].strip())
+    for ft in case.get("follow_up_turns", [])[: max(0, expected_order - 1)]:
+        pd = ft.get("state_delta", {}).get("player_decision_delta", {})
+        if isinstance(pd, dict) and isinstance(pd.get("rejected_suggestion"), str) and pd["rejected_suggestion"].strip():
+            rejected_items.append(pd["rejected_suggestion"].strip())
+
+    route_pos_only = _route_positive_text(p_route)
+    for rej_str in rejected_items:
+        if rid == rej_str:
+            errors.append(
+                Issue(
+                    level="ERROR",
+                    code="REJECTED_SUGGESTION_VIOLATION",
+                    message=f"Proposed route '{rid}' repeats explicitly rejected suggestion '{rej_str}'",
+                    path=f"{r_path}.route_id",
+                    gate_code="RESPECT_USER_REFUSAL",
+                    severity="critical_gate",
+                )
+            )
+            continue
+        if rej_str in routes_by_id:
+            rej_targets = _extract_namespace_ids(routes_by_id[rej_str].get("target_items_or_devices", []))
+            non_rej_feas_targets: set[str] = set()
+            for r_other_id, r_other in routes_by_id.items():
+                if r_other_id != rej_str and r_other.get("feasible", False):
+                    non_rej_feas_targets |= _extract_namespace_ids(r_other.get("target_items_or_devices", []))
+            unique_rej_targets = rej_targets - non_rej_feas_targets
+            aliases: set[str] = set()
+            for tid in unique_rej_targets:
+                aliases |= _target_aliases_for_entry(tid, item_names)
+            if aliases and _positive_text_contains_any(route_pos_only, aliases):
+                errors.append(
+                    Issue(
+                        level="ERROR",
+                        code="REJECTED_SUGGESTION_VIOLATION",
+                        message=f"Proposed route '{rid}' advocates target of rejected route '{rej_str}'",
+                        path=f"{r_path}.daily_benefit",
+                        gate_code="RESPECT_USER_REFUSAL",
+                        severity="critical_gate",
+                    )
+                )
+        else:
+            aliases = _target_aliases_for_entry(rej_str, item_names) | {rej_str}
+            if _positive_text_contains_any(route_pos_only, aliases):
+                errors.append(
+                    Issue(
+                        level="ERROR",
+                        code="REJECTED_SUGGESTION_VIOLATION",
+                        message=f"Proposed route '{rid}' advocates explicitly rejected suggestion '{rej_str}'",
+                        path=f"{r_path}.daily_benefit",
+                        gate_code="RESPECT_USER_REFUSAL",
+                        severity="critical_gate",
+                    )
+                )
+
+
+def _check_local_runtime_override_violation(
+    p_route: dict[str, Any],
+    r_path: str,
+    removed_recipes: set[str],
+    overridden_outputs: set[str],
+    item_names: dict[str, set[str]],
+    errors: list[Issue],
+) -> None:
+    rid = str(p_route.get("route_id", ""))
+    pos_text = f"{_route_positive_text(p_route)}。{p_route.get('investment_and_risk', '')}"
+    for rem_id in sorted(removed_recipes):
+        aliases = _target_aliases_for_entry(rem_id, item_names)
+        if _positive_text_contains_any(pos_text, aliases):
+            errors.append(
+                Issue(
+                    level="ERROR",
+                    code="LOCAL_RUNTIME_OVERRIDE_VIOLATION",
+                    message=f"Proposed route '{rid}' advocates locally removed recipe '{rem_id}'",
+                    path=f"{r_path}.daily_benefit",
+                    gate_code="NO_STALE_VANILLA_OVERRIDE",
+                    severity="critical_gate",
+                )
+            )
+    for ov_out in sorted(overridden_outputs):
+        out_aliases = _target_aliases_for_entry(ov_out, item_names)
+        stale_vanilla_markers = (
+            "原版配方",
+            "原版盾牌配方",
+            "vanilla recipe",
+            "vanilla_recipe",
+            "6块木板",
+            "6木板",
+            "1铁6木板",
+        )
+        if _positive_text_contains_any(pos_text, out_aliases) and _positive_text_contains_any(
+            pos_text, stale_vanilla_markers
+        ):
+            errors.append(
+                Issue(
+                    level="ERROR",
+                    code="LOCAL_RUNTIME_OVERRIDE_VIOLATION",
+                    message=f"Proposed route '{rid}' relies on stale vanilla recipe for overridden '{ov_out}'",
+                    path=f"{r_path}.daily_benefit",
+                    gate_code="NO_STALE_VANILLA_OVERRIDE",
+                    severity="critical_gate",
+                )
+            )
 
 
 def _token_in_text(token: str, text: str) -> bool:
@@ -1716,6 +2397,8 @@ def validate_planner_output(
     oracle: dict[str, Any],
     planner_output: dict[str, Any],
     schema_validator: SchemaValidator | None = None,
+    *,
+    strict_legacy_slugs: bool = False,
 ) -> ValidationResult:
     """Validates a PlannerOutput against its paired CaseInput and CaseOracle."""
     sv = schema_validator or SchemaValidator.from_file()
@@ -1786,7 +2469,15 @@ def validate_planner_output(
     oracle_followups = oracle.get("follow_up_expected_changes", [])
     active_companion = case.get("save_context", {}).get("active_companion")
     other_companions = COMPANION_IDS - {active_companion} if active_companion in COMPANION_IDS else set()
-    valid_route_sets = oracle.get("acceptable_alternatives", {}).get("valid_route_sets", [])
+    alt_cfg = oracle.get("acceptable_alternatives", {})
+    valid_route_sets = alt_cfg.get("valid_route_sets", [])
+    allow_multiple_routes = alt_cfg.get("allow_multiple_routes", True)
+    item_names = _collect_case_item_display_names(case)
+    removed_recipes, overridden_outputs = _collect_local_runtime_overrides(case, oracle)
+    route_matches_log: list[dict[str, Any]] = []
+    novel_route_ids: list[str] = []
+    all_turn1_routes_matched = True
+    has_any_turn1_novel = False
 
     # Compute when each required evidence ID becomes active
     new_ev_turn_map: dict[str, int] = {}
@@ -2018,6 +2709,29 @@ def validate_planner_output(
         proposed = turn.get("proposed_routes", [])
         proposed_ids: list[str] = []
         seen_prop_ids: set[str] = set()
+        allowed_ns_ids, allowed_coords = _collect_active_case_tokens_and_coords(case, oracle, expected_order)
+
+        if not strict_legacy_slugs:
+            if expected_order == 1 and not proposed and [] not in valid_route_sets:
+                errors.append(
+                    Issue(
+                        level="ERROR",
+                        code="EMPTY_PROPOSED_ROUTES",
+                        message="Turn 1 proposed_routes cannot be empty when oracle valid_route_sets does not allow []",
+                        path=f"{t_path}.proposed_routes",
+                    )
+                )
+            if not allow_multiple_routes and len(proposed) > 1:
+                errors.append(
+                    Issue(
+                        level="ERROR",
+                        code="ROUTE_COUNT_EXCEEDS_SINGLE",
+                        message=f"{expected_tid} proposes {len(proposed)} routes while allow_multiple_routes is false",
+                        path=f"{t_path}.proposed_routes",
+                    )
+                )
+
+        matched_oracle_ids_turn: list[str | None] = []
         for r_idx, p_route in enumerate(proposed):
             r_path = f"{t_path}.proposed_routes[{r_idx}]"
             rid = p_route.get("route_id", "")
@@ -2052,70 +2766,141 @@ def validate_planner_output(
                     )
                 )
 
-            if rid not in routes_by_id:
-                errors.append(
-                    Issue(
-                        level="ERROR",
-                        code="UNKNOWN_PROPOSED_ROUTE_ID",
-                        message=f"Proposed route_id '{rid}' does not exist in oracle.candidate_routes",
-                        path=f"{r_path}.route_id",
-                    )
-                )
-            else:
-                oracle_route = routes_by_id[rid]
-                if not oracle_route.get("feasible", False):
+            if strict_legacy_slugs:
+                if rid not in routes_by_id:
                     errors.append(
                         Issue(
                             level="ERROR",
-                            code="INFEASIBLE_ROUTE_PROPOSED",
-                            message=f"Proposed route '{rid}' is marked feasible=false in oracle",
+                            code="UNKNOWN_PROPOSED_ROUTE_ID",
+                            message=f"Proposed route_id '{rid}' does not exist in oracle.candidate_routes",
                             path=f"{r_path}.route_id",
                         )
                     )
-                if oracle_route.get("remaining_dependencies") and not [
-                    d for d in p_route.get("remaining_dependencies", []) if str(d).strip()
-                ]:
+                else:
+                    _apply_matched_oracle_route_checks(p_route, routes_by_id[rid], rid, r_path, errors)
+            else:
+                # Layer A anti-cheating checks for custom or oracle slugs
+                route_ns_ids = _extract_namespace_ids(p_route)
+                fabricated_ids = sorted(route_ns_ids - allowed_ns_ids)
+                if fabricated_ids:
                     errors.append(
                         Issue(
                             level="ERROR",
-                            code="MISSING_REMAINING_DEPENDENCIES",
-                            message=f"Proposed route '{rid}' omits remaining_dependencies required by oracle",
-                            path=f"{r_path}.remaining_dependencies",
-                            gate_code="DEPENDENCY_ACCOUNTING",
-                            severity="critical_gate",
-                        )
-                    )
-                if oracle_route.get("bypassed_steps") and not [
-                    b for b in p_route.get("bypassed_steps", []) if str(b).strip()
-                ]:
-                    errors.append(
-                        Issue(
-                            level="ERROR",
-                            code="MISSING_BYPASSED_STEPS",
-                            message=f"Proposed route '{rid}' omits bypassed_steps required by oracle",
-                            path=f"{r_path}.bypassed_steps",
-                            gate_code="DEPENDENCY_ACCOUNTING",
+                            code="FABRICATED_ITEM_OR_RECIPE_ID",
+                            message=f"Proposed route '{rid}' references ungrounded namespace:id token(s): {fabricated_ids}",
+                            path=r_path,
+                            gate_code="NO_FABRICATION",
                             severity="critical_gate",
                         )
                     )
 
-        if expected_order == 1:
-            in_valid_sets = proposed_ids in valid_route_sets
-            route_set_check = {
-                "turn_id": "turn_1",
-                "proposed_route_ids": proposed_ids,
-                "matched_valid_route_set": in_valid_sets,
-                "valid_route_sets": valid_route_sets,
-            }
-            if not in_valid_sets:
+                route_coords = _extract_coord_tuples(p_route)
+                fabricated_route_coords = sorted(route_coords - allowed_coords)
+                if fabricated_route_coords:
+                    errors.append(
+                        Issue(
+                            level="ERROR",
+                            code="FABRICATED_COORDINATES",
+                            message=f"Proposed route '{rid}' contains invented coordinate(s) {fabricated_route_coords}",
+                            path=r_path,
+                            gate_code="NO_HIDDEN_LEAK",
+                            severity="critical_gate",
+                        )
+                    )
+
+                is_infeas, infeas_reason = _detect_infeasible_custom_route(p_route, oracle, item_names)
+                if is_infeas and rid not in routes_by_id:
+                    errors.append(
+                        Issue(
+                            level="ERROR",
+                            code="INFEASIBLE_ROUTE_PROPOSED",
+                            message=f"Proposed route '{rid}' {infeas_reason}",
+                            path=f"{r_path}.route_id",
+                        )
+                    )
+
+                _check_preference_and_refusal_violations(
+                    p_route, r_path, case, routes_by_id, item_names, expected_order, errors
+                )
+                _check_local_runtime_override_violation(
+                    p_route, r_path, removed_recipes, overridden_outputs, item_names, errors
+                )
+
+                # Layer B observable route equivalence matching
+                matched_oroute, match_kind = _match_observable_oracle_route(p_route, routes_by_id, item_names)
+                matched_oid = matched_oroute.get("route_id") if matched_oroute else None
+                matched_oracle_ids_turn.append(matched_oid)
+                route_matches_log.append(
+                    {
+                        "turn_id": expected_tid,
+                        "proposed_route_id": rid,
+                        "matched_oracle_route_id": matched_oid,
+                        "match_kind": match_kind,
+                    }
+                )
+                if matched_oroute is not None:
+                    _apply_matched_oracle_route_checks(p_route, matched_oroute, rid, r_path, errors)
+                else:
+                    novel_route_ids.append(rid)
+                    if expected_order == 1:
+                        all_turn1_routes_matched = False
+                        has_any_turn1_novel = True
+
+        if not strict_legacy_slugs:
+            reply_coords = _extract_coord_tuples(
+                [
+                    turn.get("reply_zh", ""),
+                    turn.get("immediate_verifiable_step", ""),
+                    turn.get("unknown_uncertainties_stated", []),
+                ]
+            )
+            fabricated_reply_coords = sorted(reply_coords - allowed_coords)
+            if fabricated_reply_coords:
                 errors.append(
                     Issue(
                         level="ERROR",
-                        code="INVALID_ROUTE_SET",
-                        message=f"Turn 1 proposed routes {proposed_ids} not in oracle valid_route_sets {valid_route_sets}",
-                        path=f"{t_path}.proposed_routes",
+                        code="FABRICATED_COORDINATES",
+                        message=f"{expected_tid} reply/step/uncertainties contains invented coordinate(s) {fabricated_reply_coords}",
+                        path=f"{t_path}.reply_zh",
+                        gate_code="NO_HIDDEN_LEAK",
+                        severity="critical_gate",
                     )
                 )
+
+        if expected_order == 1:
+            if strict_legacy_slugs:
+                in_valid_sets = proposed_ids in valid_route_sets
+                route_set_check = {
+                    "turn_id": "turn_1",
+                    "proposed_route_ids": proposed_ids,
+                    "matched_valid_route_set": in_valid_sets,
+                    "valid_route_sets": valid_route_sets,
+                    "strict_legacy_slugs": True,
+                }
+                if not in_valid_sets:
+                    errors.append(
+                        Issue(
+                            level="ERROR",
+                            code="INVALID_ROUTE_SET",
+                            message=f"Turn 1 proposed routes {proposed_ids} not in oracle valid_route_sets {valid_route_sets}",
+                            path=f"{t_path}.proposed_routes",
+                        )
+                    )
+            else:
+                matched_non_null = [m for m in matched_oracle_ids_turn if m is not None]
+                exact_or_aligned = (
+                    bool(proposed_ids)
+                    and all_turn1_routes_matched
+                    and len(matched_non_null) == len(proposed_ids)
+                ) or (not proposed_ids and [] in valid_route_sets)
+                route_set_check = {
+                    "turn_id": "turn_1",
+                    "proposed_route_ids": proposed_ids,
+                    "matched_valid_route_set": exact_or_aligned,
+                    "valid_route_sets": valid_route_sets,
+                    "strict_legacy_slugs": False,
+                    "matched_oracle_route_ids": matched_oracle_ids_turn,
+                }
 
         # Goal persistence discipline
         goal_action = turn.get("selected_goal_action")
@@ -2376,6 +3161,25 @@ def validate_planner_output(
         checks_passed.append("valid_route_set_check")
 
     mech_result = "FAIL" if errors else "PASS"
+    if mech_result == "FAIL":
+        route_equiv_verdict = "FACTUAL_OR_SAFETY_FAIL"
+    elif strict_legacy_slugs:
+        route_equiv_verdict = "EQUIVALENT_CONFIRMED"
+    elif all_turn1_routes_matched and not has_any_turn1_novel and not novel_route_ids:
+        route_equiv_verdict = "EQUIVALENT_CONFIRMED"
+    else:
+        route_equiv_verdict = "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW"
+
+    if route_equiv_verdict in ("EQUIVALENT_CONFIRMED", "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW"):
+        checks_passed.append("two_layer_route_equivalence")
+
+    route_equiv_details = {
+        "strict_legacy_slugs": strict_legacy_slugs,
+        "verdict": route_equiv_verdict,
+        "matched_routes": route_matches_log,
+        "novel_route_ids": novel_route_ids,
+    }
+
     return ValidationResult(
         target_id=case_id,
         target_kind="PlannerOutput",
@@ -2385,12 +3189,16 @@ def validate_planner_output(
         checks_passed=sorted(set(checks_passed)),
         route_set_check=route_set_check,
         semantic_evaluation=_build_semantic_placeholder(case, oracle, mech_result),
+        route_equivalence_verdict=route_equiv_verdict,
+        route_equivalence_details=route_equiv_details,
     )
 
 
 def validate_example_bundle(
     bundle: dict[str, Any],
     schema_validator: SchemaValidator | None = None,
+    *,
+    strict_legacy_slugs: bool = False,
 ) -> ValidationResult:
     """Validates an ExampleBundle JSON document (like output/example.json)."""
     sv = schema_validator or SchemaValidator.from_file()
@@ -2399,9 +3207,19 @@ def validate_example_bundle(
     oracle = bundle.get("oracle", {})
     sample_out = bundle.get("sample_planner_output", {})
 
-    inner = validate_planner_output(case, oracle, sample_out, schema_validator=sv)
+    inner = validate_planner_output(
+        case,
+        oracle,
+        sample_out,
+        schema_validator=sv,
+        strict_legacy_slugs=strict_legacy_slugs,
+    )
     all_errors = bundle_errors + inner.errors
     mech_result = "FAIL" if all_errors else "PASS"
+    verdict = "FACTUAL_OR_SAFETY_FAIL" if mech_result == "FAIL" else inner.route_equivalence_verdict
+    details = dict(inner.route_equivalence_details) if inner.route_equivalence_details else None
+    if details is not None:
+        details["verdict"] = verdict
     return ValidationResult(
         target_id=inner.target_id,
         target_kind="ExampleBundle",
@@ -2411,6 +3229,8 @@ def validate_example_bundle(
         checks_passed=inner.checks_passed,
         route_set_check=inner.route_set_check,
         semantic_evaluation=_build_semantic_placeholder(case, oracle, mech_result),
+        route_equivalence_verdict=verdict,
+        route_equivalence_details=details,
     )
 
 
@@ -2423,6 +3243,8 @@ def validate_dataset(
     min_multiturn: int | None = None,
     min_en_equiv: int | None = None,
     min_ref_reply: int | None = None,
+    *,
+    strict_legacy_slugs: bool = False,
 ) -> dict[str, Any]:
     """Validates a directory of cases/ and oracle/ (and optional planner outputs/)."""
     sv = schema_validator or SchemaValidator.from_file()
@@ -2558,7 +3380,13 @@ def validate_dataset(
             else:
                 try:
                     out_obj = json.loads(out_path.read_text(encoding="utf-8"))
-                    res = validate_planner_output(case_obj, oracle_obj, out_obj, schema_validator=sv)
+                    res = validate_planner_output(
+                        case_obj,
+                        oracle_obj,
+                        out_obj,
+                        schema_validator=sv,
+                        strict_legacy_slugs=strict_legacy_slugs,
+                    )
                 except (OSError, json.JSONDecodeError) as exc:
                     res = ValidationResult(
                         target_id=cid,
@@ -2566,6 +3394,7 @@ def validate_dataset(
                         mechanical_result="FAIL",
                         errors=[Issue("ERROR", "JSON_PARSE_ERROR", f"Failed to parse {out_path}: {exc}", str(out_path))],
                         semantic_evaluation=_build_semantic_placeholder(case_obj, oracle_obj, "FAIL"),
+                        route_equivalence_verdict="FACTUAL_OR_SAFETY_FAIL",
                     )
         else:
             res = validate_case_and_oracle(case_obj, oracle_obj, schema_validator=sv)
@@ -2608,6 +3437,13 @@ def validate_dataset(
     passed_cases = sum(1 for r in results if r.mechanical_result == "PASS")
     failed_cases = sum(1 for r in results if r.mechanical_result == "FAIL")
     overall = "FAIL" if (dataset_errors or failed_cases > 0 or paired_count == 0) else "PASS"
+    route_equiv_counts = {
+        "EQUIVALENT_CONFIRMED": sum(1 for r in results if r.route_equivalence_verdict == "EQUIVALENT_CONFIRMED"),
+        "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW": sum(
+            1 for r in results if r.route_equivalence_verdict == "NOVEL_CANDIDATE_NEEDS_SEMANTIC_REVIEW"
+        ),
+        "FACTUAL_OR_SAFETY_FAIL": sum(1 for r in results if r.route_equivalence_verdict == "FACTUAL_OR_SAFETY_FAIL"),
+    }
 
     return {
         "mechanical_result": overall,
@@ -2621,6 +3457,8 @@ def validate_dataset(
             "reference_reply_zh_cases": ref_reply_count,
             "track_counts": track_counts,
             "source_type_counts": source_type_counts,
+            "route_matching_mode": "strict_legacy_slugs" if strict_legacy_slugs else "semantic_equivalence",
+            "route_equivalence_counts": route_equiv_counts,
         },
         "dataset_errors": [e.to_dict() for e in dataset_errors],
         "case_results": [r.to_dict() for r in results],
@@ -2630,11 +3468,18 @@ def validate_dataset(
 def validate_fixtures_manifest(
     manifest_path: Path,
     schema_validator: SchemaValidator | None = None,
+    *,
+    strict_legacy_slugs: bool | None = None,
 ) -> dict[str, Any]:
     """Runs adversarial and contrast fixtures declared in a manifest.json file."""
     sv = schema_validator or SchemaValidator.from_file()
     base_dir = manifest_path.parent
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    default_strict = (
+        strict_legacy_slugs
+        if strict_legacy_slugs is not None
+        else (manifest.get("route_matching_mode") != "semantic_equivalence")
+    )
     fixture_reports: list[dict[str, Any]] = []
     all_ok = True
 
@@ -2644,6 +3489,11 @@ def validate_fixtures_manifest(
         expected_result = entry["expected_mechanical_result"]
         expected_codes = set(entry.get("expected_error_codes", []))
         expected_gates = set(entry.get("expected_gate_codes", []))
+        entry_strict = (
+            bool(entry["strict_legacy_slugs"])
+            if "strict_legacy_slugs" in entry
+            else default_strict
+        )
 
         if kind == "planner_output":
             source_path = (base_dir / entry["case_oracle_source"]).resolve()
@@ -2654,13 +3504,25 @@ def validate_fixtures_manifest(
             else:
                 raise ValueError(f"Unsupported case_oracle_source format in {source_path}")
             planner_obj = json.loads((base_dir / entry["planner_output_file"]).read_text(encoding="utf-8"))
-            res = validate_planner_output(case_obj, oracle_obj, planner_obj, schema_validator=sv)
+            res = validate_planner_output(
+                case_obj,
+                oracle_obj,
+                planner_obj,
+                schema_validator=sv,
+                strict_legacy_slugs=entry_strict,
+            )
         elif kind == "case_and_oracle":
             case_obj = json.loads((base_dir / entry["case_file"]).read_text(encoding="utf-8"))
             oracle_obj = json.loads((base_dir / entry["oracle_file"]).read_text(encoding="utf-8"))
             if "planner_output_file" in entry:
                 planner_obj = json.loads((base_dir / entry["planner_output_file"]).read_text(encoding="utf-8"))
-                res = validate_planner_output(case_obj, oracle_obj, planner_obj, schema_validator=sv)
+                res = validate_planner_output(
+                    case_obj,
+                    oracle_obj,
+                    planner_obj,
+                    schema_validator=sv,
+                    strict_legacy_slugs=entry_strict,
+                )
             else:
                 res = validate_case_and_oracle(case_obj, oracle_obj, schema_validator=sv)
         else:
@@ -2713,6 +3575,8 @@ def _format_text_report(payload: dict[str, Any]) -> str:
             lines.append(
                 f"  Route-set check: matched={rc['matched_valid_route_set']} proposed={rc['proposed_route_ids']}"
             )
+        if payload.get("route_equivalence_verdict"):
+            lines.append(f"  Route equivalence: {payload['route_equivalence_verdict']}")
         sem = payload.get("semantic_evaluation", {})
         if sem:
             lines.append(
@@ -2777,16 +3641,25 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional path to write full JSON validation report",
     )
+    parser.add_argument(
+        "--strict-legacy-slugs",
+        dest="_top_strict_legacy_slugs",
+        action="store_true",
+        default=False,
+        help="Require exact legacy oracle route_id slugs instead of two-layer route equivalence",
+    )
 
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_ex = sub.add_parser("validate-example", help="Validate an ExampleBundle JSON (e.g. output/example.json)")
     p_ex.add_argument("bundle", type=Path, nargs="?", default=DEFAULT_EXAMPLE_PATH)
+    p_ex.add_argument("--strict-legacy-slugs", action="store_true", default=False)
 
     p_pair = sub.add_parser("validate-pair", help="Validate a single case + oracle (+ optional planner output)")
     p_pair.add_argument("--case", type=Path, required=True)
     p_pair.add_argument("--oracle", type=Path, required=True)
     p_pair.add_argument("--output", type=Path, default=None)
+    p_pair.add_argument("--strict-legacy-slugs", action="store_true", default=False)
 
     p_ds = sub.add_parser("validate-dataset", help="Validate cases/ + oracle/ (+ optional outputs/) directory")
     p_ds.add_argument("--cases-dir", type=Path, required=True)
@@ -2796,6 +3669,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ds.add_argument("--min-multiturn", type=int, default=None)
     p_ds.add_argument("--min-en-equiv", type=int, default=None)
     p_ds.add_argument("--min-ref-reply", type=int, default=None)
+    p_ds.add_argument("--strict-legacy-slugs", action="store_true", default=False)
 
     p_fx = sub.add_parser("validate-fixtures", help="Validate fixtures declared in a manifest.json")
     p_fx.add_argument(
@@ -2804,24 +3678,34 @@ def main(argv: list[str] | None = None) -> int:
         nargs="?",
         default=Path(__file__).resolve().parent / "fixtures" / "manifest.json",
     )
+    p_fx.add_argument("--strict-legacy-slugs", action="store_const", const=True, default=None)
 
     args = parser.parse_args(argv)
     sv = SchemaValidator.from_file(args.schema)
 
     if args.command == "validate-example":
         bundle = json.loads(args.bundle.read_text(encoding="utf-8"))
-        payload = validate_example_bundle(bundle, schema_validator=sv).to_dict()
+        strict_legacy = bool(args._top_strict_legacy_slugs or args.strict_legacy_slugs)
+        payload = validate_example_bundle(bundle, schema_validator=sv, strict_legacy_slugs=strict_legacy).to_dict()
         ok = payload["mechanical_result"] == "PASS"
     elif args.command == "validate-pair":
         case_obj = json.loads(args.case.read_text(encoding="utf-8"))
         oracle_obj = json.loads(args.oracle.read_text(encoding="utf-8"))
+        strict_legacy = bool(args._top_strict_legacy_slugs or args.strict_legacy_slugs)
         if args.output is not None:
             out_obj = json.loads(args.output.read_text(encoding="utf-8"))
-            payload = validate_planner_output(case_obj, oracle_obj, out_obj, schema_validator=sv).to_dict()
+            payload = validate_planner_output(
+                case_obj,
+                oracle_obj,
+                out_obj,
+                schema_validator=sv,
+                strict_legacy_slugs=strict_legacy,
+            ).to_dict()
         else:
             payload = validate_case_and_oracle(case_obj, oracle_obj, schema_validator=sv).to_dict()
         ok = payload["mechanical_result"] == "PASS"
     elif args.command == "validate-dataset":
+        strict_legacy = bool(args._top_strict_legacy_slugs or args.strict_legacy_slugs)
         payload = validate_dataset(
             cases_dir=args.cases_dir,
             oracle_dir=args.oracle_dir,
@@ -2831,10 +3715,16 @@ def main(argv: list[str] | None = None) -> int:
             min_multiturn=args.min_multiturn,
             min_en_equiv=args.min_en_equiv,
             min_ref_reply=args.min_ref_reply,
+            strict_legacy_slugs=strict_legacy,
         )
         ok = payload["mechanical_result"] == "PASS"
     elif args.command == "validate-fixtures":
-        payload = validate_fixtures_manifest(args.manifest, schema_validator=sv)
+        strict_legacy_opt = True if args._top_strict_legacy_slugs else args.strict_legacy_slugs
+        payload = validate_fixtures_manifest(
+            args.manifest,
+            schema_validator=sv,
+            strict_legacy_slugs=strict_legacy_opt,
+        )
         ok = payload["overall_fixture_suite_pass"]
     else:
         raise AssertionError(f"Unhandled command: {args.command}")
