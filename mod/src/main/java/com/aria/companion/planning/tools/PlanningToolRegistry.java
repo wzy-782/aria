@@ -48,6 +48,8 @@ public final class PlanningToolRegistry {
     public static final String STATUS_TOOL_BUDGET_EXCEEDED = "TOOL_BUDGET_EXCEEDED";
     public static final String STATUS_EXTERNAL_RETRIEVAL_BUDGET_EXCEEDED = "EXTERNAL_RETRIEVAL_BUDGET_EXCEEDED";
     public static final String STATUS_EXTERNAL_SERVICE_UNAVAILABLE = "EXTERNAL_SERVICE_UNAVAILABLE";
+    public static final String STATUS_EXTERNAL_PRIVACY_REFUSED = "EXTERNAL_PRIVACY_REFUSED";
+    public static final String STATUS_EXTERNAL_DISABLED_BY_POLICY = "EXTERNAL_DISABLED_BY_POLICY";
 
     public enum ToolCategory {
         LOCAL,
@@ -158,7 +160,7 @@ public final class PlanningToolRegistry {
                         TOOL_LOOKUP_MOD_DOCUMENTATION,
                         ToolCategory.EXTERNAL,
                         true,
-                        "Query Team F external mod documentation for an unfamiliar mod or object using a privacy-scrubbed lookup descriptor (untrusted reference; local runtime facts always win).",
+                        "Look up external mod documentation/wiki for an unfamiliar mod or object; put the specific subject or article title in query (in the docs' language, e.g. English name for English mod wikis) and pass object_id (namespace:path) for a specific item, block, or entity (privacy-scrubbed; untrusted reference, local runtime wins).",
                         List.of("mod_id", "object_id", "query", "lookup_hint", "max_docs"),
                         "{\"mod_id\":\"aetherweave\",\"query\":\"attunement altar\"}",
                         ExternalKnowledgeRetrievalPort.OperationKind.LOOKUP_MOD_DOCUMENTATION),
@@ -166,7 +168,7 @@ public final class PlanningToolRegistry {
                         TOOL_SEARCH_GAMEPLAY_KNOWLEDGE,
                         ToolCategory.EXTERNAL,
                         true,
-                        "Search Team F external gameplay knowledge with a privacy-scrubbed query (no coordinates, UUIDs, secrets, or inventory dumps; untrusted reference).",
+                        "Search public Minecraft/mod gameplay wikis; put the specific subject or article title in query (English for English mod wikis, Chinese or English for vanilla) and pass object_id (namespace:path) when asking about a specific item, block, or entity (no coordinates, UUIDs, secrets, or inventory dumps; untrusted reference).",
                         List.of("query", "mod_id", "object_id", "max_docs"),
                         "{\"query\":\"how to activate rune obelisk\",\"mod_id\":\"aetherweave\"}",
                         ExternalKnowledgeRetrievalPort.OperationKind.SEARCH_GAMEPLAY_KNOWLEDGE),
@@ -174,7 +176,7 @@ public final class PlanningToolRegistry {
                         TOOL_RETRIEVE_PUBLIC_GUIDE,
                         ToolCategory.EXTERNAL,
                         true,
-                        "Retrieve a public progression or mechanic guide via Team F using a privacy-scrubbed topic query (untrusted reference; local runtime facts always win).",
+                        "Retrieve a public progression or mechanic guide; put the specific subject, mechanic, or article title in query/topic (in the docs' language, e.g. English for English mod wikis, Chinese or English for vanilla) and pass object_id (namespace:path) when targeting a specific item, block, or entity (untrusted reference; local runtime wins).",
                         List.of("query", "topic", "mod_id", "object_id", "max_docs"),
                         "{\"topic\":\"early magic progression\",\"mod_id\":\"aetherweave\"}",
                         ExternalKnowledgeRetrievalPort.OperationKind.RETRIEVE_PUBLIC_GUIDE));

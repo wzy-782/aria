@@ -1,5 +1,41 @@
 # G-Companion 独立审稿与复验报告（`REVIEW.md`）
 
+## Wave 2 — 诚实反馈、可选角色与通用威胁规则独立审查（`g-companion/honest-feedback-active-character`）
+
+- **审查角色**：独立 QA 与审查员 `qa-tester` + 协调者 `coordinator` 独立复验
+- **基线与分支**：`origin/main` @ `50ca4915a064ae6b47c52970953cfa0ef8d6304c` -> `g-companion/honest-feedback-active-character`
+- **终审结论**：**PASS — 0 阻断项（P0/P1），0 文件越界违例**；基线复现、全量单测、3 次连续无头 GameTest、生产 JAR 字节码与专用服隔离检查均已实测通过。
+
+### 2.1 文件所有权与并发合并安全审计
+- **授权生产文件（11/11 合规）**：
+  1. `mod/src/main/java/com/aria/companion/protocol/ActiveCompanionPort.java`（新增，单方法 `activeCompanion(SessionContext)`，复用 `PlanningCompanionId`）
+  2. `mod/src/main/java/com/aria/companion/game/ActiveCompanionRegistry.java`（新增，线程安全 `ConcurrentHashMap` 缓存与静态访问器）
+  3. `mod/src/main/java/com/aria/companion/bridge/GameThreadBridge.java`（仅新增向后兼容默认方法 `activeCompanion(SessionContext)`）
+  4. `mod/src/main/java/com/aria/companion/bridge/AriaBridgeService.java`：**0 行 import 改动**，**`dispatchTurnNative`（L593-695）0 改动**，全部 diff 严格限定在 `sendMessage` 直控分支、`issueLocalControl`、`handleTurnFailure` 直控回退、`pendingDirectLocalOutcome`、`deliverLocalDirectReply`、`applyDirectLocalActionAsync`、`enqueueCompanionControlEvent`；新增类型均使用 FQN
+  5. `mod/src/main/java/com/aria/companion/client/dialogue/DialogueViewState.java`：仅修改 `submitDraft` 直控分支、`issueLocalControl`、`issueLocalControlInternal`，移除乐观确认条目/气泡与硬编码 `"Aria"`
+  6. `mod/src/main/java/com/aria/companion/game/AriaWorldData.java`：新增 `OwnerCharacters` 持久化与旧存档兼容回落 `ARIA`
+  7. `mod/src/main/java/com/aria/companion/game/AriaCompanionEntity.java`：`DATA_CHARACTER_ID` 已在 `defineSynchedData` 注册（防客户端生成崩溃），NBT 持久化与同步齐全；`isProtectedFromAttack`（L494-496）改为 `!isActivelyHostileToProtected(mob, owner)` 且全部前置保护优先保留
+  8. `mod/src/main/java/com/aria/companion/game/GameEventCapture.java`：**0 行 import 改动**，知识采集代码 **0 改动**；仅在 `onPlayerLoggedIn` / `onPlayerLoggedOut` 各加 1 行缓存维护，`onRegisterCommands` 注册 `/aria character`、`executeCharacterShow`/`executeCharacterSet` 紧跟 `executeStatus`、`LiveGameThreadBridge.activeCompanion` 紧跟 `showOverheadBubbleOnCompanion`，全程使用 FQN
+  9. `mod/src/main/java/com/aria/companion/client/render/CompanionAppearanceResolver.java`：保留 `@OnlyIn(Dist.CLIENT)`，移除自定义名匹配，新优先级链完整
+  10. `mod/src/main/resources/assets/aria/lang/zh_cn.json` & `en_us.json`：均仅在 `message.aria.no_safe_landing` 正后方插入 3 个 `message.aria.character_*` 键，未改动任何其他行
+- **授权测试与报告文件（7/7 合规）**：
+  - `EmberCompanionRendererTest.java`（仅更新解析器断言）、`AriaBridgeHonestFeedbackTest.java`（新建独立桥接测试类，未改动 `AriaBridgeServiceTest` / `AriaBridgeServiceNativeTest`）、`DialogueViewStateHonestFeedbackTest.java`（新建）、`ActiveCharacterAndPortTest.java`（新建）、`AriaCompanionBehaviorGameTests.java`（保留 `g01`–`g06`，新增 `g07`–`g09`）、`reports/g-companion/HANDOFF.md`、`reports/g-companion/REVIEW.md`。
+- **禁止文件与提交卫生核验**：`McRegistrationHooks.java`、`DialogueUiCallback.java`、`runtime/**`、`providers/**`、`planning/**`、`memory/**`、`tools/**`、`inventory/**`、其他 `client/**`、`mod/build.gradle`、`mod/gradle.properties`、根 `STATUS.md` 均 **0 改动**；自动刷新的 `reports/gametest/` 与 `reports/a-planning/run/` 已还原，`mod/.gametest_mods` 未被追踪。
+
+### 2.2 Wave 2 实测验证矩阵（JDK `21.0.13.1+2-LTS` + `env -u ARIA_LLM_API_KEY`）
+| 验证项 | 命令与覆盖范围 | 实测结果 |
+|---|---|---|
+| **修改前基线复现** | `verifyJavaToolchain test --rerun-tasks` + `runGameTestServer`（未改 `50ca491`） | **PASS** — `53` 类 / `509 / 509` JUnit PASS；`26 / 26` GameTests PASS（`7.241s`） |
+| **Wave 2 全量 JUnit + 构建** | `env -u ARIA_LLM_API_KEY ./gradlew verifyJavaToolchain test build --rerun-tasks --no-daemon` | **PASS** — `56` 类 / **`520 / 520` tests PASS**（`0` fail / `0` error / `0` skip，净增 3 类 11 单测），`BUILD SUCCESSFUL` |
+| **Wave 2 全量无头 GameTest** | `env -u ARIA_LLM_API_KEY ./gradlew runGameTestServer --no-daemon` | **PASS（3/3 连续稳定全绿：QA 2 次 + 协调者 1 次）** — 每次 **`29 / 29` PASS**（20 既有 + `g01`–`g09`，`7.949s` / `7.529s` / `8.019s`，`0` flake，`0` 云端 HTTP） |
+| **生产 JAR 与专用服隔离** | `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`（`1,426,431` 字节）字节码 + `javap -v` | **PASS** — 全部 `387` 个 `.class` 均为 Java 21（`min_major=65, max_major=65`）；`0` 个 test / GameTest 类；全部 `360` 个 common/server 类 **`0`** 处 `net/minecraft/client` 引用 |
+
+### 2.3 明确未验证项与保留边界
+- **未在真实图形桌面 Minecraft 1.21.1 客户端目视验证**（无 GUI 环境）：Ember 模型/贴图切换实机观感、`lyra` 回落模型与名牌显示、对话界面按钮/输入本地指令交互与 3D 头顶气泡渲染、保存重进视觉表现及 Wave 1 既有 GUI 人工核查项，均保留为 `manual_unverified`（清单见 `HANDOFF.md` §2.5）。
+- **设计限定非缺陷项**：`ActiveCompanionPort` 尚未接入 `planning/`、提示词或云端 Provider（后续由 Team A / C 接线），故 AI 回复发言人暂维持 `"Aria"`；角色选择严格仅影响名称与外观，绝不改变指令受理或战斗行为。
+
+---
+
 ## Wave 1 — 生产代码实现独立审查与复验（`g-companion/production-behavior-fixes`）
 
 - **审查角色**：独立 QA 与代码审查员 `qa-tester` + 协调者 `coordinator` 独立复验

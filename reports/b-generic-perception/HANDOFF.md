@@ -1,6 +1,52 @@
 # Team B — Generic Minecraft Perception & Mod Compatibility Handoff (`HANDOFF.md`)
 
-- **Branch**: `b-compatibility/generic-perception` (branched cleanly from `origin/main @ 2cbd5d2`)
+- **Current Branch (Wave 3)**: `b-compatibility/perception-wire-serialization` (branched cleanly from `origin/main @ 3fce5815e87a38e6b6eb3b750aea6d2ca01c7c22`)
+- **Prior Branch (Wave 2)**: `b-compatibility/generic-perception` (already merged to `origin/main`)
+- **Target Baseline / Runtime**: Pure Java 21 (`21.0.13.1+2-LTS`), Minecraft `1.21.1`, NeoForge `21.1.268` (zero required Python/Node/external server runtime; zero mandatory third-party mod dependencies).
+
+---
+
+## 0. Wave 3 Wire Serialization Summary (`b-compatibility/perception-wire-serialization`)
+
+### 0.1 Wave 3 Swarm Role Assignments & Disjoint Ownership
+| Member | Exclusive Scope & Deliverables |
+| --- | --- |
+| `coordinator` | Isolated clone setup (`/home/wangziyi_google_com/B-Wave3/repo`), frozen wire schema contract, golden request regeneration & diff audit (`case1_ordinary_rich_knowledge.request.json`, `case5_tool_round1_requests.request.json`, `case5_tool_round2_proposed_routes.request.json`), full build/test/GameTest/JAR verification, updated [HANDOFF.md](./HANDOFF.md), [knowledge-lookup-contract.md](./knowledge-lookup-contract.md), [test-results.md](./test-results.md), [capability-matrix.md](./capability-matrix.md), [remaining-limitations.md](./remaining-limitations.md) |
+| `serializer-dev` | `mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java` — full, compact, and minimal structured serialization for `perceived_objects`, `exploration_observations`, `external_lookup_descriptors`, defense-in-depth `obs.isPublic()` filter, deterministic `recency_category`, and progressive shrink fallback guaranteeing `<= 18,432` UTF-8 B |
+| `unseen-mod-qa` | `mod/src/test/java/com/aria/companion/providers/KnowledgeEvidenceSerializerTest.java` (`11/11`), `mod/src/test/java/com/aria/companion/qa/Wave3PerceptionWireSerializationTest.java` (`7/7` E2E loopback Mock HTTP), and `BGenericPerceptionGameTests.b06Wave3RealModdedPerceptionAndCreatureWireSerialization` (real 22-mod live capture -> cloud wire) |
+| `reviewer` | Independent read-only audit of scope, ownership boundaries, privacy/visibility guards, golden diff, and [REVIEW.md](./REVIEW.md) |
+
+### 0.2 What Wave 3 Implemented & Connected in Production
+- **`perceived_objects` (`KnowledgeEvidenceSerializer.serializePerceivedObjects`)**:
+  - Full (`<=4`) / Compact (`<=2`) emit `object_kind`, `registry_id`, `namespace`, `display_name`, `ownership_confidence`, `mod_id`, `mod_display_name` (when distinct from `mod_id`), `mod_version`, `candidate_mod_ids` (`<=4`), `tags` (`<=8` / `<=4`), `stack_count` (`>0`), `durability_damage` & `durability_max` (`>0`), `tooltip_summaries` (`<=4` / `<=2`) + `tooltips_untrusted: true` (when non-empty), `block_state_properties` (`<=8` / `<=4`), `block_entity_type_id`, `interaction_hint`, finite `health` / `max_health`, `behavior_or_aggression_state`, `possession_status` / `possessed_total_count`, and `unknown_fields` (`<=6` / `<=3`), omitting null/empty/default keys.
+  - Minimal (`budget_trimmed: true`, `<=2`) retains concise target identity, `behavior_or_aggression_state`, `health`/`max_health`, `interaction_hint`, and `unknown_fields` (`<=3`), prioritized ahead of secondary arrays during progressive byte-cap shrinking (`trimMinimalToByteCap`) so target perception survives oversized payloads within `MAX_KNOWLEDGE_EVIDENCE_BYTES` (`18,432` UTF-8 bytes).
+- **`exploration_observations` (`serializeExplorationObservations`)**:
+  - Defense-in-depth `obs != null && obs.isPublic()` filtering prior to capping (`8` full / `4` compact / `2` minimal), adding `biome_id`, `observation_count` (`>1`), deterministic `recency_category` from `bundle.dataFreshness().observedAtMs()` (omitted when null or `"UNKNOWN"`, zero wall-clock calls), and `note` (`"completion_unknown"`), with zero coordinates or raw epoch timestamps.
+- **`external_lookup_descriptors` (`serializeExternalLookupDescriptors`)**:
+  - Full mode only (`<=4`; omitted in compact/minimal): adds `namespace`, `mod_name`, `ownership_confidence`, `lookup_hint`, and `public_tags` (`<=6`) while keeping `urls_untrusted: true` and strictly never serializing `declared_urls`.
+- **Golden Fixture Scope (`OpenAiCompatibleCloudProviderGoldenTest`)**:
+  - `ARIA_UPDATE_GOLDENS=true` regenerated only `case1_ordinary_rich_knowledge.request.json` (wire `knowledge_evidence` `6,949` B), `case5_tool_round1_requests.request.json` (`1,390` B), and `case5_tool_round2_proposed_routes.request.json` (`1,390` B), with zero `.response.json`, system-prompt, or non-`knowledge_evidence` changes. (`case1b` had no `perceived_objects`/`exploration_observations`/`external_lookup_descriptors` and remained byte-for-byte unchanged.)
+
+### 0.3 Read-Only Observations in Team H's Frozen Scope (`tools/**`, `game/**` — Untouched)
+Per Wave 3 concurrency boundaries, Team B did **not** modify `tools/**` or `game/*Capture.java`; two upstream capture/routing gaps discovered while writing Wave 3 QA tests are logged here for follow-up:
+1. **ZH Entity Danger Phrasing (`ObjectTargetingResolver.java:130, 637, 707`)**: `hasEntityBehaviorCue` currently matches `"敌意|敌对|主动攻击|攻击|发怒|生气|驯服"` (e.g., `"这个生物有敌意吗？"` / `"这个生物会攻击我吗？"`), whereas `"这个生物危险吗？"` alone does not trigger `hasEntityBehaviorCue` and falls through `QuestionAnalyzer`.
+2. **Item Possession Enrichment (`DefaultTurnEvidenceProvider.java:1532, 1599`)**: `PerceivedObjectSnapshot.possessionStatus` from live `SnapshotCapture` stays `UNKNOWN` when passed into `KnowledgeEvidenceBundle.perceivedObjects()` (carried counts are still present in `relevant_item_counts`, while `withPossession(...)` is not currently invoked during evidence assembly).
+
+### 0.4 Wave 3 Reproduction Commands & Verified Counts
+1. **Full Build, Unit Tests & 22-Mod Headless GameTestServer (`--rerun-tasks`, `env -u ARIA_LLM_API_KEY`)**:
+   ```bash
+   cd /home/wangziyi_google_com/B-Wave3/repo/mod && flock -x /home/wangziyi_google_com/B-Wave3/repo/mod/.gradle-swarm.lock env -u ARIA_LLM_API_KEY JAVA_HOME=/home/wangziyi_google_com/aria/.tools/jdk-21 ./gradlew verifyJavaToolchain test build runGameTestServer --rerun-tasks --console=plain --no-daemon
+   ```
+   - **JUnit**: `63` classes, `571` total tests — **`570` passed, `0` failures, `0` errors, `1` skipped** (`DPlanningLiveModelEvalExportTest.exportLiveModelDPlanningRunIfOptedIn()`, opt-in live-model eval). Includes `KnowledgeEvidenceSerializerTest` (`11/11`), `Wave3PerceptionWireSerializationTest` (`7/7`), `OpenAiCompatibleCloudProviderGoldenTest` (`10/10`), `OpenAiCompatibleCloudProviderTest` (`19/19`), and `GenericPerceptionBlackBoxTest` (`20/20`).
+   - **Headless 22-Mod `GameTestServer`**: **`31/31` GameTests PASS in `8.012 s`** (including `BGenericPerceptionGameTests.b06Wave3RealModdedPerceptionAndCreatureWireSerialization`); restored `reports/gametest/` and `reports/a-planning/run/` cleanly afterward.
+   - **JAR Audit**: `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` (`1,459,275` bytes, `426` entries, SHA-256 `6562f708c82e846afaea8647a45c44dd7fa2b6bbf7f1357bef78a47cfa520c29`); all `395` `com/aria/companion/*.class` files verified Java 21 (`major version: 65`); zero test/GameTest/third-party mod classes; same `net.minecraft.client.*` references as `origin/main`.
+2. **Unverified Scope (Wave 3)**: Real external cloud LLM responses against production endpoints, and physical interactive client GUI rendering / localization resource packs remain unverified in offline headless execution.
+
+---
+
+## Wave 2 Foundation Archive (`b-compatibility/generic-perception`)
+
+- **Historical Branch**: `b-compatibility/generic-perception` (branched from `origin/main @ 2cbd5d2`, already merged)
 - **Target Baseline / Runtime**: Pure Java 21, Minecraft `1.21.1`, NeoForge `21.1.268` (zero required Python/Node/external server runtime; zero mandatory third-party mod dependencies).
 
 ---

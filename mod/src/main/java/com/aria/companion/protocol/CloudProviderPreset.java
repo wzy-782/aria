@@ -7,7 +7,7 @@ import java.util.Locale;
  */
 public enum CloudProviderPreset {
     OPENAI("openai", "OpenAI 官方", "https://api.openai.com/v1", "gpt-4.1-mini"),
-    DEEPSEEK("deepseek", "DeepSeek（OpenAI 兼容）", "https://api.deepseek.com/v1", "deepseek-chat"),
+    DEEPSEEK("deepseek", "DeepSeek（OpenAI 兼容）", "https://api.deepseek.com/v1", "deepseek-flash"),
     OPENAI_COMPATIBLE("openai_compatible", "自定义 OpenAI 兼容接口", "", "");
 
     private final String id;

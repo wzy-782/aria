@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0.0",
+  "request_id": "req-golden-case6c-unclosed",
+  "session_id": "sess-golden-001",
+  "save_id": "save-golden-alpha",
+  "player_uuid": "11111111-2222-3333-4444-555555555555",
+  "timestamp_ms": 1800000000000,
+  "status": "ok",
+  "speaker": "Aria",
+  "dialogue": "主手当前为空，你可以先拿一件物品再问我。",
+  "overhead_bubble": "主手当前为空，你可以先拿一件物品再问我。",
+  "action": {
+    "action_id": "",
+    "type": "NONE",
+    "requires_explicit_intent": true,
+    "reason": "cloud_read_only_j2"
+  },
+  "proposed_goal_changes": [],
+  "evidence": [
+    {
+      "evidence_id": "ev-main-hand-req-golden-case6c-unclosed",
+      "source": "main_hand_snapshot",
+      "fact": "main_hand=empty",
+      "freshness_ms": 1799999900000,
+      "verified": true,
+      "source_url": null
+    }
+  ],
+  "missing_facts": [],
+  "reconsider_when": [],
+  "mode": "java_live",
+  "usage": {
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "total_tokens": null,
+    "cached_input_tokens": null,
+    "reasoning_tokens": null,
+    "tool_calls": 0,
+    "inference_requests": 1,
+    "retry_count": 0,
+    "estimated_cost_usd": null,
+    "provider_reported": false
+  },
+  "error_code": null,
+  "error_message": null,
+  "planningResult": null,
+  "requestedPlanningTools": null,
+  "proposedAiRoutes": null
+}

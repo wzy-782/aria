@@ -3,6 +3,9 @@ package com.aria.companion.gametest;
 import com.aria.companion.AriaConfig;
 import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.GameThreadBridge;
+import com.aria.companion.client.dialogue.DialogueViewState;
+import com.aria.companion.client.dialogue.OverheadBubbleState;
+import com.aria.companion.game.ActiveCompanionRegistry;
 import com.aria.companion.game.AriaCompanionEntity;
 import com.aria.companion.game.AriaCompanionMode;
 import com.aria.companion.game.AriaEntities;
@@ -17,6 +20,7 @@ import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueUiCallback;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.providers.CloudConfigManager;
 import com.mojang.authlib.GameProfile;
@@ -37,6 +41,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.MinecraftServer;
@@ -47,8 +52,11 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.animal.Panda;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.monster.ZombifiedPiglin;
 import net.minecraft.world.entity.npc.Villager;
@@ -991,6 +999,482 @@ public final class AriaCompanionBehaviorGameTests {
         }
     }
 
+    @GameTest(template = "empty", batch = "companion_g07", timeoutTicks = 240)
+    public static void g07TypedFollowHonestFeedbackWhenAbsentAndPresent(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        BlockPos safeBase = chunkCenterBase(helper, 12);
+
+        UUID playerUuid = UUID.randomUUID();
+        RecordingFakePlayer player = new RecordingFakePlayer(level, new GameProfile(playerUuid, "AriaG07HonestUi"));
+        AriaWorldData worldData = AriaWorldData.get(server);
+        String saveId = worldData.getSaveId();
+        SessionContext session = new SessionContext("sess-companion-g07", saveId, playerUuid.toString());
+
+        HttpServer trapServer = null;
+        CloudConfigManager configManager = CloudConfigManager.forInMemory(NativeRuntimeMode.JAVA_LIVE);
+        AriaBridgeService bridge = McRegistrationHooks.createBridgeService(
+                AriaConfig.forNativeMode(NativeRuntimeMode.JAVA_LIVE, 5_000), configManager);
+        AtomicInteger outboundRequests = new AtomicInteger(0);
+
+        try {
+            String apiKeyEnv = System.getenv("ARIA_LLM_API_KEY");
+            helper.assertTrue(
+                    apiKeyEnv == null || apiKeyEnv.isBlank(),
+                    "g07 must run with ARIA_LLM_API_KEY unset");
+
+            clearRegion(level, safeBase, 4, -1, 5);
+            buildFlatStonePlatform(level, safeBase, 3);
+            positionPlayer(player, safeBase.getX() + 0.5D, safeBase.getY() + 1.0D, safeBase.getZ() + 0.5D, -90.0F, 0.0F);
+            ActiveCompanionRegistry.put(saveId, playerUuid, worldData.getActiveCharacter(playerUuid));
+
+            trapServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            int port = trapServer.getAddress().getPort();
+            trapServer.createContext("/", exchange -> {
+                outboundRequests.incrementAndGet();
+                byte[] body = "{\"error\":\"unexpected_outbound_call\"}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(500, body.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(body);
+                }
+            });
+            trapServer.start();
+
+            configManager.saveConfiguration(
+                    new CloudProviderConfig(
+                            CloudProviderPreset.OPENAI_COMPATIBLE,
+                            "http://127.0.0.1:" + port + "/v1",
+                            "g07-no-key-trap",
+                            5_000,
+                            256),
+                    "",
+                    false);
+            bridge.syncNativeConnectionState(configManager.currentConnectionState(), configManager.currentStatusDetail());
+            helper.assertTrue(!configManager.hasCredentialForCurrentEndpoint(), "Precondition: no API key");
+
+            bridge.setGameBridge(new GameThreadBridge() {
+                @Override
+                public void runOnServerThread(Runnable task) {
+                    if (server.isSameThread()) {
+                        task.run();
+                    } else {
+                        server.execute(task);
+                    }
+                }
+
+                @Override
+                public CompletableFuture<AriaProtocolModels.WorldSnapshot> captureSnapshotAsync(SessionContext s) {
+                    return GameThreadBridge.NO_OP.captureSnapshotAsync(s);
+                }
+
+                @Override
+                public CompletableFuture<MainHandCaptureResult> captureMainHandAsync(SessionContext s) {
+                    return CompletableFuture.completedFuture(SnapshotCapture.captureMainHandOnServerThread(player));
+                }
+
+                @Override
+                public ApplyOutcome applyCompanionActionOnServerThread(
+                        SessionContext s, AllowedActionType action, String reason) {
+                    return AriaCompanionEntity.applyAction(player, action)
+                            ? ApplyOutcome.APPLIED
+                            : ApplyOutcome.FAILED_UNAVAILABLE;
+                }
+
+                @Override
+                public boolean summonOrCallCompanion(SessionContext s) {
+                    return AriaCompanionEntity.summonOrRecall(player).safeSpotFound();
+                }
+
+                @Override
+                public void showOverheadBubbleOnCompanion(SessionContext s, String bubbleText, long durationMs) {
+                    AriaCompanionEntity.findOrDeduplicateCompanion(server, playerUuid)
+                            .ifPresent(c -> c.setOverheadBubble(bubbleText, durationMs));
+                }
+
+                @Override
+                public boolean isSessionStillCurrent(SessionContext s) {
+                    return session.equals(s);
+                }
+
+                @Override
+                public PlanningCompanionId activeCompanion(SessionContext s) {
+                    return ActiveCompanionRegistry.resolve(s);
+                }
+            });
+            bridge.setUiExecutor(Runnable::run);
+
+            OverheadBubbleState bubbleState = new OverheadBubbleState(System::currentTimeMillis);
+            DialogueViewState viewState = new DialogueViewState(bubbleState);
+            bridge.setUiCallback(viewState);
+            bridge.onSessionStarted(session);
+
+            // 1. Companion absent: typed "跟我来" via DialogueViewState.submitDraft -> honest ERROR, 0 bubbles, 0 spawn.
+            helper.assertTrue(
+                    AriaCompanionEntity.findOrDeduplicateCompanion(server, playerUuid).isEmpty(),
+                    "Companion must start absent in g07");
+            viewState.setDraftInput("跟我来");
+            DialogueViewState.SubmitOutcome absentOutcome = viewState.submitDraft(bridge, false);
+            helper.assertTrue(
+                    absentOutcome == DialogueViewState.SubmitOutcome.LOCAL_CONTROL_HANDLED,
+                    "Expected LOCAL_CONTROL_HANDLED for typed '跟我来', got " + absentOutcome);
+            helper.assertTrue(viewState.getEntries().size() == 2,
+                    "Expected [PLAYER, ERROR] entries when absent, got " + viewState.getEntries());
+            helper.assertTrue(
+                    viewState.getEntries().get(0).role() == DialogueViewState.EntryRole.PLAYER
+                            && viewState.getEntries().get(1).role() == DialogueViewState.EntryRole.ERROR,
+                    "Expected chronological [PLAYER, ERROR] when absent, got " + viewState.getEntries());
+            String absentText = viewState.getEntries().get(1).text();
+            helper.assertTrue(
+                    absentText.contains("Aria") && absentText.contains("/aria summon") && !absentText.contains("好，我跟着你。"),
+                    "Absent error must honestly mention Aria + /aria summon and never fake success: " + absentText);
+            helper.assertTrue(bubbleState.getActiveBubble().isEmpty(), "Expected 0 UI bubbles when companion absent");
+            helper.assertTrue(
+                    AriaCompanionEntity.findOrDeduplicateCompanion(server, playerUuid).isEmpty(),
+                    "Typed '跟我来' when absent must NOT spawn companion");
+
+            // 2. Switch to ember, summon companion, set STAY, then typed "跟我来" -> FOLLOW + single Ember confirmation.
+            int switchRc = server.getCommands().getDispatcher()
+                    .execute("aria character ember", player.createCommandSourceStack());
+            helper.assertTrue(switchRc == 1, "Expected /aria character ember to succeed");
+            helper.assertTrue(
+                    ActiveCompanionRegistry.resolve(session) == PlanningCompanionId.EMBER,
+                    "Expected ActiveCompanionRegistry to resolve EMBER");
+
+            int summonRc = server.getCommands().getDispatcher()
+                    .execute("aria summon", player.createCommandSourceStack());
+            helper.assertTrue(summonRc == 1, "Expected /aria summon to succeed on safe platform");
+            AriaCompanionEntity companion = AriaCompanionEntity.findOrDeduplicateCompanion(server, playerUuid).orElse(null);
+            helper.assertTrue(companion != null, "Expected summoned companion");
+            helper.assertTrue(companion.getActiveCharacter() == PlanningCompanionId.EMBER, "Expected EMBER companion");
+            helper.assertTrue(AriaCompanionEntity.applyAction(player, AllowedActionType.STAY), "Pre-test STAY failed");
+            bubbleState.clear();
+
+            int entriesBefore = viewState.getEntries().size();
+            viewState.setDraftInput("跟我来");
+            DialogueViewState.SubmitOutcome presentOutcome = viewState.submitDraft(bridge, false);
+            helper.assertTrue(
+                    presentOutcome == DialogueViewState.SubmitOutcome.LOCAL_CONTROL_HANDLED,
+                    "Expected LOCAL_CONTROL_HANDLED when present");
+            helper.assertTrue(
+                    companion.getCompanionMode() == AriaCompanionMode.FOLLOW,
+                    "Expected companion to switch to FOLLOW mode");
+            helper.assertTrue(
+                    viewState.getEntries().size() == entriesBefore + 2,
+                    "Expected EXACTLY [PLAYER, ARIA] (+2 entries, no duplicates), got delta="
+                            + (viewState.getEntries().size() - entriesBefore));
+            DialogueViewState.DialogueEntry playerEcho = viewState.getEntries().get(entriesBefore);
+            DialogueViewState.DialogueEntry emberConfirm = viewState.getEntries().get(entriesBefore + 1);
+            helper.assertTrue(playerEcho.role() == DialogueViewState.EntryRole.PLAYER, "Expected PLAYER echo first");
+            helper.assertTrue(
+                    emberConfirm.role() == DialogueViewState.EntryRole.ARIA
+                            && "Ember".equals(emberConfirm.speaker())
+                            && "好，我跟着你。".equals(emberConfirm.text()),
+                    "Expected single Ember confirmation entry, got " + emberConfirm);
+            helper.assertTrue(
+                    bubbleState.getActiveBubble().isPresent()
+                            && "Ember".equals(bubbleState.getActiveBubble().get().speaker()),
+                    "Expected UI overhead bubble with speaker Ember");
+            helper.assertTrue(
+                    "好，我跟着你。".equals(companion.getOverheadBubbleText()),
+                    "Expected live companion synced overhead bubble, got '" + companion.getOverheadBubbleText() + "'");
+            helper.assertTrue(
+                    outboundRequests.get() == 0,
+                    "Expected 0 outbound cloud HTTP requests, got " + outboundRequests.get());
+
+            LOGGER.info("[ARIA_COMPANION_GT] g07 PASS: absent typed FOLLOW honest error, present Ember FOLLOW single confirmation & synced bubble, 0 cloud HTTP calls");
+            helper.succeed();
+        } catch (Exception ex) {
+            helper.fail("g07 threw exception: " + ex.getMessage());
+        } finally {
+            ActiveCompanionRegistry.clear(saveId, playerUuid);
+            discardCompanionsFor(server, playerUuid);
+            clearRegion(level, safeBase, 4, -1, 5);
+            bridge.shutdown();
+            configManager.shutdown();
+            if (trapServer != null) {
+                trapServer.stop(0);
+            }
+        }
+    }
+
+    @GameTest(template = "empty", batch = "companion_g08", timeoutTicks = 240)
+    public static void g08CharacterSwitchCommandPersistenceAndNextSummon(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        BlockPos safeBase = chunkCenterBase(helper, 12);
+
+        UUID playerUuid = UUID.randomUUID();
+        RecordingFakePlayer player = new RecordingFakePlayer(level, new GameProfile(playerUuid, "AriaG08Character"));
+        AriaWorldData worldData = AriaWorldData.get(server);
+        String saveId = worldData.getSaveId();
+        SessionContext session = new SessionContext("sess-companion-g08", saveId, playerUuid.toString());
+
+        try {
+            clearRegion(level, safeBase, 4, -1, 5);
+            buildFlatStonePlatform(level, safeBase, 3);
+            positionPlayer(player, safeBase.getX() + 0.5D, safeBase.getY() + 1.0D, safeBase.getZ() + 0.5D, -90.0F, 0.0F);
+
+            // 1. Companion absent: /aria character shows default Aria; /aria character ember persists without spawning.
+            helper.assertTrue(
+                    AriaCompanionEntity.findOrDeduplicateCompanion(server, playerUuid).isEmpty(),
+                    "Companion must start absent in g08");
+
+            player.clearMessages();
+            int showRc = server.getCommands().getDispatcher()
+                    .execute("aria character", player.createCommandSourceStack());
+            helper.assertTrue(showRc == 1, "Expected /aria character to return 1, got " + showRc);
+            helper.assertTrue(
+                    player.hasTranslationWithArg("message.aria.character_current", "Aria"),
+                    "Expected default character_current Aria, got " + player.receivedKeys());
+
+            player.clearMessages();
+            int emberAbsentRc = server.getCommands().getDispatcher()
+                    .execute("aria character ember", player.createCommandSourceStack());
+            helper.assertTrue(emberAbsentRc == 1, "Expected /aria character ember to return 1, got " + emberAbsentRc);
+            helper.assertTrue(
+                    player.hasTranslationWithArg("message.aria.character_switched_absent", "Ember"),
+                    "Expected message.aria.character_switched_absent(Ember), got " + player.receivedKeys());
+            helper.assertTrue(
+                    worldData.getActiveCharacter(playerUuid) == PlanningCompanionId.EMBER,
+                    "Expected AriaWorldData active character EMBER");
+            helper.assertTrue(
+                    ActiveCompanionRegistry.resolve(session) == PlanningCompanionId.EMBER,
+                    "Expected ActiveCompanionRegistry active character EMBER");
+            helper.assertTrue(
+                    AriaCompanionEntity.findOrDeduplicateCompanion(server, playerUuid).isEmpty(),
+                    "/aria character ember while absent must spawn 0 companions");
+
+            // 2. Next /aria summon spawns EMBER with synced character id + custom name "Ember".
+            player.clearMessages();
+            int summonRc = server.getCommands().getDispatcher()
+                    .execute("aria summon", player.createCommandSourceStack());
+            helper.assertTrue(summonRc == 1, "Expected /aria summon to return 1");
+            AriaCompanionEntity companion = AriaCompanionEntity.findOrDeduplicateCompanion(server, playerUuid).orElse(null);
+            helper.assertTrue(companion != null, "Expected companion after /aria summon");
+            helper.assertTrue(
+                    companion.getActiveCharacter() == PlanningCompanionId.EMBER
+                            && "ember".equals(companion.getCharacterId())
+                            && companion.getCustomName() != null
+                            && "Ember".equals(companion.getCustomName().getString()),
+                    "Expected spawned companion to be EMBER/'ember'/'Ember', got char="
+                            + companion.getActiveCharacter() + ", id=" + companion.getCharacterId()
+                            + ", name=" + companion.getCustomName());
+
+            // 3. Companion present: /aria character lyra updates synced data & name; then switch back to ember.
+            player.clearMessages();
+            int lyraPresentRc = server.getCommands().getDispatcher()
+                    .execute("aria character lyra", player.createCommandSourceStack());
+            helper.assertTrue(lyraPresentRc == 1, "Expected /aria character lyra to return 1");
+            helper.assertTrue(
+                    player.hasTranslationWithArg("message.aria.character_switched", "Lyra"),
+                    "Expected message.aria.character_switched(Lyra), got " + player.receivedKeys());
+            helper.assertTrue(
+                    companion.getActiveCharacter() == PlanningCompanionId.LYRA
+                            && "lyra".equals(companion.getCharacterId())
+                            && companion.getCustomName() != null
+                            && "Lyra".equals(companion.getCustomName().getString()),
+                    "Expected live companion switched to LYRA/'lyra'/'Lyra'");
+            helper.assertTrue(
+                    ActiveCompanionRegistry.resolve(session) == PlanningCompanionId.LYRA,
+                    "Expected ActiveCompanionRegistry updated to LYRA");
+
+            player.clearMessages();
+            int emberBackRc = server.getCommands().getDispatcher()
+                    .execute("aria character ember", player.createCommandSourceStack());
+            helper.assertTrue(emberBackRc == 1
+                    && player.hasTranslationWithArg("message.aria.character_switched", "Ember")
+                    && companion.getActiveCharacter() == PlanningCompanionId.EMBER
+                    && companion.getCustomName() != null
+                    && "Ember".equals(companion.getCustomName().getString()),
+                    "Expected switch back to EMBER/'Ember'");
+
+            // 4. NBT save/reload roundtrip preserves EMBER, while legacy NBT without CharacterId defaults to ARIA.
+            CompoundTag savedNbt = companion.saveWithoutId(new CompoundTag());
+            AriaCompanionEntity reloaded = AriaEntities.ARIA_COMPANION.get().create(level);
+            helper.assertTrue(reloaded != null, "Failed to allocate fresh companion for NBT reload");
+            reloaded.load(savedNbt);
+            helper.assertTrue(
+                    reloaded.getActiveCharacter() == PlanningCompanionId.EMBER
+                            && "ember".equals(reloaded.getCharacterId())
+                            && reloaded.getCustomName() != null
+                            && "Ember".equals(reloaded.getCustomName().getString()),
+                    "NBT reload must preserve EMBER/'ember'/'Ember', got " + reloaded.getActiveCharacter()
+                            + " / " + reloaded.getCustomName());
+
+            CompoundTag legacyNbt = savedNbt.copy();
+            legacyNbt.remove("CharacterId");
+            AriaCompanionEntity legacyReloaded = AriaEntities.ARIA_COMPANION.get().create(level);
+            helper.assertTrue(legacyReloaded != null, "Failed to allocate fresh companion for legacy NBT reload");
+            legacyReloaded.load(legacyNbt);
+            helper.assertTrue(
+                    legacyReloaded.getActiveCharacter() == PlanningCompanionId.ARIA
+                            && "aria".equals(legacyReloaded.getCharacterId())
+                            && legacyReloaded.getCustomName() != null
+                            && "Aria".equals(legacyReloaded.getCustomName().getString()),
+                    "Legacy NBT without CharacterId must default to ARIA/'aria'/'Aria', got "
+                            + legacyReloaded.getActiveCharacter() + " / " + legacyReloaded.getCustomName());
+
+            LOGGER.info("[ARIA_COMPANION_GT] g08 PASS: /aria character absent/present switching, next summon EMBER, NBT & legacy NBT verified");
+            helper.succeed();
+        } catch (Exception ex) {
+            helper.fail("g08 threw exception: " + ex.getMessage());
+        } finally {
+            ActiveCompanionRegistry.clear(saveId, playerUuid);
+            discardCompanionsFor(server, playerUuid);
+            clearRegion(level, safeBase, 4, -1, 5);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "companion_g09", timeoutTicks = 300)
+    public static void g09GenericNonEnemyNonNeutralThreatRuleAndAllyProtection(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        BlockPos base = chunkCenterBase(helper, 12);
+
+        String apiKeyEnv = System.getenv("ARIA_LLM_API_KEY");
+        helper.assertTrue(
+                apiKeyEnv == null || apiKeyEnv.isBlank(),
+                "g09 must run with ARIA_LLM_API_KEY unset (0 cloud calls)");
+
+        UUID ownerUuid = UUID.randomUUID();
+        RecordingFakePlayer owner = new RecordingFakePlayer(level, new GameProfile(ownerUuid, "AriaG09PandaOwner"));
+        owner.setGameMode(GameType.SURVIVAL);
+
+        List<Entity> spawnedEntities = new ArrayList<>();
+        buildEnclosedRoofedArena(level, base, 6, 5);
+
+        BlockPos ownerStand = base.offset(0, 1, 0);
+        positionPlayer(owner, ownerStand.getX() + 0.5D, ownerStand.getY(), ownerStand.getZ() + 0.5D, -90.0F, 0.0F);
+        AriaWorldData.get(server).setCompanionMode(ownerUuid, AriaCompanionMode.FOLLOW);
+        AriaCompanionEntity.SummonResult summon = AriaCompanionEntity.summonOrRecall(owner);
+        helper.assertTrue(summon.safeSpotFound() && summon.companion() != null, "Failed to summon g09 companion");
+        AriaCompanionEntity companion = summon.companion();
+        helper.assertTrue(AriaCompanionEntity.applyAction(owner, AllowedActionType.FOLLOW), "applyAction(FOLLOW) failed");
+        helper.assertTrue(companion.resolveOnlineOwner() == owner, "Expected FakePlayer owner binding to resolve");
+
+        Villager villager = EntityType.VILLAGER.create(level);
+        Wolf tamedWolf = EntityType.WOLF.create(level);
+        Panda calmPanda = EntityType.PANDA.create(level);
+        helper.assertTrue(villager != null && tamedWolf != null && calmPanda != null,
+                "Failed to instantiate g09 control entities");
+        helper.assertTrue(
+                !(calmPanda instanceof Enemy) && !(calmPanda instanceof NeutralMob),
+                "Precondition failed: Panda must be neither Enemy nor NeutralMob");
+
+        villager.moveTo(base.getX() - 3.5D, base.getY() + 1.0D, base.getZ() - 3.5D, 0.0F, 0.0F);
+        tamedWolf.moveTo(base.getX() - 3.5D, base.getY() + 1.0D, base.getZ() + 3.5D, 0.0F, 0.0F);
+        tamedWolf.setTame(true, false);
+        tamedWolf.setOwnerUUID(ownerUuid);
+        tamedWolf.setOrderedToSit(true);
+        tamedWolf.setInSittingPose(true);
+        calmPanda.moveTo(base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() + 3.5D, 0.0F, 0.0F);
+        calmPanda.setMainGene(Panda.Gene.NORMAL);
+        calmPanda.setHiddenGene(Panda.Gene.NORMAL);
+        calmPanda.setTarget(null);
+
+        level.addFreshEntity(villager);
+        level.addFreshEntity(tamedWolf);
+        level.addFreshEntity(calmPanda);
+        spawnedEntities.addAll(List.of(villager, tamedWolf, calmPanda));
+
+        float villagerInitHp = villager.getHealth();
+        float tamedWolfInitHp = tamedWolf.getHealth();
+        float calmPandaInitHp = calmPanda.getHealth();
+
+        for (Entity protectedEntity : List.of(owner, villager, tamedWolf, calmPanda)) {
+            helper.assertTrue(
+                    companion.isProtectedFromAttack(protectedEntity, owner),
+                    "Protected entity must not be attackable: " + protectedEntity.getType());
+            helper.assertTrue(
+                    !companion.doHurtTarget(protectedEntity),
+                    "doHurtTarget must return false for protected entity: " + protectedEntity.getType());
+        }
+
+        Runnable cleanupAll = () -> {
+            for (Entity e : spawnedEntities) {
+                if (e != null && !e.isRemoved()) {
+                    e.discard();
+                }
+            }
+            discardCompanionsFor(server, ownerUuid);
+            clearRegion(level, base, 7, -1, 6);
+        };
+
+        // Phase 9A: 20 ticks observing zero aggression against Villager, tamed Wolf, and calm Panda.
+        helper.runAfterDelay(20, () -> {
+            try {
+                helper.assertTrue(companion.tickCount >= 15, "Expected companion to tick during Phase 9A");
+                helper.assertTrue(
+                        companion.getTarget() == null,
+                        "FOLLOW companion must ignore calm Panda/Villager/tamed Wolf, got target=" + companion.getTarget());
+                helper.assertTrue(villager.isAlive() && villager.getHealth() >= villagerInitHp, "Villager took damage");
+                helper.assertTrue(tamedWolf.isAlive() && tamedWolf.getHealth() >= tamedWolfInitHp, "Tamed wolf took damage");
+                helper.assertTrue(calmPanda.isAlive() && calmPanda.getHealth() >= calmPandaInitHp, "Calm panda took damage");
+
+                // Phase 9B: Spawn hostile non-Enemy non-NeutralMob Panda (Gene.AGGRESSIVE) targeting owner.
+                Panda hostilePanda = EntityType.PANDA.create(level);
+                helper.assertTrue(hostilePanda != null, "Failed to create aggressive Panda");
+                helper.assertTrue(
+                        !(hostilePanda instanceof Enemy) && !(hostilePanda instanceof NeutralMob),
+                        "Aggressive Panda must be neither Enemy nor NeutralMob");
+                hostilePanda.setMainGene(Panda.Gene.AGGRESSIVE);
+                hostilePanda.setHiddenGene(Panda.Gene.AGGRESSIVE);
+                hostilePanda.moveTo(base.getX() + 3.0D, base.getY() + 1.0D, base.getZ() + 0.5D, 0.0F, 0.0F);
+                hostilePanda.setTarget(owner);
+                level.addFreshEntity(hostilePanda);
+                spawnedEntities.add(hostilePanda);
+
+                helper.assertTrue(
+                        !companion.isProtectedFromAttack(hostilePanda, owner),
+                        "Actively hostile non-Enemy non-NeutralMob Panda targeting owner must be engageable");
+
+                float hostileInitHp = hostilePanda.getHealth();
+                AtomicBoolean observedLock = new AtomicBoolean(false);
+                helper.runAfterDelay(20, () -> {
+                    if (companion.getTarget() == hostilePanda
+                            || !hostilePanda.isAlive()
+                            || hostilePanda.getHealth() < hostileInitHp) {
+                        observedLock.set(true);
+                    }
+                });
+
+                helper.runAfterDelay(110, () -> {
+                    try {
+                        boolean damagedOrKilled = !hostilePanda.isAlive()
+                                || hostilePanda.getHealth() <= hostileInitHp - 4.0F;
+                        helper.assertTrue(
+                                observedLock.get() || damagedOrKilled,
+                                "FOLLOW companion did not lock onto hostile non-Enemy non-NeutralMob Panda");
+                        helper.assertTrue(
+                                damagedOrKilled,
+                                "FOLLOW companion failed to damage/kill aggressive Panda: alive="
+                                        + hostilePanda.isAlive() + ", hp=" + hostilePanda.getHealth() + "/" + hostileInitHp);
+                        helper.assertTrue(
+                                villager.isAlive() && villager.getHealth() >= villagerInitHp,
+                                "Villager was harmed during aggressive Panda combat");
+                        helper.assertTrue(
+                                tamedWolf.isAlive() && tamedWolf.getHealth() >= tamedWolfInitHp,
+                                "Tamed wolf was harmed during aggressive Panda combat");
+                        helper.assertTrue(
+                                calmPanda.isAlive() && calmPanda.getHealth() >= calmPandaInitHp,
+                                "Calm normal Panda was harmed during aggressive Panda combat");
+                        helper.assertTrue(
+                                companion.isProtectedFromAttack(calmPanda, owner),
+                                "Calm normal Panda must remain protected after combat");
+                        LOGGER.info("[ARIA_COMPANION_GT] g09 PASS: engaged hostile non-Enemy non-NeutralMob Panda (alive={}, hp={}), calm Panda/Villager/tamed Wolf untouched",
+                                hostilePanda.isAlive(), hostilePanda.getHealth());
+                        helper.succeed();
+                    } finally {
+                        cleanupAll.run();
+                    }
+                });
+            } catch (Throwable ex) {
+                cleanupAll.run();
+                throw ex;
+            }
+        });
+    }
+
     private static void sendAndAwait(
             GameTestHelper helper,
             AriaBridgeService bridge,
@@ -1134,6 +1618,20 @@ public final class AriaCompanionBehaviorGameTests {
             for (Component c : messages) {
                 if (c.getContents() instanceof TranslatableContents tc && key.equals(tc.getKey())) {
                     return true;
+                }
+            }
+            return false;
+        }
+
+        boolean hasTranslationWithArg(String key, String expectedArg) {
+            for (Component c : messages) {
+                if (c.getContents() instanceof TranslatableContents tc && key.equals(tc.getKey())) {
+                    for (Object arg : tc.getArgs()) {
+                        String text = arg instanceof Component comp ? comp.getString() : String.valueOf(arg);
+                        if (expectedArg.equals(text)) {
+                            return true;
+                        }
+                    }
                 }
             }
             return false;

@@ -834,38 +834,12 @@ public final class PlanningOutputVerifier {
 
     private static PlanningTurnBundle withPendingMutation(
             PlanningTurnBundle verified, PendingMemoryMutation mutation) {
-        return withGoalActionAndMutation(verified, verified.goalAction(), mutation);
+        return verified.withPendingMutation(mutation);
     }
 
     private static PlanningTurnBundle withGoalActionAndMutation(
             PlanningTurnBundle verified, PlanningGoalAction goalAction, PendingMemoryMutation mutation) {
-        return new PlanningTurnBundle(
-                verified.planningActive(),
-                verified.companionId(),
-                verified.planningIntent(),
-                goalAction,
-                verified.persistedGoalId(),
-                verified.handleLocallyWithoutCloud(),
-                verified.activeEvidence(),
-                verified.citedEvidenceIds(),
-                verified.inventoryAccounting(),
-                verified.proposedRoutes(),
-                verified.activeGoals(),
-                verified.preferences(),
-                verified.immediateVerifiableStep(),
-                verified.unknownUncertaintiesStated(),
-                verified.groundedReplyZh(),
-                verified.groundedBubbleZh(),
-                verified.budget(),
-                verified.turnCloudCallsExpected(),
-                verified.guardNotes(),
-                mutation,
-                verified.externalDocuments(),
-                verified.toolHistory(),
-                verified.planningRoundsExecuted(),
-                verified.externalRetrievalsExecuted(),
-                verified.aiDrivenRoutesAdmitted(),
-                verified.offlineFallbackUsed());
+        return verified.withGoalActionAndMutation(goalAction, verified.persistedGoalId(), mutation);
     }
 
     private static boolean sameRoutes(List<PlannedRouteCandidate> a, List<PlannedRouteCandidate> b) {

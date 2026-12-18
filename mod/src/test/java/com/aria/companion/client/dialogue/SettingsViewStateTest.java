@@ -198,7 +198,7 @@ class SettingsViewStateTest {
         // Cycle OPENAI -> DEEPSEEK
         assertEquals(CloudProviderPreset.DEEPSEEK, state.cyclePreset());
         assertEquals("https://api.deepseek.com/v1", state.getBaseUrl());
-        assertEquals("deepseek-chat", state.getModelId());
+        assertEquals("deepseek-flash", state.getModelId());
 
         // Cycle DEEPSEEK -> OPENAI_COMPATIBLE (clears built-in preset defaults for free custom entry)
         assertEquals(CloudProviderPreset.OPENAI_COMPATIBLE, state.cyclePreset());

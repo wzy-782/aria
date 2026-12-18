@@ -1,5 +1,64 @@
 # Aria G-Companion 交接文档（`HANDOFF.md`）
 
+## Wave 2 — 本地诚实反馈、可选角色与通用威胁判定交接（`g-companion/honest-feedback-active-character`）
+
+### 2.1 分支、基线与隔离边界
+- **团队与批次**：Team G — Companion Behavior（Wave 2: honest feedback, active character, generic threat rule）
+- **仓库与分支**：`https://github.com/wzy-782/aria` 分支 `g-companion/honest-feedback-active-character`（基于 `origin/main` @ `50ca4915a064ae6b47c52970953cfa0ef8d6304c` 在独立隔离克隆中开发；推送前已 `git fetch origin && git merge origin/main`，无 rebase）
+- **修改前基线复现**：**53 测试类 / 509 / 509 JUnit PASS** + **26 / 26 GameTests PASS**（`7.241s`，`0` fail / `0` error / `0` skip）
+- **工具链与云端约束**：Minecraft `1.21.1` / NeoForge `21.1.268` / JDK `21.0.13.1+2-LTS`（Eclipse Temurin），纯 Java 发行，全程 `env -u ARIA_LLM_API_KEY`，全部本地指令/角色切换/战斗行为保持 **`0` 次云端 HTTP 请求**
+- **跨团队零冲突边界**：
+  - `AriaBridgeService.java` 与 `GameEventCapture.java` **0 行 import 改动、0 重排**，新增类型全部使用完全限定名（FQN）；`dispatchTurnNative`（Team A）与知识采集方法（Team H）**0 改动**；
+  - `zh_cn.json` 与 `en_us.json` 仅在现有 `"message.aria.no_safe_landing"` 正后方插入 3 个新键（与 Team F 互不重叠）；
+  - 未触碰 `McRegistrationHooks.java`、`DialogueUiCallback.java`、`AriaCompanionClientRenderer.java`、`CompanionAppearanceId.java`、`SettingsViewState.java`、`AriaSettingsScreen.java`、`runtime/**`、`providers/**`、`planning/**`、`memory/**`、`tools/**`、`inventory/**`、`mod/build.gradle` 或根 `STATUS.md`。
+
+### 2.2 Wave 2 生产实现清单（11 个生产文件：9 修改 + 2 新增）
+| 文件路径 | 核心落地内容 |
+|---|---|
+| `mod/src/main/java/com/aria/companion/protocol/ActiveCompanionPort.java`（新增） | 新增函数式接口 `ActiveCompanionPort`（单方法 `PlanningCompanionId activeCompanion(SessionContext session)` + `DEFAULT_ARIA` 常量），复用 `PlanningCompanionId`（不新建第二枚举），面向 Team A / C 暴露线程安全、非 null、可在非服务端线程读取的当前角色端口。 |
+| `mod/src/main/java/com/aria/companion/game/ActiveCompanionRegistry.java`（新增） | 轻量线程安全缓存类，基于 `ConcurrentHashMap` 按归一化 `(saveId, ownerUuid)` 映射当前 `PlanningCompanionId`（缺省恒返回 `ARIA`，永不访问 `MinecraftServer`），提供静态访问器 `port()`、`getInstance()`、`resolve(...)`、`put(...)`、`clear(...)`、`clearOwner(...)`、`clearAll()`。 |
+| `mod/src/main/java/com/aria/companion/bridge/GameThreadBridge.java` | 新增向后兼容默认方法 `default PlanningCompanionId activeCompanion(SessionContext session)`（默认 `ARIA`），供 `AriaBridgeService` 在本地回复/气泡中读取当前角色展示名，不破坏既有实现。 |
+| `mod/src/main/java/com/aria/companion/bridge/AriaBridgeService.java` | 仅修改直控分支与本地回复相关方法（零 import 改动）：`sendMessage`、`issueLocalControl`、`handleTurnFailure` 直控回退、`deliverLocalDirectReply`、`applyDirectLocalActionAsync`、`enqueueCompanionControlEvent`。`applyDirectLocalActionAsync` 返回非阻塞 `CompletableFuture<ApplyOutcome>`（`NO_OP` 立即完成 `FAILED_UNAVAILABLE`，服务端线程与 UI 投递前双重校验会话新鲜度）；仅在服务端返回结果后按实情投递：`APPLIED` 精准投递 1 次回复+1 次 UI 气泡+1 次实体气泡+1 次控制事件（发言人取当前角色展示名）；`FAILED_UNAVAILABLE` 0 成功文本/0 气泡/0 控制事件，经 `onError(requestId, "companion_absent", ...)` 告知未生效及 `J` / `/aria summon` 呼唤方式；`REJECTED_STALE` 静默丢弃。Legacy 模式下 `handleTurnFailure` 复用 `sendMessage` 已派发的同一 `CompletableFuture`，避免重复执行且同样严格反映服务端结果。 |
+| `mod/src/main/java/com/aria/companion/client/dialogue/DialogueViewState.java` | 仅修改 `submitDraft` 直控分支、`issueLocalControl`、`issueLocalControlInternal`：移除乐观自印 `"好，我跟着你。"` / `"行，我先在这儿等你。"`、乐观气泡及硬编码 `"Aria"`；先记录玩家输入回显与清空旧提示再派发 `port.issueLocalControl(action)`（同步场景下保持 `[PLAYER, ARIA/ERROR]` 顺序并保留 `onError` 写入的 `statusNotice`，派发失败时完整回滚回显与队列）。 |
+| `mod/src/main/java/com/aria/companion/game/AriaWorldData.java` | 新增按 owner 持久化的 `OwnerCharacters` NBT 列表（存 `PlanningCompanionId.id()`：`aria` / `ember` / `lyra`），提供 `getActiveCharacter(UUID)` 与 `setActiveCharacter(UUID, PlanningCompanionId)`；旧存档无该字段时默认加载为 `ARIA`。 |
+| `mod/src/main/java/com/aria/companion/game/AriaCompanionEntity.java` | ① 新增同步字段 `DATA_CHARACTER_ID`（已在 `defineSynchedData` 正式注册，避免客户端生成崩溃）与 NBT 键 `CharacterId`，提供 `getActiveCharacter()` / `getCharacterId()` / `setActiveCharacter(...)`（同步更新名牌），在 `summonOrRecall`（召唤与召回）和 `enforceDuplicateGuard` 中以 `AriaWorldData` 为唯一真源对齐角色；旧实体 NBT 缺省回落 `ARIA`。② `isProtectedFromAttack` 中非 `Enemy` 且非 `NeutralMob` 的 `Mob` 分支改为 `return !isActivelyHostileToProtected(mob, owner);`（前置玩家/旅伴/村民/驯服与归属生物/玩家造铁傀儡/非 `Mob` 保护全部保持优先不变），兼容未适配的第三方模组敌对生物。 |
+| `mod/src/main/java/com/aria/companion/game/GameEventCapture.java` | 仅修改允许范围（零 import 改动）：`onPlayerLoggedIn` / `onPlayerLoggedOut` 各加 1 行同步/清理 `ActiveCompanionRegistry`；`onRegisterCommands` 注册 `/aria character` 与 `/aria character <aria|ember|lyra>`；新增 `executeCharacterShow` / `executeCharacterSet`（在场同步实体数据与名牌，缺席诚实提示已保存并在下次 `/aria summon` 生效）；`LiveGameThreadBridge` 覆写 `activeCompanion(SessionContext)` 委托 `ActiveCompanionRegistry.resolve(session)`。 |
+| `mod/src/main/java/com/aria/companion/client/render/CompanionAppearanceResolver.java` | 保留 `@OnlyIn(Dist.CLIENT)`；移除基于自定义名（`"Ember"` / `"艾姆柏"`）的匹配逻辑；优先级调整为：显式覆盖 -> JVM 参数 -> 实体同步角色 ID（`ember` -> `EMBER`，`lyra` / `aria` -> `ARIA`）-> 默认 `ARIA`。 |
+| `mod/src/main/resources/assets/aria/lang/zh_cn.json` & `en_us.json` | 仅在 `"message.aria.no_safe_landing"` 后直接插入 3 个键：`message.aria.character_current`、`message.aria.character_switched`、`message.aria.character_switched_absent`（各 52 键，UTF-8 JSON 校验通过）。 |
+
+### 2.3 Wave 2 新增/更新测试清单（5 个测试文件）
+- `mod/src/test/java/com/aria/companion/bridge/AriaBridgeHonestFeedbackTest.java`（新增，5 `@Test`）：覆盖原生与 Legacy（含离线直控与 `handleTurnFailure` 回退）双运行时、异步队列非阻塞、`FAILED_UNAVAILABLE` / `APPLIED` / `REJECTED_STALE`、角色名（`Aria`/`Ember`/`Lyra`）与 `NO_OP` 桥。
+- `mod/src/test/java/com/aria/companion/client/dialogue/DialogueViewStateHonestFeedbackTest.java`（新增，3 `@Test`）：真实接线 `DialogueViewState` + `AriaBridgeService`（异步与同步），验证输入命令与按钮结果到达前 0 成功条目/0 气泡、到达后精准 1 条且角色名准确、缺席/过时会话诚实处理。
+- `mod/src/test/java/com/aria/companion/game/ActiveCharacterAndPortTest.java`（新增，3 `@Test`）：覆盖 `AriaWorldData` 角色 NBT 往返与旧存档默认 `ARIA`、`ActiveCompanionPort` / `ActiveCompanionRegistry` 切换/隔离/登出清理与 8 线程并发读写安全。
+- `mod/src/test/java/com/aria/companion/client/render/EmberCompanionRendererTest.java`（仅更新解析器断言）：验证新优先级链、`lyra` 回落 `ARIA`、旧自定义名不再误命中。
+- `mod/src/gametest/java/com/aria/companion/gametest/AriaCompanionBehaviorGameTests.java`（保留 `g01`–`g06`，新增 `g07`–`g09`）：
+  - `g07TypedFollowHonestFeedbackWhenAbsentAndPresent`（缺席输入 `"跟我来"` 诚实报错、召唤 `Ember` 后输入 `"跟我来"` 精准 1 条 `Ember` 确认与气泡，0 云端 HTTP）；
+  - `g08CharacterSwitchCommandPersistenceAndNextSummon`（`/aria character` 缺席保存+下次 `/aria summon` 生效、在场切 `lyra`/`ember` 实时改名与同步数据、实体 NBT 往返与无 `CharacterId` 旧 NBT 默认 `ARIA`）；
+  - `g09GenericNonEnemyNonNeutralThreatRuleAndAllyProtection`（非 `Enemy` 非 `NeutralMob` 的 `Panda.Gene.AGGRESSIVE` 攻击主人时被 `FOLLOW` 旅伴击杀，同场冷静 `Panda.Gene.NORMAL`、`Villager`、驯服 `Wolf` 全程 0 伤害，无 API Key / 0 云端请求）。
+
+### 2.4 Wave 2 实际执行的命令与结果（QA + 协调者独立复验）
+| 序号 | 执行命令 | 实测结果 | 验证层级 |
+|---|---|---|---|
+| 1 | `env -u ARIA_LLM_API_KEY ./gradlew verifyJavaToolchain test --rerun-tasks --no-daemon`（修改前基线） | **PASS** — **53 测试类 / 509 / 509 tests PASS**（`0` fail / `0` error / `0` skip） | 基线复现 |
+| 2 | `env -u ARIA_LLM_API_KEY ./gradlew runGameTestServer --no-daemon`（修改前基线） | **PASS** — **26 / 26 GameTests PASS**（`7.241s`） | 基线复现 |
+| 3 | `env -u ARIA_LLM_API_KEY ./gradlew verifyJavaToolchain test build --rerun-tasks --no-daemon`（最终） | **PASS** — JDK `21.0.13.1+2-LTS`；**56 测试类 / 520 / 520 tests PASS**（`0` fail / `0` error / `0` skip，净增 3 类 11 单测；`BUILD SUCCESSFUL`） | `unit_test` + 构建 |
+| 4 | `env -u ARIA_LLM_API_KEY ./gradlew runGameTestServer --no-daemon`（最终，QA 2 次 + 协调者 1 次） | **PASS（3/3 次连续全绿，0 flake）** — 每次均 **29 / 29 GameTests PASS**（20 既有 + `g01`–`g09`，耗时 `7.949s` / `7.529s` / `8.019s`，`0` 云端 HTTP） | `gametest`（无头实测） |
+| 5 | `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` 字节码与隔离核查 | **PASS** — `1,426,431` 字节 / `418` 条目 / `387` 类全部为 Java 21（`major=65`，`0` 个 Java 22+ 类）；**`0`** 个 test / GameTest / `.gametest_mods` 泄漏；`javap -v` 全量扫描全部 `360` 个 common/server 类 **`0`** 处 `net/minecraft/client` 引用 | 打包与隔离检查 |
+
+### 2.5 已知范围边界与后续对接说明（诚实声明）
+- **AI 回复发言人尚未接入 `ActiveCompanionPort`（按 Wave 2 范围刻意不越界）**：`ActiveCompanionPort`（静态入口 `ActiveCompanionRegistry.port()`）已提供线程安全、非服务端线程可读的查询能力，但**本轮未接入 `planning/`、提示词或云端模型 Provider**（该接线归属后续 Team A 与 Team C 任务）。因此，当前**本地控制回复与头顶气泡**已使用当前角色展示名（`Aria` / `Ember` / `Lyra`），而**云端/AI 问答回复仍会以 `Aria` 发言**，直至 Team A / C 完成接线。
+- **Lyra 专属 3D 模型尚未交付**：`/aria character lyra` 已完整持久化并在本地回复/名牌使用 `"Lyra"`，但渲染层当前按预期回落到 Aria 纤细模型，待后续美术资产落地后在 `CompanionAppearanceResolver` 接入即可。
+- **自动化验证 vs 实机桌面 Minecraft 1.21.1 客户端人工目视清单**：
+  - **已由自动化 JUnit + 无头 NeoForge 21.1.268 GameTest 实证**：异步/同步本地指令诚实反馈（原生 + Legacy `handleTurnFailure`）、缺席不产生假成功或假气泡、过时会话零投递、`/aria character` 缺席保存/在场切换/NBT 持久化、`ActiveCompanionPort` 并发安全、非 `Enemy`/非 `NeutralMob` 敌对生物拦截与友方/中立保护、以及全流程 `0` 云端 HTTP 请求与 Wave 1 全部既有行为无回归。
+  - **仍需在真实桌面 Minecraft 1.21.1 客户端由人工目视确认**：
+    1. 召唤同伴后执行 `/aria character ember`：确认实体外观立即切换为 Ember 3D 模型与 `ember_field.png` 贴图、名牌显示 `Ember`、无渲染崩溃或姿态错位；
+    2. 执行 `/aria character lyra`：确认名牌变为 `Lyra` 且外观安全回落为 Aria 模型；切回 `/aria character aria` 恢复 Aria 模型与名牌；
+    3. 退出存档再重新进入：确认角色选择、实体外观与名牌跨重载保持一致；
+    4. 打开私密对话面板点击「跟我来」「在这里等我」或直接输入 `"跟我来"`：分别在同伴在场（检查当前角色名发言人、单条不重复、3D 头顶气泡观感）与同伴未召唤/远处未加载（检查仅出现诚实提示、无假成功气泡）下核验 UI 体验；
+    5. 结合 Wave 1 未验证项复核单人 `ESC` 暂停、自然区块卸载、高速移动与中文 IME 实时输入。
+
+---
+
 ## Wave 1 — 生产代码落地与全量回归交接（`g-companion/production-behavior-fixes`）
 
 ### 1.1 分支、基线与隔离边界
