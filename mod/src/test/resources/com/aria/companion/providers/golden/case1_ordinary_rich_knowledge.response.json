@@ -1,0 +1,73 @@
+{
+  "schema_version": "1.0.0",
+  "request_id": "req-golden-case1",
+  "session_id": "sess-golden-001",
+  "save_id": "save-golden-alpha",
+  "player_uuid": "11111111-2222-3333-4444-555555555555",
+  "timestamp_ms": 1800000000000,
+  "status": "ok",
+  "speaker": "Aria",
+  "dialogue": "目前本地已验证的机械动力混合配方需要加热，储物箱中的 5 个铁锭属于历史记录，未开封地牢箱内容未知。",
+  "overhead_bubble": "配方需加热，箱子为历史记录",
+  "action": {
+    "action_id": "",
+    "type": "NONE",
+    "requires_explicit_intent": true,
+    "reason": "cloud_read_only_j2"
+  },
+  "proposed_goal_changes": [],
+  "evidence": [
+    {
+      "evidence_id": "ev-main-hand-req-golden-case1",
+      "source": "main_hand_snapshot",
+      "fact": "main_hand=create:brass_hand x2",
+      "freshness_ms": 1799999900000,
+      "verified": true,
+      "source_url": null
+    },
+    {
+      "evidence_id": "ev-knowledge-req-golden-case1",
+      "source": "local_modpack_knowledge",
+      "fact": "query=RECIPE_AND_SHORTFALL, status=INCOMPLETE, recipes=2, usages=1",
+      "freshness_ms": 12000,
+      "verified": false,
+      "source_url": null
+    },
+    {
+      "evidence_id": "ev-inventory-req-golden-case1",
+      "source": "inventory_awareness",
+      "fact": "counts=1, containers=2, includes_historical_or_unknown=true",
+      "freshness_ms": 1799999950000,
+      "verified": false,
+      "source_url": null
+    },
+    {
+      "evidence_id": "ev-boundaries-req-golden-case1",
+      "source": "knowledge_boundaries",
+      "fact": "unsupported=2, unknown=2",
+      "freshness_ms": 12000,
+      "verified": false,
+      "source_url": null
+    }
+  ],
+  "missing_facts": [],
+  "reconsider_when": [],
+  "mode": "java_live",
+  "usage": {
+    "prompt_tokens": 640,
+    "completion_tokens": 58,
+    "total_tokens": 698,
+    "cached_input_tokens": 128,
+    "reasoning_tokens": 16,
+    "tool_calls": 0,
+    "inference_requests": 1,
+    "retry_count": 0,
+    "estimated_cost_usd": null,
+    "provider_reported": true
+  },
+  "error_code": null,
+  "error_message": null,
+  "planningResult": null,
+  "requestedPlanningTools": null,
+  "proposedAiRoutes": null
+}
