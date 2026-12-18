@@ -1,5 +1,6 @@
 package com.aria.companion.game;
 
+import com.aria.companion.client.render.AriaModelLayers;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
@@ -16,6 +17,7 @@ public final class McClientHooks {
 
     public static void registerClient(IEventBus modEventBus) {
         Objects.requireNonNull(modEventBus, "modEventBus");
+        modEventBus.addListener(AriaModelLayers::registerLayerDefinitions);
         modEventBus.addListener(AriaCompanionClientRenderer::registerRenderers);
         McRegistrationHooks.setClientThreadExecutor(task -> {
             Minecraft mc = Minecraft.getInstance();
