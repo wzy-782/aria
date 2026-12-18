@@ -16,7 +16,9 @@ import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.ItemUsageEntry;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MaterialShortfallEntry;
+import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ObservedContainerRecord;
+import com.aria.companion.protocol.OwnershipConfidence;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.ProgressionEntry;
 import com.aria.companion.protocol.RecipeIngredientSpec;
@@ -34,6 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -47,6 +50,12 @@ final class KnowledgeEvidenceSerializer {
             .disableHtmlEscaping()
             .serializeNulls()
             .create();
+
+    private enum SerializationMode {
+        FULL,
+        COMPACT,
+        MINIMAL
+    }
 
     private KnowledgeEvidenceSerializer() {}
 
@@ -120,20 +129,26 @@ final class KnowledgeEvidenceSerializer {
     }
 
     static JsonObject serializeBoundedKnowledgeEvidence(KnowledgeEvidenceBundle bundle) {
+        if (bundle == null) {
+            JsonObject empty = new JsonObject();
+            empty.addProperty("query_kind", "UNKNOWN");
+            return empty;
+        }
         JsonObject full = serializeKnowledgeEvidence(bundle, false);
-        byte[] bytes = CONTEXT_GSON.toJson(full).getBytes(StandardCharsets.UTF_8);
-        if (bytes.length <= MAX_KNOWLEDGE_EVIDENCE_BYTES) {
+        if (maxSerializedUtf8Bytes(full) <= MAX_KNOWLEDGE_EVIDENCE_BYTES) {
             return full;
         }
         JsonObject compact = serializeKnowledgeEvidence(bundle, true);
         compact.addProperty("budget_trimmed", true);
-        byte[] compactBytes = CONTEXT_GSON.toJson(compact).getBytes(StandardCharsets.UTF_8);
-        if (compactBytes.length <= MAX_KNOWLEDGE_EVIDENCE_BYTES) {
+        if (maxSerializedUtf8Bytes(compact) <= MAX_KNOWLEDGE_EVIDENCE_BYTES) {
             return compact;
         }
         JsonObject minimal = serializeMinimalKnowledgeEvidence(bundle);
         minimal.addProperty("budget_trimmed", true);
-        return minimal;
+        if (maxSerializedUtf8Bytes(minimal) <= MAX_KNOWLEDGE_EVIDENCE_BYTES) {
+            return minimal;
+        }
+        return trimMinimalToByteCap(minimal, MAX_KNOWLEDGE_EVIDENCE_BYTES);
     }
 
     private static JsonObject serializeKnowledgeEvidence(KnowledgeEvidenceBundle bundle, boolean compact) {
@@ -208,63 +223,26 @@ final class KnowledgeEvidenceSerializer {
             root.addProperty("has_unknown_visibility_progression", true);
         }
 
-        if (!bundle.perceivedObjects().isEmpty()) {
-            JsonArray perceived = new JsonArray();
-            int cap = compact ? Math.min(2, bundle.perceivedObjects().size()) : Math.min(4, bundle.perceivedObjects().size());
-            for (int i = 0; i < cap; i++) {
-                PerceivedObjectSnapshot p = bundle.perceivedObjects().get(i);
-                JsonObject pObj = new JsonObject();
-                pObj.addProperty("object_kind", p.objectKind().name());
-                pObj.addProperty("registry_id", sanitizeSingleLine(p.registryId(), 96));
-                pObj.addProperty("namespace", sanitizeSingleLine(p.namespace(), 48));
-                if (!p.displayName().isEmpty()) {
-                    pObj.addProperty("display_name", sanitizeSingleLine(p.displayName(), 96));
-                }
-                pObj.addProperty("ownership_confidence", p.ownership().confidence().name());
-                if (!p.ownership().modId().isEmpty()) {
-                    pObj.addProperty("mod_id", sanitizeSingleLine(p.ownership().modId(), 64));
-                }
-                perceived.add(pObj);
-            }
+        JsonArray perceived = serializePerceivedObjects(
+                bundle.perceivedObjects(), compact ? 2 : 4, compact, false);
+        if (!perceived.isEmpty()) {
             root.add("perceived_objects", perceived);
         }
 
-        if (!bundle.explorationObservations().isEmpty()) {
-            JsonArray obsArr = new JsonArray();
-            int cap = compact ? Math.min(4, bundle.explorationObservations().size()) : Math.min(8, bundle.explorationObservations().size());
-            for (int i = 0; i < cap; i++) {
-                ExplorationObservation obs = bundle.explorationObservations().get(i);
-                JsonObject oObj = new JsonObject();
-                oObj.addProperty("kind", obs.kind().name());
-                oObj.addProperty("registry_id", sanitizeSingleLine(obs.registryId(), 96));
-                if (!obs.displayName().isEmpty()) {
-                    oObj.addProperty("display_name", sanitizeSingleLine(obs.displayName(), 96));
-                }
-                if (!obs.modId().isEmpty()) {
-                    oObj.addProperty("mod_id", sanitizeSingleLine(obs.modId(), 64));
-                }
-                oObj.addProperty("dimension", sanitizeSingleLine(obs.dimension(), 64));
-                oObj.addProperty("encounter_state", obs.encounterState().name());
-                obsArr.add(oObj);
-            }
+        JsonArray obsArr = serializeExplorationObservations(
+                bundle.explorationObservations(),
+                bundle.dataFreshness().observedAtMs(),
+                compact ? 4 : 8,
+                false);
+        if (!obsArr.isEmpty()) {
             root.add("exploration_observations", obsArr);
         }
 
-        if (!bundle.externalLookupDescriptors().isEmpty() && !compact) {
-            JsonArray descArr = new JsonArray();
-            for (int i = 0; i < Math.min(4, bundle.externalLookupDescriptors().size()); i++) {
-                ExternalKnowledgeLookupDescriptor d = bundle.externalLookupDescriptors().get(i);
-                JsonObject dObj = new JsonObject();
-                dObj.addProperty("object_type", sanitizeSingleLine(d.objectType(), 32));
-                dObj.addProperty("registry_id", sanitizeSingleLine(d.registryId(), 96));
-                dObj.addProperty("display_name", sanitizeSingleLine(d.displayName(), 96));
-                dObj.addProperty("mod_id", sanitizeSingleLine(d.modId(), 64));
-                dObj.addProperty("mod_version", sanitizeSingleLine(d.modVersion(), 40));
-                dObj.addProperty("minecraft_version", sanitizeSingleLine(d.minecraftVersion(), 24));
-                dObj.addProperty("urls_untrusted", true);
-                descArr.add(dObj);
+        if (!compact) {
+            JsonArray descArr = serializeExternalLookupDescriptors(bundle.externalLookupDescriptors(), 4);
+            if (!descArr.isEmpty()) {
+                root.add("external_lookup_descriptors", descArr);
             }
-            root.add("external_lookup_descriptors", descArr);
         }
 
         addStringArrayIfNonEmpty(root, "unsupported_mechanics_notes", bundle.unsupportedMechanicsNotes(), 8, 120);
@@ -298,9 +276,368 @@ final class KnowledgeEvidenceSerializer {
         if (bundle.hasUnknownVisibilityProgression()) {
             root.addProperty("has_unknown_visibility_progression", true);
         }
+        JsonArray perceived = serializePerceivedObjects(bundle.perceivedObjects(), 2, true, true);
+        if (!perceived.isEmpty()) {
+            root.add("perceived_objects", perceived);
+        }
+        JsonArray obsArr = serializeExplorationObservations(
+                bundle.explorationObservations(),
+                bundle.dataFreshness().observedAtMs(),
+                2,
+                true);
+        if (!obsArr.isEmpty()) {
+            root.add("exploration_observations", obsArr);
+        }
         addStringArrayIfNonEmpty(root, "unsupported_mechanics_notes", bundle.unsupportedMechanicsNotes(), 6, 120);
         addStringArrayIfNonEmpty(root, "unknown_reasons", bundle.unknownReasons(), 6, 120);
         return root;
+    }
+
+    /**
+     * Package-private helper for tests verifying full, compact, and minimal {@code perceived_objects}
+     * serialization directly.
+     */
+    static JsonArray serializePerceivedObjectsForTest(
+            List<PerceivedObjectSnapshot> perceivedObjects, boolean compact, boolean minimal) {
+        int defaultCap = (minimal || compact) ? 2 : 4;
+        return serializePerceivedObjects(perceivedObjects, defaultCap, compact, minimal);
+    }
+
+    static JsonArray serializePerceivedObjects(
+            List<PerceivedObjectSnapshot> perceivedObjects, int cap, boolean compact, boolean minimal) {
+        JsonArray arr = new JsonArray();
+        if (perceivedObjects == null || perceivedObjects.isEmpty() || cap <= 0) {
+            return arr;
+        }
+        SerializationMode mode = minimal
+                ? SerializationMode.MINIMAL
+                : (compact ? SerializationMode.COMPACT : SerializationMode.FULL);
+        for (PerceivedObjectSnapshot p : perceivedObjects) {
+            if (p == null) {
+                continue;
+            }
+            if (arr.size() >= cap) {
+                break;
+            }
+            arr.add(serializePerceivedObject(p, mode));
+        }
+        return arr;
+    }
+
+    private static JsonObject serializePerceivedObject(PerceivedObjectSnapshot p, SerializationMode mode) {
+        JsonObject pObj = new JsonObject();
+        ModOwnershipResolution ownership = p.ownership() == null
+                ? ModOwnershipResolution.unknown("unattributed")
+                : p.ownership();
+        pObj.addProperty("object_kind", p.objectKind().name());
+        pObj.addProperty("registry_id", sanitizeSingleLine(p.registryId(), 96));
+
+        if (mode == SerializationMode.MINIMAL) {
+            String displayName = sanitizeSingleLine(p.displayName(), 96);
+            if (!displayName.isEmpty()) {
+                pObj.addProperty("display_name", displayName);
+            }
+            String modId = sanitizeSingleLine(ownership.modId(), 64);
+            if (!modId.isEmpty()) {
+                pObj.addProperty("mod_id", modId);
+            }
+            pObj.addProperty("ownership_confidence", ownership.confidence().name());
+            String behaviorState = sanitizeSingleLine(p.behaviorOrAggressionState(), 48);
+            if (!behaviorState.isEmpty()) {
+                pObj.addProperty("behavior_or_aggression_state", behaviorState);
+            }
+            if (p.health() != null && Double.isFinite(p.health())) {
+                pObj.addProperty("health", p.health());
+            }
+            if (p.maxHealth() != null && Double.isFinite(p.maxHealth())) {
+                pObj.addProperty("max_health", p.maxHealth());
+            }
+            String interactionHint = sanitizeSingleLine(p.interactionHint(), 120);
+            if (!interactionHint.isEmpty()) {
+                pObj.addProperty("interaction_hint", interactionHint);
+            }
+            addStringArrayIfNonEmpty(pObj, "unknown_fields", p.unknownFields(), 3, 80);
+            return pObj;
+        }
+
+        boolean compact = mode == SerializationMode.COMPACT;
+        pObj.addProperty("namespace", sanitizeSingleLine(p.namespace(), 48));
+        String displayName = sanitizeSingleLine(p.displayName(), 96);
+        if (!displayName.isEmpty()) {
+            pObj.addProperty("display_name", displayName);
+        }
+        pObj.addProperty("ownership_confidence", ownership.confidence().name());
+        String modId = sanitizeSingleLine(ownership.modId(), 64);
+        if (!modId.isEmpty()) {
+            pObj.addProperty("mod_id", modId);
+        }
+        String modDisplayName = sanitizeSingleLine(ownership.modName(), 80);
+        if (!modDisplayName.isEmpty() && !modDisplayName.equals(modId)) {
+            pObj.addProperty("mod_display_name", modDisplayName);
+        }
+        String modVersion = sanitizeSingleLine(ownership.modVersion(), 40);
+        if (!modVersion.isEmpty()) {
+            pObj.addProperty("mod_version", modVersion);
+        }
+        if (ownership.confidence() == OwnershipConfidence.AMBIGUOUS || !ownership.candidateModIds().isEmpty()) {
+            addStringArrayIfNonEmpty(pObj, "candidate_mod_ids", ownership.candidateModIds(), 4, 64);
+        }
+        addStringArrayIfNonEmpty(pObj, "tags", p.tags(), compact ? 4 : 8, 80);
+        if (p.stackCount() > 0) {
+            pObj.addProperty("stack_count", p.stackCount());
+        }
+        if (p.durabilityMax() > 0) {
+            pObj.addProperty("durability_damage", p.durabilityDamage());
+            pObj.addProperty("durability_max", p.durabilityMax());
+        }
+        JsonArray tooltipArr = toSanitizedStringArray(p.tooltipSummaries(), compact ? 2 : 4, 120);
+        if (!tooltipArr.isEmpty()) {
+            pObj.add("tooltip_summaries", tooltipArr);
+            pObj.addProperty("tooltips_untrusted", true);
+        }
+        JsonObject blockStateProps = serializeBlockStateProperties(p.blockStateProperties(), compact ? 4 : 8);
+        if (!blockStateProps.isEmpty()) {
+            pObj.add("block_state_properties", blockStateProps);
+        }
+        String blockEntityTypeId = sanitizeSingleLine(p.blockEntityTypeId(), 96);
+        if (!blockEntityTypeId.isEmpty()) {
+            pObj.addProperty("block_entity_type_id", blockEntityTypeId);
+        }
+        String interactionHint = sanitizeSingleLine(p.interactionHint(), 120);
+        if (!interactionHint.isEmpty()) {
+            pObj.addProperty("interaction_hint", interactionHint);
+        }
+        if (p.health() != null && Double.isFinite(p.health())) {
+            pObj.addProperty("health", p.health());
+        }
+        if (p.maxHealth() != null && Double.isFinite(p.maxHealth())) {
+            pObj.addProperty("max_health", p.maxHealth());
+        }
+        String behaviorState = sanitizeSingleLine(p.behaviorOrAggressionState(), 48);
+        if (!behaviorState.isEmpty()) {
+            pObj.addProperty("behavior_or_aggression_state", behaviorState);
+        }
+        EvidenceStatus possessionStatus = p.possessionStatus() == null ? EvidenceStatus.UNKNOWN : p.possessionStatus();
+        if (possessionStatus != EvidenceStatus.UNKNOWN || p.possessedTotalCount() != null) {
+            pObj.addProperty("possession_status", possessionStatus.name());
+        }
+        if (p.possessedTotalCount() != null) {
+            pObj.addProperty("possessed_total_count", p.possessedTotalCount());
+        }
+        addStringArrayIfNonEmpty(pObj, "unknown_fields", p.unknownFields(), compact ? 3 : 6, 80);
+        return pObj;
+    }
+
+    private static JsonObject serializeBlockStateProperties(Map<String, String> properties, int maxEntries) {
+        JsonObject propsObj = new JsonObject();
+        if (properties == null || properties.isEmpty() || maxEntries <= 0) {
+            return propsObj;
+        }
+        for (Map.Entry<String, String> entry : properties.entrySet()) {
+            if (propsObj.size() >= maxEntries) {
+                break;
+            }
+            String cleanKey = sanitizeSingleLine(entry.getKey(), 48);
+            String cleanVal = sanitizeSingleLine(entry.getValue(), 48);
+            if (!cleanKey.isEmpty() && !cleanVal.isEmpty()) {
+                propsObj.addProperty(cleanKey, cleanVal);
+            }
+        }
+        return propsObj;
+    }
+
+    /**
+     * Serializes public exploration observations with defense-in-depth visibility filtering prior
+     * to applying {@code cap} and deterministic recency derivation from {@code referenceNowMs}.
+     */
+    static JsonArray serializeExplorationObservations(
+            List<ExplorationObservation> observations,
+            Long referenceNowMs,
+            int cap,
+            boolean minimal) {
+        JsonArray obsArr = new JsonArray();
+        if (observations == null || observations.isEmpty() || cap <= 0) {
+            return obsArr;
+        }
+        for (ExplorationObservation obs : observations) {
+            // Defense-in-depth: strictly drop non-public observations before applying cap.
+            if (obs == null || !obs.isPublic()) {
+                continue;
+            }
+            if (obsArr.size() >= cap) {
+                break;
+            }
+            JsonObject oObj = new JsonObject();
+            oObj.addProperty("kind", obs.kind().name());
+            oObj.addProperty("registry_id", sanitizeSingleLine(obs.registryId(), 96));
+            String displayName = sanitizeSingleLine(obs.displayName(), 96);
+            if (!displayName.isEmpty()) {
+                oObj.addProperty("display_name", displayName);
+            }
+            if (!minimal) {
+                String modId = sanitizeSingleLine(obs.modId(), 64);
+                if (!modId.isEmpty()) {
+                    oObj.addProperty("mod_id", modId);
+                }
+                oObj.addProperty("dimension", sanitizeSingleLine(obs.dimension(), 64));
+            }
+            oObj.addProperty("encounter_state", obs.encounterState().name());
+            if (!minimal) {
+                String biomeId = sanitizeSingleLine(obs.biomeId(), 64);
+                if (!biomeId.isEmpty()) {
+                    oObj.addProperty("biome_id", biomeId);
+                }
+                if (obs.observationCount() > 1) {
+                    oObj.addProperty("observation_count", obs.observationCount());
+                }
+                if (referenceNowMs != null && referenceNowMs > 0L) {
+                    String recency = sanitizeSingleLine(obs.recencyCategory(referenceNowMs), 32);
+                    if (!recency.isEmpty() && !"UNKNOWN".equals(recency)) {
+                        oObj.addProperty("recency_category", recency);
+                    }
+                }
+            }
+            String note = sanitizeSingleLine(obs.note(), 96);
+            if (!note.isEmpty()) {
+                oObj.addProperty("note", note);
+            }
+            obsArr.add(oObj);
+        }
+        return obsArr;
+    }
+
+    static JsonArray serializeExternalLookupDescriptors(
+            List<ExternalKnowledgeLookupDescriptor> descriptors, int cap) {
+        JsonArray descArr = new JsonArray();
+        if (descriptors == null || descriptors.isEmpty() || cap <= 0) {
+            return descArr;
+        }
+        for (ExternalKnowledgeLookupDescriptor d : descriptors) {
+            if (d == null) {
+                continue;
+            }
+            if (descArr.size() >= cap) {
+                break;
+            }
+            JsonObject dObj = new JsonObject();
+            dObj.addProperty("object_type", sanitizeSingleLine(d.objectType(), 32));
+            dObj.addProperty("registry_id", sanitizeSingleLine(d.registryId(), 96));
+            String namespace = sanitizeSingleLine(d.namespace(), 48);
+            if (!namespace.isEmpty()) {
+                dObj.addProperty("namespace", namespace);
+            }
+            dObj.addProperty("display_name", sanitizeSingleLine(d.displayName(), 96));
+            dObj.addProperty("mod_id", sanitizeSingleLine(d.modId(), 64));
+            String modName = sanitizeSingleLine(d.modName(), 80);
+            if (!modName.isEmpty()) {
+                dObj.addProperty("mod_name", modName);
+            }
+            dObj.addProperty("mod_version", sanitizeSingleLine(d.modVersion(), 40));
+            dObj.addProperty("minecraft_version", sanitizeSingleLine(d.minecraftVersion(), 24));
+            String confidence = sanitizeSingleLine(d.ownershipConfidence(), 32);
+            if (!confidence.isEmpty()) {
+                dObj.addProperty("ownership_confidence", confidence);
+            }
+            String lookupHint = sanitizeSingleLine(d.lookupHint(), 64);
+            if (!lookupHint.isEmpty()) {
+                dObj.addProperty("lookup_hint", lookupHint);
+            }
+            addStringArrayIfNonEmpty(dObj, "public_tags", d.publicTags(), 6, 80);
+            dObj.addProperty("urls_untrusted", true);
+            descArr.add(dObj);
+        }
+        return descArr;
+    }
+
+    private static JsonObject trimMinimalToByteCap(JsonObject minimal, int byteCap) {
+        // Prioritize perceived_objects survival by shrinking secondary sections first.
+        String[] shrinkOrder = {
+            "relevant_item_counts",
+            "shortfalls",
+            "unsupported_mechanics_notes",
+            "unknown_reasons",
+            "exploration_observations"
+        };
+        for (String key : shrinkOrder) {
+            while (maxSerializedUtf8Bytes(minimal) > byteCap
+                    && minimal.has(key)
+                    && minimal.get(key).isJsonArray()) {
+                JsonArray arr = minimal.getAsJsonArray(key);
+                if (arr.isEmpty()) {
+                    minimal.remove(key);
+                    break;
+                }
+                arr.remove(arr.size() - 1);
+                if (arr.isEmpty()) {
+                    minimal.remove(key);
+                    break;
+                }
+            }
+        }
+        if (maxSerializedUtf8Bytes(minimal) <= byteCap) {
+            return minimal;
+        }
+        if (minimal.has("completeness") && minimal.get("completeness").isJsonObject()) {
+            JsonObject comp = minimal.getAsJsonObject("completeness");
+            comp.remove("omitted_reasons");
+            if (maxSerializedUtf8Bytes(minimal) > byteCap) {
+                comp.remove("unsupported_categories");
+            }
+        }
+        if (maxSerializedUtf8Bytes(minimal) > byteCap
+                && minimal.has("freshness")
+                && minimal.get("freshness").isJsonObject()) {
+            JsonObject fresh = minimal.getAsJsonObject("freshness");
+            fresh.remove("unknown_reason");
+            if (maxSerializedUtf8Bytes(minimal) > byteCap) {
+                fresh.remove("source");
+            }
+        }
+        if (maxSerializedUtf8Bytes(minimal) > byteCap) {
+            minimal.remove("resolved_subject_id");
+        }
+        if (maxSerializedUtf8Bytes(minimal) > byteCap) {
+            minimal.remove("has_unknown_visibility_progression");
+        }
+        if (maxSerializedUtf8Bytes(minimal) > byteCap) {
+            minimal.remove("completeness");
+        }
+        if (maxSerializedUtf8Bytes(minimal) > byteCap) {
+            minimal.remove("freshness");
+        }
+        if (maxSerializedUtf8Bytes(minimal) <= byteCap) {
+            return minimal;
+        }
+
+        if (minimal.has("perceived_objects") && minimal.get("perceived_objects").isJsonArray()) {
+            JsonArray perceived = minimal.getAsJsonArray("perceived_objects");
+            String[] optionalPerceivedKeys = {
+                "unknown_fields", "interaction_hint", "display_name", "mod_id", "ownership_confidence"
+            };
+            for (String pKey : optionalPerceivedKeys) {
+                for (int i = perceived.size() - 1; i >= 0 && maxSerializedUtf8Bytes(minimal) > byteCap; i--) {
+                    if (perceived.get(i).isJsonObject()) {
+                        perceived.get(i).getAsJsonObject().remove(pKey);
+                    }
+                }
+            }
+            while (maxSerializedUtf8Bytes(minimal) > byteCap && perceived.size() > 1) {
+                perceived.remove(perceived.size() - 1);
+            }
+            if (maxSerializedUtf8Bytes(minimal) > byteCap) {
+                minimal.remove("perceived_objects");
+            }
+        }
+        if (maxSerializedUtf8Bytes(minimal) > byteCap) {
+            minimal.addProperty("query_kind", "TRIMMED");
+        }
+        return minimal;
+    }
+
+    private static int maxSerializedUtf8Bytes(JsonObject obj) {
+        int gsonLen = CONTEXT_GSON.toJson(obj).getBytes(StandardCharsets.UTF_8).length;
+        int toStringLen = obj.toString().getBytes(StandardCharsets.UTF_8).length;
+        return Math.max(gsonLen, toStringLen);
     }
 
     private static JsonObject serializeFreshness(DataFreshness freshness) {
@@ -744,10 +1081,17 @@ final class KnowledgeEvidenceSerializer {
 
     private static void addStringArrayIfNonEmpty(
             JsonObject obj, String key, List<String> values, int maxItems, int maxChars) {
-        if (values == null || values.isEmpty()) {
-            return;
+        JsonArray arr = toSanitizedStringArray(values, maxItems, maxChars);
+        if (!arr.isEmpty()) {
+            obj.add(key, arr);
         }
+    }
+
+    private static JsonArray toSanitizedStringArray(List<String> values, int maxItems, int maxChars) {
         JsonArray arr = new JsonArray();
+        if (values == null || values.isEmpty() || maxItems <= 0) {
+            return arr;
+        }
         for (String v : values) {
             if (arr.size() >= maxItems) {
                 break;
@@ -757,8 +1101,6 @@ final class KnowledgeEvidenceSerializer {
                 arr.add(clean);
             }
         }
-        if (!arr.isEmpty()) {
-            obj.add(key, arr);
-        }
+        return arr;
     }
 }
