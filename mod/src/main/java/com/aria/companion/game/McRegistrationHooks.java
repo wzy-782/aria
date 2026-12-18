@@ -267,7 +267,8 @@ public final class McRegistrationHooks {
                     getOrCreateExplorationService(),
                     getOrCreateExternalLookupService(),
                     getOrCreatePlanningToolExecutor(),
-                    getOrCreateRouteAdmissionValidator());
+                    getOrCreateRouteAdmissionValidator(),
+                    ActiveCompanionRegistry.port());
         }
         return turnPlanningProvider;
     }

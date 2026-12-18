@@ -3,6 +3,8 @@ package com.aria.companion.gametest;
 import com.aria.companion.AriaConfig;
 import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.GameThreadBridge;
+import com.aria.companion.game.ActiveCompanionRegistry;
+import com.aria.companion.game.AriaWorldData;
 import com.aria.companion.game.McRegistrationHooks;
 import com.aria.companion.game.RuntimeRegistryAndRecipeCapture;
 import com.aria.companion.game.SnapshotCapture;
@@ -21,6 +23,7 @@ import com.aria.companion.protocol.DialogueUiCallback;
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningToolExecutorPort;
 import com.aria.companion.protocol.PlanningToolRequest;
 import com.aria.companion.protocol.PlanningToolResult;
@@ -28,6 +31,7 @@ import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnGameContextCapture;
+import com.aria.companion.protocol.TurnPlanningProvider;
 import com.aria.companion.providers.CloudConfigManager;
 import com.aria.companion.runtime.JavaTurnRuntime;
 import com.aria.companion.tools.DefaultExternalKnowledgeLookupService;
@@ -255,6 +259,158 @@ public final class OrdinaryQuestionToolsGameTests {
         } catch (Exception ex) {
             helper.fail("ordinaryQuestionExecutesBoundedLocalToolRoundAgainstLiveServer failed: " + ex.getMessage());
         } finally {
+            player.getInventory().clearContent();
+            if (bridge != null) {
+                bridge.shutdown();
+            }
+            if (cfgManager != null) {
+                cfgManager.shutdown();
+            }
+            if (mockHttp != null) {
+                mockHttp.stop(0);
+            }
+            knowledge.shutdown();
+            deleteQuietly(tmpRoot);
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void characterSwitchViaCommandUpdatesOrdinaryQuestionPromptAndSpeakerEndToEnd(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerLevel level = helper.getLevel();
+        HttpServer mockHttp = null;
+        AriaBridgeService bridge = null;
+        CloudConfigManager cfgManager = null;
+        LocalModpackKnowledgeService knowledge = new LocalModpackKnowledgeService();
+        Path tmpRoot = null;
+
+        UUID playerUuid = UUID.randomUUID();
+        ServerPlayer player = FakePlayerFactory.get(level, new GameProfile(playerUuid, "AriaCharSwitchPlayer"));
+        AriaWorldData worldData = AriaWorldData.get(server);
+        String saveId = worldData.getSaveId();
+        SessionContext session = new SessionContext("sess-char-switch-gt-1", saveId, playerUuid.toString());
+
+        try {
+            tmpRoot = Files.createTempDirectory("aria-char-switch-gt");
+            Path cfgPath = tmpRoot.resolve("aria-cloud.json");
+
+            RuntimeKnowledgeCapture capture = RuntimeRegistryAndRecipeCapture.captureFrom(
+                    server.getRecipeManager(), server.registryAccess(), server.getResourceManager(), 1L);
+            knowledge.updateFromCapture(capture);
+
+            DefaultInformationVisibilityPolicy visibility = new DefaultInformationVisibilityPolicy();
+            SaveScopedInventoryService inventory = new SaveScopedInventoryService(visibility);
+            DefaultTurnEvidenceProvider evidenceProvider =
+                    new DefaultTurnEvidenceProvider(knowledge, inventory, visibility);
+
+            // Use the real McRegistrationHooks.getOrCreateTurnPlanningProvider() so ActiveCompanionRegistry.port()
+            // wiring on the live AdventurePlanningService is exercised end-to-end!
+            TurnPlanningProvider livePlanningProvider = McRegistrationHooks.getOrCreateTurnPlanningProvider();
+
+            List<String> capturedBodies = new CopyOnWriteArrayList<>();
+            AtomicInteger httpHits = new AtomicInteger(0);
+            mockHttp = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            mockHttp.setExecutor(Executors.newCachedThreadPool());
+            mockHttp.createContext("/v1/chat/completions", exchange -> {
+                String rawBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                capturedBodies.add(rawBody);
+                int hit = httpHits.incrementAndGet();
+                String assistantContent = (hit == 1)
+                        ? "{\"dialogue\":\"铁锭是常见基础金属材料，可用于合成铁工具与护甲。\",\"overhead_bubble\":\"基础铁锭材料\"}"
+                        : "{\"dialogue\":\"铁镐由三个铁锭和两根木棍在工作台合成。\",\"overhead_bubble\":\"铁镐合成配方\"}";
+                String resp = "{\"id\":\"char-gt-" + hit + "\",\"model\":\"char-gt-model\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":"
+                        + ProtocolConstants.GSON.toJson(assistantContent)
+                        + "}}],\"usage\":{\"prompt_tokens\":180,\"completion_tokens\":30,\"total_tokens\":210}}";
+                byte[] out = resp.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                exchange.sendResponseHeaders(200, out.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(out);
+                }
+            });
+            mockHttp.start();
+
+            String mockEndpoint = "http://127.0.0.1:" + mockHttp.getAddress().getPort() + "/v1";
+            cfgManager = new CloudConfigManager(NativeRuntimeMode.JAVA_LIVE, cfgPath);
+            cfgManager.saveConfiguration(
+                    new CloudProviderConfig(CloudProviderPreset.OPENAI_COMPATIBLE, mockEndpoint, "char-gt-model", 5_000, 512),
+                    "sk-gametest-char-ephemeral",
+                    false);
+
+            player.getInventory().clearContent();
+            player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_INGOT, 4));
+
+            AriaConfig ariaConfig = AriaConfig.forNativeMode(NativeRuntimeMode.JAVA_LIVE, 5_000);
+            bridge = McRegistrationHooks.createBridgeService(ariaConfig, cfgManager, evidenceProvider, livePlanningProvider);
+            bridge.setGameBridge(liveGameBridge(server, player, session));
+            bridge.onSessionStarted(session);
+
+            // 1. Switch active character via real /aria character ember command dispatch
+            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "/aria character ember");
+            helper.assertTrue(
+                    worldData.getActiveCharacter(playerUuid) == PlanningCompanionId.EMBER,
+                    "Expected AriaWorldData active character to switch to EMBER");
+            helper.assertTrue(
+                    ActiveCompanionRegistry.resolve(session) == PlanningCompanionId.EMBER,
+                    "Expected ActiveCompanionRegistry to resolve EMBER after /aria character ember");
+
+            AriaProtocolModels.CompanionReplyResponse emberReply =
+                    sendAndAwait(helper, bridge, "我手里的铁锭有什么用？");
+            helper.assertTrue(emberReply.planningResult == null,
+                    "Direct item question after /aria character ember must remain an ordinary turn");
+            helper.assertTrue("Ember".equals(emberReply.speaker),
+                    "Expected reply.speaker == Ember after /aria character ember, got: " + emberReply.speaker);
+            helper.assertTrue(capturedBodies.size() == 1, "Expected 1 HTTP call for Ember turn");
+            String emberSystemPrompt = JsonParser.parseString(capturedBodies.get(0))
+                    .getAsJsonObject()
+                    .getAsJsonArray("messages")
+                    .get(0)
+                    .getAsJsonObject()
+                    .get("content")
+                    .getAsString();
+            helper.assertTrue(
+                    emberSystemPrompt.startsWith("你是 Minecraft 冒险旅伴 Ember，")
+                            && emberSystemPrompt.contains("仅以当前旅伴「Ember」身份回应"),
+                    "Outgoing system prompt after /aria character ember must use Ember persona, got: "
+                            + emberSystemPrompt.substring(0, Math.min(140, emberSystemPrompt.length())));
+
+            // 2. Switch active character back to Aria via real /aria character aria command dispatch
+            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), "/aria character aria");
+            helper.assertTrue(
+                    worldData.getActiveCharacter(playerUuid) == PlanningCompanionId.ARIA,
+                    "Expected AriaWorldData active character to switch back to ARIA");
+            helper.assertTrue(
+                    ActiveCompanionRegistry.resolve(session) == PlanningCompanionId.ARIA,
+                    "Expected ActiveCompanionRegistry to resolve ARIA after /aria character aria");
+
+            AriaProtocolModels.CompanionReplyResponse ariaReply =
+                    sendAndAwait(helper, bridge, "铁镐怎么合成？");
+            helper.assertTrue(ariaReply.planningResult == null,
+                    "Direct recipe question after /aria character aria must remain an ordinary turn");
+            helper.assertTrue("Aria".equals(ariaReply.speaker),
+                    "Expected reply.speaker == Aria after /aria character aria, got: " + ariaReply.speaker);
+            helper.assertTrue(capturedBodies.size() == 2, "Expected 2 total HTTP calls after Aria turn");
+            String ariaSystemPrompt = JsonParser.parseString(capturedBodies.get(1))
+                    .getAsJsonObject()
+                    .getAsJsonArray("messages")
+                    .get(0)
+                    .getAsJsonObject()
+                    .get("content")
+                    .getAsString();
+            helper.assertTrue(
+                    ariaSystemPrompt.startsWith("你是 Minecraft 冒险旅伴 Aria，")
+                            && ariaSystemPrompt.contains("仅以当前旅伴「Aria」身份回应"),
+                    "Outgoing system prompt after /aria character aria must use Aria persona, got: "
+                            + ariaSystemPrompt.substring(0, Math.min(140, ariaSystemPrompt.length())));
+
+            LOGGER.info("[ARIA_ORD_TOOLS_GAMETEST] /aria character switch OK: turn1Speaker={}, turn2Speaker={}, cloudHits={}",
+                    emberReply.speaker, ariaReply.speaker, httpHits.get());
+            helper.succeed();
+        } catch (Exception ex) {
+            helper.fail("characterSwitchViaCommandUpdatesOrdinaryQuestionPromptAndSpeakerEndToEnd failed: "
+                    + ex.getMessage());
+        } finally {
+            ActiveCompanionRegistry.clear(saveId, playerUuid);
             player.getInventory().clearContent();
             if (bridge != null) {
                 bridge.shutdown();
