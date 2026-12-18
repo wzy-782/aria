@@ -44,3 +44,6 @@ mod/run-*/
 # Node / temporary test artifacts
 node_modules/
 qa/.tmp/
+
+# Raw benchmark per-sample JSON/CSV dumps (commit Markdown summaries & harness scripts only)
+reports/h-benchmark/raw/
