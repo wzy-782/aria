@@ -14,6 +14,7 @@ import com.aria.companion.inventory.SaveScopedExplorationService;
 import com.aria.companion.inventory.SaveScopedInventoryService;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.CancellationToken;
 import com.aria.companion.protocol.CloudProviderConfig;
 import com.aria.companion.protocol.CloudProviderPreset;
 import com.aria.companion.protocol.DialogueUiCallback;
@@ -26,6 +27,7 @@ import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.OwnershipConfidence;
 import com.aria.companion.protocol.PerceivedObjectKind;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
@@ -39,6 +41,7 @@ import com.aria.companion.tools.DefaultTurnEvidenceProvider;
 import com.aria.companion.tools.LocalModpackKnowledgeService;
 import com.aria.companion.providers.CloudConfigManager;
 import com.aria.companion.providers.OpenAiCompatibleCloudProvider;
+import com.aria.companion.providers.SessionCredentialStore;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -107,6 +110,7 @@ import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceType;
 import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -899,5 +903,334 @@ public final class BGenericPerceptionGameTests {
         }
         matches.sort(ResourceLocation::compareTo);
         return matches.isEmpty() ? null : BuiltInRegistries.BLOCK.get(matches.get(0));
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void b06Wave3RealModdedPerceptionAndCreatureWireSerialization(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        RuntimeKnowledgeCapture capture = RuntimeRegistryAndRecipeCapture.captureOnServerThread(server, 106L);
+        LocalModpackKnowledgeService knowledge = new LocalModpackKnowledgeService(capture);
+        SaveScopedInventoryService inventoryService = new SaveScopedInventoryService(new DefaultInformationVisibilityPolicy());
+        SaveScopedExplorationService explorationService = new SaveScopedExplorationService(new DefaultInformationVisibilityPolicy());
+        ExternalKnowledgeLookupPort lookupService = new DefaultExternalKnowledgeLookupService();
+        DefaultTurnEvidenceProvider evidenceProvider = new DefaultTurnEvidenceProvider(
+                knowledge, inventoryService, new DefaultInformationVisibilityPolicy(),
+                null, lookupService, explorationService);
+
+        UUID playerUuid = UUID.randomUUID();
+        String saveId = "gametest-b06-" + playerUuid;
+        ServerPlayer player = FakePlayerFactory.get(level, new GameProfile(playerUuid, "AriaWave3Tester"));
+        SessionContext session = new SessionContext("sess-b06-" + playerUuid, saveId, playerUuid.toString());
+
+        HttpServer mockHttp = null;
+        OpenAiCompatibleCloudProvider cloudProvider = null;
+        Zombie zombie = null;
+        Wolf wolf = null;
+        try {
+            AtomicReference<String> lastHttpBody = new AtomicReference<>("");
+            mockHttp = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            mockHttp.setExecutor(Executors.newCachedThreadPool());
+            mockHttp.createContext("/v1/chat/completions", exchange -> {
+                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                lastHttpBody.set(body);
+                String replyJson = """
+                        {
+                          "id": "chatcmpl-wave3-b06",
+                          "usage": {"prompt_tokens": 120, "completion_tokens": 20},
+                          "choices": [{
+                            "index": 0,
+                            "message": {
+                              "role": "assistant",
+                              "content": "{\\"dialogue\\":\\"已核实真实模组对象与生物状态。\\",\\"overhead_bubble\\":\\"已核实\\"}"
+                            }
+                          }]
+                        }
+                        """;
+                byte[] bytes = replyJson.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(bytes);
+                }
+            });
+            mockHttp.start();
+
+            String baseUrl = "http://127.0.0.1:" + mockHttp.getAddress().getPort() + "/v1";
+            SessionCredentialStore credStore = new SessionCredentialStore();
+            credStore.setSessionCredential("sk-wave3-b06-gametest-mock-only", baseUrl);
+            CloudProviderConfig cfg = new CloudProviderConfig(
+                    CloudProviderPreset.OPENAI_COMPATIBLE, baseUrl, "gpt-4.1-mini", 5_000, 512);
+            cloudProvider = new OpenAiCompatibleCloudProvider(() -> cfg, credStore);
+
+            // Seed real exploration observation on live ServerLevel
+            BlockPos standPos = helper.absolutePos(new BlockPos(2, 2, 2));
+            level.setBlock(standPos.below(), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(standPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(standPos.above(), Blocks.AIR.defaultBlockState(), 3);
+            player.setPos(standPos.getX() + 0.5, standPos.getY(), standPos.getZ() + 0.5);
+
+            ExplorationObservationRecorder recorder = new ExplorationObservationRecorder(explorationService, true);
+            recorder.onPlayerLoggedIn(player, session);
+            recorder.recordLandmark(
+                    player,
+                    session,
+                    "b06_real_ruin",
+                    "Real Ruin Keep",
+                    EncounterState.VISITED,
+                    "completion_unknown");
+
+            // 1. Real loaded modded item (Farmer's Delight / Artifacts) -> tags + durability/tooltips + CONFIRMED ownership
+            Item moddedItem = findFirstItemForNamespace(
+                    List.of("farmersdelight:iron_knife", "artifacts:umbrella", "artifacts:running_shoes"),
+                    "farmersdelight");
+            helper.assertTrue(moddedItem != null, "Expected real loaded modded item in 22-mod world");
+            ItemStack modStack = new ItemStack(moddedItem, 1);
+            if (modStack.isDamageableItem() && modStack.getMaxDamage() > 5) {
+                modStack.setDamageValue(5);
+            }
+            player.setItemSlot(EquipmentSlot.MAINHAND, modStack);
+            TurnGameContextCapture itemCtx = SnapshotCapture.captureTurnContextOnServerThread(
+                    player, session, knowledge);
+            helper.assertTrue(
+                    itemCtx.heldItemPerception() != null && itemCtx.heldItemPerception().isValidTarget(),
+                    "Expected real modded heldItemPerception");
+            KnowledgeEvidenceBundle itemBundle = evidenceProvider.resolveEvidence(
+                    session, "我手里拿着的是什么模组物品？", itemCtx);
+            JsonObject itemKe = sendTurnViaCloudProvider(
+                    helper, cloudProvider, lastHttpBody, session, "req-b06-item",
+                    "我手里拿着的是什么模组物品？", itemCtx, itemBundle);
+            JsonObject itemPerceived = itemKe.getAsJsonArray("perceived_objects").get(0).getAsJsonObject();
+            String expectedItemId = BuiltInRegistries.ITEM.getKey(moddedItem).toString().toLowerCase(Locale.ROOT);
+            helper.assertTrue(
+                    "ITEM".equals(itemPerceived.get("object_kind").getAsString())
+                            && expectedItemId.equals(itemPerceived.get("registry_id").getAsString())
+                            && "CONFIRMED".equals(itemPerceived.get("ownership_confidence").getAsString())
+                            && itemPerceived.has("mod_version")
+                            && itemPerceived.get("stack_count").getAsInt() == 1
+                            && itemKe.has("relevant_item_counts")
+                            && itemKe.getAsJsonArray("relevant_item_counts").get(0).getAsJsonObject()
+                                    .get("verified_carried_count").getAsInt() >= 1,
+                    "Real modded item wire perception mismatch: " + itemPerceived);
+            helper.assertTrue(
+                    itemPerceived.has("tags") && !itemPerceived.getAsJsonArray("tags").isEmpty(),
+                    "Expected real item tags on wire for " + expectedItemId + ": " + itemPerceived);
+            if (modStack.getMaxDamage() > 0) {
+                helper.assertTrue(
+                        itemPerceived.get("durability_damage").getAsInt() == 5
+                                && itemPerceived.get("durability_max").getAsInt() == modStack.getMaxDamage(),
+                        "Expected real item durability on wire: " + itemPerceived);
+            }
+            helper.assertTrue(!lastHttpBody.get().contains("declared_urls"), "Wire must never leak declared_urls");
+
+            // Also verify Artifacts item tooltip_summaries + tooltips_untrusted if available
+            Item artifactsItem = findFirstItemForNamespace(
+                    List.of("artifacts:umbrella", "artifacts:running_shoes"), "artifacts");
+            if (artifactsItem != null) {
+                player.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(artifactsItem, 1));
+                TurnGameContextCapture artCtx = SnapshotCapture.captureTurnContextOnServerThread(
+                        player, session, knowledge);
+                KnowledgeEvidenceBundle artBundle = evidenceProvider.resolveEvidence(
+                        session, "我手里拿着的是什么模组物品？", artCtx);
+                JsonObject artKe = sendTurnViaCloudProvider(
+                        helper, cloudProvider, lastHttpBody, session, "req-b06-artifact",
+                        "我手里拿着的是什么模组物品？", artCtx, artBundle);
+                JsonObject artPerceived = artKe.getAsJsonArray("perceived_objects").get(0).getAsJsonObject();
+                helper.assertTrue(
+                        "artifacts".equals(artPerceived.get("mod_id").getAsString())
+                                && "CONFIRMED".equals(artPerceived.get("ownership_confidence").getAsString())
+                                && artPerceived.has("tags")
+                                && !artPerceived.getAsJsonArray("tags").isEmpty(),
+                        "Expected Artifacts item tags + CONFIRMED ownership on wire: " + artPerceived);
+                if (artPerceived.has("tooltip_summaries")
+                        && !artPerceived.getAsJsonArray("tooltip_summaries").isEmpty()) {
+                    helper.assertTrue(
+                            artPerceived.get("tooltips_untrusted").getAsBoolean(),
+                            "Expected tooltips_untrusted:true when tooltip_summaries present");
+                }
+            }
+
+            // 2. Real loaded modded block (Farmer's Delight cooking_pot / cutting_board) -> block_state_properties + BE + hint
+            player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            Block moddedBlock = findFirstBlockForNamespace(
+                    List.of("farmersdelight:cooking_pot", "farmersdelight:cutting_board", "create:basin"),
+                    "farmersdelight");
+            helper.assertTrue(moddedBlock != null, "Expected real loaded modded block in 22-mod world");
+            BlockPos blockTargetPos = helper.absolutePos(new BlockPos(4, 2, 2));
+            level.setBlock(blockTargetPos.below(), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(helper.absolutePos(new BlockPos(3, 2, 2)), Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(helper.absolutePos(new BlockPos(3, 3, 2)), Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(blockTargetPos.above(), Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(blockTargetPos, moddedBlock.defaultBlockState(), 3);
+
+            aimPlayerAt(player, standPos, Vec3.atCenterOf(blockTargetPos));
+            TurnGameContextCapture blockCtx = SnapshotCapture.captureTurnContextOnServerThread(
+                    player, session, knowledge);
+            helper.assertTrue(
+                    "block".equals(blockCtx.targetKind()) && blockCtx.targetedObjectPerception() != null,
+                    "Expected raycast hit on placed modded block, got kind=" + blockCtx.targetKind());
+            KnowledgeEvidenceBundle blockBundle = evidenceProvider.resolveEvidence(
+                    session, "我面前这个方块是什么？", blockCtx);
+            JsonObject blockKe = sendTurnViaCloudProvider(
+                    helper, cloudProvider, lastHttpBody, session, "req-b06-block",
+                    "我面前这个方块是什么？", blockCtx, blockBundle);
+            JsonObject blockPerceived = blockKe.getAsJsonArray("perceived_objects").get(0).getAsJsonObject();
+            String expectedBlockId = BuiltInRegistries.BLOCK.getKey(moddedBlock).toString().toLowerCase(Locale.ROOT);
+            helper.assertTrue(
+                    "BLOCK".equals(blockPerceived.get("object_kind").getAsString())
+                            && expectedBlockId.equals(blockPerceived.get("registry_id").getAsString())
+                            && "CONFIRMED".equals(blockPerceived.get("ownership_confidence").getAsString())
+                            && blockPerceived.has("block_state_properties")
+                            && !blockPerceived.getAsJsonObject("block_state_properties").isEmpty()
+                            && blockPerceived.has("interaction_hint")
+                            && !blockPerceived.get("interaction_hint").getAsString().isEmpty(),
+                    "Real modded block wire perception mismatch: " + blockPerceived);
+
+            // 3. Real live entities on ServerLevel (aggressive Zombie + angry Wolf)
+            BlockPos entityStandPos = helper.absolutePos(new BlockPos(2, 2, 4));
+            BlockPos entityPos = helper.absolutePos(new BlockPos(4, 2, 4));
+            for (int dx = 2; dx <= 5; dx++) {
+                level.setBlock(helper.absolutePos(new BlockPos(dx, 1, 4)), Blocks.STONE.defaultBlockState(), 3);
+                level.setBlock(helper.absolutePos(new BlockPos(dx, 2, 4)), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(helper.absolutePos(new BlockPos(dx, 3, 4)), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(helper.absolutePos(new BlockPos(dx, 4, 4)), Blocks.AIR.defaultBlockState(), 3);
+            }
+
+            zombie = EntityType.ZOMBIE.create(level);
+            helper.assertTrue(zombie != null, "Expected Zombie entity");
+            zombie.setPos(entityPos.getX() + 0.5, entityPos.getY(), entityPos.getZ() + 0.5);
+            zombie.setHealth(14.0f);
+            zombie.setAggressive(true);
+            level.addFreshEntity(zombie);
+
+            aimPlayerAt(player, entityStandPos, zombie.getBoundingBox().getCenter());
+            TurnGameContextCapture zombieCtx = SnapshotCapture.captureTurnContextOnServerThread(
+                    player, session, knowledge);
+            helper.assertTrue(
+                    "entity".equals(zombieCtx.targetKind()) && zombieCtx.targetedObjectPerception() != null,
+                    "Expected raycast hit on live Zombie, got kind=" + zombieCtx.targetKind());
+            KnowledgeEvidenceBundle zombieBundle = evidenceProvider.resolveEvidence(
+                    session, "这个生物有敌意吗？", zombieCtx);
+            JsonObject zombieKe = sendTurnViaCloudProvider(
+                    helper, cloudProvider, lastHttpBody, session, "req-b06-zombie",
+                    "这个生物有敌意吗？", zombieCtx, zombieBundle);
+            JsonObject zombiePerceived = zombieKe.getAsJsonArray("perceived_objects").get(0).getAsJsonObject();
+            helper.assertTrue(
+                    "ENTITY".equals(zombiePerceived.get("object_kind").getAsString())
+                            && "minecraft:zombie".equals(zombiePerceived.get("registry_id").getAsString())
+                            && Math.abs(zombiePerceived.get("health").getAsDouble() - 14.0d) < 0.05d
+                            && zombiePerceived.get("max_health").getAsDouble() > 0.0d
+                            && PerceivedObjectSnapshot.AGGRESSION_CURRENTLY_AGGRESSIVE.equals(
+                                    zombiePerceived.get("behavior_or_aggression_state").getAsString()),
+                    "Live aggressive Zombie wire perception mismatch: " + zombiePerceived);
+            zombie.discard();
+            zombie = null;
+
+            wolf = EntityType.WOLF.create(level);
+            helper.assertTrue(wolf != null, "Expected Wolf entity");
+            wolf.setPos(entityPos.getX() + 0.5, entityPos.getY(), entityPos.getZ() + 0.5);
+            wolf.setRemainingPersistentAngerTime(120);
+            level.addFreshEntity(wolf);
+
+            aimPlayerAt(player, entityStandPos, wolf.getBoundingBox().getCenter());
+            TurnGameContextCapture wolfCtx = SnapshotCapture.captureTurnContextOnServerThread(
+                    player, session, knowledge);
+            helper.assertTrue(
+                    "entity".equals(wolfCtx.targetKind()) && wolfCtx.targetedObjectPerception() != null,
+                    "Expected raycast hit on live angry Wolf, got kind=" + wolfCtx.targetKind());
+            KnowledgeEvidenceBundle wolfBundle = evidenceProvider.resolveEvidence(
+                    session, "这个生物有敌意吗？", wolfCtx);
+            JsonObject wolfKe = sendTurnViaCloudProvider(
+                    helper, cloudProvider, lastHttpBody, session, "req-b06-wolf",
+                    "这个生物有敌意吗？", wolfCtx, wolfBundle);
+            JsonObject wolfPerceived = wolfKe.getAsJsonArray("perceived_objects").get(0).getAsJsonObject();
+            helper.assertTrue(
+                    "ENTITY".equals(wolfPerceived.get("object_kind").getAsString())
+                            && "minecraft:wolf".equals(wolfPerceived.get("registry_id").getAsString())
+                            && wolfPerceived.get("health").getAsDouble() > 0.0d
+                            && wolfPerceived.get("max_health").getAsDouble() > 0.0d
+                            && PerceivedObjectSnapshot.AGGRESSION_ANGRY_NEUTRAL.equals(
+                                    wolfPerceived.get("behavior_or_aggression_state").getAsString()),
+                    "Live angry Wolf wire perception mismatch: " + wolfPerceived);
+
+            // 4. Real exploration observation wire payload (zero coords/timestamps/playerUUID)
+            KnowledgeEvidenceBundle exploreBundle = evidenceProvider.resolveEvidence(
+                    session, "I remember seeing ruins earlier. What should I do next?", blockCtx);
+            JsonObject exploreKe = sendTurnViaCloudProvider(
+                    helper, cloudProvider, lastHttpBody, session, "req-b06-explore",
+                    "I remember seeing ruins earlier. What should I do next?", blockCtx, exploreBundle);
+            helper.assertTrue(
+                    !lastHttpBody.get().contains(playerUuid.toString()),
+                    "Wire payload must never leak player UUID");
+            helper.assertTrue(
+                    exploreKe.has("exploration_observations")
+                            && !exploreKe.getAsJsonArray("exploration_observations").isEmpty(),
+                    "Expected exploration_observations on wire: " + exploreKe);
+            JsonObject obsObj = exploreKe.getAsJsonArray("exploration_observations").get(0).getAsJsonObject();
+            helper.assertTrue(
+                    !obsObj.has("x") && !obsObj.has("y") && !obsObj.has("z")
+                            && !obsObj.has("first_observed_at_ms") && !obsObj.has("last_observed_at_ms"),
+                    "Exploration wire observation must contain zero coords or timestamps: " + obsObj);
+        } catch (Exception ex) {
+            helper.fail("b06 Wave 3 real modded perception/wire GameTest failed: " + ex.getMessage());
+        } finally {
+            if (zombie != null) zombie.discard();
+            if (wolf != null) wolf.discard();
+            if (cloudProvider != null) cloudProvider.shutdown();
+            if (mockHttp != null) mockHttp.stop(0);
+            knowledge.shutdown();
+        }
+        helper.succeed();
+    }
+
+    private static void aimPlayerAt(ServerPlayer player, BlockPos standPos, Vec3 targetCenter) {
+        player.setPos(standPos.getX() + 0.5, standPos.getY(), standPos.getZ() + 0.5);
+        Vec3 eye = player.getEyePosition();
+        Vec3 delta = targetCenter.subtract(eye);
+        double horiz = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+        float yaw = (float) (Math.atan2(-delta.x, delta.z) * (180.0D / Math.PI));
+        float pitch = (float) (Math.atan2(-delta.y, horiz) * (180.0D / Math.PI));
+        player.setYRot(yaw);
+        player.setYHeadRot(yaw);
+        player.setXRot(pitch);
+    }
+
+    private static JsonObject sendTurnViaCloudProvider(
+            GameTestHelper helper,
+            OpenAiCompatibleCloudProvider provider,
+            AtomicReference<String> lastHttpBody,
+            SessionContext session,
+            String requestId,
+            String question,
+            TurnGameContextCapture ctx,
+            KnowledgeEvidenceBundle bundle) throws Exception {
+        lastHttpBody.set("");
+        NativeTurnRequest req = new NativeTurnRequest(
+                requestId,
+                session,
+                question,
+                false,
+                ctx.mainHand().captureState(),
+                ctx.mainHand().mainHandItem(),
+                ctx.capturedAtMs(),
+                ctx.dimension(),
+                ctx.unknownFields(),
+                bundle);
+        AriaProtocolModels.CompanionReplyResponse reply =
+                provider.generateReply(req, CancellationToken.NONE).get(8, TimeUnit.SECONDS);
+        helper.assertTrue("ok".equals(reply.status), "Expected ok cloud reply, got " + reply.status);
+        String body = lastHttpBody.get();
+        int outboundBytes = body.getBytes(StandardCharsets.UTF_8).length;
+        helper.assertTrue(
+                outboundBytes > 0 && outboundBytes <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES,
+                "Outbound wire request out of bounds: " + outboundBytes);
+        JsonObject root = JsonParser.parseString(body).getAsJsonObject();
+        JsonArray messages = root.getAsJsonArray("messages");
+        String userContent = messages.get(messages.size() - 1).getAsJsonObject().get("content").getAsString();
+        JsonObject userCtx = JsonParser.parseString(userContent).getAsJsonObject();
+        JsonObject ke = userCtx.getAsJsonObject("knowledge_evidence");
+        int keBytes = ke.toString().getBytes(StandardCharsets.UTF_8).length;
+        helper.assertTrue(keBytes <= 18_432, "knowledge_evidence exceeded 18432 bytes: " + keBytes);
+        return ke;
     }
 }

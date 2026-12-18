@@ -1,66 +1,87 @@
-# Team B Generic Perception Independent QA Final Review (`REVIEW.md`)
+# Team B Wave 3 Wire Serialization Independent Audit (`REVIEW.md`)
+
+- **Verdict**: **APPROVED (With Documented Frozen-Scope Upstream Observations & Headless Boundaries)**
+- **Reviewer**: `reviewer` (Independent Read-Only Scope, Contract, Privacy & Artifact Audit)
+- **Branch / Base**: `b-compatibility/perception-wire-serialization` at `origin/main` (`3fce5815e87a38e6b6eb3b750aea6d2ca01c7c22`)
+- **Workspace**: `/home/wangziyi_google_com/B-Wave3/repo`
+- **Target Baseline**: Pure Java 21 (`major version: 65`), Minecraft `1.21.1`, NeoForge `21.1.268`
+
+---
+
+## 1. Executive Summary
+
+Wave 3 perception wire serialization in [KnowledgeEvidenceSerializer.java](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java) strictly satisfies the frozen contract (board seq 96), passes all unit, black-box, golden, loopback HTTP wire, and 22-mod NeoForge `GameTestServer` checks, and respects every file-ownership and concurrency boundary:
+
+1. **Zero Ownership or Forbidden-File Violations**: Only `KnowledgeEvidenceSerializer.java`, `KnowledgeEvidenceSerializerTest.java` (new), `Wave3PerceptionWireSerializationTest.java` (new), `BGenericPerceptionGameTests.java` (`b06` appended; `b01`–`b05` untouched), the 3 affected golden `.request.json` files, and `reports/b-generic-perception/*.md` were touched.
+2. **All Privacy, Visibility, Determinism & Byte-Budget Invariants Verified**: `obs.isPublic()` filtering runs before capping in `serializeExplorationObservations`, `declared_urls` is never serialized, `tooltips_untrusted: true` is emitted only when `tooltip_summaries` is non-empty, `recency_category` uses `bundle.dataFreshness().observedAtMs()` deterministically without wall-clock calls, `appendKnowledgeEvidenceRefs(...)` is byte-for-byte unchanged, and `serializeBoundedKnowledgeEvidence(...)` enforces `<= 18,432` UTF-8 bytes with target survival under progressive shrink fallback.
+3. **Post-Edit Verification Confirmed from Artifacts**: `63` JUnit XML classes (`571` tests: `570` passed, `0` failures, `0` errors, `1` opt-in live-model skipped), `31/31` GameTests passed in `8.012 s` in `latest.log`, and JAR bytecode/manifest/class cleanliness verified directly on `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`.
+
+---
+
+## 2. File Ownership & Scope Boundary Audit
+
+Inspected via `git status -uall --short`, `git diff --stat`, and `git ls-files --others --exclude-standard` inside `/home/wangziyi_google_com/B-Wave3/repo` prior to writing this review:
+
+| Role | Owned / Touched Paths | Audit Result |
+| --- | --- | --- |
+| `serializer-dev` | [KnowledgeEvidenceSerializer.java](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java) | **Clean** — sole `src/main` file modified (`+462 / -...`, `appendKnowledgeEvidenceRefs` untouched). |
+| `unseen-mod-qa` | [KnowledgeEvidenceSerializerTest.java](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/test/java/com/aria/companion/providers/KnowledgeEvidenceSerializerTest.java) (NEW), [Wave3PerceptionWireSerializationTest.java](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/test/java/com/aria/companion/qa/Wave3PerceptionWireSerializationTest.java) (NEW), [BGenericPerceptionGameTests.java](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/gametest/java/com/aria/companion/gametest/BGenericPerceptionGameTests.java#L908-L1235) | **Clean** — `b01`–`b05` preserved unmodified; only imports, `b06Wave3RealModdedPerceptionAndCreatureWireSerialization`, `aimPlayerAt`, and `sendTurnViaCloudProvider` added. |
+| `coordinator` | Golden files ([case1_ordinary_rich_knowledge.request.json](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/test/resources/com/aria/companion/providers/golden/case1_ordinary_rich_knowledge.request.json), [case5_tool_round1_requests.request.json](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/test/resources/com/aria/companion/providers/golden/case5_tool_round1_requests.request.json), [case5_tool_round2_proposed_routes.request.json](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/test/resources/com/aria/companion/providers/golden/case5_tool_round2_proposed_routes.request.json)) & `reports/b-generic-perception/{HANDOFF,capability-matrix,knowledge-lookup-contract,remaining-limitations,test-results}.md` | **Clean** — zero `.response.json` edits; `reports/gametest/` and `reports/a-planning/run/` clean. |
+| **Forbidden Paths** | `tools/**`, `inventory/**`, `game/**`, `protocol/**`, `planning/**`, `runtime/**`, `bridge/**`, `external/**`, `client/**`, `assets/**`, `providers/{CompanionPersonaPrompt,CloudPromptAssembler,OpenAiCompatibleCloudProvider,PlanningContextSerializer,CloudReplyParser}.java`, `mod/build.gradle`, `STATUS.md`, `*.response.json` | **0 edits** (`git diff --name-only` confirms complete isolation). |
+
+---
+
+## 3. Contract, Privacy, Visibility & Determinism Audit
+
+Direct source inspection of [KnowledgeEvidenceSerializer.java](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java):
+
+| Contract Area | Lines Inspected | Verified Behavior |
+| --- | --- | --- |
+| **`perceived_objects` (Full / Compact / Minimal)** | [`#L226-L230`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L226-L230), [`#L279-L282`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L279-L282), [`#L300-L447`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L300-L447) | Caps at `4` (Full) / `2` (Compact) / `2` (Minimal). Emits all frozen keys, omitting empty/null/default values. `mod_display_name` emitted only when non-blank and distinct from `mod_id`; `candidate_mod_ids` (`<=4`) when `AMBIGUOUS` or non-empty; `tags` (`8/4`); `stack_count > 0`; `durability_damage` & `durability_max` when `durability_max > 0`; `tooltip_summaries` (`4/2`) + `tooltips_untrusted: true` only when `tooltipArr` is non-empty after sanitization; `block_state_properties` (`8/4`, keys/vals `<=48`, omitted if empty); `block_entity_type_id`; `interaction_hint`; finite `health`/`max_health`; `behavior_or_aggression_state`; `possession_status` (`!= UNKNOWN` or `possessed_total_count != null`); `unknown_fields` (`6/3` full/compact, `<=3` minimal). |
+| **`exploration_observations` & Defense-in-Depth** | [`#L232-L239`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L232-L239), [`#L283-L290`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L283-L290), [`#L453-L507`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L453-L507) | Strictly filters `obs == null \|\| !obs.isPublic()` **before** applying cap (`8` full / `4` compact / `2` minimal) and omits empty array. `recency_category` uses `bundle.dataFreshness().observedAtMs()` (`null`, `<=0`, or `"UNKNOWN"` omitted; zero `System.currentTimeMillis()`). Zero coordinates (`x/y/z`) and zero epoch timestamps (`first_observed_at_ms`/`last_observed_at_ms`). Minimal emits `{kind, registry_id, display_name?, encounter_state, note?}`. |
+| **`external_lookup_descriptors`** | [`#L241-L246`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L241-L246), [`#L509-L550`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L509-L550) | Emitted **only** in Full mode (`!compact`, cap `4`); completely omitted in Compact and Minimal. Emits `object_type`, `registry_id`, `namespace`, `display_name`, `mod_id`, `mod_name`, `mod_version`, `minecraft_version`, `ownership_confidence`, `lookup_hint`, `public_tags` (`<=6`), and `urls_untrusted: true`. `declared_urls` is **never** serialized. |
+| **Sanitization & Client Isolation** | [`#L1-L45`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L1-L45), [`CloudTextSanitizer.java#L81-L111`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/CloudTextSanitizer.java#L81-L111) | Every string key and value passes through `CloudTextSanitizer.sanitizeSingleLine(...)` (strips `§` formatting codes and collapses control/whitespace chars `< 0x20` / `0x7F`). Zero `net.minecraft.client.*` imports anywhere in `KnowledgeEvidenceSerializer.java` or added in the branch diff. |
+| **Unopened Loot & `appendKnowledgeEvidenceRefs`** | [`#L62-L129`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L62-L129), [`#L1008-L1041`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L1008-L1041) | `appendKnowledgeEvidenceRefs(...)` has zero diff lines vs `origin/main`; `serializeContainer(...)` never emits `stacks` for `EvidenceStatus.UNKNOWN` containers. |
+| **Hard Byte Budget (`<= 18,432` UTF-8 B)** | [`#L131-L152`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L131-L152), [`#L552-L641`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/providers/KnowledgeEvidenceSerializer.java#L552-L641) | Enforces `maxSerializedUtf8Bytes(...) <= 18_432` (`Math.max(CONTEXT_GSON.toJson, toString)`). `trimMinimalToByteCap` progressively trims secondary arrays (`relevant_item_counts`, `shortfalls`, `unsupported_mechanics_notes`, `unknown_reasons`, `exploration_observations`), `completeness`/`freshness` fields, and `resolved_subject_id` before falling back to optional `perceived_objects` fields, preserving primary `perceived_objects` target perception in realistic extreme overflow and falling back safely down to `query_kind = "TRIMMED"` if needed. |
+
+---
+
+## 4. Golden Diff, Test Completeness, GameTest & JAR Verification
+
+| Artifact / Check | Source Directly Inspected | Independent Result |
+| --- | --- | --- |
+| **Golden Diff Audit** | `git diff` + JSON AST comparison on `mod/src/test/resources/com/aria/companion/providers/golden/` | Only `case1_ordinary_rich_knowledge.request.json`, `case5_tool_round1_requests.request.json`, and `case5_tool_round2_proposed_routes.request.json` changed. `messages[0]` (`system`) is byte-identical; `messages[1]` (`user`) changed solely in `knowledge_evidence.{perceived_objects, exploration_observations, external_lookup_descriptors}`. `case1b` had empty lists for those 3 sections and stayed unchanged; `0` `.response.json` files changed. |
+| **Full JUnit XML Audit** | All `63` `mod/build/test-results/test/TEST-*.xml` files (timestamps `2026-12-18T04:51:50Z`–`04:52:08Z`) | **`571` tests (`24.989s` XML sum): `570` passed, `0` failures, `0` errors, `1` opt-in live-model skipped** (`DPlanningLiveModelEvalExportTest.exportLiveModelDPlanningRunIfOptedIn()`). Key suites: `KnowledgeEvidenceSerializerTest` (`11/11`), `Wave3PerceptionWireSerializationTest` (`7/7`), `OpenAiCompatibleCloudProviderGoldenTest` (`10/10`), `OpenAiCompatibleCloudProviderTest` (`19/19`), `GenericPerceptionBlackBoxTest` (`20/20`). |
+| **Scenario Coverage (`1`–`10`)** | [KnowledgeEvidenceSerializerTest.java](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/test/java/com/aria/companion/providers/KnowledgeEvidenceSerializerTest.java) & [Wave3PerceptionWireSerializationTest.java](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/test/java/com/aria/companion/qa/Wave3PerceptionWireSerializationTest.java) | Both unit/helper tests and end-to-end `DefaultTurnEvidenceProvider` + `DefaultInformationVisibilityPolicy` + `OpenAiCompatibleCloudProvider` -> `127.0.0.1` `HttpServer` tests cover all 10 required scenarios (artifact item, cooking block, all 6 entity aggression states, AMBIGUOUS/INFERRED/UNKNOWN ownership honesty, PUBLIC vs HIDDEN/UNKNOWN exploration + pre-cap drop, `external_lookup_descriptors` without `declared_urls` + compact/minimal omission, unopened loot chest isolation, prompt-injection sanitization, oversized + multi-MB minimal overflow `<= 18,432` B / `<= MAX_REQUEST_BYTES`, determinism across `Thread.sleep`). Explicitly labeled as synthetic unseen-mod fixtures. |
+| **Real 22-Mod `GameTestServer`** | [latest.log](file:///home/wangziyi_google_com/B-Wave3/repo/mod/run-gametest/logs/latest.log#L235-L237) + `31` `@GameTest` methods (`6` in `BGenericPerceptionGameTests`) | `31 GAME TESTS COMPLETE IN 8.012 s`, `All 31 required tests passed :)` (logged after final code/test timestamps). `b06` covers live modded items (`farmersdelight:iron_knife`, `artifacts`), live modded block (`farmersdelight:cooking_pot`), live aggressive `Zombie` & angry `Wolf`, and real exploration observation on `ServerLevel` without coords/timestamps/UUIDs. *(Note: `BGenericPerceptionGameTests` emits no per-test `[ARIA_B_GT]` log line, so `b06` pass attribution rests on all `31/31` registered `@GameTest` methods passing in `latest.log`.)* |
+| **Production JAR Audit** | [aria-neoforge-1.21.1-0.1.0.jar](file:///home/wangziyi_google_com/B-Wave3/repo/mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar) (mtime `2026-12-18 04:51:36Z`) | `1,459,275` bytes, `426` entries, SHA-256 `6562f708c82e846afaea8647a45c44dd7fa2b6bbf7f1357bef78a47cfa520c29`; `395` classes all inside `com/aria/companion/`, all bytecode `major version: 65`; zero test/GameTest/third-party mod classes; `6` non-class resources (`MANIFEST.MF`, `neoforge.mods.toml`, 2 PNGs, `en_us.json`, `zh_cn.json`). |
+
+---
+
+## 5. Report Cross-Check & Non-Blocking Findings
+
+Cross-checked [HANDOFF.md](file:///home/wangziyi_google_com/B-Wave3/repo/reports/b-generic-perception/HANDOFF.md), [knowledge-lookup-contract.md](file:///home/wangziyi_google_com/B-Wave3/repo/reports/b-generic-perception/knowledge-lookup-contract.md), [test-results.md](file:///home/wangziyi_google_com/B-Wave3/repo/reports/b-generic-perception/test-results.md), [capability-matrix.md](file:///home/wangziyi_google_com/B-Wave3/repo/reports/b-generic-perception/capability-matrix.md), and [remaining-limitations.md](file:///home/wangziyi_google_com/B-Wave3/repo/reports/b-generic-perception/remaining-limitations.md) against code and artifacts:
+
+1. **Upstream Frozen-Scope Gaps Verified Accurate (`HANDOFF.md` §0.3)**:
+   - [ObjectTargetingResolver.java#L127-L130](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/tools/ObjectTargetingResolver.java#L127-L130), [`#L634-L640`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/tools/ObjectTargetingResolver.java#L634-L640), [`#L700-L718`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/tools/ObjectTargetingResolver.java#L700-L718) match `"敌意|敌对|主动攻击|攻击|发怒|生气|驯服"` and omit `"危险"`, so `"这个生物危险吗？"` alone does not trigger `hasEntityBehaviorCue` (whereas `"这个生物有敌意吗？"` does).
+   - [DefaultTurnEvidenceProvider.java#L1532](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/tools/DefaultTurnEvidenceProvider.java#L1532), [`#L1599`](file:///home/wangziyi_google_com/B-Wave3/repo/mod/src/main/java/com/aria/companion/tools/DefaultTurnEvidenceProvider.java#L1599) preserve `raw.possessionStatus()` without invoking `withPossession(...)`, leaving live captured items at `UNKNOWN` (while carried counts remain in `relevant_item_counts`).
+2. **Non-Blocking Precision Notes**:
+   - In [HANDOFF.md](file:///home/wangziyi_google_com/B-Wave3/repo/reports/b-generic-perception/HANDOFF.md#L28), `ke_bytes=7427` (`case1`) and `1482` (`case5`) reflect Python's default spaced JSON formatting (`separators=(', ', ': ')`); actual compact wire `knowledge_evidence` UTF-8 lengths inside those golden files are `6,949` B (`case1`) and `1,390` B (`case5_tool_round1` / `case5_tool_round2`).
+   - In `b06Wave3RealModdedPerceptionAndCreatureWireSerialization`, the real `farmersdelight` block check asserts `block_state_properties` and `interaction_hint` cleanly, though `block_entity_type_id` is verified only in unit/synthetic QA tests (`KnowledgeEvidenceSerializerTest`, `Wave3PerceptionWireSerializationTest`).
+3. **Honest Unverified Scope**:
+   - Live production cloud LLM responses, interactive physical client GUI / crosshair rendering, client-side localization packs, and external modpacks outside `mod/.gametest_mods/` remain unverified in headless execution.
+
+---
+
+## Historical Wave 2 Archive (`b-compatibility/generic-perception`)
+
+> Preserved below from Wave 2 (`qa-perception` review at `b-compatibility/generic-perception`):
 
 - **Verdict**: **APPROVED (With Documented Headless & Provider-Wire Boundaries)**
 - **Reviewer**: `qa-perception` (Independent Black-Box & Final-Audit QA)
 - **Branch**: `b-compatibility/generic-perception`
 - **Target Baseline**: Pure Java 21 (`21.0.13.1+2-LTS`), Minecraft `1.21.1`, NeoForge `21.1.268`
-- **QA Artifacts**:
-  - [GenericPerceptionBlackBoxTest.java](file:///home/wangziyi_google_com/aria/mod/src/test/java/com/aria/companion/qa/GenericPerceptionBlackBoxTest.java) (`20/20` Stage 2 integrated black-box scenarios)
-  - [qa-findings.md](file:///home/wangziyi_google_com/aria/reports/b-generic-perception/qa-findings.md)
-  - [REVIEW.md](file:///home/wangziyi_google_com/aria/reports/b-generic-perception/REVIEW.md)
 
----
-
-## 1. Executive Assessment
-
-Team B's generic perception, dynamic mod metadata discovery, Team F lookup descriptor handoff, and save/player-isolated exploration pipeline passes independent Stage 1 contract testing and Stage 2 end-to-end integration verification cleanly:
-
-1. **Full Automated Verification (`--rerun-tasks`, Zero Skips / Zero Failures)**:
-   - Every JUnit and black-box suite (`39` classes, `351` tests) passed `100%` after the final code edit (`BUG-GP-001` fix in [ObjectTargetingResolver.java](file:///home/wangziyi_google_com/aria/mod/src/main/java/com/aria/companion/tools/ObjectTargetingResolver.java#L700-L718)), including `BUG-ME-001` (`MachineEvidenceBlackBoxTest` `6/6` with zero test changes) and all `20` scenarios in `GenericPerceptionBlackBoxTest`.
-2. **Real 22-Mod Headless NeoForge `GameTestServer` Verified in Logs**:
-   - [latest.log](file:///home/wangziyi_google_com/aria/mod/run-gametest/logs/latest.log#L171-L176) confirms `17/17` required `@GameTest` cases passed in `6.137 s` (`[+++++++++++++++++]`, `4,947` recipes inspected) with Team B's `4` new live GameTests (`b01`–`b04`) included alongside the `13` baseline GameTests.
-3. **Architecture, Isolation & Artifact Hygiene Verified**:
-   - Zero third-party mod imports anywhere in `mod/src/main/**`; zero `net.minecraft.*` / `net.neoforged.*` / client imports in pure-Java packages (`protocol`, `tools`, `inventory`, `providers`, `runtime`, `bridge`, `fidelity`); zero client imports in Team B server capture classes.
-   - Built JAR (`886,899` bytes) verified via `zipfile`/`META-INF/neoforge.mods.toml` and `javap -v` (Java 21 `major version: 65`, zero test leaks, zero third-party mod dependencies).
-   - Zero edits to pre-existing tests, `STATUS.md`, `OpenAiCompatibleCloudProvider.java`, or shared `reports/gametest/*`.
-
----
-
-## 2. Independent Verification Evidence
-
-| Check | Command / Source Inspected | Observed Result |
-| --- | --- | --- |
-| **Full JUnit + Black-Box (`--rerun-tasks`)** | `cd /home/wangziyi_google_com/aria/mod && flock -x /home/wangziyi_google_com/aria/mod/.gradle-swarm.lock env -u ARIA_LLM_API_KEY JAVA_HOME=$PWD/../.tools/jdk-21 ./gradlew verifyJavaToolchain test --rerun-tasks --console=plain --no-daemon` (`mod/build/test-results/test/TEST-*.xml`) | `BUILD SUCCESSFUL in 34s`; **39 classes / 351 tests, 0 failures, 0 errors, 0 skipped** (`17.701s` total test time) |
-| **New Team B Test Suites** | XML breakdown (`TEST-*.xml`) | `GenericPerceptionBlackBoxTest` `20/20`, `ObjectPerceptionTest` `7/7`, `SaveScopedExplorationServiceTest` `8/8`, `ObjectTargetingResolverTest` `6/6`, `InstalledModAndLookupDescriptorTest` `4/4`, `ProcessHeatingRegressionTest` `4/4` |
-| **Baseline & Regression Suites** | XML breakdown (`TEST-*.xml`) | `MachineEvidenceBlackBoxTest` `6/6`, `J1` `7/7`, `J2` `21/21`, `J3` `26/26`, `J3_1` `6/6`, `J3_2_T1` `27/27`, plus 27 remaining unit/runtime/provider suites `209/209` (`302/302` total baseline) |
-| **22-Mod Live `GameTestServer`** | [latest.log](file:///home/wangziyi_google_com/aria/mod/run-gametest/logs/latest.log#L171-L176) + `@GameTest` count across `mod/src/gametest/java/` (`17` methods total, `4` in `BGenericPerceptionGameTests`) | `17 GAME TESTS COMPLETE IN 6.137 s`, `[+++++++++++++++++]`, `All 17 required tests passed :)`; `4947` recipes (`supported=2867, partial=1946, unsupported=134`) |
-| **Production JAR & `javap -v`** | [aria-neoforge-1.21.1-0.1.0.jar](file:///home/wangziyi_google_com/aria/mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar) | `886,899` bytes, SHA-256 `e8349eb1d228e41a16fc86e9811f9768a1a6a6cc2f3ba935b0d41520e4e30615`, `286` entries, `0` test/gametest leaks, `neoforge.mods.toml` requires only `neoforge [21.1.0,)` + `minecraft [1.21.1, 1.22)`, `javap -v` confirms `major version: 65` across all 8 inspected core classes |
-| **Static Isolation & Scope Audit** | AST/regex import scan + `ss -tln` + `git status --short` + `git diff --name-only` | `0` forbidden imports in pure packages; `0` third-party mod imports in `src/main`; `0` `.client.` imports in Team B `game/` files (only baseline `AriaCompanionClientRenderer.java` & `McClientHooks.java` outside `client/`); port `8765` not listening; `0` modified existing tests or shared `reports/gametest/*` |
-
----
-
-## 3. QA Defects Tracked & Resolved
-
-| ID | Location | Finding | Resolution Status |
-| --- | --- | --- | --- |
-| **`BUG-GP-001`** | [ObjectTargetingResolver.java](file:///home/wangziyi_google_com/aria/mod/src/main/java/com/aria/companion/tools/ObjectTargetingResolver.java#L700-L718) | Stage 2 `GenericPerceptionBlackBoxTest.test04` caught `"Is this creature attacking me?"` failing `hasEntityBehaviorCue` because `"creature"` sat between `"is this"` and `"attacking"`, omitting `HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE` context. | **Fixed & Verified** by `@object-perception` (compiled EN/ZH regex + entity/aggression cue check); confirmed via `ObjectTargetingResolverTest` (`6/6`), `GenericPerceptionBlackBoxTest` (`20/20`), and full `351/351` `--rerun-tasks`. |
-| **`BUG-DOC-001`** | [knowledge-lookup-contract.md](file:///home/wangziyi_google_com/aria/reports/b-generic-perception/knowledge-lookup-contract.md#L11) | Line 11 previously documented `MAX_PERCEIVED_OBJECTS = 8`, conflicting with [KnowledgeEvidenceBundle.java](file:///home/wangziyi_google_com/aria/mod/src/main/java/com/aria/companion/protocol/KnowledgeEvidenceBundle.java#L46) (`4`). | **Fixed & Verified** by `@coordinator` (`MAX_PERCEIVED_OBJECTS = 4`). |
-| *Minor Doc Note* | [remaining-limitations.md](file:///home/wangziyi_google_com/aria/reports/b-generic-perception/remaining-limitations.md#L20) | Cosmetic typo `"Out-of-BandWire"` (missing space). | Non-blocking; documented for completeness. |
-
----
-
-## 4. Deliverable Reports Cross-Check
-
-All Team B reports in `reports/b-generic-perception/` were cross-checked against observed source contracts, test XMLs, and `latest.log`:
-- [HANDOFF.md](file:///home/wangziyi_google_com/aria/reports/b-generic-perception/HANDOFF.md): Accurate file inventory, honest unimplemented boundaries, and accurate command/count figures (`39` classes, `351` tests, `17/17` GameTests, `886,899`-byte JAR).
-- [test-results.md](file:///home/wangziyi_google_com/aria/reports/b-generic-perception/test-results.md): Class counts sum cleanly to `351` (`49` new Team B + `93` QA black-box regressions + `209` remaining existing classes); explicitly separates synthetic fixtures from 22-mod live GameTests and notes `git checkout -- reports/gametest/` hygiene. Note: `latest.log` records the aggregate `17/17` `[+++++++++++++++++]` pass without per-test `b01`–`b04` logger lines, so `b01`–`b04` pass attribution relies on the `17` registered `@GameTest` methods all passing.
-- [capability-matrix.md](file:///home/wangziyi_google_com/aria/reports/b-generic-perception/capability-matrix.md) & [knowledge-lookup-contract.md](file:///home/wangziyi_google_com/aria/reports/b-generic-perception/knowledge-lookup-contract.md): Match `protocol/*`, `DefaultTurnEvidenceProvider`, `DefaultExternalKnowledgeLookupService`, and `SaveScopedExplorationService` contracts.
-- [remaining-limitations.md](file:///home/wangziyi_google_com/aria/reports/b-generic-perception/remaining-limitations.md): Candidly flags client UI/localization gaps, `Dist.DEDICATED_SERVER` tooltip limits, `UNKNOWN` arbitrary mod internals, chunk-loaded-only structure observation, and out-of-band `OpenAiCompatibleCloudProvider` JSON serialization.
-
----
-
-## 5. Honest Scope & Unverified Boundaries
-
-1. **Synthetic Fixtures vs Real Mods**: Unseen-mod namespaces (`arcane_wilds`, `eldritch_fauna`, `twilight_shard`, `ore_core`, `qa_gp`, `shared_pack`), missing metadata (`metadataPresent = false`), and synthetic multi-mod collisions in JUnit / `GenericPerceptionBlackBoxTest` are deterministic L1/L2 fixtures, distinct from real mods loaded in the 22-mod `GameTestServer` (`artifacts`, `apotheosis`, `patchouli`, `curios`, `farmersdelight`, `create`, `mekanism`).
-2. **Provider Wire Boundary**: By Team B scope rules, `OpenAiCompatibleCloudProvider.java` was not edited; downstream cloud HTTP callers receive perception, ownership, ambiguity, lookup readiness, and exploration summaries through `context_notices` (`<= 6 x 140` chars), `matched_items`, `recipes`, `usages`, and `unknown_reasons`, while Java consumers access typed `perceivedObjects()`, `externalLookupDescriptors()`, and `explorationObservations()` directly on `KnowledgeEvidenceBundle` / Java ports.
-3. **Headless Ceiling**: Physical graphical client rendering, client-side localized tooltips / `zh_cn` resource packs, live external cloud LLM calls, and third-party modpacks outside `mod/.gametest_mods/` remain unverified in this headless run.
+### Summary of Wave 2 Audit
+- Verified `39` JUnit classes / `351` tests (`0` failures, `0` errors, `0` skipped) and `17/17` live `GameTestServer` pass (`6.137 s`) at the Wave 2 pre-review baseline (`BUG-GP-001` and `BUG-DOC-001` resolved; post-review fixes `b05` / `352` JUnit / `18/18` GameTests documented in `HANDOFF.md` §2).
+- Strictly separated synthetic unseen-mod L1/L2 fixtures from live 22-mod NeoForge `GameTestServer` coverage, noting that cloud wire JSON serialization of `perceived_objects` / `exploration_observations` / `external_lookup_descriptors` was deferred at Wave 2 boundary and subsequently completed in Wave 3 above.
