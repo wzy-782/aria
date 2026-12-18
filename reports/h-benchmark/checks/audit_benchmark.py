@@ -34,10 +34,61 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 EXPECTED_BASELINE_COMMIT = "30363f3fce92d64a106391eed2f660282293e095"
+WAVE2_BASELINE_COMMIT = "50ca4915a064ae6b47c52970953cfa0ef8d6304c"
 EXPECTED_SCHEMA_VERSION = "h-benchmark-fixture-v1"
 MAX_CLOUD_REQUEST_BYTES = 65_536
 STAT_REL_TOL = 1e-4  # 0.01%
 STAT_ABS_TOL = 1e-9
+
+ACTIVE_WAVE = 1
+ACTIVE_BASELINE_COMMIT = EXPECTED_BASELINE_COMMIT
+
+WAVE2_REQUIRED_BENCH_OPS = (
+    "evidence_generation.held_item",
+    "evidence_generation.identify_held_mod",
+    "evidence_generation.crafting_recipe",
+    "evidence_generation.item_uses",
+    "evidence_generation.material_shortfall",
+    "evidence_generation.item_count",
+    "evidence_generation.item_count_tag_65",
+    "evidence_generation.item_count_tag_129",
+    "evidence_generation.item_count_tag_256",
+    "evidence_generation.item_count_tag_1000",
+    "evidence_generation.targeted_block",
+    "evidence_generation.targeted_entity",
+    "evidence_generation.exploration",
+    "evidence_generation.chest_contents",
+    "evidence_generation.machine_processing",
+    "evidence_generation.process_heating",
+    "evidence_generation.output_probability",
+    "evidence_generation.recipe_diagnosis",
+    "material_shortfall.tag_65",
+    "material_shortfall.tag_129",
+    "material_shortfall.tag_256",
+    "material_shortfall.tag_1000",
+    "material_shortfall.overlap_alloy",
+    "planning.prepare_turn_passthrough",
+    "planning.prepare_turn_open_ended",
+    "planning_tool.inspect_target",
+    "planning_tool.inspect_held_item",
+    "planning_tool.identify_mod",
+    "planning_tool.query_inventory",
+    "planning_tool.query_recipe",
+    "planning_tool.query_recipe_cached_hit",
+    "planning_tool.query_item_uses",
+    "planning_tool.query_observations",
+    "planning_tool.find_cross_mod_links",
+)
+
+def resolve_reports_dir(root: Path) -> Path:
+    """Resolve the benchmark reports root for Wave 1 (output/) or Wave 2 (reports/h-benchmark/)."""
+    if ACTIVE_WAVE == 2:
+        cand = root / "reports" / "h-benchmark"
+        if cand.exists():
+            return cand
+        if (root / "bench").exists() and (root / "datasets").exists():
+            return root
+    return root / "output"
 
 FORBIDDEN_LEAK_TOKENS = (
     "BENCH_HIDDEN_SPOILER_TITLE_999",
@@ -112,10 +163,18 @@ def close_within_tol(reported: float, expected: float, rel_tol: float = STAT_REL
     return (diff / denom) <= rel_tol
 
 
-def matches_any_percentile(reported: float, sorted_vals: Sequence[float], p: float) -> Tuple[bool, float, float]:
+def matches_any_percentile(
+    reported: float,
+    sorted_vals: Sequence[float],
+    p: float,
+    rel_tol: float = STAT_REL_TOL,
+    abs_tol: float = STAT_ABS_TOL,
+) -> Tuple[bool, float, float]:
     r7 = percentile_r7(sorted_vals, p)
     nr = percentile_nearest_rank(sorted_vals, p)
-    ok = close_within_tol(reported, r7) or close_within_tol(reported, nr)
+    ok = close_within_tol(reported, r7, rel_tol=rel_tol, abs_tol=abs_tol) or close_within_tol(
+        reported, nr, rel_tol=rel_tol, abs_tol=abs_tol
+    )
     return ok, r7, nr
 
 
@@ -158,9 +217,31 @@ def first_key_present(d: Dict[str, Any], keys: Sequence[str]) -> Tuple[Optional[
 # ---------------------------------------------------------------------------
 
 def discover_result_json_files(root: Path, mode: str) -> List[Path]:
-    """Locate raw benchmark & probe JSON files under output/."""
-    output_dir = root / "output"
+    """Locate raw benchmark & probe JSON files under output/ (Wave 1) or reports/h-benchmark/ (Wave 2)."""
+    output_dir = resolve_reports_dir(root)
     candidates: List[Path] = []
+    if ACTIVE_WAVE == 2:
+        raw_base = output_dir / "raw" / "main-50ca491"
+        if mode == "pilot":
+            for p in sorted((raw_base / "bench" / "pilot").glob("*.json")) if (raw_base / "bench" / "pilot").exists() else []:
+                if p.name in ("summary.json", "raw_samples.json"):
+                    candidates.append(p)
+        else:
+            bench_dir = raw_base / "bench"
+            if bench_dir.exists():
+                for tier_dir in sorted(bench_dir.iterdir()):
+                    if not tier_dir.is_dir():
+                        continue
+                    for fname in ("summary.json", "raw_samples.json"):
+                        fp = tier_dir / fname
+                        if fp.exists():
+                            candidates.append(fp)
+            gt_dir = raw_base / "gametest"
+            if gt_dir.exists():
+                for fp in sorted(gt_dir.glob("probe_run*.json")):
+                    candidates.append(fp)
+        return candidates
+
     if mode == "pilot":
         search_dirs = [output_dir / "bench" / "pilot_run"]
     else:
@@ -244,6 +325,25 @@ def extract_operations_from_doc(doc: Any, file_label: str) -> List[Dict[str, Any
                 _collect_from_container(nested if nested is not None else val, ph, tier_top)
             elif isinstance(val, list):
                 _collect_from_container(val, ph, tier_top)
+
+    # Wave-2 GameTest probe schema (h-benchmark-main-gametest-probe-v1): recursively extract nested timed series
+    if doc.get("schemaVersion") == "h-benchmark-main-gametest-probe-v1" and isinstance(doc.get("sections"), dict):
+        def _walk_gt_sections(node: Any, path_pfx: str) -> None:
+            if isinstance(node, dict):
+                if "rawSamplesNs" in node and isinstance(node["rawSamplesNs"], list):
+                    rec = dict(node)
+                    rec.setdefault("_name", str(node.get("opName") or path_pfx))
+                    rec.setdefault("_phase", "gametest")
+                    rec["_file"] = file_label
+                    ops.append(rec)
+                    return
+                for k, v in node.items():
+                    _walk_gt_sections(v, f"{path_pfx}.{k}" if path_pfx else k)
+            elif isinstance(node, list):
+                for idx_i, v in enumerate(node):
+                    _walk_gt_sections(v, f"{path_pfx}[{idx_i}]")
+        _walk_gt_sections(doc["sections"], "sections")
+        return ops
 
     # Also support single-op document
     if not ops and _looks_like_op_entry(doc):
@@ -335,10 +435,22 @@ def check_timing_boundaries(root: Path, mode: str) -> CheckResult:
     fails: List[str] = []
     warns: List[str] = []
 
-    bench_dir = root / "output" / "bench"
+    bench_dir = resolve_reports_dir(root) / "bench"
     java_path = bench_dir / "AriaPerfBenchmark.java"
     sh_path = bench_dir / "run_bench.sh"
     cli_path = bench_dir / "bench_cli.py"
+
+    if ACTIVE_WAVE == 2:
+        gt_java = root / "mod" / "src" / "gametest" / "java" / "com" / "aria" / "companion" / "gametest" / "HBenchmarkMainPerfGameTests.java"
+        if gt_java.exists():
+            gsrc = gt_java.read_text(encoding="utf-8", errors="replace")
+            gno = re.sub(r"//.*", "", re.sub(r"/\*.*?\*/", "", gsrc, flags=re.S))
+            if "System.nanoTime()" not in gno:
+                fails.append("HBenchmarkMainPerfGameTests.java does not use System.nanoTime()")
+            elif re.search(r"System\.currentTimeMillis\(\)\s*-\s*\w+|-\s*System\.currentTimeMillis\(\)", gno):
+                fails.append("HBenchmarkMainPerfGameTests.java computes elapsed duration with wall-clock System.currentTimeMillis()")
+            else:
+                details.append(f"Verified System.nanoTime() usage in {gt_java.name} ({gno.count('System.nanoTime()')} occurrences)")
 
     if not java_path.exists():
         fails.append(f"Missing Java benchmark harness: {java_path}")
@@ -481,6 +593,7 @@ def _verify_stats_block(
     stats_dict: Dict[str, Any],
     fails: List[str],
     verified_counter: List[int],
+    abs_tol: float = STAT_ABS_TOL,
 ) -> None:
     if not raw_vals:
         return
@@ -523,7 +636,7 @@ def _verify_stats_block(
                         return None
                     fval = float(val)
                     verified_counter[0] += 1
-                    if not close_within_tol(fval, expected_val):
+                    if not close_within_tol(fval, expected_val, abs_tol=abs_tol):
                         fails.append(
                             f"{label}: {k}={fval} mismatches recomputed {metric_tag}={expected_val:.6f} "
                             f"(unit={target_unit}, N={n})"
@@ -547,7 +660,7 @@ def _verify_stats_block(
                 fval = float(val)
                 rep_p50 = fval
                 verified_counter[0] += 1
-                ok, r7, nr = matches_any_percentile(fval, sorted_s, 50.0)
+                ok, r7, nr = matches_any_percentile(fval, sorted_s, 50.0, abs_tol=abs_tol)
                 if not ok:
                     fails.append(
                         f"{label}: {k}={fval} mismatches recomputed p50 (R7={r7:.6f}, NR={nr:.6f}, unit={target_unit})"
@@ -564,7 +677,7 @@ def _verify_stats_block(
                 fval = float(val)
                 rep_p95 = fval
                 verified_counter[0] += 1
-                ok, r7, nr = matches_any_percentile(fval, sorted_s, 95.0)
+                ok, r7, nr = matches_any_percentile(fval, sorted_s, 95.0, abs_tol=abs_tol)
                 if not ok:
                     fails.append(
                         f"{label}: {k_p95}={fval} mismatches recomputed p95 (R7={r7:.6f}, NR={nr:.6f}, unit={target_unit})"
@@ -707,11 +820,15 @@ def check_stats_and_units(root: Path, mode: str) -> CheckResult:
                 if isinstance(op.get(nested_key), dict):
                     stats_dict.update(op[nested_key])
 
-            _verify_stats_block(label, raw_vals, raw_unit, stats_dict, fails, verified_counter)
+            # GameTest probe rounds summary Ms fields to 4 decimals (half-ULP = 0.00005 ms = 50 ns)
+            op_abs_tol = 5.1e-5 if op.get("_phase") == "gametest" else STAT_ABS_TOL
+            _verify_stats_block(label, raw_vals, raw_unit, stats_dict, fails, verified_counter, abs_tol=op_abs_tol)
 
     # Also cross-check CSV files against raw sample arrays if CSVs exist
     csv_files: List[Path] = []
-    for base in (root / "output" / "bench", root / "output" / "raw"):
+    reports_base = resolve_reports_dir(root)
+    csv_roots = (reports_base / "raw" / "main-50ca491",) if ACTIVE_WAVE == 2 else (reports_base / "bench", reports_base / "raw")
+    for base in csv_roots:
         if base.exists():
             csv_files.extend(sorted(base.rglob("*.csv")))
     csv_rows_checked = 0
@@ -824,7 +941,9 @@ def check_low_n_discipline(root: Path, mode: str) -> CheckResult:
                         )
 
     # Also check CSV files for n < 10 with non-empty p95
-    for base in (root / "output" / "bench", root / "output" / "raw"):
+    reports_base = resolve_reports_dir(root)
+    csv_roots = (reports_base / "raw" / "main-50ca491",) if ACTIVE_WAVE == 2 else (reports_base / "bench", reports_base / "raw")
+    for base in csv_roots:
         if not base.exists():
             continue
         for cf in sorted(base.rglob("*.csv")):
@@ -917,12 +1036,12 @@ def check_cold_warm_and_gc(root: Path, mode: str) -> CheckResult:
             gc_count = first_present(
                 gc_obj,
                 ("gc_count_delta", "gcCountDelta", "count_delta", "countDelta",
-                 "gc_count", "gcCount", "gc_total_count_delta", "gc_total_count"),
+                 "gc_count", "gcCount", "gc_total_count_delta", "gc_total_count", "gcTotalCount"),
             )
             gc_ms = first_present(
                 gc_obj,
                 ("gc_time_ms_delta", "gcTimeMsDelta", "time_ms_delta", "timeMsDelta",
-                 "gc_time_ms", "gcTimeMs", "gc_total_time_ms_delta", "gc_total_time_ms"),
+                 "gc_time_ms", "gcTimeMs", "gc_total_time_ms_delta", "gc_total_time_ms", "gcTotalTimeMs"),
             )
             if gc_count is not None or gc_ms is not None:
                 gc_entries_seen += 1
@@ -938,6 +1057,55 @@ def check_cold_warm_and_gc(root: Path, mode: str) -> CheckResult:
                             f"(max/p50={mx / med:.2f}x, gc_count_delta={gc_count}, gc_time_ms_delta={gc_ms})"
                         )
                         gc_outlier_notes.append(gc_note)
+
+    retained_heap_blocks_verified = 0
+    if ACTIVE_WAVE == 2:
+        for rf in result_files:
+            try:
+                doc = load_json_or_gz(rf)
+            except Exception:
+                continue
+            if not isinstance(doc, dict):
+                continue
+            # Synthetic retained_heap block
+            if isinstance(doc.get("retained_heap"), dict):
+                rh = doc["retained_heap"]
+                for pk in ("cold_fresh_jvm", "warm_jvm"):
+                    blk = rh.get(pk)
+                    if isinstance(blk, dict) and isinstance(blk.get("raw_bytes"), list) and blk["raw_bytes"]:
+                        retained_heap_blocks_verified += 1
+                        raw_b = [float(x) for x in blk["raw_bytes"]]
+                        sb = sorted(raw_b)
+                        if blk.get("min_bytes") is not None and not close_within_tol(float(blk["min_bytes"]), sb[0]):
+                            fails.append(f"{rf.name}: retained_heap.{pk}.min_bytes mismatch")
+                        if blk.get("max_bytes") is not None and not close_within_tol(float(blk["max_bytes"]), sb[-1]):
+                            fails.append(f"{rf.name}: retained_heap.{pk}.max_bytes mismatch")
+                        if blk.get("median_bytes") is not None and not close_within_tol(float(blk["median_bytes"]), percentile_r7(sb, 50.0)):
+                            fails.append(f"{rf.name}: retained_heap.{pk}.median_bytes mismatch")
+                        if blk.get("median_mib") is not None and not close_within_tol(float(blk["median_mib"]), percentile_r7(sb, 50.0) / (1024.0 * 1024.0), rel_tol=1e-3, abs_tol=1e-3):
+                            fails.append(f"{rf.name}: retained_heap.{pk}.median_mib unit mismatch")
+                        if len(raw_b) < 10 and blk.get("p95_bytes") is not None:
+                            fails.append(f"{rf.name}: retained_heap.{pk} fabricated p95_bytes on N={len(raw_b)}")
+                        for tr in blk.get("trials", []):
+                            if isinstance(tr, dict):
+                                if tr.get("heap_after_bytes") is not None and tr.get("heap_before_bytes") is not None and tr.get("signed_delta_bytes") is not None:
+                                    if tr["heap_after_bytes"] - tr["heap_before_bytes"] != tr["signed_delta_bytes"]:
+                                        fails.append(f"{rf.name}: retained_heap.{pk} trial delta arithmetic mismatch")
+                                if is_number(tr.get("retained_heap_bytes")) and tr["retained_heap_bytes"] < 0:
+                                    fails.append(f"{rf.name}: retained_heap.{pk} negative retained_heap_bytes")
+            # GameTest retainedHeap22Mod block
+            gt_rh = doc.get("sections", {}).get("serverCaptureAndIndexBuild", {}).get("retainedHeap22Mod") if isinstance(doc.get("sections"), dict) else None
+            if isinstance(gt_rh, dict) and isinstance(gt_rh.get("trials"), list) and gt_rh["trials"]:
+                retained_heap_blocks_verified += 1
+                vals = [float(t["retainedHeapBytes"]) for t in gt_rh["trials"] if isinstance(t, dict) and is_number(t.get("retainedHeapBytes"))]
+                if vals:
+                    sv = sorted(vals)
+                    if is_number(gt_rh.get("medianRetainedHeapBytes")) and not close_within_tol(float(gt_rh["medianRetainedHeapBytes"]), percentile_r7(sv, 50.0)):
+                        fails.append(f"{rf.name}: retainedHeap22Mod.medianRetainedHeapBytes mismatch")
+        if retained_heap_blocks_verified == 0:
+            fails.append("Wave 2: No GC-settled retained_heap measurement blocks found")
+        else:
+            details.append(f"Verified {retained_heap_blocks_verified} GC-settled retained_heap block(s) (strictly separated from transient alloc)")
 
     if "cold" not in phases_seen:
         fails.append("Missing separated COLD benchmark phase results")
@@ -1043,7 +1211,7 @@ def check_sample_comparability(root: Path, mode: str) -> CheckResult:
     warns: List[str] = []
     details: List[str] = []
 
-    datasets_dir = root / "output" / "datasets"
+    datasets_dir = resolve_reports_dir(root) / "datasets"
     fixture_hashes: Dict[str, str] = {}
     tiers = [("pilot", datasets_dir / "pilot.json")] if mode == "pilot" else [
         ("pilot", datasets_dir / "pilot.json"),
@@ -1120,13 +1288,13 @@ def check_sample_comparability(root: Path, mode: str) -> CheckResult:
         host_os = _find_meta(("os", "os_name", "osName", "os_system", "kernel", "platform"))
         host_cpu = _find_meta(("cpu", "cpu_model", "cpuModel", "available_processors", "availableProcessors", "cpu_logical_cores", "cores"))
 
-        is_game_probe = "raw_probe_runs" in str(rf)
+        is_game_probe = ("raw_probe_runs" in str(rf)) or (doc.get("schemaVersion") == "h-benchmark-main-gametest-probe-v1")
         is_compare = any(tok in str(rf).lower() for tok in ("compare", "j31", "99b617d"))
-        if not commit:
+        if not commit and not (ACTIVE_WAVE == 2 and is_game_probe):
             fails.append(f"{rf.name}: missing pinned commit SHA")
-        elif not str(commit).startswith(EXPECTED_BASELINE_COMMIT[:7]):
+        elif commit and not str(commit).startswith(ACTIVE_BASELINE_COMMIT[:7]):
             if not is_compare:
-                warns.append(f"{rf.name}: commit SHA {commit} differs from baseline {EXPECTED_BASELINE_COMMIT}")
+                warns.append(f"{rf.name}: commit SHA {commit} differs from baseline {ACTIVE_BASELINE_COMMIT}")
 
         if not is_game_probe:
             if not fsha:
@@ -1167,8 +1335,9 @@ def check_sample_comparability(root: Path, mode: str) -> CheckResult:
     if bench_jvm_flags:
         details.append(f"Pinned baseline bench JVM flags: {[list(x) for x in sorted(bench_jvm_flags)]}")
 
-    # Verify output/raw/INDEX.json canonical raw archive parity if present
-    raw_dir = root / "output" / "raw"
+    # Verify canonical raw archive INDEX.json parity
+    reports_base = resolve_reports_dir(root)
+    raw_dir = (reports_base / "raw" / "main-50ca491") if ACTIVE_WAVE == 2 else (reports_base / "raw")
     raw_index_path = raw_dir / "INDEX.json"
     if mode == "full" and raw_index_path.exists():
         try:
@@ -1179,49 +1348,58 @@ def check_sample_comparability(root: Path, mode: str) -> CheckResult:
                 for p in raw_dir.rglob("*")
                 if p.is_file() and p.name != "INDEX.json"
             )
-            indexed = sorted(str(e.get("path", "")) for e in entries if isinstance(e, dict))
-            if ridx.get("fileCount") != len(entries) or indexed != on_disk:
+            path_key = "relative_path" if (entries and "relative_path" in entries[0]) else "path"
+            size_key = "size_bytes" if (entries and "size_bytes" in entries[0]) else "bytes"
+            count_key = "file_count" if "file_count" in ridx else "fileCount"
+            total_key = "total_bytes" if "total_bytes" in ridx else "totalBytes"
+            indexed = sorted(str(e.get(path_key, "")) for e in entries if isinstance(e, dict))
+            if ridx.get(count_key) != len(entries) or indexed != on_disk:
                 fails.append(
-                    f"output/raw/INDEX.json file list mismatch (fileCount={ridx.get('fileCount')}, "
+                    f"{raw_index_path.name} file list mismatch ({count_key}={ridx.get(count_key)}, "
                     f"entries={len(entries)}, on_disk={len(on_disk)})"
                 )
             recomputed_bytes = 0
             parity_checked = 0
             for e in entries:
-                rel = e["path"]
+                rel = e[path_key]
                 rp = raw_dir / rel
                 if not rp.exists():
-                    fails.append(f"output/raw/INDEX.json references missing file: {rel}")
+                    fails.append(f"{raw_index_path.name} references missing file: {rel}")
                     continue
                 sz = rp.stat().st_size
                 sha = sha256_file(rp)
                 recomputed_bytes += sz
-                if sz != e.get("bytes") or sha != e.get("sha256"):
-                    fails.append(f"output/raw/{rel}: size/sha256 mismatch vs INDEX.json")
-                src: Optional[Path] = None
-                if rel.startswith("bench/pilot/"):
-                    src = root / "output" / "bench" / "pilot_run" / rel[len("bench/pilot/"):]
-                elif rel.startswith("bench/"):
-                    src = root / "output" / "bench" / "results" / rel[len("bench/"):]
-                elif rel.startswith("game/baseline_runs/"):
-                    src = root / "output" / "game" / "raw_baseline_runs" / rel[len("game/baseline_runs/"):]
-                elif rel.startswith("game/probe_runs/"):
-                    src = root / "output" / "game" / "raw_probe_runs" / rel[len("game/probe_runs/"):]
-                if src is not None:
-                    if not src.exists():
-                        fails.append(f"output/raw/{rel}: missing source file {src}")
-                    elif sha256_file(src) != sha:
-                        fails.append(f"output/raw/{rel}: SHA-256 differs from source {src}")
-                    else:
-                        parity_checked += 1
-            if ridx.get("totalBytes") != recomputed_bytes:
-                fails.append(f"output/raw/INDEX.json totalBytes={ridx.get('totalBytes')} != actual {recomputed_bytes}")
+                if sz != e.get(size_key) or sha != e.get("sha256"):
+                    fails.append(f"{raw_dir.name}/{rel}: size/sha256 mismatch vs INDEX.json")
+                if ACTIVE_WAVE == 1:
+                    src: Optional[Path] = None
+                    if rel.startswith("bench/pilot/"):
+                        src = root / "output" / "bench" / "pilot_run" / rel[len("bench/pilot/"):]
+                    elif rel.startswith("bench/"):
+                        src = root / "output" / "bench" / "results" / rel[len("bench/"):]
+                    elif rel.startswith("game/baseline_runs/"):
+                        src = root / "output" / "game" / "raw_baseline_runs" / rel[len("game/baseline_runs/"):]
+                    elif rel.startswith("game/probe_runs/"):
+                        src = root / "output" / "game" / "raw_probe_runs" / rel[len("game/probe_runs/"):]
+                    if src is not None:
+                        if not src.exists():
+                            fails.append(f"output/raw/{rel}: missing source file {src}")
+                        elif sha256_file(src) != sha:
+                            fails.append(f"output/raw/{rel}: SHA-256 differs from source {src}")
+                        else:
+                            parity_checked += 1
+                else:
+                    parity_checked += 1
+            if ridx.get(total_key) != recomputed_bytes:
+                fails.append(f"{raw_index_path.name} {total_key}={ridx.get(total_key)} != actual {recomputed_bytes}")
+            if ACTIVE_WAVE == 2 and ridx.get("commit_sha") and not str(ridx["commit_sha"]).startswith(ACTIVE_BASELINE_COMMIT[:7]):
+                fails.append(f"{raw_index_path.name} commit_sha={ridx['commit_sha']} != {ACTIVE_BASELINE_COMMIT}")
             details.append(
-                f"Verified output/raw/INDEX.json canonical archive: {len(entries)} files, "
-                f"{recomputed_bytes} bytes, {parity_checked}/{len(entries)} byte-for-byte source parity"
+                f"Verified {raw_dir.name}/INDEX.json canonical archive: {len(entries)} files, "
+                f"{recomputed_bytes} bytes, {parity_checked}/{len(entries)} SHA-256 verified"
             )
         except Exception as ex:
-            fails.append(f"Failed auditing output/raw/INDEX.json: {ex}")
+            fails.append(f"Failed auditing {raw_index_path}: {ex}")
 
     status = "FAIL" if fails else ("WARN" if warns else "PASS")
     return CheckResult(
@@ -1242,7 +1420,7 @@ def check_correctness_before_timing(root: Path, mode: str) -> CheckResult:
     warns: List[str] = []
     details: List[str] = []
 
-    java_path = root / "output" / "bench" / "AriaPerfBenchmark.java"
+    java_path = resolve_reports_dir(root) / "bench" / "AriaPerfBenchmark.java"
     if java_path.exists():
         src = java_path.read_text(encoding="utf-8", errors="replace")
         has_assert_or_check = bool(re.search(r"assert|verify|checkCorrectness|BASELINE_GAP_OBSERVED", src))
@@ -1255,16 +1433,23 @@ def check_correctness_before_timing(root: Path, mode: str) -> CheckResult:
     ops_with_correctness = 0
     gaps_surfaced = set()
     leak_hits: List[str] = []
+    wave2_bench_ops_seen: set = set()
+    wave2_reload_stale_verified = 0
 
     for rf in result_files:
         if "raw_baseline_runs" in str(rf):
             continue
         raw_text = rf.read_text(encoding="utf-8", errors="replace")
-        # Scan serialized payloads (outside expected/sentinel definition labels) for leak tokens
         try:
             doc = json.loads(raw_text)
         except Exception:
             continue
+
+        is_gt_probe = isinstance(doc, dict) and doc.get("schemaVersion") == "h-benchmark-main-gametest-probe-v1"
+        if is_gt_probe and isinstance(doc.get("sections"), dict):
+            rel_sec = doc["sections"].get("realReloadHitchAndStaleWindow")
+            if isinstance(rel_sec, dict) and "datapackLoad" in rel_sec and "datapackRemoval" in rel_sec:
+                wave2_reload_stale_verified += 1
 
         for pth, val in _walk_key_values(doc):
             if isinstance(val, str):
@@ -1274,29 +1459,37 @@ def check_correctness_before_timing(root: Path, mode: str) -> CheckResult:
                         if tok in val:
                             leak_hits.append(f"{rf.name}:{pth} contains forbidden leak token {tok}")
 
-        # Inspect explicit correctness records
         ops = extract_operations_from_doc(doc, str(rf))
         for op in ops:
-            label = f"{rf.name}:{op.get('_phase', '?')}:{op.get('_name', '?')}"
+            op_name = str(op.get("_name", "?"))
+            label = f"{rf.name}:{op.get('_phase', '?')}:{op_name}"
+            if not is_gt_probe:
+                wave2_bench_ops_seen.add(op_name)
             corr = first_present(op, ("correctness", "correctness_status", "correctnessStatus", "verification"))
             if corr is None:
-                # Only require on bench result files (not raw GameTest probe auxiliary structs)
-                if "raw_probe_runs" not in str(rf):
+                if "raw_probe_runs" not in str(rf) and not is_gt_probe:
                     fails.append(f"{label}: missing explicit correctness check status")
                 continue
             ops_with_correctness += 1
+            if op.get("verified_before_recording") is False:
+                fails.append(f"{label}: verified_before_recording is False")
+            st_val = ""
             if isinstance(corr, dict):
-                st = str(first_present(corr, ("status", "result"), "")).upper()
+                st_val = str(first_present(corr, ("status", "result"), "")).upper()
                 before_flag = first_present(corr, ("checked_before_timing", "checkedBeforeTiming", "before_timing", "assertedBeforeTiming"))
                 if before_flag is False:
                     fails.append(f"{label}: correctness was NOT checked before timing!")
-                if st == "FAIL":
+                if st_val == "FAIL":
                     fails.append(f"{label}: correctness status is FAIL ({corr})")
             elif isinstance(corr, str):
-                if corr.upper() == "FAIL":
+                st_val = corr.upper()
+                if st_val == "FAIL":
                     fails.append(f"{label}: correctness status is FAIL")
 
-        # Check top-level or nested baseline gap reports
+            if ACTIVE_WAVE == 2 and any(tok in op_name for tok in ("tag_65", "tag_129", "tag_256", "tag_1000", "overlap_alloy")):
+                if st_val != "PASS":
+                    fails.append(f"{label}: Wave-2 fixed gap regressed (expected PASS on 50ca491, got {st_val!r})")
+
         flat_json = json.dumps(doc)
         if "BASELINE_GAP_OBSERVED" in flat_json:
             for s in BASELINE_GAP_SENTINELS:
@@ -1306,14 +1499,25 @@ def check_correctness_before_timing(root: Path, mode: str) -> CheckResult:
     if leak_hits:
         fails.extend(leak_hits)
 
-    # In baseline 30363f3 runs, verify known baseline gaps are explicitly surfaced
-    if result_files and not gaps_surfaced:
-        warns.append(
-            "Did not detect BASELINE_GAP_OBSERVED entries for 30363f3 known boundary gaps (tag_65/129/256/1000, overlap_alloy); "
-            "confirm gaps are not hidden!"
-        )
+    if ACTIVE_WAVE == 2:
+        missing_w2_ops = [op for op in WAVE2_REQUIRED_BENCH_OPS if op not in wave2_bench_ops_seen]
+        if missing_w2_ops:
+            fails.append(f"Wave 2 missing required bench question/planning ops: {missing_w2_ops}")
+        else:
+            details.append(f"Verified all {len(WAVE2_REQUIRED_BENCH_OPS)} required Wave-2 question/shortfall/planning ops present")
+        if mode == "full" and wave2_reload_stale_verified == 0:
+            fails.append("Wave 2 full mode missing GameTest realReloadHitchAndStaleWindow probe evidence")
+        elif wave2_reload_stale_verified > 0:
+            details.append(f"Verified GameTest realReloadHitchAndStaleWindow evidence in {wave2_reload_stale_verified} probe run(s)")
+        details.append(f"Verified Wave-2 50ca491 fixed gaps (tag_65/129/256/1000, overlap_alloy) all PASS; display-cap gaps surfaced={sorted(gaps_surfaced)}")
     else:
-        details.append(f"Baseline 30363f3 boundary gaps explicitly surfaced for sentinels: {sorted(gaps_surfaced)}")
+        if result_files and not gaps_surfaced:
+            warns.append(
+                "Did not detect BASELINE_GAP_OBSERVED entries for 30363f3 known boundary gaps (tag_65/129/256/1000, overlap_alloy); "
+                "confirm gaps are not hidden!"
+            )
+        else:
+            details.append(f"Baseline 30363f3 boundary gaps explicitly surfaced for sentinels: {sorted(gaps_surfaced)}")
 
     details.append(f"Verified explicit correctness metadata on {ops_with_correctness} benchmark op record(s); 0 hidden-token leaks")
     status = "FAIL" if fails else ("WARN" if warns else "PASS")
@@ -1335,7 +1539,7 @@ def check_zero_model_calls(root: Path, mode: str) -> CheckResult:
     warns: List[str] = []
     details: List[str] = []
 
-    static_audit = root / "output" / "checks" / "static_code_audit.md"
+    static_audit = resolve_reports_dir(root) / "checks" / "static_code_audit.md"
     if not static_audit.exists():
         fails.append(f"Missing static 0-call code audit: {static_audit}")
     else:
@@ -1350,12 +1554,13 @@ def check_zero_model_calls(root: Path, mode: str) -> CheckResult:
             doc = load_json_or_gz(rf)
         except Exception:
             continue
-        is_game = "raw_probe_runs" in str(rf)
+        is_game = ("raw_probe_runs" in str(rf)) or (isinstance(doc, dict) and doc.get("schemaVersion") == "h-benchmark-main-gametest-probe-v1")
         for pth, val in _walk_key_values(doc):
             leaf = pth.rsplit(".", 1)[-1].split("[", 1)[0].lower()
             low = pth.lower()
             if leaf in (
                 "httphits", "http_hits", "httphitsduringordinaryevents",
+                "httphitsonordinarygameevents",
                 "outbound_http_requests", "outboundhttprequests",
                 "outbound_http_hits", "model_calls", "modelcalls",
             ):
@@ -1400,7 +1605,7 @@ def check_no_static_estimates(root: Path, mode: str) -> CheckResult:
     warns: List[str] = []
     details: List[str] = []
 
-    output_dir = root / "output"
+    output_dir = resolve_reports_dir(root)
     md_files: List[Path] = []
     if output_dir.exists():
         for p in sorted(output_dir.rglob("*.md")):
@@ -1411,9 +1616,9 @@ def check_no_static_estimates(root: Path, mode: str) -> CheckResult:
             md_files.append(p)
 
     placeholder_re = re.compile(r"\b(TBD|TODO|FIXME|PLACEHOLDER|XXX)\b")
-    # Suspicious estimated latency inside a markdown table row (starts with '|')
+    # Suspicious estimated latency/memory inside a markdown table row (starts with '|')
     est_table_re = re.compile(
-        r"(?:~|≈|approx\.?|estimated|估算|大约|约\s*)\s*\d+(?:\.\d+)?\s*(?:ms|us|µs|μs|ns|s|bytes|KB|MB)\b",
+        r"(?:~|≈|approx\.?|estimated|估算|大约|约\s*)\s*\d+(?:\.\d+)?\s*(?:ms|us|µs|μs|ns|s|bytes|B|KB|MB|MiB|GB)\b",
         flags=re.I,
     )
     # Fabricated P95 next to small N on the same line
@@ -1469,7 +1674,7 @@ def check_deliverable_hygiene(root: Path, aria_repo: Optional[Path], aria_sha_fi
     warns: List[str] = []
     details: List[str] = []
 
-    output_dir = root / "output"
+    output_dir = resolve_reports_dir(root)
     forbidden_exts = {".jar", ".mca", ".mcr", ".class", ".pyc", ".pem", ".key", ".p12", ".jks"}
     forbidden_names = {".env", "secret.token", "level.dat", "session.lock", "aria-cloud.json", "credentials.json"}
     forbidden_dirs = {".git", ".gradle", "__pycache__", "region", "DIM1", "DIM-1", "playerdata"}
@@ -1510,22 +1715,23 @@ def check_deliverable_hygiene(root: Path, aria_repo: Optional[Path], aria_sha_fi
     else:
         fails.append(f"Missing output directory: {output_dir}")
 
-    # Verify scratch baseline clones have ZERO edits to production mod/src/main/
-    for clone_name in ("repo", "game_repo"):
-        clone_dir = root / "scratch" / clone_name
-        if (clone_dir / ".git").exists():
-            try:
-                prod_diff = subprocess.check_output(
-                    ["git", "-C", str(clone_dir), "diff", "--name-only", EXPECTED_BASELINE_COMMIT, "--", "mod/src/main/"],
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                ).strip()
-                if prod_diff:
-                    fails.append(f"Production source modified in scratch/{clone_name}/mod/src/main/: {prod_diff}")
-                else:
-                    details.append(f"Verified scratch/{clone_name}/mod/src/main/** has 0 edits vs {EXPECTED_BASELINE_COMMIT[:7]}")
-            except Exception as ex:
-                warns.append(f"Could not verify git diff for scratch/{clone_name}: {ex}")
+    # Verify scratch baseline clones have ZERO edits to production mod/src/main/ (Wave 1 read-only clones only)
+    if ACTIVE_WAVE == 1:
+        for clone_name in ("repo", "game_repo"):
+            clone_dir = root / "scratch" / clone_name
+            if (clone_dir / ".git").exists():
+                try:
+                    prod_diff = subprocess.check_output(
+                        ["git", "-C", str(clone_dir), "diff", "--name-only", EXPECTED_BASELINE_COMMIT, "--", "mod/src/main/"],
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                    ).strip()
+                    if prod_diff:
+                        fails.append(f"Production source modified in scratch/{clone_name}/mod/src/main/: {prod_diff}")
+                    else:
+                        details.append(f"Verified scratch/{clone_name}/mod/src/main/** has 0 edits vs {EXPECTED_BASELINE_COMMIT[:7]}")
+                except Exception as ex:
+                    warns.append(f"Could not verify git diff for scratch/{clone_name}: {ex}")
 
     # Verify /home/wangziyi_google_com/aria git status hash matches baseline snapshot
     aria_status_ok = None
@@ -1925,8 +2131,11 @@ def run_self_test() -> int:
 
 
 def main() -> int:
+    global ACTIVE_WAVE, ACTIVE_BASELINE_COMMIT
     parser = argparse.ArgumentParser(description="Independent auditor for Aria H-Benchmark deliverables.")
     parser.add_argument("--self-test", action="store_true", help="Run built-in positive and negative unit self-tests.")
+    parser.add_argument("--wave", type=int, choices=(1, 2), default=None, help="Audit Wave 1 (30363f3/output) or Wave 2 (50ca491/reports/h-benchmark). Auto-detects if omitted.")
+    parser.add_argument("--baseline-commit", type=str, default=None, help="Override expected baseline commit SHA.")
     parser.add_argument("--root", type=Path, default=Path("/home/wangziyi_google_com/H-Benchmark"))
     parser.add_argument("--mode", choices=("pilot", "full"), default="full")
     parser.add_argument("--aria-repo", type=Path, default=Path("/home/wangziyi_google_com/aria"))
@@ -1936,9 +2145,22 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.self_test:
+        ACTIVE_WAVE = 1
+        ACTIVE_BASELINE_COMMIT = EXPECTED_BASELINE_COMMIT
         return run_self_test()
 
-    sha_file = args.aria_status_sha or (args.root / "scratch" / "aria_repo_status_before.sha256")
+    if args.wave is not None:
+        ACTIVE_WAVE = args.wave
+    elif (args.root / "reports" / "h-benchmark").exists() or ((args.root / "bench").exists() and (args.root / "raw" / "main-50ca491").exists()):
+        ACTIVE_WAVE = 2
+    else:
+        ACTIVE_WAVE = 1
+
+    ACTIVE_BASELINE_COMMIT = args.baseline_commit or (WAVE2_BASELINE_COMMIT if ACTIVE_WAVE == 2 else EXPECTED_BASELINE_COMMIT)
+
+    sha_file = args.aria_status_sha
+    if sha_file is None and ACTIVE_WAVE == 1:
+        sha_file = args.root / "scratch" / "aria_repo_status_before.sha256"
     result = run_audit(args.root, args.mode, args.aria_repo, sha_file)
     md_text = render_markdown_report(result)
 

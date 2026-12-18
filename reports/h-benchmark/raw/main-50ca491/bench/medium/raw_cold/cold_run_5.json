@@ -1,0 +1,2026 @@
+{
+  "schema_version": "h-benchmark-java-raw-v1",
+  "harness_version": "h-benchmark-java-harness-v2",
+  "mode": "cold",
+  "tier": "medium",
+  "cold_sample_index": 5,
+  "timestamp_utc": "2026-12-18T01:50:12.654272298Z",
+  "commit_sha": "50ca4915a064ae6b47c52970953cfa0ef8d6304c",
+  "jar_path": "/home/wangziyi_google_com/H-Benchmark/scratch/wave2_repo/mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar",
+  "jar_sha256": "fd81aced0d8d4707380c1ac6f0a093f47a059f846fc6a7b13dadef4b8d044aa9",
+  "fixture_path": "/home/wangziyi_google_com/H-Benchmark/scratch/wave2_repo/reports/h-benchmark/datasets/medium.json.gz",
+  "fixture_sha256": "09597817836e946559a91e5cef9c7a53d6d548f4fcc8bffbe33ecede12604739",
+  "fixture_schema_version": "h-benchmark-fixture-v1",
+  "fixture_synthetic": true,
+  "fixture_disclaimer": "Synthetic deterministic benchmark input; does NOT represent real modpack compatibility.",
+  "fixture_seed": 202612162,
+  "fixture_scale_summary": {
+    "itemCount": 12000,
+    "recipeCount": 25000,
+    "tagCount": 2000,
+    "containerObservationCount": 144,
+    "uniqueCanonicalContainers": 128,
+    "totalStacksAcrossUniqueContainers": 3402,
+    "carriedStackCount": 12,
+    "tagMemberCounts": {
+      "bench:tag_65": 65,
+      "bench:tag_129": 129,
+      "bench:tag_256": 256,
+      "bench:tag_1000": 1000
+    },
+    "tag1000RecipeCount": 40,
+    "tag256RecipeCount": 80
+  },
+  "untimed_fixture_load_ns": 547714083,
+  "untimed_fixture_load_ms": 547.714083,
+  "jvm_environment": {
+    "jvm_pid": 1623275,
+    "java_version": "21.0.13.1",
+    "java_runtime_version": "21.0.13.1+2-LTS",
+    "java_vendor": "Eclipse Adoptium",
+    "java_vm_name": "OpenJDK 64-Bit Server VM",
+    "os_name": "Linux",
+    "os_version": "6.8.0-1015-gcp",
+    "os_arch": "amd64",
+    "available_processors": 180,
+    "heap_max_bytes": 2147483648,
+    "jvm_input_arguments": [
+      "-Xms512m",
+      "-Xmx2g",
+      "-XX:+UseG1GC"
+    ],
+    "gc_collectors": [
+      "G1 Young Generation",
+      "G1 Concurrent GC",
+      "G1 Old Generation"
+    ]
+  },
+  "iteration_plan": {
+    "warmup_heavy": 0,
+    "iters_heavy": 1,
+    "warmup_medium": 0,
+    "iters_medium": 1,
+    "warmup_fast": 0,
+    "iters_fast": 1,
+    "warmup_tag_stress": 0,
+    "iters_tag_stress": 1,
+    "cold_execution_order": "index_build -> inventory_aggregation -> item_lookup -> item_uses -> find_recipes -> material_shortfall -> evidence_generation -> planning -> planning_tools -> serialization_size -> reload_index -> retained_heap -> zero_model_calls_guard (last, guard-only)",
+    "cold_execution_note": "Each cold sample executes in a fresh OS JVM process with 0 warmup. Sequential execution within one cold JVM measures first-ever cold invocation for the leading op of each subsystem (index_build, ingest_containers, item_lookup, planning, planning_tools, reload_index, openai_http_loopback); sibling sub-ops share classes loaded by earlier ops in the same subsystem. retained_heap measures GC-settled JVM heap delta of a live LocalModpackKnowledgeService after shutting down prior instances. zero_model_calls_guard runs strictly LAST and is reported as a top-level functional guard."
+  },
+  "operations": {
+    "index_build": {
+      "op_name": "index_build",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "gen=1, items=12000, recipes=25000, tags=2000 (sup=18053, part=4963, unsup=1984)",
+      "samples_ns": [
+        895100755
+      ],
+      "sample_gc_count_deltas": [
+        4
+      ],
+      "sample_gc_time_ms_deltas": [
+        36
+      ],
+      "gc_total_count_delta": 4,
+      "gc_total_time_ms_delta": 36,
+      "outer_block_gc_count_delta": 4,
+      "outer_block_gc_time_ms_delta": 36,
+      "heap_before_bytes": 234709400,
+      "heap_after_bytes": 381965936,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "inventory_aggregation.ingest_containers": {
+      "op_name": "inventory_aggregation.ingest_containers",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "ingested=144, double_chest=42, single_chest_update=19, cross_save_containers=0",
+      "samples_ns": [
+        35857570
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 383538800,
+      "heap_after_bytes": 388257392,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "inventory_aggregation.count_concrete": {
+      "op_name": "inventory_aggregation.count_concrete",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "iron=3c/4a/12h, potions=2 variants, double_chest=42 (!=84), single_chest_update=19 (!=29)",
+      "samples_ns": [
+        1997910
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 399791728,
+      "heap_after_bytes": 399791728,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "inventory_aggregation.count_tag_1000": {
+      "op_name": "inventory_aggregation.count_tag_1000",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "tag=#bench:tag_1000, carried=5, historical=0",
+      "samples_ns": [
+        2414000
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 400316016,
+      "heap_after_bytes": 400840304,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "inventory_aggregation.inspect_full": {
+      "op_name": "inventory_aggregation.inspect_full",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "containers=64, totals=256, unsupported=[AE2 ME Networks]",
+      "samples_ns": [
+        6547230
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 400840304,
+      "heap_after_bytes": 401888880,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "inventory_aggregation.inspect_filtered": {
+      "op_name": "inventory_aggregation.inspect_filtered",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "filtered_totals=1, filtered_containers=5",
+      "samples_ns": [
+        7685601
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 407656048,
+      "heap_after_bytes": 408704624,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "item_lookup.exact_id": {
+      "op_name": "item_lookup.exact_id",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "exact_id=minecraft:iron_ingot, total=1",
+      "samples_ns": [
+        1709931
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 409753200,
+      "heap_after_bytes": 409753200,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "item_lookup.display_name": {
+      "op_name": "item_lookup.display_name",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "matched_display_name=铁锭, count=1",
+      "samples_ns": [
+        97500
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 409753200,
+      "heap_after_bytes": 409753200,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "item_lookup.tag_65": {
+      "op_name": "item_lookup.tag_65",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "total=65, bounded_returned=64, truncated=true",
+      "samples_ns": [
+        222780
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 409753200,
+      "heap_after_bytes": 409753200,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "item_lookup.tag_129": {
+      "op_name": "item_lookup.tag_129",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "total=129, bounded_returned=64, truncated=true",
+      "samples_ns": [
+        94430
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 410277488,
+      "heap_after_bytes": 410277488,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "item_lookup.tag_256": {
+      "op_name": "item_lookup.tag_256",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "total=256, bounded_returned=64, truncated=true",
+      "samples_ns": [
+        102670
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 410277488,
+      "heap_after_bytes": 410277488,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "item_lookup.tag_1000": {
+      "op_name": "item_lookup.tag_1000",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "total=1000, bounded_returned=64, truncated=true",
+      "samples_ns": [
+        256370
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 410277488,
+      "heap_after_bytes": 410277488,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "item_uses.iron_ingot": {
+      "op_name": "item_uses.iron_ingot",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "total=37, returned=10",
+      "samples_ns": [
+        1217060
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 410277488,
+      "heap_after_bytes": 410277488,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "item_uses.t1000_item_000": {
+      "op_name": "item_uses.t1000_item_000",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "total=40, returned=10",
+      "samples_ns": [
+        19968210
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 410277488,
+      "heap_after_bytes": 420763248,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "item_uses.t256_item_000": {
+      "op_name": "item_uses.t256_item_000",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "total=80, returned=10",
+      "samples_ns": [
+        4805100
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 420763248,
+      "heap_after_bytes": 426006128,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "item_uses.tag_1000": {
+      "op_name": "item_uses.tag_1000",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "total=40, returned=10",
+      "samples_ns": [
+        6074750
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 426006128,
+      "heap_after_bytes": 427054704,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "find_recipes.iron_pickaxe": {
+      "op_name": "find_recipes.iron_pickaxe",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "recipes=1, total=1",
+      "samples_ns": [
+        211390
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 427054704,
+      "heap_after_bytes": 427054704,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "find_recipes.shield": {
+      "op_name": "find_recipes.shield",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "gen1 shield uses minecraft:iron_ingot, recipes=1",
+      "samples_ns": [
+        24120
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 427054704,
+      "heap_after_bytes": 427054704,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "find_recipes.out_tag_1000": {
+      "op_name": "find_recipes.out_tag_1000",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "output=bench:out_tag_1000, recipes=1",
+      "samples_ns": [
+        4456430
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 427054704,
+      "heap_after_bytes": 432297584,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "material_shortfall.iron_pickaxe": {
+      "op_name": "material_shortfall.iron_pickaxe",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "iron=3/3(miss=0), stick=2/2(miss=0)",
+      "samples_ns": [
+        18986750
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 432821872,
+      "heap_after_bytes": 434919024,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "material_shortfall.shield": {
+      "op_name": "material_shortfall.shield",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "iron=1/3(miss=0), #planks=6/5(miss=1)",
+      "samples_ns": [
+        7227580
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 436491888,
+      "heap_after_bytes": 438589040,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "material_shortfall.tag_65": {
+      "op_name": "material_shortfall.tag_65",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "carried=5, missing=0",
+      "correctness_details": {
+        "recipe_id": "bench:recipe_tag_65",
+        "output_item": "bench:out_tag_65",
+        "required_tag": "#bench:tag_65",
+        "required_count": 4,
+        "true_expected_carried": 5,
+        "true_expected_missing": 0,
+        "actual_carried": 5,
+        "actual_missing": 0,
+        "actual_accessible": 2,
+        "status": "PASS"
+      },
+      "samples_ns": [
+        11904110
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 438589040,
+      "heap_after_bytes": 451171952,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "material_shortfall.tag_129": {
+      "op_name": "material_shortfall.tag_129",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "carried=5, missing=0",
+      "correctness_details": {
+        "recipe_id": "bench:recipe_tag_129",
+        "output_item": "bench:out_tag_129",
+        "required_tag": "#bench:tag_129",
+        "required_count": 4,
+        "true_expected_carried": 5,
+        "true_expected_missing": 0,
+        "actual_carried": 5,
+        "actual_missing": 0,
+        "actual_accessible": 0,
+        "status": "PASS"
+      },
+      "samples_ns": [
+        11751970
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 451171952,
+      "heap_after_bytes": 463754864,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "material_shortfall.tag_256": {
+      "op_name": "material_shortfall.tag_256",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "carried=5, missing=0",
+      "correctness_details": {
+        "recipe_id": "bench:recipe_tag_256",
+        "output_item": "bench:out_tag_256",
+        "required_tag": "#bench:tag_256",
+        "required_count": 4,
+        "true_expected_carried": 5,
+        "true_expected_missing": 0,
+        "actual_carried": 5,
+        "actual_missing": 0,
+        "actual_accessible": 0,
+        "status": "PASS"
+      },
+      "samples_ns": [
+        11212190
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 463754864,
+      "heap_after_bytes": 476337776,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "material_shortfall.tag_1000": {
+      "op_name": "material_shortfall.tag_1000",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "carried=5, missing=0",
+      "correctness_details": {
+        "recipe_id": "bench:recipe_tag_1000",
+        "output_item": "bench:out_tag_1000",
+        "required_tag": "#bench:tag_1000",
+        "required_count": 4,
+        "true_expected_carried": 5,
+        "true_expected_missing": 0,
+        "actual_carried": 5,
+        "actual_missing": 0,
+        "actual_accessible": 0,
+        "status": "PASS"
+      },
+      "samples_ns": [
+        12384910
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 476337776,
+      "heap_after_bytes": 488396400,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "material_shortfall.overlap_alloy": {
+      "op_name": "material_shortfall.overlap_alloy",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "combined_missing=2",
+      "correctness_details": {
+        "recipe_id": "bench:recipe_overlap_alloy",
+        "output_item": "bench:overlap_alloy_plate",
+        "slot1_key": "minecraft:iron_ingot",
+        "slot1_required": 2,
+        "slot1_actual_carried": 2,
+        "slot1_actual_missing": 0,
+        "slot2_key": "#bench:overlap_ingots",
+        "slot2_required": 3,
+        "slot2_actual_carried": 1,
+        "slot2_actual_missing": 2,
+        "carried_iron_pool": 3,
+        "true_combined_required": 5,
+        "true_expected_combined_missing": 2,
+        "actual_sum_missing": 2,
+        "status": "PASS"
+      },
+      "samples_ns": [
+        7616250
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 488396400,
+      "heap_after_bytes": 490493552,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "material_shortfall.carried_unknown": {
+      "op_name": "material_shortfall.carried_unknown",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "all 2 shortfall rows preserved null carried/missing with hasUnknownStorage=true",
+      "samples_ns": [
+        4499030
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 490493552,
+      "heap_after_bytes": 492590704,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.held_item": {
+      "op_name": "evidence_generation.held_item",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "subject=create:brass_hand, publicProg=1",
+      "samples_ns": [
+        3218440
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 492590704,
+      "heap_after_bytes": 492590704,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.item_uses": {
+      "op_name": "evidence_generation.item_uses",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "usages=6, total=38",
+      "samples_ns": [
+        11241710
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 492590704,
+      "heap_after_bytes": 497309296,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.crafting_recipe": {
+      "op_name": "evidence_generation.crafting_recipe",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "recipes=1, shortfalls=2",
+      "samples_ns": [
+        3294700
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 497309296,
+      "heap_after_bytes": 498357872,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.material_shortfall": {
+      "op_name": "evidence_generation.material_shortfall",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "shortfalls=2, containers=2",
+      "samples_ns": [
+        6408080
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 498357872,
+      "heap_after_bytes": 500455024,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.item_count": {
+      "op_name": "evidence_generation.item_count",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "carried=3, accessible=4, containers=4",
+      "samples_ns": [
+        2447480
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 500455024,
+      "heap_after_bytes": 501503600,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.item_count_tag_65": {
+      "op_name": "evidence_generation.item_count_tag_65",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "carried=5",
+      "correctness_details": {
+        "tag": "#bench:tag_65",
+        "true_expected_carried": 5,
+        "actual_carried": 5,
+        "actual_accessible": 2,
+        "actual_historical": 0,
+        "status": "PASS"
+      },
+      "samples_ns": [
+        2740340
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 501503600,
+      "heap_after_bytes": 502552176,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.item_count_tag_129": {
+      "op_name": "evidence_generation.item_count_tag_129",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "carried=5",
+      "correctness_details": {
+        "tag": "#bench:tag_129",
+        "true_expected_carried": 5,
+        "actual_carried": 5,
+        "actual_accessible": 0,
+        "actual_historical": 0,
+        "status": "PASS"
+      },
+      "samples_ns": [
+        2411381
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 503076464,
+      "heap_after_bytes": 504125040,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.item_count_tag_256": {
+      "op_name": "evidence_generation.item_count_tag_256",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "carried=5",
+      "correctness_details": {
+        "tag": "#bench:tag_256",
+        "true_expected_carried": 5,
+        "actual_carried": 5,
+        "actual_accessible": 0,
+        "actual_historical": 0,
+        "status": "PASS"
+      },
+      "samples_ns": [
+        2552739
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 504125040,
+      "heap_after_bytes": 505173616,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.item_count_tag_1000": {
+      "op_name": "evidence_generation.item_count_tag_1000",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "carried=5",
+      "correctness_details": {
+        "tag": "#bench:tag_1000",
+        "true_expected_carried": 5,
+        "actual_carried": 5,
+        "actual_accessible": 0,
+        "actual_historical": 0,
+        "status": "PASS"
+      },
+      "samples_ns": [
+        3816340
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 505173616,
+      "heap_after_bytes": 506222192,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.chest_contents": {
+      "op_name": "evidence_generation.chest_contents",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "freshness=VERIFIED_CURRENT, items=2",
+      "samples_ns": [
+        620290
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 506222192,
+      "heap_after_bytes": 506746480,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.chest_contents_unopened_loot": {
+      "op_name": "evidence_generation.chest_contents_unopened_loot",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "freshness=UNKNOWN, reason=[unopened_loot_container_restricted]",
+      "samples_ns": [
+        411250
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 506746480,
+      "heap_after_bytes": 506746480,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.chest_contents_historical_double": {
+      "op_name": "evidence_generation.chest_contents_historical_double",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "freshness=HISTORICAL_OBSERVATION, marker_count=42",
+      "samples_ns": [
+        540049
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 506746480,
+      "heap_after_bytes": 506746480,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.identify_held_mod": {
+      "op_name": "evidence_generation.identify_held_mod",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "subject=create:brass_hand, perceived=1, extLookups=1",
+      "samples_ns": [
+        1818200
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 506746480,
+      "heap_after_bytes": 506746480,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.targeted_block": {
+      "op_name": "evidence_generation.targeted_block",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "subject=create:mechanical_mixer, mod=create, extLookups=1",
+      "samples_ns": [
+        669880
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 509367920,
+      "heap_after_bytes": 509367920,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.targeted_entity": {
+      "op_name": "evidence_generation.targeted_entity",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "subject=packmod_00:clockwork_sentinel, aggression=HOSTILE_TYPE_NOT_CURRENTLY_AGGRESSIVE, extLookups=1",
+      "samples_ns": [
+        681570
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 509367920,
+      "heap_after_bytes": 509367920,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.exploration": {
+      "op_name": "evidence_generation.exploration",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "queryKind=GENERAL_MODPACK, observations=8",
+      "samples_ns": [
+        868670
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 509367920,
+      "heap_after_bytes": 509367920,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.machine_processing": {
+      "op_name": "evidence_generation.machine_processing",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "recipes=8, unknowns=1",
+      "samples_ns": [
+        2033950
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 510416496,
+      "heap_after_bytes": 510416496,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.process_heating": {
+      "op_name": "evidence_generation.process_heating",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "recipes=1, notices=1",
+      "samples_ns": [
+        107230
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 510416496,
+      "heap_after_bytes": 510416496,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.output_probability": {
+      "op_name": "evidence_generation.output_probability",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "recipes=1, notices=1",
+      "samples_ns": [
+        117290
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 510416496,
+      "heap_after_bytes": 510416496,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "evidence_generation.recipe_diagnosis": {
+      "op_name": "evidence_generation.recipe_diagnosis",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "recipes=1, shortfalls=2",
+      "samples_ns": [
+        4658870
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 510940784,
+      "heap_after_bytes": 512513648,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning.prepare_turn_passthrough": {
+      "op_name": "planning.prepare_turn_passthrough",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "planningActive=false, intent=PASSTHROUGH",
+      "samples_ns": [
+        4037500
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 513653072,
+      "heap_after_bytes": 514086512,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning.prepare_turn_open_ended": {
+      "op_name": "planning.prepare_turn_open_ended",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "intent=OPEN_ADVENTURE_PLANNING, evidence=16, routes=3",
+      "samples_ns": [
+        76774040
+      ],
+      "sample_gc_count_deltas": [
+        1
+      ],
+      "sample_gc_time_ms_deltas": [
+        6
+      ],
+      "gc_total_count_delta": 1,
+      "gc_total_time_ms_delta": 6,
+      "outer_block_gc_count_delta": 1,
+      "outer_block_gc_time_ms_delta": 6,
+      "heap_before_bytes": 514086512,
+      "heap_after_bytes": 356192016,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning_tool.inspect_target": {
+      "op_name": "planning_tool.inspect_target",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "status=OK, evidence=1",
+      "samples_ns": [
+        1876620
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 358289168,
+      "heap_after_bytes": 358813456,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning_tool.inspect_held_item": {
+      "op_name": "planning_tool.inspect_held_item",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "status=OK, evidence=1",
+      "samples_ns": [
+        244710
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 358813456,
+      "heap_after_bytes": 358813456,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning_tool.identify_mod": {
+      "op_name": "planning_tool.identify_mod",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "status=OK, evidence=1",
+      "samples_ns": [
+        926660
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 358813456,
+      "heap_after_bytes": 358813456,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning_tool.query_inventory": {
+      "op_name": "planning_tool.query_inventory",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "status=OK, evidence=1",
+      "samples_ns": [
+        3228180
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 358813456,
+      "heap_after_bytes": 359894816,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning_tool.query_inventory_tag_1000": {
+      "op_name": "planning_tool.query_inventory_tag_1000",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "status=OK, evidence=1",
+      "samples_ns": [
+        4069670
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 359894816,
+      "heap_after_bytes": 361434896,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning_tool.query_recipe": {
+      "op_name": "planning_tool.query_recipe",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "status=OK, evidence=1",
+      "samples_ns": [
+        2165750
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 361434896,
+      "heap_after_bytes": 361959184,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning_tool.query_recipe_cached_hit": {
+      "op_name": "planning_tool.query_recipe_cached_hit",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "status=OK, evidence=1",
+      "samples_ns": [
+        58200
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 361959184,
+      "heap_after_bytes": 361959184,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning_tool.query_item_uses": {
+      "op_name": "planning_tool.query_item_uses",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "status=OK, evidence=6",
+      "samples_ns": [
+        1608260
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 361959184,
+      "heap_after_bytes": 361959184,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning_tool.query_observations": {
+      "op_name": "planning_tool.query_observations",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "status=OK, evidence=2",
+      "samples_ns": [
+        387200
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 362483472,
+      "heap_after_bytes": 362483472,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "planning_tool.find_cross_mod_links": {
+      "op_name": "planning_tool.find_cross_mod_links",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "status=OK, evidence=1",
+      "samples_ns": [
+        845330
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 362483472,
+      "heap_after_bytes": 362483472,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "serialization_size.gson_bundle": {
+      "op_name": "serialization_size.gson_bundle",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "archetype=MATERIAL_SHORTFALL, utf8_bytes=5186",
+      "samples_ns": [
+        269110
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 362483472,
+      "heap_after_bytes": 362483472,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "serialization_size.openai_http_loopback": {
+      "op_name": "serialization_size.openai_http_loopback",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "archetype=MACHINE_PROCESSING, http_utf8_bytes=10387 <= 65536",
+      "samples_ns": [
+        62193150
+      ],
+      "sample_gc_count_deltas": [
+        0
+      ],
+      "sample_gc_time_ms_deltas": [
+        0
+      ],
+      "gc_total_count_delta": 0,
+      "gc_total_time_ms_delta": 0,
+      "outer_block_gc_count_delta": 0,
+      "outer_block_gc_time_ms_delta": 0,
+      "heap_before_bytes": 375590672,
+      "heap_after_bytes": 382930704,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    },
+    "reload_index": {
+      "op_name": "reload_index",
+      "warmup_iterations": 0,
+      "measured_iterations": 1,
+      "timer_clock": "System.nanoTime",
+      "verified_before_recording": true,
+      "correctness_status": "PASS",
+      "correctness_summary": "gen=2, recipes=25000, shield_uses=minecraft:copper_ingot, added=bench:datapack_copper_torch, removed=bench:removable_legacy_recipe",
+      "samples_ns": [
+        725991593
+      ],
+      "sample_gc_count_deltas": [
+        2
+      ],
+      "sample_gc_time_ms_deltas": [
+        26
+      ],
+      "gc_total_count_delta": 2,
+      "gc_total_time_ms_delta": 26,
+      "outer_block_gc_count_delta": 2,
+      "outer_block_gc_time_ms_delta": 26,
+      "heap_before_bytes": 387125008,
+      "heap_after_bytes": 469294616,
+      "heap_total_after_bytes": 878706688,
+      "heap_max_bytes": 2147483648
+    }
+  },
+  "payload_sizes": {
+    "gson_bundle_utf8_bytes_by_archetype": {
+      "HELD_ITEM": 3976,
+      "ITEM_USES": 5618,
+      "CRAFTING_RECIPE": 4187,
+      "MATERIAL_SHORTFALL": 5186,
+      "ITEM_COUNT": 3661,
+      "CHEST_CONTENTS": 2110,
+      "IDENTIFY_HELD_MOD": 3969,
+      "TARGETED_BLOCK": 2388,
+      "TARGETED_ENTITY": 2414,
+      "EXPLORATION": 4490,
+      "MACHINE_PROCESSING": 13668
+    },
+    "gson_bundle_timed_archetype": "MATERIAL_SHORTFALL",
+    "gson_bundle_max_utf8_bytes": 13668,
+    "gson_bundle_max_archetype": "MACHINE_PROCESSING",
+    "openai_http_request_utf8_bytes_by_archetype": {
+      "HELD_ITEM": 5094,
+      "ITEM_USES": 6184,
+      "CRAFTING_RECIPE": 5811,
+      "MATERIAL_SHORTFALL": 6692,
+      "ITEM_COUNT": 5235,
+      "CHEST_CONTENTS": 3903,
+      "IDENTIFY_HELD_MOD": 5102,
+      "TARGETED_BLOCK": 3442,
+      "TARGETED_ENTITY": 3463,
+      "EXPLORATION": 5347,
+      "MACHINE_PROCESSING": 10387
+    },
+    "openai_http_request_max_utf8_bytes": 10387,
+    "openai_http_request_max_archetype": "MACHINE_PROCESSING",
+    "openai_max_request_bytes_cap": 65536,
+    "all_under_cap": true,
+    "zero_hidden_leaks_verified": true
+  },
+  "retained_heap": {
+    "method": "gc_settled_jvm_heap_delta (3x System.gc + 20ms sleep before and after building & retaining live LocalModpackKnowledgeService)",
+    "target_component": "LocalModpackKnowledgeService(gen1Capture)",
+    "trial_count": 1,
+    "indexed_items": 12000,
+    "indexed_recipes": 25000,
+    "indexed_tags": 2000,
+    "trials": [
+      {
+        "trial_index": 0,
+        "heap_before_bytes": 50552096,
+        "heap_after_bytes": 72939016,
+        "signed_delta_bytes": 22386920,
+        "retained_heap_bytes": 22386920,
+        "retained_heap_mib": 21.35
+      }
+    ],
+    "median_retained_heap_bytes": 22386920,
+    "median_retained_heap_mib": 21.35,
+    "max_retained_heap_bytes": 22386920,
+    "max_retained_heap_mib": 21.35
+  },
+  "zero_model_calls_guard": {
+    "passed": true,
+    "verified_before_recording": true,
+    "http_hits": 0,
+    "elapsed_ns": 1346767437,
+    "elapsed_ms": 1346.767437,
+    "container_observations_recorded": 144,
+    "container_invalidations_fired": 2,
+    "datapack_reloads_fired": 2,
+    "passive_game_events_enqueued": 5,
+    "local_controls_issued": 4
+  },
+  "boundary_gap_summary": {
+    "resolveTagMembers_65": {
+      "tag": "bench:tag_65",
+      "true_member_count": 65,
+      "resolveTagMembers_requested": 65,
+      "resolveTagMembers_returned": 65,
+      "resolveCompleteTagMembership_resolved": true,
+      "resolveCompleteTagMembership_complete": true,
+      "resolveCompleteTagMembership_returned": 65,
+      "status": "PASS",
+      "note": "resolveTagMembers returned all 65 members; resolveCompleteTagMembership returned 65"
+    },
+    "resolveCompleteTagMembership_65": {
+      "tag": "bench:tag_65",
+      "true_member_count": 65,
+      "resolved": true,
+      "complete": true,
+      "returned_count": 65,
+      "status": "PASS"
+    },
+    "resolveTagMembers_129": {
+      "tag": "bench:tag_129",
+      "true_member_count": 129,
+      "resolveTagMembers_requested": 129,
+      "resolveTagMembers_returned": 128,
+      "resolveCompleteTagMembership_resolved": true,
+      "resolveCompleteTagMembership_complete": true,
+      "resolveCompleteTagMembership_returned": 129,
+      "status": "BASELINE_GAP_OBSERVED",
+      "note": "LocalModpackKnowledgeService.resolveTagMembers capped at 128 (HARD_MAX_TAG_MEMBERS=128) for 129-member tag; resolveCompleteTagMembership returned 129 (complete=true)"
+    },
+    "resolveCompleteTagMembership_129": {
+      "tag": "bench:tag_129",
+      "true_member_count": 129,
+      "resolved": true,
+      "complete": true,
+      "returned_count": 129,
+      "status": "PASS"
+    },
+    "resolveTagMembers_256": {
+      "tag": "bench:tag_256",
+      "true_member_count": 256,
+      "resolveTagMembers_requested": 256,
+      "resolveTagMembers_returned": 128,
+      "resolveCompleteTagMembership_resolved": true,
+      "resolveCompleteTagMembership_complete": true,
+      "resolveCompleteTagMembership_returned": 256,
+      "status": "BASELINE_GAP_OBSERVED",
+      "note": "LocalModpackKnowledgeService.resolveTagMembers capped at 128 (HARD_MAX_TAG_MEMBERS=128) for 256-member tag; resolveCompleteTagMembership returned 256 (complete=true)"
+    },
+    "resolveCompleteTagMembership_256": {
+      "tag": "bench:tag_256",
+      "true_member_count": 256,
+      "resolved": true,
+      "complete": true,
+      "returned_count": 256,
+      "status": "PASS"
+    },
+    "resolveTagMembers_1000": {
+      "tag": "bench:tag_1000",
+      "true_member_count": 1000,
+      "resolveTagMembers_requested": 1000,
+      "resolveTagMembers_returned": 128,
+      "resolveCompleteTagMembership_resolved": true,
+      "resolveCompleteTagMembership_complete": true,
+      "resolveCompleteTagMembership_returned": 1000,
+      "status": "BASELINE_GAP_OBSERVED",
+      "note": "LocalModpackKnowledgeService.resolveTagMembers capped at 128 (HARD_MAX_TAG_MEMBERS=128) for 1000-member tag; resolveCompleteTagMembership returned 1000 (complete=true)"
+    },
+    "resolveCompleteTagMembership_1000": {
+      "tag": "bench:tag_1000",
+      "true_member_count": 1000,
+      "resolved": true,
+      "complete": true,
+      "returned_count": 1000,
+      "status": "PASS"
+    },
+    "material_shortfall.tag_65": {
+      "recipe_id": "bench:recipe_tag_65",
+      "output_item": "bench:out_tag_65",
+      "required_tag": "#bench:tag_65",
+      "required_count": 4,
+      "true_expected_carried": 5,
+      "true_expected_missing": 0,
+      "actual_carried": 5,
+      "actual_missing": 0,
+      "actual_accessible": 2,
+      "status": "PASS"
+    },
+    "material_shortfall.tag_129": {
+      "recipe_id": "bench:recipe_tag_129",
+      "output_item": "bench:out_tag_129",
+      "required_tag": "#bench:tag_129",
+      "required_count": 4,
+      "true_expected_carried": 5,
+      "true_expected_missing": 0,
+      "actual_carried": 5,
+      "actual_missing": 0,
+      "actual_accessible": 0,
+      "status": "PASS"
+    },
+    "material_shortfall.tag_256": {
+      "recipe_id": "bench:recipe_tag_256",
+      "output_item": "bench:out_tag_256",
+      "required_tag": "#bench:tag_256",
+      "required_count": 4,
+      "true_expected_carried": 5,
+      "true_expected_missing": 0,
+      "actual_carried": 5,
+      "actual_missing": 0,
+      "actual_accessible": 0,
+      "status": "PASS"
+    },
+    "material_shortfall.tag_1000": {
+      "recipe_id": "bench:recipe_tag_1000",
+      "output_item": "bench:out_tag_1000",
+      "required_tag": "#bench:tag_1000",
+      "required_count": 4,
+      "true_expected_carried": 5,
+      "true_expected_missing": 0,
+      "actual_carried": 5,
+      "actual_missing": 0,
+      "actual_accessible": 0,
+      "status": "PASS"
+    },
+    "material_shortfall.overlap_alloy": {
+      "recipe_id": "bench:recipe_overlap_alloy",
+      "output_item": "bench:overlap_alloy_plate",
+      "slot1_key": "minecraft:iron_ingot",
+      "slot1_required": 2,
+      "slot1_actual_carried": 2,
+      "slot1_actual_missing": 0,
+      "slot2_key": "#bench:overlap_ingots",
+      "slot2_required": 3,
+      "slot2_actual_carried": 1,
+      "slot2_actual_missing": 2,
+      "carried_iron_pool": 3,
+      "true_combined_required": 5,
+      "true_expected_combined_missing": 2,
+      "actual_sum_missing": 2,
+      "status": "PASS"
+    },
+    "evidence_generation.item_count_tag_65": {
+      "tag": "#bench:tag_65",
+      "true_expected_carried": 5,
+      "actual_carried": 5,
+      "actual_accessible": 2,
+      "actual_historical": 0,
+      "status": "PASS"
+    },
+    "evidence_generation.item_count_tag_129": {
+      "tag": "#bench:tag_129",
+      "true_expected_carried": 5,
+      "actual_carried": 5,
+      "actual_accessible": 0,
+      "actual_historical": 0,
+      "status": "PASS"
+    },
+    "evidence_generation.item_count_tag_256": {
+      "tag": "#bench:tag_256",
+      "true_expected_carried": 5,
+      "actual_carried": 5,
+      "actual_accessible": 0,
+      "actual_historical": 0,
+      "status": "PASS"
+    },
+    "evidence_generation.item_count_tag_1000": {
+      "tag": "#bench:tag_1000",
+      "true_expected_carried": 5,
+      "actual_carried": 5,
+      "actual_accessible": 0,
+      "actual_historical": 0,
+      "status": "PASS"
+    }
+  }
+}
