@@ -2,6 +2,7 @@ package com.aria.companion.providers;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.planning.tools.PlanningToolRegistry;
 import com.aria.companion.protocol.AggregatedItemCount;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
@@ -13,16 +14,33 @@ import com.aria.companion.protocol.CompletenessInfo;
 import com.aria.companion.protocol.ContainerIdentity;
 import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.ExplorationObservation;
+import com.aria.companion.protocol.ExternalDocumentEvidence;
+import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
 import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.InventoryAccountingRow;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.ItemUsageEntry;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandState;
 import com.aria.companion.protocol.MaterialShortfallEntry;
+import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.ObservedContainerRecord;
+import com.aria.companion.protocol.OwnershipConfidence;
+import com.aria.companion.protocol.PerceivedObjectKind;
+import com.aria.companion.protocol.PerceivedObjectSnapshot;
+import com.aria.companion.protocol.PersistedGoalRecord;
+import com.aria.companion.protocol.PlannedRouteCandidate;
+import com.aria.companion.protocol.PlanningEvidenceItem;
+import com.aria.companion.protocol.PlanningGoalAction;
+import com.aria.companion.protocol.PlanningGoalStatus;
+import com.aria.companion.protocol.PlanningQueryBudget;
+import com.aria.companion.protocol.PlanningToolResult;
+import com.aria.companion.protocol.PlanningTurnBundle;
+import com.aria.companion.protocol.PlayerPreferenceProfile;
 import com.aria.companion.protocol.ProgressionEntry;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RecipeIngredientSpec;
@@ -31,7 +49,10 @@ import com.aria.companion.protocol.RecipeProcessMetadata;
 import com.aria.companion.protocol.RecipeRecord;
 import com.aria.companion.protocol.RecipeStageSpec;
 import com.aria.companion.protocol.RecipeSupportLevel;
+import com.aria.companion.protocol.RouteFeasibilityState;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.VisibilityLevel;
+import com.aria.companion.runtime.PlanningOutputVerifier;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -1142,6 +1163,603 @@ class OpenAiCompatibleCloudProviderTest {
                 .getAsJsonArray("outputs").get(0).getAsJsonObject();
         assertEquals("FLUID", usageOut.get("resource_kind").getAsString());
         assertEquals(1000L, usageOut.get("amount").getAsLong());
+    }
+
+    @Test
+    void serializesBoundedPlanningContextParsesStructuredFieldsAndVerifiesCleanly() throws Exception {
+        CloudProviderConfig config = configWith(baseUrl(), "gpt-4.1-mini", 5_000);
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-j4-planning-key-001", baseUrl());
+        OpenAiCompatibleCloudProvider provider = createProvider(new AtomicReference<>(config), store);
+
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "id": "chatcmpl-j4-01",
+                  "model": "gpt-4.1-mini",
+                  "choices": [{
+                    "index": 0,
+                    "message": {
+                      "role": "assistant",
+                      "content": "{\\"dialogue\\":\\"先补齐便携补给和护甲，能立刻提升下矿容错；机械冲压机虽在手但未摆放且未验证动力，先作为第二备选。\\",\\"overhead_bubble\\":\\"建议先做补给与护甲\\",\\"cited_evidence_ids\\":[\\"ev-carried-01\\",\\"ev-fake-future\\"],\\"ranked_route_ids\\":[\\"route-survival\\",\\"route-press\\"],\\"immediate_verifiable_step\\":\\"先打开背包核对当前铁锭与食物数量\\"}"
+                    }
+                  }],
+                  "usage": {
+                    "prompt_tokens": 310,
+                    "completion_tokens": 88,
+                    "total_tokens": 398
+                  }
+                }
+                """));
+
+        PlanningTurnBundle planning = buildSamplePlanningBundle("ember", false);
+        NativeTurnRequest req = turnRequest("req-j4-cloud-1", "刷完地牢后，我现在能干嘛？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(planning);
+
+        AriaProtocolModels.CompanionReplyResponse rawReply =
+                provider.generateReply(req, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        // Verify wire payload: system prompt scoped to Ember (zero Aria/Lyra crossover), bounded planning_context JSON,
+        // explicit null for counted_accessible & unknown carried count.
+        String sentRaw = lastRequestBody.get();
+        assertTrue(sentRaw.getBytes(StandardCharsets.UTF_8).length <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES);
+        JsonObject sent = JsonParser.parseString(sentRaw).getAsJsonObject();
+        String systemPrompt = sent.getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString();
+        assertTrue(systemPrompt.contains("Ember"));
+        assertFalse(systemPrompt.contains("Aria"), "Ember planning prompt must not leak Aria");
+        assertFalse(systemPrompt.contains("Lyra"), "Ember planning prompt must not leak Lyra");
+
+        JsonObject ctx = JsonParser.parseString(
+                        sent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+        assertTrue(ctx.has("planning_context"));
+        JsonObject pc = ctx.getAsJsonObject("planning_context");
+        assertTrue(pc.toString().getBytes(StandardCharsets.UTF_8).length <= PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES);
+        assertEquals("ember", pc.get("companion_id").getAsString());
+        assertEquals("propose_only", pc.get("goal_action").getAsString());
+        assertEquals(2, pc.getAsJsonArray("proposed_routes").size());
+        JsonObject acctRow = pc.getAsJsonArray("inventory_accounting").get(0).getAsJsonObject();
+        assertTrue(acctRow.get("counted_accessible").isJsonNull(), "No open container must keep counted_accessible null");
+        assertEquals(4, acctRow.get("counted_historical").getAsInt());
+
+        // Provider parsed structured fields, preserved real usage & inferenceRequests == 1.
+        assertEquals("Ember", rawReply.speaker);
+        assertEquals("NONE", rawReply.action.type);
+        assertNotNull(rawReply.usage);
+        assertEquals(1, rawReply.usage.inferenceRequests);
+        assertTrue(rawReply.usage.providerReported);
+        assertEquals(310, rawReply.usage.promptTokens);
+        assertEquals(88, rawReply.usage.completionTokens);
+        assertEquals(398, rawReply.usage.totalTokens);
+        assertNotNull(rawReply.planningResult);
+
+        // Post-LLM verifier strips ev-fake-future, keeps verified ev-carried-01 and reordered routes!
+        PlanningOutputVerifier.verify(req, rawReply);
+        assertEquals(List.of("ev-carried-01"), rawReply.planningResult.citedEvidenceIds());
+        assertEquals("route-survival", rawReply.planningResult.proposedRoutes().get(0).routeId());
+        assertEquals(1, rawReply.planningResult.proposedRoutes().get(0).displayOrdinal());
+        assertEquals("先打开背包核对当前铁锭与食物数量", rawReply.planningResult.immediateVerifiableStep());
+        assertTrue(rawReply.planningResult.guardNotes().stream()
+                .anyMatch(n -> n.contains("stripped_invalid_citation:ev-fake-future")));
+    }
+
+    @Test
+    void boundsOversizedPlanningContextWithin12KBPlanningBudgetAnd64KBRequestCap() throws Exception {
+        CloudProviderConfig config = configWith(baseUrl(), "gpt-4.1-mini", 5_000);
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-j4-budget-key-001", baseUrl());
+        OpenAiCompatibleCloudProvider provider = createProvider(new AtomicReference<>(config), store);
+
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "model": "gpt-4.1-mini",
+                  "choices": [{
+                    "index": 0,
+                    "message": { "role": "assistant", "content": "{\\"dialogue\\":\\"先从耗时短的路线开始。\\",\\"overhead_bubble\\":\\"优先短耗时路线\\"}" }
+                  }]
+                }
+                """));
+
+        PlanningTurnBundle hugePlanning = buildSamplePlanningBundle("aria", true);
+        NativeTurnRequest req = turnRequest("req-j4-cap-1", "我现在能做什么？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(hugePlanning);
+
+        AriaProtocolModels.CompanionReplyResponse reply =
+                provider.generateReply(req, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        byte[] rawBytes = lastRequestBody.get().getBytes(StandardCharsets.UTF_8);
+        assertTrue(rawBytes.length <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES);
+        JsonObject sent = JsonParser.parseString(lastRequestBody.get()).getAsJsonObject();
+        JsonObject ctx = JsonParser.parseString(
+                        sent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+        JsonObject pc = ctx.getAsJsonObject("planning_context");
+        int planningBytes = pc.toString().getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                planningBytes <= PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
+                "planning_context exceeded 12KB budget: " + planningBytes);
+        assertTrue(pc.has("budget_trimmed") && pc.get("budget_trimmed").getAsBoolean());
+
+        // Missing usage stays providerReported=false with null tokens and inferenceRequests=1.
+        assertNotNull(reply.usage);
+        assertEquals(1, reply.usage.inferenceRequests);
+        assertFalse(reply.usage.providerReported);
+        assertNull(reply.usage.promptTokens);
+        assertNull(reply.usage.totalTokens);
+    }
+
+    @Test
+    void handlesPlainJsonPlainTextAndMalformedJsonGracefullyOnPlanningTurns() throws Exception {
+        CloudProviderConfig config = configWith(baseUrl(), "gpt-4.1-mini", 5_000);
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-j4-fallback-001", baseUrl());
+        OpenAiCompatibleCloudProvider provider = createProvider(new AtomicReference<>(config), store);
+        PlanningTurnBundle planning = buildSamplePlanningBundle("aria", false);
+
+        // 1) Plain text response -> accepted cleanly & keeps Java-verified citations.
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "model": "gpt-4.1-mini",
+                  "choices": [{
+                    "message": { "role": "assistant", "content": "建议先补齐护甲，再准备冲压机动力。" }
+                  }]
+                }
+                """));
+        NativeTurnRequest reqPlain = turnRequest("req-j4-plain", "我现在能做什么？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(planning);
+        AriaProtocolModels.CompanionReplyResponse plainReply =
+                provider.generateReply(reqPlain, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+        PlanningOutputVerifier.verify(reqPlain, plainReply);
+        assertEquals("建议先补齐护甲，再准备冲压机动力。", plainReply.dialogue);
+        assertEquals(List.of("ev-carried-01"), plainReply.planningResult.citedEvidenceIds());
+        assertEquals(1, plainReply.usage.inferenceRequests);
+
+        // 2) Truncated malformed JSON -> PlanningOutputVerifier falls back cleanly to groundedReplyZh!
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "model": "gpt-4.1-mini",
+                  "choices": [{
+                    "message": { "role": "assistant", "content": "{\\"dialogue\\":\\"半截截断的回复" }
+                  }]
+                }
+                """));
+        NativeTurnRequest reqBroken = turnRequest("req-j4-broken", "我现在能做什么？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(planning);
+        AriaProtocolModels.CompanionReplyResponse brokenReply =
+                provider.generateReply(reqBroken, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+        PlanningOutputVerifier.verify(reqBroken, brokenReply);
+        assertEquals(planning.groundedReplyZh(), brokenReply.dialogue);
+        assertEquals(planning.groundedBubbleZh(), brokenReply.overheadBubble);
+        assertEquals(List.of("ev-carried-01"), brokenReply.planningResult.citedEvidenceIds());
+        assertEquals("NONE", brokenReply.action.type);
+    }
+
+    @Test
+    void parsesToolRequestsAndProposedAiRoutesAndSerializesExternalDocsAndTeamBContext() throws Exception {
+        CloudProviderConfig config = configWith(baseUrl(), "gpt-4.1-mini", 5_000);
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-ai-plan-key-001", baseUrl());
+        OpenAiCompatibleCloudProvider provider = createProvider(new AtomicReference<>(config), store);
+
+        // 1) Tool-only round (dialogue intentionally omitted) -> parsed into requestedPlanningTools
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "model": "gpt-4.1-mini",
+                  "choices": [{
+                    "index": 0,
+                    "message": {
+                      "role": "assistant",
+                      "content": "{\\"tool_requests\\":[{\\"call_id\\":\\"c1\\",\\"tool_name\\":\\"lookup_mod_documentation\\",\\"arguments\\":{\\"query\\":\\"starlight_shard\\"},\\"reason\\":\\"inspect magic shard\\"}]}"
+                    }
+                  }]
+                }
+                """));
+
+        ExternalDocumentEvidence doc = new ExternalDocumentEvidence(
+                "ext-doc-1",
+                "Mystic Arcana Docs",
+                "https://docs.example.test/mysticarcana",
+                "Starlight Shard",
+                "mysticarcana",
+                "1.0.0",
+                "1.21.1",
+                "Use at a Runic Pedestal under starlight.",
+                true,
+                false,
+                false,
+                10_000L);
+        PlanningToolResult hist = new PlanningToolResult(
+                "c0", "lookup_mod_documentation", true, true, "OK", "Found Mystic Arcana doc",
+                List.of(), List.of(doc), List.of());
+        PlanningTurnBundle enrichedPlanning = buildSamplePlanningBundle("aria", false)
+                .withToolRoundResults(List.of(), List.of(doc), List.of(hist), 1, 1, List.of());
+
+        PerceivedObjectSnapshot perceived = new PerceivedObjectSnapshot(
+                PerceivedObjectKind.ITEM,
+                "mysticarcana:starlight_shard",
+                "mysticarcana",
+                "Starlight Shard",
+                "item.mysticarcana.starlight_shard",
+                new ModOwnershipResolution(
+                        "mysticarcana",
+                        "Mystic Arcana",
+                        "1.0.0",
+                        "1.21.1",
+                        "neoforge",
+                        List.of("https://docs.example.test/mysticarcana"),
+                        OwnershipConfidence.CONFIRMED,
+                        List.of("mysticarcana"),
+                        "matched_installed_mod"),
+                List.of("c:arcane_crystals"),
+                1,
+                0,
+                0,
+                List.of(),
+                Map.of(),
+                "",
+                "",
+                null,
+                null,
+                "",
+                EvidenceStatus.VERIFIED_CURRENT,
+                1,
+                List.of());
+        ExplorationObservation obs = new ExplorationObservation(
+                ExplorationObservation.ObservationKind.STRUCTURE_OBSERVED,
+                "mysticarcana:starlight_ruin",
+                "Starlight Ruin",
+                "mysticarcana",
+                "minecraft:overworld",
+                "minecraft:plains",
+                ExplorationObservation.EncounterState.COMPLETED_UNKNOWN,
+                VisibilityLevel.PUBLIC,
+                10_000L,
+                10_000L,
+                1,
+                "public_exploration");
+        ExternalKnowledgeLookupDescriptor desc =
+                ExternalKnowledgeLookupDescriptor.fromPerceivedObject(perceived, "magic_progression");
+        KnowledgeEvidenceBundle teamBKb = new KnowledgeEvidenceBundle(
+                "GENERAL_MODPACK",
+                "mysticarcana:starlight_shard",
+                DataFreshness.verifiedCurrent(10_000L, "live"),
+                CompletenessInfo.complete(1),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                false,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(perceived),
+                List.of(desc),
+                List.of(obs));
+
+        NativeTurnRequest req1 = turnRequest("req-ai-tool-1", "我现在该干什么？", ITEM_BRASS_HAND, false)
+                .withKnowledgeEvidence(teamBKb)
+                .withPlanningContext(enrichedPlanning);
+
+        AriaProtocolModels.CompanionReplyResponse toolReply =
+                provider.generateReply(req1, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        assertNotNull(toolReply.requestedPlanningTools);
+        assertEquals(1, toolReply.requestedPlanningTools.size());
+        assertEquals("lookup_mod_documentation", toolReply.requestedPlanningTools.get(0).toolName());
+        assertEquals("starlight_shard", toolReply.requestedPlanningTools.get(0).arguments().get("query"));
+
+        // Verify serialized outgoing payload includes external_documents, tool_history, and Team B structured arrays
+        JsonObject sent = JsonParser.parseString(lastRequestBody.get()).getAsJsonObject();
+        JsonObject ctx = JsonParser.parseString(
+                        sent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+        JsonObject pc = ctx.getAsJsonObject("planning_context");
+        assertTrue(pc.get("open_ended_planning").getAsBoolean());
+        assertEquals(1, pc.get("planning_rounds_executed").getAsInt());
+        assertEquals(1, pc.get("external_retrievals_executed").getAsInt());
+        assertTrue(pc.has("external_documents") && pc.getAsJsonArray("external_documents").size() == 1);
+        assertTrue(pc.getAsJsonArray("external_documents").get(0).getAsJsonObject().get("untrusted").getAsBoolean());
+        assertTrue(pc.has("tool_history") && pc.getAsJsonArray("tool_history").size() == 1);
+
+        JsonObject kb = ctx.getAsJsonObject("knowledge_evidence");
+        assertTrue(kb.has("perceived_objects") && kb.getAsJsonArray("perceived_objects").size() == 1);
+        assertTrue(kb.has("exploration_observations") && kb.getAsJsonArray("exploration_observations").size() == 1);
+        assertTrue(kb.has("external_lookup_descriptors") && kb.getAsJsonArray("external_lookup_descriptors").size() == 1);
+
+        // 2) Final round with open-ended proposed_routes[] -> parsed into proposedAiRoutes
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "model": "gpt-4.1-mini",
+                  "choices": [{
+                    "index": 0,
+                    "message": {
+                      "role": "assistant",
+                      "content": "{\\"dialogue\\":\\"可以先调查星光碎片并重访你观察到的遗迹。\\",\\"overhead_bubble\\":\\"调查星光遗迹\\",\\"proposed_routes\\":[{\\"route_id\\":\\"ai_magic_starlight\\",\\"title\\":\\"调查星光碎片与遗迹祭坛\\",\\"objective_kind\\":\\"magic\\",\\"why_worth_it\\":\\"入门陌生魔法模组\\",\\"explanation\\":\\"结合观察到的遗迹和文档说明尝试基础共鸣\\",\\"immediate_verifiable_step\\":\\"回到已观察到的星光遗迹确认基座结构\\",\\"local_evidence_refs\\":[\\"ev-carried-01\\"],\\"external_evidence_refs\\":[\\"ext-doc-1\\"],\\"confirmed_available_resources\\":[\\"mysticarcana:starlight_shard x1\\"],\\"unknown_prerequisites\\":[\\"尚未确认遗迹内是否有符文基座\\"],\\"estimated_effort\\":\\"低\\"}]}"
+                    }
+                  }]
+                }
+                """));
+
+        NativeTurnRequest req2 = turnRequest("req-ai-prop-2", "我现在该干什么？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(enrichedPlanning);
+        AriaProtocolModels.CompanionReplyResponse propReply =
+                provider.generateReply(req2, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        assertNotNull(propReply.proposedAiRoutes);
+        assertEquals(1, propReply.proposedAiRoutes.size());
+        assertEquals("ai_magic_starlight", propReply.proposedAiRoutes.get(0).routeId());
+        assertEquals("magic", propReply.proposedAiRoutes.get(0).objectiveKind());
+        assertEquals(List.of("ext-doc-1"), propReply.proposedAiRoutes.get(0).externalEvidenceRefs());
+        assertEquals(List.of("尚未确认遗迹内是否有符文基座"), propReply.proposedAiRoutes.get(0).unknownPrerequisites());
+    }
+
+    @Test
+    void planningSystemPromptMatchesToolRegistryForExternalAvailabilityAndRespectsByteBudgets() throws Exception {
+        CloudProviderConfig config = configWith(baseUrl(), "gpt-4.1-mini", 5_000);
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-tool-avail-key-001", baseUrl());
+        OpenAiCompatibleCloudProvider provider = createProvider(new AtomicReference<>(config), store);
+
+        activeHandler.set((exchange, body) -> sendJson(exchange, 200, """
+                {
+                  "model": "gpt-4.1-mini",
+                  "choices": [{
+                    "index": 0,
+                    "message": { "role": "assistant", "content": "{\\"dialogue\\":\\"已按当前可用工具规划。\\",\\"overhead_bubble\\":\\"已核查工具\\"}" }
+                  }]
+                }
+                """));
+
+        // 1) externalRetrievalAvailable == false (default from legacy constructor & explicit false)
+        PlanningTurnBundle localOnlyPlanning = buildSamplePlanningBundle("aria", false);
+        assertFalse(localOnlyPlanning.externalRetrievalAvailable());
+        NativeTurnRequest localOnlyReq = turnRequest("req-tools-local-only", "我现在该干什么？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(localOnlyPlanning);
+        provider.generateReply(localOnlyReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        String localSentRaw = lastRequestBody.get();
+        int localTotalBytes = localSentRaw.getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                localTotalBytes > 0 && localTotalBytes <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES,
+                "Local-only HTTP payload exceeded 64KB cap: " + localTotalBytes);
+
+        JsonObject localSent = JsonParser.parseString(localSentRaw).getAsJsonObject();
+        String localSystemPrompt = localSent.getAsJsonArray("messages").get(0).getAsJsonObject()
+                .get("content").getAsString();
+        List<String> expectedLocalTools = PlanningToolRegistry.availableToolNames(false);
+        assertEquals(8, expectedLocalTools.size());
+        for (String localTool : List.of(
+                "inspect_target",
+                "inspect_held_item",
+                "identify_mod",
+                "query_inventory",
+                "query_recipe",
+                "query_item_uses",
+                "query_observations",
+                "find_cross_mod_links")) {
+            assertTrue(expectedLocalTools.contains(localTool));
+            assertTrue(
+                    localSystemPrompt.contains(localTool),
+                    "Local-only planning system prompt must advertise local tool: " + localTool);
+        }
+        assertTrue(
+                localSystemPrompt.contains("当前外部文档检索服务未连接")
+                        && localSystemPrompt.contains("External documentation retrieval is currently disconnected"),
+                "Local-only planning system prompt must explicitly state external retrieval is unavailable");
+        for (String externalTool : List.of(
+                "lookup_mod_documentation",
+                "search_gameplay_knowledge",
+                "retrieve_public_guide")) {
+            assertFalse(
+                    localSystemPrompt.contains(externalTool),
+                    "Local-only planning system prompt must NEVER mention unavailable external tool: " + externalTool);
+        }
+
+        JsonObject localUserCtx = JsonParser.parseString(
+                        localSent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+        int localPlanningBytes = localUserCtx.getAsJsonObject("planning_context")
+                .toString().getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                localPlanningBytes <= PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
+                "Local-only planning_context exceeded 12KB budget: " + localPlanningBytes);
+
+        // 2) externalRetrievalAvailable == true -> advertises all 11 tools matching PlanningToolRegistry
+        PlanningTurnBundle fullToolsPlanning = buildSamplePlanningBundle("aria", false)
+                .withExternalRetrievalAvailable(true);
+        assertTrue(fullToolsPlanning.externalRetrievalAvailable());
+        NativeTurnRequest fullToolsReq = turnRequest("req-tools-full", "我现在该干什么？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(fullToolsPlanning);
+        provider.generateReply(fullToolsReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        String fullSentRaw = lastRequestBody.get();
+        int fullTotalBytes = fullSentRaw.getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                fullTotalBytes > 0 && fullTotalBytes <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES,
+                "Full-tools HTTP payload exceeded 64KB cap: " + fullTotalBytes);
+
+        JsonObject fullSent = JsonParser.parseString(fullSentRaw).getAsJsonObject();
+        String fullSystemPrompt = fullSent.getAsJsonArray("messages").get(0).getAsJsonObject()
+                .get("content").getAsString();
+        List<String> expectedAllTools = PlanningToolRegistry.availableToolNames(true);
+        assertEquals(11, expectedAllTools.size());
+        for (String toolName : expectedAllTools) {
+            assertTrue(
+                    fullSystemPrompt.contains(toolName),
+                    "External-available planning system prompt must advertise tool: " + toolName);
+        }
+        assertTrue(fullSystemPrompt.contains(PlanningToolRegistry.buildCompactPromptSchema(true)));
+        assertFalse(fullSystemPrompt.contains("当前外部文档检索服务未连接"));
+        assertFalse(fullSystemPrompt.contains("External documentation retrieval is currently disconnected"));
+
+        JsonObject fullUserCtx = JsonParser.parseString(
+                        fullSent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+        int fullPlanningBytes = fullUserCtx.getAsJsonObject("planning_context")
+                .toString().getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                fullPlanningBytes <= PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
+                "Full-tools planning_context exceeded 12KB budget: " + fullPlanningBytes);
+
+        // 3) Worst-case oversized bundle + externalRetrievalAvailable == true still obeys both 12KB and 64KB caps
+        PlanningTurnBundle oversizedFull = buildSamplePlanningBundle("aria", true)
+                .withExternalRetrievalAvailable(true);
+        NativeTurnRequest oversizedReq = turnRequest("req-tools-oversized-full", "我现在能做什么？", ITEM_BRASS_HAND, false)
+                .withPlanningContext(oversizedFull);
+        provider.generateReply(oversizedReq, CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+
+        String oversizedSentRaw = lastRequestBody.get();
+        int oversizedTotalBytes = oversizedSentRaw.getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                oversizedTotalBytes <= OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES,
+                "Oversized full-tools HTTP payload exceeded 64KB cap: " + oversizedTotalBytes);
+        JsonObject oversizedSent = JsonParser.parseString(oversizedSentRaw).getAsJsonObject();
+        JsonObject oversizedUserCtx = JsonParser.parseString(
+                        oversizedSent.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
+                .getAsJsonObject();
+        int oversizedPlanningBytes = oversizedUserCtx.getAsJsonObject("planning_context")
+                .toString().getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(
+                oversizedPlanningBytes <= PlanningQueryBudget.DEFAULT_MAX_CONTEXT_BYTES,
+                "Oversized full-tools planning_context exceeded 12KB budget: " + oversizedPlanningBytes);
+    }
+
+    private static PlanningTurnBundle buildSamplePlanningBundle(String companionId, boolean oversized) {
+        List<PlanningEvidenceItem> evs = new ArrayList<>();
+        evs.add(new PlanningEvidenceItem(
+                "ev-carried-01",
+                "carried_inventory",
+                EvidenceStatus.VERIFIED_CURRENT,
+                10_000L,
+                0L,
+                "inventory_awareness",
+                "背包铁锭 6 个，冲压机 1 台",
+                false,
+                "",
+                Map.of("huge_blob", oversized ? "X".repeat(8_000) : "small")));
+        if (oversized) {
+            for (int i = 2; i <= 24; i++) {
+                evs.add(new PlanningEvidenceItem(
+                        "ev-extra-" + i,
+                        "recipe_record",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        10_000L,
+                        0L,
+                        "recipe_manager",
+                        "冗长配方摘要_".repeat(30) + i,
+                        false,
+                        "",
+                        Map.of("dump", "Y".repeat(500))));
+            }
+        }
+
+        List<InventoryAccountingRow> rows = new ArrayList<>();
+        rows.add(new InventoryAccountingRow(
+                "minecraft:iron_ingot", "plain", 6, null, 4, true, List.of("historical_chest_unreopened")));
+        if (oversized) {
+            for (int i = 0; i < 30; i++) {
+                rows.add(new InventoryAccountingRow(
+                        "mod:long_item_name_" + i,
+                        "sig_" + "z".repeat(40) + i,
+                        null,
+                        null,
+                        12,
+                        true,
+                        List.of("chunk_unloaded_" + i)));
+            }
+        }
+
+        PlannedRouteCandidate r1 = new PlannedRouteCandidate(
+                "route-press",
+                1,
+                "准备机械冲压机",
+                "automation",
+                oversized ? "日常收益说明_".repeat(30) : "压板更省铁",
+                oversized ? "投入与风险说明_".repeat(25) : "需要先搭建动力源",
+                List.of("create:mechanical_press"),
+                List.of("已持有冲压机本体"),
+                List.of("尚未摆放且未验证动力"),
+                "先确认水车摆放位置",
+                RouteFeasibilityState.machinePartial(
+                        true,
+                        RecipeSupportLevel.PARTIAL,
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        EvidenceStatus.UNKNOWN,
+                        EvidenceStatus.UNKNOWN,
+                        true,
+                        false),
+                List.of("ev-carried-01"),
+                25,
+                false,
+                oversized ? "教学拆解_".repeat(40) : "");
+        PlannedRouteCandidate r2 = new PlannedRouteCandidate(
+                "route-survival",
+                2,
+                "优先补齐护甲与补给",
+                "survival",
+                oversized ? "生存收益说明_".repeat(30) : "提高下矿容错",
+                oversized ? "低投入说明_".repeat(25) : "低投入，立即可做",
+                List.of("minecraft:iron_chestplate"),
+                List.of("已跳过挖铁"),
+                List.of("再核对一下工作台"),
+                "打开背包核对铁锭与食物",
+                RouteFeasibilityState.craftableVerified(false),
+                List.of("ev-carried-01"),
+                10,
+                true,
+                "");
+
+        List<PersistedGoalRecord> goals = new ArrayList<>();
+        if (oversized) {
+            for (int i = 0; i < 6; i++) {
+                goals.add(new PersistedGoalRecord(
+                        "goal-" + i,
+                        "route-" + i,
+                        "历史目标_" + i,
+                        PlanningGoalStatus.PAUSED,
+                        true,
+                        "原因_".repeat(25),
+                        List.of("ev-carried-01"),
+                        List.of(),
+                        List.of("缺口_".repeat(15)),
+                        "下一步_".repeat(15),
+                        "暂停原因",
+                        1_000L,
+                        2_000L));
+            }
+        }
+
+        return new PlanningTurnBundle(
+                true,
+                companionId,
+                "OPEN_LOOT_PLANNING",
+                PlanningGoalAction.PROPOSE_ONLY,
+                null,
+                false,
+                evs,
+                List.of("ev-carried-01"),
+                rows,
+                List.of(r1, r2),
+                goals,
+                new PlayerPreferenceProfile(
+                        companionId,
+                        30,
+                        List.of("不想先建大型工厂"),
+                        List.of(new PlayerPreferenceProfile.RejectedSuggestionRecord(
+                                "大型自动化厂房", "今天只有半小时", "route-big-factory", 5_000L)),
+                        List.of(new PlayerPreferenceProfile.FamiliarityEntry("redstone", "familiar", "player_stated")),
+                        PlayerPreferenceProfile.PROVENANCE_PLAYER_STATED),
+                "先打开背包核对当前铁锭数量",
+                List.of("historical_chest_unreopened"),
+                "建议先补齐护甲与补给，再决定是否搭建机械冲压机动力。",
+                "有 2 条候选方向",
+                PlanningQueryBudget.empty(),
+                1,
+                List.of(),
+                null);
     }
 
     private static NativeTurnRequest turnRequest(

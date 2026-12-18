@@ -370,4 +370,277 @@ class ProtocolContractTest {
         assertEquals("", legacy.serializerId());
         assertEquals(RecipeProcessMetadata.NONE, legacy.processMetadata());
     }
+
+    @Test
+    void validatesFrozenJ4PlanningContractsAndSixStateInvariants() {
+        // 1. Six-state feasibility guard: PARTIAL or unplaced/unpowered machine NEVER becomes VERIFIED_CURRENT ready.
+        RouteFeasibilityState attemptedOverclaim = new RouteFeasibilityState(
+                true,
+                RecipeSupportLevel.PARTIAL,
+                EvidenceStatus.VERIFIED_CURRENT,
+                EvidenceStatus.VERIFIED_CURRENT,
+                EvidenceStatus.UNKNOWN,
+                EvidenceStatus.UNKNOWN,
+                EvidenceStatus.VERIFIED_CURRENT,
+                true,
+                true,
+                true);
+        assertNotEquals(EvidenceStatus.VERIFIED_CURRENT, attemptedOverclaim.readyToRunNowStatus());
+        assertTrue(attemptedOverclaim.consumableBypassOnlyOnce());
+
+        // 2. Non-persisting GoalAction enforces persistedGoalId == null.
+        PlanningTurnBundle proposeOnly = new PlanningTurnBundle(
+                true,
+                "ember",
+                "OPEN_LOOT_PLANNING",
+                PlanningGoalAction.PROPOSE_ONLY,
+                "should-be-cleared",
+                false,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                PlayerPreferenceProfile.empty("ember"),
+                "先开箱核对铁锭数量",
+                List.of(),
+                "建议先看两条路线",
+                "有两条候选路线",
+                PlanningQueryBudget.empty(),
+                1,
+                List.of(),
+                null);
+        assertNull(proposeOnly.persistedGoalId());
+        assertEquals("ember", proposeOnly.companionId());
+        assertEquals(List.of("aria", "lyra"), PlanningCompanionId.EMBER.otherCompanionIds());
+
+        // 3. InventoryAccountingRow keeps countedAccessible null when no verified container is open.
+        AggregatedItemCount count = new AggregatedItemCount(
+                "minecraft:iron_ingot", "铁锭", "plain", false, 4, 0, 5, false, List.of(), 1_000L);
+        InventoryAccountingRow row = InventoryAccountingRow.fromAggregatedCount(count, false);
+        assertEquals(4, row.countedCarried());
+        assertNull(row.countedAccessible());
+        assertEquals(5, row.countedHistorical());
+
+        // 4. NativeTurnRequest backward-compat + additive withPlanningContext.
+        SessionContext session = new SessionContext("s-j4", "save-j4", "player-j4");
+        NativeTurnRequest req = NativeTurnRequest.fromCapture(
+                        "req-j4-1",
+                        session,
+                        "刷完地牢后，我现在能干嘛？",
+                        false,
+                        MainHandCaptureResult.of(HeldItemSnapshot.emptyHand(), "minecraft:overworld", 1_000L))
+                .withPlanningContext(proposeOnly);
+        assertNotNull(req.planningContext());
+        assertTrue(req.planningContext().planningActive());
+    }
+
+    @Test
+    void aiDrivenPlanningContractsEnforceUntrustedDocsOriginAndLoopBounds() {
+        ExternalDocumentEvidence doc = new ExternalDocumentEvidence(
+                "ext-doc-1",
+                "ModWiki",
+                "file:///etc/passwd",
+                "Astral Obelisk",
+                "StarMagic",
+                "1.2.0",
+                "1.21.1",
+                "Place the crystal near an altar.",
+                false,
+                false,
+                false,
+                100L);
+        assertTrue(doc.untrusted(), "External documents must unconditionally remain untrusted");
+        assertEquals("", doc.sourceUrl(), "Non-HTTP(S) URLs must be stripped");
+        assertEquals("starmagic", doc.modId());
+
+        ExternalKnowledgeRetrievalPort.RetrievalResponse unavail = ExternalKnowledgeRetrievalPort.UNAVAILABLE.retrieve(
+                new ExternalKnowledgeRetrievalPort.RetrievalRequest(
+                        ExternalKnowledgeRetrievalPort.OperationKind.LOOKUP_MOD_DOCUMENTATION,
+                        "starmagic:lunar_crystal",
+                        null,
+                        "1.2.0",
+                        "1.21.1",
+                        2),
+                CancellationToken.NONE);
+        assertFalse(ExternalKnowledgeRetrievalPort.UNAVAILABLE.isAvailable());
+        assertEquals(ExternalKnowledgeRetrievalPort.RetrievalStatus.UNAVAILABLE, unavail.status());
+        assertTrue(unavail.documents().isEmpty());
+
+        PlanningToolExecutorPort.PlanningLoopConfig defaults = PlanningToolExecutorPort.PlanningLoopConfig.defaults();
+        assertEquals(3, defaults.maxModelRounds());
+        assertEquals(6, defaults.maxToolCalls());
+        assertEquals(2, defaults.maxExternalRetrievals());
+
+        PlannedRouteCandidate legacy = new PlannedRouteCandidate(
+                "legacy-route",
+                1,
+                "Legacy",
+                "explore",
+                "Benefit",
+                "Low risk",
+                List.of(),
+                List.of(),
+                List.of(),
+                "Check compass",
+                RouteFeasibilityState.equipOrExploreVerified(),
+                List.of("ev-1"),
+                5,
+                true,
+                "");
+        assertEquals(RouteOrigin.DETERMINISTIC_JAVA, legacy.routeOrigin());
+        assertEquals("explore", legacy.objectiveKind());
+
+        AiRouteProposal novel = new AiRouteProposal(
+                "Investigate Starlight Ruin!",
+                "探索星光遗迹并测试月光水晶",
+                "magic",
+                RouteOrigin.AI_COMBINED,
+                "利用刚捡到的月光水晶探索先前路过的遗迹",
+                "带上火把与月光水晶返回先前发现的遗迹入口观察反应",
+                List.of("ev-obs-ruin"),
+                List.of("ext-doc-1"),
+                List.of("starmagic:lunar_crystal"),
+                List.of(),
+                List.of("遗迹内部结构与激活条件尚未实地确认"),
+                List.of("基础防身装备"),
+                List.of(),
+                List.of(),
+                List.of("starmagic:starlight_ruin"),
+                "conditional",
+                15);
+        assertEquals("investigate-starlight-ruin", novel.routeId());
+        assertTrue(novel.proposedOrigin().isAiGenerated());
+    }
+
+    @Test
+    void planningTurnBundleDefaultsAndPreservesExternalRetrievalAvailableAcrossRoundAndOutcomeTransitions() {
+        // Legacy 20-arg constructor, 26-arg constructor, and passthrough default externalRetrievalAvailable to false.
+        assertFalse(PlanningTurnBundle.passthrough("aria").externalRetrievalAvailable());
+
+        PlanningTurnBundle legacy20 = new PlanningTurnBundle(
+                true,
+                "aria",
+                "OPEN_ADVENTURE_PLANNING",
+                PlanningGoalAction.PROPOSE_ONLY,
+                null,
+                false,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                PlayerPreferenceProfile.empty("aria"),
+                "先查看当前手头物品",
+                List.of(),
+                "建议先确认材料。",
+                "确认材料",
+                PlanningQueryBudget.empty(),
+                1,
+                List.of(),
+                null);
+        assertFalse(legacy20.externalRetrievalAvailable());
+
+        PlanningTurnBundle legacy26 = new PlanningTurnBundle(
+                true,
+                "aria",
+                "OPEN_ADVENTURE_PLANNING",
+                PlanningGoalAction.PROPOSE_ONLY,
+                null,
+                false,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                PlayerPreferenceProfile.empty("aria"),
+                "先查看当前手头物品",
+                List.of(),
+                "建议先确认材料。",
+                "确认材料",
+                PlanningQueryBudget.empty(),
+                1,
+                List.of(),
+                null,
+                List.of(),
+                List.of(),
+                0,
+                0,
+                false,
+                false);
+        assertFalse(legacy26.externalRetrievalAvailable());
+
+        // Fluent toggle preserves all other fields and updates externalRetrievalAvailable cleanly.
+        PlanningTurnBundle externalOn = legacy20.withExternalRetrievalAvailable(true);
+        assertTrue(externalOn.externalRetrievalAvailable());
+        assertEquals("aria", externalOn.companionId());
+        assertEquals("OPEN_ADVENTURE_PLANNING", externalOn.planningIntent());
+        assertFalse(externalOn.withExternalRetrievalAvailable(false).externalRetrievalAvailable());
+
+        // withToolRoundResults(...) MUST preserve externalRetrievalAvailable == true across tool rounds.
+        ExternalDocumentEvidence doc = new ExternalDocumentEvidence(
+                "ext-doc-preserve-1",
+                "ModWiki",
+                "https://docs.example.test/mod/guide",
+                "Guide",
+                "starmagic",
+                "1.0.0",
+                "1.21.1",
+                "Place crystal at night.",
+                true,
+                false,
+                false,
+                1000L);
+        PlanningToolResult toolRes = new PlanningToolResult(
+                "call-1", "lookup_mod_documentation", true, true, "OK", "Found guide",
+                List.of(), List.of(doc), List.of());
+        PlanningTurnBundle afterRound = externalOn.withToolRoundResults(
+                List.of(), List.of(doc), List.of(toolRes), 1, 1, List.of("round_1_ok"));
+        assertTrue(afterRound.externalRetrievalAvailable(),
+                "withToolRoundResults must preserve externalRetrievalAvailable=true");
+        assertEquals(1, afterRound.planningRoundsExecuted());
+        assertEquals(1, afterRound.externalRetrievalsExecuted());
+        assertEquals(1, afterRound.externalDocuments().size());
+        assertEquals(1, afterRound.toolHistory().size());
+
+        PlanningTurnBundle afterRoundFalse = legacy20.withToolRoundResults(
+                List.of(), List.of(), List.of(), 1, 0, List.of());
+        assertFalse(afterRoundFalse.externalRetrievalAvailable(),
+                "withToolRoundResults must preserve externalRetrievalAvailable=false");
+
+        // Both withVerifiedOutcome(...) overloads (8-arg and 12-arg) MUST preserve externalRetrievalAvailable.
+        PlanningTurnBundle verified8 = afterRound.withVerifiedOutcome(
+                List.of(),
+                List.of(),
+                "已结合工具结果完成规划。",
+                "规划已更新",
+                "前往遗迹确认结构",
+                List.of("遗迹内部结构未知"),
+                2,
+                List.of("verified_8"));
+        assertTrue(verified8.externalRetrievalAvailable(),
+                "8-arg withVerifiedOutcome must preserve externalRetrievalAvailable=true");
+
+        PlanningTurnBundle verified12 = afterRound.withVerifiedOutcome(
+                List.of(),
+                List.of(),
+                "已结合工具结果完成规划。",
+                "规划已更新",
+                "前往遗迹确认结构",
+                List.of("遗迹内部结构未知"),
+                2,
+                List.of("verified_12"),
+                2,
+                1,
+                true,
+                false);
+        assertTrue(verified12.externalRetrievalAvailable(),
+                "12-arg withVerifiedOutcome must preserve externalRetrievalAvailable=true");
+        assertTrue(verified12.aiDrivenRoutesAdmitted());
+
+        PlanningTurnBundle verifiedFalse12 = legacy20.withVerifiedOutcome(
+                List.of(), List.of(), "ok", "ok", "step", List.of(), 1, List.of(), 1, 0, false, false);
+        assertFalse(verifiedFalse12.externalRetrievalAvailable(),
+                "withVerifiedOutcome must preserve externalRetrievalAvailable=false");
+    }
 }

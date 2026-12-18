@@ -5,11 +5,10 @@ import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.AriaHttpClient;
 import com.aria.companion.inventory.SaveScopedExplorationService;
 import com.aria.companion.inventory.SaveScopedInventoryService;
-import com.aria.companion.protocol.ExplorationObservationPort;
-import com.aria.companion.protocol.ExternalKnowledgeLookupPort;
-import com.aria.companion.protocol.InstalledModMetadata;
-import com.aria.companion.protocol.ModOwnershipResolution;
-import com.aria.companion.tools.DefaultExternalKnowledgeLookupService;
+import com.aria.companion.memory.FilePlanningMemoryStore;
+import com.aria.companion.planning.AdventurePlanningService;
+import com.aria.companion.planning.tools.DefaultPlanningToolExecutor;
+import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CloudProviderConfig;
@@ -17,18 +16,27 @@ import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.CredentialStorageMode;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
+import com.aria.companion.protocol.ExplorationObservationPort;
+import com.aria.companion.protocol.ExternalKnowledgeLookupPort;
+import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort;
 import com.aria.companion.protocol.InformationVisibilityPolicy;
 import com.aria.companion.protocol.IngredientAlternative;
+import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.InventoryEvidenceSnapshot;
+import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.PlanningToolExecutorPort;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeRecord;
+import com.aria.companion.protocol.RouteAdmissionValidatorPort;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnEvidenceProvider;
+import com.aria.companion.protocol.TurnPlanningProvider;
 import com.aria.companion.providers.CloudConfigManager;
 import com.aria.companion.runtime.JavaTurnRuntime;
+import com.aria.companion.tools.DefaultExternalKnowledgeLookupService;
 import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
 import com.aria.companion.tools.DefaultTurnEvidenceProvider;
 import com.aria.companion.tools.LocalModpackKnowledgeService;
@@ -60,6 +68,12 @@ public final class McRegistrationHooks {
     private static volatile ExternalKnowledgeLookupPort externalLookupService;
     private static volatile ExplorationObservationPort explorationService;
     private static volatile TurnEvidenceProvider turnEvidenceProvider;
+    private static volatile FilePlanningMemoryStore planningMemoryStore;
+    private static volatile ExternalKnowledgeRetrievalPort externalKnowledgeRetrievalPort =
+            ExternalKnowledgeRetrievalPort.UNAVAILABLE;
+    private static volatile PlanningToolExecutorPort planningToolExecutor;
+    private static volatile RouteAdmissionValidatorPort routeAdmissionValidator;
+    private static volatile TurnPlanningProvider turnPlanningProvider;
     private static volatile Runnable dialogueOpenHandler = () -> {};
     private static volatile BiConsumer<String, Long> clientBubbleListener = (text, durationMs) -> {};
     private static volatile DialogueUiCallback rawUiCallback;
@@ -114,6 +128,19 @@ public final class McRegistrationHooks {
      */
     public static AriaBridgeService createBridgeService(
             AriaConfig config, CloudConfigManager configManager, TurnEvidenceProvider evidenceProvider) {
+        return createBridgeService(config, configManager, evidenceProvider, TurnPlanningProvider.NONE);
+    }
+
+    /**
+     * J4 production factory wiring AriaBridgeService to live {@link CloudConfigManager},
+     * {@link TurnEvidenceProvider}, and off-thread {@link TurnPlanningProvider} (including its
+     * save/player-isolated {@code PlanningMemoryPort} write guard).
+     */
+    public static AriaBridgeService createBridgeService(
+            AriaConfig config,
+            CloudConfigManager configManager,
+            TurnEvidenceProvider evidenceProvider,
+            TurnPlanningProvider planningProvider) {
         Objects.requireNonNull(config, "config");
         Objects.requireNonNull(configManager, "configManager");
         AriaBridgeService service;
@@ -124,6 +151,9 @@ public final class McRegistrationHooks {
         }
         if (evidenceProvider != null) {
             service.setTurnEvidenceProvider(evidenceProvider);
+        }
+        if (planningProvider != null && planningProvider != TurnPlanningProvider.NONE) {
+            service.setTurnPlanningProvider(planningProvider);
         }
         return service;
     }
@@ -178,6 +208,70 @@ public final class McRegistrationHooks {
         return turnEvidenceProvider;
     }
 
+    public static synchronized FilePlanningMemoryStore getOrCreatePlanningMemoryStore() {
+        if (planningMemoryStore == null) {
+            planningMemoryStore = new FilePlanningMemoryStore(resolvePlanningMemoryDir());
+        }
+        return planningMemoryStore;
+    }
+
+    /**
+     * Replaceable Team F external knowledge retrieval SPI hook.
+     * Defaults fail-closed to {@link ExternalKnowledgeRetrievalPort#UNAVAILABLE} until Team F
+     * supplies an opt-in production implementation; never fabricates external documents.
+     */
+    public static synchronized void setExternalKnowledgeRetrievalPort(ExternalKnowledgeRetrievalPort port) {
+        externalKnowledgeRetrievalPort = port == null ? ExternalKnowledgeRetrievalPort.UNAVAILABLE : port;
+        planningToolExecutor = null;
+        if (turnPlanningProvider instanceof AdventurePlanningService service) {
+            PlanningToolExecutorPort refreshed = getOrCreatePlanningToolExecutor();
+            service.setToolExecutorPort(refreshed);
+            if (bridgeService != null) {
+                bridgeService.setTurnPlanningProvider(service);
+            }
+        }
+    }
+
+    public static synchronized PlanningToolExecutorPort getOrCreatePlanningToolExecutor() {
+        if (planningToolExecutor == null) {
+            planningToolExecutor = new DefaultPlanningToolExecutor(
+                    getOrCreateKnowledgeService(),
+                    getOrCreateInventoryService(),
+                    getOrCreateExplorationService(),
+                    getOrCreateExternalLookupService(),
+                    getOrCreateVisibilityPolicy(),
+                    externalKnowledgeRetrievalPort,
+                    PlanningToolExecutorPort.PlanningLoopConfig.defaults());
+        }
+        return planningToolExecutor;
+    }
+
+    public static synchronized RouteAdmissionValidatorPort getOrCreateRouteAdmissionValidator() {
+        if (routeAdmissionValidator == null) {
+            routeAdmissionValidator = new RouteProposalAdmissionValidator(
+                    getOrCreateKnowledgeService(),
+                    getOrCreateInventoryService(),
+                    getOrCreateExplorationService(),
+                    getOrCreateVisibilityPolicy());
+        }
+        return routeAdmissionValidator;
+    }
+
+    public static synchronized TurnPlanningProvider getOrCreateTurnPlanningProvider() {
+        if (turnPlanningProvider == null) {
+            turnPlanningProvider = new AdventurePlanningService(
+                    getOrCreateKnowledgeService(),
+                    getOrCreateInventoryService(),
+                    getOrCreateVisibilityPolicy(),
+                    getOrCreatePlanningMemoryStore(),
+                    getOrCreateExplorationService(),
+                    getOrCreateExternalLookupService(),
+                    getOrCreatePlanningToolExecutor(),
+                    getOrCreateRouteAdmissionValidator());
+        }
+        return turnPlanningProvider;
+    }
+
     public static GameEventCapture getEventCapture() {
         return eventCapture;
     }
@@ -204,12 +298,27 @@ public final class McRegistrationHooks {
         if (bridgeService == null) {
             AriaConfig config = AriaConfig.fromEnvironment();
             bridgeService = createBridgeService(
-                    config, getOrCreateCloudConfigManager(), getOrCreateTurnEvidenceProvider());
+                    config,
+                    getOrCreateCloudConfigManager(),
+                    getOrCreateTurnEvidenceProvider(),
+                    getOrCreateTurnPlanningProvider());
             if (rawUiCallback != null) {
                 bridgeService.setUiCallback(wrapUiCallback(rawUiCallback));
             }
         }
         return bridgeService;
+    }
+
+    private static Path resolvePlanningMemoryDir() {
+        try {
+            Path dir = FMLPaths.GAMEDIR.get();
+            if (dir != null) {
+                return dir.resolve(".aria_runtime").resolve("planning_memory");
+            }
+        } catch (Throwable ignored) {
+            // Outside FML runtime (e.g., plain JUnit tests), fall back to local isolated directory.
+        }
+        return Path.of(".aria_runtime", "planning_memory");
     }
 
     private static Path resolveClientCloudConfigPath() {

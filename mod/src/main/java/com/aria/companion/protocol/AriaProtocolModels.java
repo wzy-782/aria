@@ -345,6 +345,9 @@ public final class AriaProtocolModels {
         public String errorCode;
         @SerializedName("error_message")
         public String errorMessage;
+        public transient PlanningTurnBundle planningResult;
+        public transient List<PlanningToolRequest> requestedPlanningTools;
+        public transient List<AiRouteProposal> proposedAiRoutes;
     }
 
     public static final class ActionResultReport {

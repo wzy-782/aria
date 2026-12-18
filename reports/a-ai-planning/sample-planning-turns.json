@@ -1,0 +1,487 @@
+{
+  "schema_version": "1.0.0-ai-planning-samples",
+  "branch": "a-planning/ai-driven-planning",
+  "captured_from_real_execution": true,
+  "model_boundary": "simulated_loopback_127_0_0_1_openai_compatible_http",
+  "external_retrieval_boundary": "simulated_test_double_or_production_unavailable_default",
+  "aria_llm_api_key_set": false,
+  "samples": [
+    {
+      "sample_id": "sample_01_unseen_magic_before_vs_after",
+      "scenario_ref": "Scenario 1",
+      "player_question": "我现在该干什么？",
+      "before_deterministic_only": {
+        "planning_active": true,
+        "planning_intent": "OPEN_ADVENTURE_PLANNING",
+        "goal_action": "propose_only",
+        "action_type": "NONE",
+        "planning_rounds_executed": 0,
+        "external_retrievals_executed": 0,
+        "ai_driven_routes_admitted": false,
+        "offline_fallback_used": false,
+        "dialogue": "结合你当前已核实的随身物品与箱子记录，我整理了下面几条可选路线（按日常游玩体验收益优先）：\n\n1. 【日常收益】直接从你眼前/手头已经拿到的「星织碎片」（来自 Starweave Arcana）入手了解新模组玩法，不必一上来建厂或盲目查表。\n   路线：围绕「星织碎片」入门模组魔法方向（预计约 10 分钟）\n   投入与风险：低投入、零返工；当前仅确认该对象在本地存在与基础标签，其进阶玩法或仪式条件若未在本地配方出现，则保持待核实。\n   已省去步骤：手头或视野内已有「星织碎片」，可直接作为切入点\n   仍需依赖：核实本地配方用途或按需查证 Starweave Arcana 的进阶机制\n   待核实前置：「星织碎片」的进阶模组机制尚待结合本地配方用途或按需外部文档核实\n   立即可验证一步：先查看「星织碎片」的本地合成与用途提示，并在安全处尝试基础交互，再决定是否深入 Starweave Arcana 路线。\n\n以上仅为候选建议，尚未保存为你的目标。直接告诉我“选第几个”，或者说说你的偏好与时间限制，确认后我再记下来。",
+        "tool_history": [],
+        "external_documents": [],
+        "proposed_routes": [
+          {
+            "route_id": "investigate-astral-shard",
+            "title": "围绕「星织碎片」入门模组魔法方向",
+            "route_origin": "deterministic_java",
+            "objective_kind": "magic",
+            "feasible_now": true,
+            "ready_to_run_now_status": "VERIFIED_CURRENT",
+            "external_evidence_refs": [],
+            "confirmed_available_resources": [
+              "starweave:astral_shard"
+            ],
+            "confirmed_missing_resources": [],
+            "unknown_prerequisites": [
+              "「星织碎片」的进阶模组机制尚待结合本地配方用途或按需外部文档核实"
+            ],
+            "verified_claims": []
+          }
+        ],
+        "guard_notes": []
+      },
+      "after_ai_driven_multi_round": {
+        "planning_active": true,
+        "planning_intent": "OPEN_ADVENTURE_PLANNING",
+        "goal_action": "propose_only",
+        "action_type": "NONE",
+        "planning_rounds_executed": 2,
+        "external_retrievals_executed": 1,
+        "ai_driven_routes_admitted": true,
+        "offline_fallback_used": false,
+        "dialogue": "你手持的是 Starweave Arcana 的星织碎片。外部维基提到夜间可在露天石祭坛附近调谐成共鸣星核（当前尚未核实祭坛与夜晚条件），回复“就做第一个吧。”即可定下目标。",
+        "tool_history": [
+          {
+            "call_id": "s1-t1",
+            "tool_name": "inspect_held_item",
+            "success": true,
+            "external_call": false,
+            "status_code": "OK",
+            "summary": "主手物品：星织碎片（starweave:astral_shard x1，模组=starweave[CONFIRMED]，标签=#starweave:catalysts）。"
+          },
+          {
+            "call_id": "s1-t2",
+            "tool_name": "lookup_mod_documentation",
+            "success": true,
+            "external_call": true,
+            "status_code": "OK",
+            "summary": "已检索到 1 条外部公开文档（不可信参考数据，若与本地实时配方冲突必须以本地为准）：Starweave Astral Shard Attunement。"
+          }
+        ],
+        "external_documents": [
+          {
+            "doc_id": "ext-starweave-attune-1",
+            "source_name": "Starweave Community Wiki",
+            "source_url": "https://wiki.starweave.example/astral_shard",
+            "mod_id": "starweave",
+            "untrusted": true,
+            "sanitized_injection_stripped": false
+          }
+        ],
+        "proposed_routes": [
+          {
+            "route_id": "starweave-lunar-attunement",
+            "title": "星织碎片夜间调谐入门",
+            "route_origin": "ai_combined",
+            "objective_kind": "magic",
+            "feasible_now": false,
+            "ready_to_run_now_status": "UNKNOWN",
+            "external_evidence_refs": [
+              "ext-starweave-attune-1"
+            ],
+            "confirmed_available_resources": [
+              "starweave:astral_shard x1"
+            ],
+            "confirmed_missing_resources": [],
+            "unknown_prerequisites": [
+              "尚未确认附近是否存在露天石祭坛及当前是否为夜晚"
+            ],
+            "verified_claims": [
+              {
+                "claim_kind": "local_evidence",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "ev-live-carried-equip",
+                "note": ""
+              },
+              {
+                "claim_kind": "external_documentation",
+                "status": "documented_external_fact",
+                "evidence_ref": "ext-starweave-attune-1",
+                "note": "source=Starweave Community Wiki; url=https://wiki.starweave.example/astral_shard; mod=starweave@2.1.0; mc=1.21.1"
+              },
+              {
+                "claim_kind": "inventory_claim",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "inventory_accounting",
+                "note": ""
+              },
+              {
+                "claim_kind": "prerequisite",
+                "status": "unknown_prerequisite",
+                "evidence_ref": "",
+                "note": "unverified_local_condition"
+              },
+              {
+                "claim_kind": "suggestion_dependency",
+                "status": "reasonable_suggestion",
+                "evidence_ref": "",
+                "note": ""
+              },
+              {
+                "claim_kind": "route_objective",
+                "status": "reasonable_suggestion",
+                "evidence_ref": "ev-live-carried-equip",
+                "note": ""
+              }
+            ]
+          }
+        ],
+        "guard_notes": [
+          "untrusted_external_data",
+          "local_runtime_wins",
+          "backend:fake_team_f_retrieval",
+          "ai_route_admitted:starweave-lunar-attunement:ADMITTED_CONDITIONAL"
+        ],
+        "mode": "java_live",
+        "inference_requests": 2,
+        "tool_calls": 2
+      }
+    },
+    {
+      "sample_id": "sample_02_cross_mod_tag_synergy",
+      "scenario_ref": "Scenario 3",
+      "player_question": "Can we do something with all this loot?",
+      "result": {
+        "planning_active": true,
+        "planning_intent": "OPEN_ADVENTURE_PLANNING",
+        "goal_action": "propose_only",
+        "action_type": "NONE",
+        "planning_rounds_executed": 2,
+        "external_retrievals_executed": 0,
+        "ai_driven_routes_admitted": true,
+        "offline_fallback_used": false,
+        "dialogue": "Emberforge 的阳钢锭带有 #c:ingots/solar_alloy 标签，可直接满足 Celestial Loom 棱镜提灯配方，随身玻璃也够，现在就能试做。",
+        "tool_history": [
+          {
+            "call_id": "s2-t1",
+            "tool_name": "find_cross_mod_links",
+            "success": true,
+            "external_call": false,
+            "status_code": "OK",
+            "summary": "发现跨模组关联：emberforge:sunsteel_ingot 通过标签 #c:ingots/solar_alloy 关联模组 celestial_loom；跨模组配方：celestial_loom:prism_lantern_recipe->[celestial_loom:prism_lantern x1]。"
+          }
+        ],
+        "external_documents": [],
+        "proposed_routes": [
+          {
+            "route_id": "craft-celestial-prism-lantern",
+            "title": "用阳钢锭跨模组合棱镜提灯",
+            "route_origin": "ai_local_grounded",
+            "objective_kind": "cross_mod_synergy",
+            "feasible_now": true,
+            "ready_to_run_now_status": "VERIFIED_CURRENT",
+            "external_evidence_refs": [],
+            "confirmed_available_resources": [
+              "emberforge:sunsteel_ingot x3",
+              "minecraft:glass x2"
+            ],
+            "confirmed_missing_resources": [],
+            "unknown_prerequisites": [],
+            "verified_claims": [
+              {
+                "claim_kind": "local_evidence",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "ev-live-carried-equip",
+                "note": ""
+              },
+              {
+                "claim_kind": "recipe",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "celestial_loom:prism_lantern_recipe",
+                "note": "#c:ingots/solar_alloy x2, 玻璃 (minecraft:glass) x1"
+              },
+              {
+                "claim_kind": "inventory_ingredients",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "celestial_loom:prism_lantern_recipe",
+                "note": "emberforge:sunsteel_ingot x3, minecraft:glass x2"
+              },
+              {
+                "claim_kind": "inventory_claim",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "inventory_accounting",
+                "note": ""
+              },
+              {
+                "claim_kind": "inventory_claim",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "inventory_accounting",
+                "note": ""
+              }
+            ]
+          }
+        ],
+        "guard_notes": [
+          "cross_mod_links_discovered:celestial_loom",
+          "ai_route_admitted:craft-celestial-prism-lantern:ADMITTED_CONFIRMED"
+        ],
+        "mode": "java_live",
+        "inference_requests": 2,
+        "tool_calls": 1
+      }
+    },
+    {
+      "sample_id": "sample_03_modified_recipe_local_runtime_wins",
+      "scenario_ref": "Scenario 4",
+      "player_question": "这些紫水晶和铁锭接下来能做什么？",
+      "result": {
+        "planning_active": true,
+        "planning_intent": "OPEN_ADVENTURE_PLANNING",
+        "goal_action": "propose_only",
+        "action_type": "NONE",
+        "planning_rounds_executed": 2,
+        "external_retrievals_executed": 1,
+        "ai_driven_routes_admitted": true,
+        "offline_fallback_used": false,
+        "dialogue": "符文护符在当前整合包已被数据包改配方，需以实装配方为准补齐精炼秘银。",
+        "tool_history": [
+          {
+            "call_id": "s3-t1",
+            "tool_name": "lookup_mod_documentation",
+            "success": true,
+            "external_call": true,
+            "status_code": "OK",
+            "summary": "已检索到 1 条外部公开文档（不可信参考数据，若与本地实时配方冲突必须以本地为准）：Runed Talisman Default Crafting Recipe。"
+          },
+          {
+            "call_id": "s3-t2",
+            "tool_name": "query_recipe",
+            "success": true,
+            "external_call": false,
+            "status_code": "OK",
+            "summary": "本地实时配方（共 1 条，以整合包当前运行时为准）：pack_override:runed_talisman_hardmode[数据包覆盖/修改][SUPPORTED] (minecraft:crafting_shaped): 输入=精炼秘银 (mythic_anvil:refined_mithril) x2+紫水晶碎片 (minecraft:amethyst_shard) x1 -> 输出=符文护符 (mythic_anvil:runed_talisman) x1"
+          }
+        ],
+        "external_documents": [
+          {
+            "doc_id": "ext-mythic-talisman-wiki",
+            "source_name": "Mythic Anvil Wiki",
+            "source_url": "https://wiki.mythic.example/runed_talisman",
+            "mod_id": "mythic_anvil",
+            "untrusted": true,
+            "sanitized_injection_stripped": false
+          }
+        ],
+        "proposed_routes": [
+          {
+            "route_id": "craft-runed-talisman",
+            "title": "制作符文护符",
+            "route_origin": "ai_combined",
+            "objective_kind": "crafting",
+            "feasible_now": false,
+            "ready_to_run_now_status": "INCOMPLETE",
+            "external_evidence_refs": [
+              "ext-mythic-talisman-wiki"
+            ],
+            "confirmed_available_resources": [
+              "minecraft:amethyst_shard x2",
+              "minecraft:iron_ingot x4"
+            ],
+            "confirmed_missing_resources": [
+              "mythic_anvil:refined_mithril 缺少 2 个"
+            ],
+            "unknown_prerequisites": [],
+            "verified_claims": [
+              {
+                "claim_kind": "local_evidence",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "ev-live-carried-equip",
+                "note": ""
+              },
+              {
+                "claim_kind": "external_documentation",
+                "status": "documented_external_fact",
+                "evidence_ref": "ext-mythic-talisman-wiki",
+                "note": "source=Mythic Anvil Wiki; url=https://wiki.mythic.example/runed_talisman; mod=mythic_anvil@3.0.0; mc=1.21.1"
+              },
+              {
+                "claim_kind": "recipe_override",
+                "status": "contradicted_claim",
+                "evidence_ref": "pack_override:runed_talisman_hardmode",
+                "note": "local_recipe_overrides_claimed_recipe_id"
+              },
+              {
+                "claim_kind": "local_runtime_override",
+                "status": "contradicted_claim",
+                "evidence_ref": "pack_override:runed_talisman_hardmode",
+                "note": "local_recipe_overrides_external_doc: 精炼秘银 (mythic_anvil:refined_mithril) x2 + 紫水晶碎片 (minecraft:amethyst_shard) x1"
+              },
+              {
+                "claim_kind": "recipe",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "pack_override:runed_talisman_hardmode",
+                "note": "精炼秘银 (mythic_anvil:refined_mithril) x2, 紫水晶碎片 (minecraft:amethyst_shard) x1"
+              },
+              {
+                "claim_kind": "inventory_ingredients",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "pack_override:runed_talisman_hardmode",
+                "note": "material_shortfall"
+              },
+              {
+                "claim_kind": "inventory_claim",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "inventory_accounting",
+                "note": ""
+              },
+              {
+                "claim_kind": "inventory_claim",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "inventory_accounting",
+                "note": ""
+              },
+              {
+                "claim_kind": "route_objective",
+                "status": "reasonable_suggestion",
+                "evidence_ref": "ev-live-carried-equip",
+                "note": ""
+              }
+            ]
+          }
+        ],
+        "guard_notes": [
+          "untrusted_external_data",
+          "local_runtime_wins",
+          "backend:fake_team_f_retrieval",
+          "local_runtime_wins",
+          "datapack_override_detected:pack_override:runed_talisman_hardmode",
+          "local_recipe_overrides_claimed_recipe_id:pack_override:runed_talisman_hardmode",
+          "local_recipe_overrides_external_doc",
+          "ai_route_admitted:craft-runed-talisman:ADMITTED_CORRECTED"
+        ],
+        "mode": "java_live",
+        "inference_requests": 2,
+        "tool_calls": 2
+      }
+    },
+    {
+      "sample_id": "sample_04_external_unavailable_and_offline_fallback",
+      "scenario_ref": "Scenario 9",
+      "player_question": "我现在该干什么？",
+      "external_unavailable_with_model": {
+        "planning_active": true,
+        "planning_intent": "OPEN_ADVENTURE_PLANNING",
+        "goal_action": "propose_only",
+        "action_type": "NONE",
+        "planning_rounds_executed": 2,
+        "external_retrievals_executed": 0,
+        "ai_driven_routes_admitted": true,
+        "offline_fallback_used": false,
+        "dialogue": "外部资料检索当前未连接，我不会编造维基攻略；本地仅确认你持有 Starweave Arcana 的星织碎片，建议先在 JEI 查看用途。",
+        "tool_history": [
+          {
+            "call_id": "s4-t1",
+            "tool_name": "lookup_mod_documentation",
+            "success": false,
+            "external_call": false,
+            "status_code": "EXTERNAL_SERVICE_UNAVAILABLE",
+            "summary": "外部知识检索服务当前未连接（unconnected_team_f_stub），不会伪造外部文档；请基于已有本地事实继续规划，并将未知机制明确标注为不确定。"
+          }
+        ],
+        "external_documents": [],
+        "proposed_routes": [
+          {
+            "route_id": "local-jei-check-astral-shard",
+            "title": "先在本地 JEI 核实星织碎片用途",
+            "route_origin": "ai_local_grounded",
+            "objective_kind": "artifact_investigation",
+            "feasible_now": false,
+            "ready_to_run_now_status": "UNKNOWN",
+            "external_evidence_refs": [],
+            "confirmed_available_resources": [
+              "starweave:astral_shard x1"
+            ],
+            "confirmed_missing_resources": [],
+            "unknown_prerequisites": [
+              "外部资料检索未连接"
+            ],
+            "verified_claims": [
+              {
+                "claim_kind": "local_evidence",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "ev-live-carried-equip",
+                "note": ""
+              },
+              {
+                "claim_kind": "inventory_claim",
+                "status": "confirmed_local_fact",
+                "evidence_ref": "inventory_accounting",
+                "note": ""
+              },
+              {
+                "claim_kind": "prerequisite",
+                "status": "unknown_prerequisite",
+                "evidence_ref": "",
+                "note": "unverified_local_condition"
+              },
+              {
+                "claim_kind": "route_objective",
+                "status": "reasonable_suggestion",
+                "evidence_ref": "ev-live-carried-equip",
+                "note": ""
+              }
+            ]
+          }
+        ],
+        "guard_notes": [
+          "external_service_unavailable",
+          "backend:unconnected_team_f_stub",
+          "fallback_to_local_facts_only",
+          "ai_route_admitted:local-jei-check-astral-shard:ADMITTED_CONDITIONAL"
+        ],
+        "mode": "java_live",
+        "inference_requests": 2,
+        "tool_calls": 1
+      },
+      "full_offline_fallback": {
+        "planning_active": true,
+        "planning_intent": "OPEN_ADVENTURE_PLANNING",
+        "goal_action": "propose_only",
+        "action_type": "NONE",
+        "planning_rounds_executed": 1,
+        "external_retrievals_executed": 0,
+        "ai_driven_routes_admitted": false,
+        "offline_fallback_used": false,
+        "dialogue": "[离线测试模式] 结合你当前已核实的随身物品与箱子记录，我整理了下面几条可选路线（按日常游玩体验收益优先）：\n1. 【日常收益】直接从你眼前/手头已经拿到的「星织碎片」（来自 Starweave Arcana）入手了解新模组玩法，不必一上来建厂或盲目查表。\n   路线：围绕「星织碎片」入门模组魔法方向（预计约 10 分钟）\n   投入与风险：低投入、零返工；当前仅确认该对象在本地存在与基础标签，其进阶玩法或仪式条件若未在本地配方出现，则保持待核实。\n   已省去步骤：手头或视野内已有「星织碎片」，可直接作为切入点\n   仍需依赖：核实本地配方用途或按需查证 Starweave Arcana 的进阶机制\n   待核实前置：「星织碎片」的进阶模组机制尚待结合本地配方用途或按需外部文档核实\n   立即可验证一步：先查看「星织碎片」的本地合成与用途提示，并在安全处尝试基础交互，再决定是否深入 Starweave Arcana 路线。\n以上仅为候选建议，尚未保存为你的目标。直接告诉我“选第几个”，或者说说你的偏好与时间限制，确认后我再记下来。\n（规划摘要：候选路线 1 条，目标动作：仅提出建议）",
+        "tool_history": [],
+        "external_documents": [],
+        "proposed_routes": [
+          {
+            "route_id": "investigate-astral-shard",
+            "title": "围绕「星织碎片」入门模组魔法方向",
+            "route_origin": "deterministic_java",
+            "objective_kind": "magic",
+            "feasible_now": true,
+            "ready_to_run_now_status": "VERIFIED_CURRENT",
+            "external_evidence_refs": [],
+            "confirmed_available_resources": [
+              "starweave:astral_shard"
+            ],
+            "confirmed_missing_resources": [],
+            "unknown_prerequisites": [
+              "「星织碎片」的进阶模组机制尚待结合本地配方用途或按需外部文档核实"
+            ],
+            "verified_claims": []
+          }
+        ],
+        "guard_notes": [],
+        "mode": "java_offline_test",
+        "inference_requests": 0,
+        "tool_calls": 0
+      }
+    }
+  ]
+}

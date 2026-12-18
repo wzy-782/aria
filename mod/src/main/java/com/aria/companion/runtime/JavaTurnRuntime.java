@@ -1,13 +1,26 @@
 package com.aria.companion.runtime;
 
+import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
+import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.NativeModelProvider;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnHandle;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.NativeTurnRuntimePort;
+import com.aria.companion.protocol.PendingMemoryMutation;
+import com.aria.companion.protocol.PlanningCompanionId;
+import com.aria.companion.protocol.PlanningEvidenceItem;
+import com.aria.companion.protocol.PlanningGoalAction;
+import com.aria.companion.protocol.PlanningMemoryPort;
+import com.aria.companion.protocol.PlanningToolExecutorPort;
+import com.aria.companion.protocol.PlanningToolRequest;
+import com.aria.companion.protocol.PlanningToolResult;
+import com.aria.companion.protocol.PlanningTurnBundle;
+import com.aria.companion.protocol.ProtocolConstants;
+import com.aria.companion.protocol.RouteAdmissionValidatorPort;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.providers.OfflineTestModelProvider;
 import com.aria.companion.providers.SecretRedactor;
@@ -54,6 +67,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     public static final int DEFAULT_QUEUE_CAPACITY = 16;
     public static final long FALLBACK_TIMEOUT_MS = 28_000L;
     public static final String LIVE_NOT_CONFIGURED_CODE = "live_provider_not_configured";
+    public static final String LOCAL_PLANNING_MODE_TAG = "java_local_planning";
     public static final String LIVE_NOT_CONFIGURED_MESSAGE =
             "当前为正式模式，云端模型接口尚未在 J1 接入，不会伪造答复。如需离线联调请显式启用 java_offline_test 模式。";
 
@@ -67,6 +81,10 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     private final AtomicBoolean shutdown = new AtomicBoolean(false);
     private final AtomicLong sessionEpoch = new AtomicLong(0L);
     private final AtomicReference<SessionContext> lastChangedSession = new AtomicReference<>(null);
+    private final Object sessionStateLock = new Object();
+    private volatile PlanningMemoryPort planningMemoryPort;
+    private volatile PlanningToolExecutorPort planningToolExecutor = PlanningToolExecutorPort.NONE;
+    private volatile RouteAdmissionValidatorPort routeAdmissionValidator = RouteAdmissionValidatorPort.NONE;
 
     public JavaTurnRuntime(NativeRuntimeMode mode, NativeModelProvider provider, long defaultTimeoutMs) {
         this(mode, provider, defaultTimeoutMs, DEFAULT_WORKER_THREADS, DEFAULT_QUEUE_CAPACITY);
@@ -99,6 +117,16 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             LongSupplier timeoutMsSupplier,
             int maxWorkerThreads,
             int maxQueueCapacity) {
+        this(mode, provider, timeoutMsSupplier, maxWorkerThreads, maxQueueCapacity, null);
+    }
+
+    public JavaTurnRuntime(
+            NativeRuntimeMode mode,
+            NativeModelProvider provider,
+            LongSupplier timeoutMsSupplier,
+            int maxWorkerThreads,
+            int maxQueueCapacity,
+            PlanningMemoryPort planningMemoryPort) {
         Objects.requireNonNull(mode, "mode");
         Objects.requireNonNull(timeoutMsSupplier, "timeoutMsSupplier");
         if (mode == NativeRuntimeMode.LEGACY_PYTHON_HTTP) {
@@ -118,6 +146,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         this.mode = mode;
         this.provider = provider;
         this.timeoutMsSupplier = timeoutMsSupplier;
+        this.planningMemoryPort = planningMemoryPort;
 
         AtomicInteger workerIndex = new AtomicInteger(1);
         ThreadFactory workerFactory = runnable -> {
@@ -192,6 +221,34 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         return shutdown.get();
     }
 
+    public void setPlanningMemoryPort(PlanningMemoryPort planningMemoryPort) {
+        this.planningMemoryPort = planningMemoryPort;
+    }
+
+    public PlanningMemoryPort planningMemoryPort() {
+        return planningMemoryPort;
+    }
+
+    public void setPlanningToolExecutor(PlanningToolExecutorPort planningToolExecutor) {
+        this.planningToolExecutor = planningToolExecutor == null
+                ? PlanningToolExecutorPort.NONE
+                : planningToolExecutor;
+    }
+
+    public PlanningToolExecutorPort planningToolExecutor() {
+        return planningToolExecutor;
+    }
+
+    public void setRouteAdmissionValidator(RouteAdmissionValidatorPort routeAdmissionValidator) {
+        this.routeAdmissionValidator = routeAdmissionValidator == null
+                ? RouteAdmissionValidatorPort.NONE
+                : routeAdmissionValidator;
+    }
+
+    public RouteAdmissionValidatorPort routeAdmissionValidator() {
+        return routeAdmissionValidator;
+    }
+
     @Override
     public NativeTurnHandle submitTurn(NativeTurnRequest request) {
         Objects.requireNonNull(request, "request");
@@ -202,17 +259,20 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                     new NativeTurnException("runtime_stopped", "本地推理运行时已停止。", false));
         }
 
-        // Fail-closed safety invariant: JAVA_LIVE MUST NEVER invoke a test provider or fabricate replies.
-        if (mode == NativeRuntimeMode.JAVA_LIVE && (provider == null || provider.isTestProvider())) {
-            return immediateFailedHandle(
-                    request,
-                    new NativeTurnException(LIVE_NOT_CONFIGURED_CODE, LIVE_NOT_CONFIGURED_MESSAGE, false));
-        }
+        boolean localPlanningFastPath = isLocalPlanningFastPath(request);
+        if (!localPlanningFastPath) {
+            // Fail-closed safety invariant: JAVA_LIVE MUST NEVER invoke a test provider or fabricate replies.
+            if (mode == NativeRuntimeMode.JAVA_LIVE && (provider == null || provider.isTestProvider())) {
+                return immediateFailedHandle(
+                        request,
+                        new NativeTurnException(LIVE_NOT_CONFIGURED_CODE, LIVE_NOT_CONFIGURED_MESSAGE, false));
+            }
 
-        if (provider == null) {
-            return immediateFailedHandle(
-                    request,
-                    new NativeTurnException("provider_error", "模型提供方未配置。", false));
+            if (provider == null) {
+                return immediateFailedHandle(
+                        request,
+                        new NativeTurnException("provider_error", "模型提供方未配置。", false));
+            }
         }
 
         long startEpoch = sessionEpoch.get();
@@ -265,8 +325,10 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
 
     @Override
     public void onSessionChanged(SessionContext newSessionOrNull) {
-        lastChangedSession.set(newSessionOrNull);
-        sessionEpoch.incrementAndGet();
+        synchronized (sessionStateLock) {
+            lastChangedSession.set(newSessionOrNull);
+            sessionEpoch.incrementAndGet();
+        }
 
         String reason = newSessionOrNull == null ? "session_ended" : "session_changed";
         for (ActiveTurn turn : inFlight.values()) {
@@ -299,42 +361,13 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 return;
             }
 
-            CompletableFuture<AriaProtocolModels.CompanionReplyResponse> providerFuture;
-            try {
-                providerFuture = provider.generateReply(turn.request, turn.cancellationToken);
-            } catch (Throwable ex) {
-                handleProviderFailure(turn, ex);
+            if (isLocalPlanningFastPath(turn.request)) {
+                AriaProtocolModels.CompanionReplyResponse localReply = buildLocalPlanningReply(turn.request);
+                validateAndComplete(turn, turn.request, localReply, true, 0, 0, 0, null);
                 return;
             }
 
-            if (providerFuture == null) {
-                turn.failWith(
-                        new NativeTurnException("provider_error", "模型提供方未返回异步结果。", true),
-                        "provider_null_future");
-                return;
-            }
-
-            turn.attachProviderFuture(providerFuture);
-            if (turn.isTerminal()) {
-                providerFuture.cancel(true);
-                return;
-            }
-
-            providerFuture.whenComplete((reply, err) -> {
-                if (turn.isTerminal()) {
-                    LOGGER.debug("Discarded late provider completion for request {}", turn.requestId());
-                    return;
-                }
-                if (isStaleForSession(turn)) {
-                    turn.cancel("session_changed");
-                    return;
-                }
-                if (err != null) {
-                    handleProviderFailure(turn, err);
-                    return;
-                }
-                validateAndComplete(turn, reply);
-            });
+            dispatchProviderRound(turn, turn.request, 1, 0, 0, null);
         } catch (Throwable unexpected) {
             handleProviderFailure(turn, unexpected);
         } finally {
@@ -344,7 +377,308 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         }
     }
 
-    private void validateAndComplete(ActiveTurn turn, AriaProtocolModels.CompanionReplyResponse reply) {
+    private void dispatchProviderRound(
+            ActiveTurn turn,
+            NativeTurnRequest roundRequest,
+            int roundNumber,
+            int toolCallsUsedSoFar,
+            int externalRetrievalsUsedSoFar,
+            AriaProtocolModels.UsageStats accumulatedUsage) {
+        if (turn.isTerminal()) {
+            return;
+        }
+        if (isStaleForSession(turn)) {
+            turn.cancel("session_changed");
+            return;
+        }
+
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> providerFuture;
+        try {
+            providerFuture = provider.generateReply(roundRequest, turn.cancellationToken);
+        } catch (Throwable ex) {
+            handleProviderFailure(turn, ex);
+            return;
+        }
+
+        if (providerFuture == null) {
+            turn.failWith(
+                    new NativeTurnException("provider_error", "模型提供方未返回异步结果。", true),
+                    "provider_null_future");
+            return;
+        }
+
+        turn.attachProviderFuture(providerFuture);
+        if (turn.isTerminal()) {
+            providerFuture.cancel(true);
+            return;
+        }
+
+        providerFuture.whenComplete((reply, err) -> {
+            if (turn.isTerminal()) {
+                LOGGER.debug("Discarded late provider completion for request {}", turn.requestId());
+                return;
+            }
+            if (isStaleForSession(turn)) {
+                turn.cancel("session_changed");
+                return;
+            }
+            if (err != null) {
+                handleProviderFailure(turn, err);
+                return;
+            }
+            handleProviderRoundReply(
+                    turn,
+                    roundRequest,
+                    reply,
+                    roundNumber,
+                    toolCallsUsedSoFar,
+                    externalRetrievalsUsedSoFar,
+                    accumulatedUsage);
+        });
+    }
+
+    private void handleProviderRoundReply(
+            ActiveTurn turn,
+            NativeTurnRequest roundRequest,
+            AriaProtocolModels.CompanionReplyResponse reply,
+            int roundNumber,
+            int toolCallsUsedSoFar,
+            int externalRetrievalsUsedSoFar,
+            AriaProtocolModels.UsageStats accumulatedUsage) {
+        if (reply == null) {
+            turn.failWith(
+                    new NativeTurnException("provider_error", "模型提供方返回了空响应。", true),
+                    "provider_null_reply");
+            return;
+        }
+
+        AriaProtocolModels.UsageStats mergedUsage = mergeRoundUsage(accumulatedUsage, reply.usage);
+        PlanningToolExecutorPort executor = this.planningToolExecutor;
+        PlanningToolExecutorPort.PlanningLoopConfig loopConfig =
+                executor == null ? PlanningToolExecutorPort.PlanningLoopConfig.defaults() : executor.loopConfig();
+
+        boolean hasToolRequests = reply.requestedPlanningTools != null && !reply.requestedPlanningTools.isEmpty();
+        boolean canContinueToolLoop = hasToolRequests
+                && isPlanningActive(roundRequest)
+                && executor != null
+                && executor != PlanningToolExecutorPort.NONE
+                && roundNumber < loopConfig.maxModelRounds()
+                && toolCallsUsedSoFar < loopConfig.maxToolCalls();
+
+        if (canContinueToolLoop) {
+            try {
+                workerExecutor.submit(() -> executeToolRoundAndContinue(
+                        turn,
+                        roundRequest,
+                        reply.requestedPlanningTools,
+                        roundNumber,
+                        toolCallsUsedSoFar,
+                        externalRetrievalsUsedSoFar,
+                        mergedUsage,
+                        executor,
+                        loopConfig));
+                return;
+            } catch (RejectedExecutionException ex) {
+                // Fall through cleanly to finalize using current available context.
+                LOGGER.debug("Worker executor busy during planning tool loop; finalizing with grounded fallback.");
+            }
+        }
+
+        // If the model emitted only tool requests after hitting round/tool caps, substitute safe grounded reply.
+        NativeTurnRequest finalRoundRequest = roundRequest;
+        if ((reply.dialogue == null || reply.dialogue.isBlank()) && isPlanningActive(roundRequest)) {
+            PlanningTurnBundle bundle = roundRequest.planningContext();
+            if (bundle != null && !bundle.groundedReplyZh().isBlank()) {
+                reply.dialogue = bundle.groundedReplyZh();
+                reply.overheadBubble = bundle.groundedBubbleZh();
+                PlanningTurnBundle budgetFallback = bundle.withVerifiedOutcome(
+                        null,
+                        null,
+                        reply.dialogue,
+                        reply.overheadBubble,
+                        bundle.immediateVerifiableStep(),
+                        bundle.unknownUncertaintiesStated(),
+                        roundNumber,
+                        List.of("planning_loop_budget_reached_fallback"),
+                        roundNumber,
+                        externalRetrievalsUsedSoFar,
+                        false,
+                        true);
+                finalRoundRequest = roundRequest.withPlanningContext(budgetFallback);
+                if (reply.planningResult == null) {
+                    reply.planningResult = budgetFallback;
+                }
+            }
+        }
+
+        validateAndComplete(
+                turn,
+                finalRoundRequest,
+                reply,
+                false,
+                roundNumber,
+                toolCallsUsedSoFar,
+                externalRetrievalsUsedSoFar,
+                mergedUsage);
+    }
+
+    private void executeToolRoundAndContinue(
+            ActiveTurn turn,
+            NativeTurnRequest currentRequest,
+            List<PlanningToolRequest> requestedTools,
+            int roundNumber,
+            int toolCallsUsedSoFar,
+            int externalRetrievalsUsedSoFar,
+            AriaProtocolModels.UsageStats mergedUsage,
+            PlanningToolExecutorPort executor,
+            PlanningToolExecutorPort.PlanningLoopConfig loopConfig) {
+        turn.setExecutingWorkerThread(Thread.currentThread());
+        try {
+            if (turn.isTerminal() || isStaleForSession(turn)) {
+                if (!turn.isTerminal()) {
+                    turn.cancel("session_changed");
+                }
+                return;
+            }
+
+            PlanningTurnBundle planning = currentRequest.planningContext();
+            if (planning == null || !planning.planningActive()) {
+                dispatchProviderRound(
+                        turn,
+                        currentRequest,
+                        roundNumber + 1,
+                        toolCallsUsedSoFar,
+                        externalRetrievalsUsedSoFar,
+                        mergedUsage);
+                return;
+            }
+
+            int usedTools = toolCallsUsedSoFar;
+            int usedExternal = externalRetrievalsUsedSoFar;
+            List<PlanningEvidenceItem> addedLocal = new ArrayList<>();
+            List<ExternalDocumentEvidence> addedDocs = new ArrayList<>();
+            List<PlanningToolResult> roundResults = new ArrayList<>();
+            List<String> roundNotes = new ArrayList<>();
+
+            for (PlanningToolRequest toolReq : requestedTools) {
+                if (turn.isTerminal() || turn.cancellationToken.isCancelled() || isStaleForSession(turn)) {
+                    if (!turn.isTerminal()) {
+                        turn.cancel("session_changed");
+                    }
+                    return;
+                }
+                if (toolReq == null) {
+                    continue;
+                }
+                if (usedTools >= loopConfig.maxToolCalls()) {
+                    roundNotes.add("planning_tool_budget_exhausted");
+                    roundResults.add(PlanningToolResult.rejected(
+                            toolReq.callId(),
+                            toolReq.toolName(),
+                            "TOOL_BUDGET_EXCEEDED",
+                            "本轮工具调用次数已达上限（" + loopConfig.maxToolCalls() + " 次），请基于已有证据作答。",
+                            List.of("tool_budget_exceeded")));
+                    break;
+                }
+
+                PlanningToolExecutorPort.ExecutionContext execCtx = new PlanningToolExecutorPort.ExecutionContext(
+                        currentRequest.session(),
+                        currentRequest.gameContext(),
+                        currentRequest.knowledgeEvidence(),
+                        planning,
+                        usedTools,
+                        usedExternal,
+                        loopConfig);
+
+                PlanningToolResult result;
+                try {
+                    result = executor.executeTool(toolReq, execCtx, turn.cancellationToken);
+                } catch (Throwable ex) {
+                    LOGGER.debug("Planning tool {} failed cleanly: {}",
+                            toolReq.toolName(), SecretRedactor.redact(ex.getMessage()));
+                    result = PlanningToolResult.rejected(
+                            toolReq.callId(),
+                            toolReq.toolName(),
+                            "TOOL_EXECUTION_ERROR",
+                            "工具查询执行失败，已跳过该调用。",
+                            List.of("tool_execution_error"));
+                }
+
+                if (result == null) {
+                    continue;
+                }
+                usedTools++;
+                if (result.externalCall()) {
+                    usedExternal++;
+                }
+                roundResults.add(result);
+                addedLocal.addAll(result.addedLocalEvidence());
+                addedDocs.addAll(result.addedExternalDocs());
+                roundNotes.addAll(result.guardNotes());
+            }
+
+            PlanningTurnBundle enriched = planning.withToolRoundResults(
+                    addedLocal, addedDocs, roundResults, roundNumber, usedExternal, roundNotes);
+            NativeTurnRequest nextRequest = currentRequest.withPlanningContext(enriched);
+            dispatchProviderRound(
+                    turn, nextRequest, roundNumber + 1, usedTools, usedExternal, mergedUsage);
+        } catch (Throwable unexpected) {
+            handleProviderFailure(turn, unexpected);
+        } finally {
+            turn.setExecutingWorkerThread(null);
+            Thread.interrupted();
+        }
+    }
+
+    private static AriaProtocolModels.UsageStats mergeRoundUsage(
+            AriaProtocolModels.UsageStats prior, AriaProtocolModels.UsageStats latest) {
+        if (prior == null && latest == null) {
+            return null;
+        }
+        AriaProtocolModels.UsageStats merged = new AriaProtocolModels.UsageStats();
+        merged.promptTokens = sumNullable(prior == null ? null : prior.promptTokens, latest == null ? null : latest.promptTokens);
+        merged.completionTokens = sumNullable(prior == null ? null : prior.completionTokens, latest == null ? null : latest.completionTokens);
+        merged.totalTokens = sumNullable(prior == null ? null : prior.totalTokens, latest == null ? null : latest.totalTokens);
+        merged.cachedInputTokens = sumNullable(prior == null ? null : prior.cachedInputTokens, latest == null ? null : latest.cachedInputTokens);
+        merged.reasoningTokens = sumNullable(prior == null ? null : prior.reasoningTokens, latest == null ? null : latest.reasoningTokens);
+        merged.inferenceRequests = (prior == null ? 0 : Math.max(0, prior.inferenceRequests))
+                + (latest == null ? 0 : Math.max(0, latest.inferenceRequests));
+        merged.toolCalls = (prior == null ? 0 : Math.max(0, prior.toolCalls))
+                + (latest == null ? 0 : Math.max(0, latest.toolCalls));
+        merged.retryCount = (prior == null ? 0 : Math.max(0, prior.retryCount))
+                + (latest == null ? 0 : Math.max(0, latest.retryCount));
+        merged.providerReported = (prior != null && prior.providerReported)
+                || (latest != null && latest.providerReported);
+        if (prior != null && prior.estimatedCostUsd != null && latest != null && latest.estimatedCostUsd != null) {
+            merged.estimatedCostUsd = prior.estimatedCostUsd + latest.estimatedCostUsd;
+        } else if (latest != null && latest.estimatedCostUsd != null) {
+            merged.estimatedCostUsd = latest.estimatedCostUsd;
+        } else if (prior != null) {
+            merged.estimatedCostUsd = prior.estimatedCostUsd;
+        }
+        return merged;
+    }
+
+    private static Integer sumNullable(Integer a, Integer b) {
+        if (a == null && b == null) {
+            return null;
+        }
+        return (a == null ? 0 : a) + (b == null ? 0 : b);
+    }
+
+    private void validateAndComplete(
+            ActiveTurn turn,
+            NativeTurnRequest effectiveRequest,
+            AriaProtocolModels.CompanionReplyResponse reply,
+            boolean localFastPath,
+            int roundsExecuted,
+            int totalToolCalls,
+            int totalExternalRetrievals,
+            AriaProtocolModels.UsageStats accumulatedUsage) {
+        if (turn.isTerminal()) {
+            LOGGER.debug("Discarded late reply before validation for request {}", turn.requestId());
+            return;
+        }
         if (reply == null) {
             turn.failWith(
                     new NativeTurnException("provider_error", "模型提供方返回了空响应。", true),
@@ -367,7 +701,199 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             turn.cancel("session_changed");
             return;
         }
-        turn.succeedWith(reply);
+
+        boolean isLiveNonTestProvider = provider != null && !provider.isTestProvider();
+        if (!localFastPath && accumulatedUsage != null) {
+            accumulatedUsage.toolCalls = Math.max(accumulatedUsage.toolCalls, totalToolCalls);
+            if (isLiveNonTestProvider) {
+                accumulatedUsage.inferenceRequests = Math.max(accumulatedUsage.inferenceRequests, roundsExecuted);
+            }
+            reply.usage = accumulatedUsage;
+        }
+        normalizeInferenceRequestUsage(effectiveRequest, reply, localFastPath, roundsExecuted, totalToolCalls);
+
+        NativeTurnRequest requestForVerification = effectiveRequest;
+        if (effectiveRequest.planningContext() != null && effectiveRequest.planningContext().planningActive() && roundsExecuted > 0) {
+            PlanningTurnBundle cur = effectiveRequest.planningContext();
+            PlanningTurnBundle withLoopMeta = cur.withToolRoundResults(
+                    List.of(), List.of(), List.of(), roundsExecuted, totalExternalRetrievals, List.of());
+            requestForVerification = effectiveRequest.withPlanningContext(withLoopMeta);
+        }
+
+        AriaProtocolModels.CompanionReplyResponse verifiedReply =
+                PlanningOutputVerifier.verify(requestForVerification, reply, this.routeAdmissionValidator);
+
+        synchronized (sessionStateLock) {
+            if (shutdown.get()) {
+                turn.cancel("runtime_shutdown");
+                return;
+            }
+            if (isStaleForSession(turn)) {
+                turn.cancel("session_changed");
+                return;
+            }
+            if (!turn.claimTerminalForSuccess()) {
+                LOGGER.debug("Discarded late completion after terminal transition for request {}", turn.requestId());
+                return;
+            }
+        }
+
+        turn.cleanupResourcesAfterClaimedSuccess();
+        commitPlanningMutationAfterSuccess(turn, verifiedReply);
+        turn.completeExternalFuture(verifiedReply);
+    }
+
+    private void normalizeInferenceRequestUsage(
+            NativeTurnRequest request,
+            AriaProtocolModels.CompanionReplyResponse reply,
+            boolean localFastPath,
+            int roundsExecuted,
+            int totalToolCalls) {
+        if (localFastPath) {
+            AriaProtocolModels.UsageStats stats =
+                    reply.usage == null ? new AriaProtocolModels.UsageStats() : reply.usage;
+            stats.inferenceRequests = 0;
+            stats.providerReported = false;
+            stats.toolCalls = 0;
+            stats.retryCount = 0;
+            stats.promptTokens = null;
+            stats.completionTokens = null;
+            stats.totalTokens = null;
+            stats.cachedInputTokens = null;
+            stats.reasoningTokens = null;
+            stats.estimatedCostUsd = null;
+            reply.usage = stats;
+            return;
+        }
+        int minRounds = Math.max(1, roundsExecuted);
+        boolean isLiveNonTestProvider = provider != null && !provider.isTestProvider();
+        if (isLiveNonTestProvider) {
+            if (reply.usage != null) {
+                if (reply.usage.inferenceRequests < minRounds) {
+                    reply.usage.inferenceRequests = minRounds;
+                }
+                if (reply.usage.toolCalls < totalToolCalls) {
+                    reply.usage.toolCalls = totalToolCalls;
+                }
+            } else if (isPlanningActive(request)) {
+                AriaProtocolModels.UsageStats stats = new AriaProtocolModels.UsageStats();
+                stats.inferenceRequests = minRounds;
+                stats.providerReported = false;
+                stats.toolCalls = Math.max(0, totalToolCalls);
+                stats.retryCount = 0;
+                reply.usage = stats;
+            }
+        }
+    }
+
+    private void commitPlanningMutationAfterSuccess(
+            ActiveTurn turn, AriaProtocolModels.CompanionReplyResponse verifiedReply) {
+        PlanningMemoryPort memoryPort = this.planningMemoryPort;
+        PlanningTurnBundle verifiedBundle = verifiedReply.planningResult;
+        if (memoryPort == null || verifiedBundle == null || !verifiedBundle.planningActive()) {
+            return;
+        }
+        PendingMemoryMutation mutation = verifiedBundle.pendingMutation();
+        if (mutation == null) {
+            return;
+        }
+        try {
+            boolean stillCurrent = !shutdown.get() && !isStaleForSession(turn);
+            PlanningMemoryPort.MemoryMutationOutcome outcome =
+                    memoryPort.applyGuardedMutation(turn.session(), mutation, stillCurrent);
+            if (outcome != null && !outcome.applied()) {
+                String reason = outcome.rejectionReason().isBlank() ? "rejected" : outcome.rejectionReason();
+                recordMemoryMutationRejection(verifiedReply, verifiedBundle, mutation, "memory_mutation_rejected:" + reason);
+            }
+        } catch (Throwable ex) {
+            LOGGER.warn(
+                    "PlanningMemoryPort.applyGuardedMutation failed cleanly for request {}: {}",
+                    turn.requestId(),
+                    SecretRedactor.redact(ex.getMessage()));
+            recordMemoryMutationRejection(verifiedReply, verifiedBundle, mutation, "memory_mutation_error");
+        }
+    }
+
+    private static void recordMemoryMutationRejection(
+            AriaProtocolModels.CompanionReplyResponse reply,
+            PlanningTurnBundle verifiedBundle,
+            PendingMemoryMutation mutation,
+            String note) {
+        List<String> mergedNotes = new ArrayList<>(verifiedBundle.guardNotes());
+        mergedNotes.add(note);
+        String nextPersistedGoalId = verifiedBundle.persistedGoalId();
+        if (mutation.goalMutationAction() == PlanningGoalAction.PERSIST_SELECTED) {
+            nextPersistedGoalId = null;
+            if (reply.proposedGoalChanges != null) {
+                reply.proposedGoalChanges.removeIf(g -> g != null && "accepted".equalsIgnoreCase(g.targetStatus));
+            }
+        }
+        reply.planningResult = new PlanningTurnBundle(
+                verifiedBundle.planningActive(),
+                verifiedBundle.companionId(),
+                verifiedBundle.planningIntent(),
+                verifiedBundle.goalAction(),
+                nextPersistedGoalId,
+                verifiedBundle.handleLocallyWithoutCloud(),
+                verifiedBundle.activeEvidence(),
+                verifiedBundle.citedEvidenceIds(),
+                verifiedBundle.inventoryAccounting(),
+                verifiedBundle.proposedRoutes(),
+                verifiedBundle.activeGoals(),
+                verifiedBundle.preferences(),
+                verifiedBundle.immediateVerifiableStep(),
+                verifiedBundle.unknownUncertaintiesStated(),
+                verifiedBundle.groundedReplyZh(),
+                verifiedBundle.groundedBubbleZh(),
+                verifiedBundle.budget(),
+                verifiedBundle.turnCloudCallsExpected(),
+                mergedNotes,
+                verifiedBundle.pendingMutation());
+    }
+
+    private static boolean isPlanningActive(NativeTurnRequest request) {
+        PlanningTurnBundle planning = request.planningContext();
+        return planning != null && planning.planningActive();
+    }
+
+    private static boolean isLocalPlanningFastPath(NativeTurnRequest request) {
+        PlanningTurnBundle planning = request.planningContext();
+        return planning != null && planning.planningActive() && planning.handleLocallyWithoutCloud();
+    }
+
+    private static AriaProtocolModels.CompanionReplyResponse buildLocalPlanningReply(NativeTurnRequest request) {
+        PlanningTurnBundle planning = request.planningContext();
+        PlanningCompanionId companion = PlanningCompanionId.fromId(planning.companionId());
+
+        AriaProtocolModels.CompanionReplyResponse response = new AriaProtocolModels.CompanionReplyResponse();
+        response.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+        response.requestId = request.requestId();
+        response.sessionId = request.session().sessionId();
+        response.saveId = request.session().saveId();
+        response.playerUuid = request.session().playerUuid();
+        response.timestampMs = System.currentTimeMillis();
+        response.status = "ok";
+        response.speaker = companion.displayName();
+        response.dialogue = planning.groundedReplyZh();
+        response.overheadBubble = planning.groundedBubbleZh().isBlank() ? null : planning.groundedBubbleZh();
+        response.mode = LOCAL_PLANNING_MODE_TAG;
+
+        AriaProtocolModels.AllowedAction action = new AriaProtocolModels.AllowedAction();
+        action.actionId = "";
+        action.type = AllowedActionType.NONE.name();
+        action.requiresExplicitIntent = true;
+        action.reason = "java_local_planning_fast_path";
+        response.action = action;
+
+        AriaProtocolModels.UsageStats usage = new AriaProtocolModels.UsageStats();
+        usage.providerReported = false;
+        usage.toolCalls = 0;
+        usage.inferenceRequests = 0;
+        usage.retryCount = 0;
+        response.usage = usage;
+
+        response.planningResult = planning;
+        return response;
     }
 
     private void handleProviderFailure(ActiveTurn turn, Throwable rawError) {
@@ -535,11 +1061,15 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             }
         }
 
-        void succeedWith(AriaProtocolModels.CompanionReplyResponse reply) {
-            if (!terminal.compareAndSet(false, true)) {
-                return;
-            }
+        boolean claimTerminalForSuccess() {
+            return terminal.compareAndSet(false, true);
+        }
+
+        void cleanupResourcesAfterClaimedSuccess() {
             cleanupResources(false, false);
+        }
+
+        void completeExternalFuture(AriaProtocolModels.CompanionReplyResponse reply) {
             externalFuture.complete(reply);
         }
 

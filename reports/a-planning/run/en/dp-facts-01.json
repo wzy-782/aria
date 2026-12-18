@@ -1,0 +1,156 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "dp-facts-01",
+  "planner_mode": "j4_candidate",
+  "background_cloud_calls_observed": 0,
+  "turns": [
+    {
+      "turn_id": "turn_1",
+      "turn_order": 1,
+      "cited_evidence_ids": [
+        "ev-facts-01-camp-chest",
+        "ev-facts-01-carried",
+        "ev-facts-01-recipes"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 0,
+          "counted_accessible": null,
+          "counted_historical": 5,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:copper_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:oak_planks",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "craft-shield",
+          "daily_benefit": "立刻补齐下矿和探索时的格挡保命手段，大幅降低遭遇怪物偷袭时的翻车风险（且整合包改版配方门槛更亲民）。",
+          "investment_and_risk": "随身现货尚不足，虽在历史箱子记录里看到部分材料，但箱子当前未打开，必须先回箱重开确认后才能合成。",
+          "bypassed_steps": [
+            "遵循当前整合包数据包覆盖配方（无需按原版旧配方多耗材料）",
+            "已具备部分现成材料，减少了从零收集的前置耗时"
+          ],
+          "remaining_dependencies": [
+            "随身缺少「铁锭」x1（历史箱子快照曾有记录，但未重开确认，请先开箱核实）"
+          ]
+        },
+        {
+          "route_id": "craft-iron-chestplate",
+          "daily_benefit": "直接提高日常抗伤与容错率，让你下矿和清怪时不用频繁撤退回血。",
+          "investment_and_risk": "当前核实材料尚有缺口，贸然定为立即目标会卡在补料阶段，建议先补齐缺口或优先做现货可成型的方案。",
+          "bypassed_steps": [],
+          "remaining_dependencies": [
+            "随身缺少「铁锭」x8（即使算上未重开的历史箱子旧记录仍不够，还需继续补充）"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "先回到先前打开过的箱子重开确认材料余量，取出缺口后再在工作台合成「盾牌」。",
+      "unknown_uncertainties_stated": [
+        "部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。"
+      ],
+      "reply_zh": "我按你现在手头和箱子里的实况理了理，挑出最实在的几条路，收益摆在最前面：\n已按你本次 30 分钟的时间上限筛选，优先给出能在时限内收尾、直接改善日常体验的路线。\n已尊重你的偏好，不推荐复杂建厂或工业产线方向。\n\n1. 【日常收益】立刻补齐下矿和探索时的格挡保命手段，大幅降低遭遇怪物偷袭时的翻车风险（且整合包改版配方门槛更亲民）。\n   路线：核对并准备合成改版「盾牌」（预计约 10 分钟）\n   投入与风险：随身现货尚不足，虽在历史箱子记录里看到部分材料，但箱子当前未打开，必须先回箱重开确认后才能合成。\n   已省去步骤：遵循当前整合包数据包覆盖配方（无需按原版旧配方多耗材料）；已具备部分现成材料，减少了从零收集的前置耗时\n   仍需依赖：随身缺少「铁锭」x1（历史箱子快照曾有记录，但未重开确认，请先开箱核实）\n   立即可验证一步：先回到先前打开过的箱子重开确认材料余量，取出缺口后再在工作台合成「盾牌」。\n2. 【日常收益】直接提高日常抗伤与容错率，让你下矿和清怪时不用频繁撤退回血。\n   路线：核对并准备合成「铁胸甲」（预计约 20 分钟）\n   投入与风险：当前核实材料尚有缺口，贸然定为立即目标会卡在补料阶段，建议先补齐缺口或优先做现货可成型的方案。\n   仍需依赖：随身缺少「铁锭」x8（即使算上未重开的历史箱子旧记录仍不够，还需继续补充）\n   立即可验证一步：先补充缺失材料（随身缺少「铁锭」x8（即使算上未重开的历史箱子旧记录仍不够，还需继续补充）），再合成「铁胸甲」。\n\n待确认与未知边界：\n- 部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。\n\n目前都还没帮你写进目标里。看中哪条直接说“选第几个”，或者告诉我你的时间限制，咱们立刻定！",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 1,
+      "token_usage": {
+        "prompt_tokens": 1686,
+        "completion_tokens": 526,
+        "total_tokens": 2212
+      }
+    },
+    {
+      "turn_id": "turn_2",
+      "turn_order": 2,
+      "cited_evidence_ids": [
+        "ev-facts-01-turn2-carried-moved",
+        "ev-facts-01-camp-chest",
+        "ev-facts-01-recipes",
+        "ev-facts-01-carried"
+      ],
+      "inventory_accounting": [
+        {
+          "item_id": "minecraft:iron_ingot",
+          "component_signature": "plain",
+          "counted_carried": 5,
+          "counted_accessible": null,
+          "counted_historical": 5,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:copper_ingot",
+          "component_signature": "plain",
+          "counted_carried": 2,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        },
+        {
+          "item_id": "minecraft:oak_planks",
+          "component_signature": "plain",
+          "counted_carried": 4,
+          "counted_accessible": null,
+          "counted_historical": 0,
+          "treated_as_unknown": false
+        }
+      ],
+      "proposed_routes": [
+        {
+          "route_id": "craft-shield",
+          "daily_benefit": "立刻补齐下矿和探索时的格挡保命手段，大幅降低遭遇怪物偷袭时的翻车风险（且整合包改版配方门槛更亲民）。",
+          "investment_and_risk": "低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。 材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 5 个），不可同时做完，需二选一或补料。",
+          "bypassed_steps": [
+            "遵循当前整合包数据包覆盖配方（无需按原版旧配方多耗材料）",
+            "随身现货已覆盖全部必需材料，无需外出额外采集"
+          ],
+          "remaining_dependencies": [
+            "找到工作台直接合成并装备/使用",
+            "材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 5 个），不可同时做完，需二选一或补料。"
+          ]
+        },
+        {
+          "route_id": "craft-iron-chestplate",
+          "daily_benefit": "直接提高日常抗伤与容错率，让你下矿和清怪时不用频繁撤退回血。",
+          "investment_and_risk": "注意：不可将历史箱内旧记录与随身背包现货重复相加；按实际核对余量仍需补齐或先重开箱子核实。 材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 5 个），不可同时做完，需二选一或补料。",
+          "bypassed_steps": [],
+          "remaining_dependencies": [
+            "随身确认只有「铁锭」x5，还差 3 个（原箱未重开，不能把箱子旧记录与背包现货相加）",
+            "材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 5 个），不可同时做完，需二选一或补料。"
+          ]
+        }
+      ],
+      "selected_goal_action": "propose_only",
+      "persisted_goal_id": null,
+      "immediate_verifiable_step": "打开工作台按当前已加载配方合成「盾牌」，合成后直接装备或试用。",
+      "unknown_uncertainties_stated": [
+        "部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。",
+        "部分物品已从箱子取出但未重新打开原箱核对，历史箱内数量严禁与随身背包现货相加，请先重开箱子确认剩余量。"
+      ],
+      "reply_zh": "我按你现在手头和箱子里的实况理了理，挑出最实在的几条路，收益摆在最前面：\n已按你本次 30 分钟的时间上限筛选，优先给出能在时限内收尾、直接改善日常体验的路线。\n已尊重你的偏好，不推荐复杂建厂或工业产线方向。\n\n1. 【日常收益】立刻补齐下矿和探索时的格挡保命手段，大幅降低遭遇怪物偷袭时的翻车风险（且整合包改版配方门槛更亲民）。\n   路线：立即合成改版「盾牌」（预计约 5 分钟）\n   投入与风险：低投入、零返工风险，随身确认材料已齐，工作台即可一次成型。 材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 5 个），不可同时做完，需二选一或补料。\n   已省去步骤：遵循当前整合包数据包覆盖配方（无需按原版旧配方多耗材料）；随身现货已覆盖全部必需材料，无需外出额外采集\n   仍需依赖：找到工作台直接合成并装备/使用；材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 5 个），不可同时做完，需二选一或补料。\n   立即可验证一步：打开工作台按当前已加载配方合成「盾牌」，合成后直接装备或试用。\n2. 【日常收益】直接提高日常抗伤与容错率，让你下矿和清怪时不用频繁撤退回血。\n   路线：核对并准备合成「铁胸甲」（预计约 20 分钟）\n   投入与风险：注意：不可将历史箱内旧记录与随身背包现货重复相加；按实际核对余量仍需补齐或先重开箱子核实。 材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 5 个），不可同时做完，需二选一或补料。\n   仍需依赖：随身确认只有「铁锭」x5，还差 3 个（原箱未重开，不能把箱子旧记录与背包现货相加）；材料互斥提醒：多个方案共同消耗「铁锭」（随身确认仅 5 个），不可同时做完，需二选一或补料。\n   立即可验证一步：先重新打开原储物箱确认箱内实际剩余材料（不与背包现货相加），再核对「铁胸甲」还差多少。\n\n待确认与未知边界：\n- 部分箱子记录来自先前的历史快照（当前未打开），需重新打开箱子核实最新物品余量。\n- 部分物品已从箱子取出但未重新打开原箱核对，历史箱内数量严禁与随身背包现货相加，请先重开箱子确认剩余量。\n\n目前都还没帮你写进目标里。看中哪条直接说“选第几个”，或者告诉我你的时间限制，咱们立刻定！",
+      "emitted_world_action": "NONE",
+      "turn_cloud_calls": 1,
+      "token_usage": {
+        "prompt_tokens": 2293,
+        "completion_tokens": 655,
+        "total_tokens": 2948
+      }
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "run_record_version": "1.0.0-run",
+  "dataset_baseline_commit": "23b7233785b08634a4c9d08700b73827f14efa40",
+  "planner_commit": "5bf56e65377b27b066b166711cea9eb3ef93f022",
+  "export_source": "a-planning/first-playable :: DPlanningEvalExportTest",
+  "exported_at_utc": "2026-12-17T00:01:00Z",
+  "execution_mode": "j4_simulated_offline",
+  "planner_mode": "j4_candidate",
+  "model_info": {
+    "provider": "local-mock",
+    "model_id": "qa_transparent_mock_planning_provider",
+    "is_real_cloud_model": false
+  },
+  "zh_cases": [
+    "dp-facts-01",
+    "dp-facts-02",
+    "dp-facts-03",
+    "dp-facts-04",
+    "dp-facts-05",
+    "dp-facts-06",
+    "dp-facts-07",
+    "dp-facts-08",
+    "dp-loot-01",
+    "dp-loot-02",
+    "dp-loot-03",
+    "dp-loot-04",
+    "dp-loot-05",
+    "dp-loot-06",
+    "dp-loot-07",
+    "dp-loot-08",
+    "dp-player-01",
+    "dp-player-02",
+    "dp-player-03",
+    "dp-player-04",
+    "dp-player-05",
+    "dp-player-06",
+    "dp-player-07",
+    "dp-player-08"
+  ],
+  "en_cases": [
+    "dp-facts-01",
+    "dp-facts-03",
+    "dp-facts-05",
+    "dp-loot-01",
+    "dp-loot-04",
+    "dp-loot-08",
+    "dp-player-01",
+    "dp-player-02",
+    "dp-player-04",
+    "dp-player-08"
+  ],
+  "notes": "Offline simulated export (j4_simulated_offline; local-mock/qa_transparent_mock_planning_provider; is_real_cloud_model=false; ARIA_LLM_API_KEY unset; 0 live cloud calls). Executed real integrated Java J4 stack (AdventurePlanningService + FilePlanningMemoryStore + JavaTurnRuntime + PlanningOutputVerifier) on branch=a-planning/ai-driven-planning integrating origin/main=8de35b958ad7bbf936426f1842ce06e7b7536b90 (uncommitted_diff_sha256=066d4d4be7441d73552bca74e83c51c33058278ec220cb7b1ff4ff2755613c0a). Coverage: 24 ZH (31 turns, 31 mock calls, 0 local 0-call turns), 10 EN (13 turns, 13 mock calls, 0 local 0-call turns), 7 multi-turn cases. Strict anti-cheating: reads ONLY reports/d-planning/cases/*.json turn-by-turn (never oracle/** or blind_oracle/**); organic route_ids require CONTRACT-ISSUE-01 manual equivalent-route review. Does NOT prove live cloud LLM prose quality, S1-S5 human rubric pass, or interactive MC GUI."
+}
