@@ -1,5 +1,19 @@
 # Aria C-Narrative v2 — 综合审稿报告、三段最佳样稿与定案台账（`REVIEW.md`）
 
+## 运行时人格注入独立审校（Wave 3 · `c-narrative/runtime-personality-injection`）
+
+- **审校范围与角色**：`coordinator`（`golden/*.request.json`、`HANDOFF.md`、`REVIEW.md`）、`persona-dev`（[`CompanionPersonaPrompt.java`](../../mod/src/main/java/com/aria/companion/providers/CompanionPersonaPrompt.java)）、`canon-qa-reviewer`（[`CompanionPersonaPromptTest.java`](../../mod/src/test/java/com/aria/companion/providers/CompanionPersonaPromptTest.java) 与独立复审签字）。
+- **正文设定与红线核查（`canon-qa-reviewer` 审签 `PASS`，0 阻断 / 0 需修订）**：
+  1. **契约与静态隔离**：保留 `static String identityOpeningLine(PlanningCompanionId)`（`null` 回退 `ARIA`），三角色均以 `"你是 Minecraft 冒险旅伴 <displayName>，"` 开头；仅使用静态 Java 常量，零 `net.minecraft.client.*` 导入、零运行时 I/O、零 `ARIA_LLM_API_KEY`/`.env` 字样。
+  2. **三角色尺寸与预算**：`ARIA` **1,371 bytes**（475 字符 / 402 汉字）、`EMBER` **1,393 bytes**（483 字符 / 408 汉字）、`LYRA` **1,446 bytes**（500 字符 / 428 汉字），全部严格小于 `1,600` UTF-8 字节上限。
+  3. **三层边界、v1 清零与风格护栏**：仅采用 Layer-1 人格与 `situations.md`（配方困惑、资料矛盾、风险后配合各 3 条原句标注仅作口吻参考）；拦截全部跨旅伴中英文名称、Layer-3 `author_only` 秘密词、总局/测绘局机构术语、v1 废弃词及 `Amber`/`Lira` 误拼、星号/括号舞台动作、客服/动漫腔，并明示游戏事实与本地配方优先于角色演绎、风险仅提醒一次后顺畅配合、支持随玩家语言自然切换。
+  4. **Golden 与所有权核验**：`golden/*.response.json`（12 份）零改动；12 份 `.request.json` 逐字节结构比对证实仅替换 `messages[0].content` 开头旅伴人格前缀（`Aria 151→1371B`、`Ember 152→1393B`、`Lyra 151→1446B`），`model`/`max_tokens`/`messages[1]` 与安全规则后缀完全一致；`CloudPromptAssembler.java` 等其他团队文件零越界改动。
+  5. **未验证声明**：上述通过均为静态代码/正则审校、回环 HTTP 集成与本地 GameTest 结果；**未经真实云端大模型实测前，无法验证实际模型对人物口吻区分度与反 AI 腔指令的真实遵循质量**。
+
+---
+
+## 早期批次存档（`c-narrative/v2-samples` · 已合入基线）
+
 - **协调统筹**：`coordinator`（整合 `canon`、`voice`、`letters` 与独立审查员 `reviewer` 经 Wave 1 → Wave 2 → Wave 3 三轮证据）
 - **独立根目录**：`/home/wangziyi_google_com/C-Narrative/`
 - **仓库基线**：`wzy-782/aria` @ `30363f3fce92d64a106391eed2f660282293e095`（只读克隆位于 `scratch/repo/`；远端分支 `c-narrative/v2-samples` 基于 `origin/main` @ `99b617d671b6fc3a4cbd31bc10644af860eacd73`；未改写会话 A 的 `/home/wangziyi_google_com/aria` 工作树）
