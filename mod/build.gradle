@@ -96,6 +96,7 @@ neoForge {
             systemProperty 'aria.gametest.inventoryPath', gameTestReportsDir.file('mod_inventory.json').asFile.absolutePath
             systemProperty 'aria.gametest.minecraftVersion', project.minecraft_version
             systemProperty 'aria.gametest.neoforgeVersion', project.neo_version
+            systemProperty 'aria.externalKnowledge.enabled', 'false'
         }
 
         configureEach {
@@ -139,6 +140,7 @@ tasks.withType(JavaCompile).configureEach {
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
     javaLauncher.set(resolvedJdk21Launcher)
+    systemProperty 'aria.externalKnowledge.enabled', 'false'
 }
 
 // ModDevGradle's unitTest plugin changes test.workingDir in afterEvaluate; restore mod/

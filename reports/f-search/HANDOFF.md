@@ -1,95 +1,110 @@
-# Aria F-Search（J5 互联网攻略检索可行性研究）交接单 (`HANDOFF.md`)
+# Aria Team F — Wave 2 生产级外部文档检索交接单 (`HANDOFF.md`)
 
-- **批次名称**: `F-Search` — J5 互联网攻略检索可行性研究（研究与独立离线 PoC，零修改正式运行时依赖）
-- **完成日期**: `2026-12-16`
-- **工作区根目录**: `/home/wangziyi_google_com/F-Search/`（只读输入 `input/`，交付物 `output/`，构建与临时副本 `scratch/`）
-- **隔离声明**: 全程未触碰、未切换、未改写会话 A 的 `/home/wangziyi_google_com/aria/` 工作树、共享 `STATUS.md`、构建文件或正式资产；未推送、未发布、未使用任何付费 API Key、未修改全局环境或真实游戏实例。
-
----
-
-## 1. 基线与成员分工记录
-
-- **仓库基线**: `wzy-782/aria` 独立只读副本 `/home/wangziyi_google_com/F-Search/scratch/repo/`，检出提交 **`30363f3fce92d64a106391eed2f660282293e095`**（`feat(java): complete J3 modpack data, inventory awareness, visibility and Phase 0 fixes`；未假设 J3.1 已合并）。
-- **只读输入**: `/home/wangziyi_google_com/F-Search/input/Aria-Module-05-Narrative.md`（`v0.1 2026-12-15`）。
-- **Swarm 实际成员与独占写入边界**:
-  - `coordinator`（协调者/主编）：`scratch/{SWARM_BOARD.md,FROZEN_BASELINE.md,pilot_sample_case.json}` 及 `output/{recommendation.md,provider-matrix.csv,evidence.json,j5-task-card.md,REVIEW.md,HANDOFF.md}`
-  - `providers`：`output/providers/`
-  - `sources`：`output/sources/`
-  - `privacy`：`output/privacy/`
-  - `qa`：`output/probe/`（源码/脚本/报告，零 `.class`/缓存）及 `scratch/probe_build/`（编译产物）
-  - `reviewer`（独立检查人）：`scratch/reviewer/`（只读审计全部输入与交付物，完成 Gate 1 小样交叉检查与 Gate 3 终审）
+- **团队 / 批次**: `Team F — External Knowledge & Tool Calling`（Wave 2：生产级纯 Java Route B 互联网官方文档检索）
+- **交付日期 (UTC)**: `2026-12-18`
+- **分支与基线**:
+  - 工作分支：`f-search/production-retrieval`
+  - 起点基线：`origin/main` @ `50ca4915a064ae6b47c52970953cfa0ef8d6304c`（合入提交前已再次 `git fetch origin` 确认最新 `origin/main`）
+  - 首提交合并研究分支：`origin/f-search/j5-web-search-feasibility`（`25bd65f`，`reports/f-search/` 下 31 个研究产物随生产分支同行，合入提交 `c600abd`）
+- **环境隔离声明**: 全部开发与验证均在独立隔离克隆 `/home/wangziyi_google_com/F-Search/wave2` 内完成；只读借用 `/home/wangziyi_google_com/aria/.tools/jdk-21` 与只读符号链接 `mod/.gametest_mods`（写入 `.git/info/exclude`，未暂存/未提交任何 mod jar）；`/home/wangziyi_google_com/aria/` 工作树、共享 `STATUS.md` 及玩家存档全程零触碰；未强推、未合并 `main`、未创建 PR、未使用任何付费 API Key。
 
 ---
 
-## 2. 交付文件清单（`/home/wangziyi_google_com/F-Search/output/`）
+## 1. Wave 2 成员分工与冻结边界
 
-### 2.1 主编根目录交付物（6 个文件）
-| 文件路径 | 用途 |
-|---|---|
-| `output/recommendation.md` | 三条路径（原生检索 / 已知资料直读 / 可选独立搜索）全面对比、默认与降级路线决策、可调单问预算档位与费用公式、安全治理冻结规则与 `UNKNOWN` 边界 |
-| `output/provider-matrix.csv` | 19 行 × 17 列机器可读供应商能力与计费矩阵（2 个内置预设 + 11 个代表性 `OPENAI_COMPATIBLE`/主流端点 + 6 个 Route C 独立搜索 API） |
-| `output/evidence.json` | 符合 `schema_version: "1.0.0-j5-research"` 的 `S-PILOT-MEK-INFUSER` 完整结构化证据示例（含本地权威覆盖、防剧透、净化与费用核算） |
-| `output/j5-task-card.md` | 首个 J5 工程任务卡 `J5-01`（含 P0 前置修复、纯 Java 路线 B 范围、角色独占分工与 11 条验收通过条件） |
-| `output/REVIEW.md` | Gate 1 小样交叉检查、Gate 3 独立终审、问题修复闭环、实测命令证据与明确未验证项清单 |
-| `output/HANDOFF.md` | 本中文交接单 |
-
-### 2.2 各专业子目录交付物
-- **`output/providers/`**：
-  - `provider-audit.md`（19 个端点的协议差异、知识/搜索/读页分离、计费触发点与 `30363f3` 逐行差距分析）
-  - `provider-rows.csv`（与根目录 `provider-matrix.csv` 字节一致的源矩阵）
-  - `pilot-sample.md`、`pilot-rows.csv`（Gate 1 小样，已同步修正 M-01 与 m-05）
-- **`output/sources/`**：
-  - `source-audit.md`（CurseForge、Modrinth、GitHub 作者文档、官方 Wiki、MC 百科、社区攻略的访问方式、许可、鉴权、反爬不绕过策略与 `UNKNOWN` 登记）
-  - `matching-rules.md`（项目元数据 vs 攻略正文分离、P1–P4 模组/作者/加载器/版本匹配规则、整合包魔改本地优先裁决、跨语言英查中答与缓存引用规则）
-  - `pilot-sample.md`（Gate 1 小样，已对齐最新冻结裁决）
-- **`output/privacy/`**：
-  - `search-flow-and-privacy.md`（模块 5 被动事件零请求预门禁、10 步触发状态机、意图感知充分性判定、白名单优先查询合成 + Layer-2 失败关闭隐私门禁、`SpoilerGuardIndex` 防元泄露与 3 路线隐私对比）
-  - `network-and-degradation-policy.md`（两级白名单、HTTPS:443、`Redirect.NEVER`、全量 CIDR+CGNAT+ULA+IPv4 映射 IPv6 SSRF 拦截、JDK 21 DNS-rebinding 说明、262,144 B 字节/超时/零重试边界、零凭据隔离、`testConnectionAsync` 门禁与 8 类中文降级提示）
-  - `pilot-sample.md`（Gate 1 小样，已同步修正 M-06、M-07）
-- **`output/probe/`**：
-  - `src/com/aria/fsearch/probe/*.java`（11 个纯 JDK 21 零外部依赖源码文件：`FactConflictResolver`、`JsonUtil`、`LocalSearchCache`、`LoopbackWikiStubServer`、`PilotProbeRunner`、`ProbeModels`、`QuerySanitizer`、`SafeHttpFetcher`、`TriggerAndSearchPipeline`、`UntrustedContentSanitizer`、`UrlSecurityPolicy`）
-  - `run_probe.sh`（一键离线编译运行脚本，默认编译至 `scratch/probe_build/` 且先校验再建目录，拒绝污染 `output/probe/`）
-  - `probe-report.md`、`probe-results.json`（9 场景 122 项断言离线实测报告与机器可读结果，严格区分回环实测计数与模拟费用）
-  - `pilot-report.md`（已标注 Gate 1 历史快照并指向 `probe-report.md`）
+| 成员 | 职责范围 | 独占写入路径 |
+|---|---|---|
+| `coordinator` | 分支/基线、内部 SPI 契约冻结、最终全量验收（Gradle/GameTest/JAR/集成同步）、交付报告与推送 | 7 个内部 SPI 文件、`reports/f-search/{HANDOFF.md,REVIEW.md}` |
+| `fetch-security-dev` | DNS-pinned TLS 传输、URL/SSRF 安全策略、`robots.txt` (RFC 9309)、限流与 429/反爬冷却、出站隐私兜底、LRU 磁盘缓存 | `UrlSecurityPolicy`、`PinnedTlsHttpTransport`、`RobotsTxtPolicy`、`SafeExternalHttpClient`、`OutboundPrivacyGuard`、`ExternalKnowledgeDiskCache` |
+| `sources-dev` | 零模组硬编码的多源发现、Modrinth v2 仅元数据解析、GitHub/MediaWiki/通用 HTML 适配、HTML/Markdown 清洗与 800 字高相关段落摘录 | `TextAndHtmlExtractor`、`PassageSelector`、`ModrinthIdentityResolver`、`GitHubSourceAdapter`、`MediaWikiSourceAdapter`、`GenericHtmlDocAdapter`、`SourceDiscoveryOrchestrator` |
+| `integration-dev` | `ExternalKnowledgeRetrievalPort` 生产实现、默认开启开关与配置持久化、设置界面开关行与隐私说明、`McRegistrationHooks` 接入、`mod/build.gradle` 测试禁用开关、`docs/integrations.md` §8 | `ExternalKnowledgeSettings`、`RouteBExternalKnowledgeService`、`McRegistrationHooks.java`（仅 L72–73）、`SettingsViewState.java`、`AriaSettingsScreen.java`、`SettingsViewStateTest.java`、`zh_cn.json`/`en_us.json`、`mod/build.gradle`、`docs/integrations.md` |
+| `qa-reviewer` | 离线回环/安全/隐私/缓存/端到端测试、单次礼貌实网冒烟、独立代码与所有权终审 | `mod/src/test/java/com/aria/companion/external/**` |
 
 ---
 
-## 3. 实际执行的命令与结果
+## 2. 变更文件清单
 
-| 序号 | 执行命令 | 实测结果 | 证据类别 |
-|---|---|---|---|
-| 1 | `git -C /home/wangziyi_google_com/F-Search/scratch/repo rev-parse HEAD` | `30363f3fce92d64a106391eed2f660282293e095`（工作树干净） | 本地仓库实观 |
-| 2 | `/home/wangziyi_google_com/F-Search/output/probe/run_probe.sh --build-dir /home/wangziyi_google_com/F-Search/scratch/coordinator_reverify --java-home /home/wangziyi_google_com/aria/.tools/jdk-21 --json-out .../reverify-results.json` | **`exit 0`**；`javac --release 21 -Xlint:all -Werror` 0 警告编译 11 文件；**`9/9` 场景、`122/122` 断言全部通过**；回环实测：`search_calls=0`、`page_fetches=15`、`model_calls=0`、`cache_hits=1`、`stub_hits=14`、`redirects_blocked=1`、`ssrf_blocked=12`、`auth_headers=0`、`secret_leaks=0`、`bytes=4,595`；实际付费 `$0.0000` | 本地离线回环实测 (`OBSERVED_LOCAL_LOOPBACK`) |
-| 3 | `/home/wangziyi_google_com/F-Search/output/probe/run_probe.sh --build-dir /home/wangziyi_google_com/F-Search/output/probe/coord_neg_test --java-home /home/wangziyi_google_com/aria/.tools/jdk-21` | **`exit 2`**（拦截写入 `output/probe/`）且确认未创建目标目录 | 本地脚本实测 |
-| 4 | Python 3 联合校验脚本（CSV 19×17、Schema、反泄露、复验计数比对、卫生扫描） | **`ALL_COORDINATOR_CHECKS_PASSED`**（`provider-matrix.csv` 与 `provider-rows.csv` 字节一致；`evidence.json` 合法且 0 敏感词泄露；`output/` 下 0 个 `.class`/`.jar`/游戏资产/缓存/存档/私有仓库副本/真实 API Key） | 本地自动化复验 |
+### 2.1 新增生产源码（`mod/src/main/java/com/aria/companion/external/`，22 个纯 Java 21 文件，零新第三方依赖）
+- **内部 SPI 契约（7 个）**：`DnsResolver.java`、`ExternalHttpTransport.java`、`FetchOutcome.java`、`ExternalFetchClient.java`、`ExternalCacheStore.java`、`ExternalDocumentRetriever.java`、`ExternalQueryPrivacyGuard.java`
+- **抓取安全、隐私与缓存（6 个）**：`UrlSecurityPolicy.java`、`PinnedTlsHttpTransport.java`、`RobotsTxtPolicy.java`、`SafeExternalHttpClient.java`、`OutboundPrivacyGuard.java`、`ExternalKnowledgeDiskCache.java`
+- **通用多源发现与摘录（7 个）**：`TextAndHtmlExtractor.java`、`PassageSelector.java`、`ModrinthIdentityResolver.java`、`GitHubSourceAdapter.java`、`MediaWikiSourceAdapter.java`、`GenericHtmlDocAdapter.java`、`SourceDiscoveryOrchestrator.java`
+- **端口实现与开关配置（2 个）**：`ExternalKnowledgeSettings.java`（`DEFAULT_ENABLED = true`，优先级 `aria.externalKnowledge.enabled` > `ARIA_EXTERNAL_KNOWLEDGE_ENABLED` > `<configDir>/aria-external-knowledge.json` > 默认值）、`RouteBExternalKnowledgeService.java`（`BACKEND_ID = "route_b_official_docs"`，构造零 I/O）
 
-> **诚实声明**：以上所有离线回环测试、静态文档核查与脚本校验**均不等于** Minecraft `1.21.1` NeoForge 实机通过，也**不证明**外网维基 Cloudflare 连通性或付费云端真实账单表现。
+### 2.2 允许范围内的最小存量改动（8 个文件）
+- `mod/src/main/java/com/aria/companion/game/McRegistrationHooks.java`：仅替换第 73 行默认初始值为 `com.aria.companion.external.RouteBExternalKnowledgeService.createProductionDefault()`（构造零 I/O）
+- `mod/src/main/java/com/aria/companion/client/dialogue/SettingsViewState.java` & `AriaSettingsScreen.java`：仅新增“联网查阅官方文档”开关行与一行隐私外发说明，经由 `ExternalKnowledgeSettings` 静态访问器实时读写并立即生效（无需重启）
+- `mod/src/main/resources/assets/aria/lang/zh_cn.json` & `en_us.json`：仅在 `screen.aria.settings.endpoint_changed_warn` 后紧邻插入 6 个中英文键
+- `mod/build.gradle`：仅在 `runs.gameTestServer` 与 `tasks.withType(Test)` 各新增 1 行 `systemProperty 'aria.externalKnowledge.enabled', 'false'`
+- `docs/integrations.md`：新增第 8 节（服务清册、端点、限流、许可条款、官方文档 URL 与核查日期、证据分类与实网冒烟观测表）
+- `reports/f-search/HANDOFF.md` & `reports/f-search/REVIEW.md`：更新 Wave 2 交付与审稿记录（保留 Wave 1 归档）
+
+### 2.3 新增与扩充测试（8 个文件）
+- `mod/src/test/java/com/aria/companion/external/LoopbackStubHttpTransport.java`（纯 IPv4 `127.0.0.1` 回环测试桩，零外网）
+- `mod/src/test/java/com/aria/companion/external/ExternalKnowledgeSecurityTest.java`（55 项：SSRF、全量禁用网段、DNS 绑定防重绑定直连 TLS、重定向、256 KiB 与 gzip 炸弹截断、Content-Type、多租户 `isSameSite`、零凭据头）
+- `mod/src/test/java/com/aria/companion/external/ExternalKnowledgePrivacyAndPolicyTest.java`（27 项：坐标/UUID/路径/IP/密钥/玩家名拒发、非误报验证、开关优先级、零构造 I/O）
+- `mod/src/test/java/com/aria/companion/external/ExternalKnowledgeCacheAndResilienceTest.java`（7 项：磁盘缓存命中/TTL/版本失效/LRU/无原始 HTML/负缓存、429 冷却、Cloudflare 反爬拒重试、`robots.txt` RFC 9309 组优先级、6s 截止与 `CANCELLED` 取消）
+- `mod/src/test/java/com/aria/companion/external/ExternalKnowledgeOperationsTest.java`（7 项：三类操作、未见过模组发现、Modrinth `body`/`modrinth.com` HTML 隔离、GitHub/MediaWiki/通用 HTML 单跳、`minecraft.wiki` `api.php` 被 `robots.txt` 拦截后合规 `/w/` 降级、800 字摘录与版本保留）
+- `mod/src/test/java/com/aria/companion/external/ExternalKnowledgeToolExecutorE2ETest.java`（1 项：真实 `DefaultPlanningToolExecutor` 端到端集成、`untrusted=true`、注入剥离、版本失配标记、`LOCAL_RUNTIME_WINS`、热开关禁用）
+- `mod/src/test/java/com/aria/companion/external/ExternalKnowledgeLiveSmokeTest.java`（1 项：默认跳过，仅在显式开启 `-Daria.externalKnowledge.liveSmoke=true` 时运行）
+- `mod/src/test/java/com/aria/companion/client/dialogue/SettingsViewStateTest.java`（扩充至 11 项：开关持久化、启动参数锁定、零构造 I/O、坏 JSON 兜底）
 
 ---
 
-## 4. 关键发现
+## 3. 分层验证结论（严格区分实测与未验证边界）
 
-1. **推荐默认路线为路线 B（纯 Java 已知权威资料直读，默认开关关闭、一键开启）**：仅需玩家现有的 **1 个模型 Key**、零新增 Java 依赖、搜索附加费 **`$0.0000`**，通用于全部 13 个模型端点（含 `$0` 本地 Ollama/LM Studio/vLLM），且端到端掌控白名单查询词、SSRF 拦截、防剧透与 `LOCAL_RUNTIME_WINS` 冲突裁决。
-2. **路线 A（供应商原生联网）不可作为默认，且绝不能把单家能力推广给所有 `OPENAI_COMPATIBLE`**：13 个模型端点分裂为 7 套不兼容协议；2026 年已发生 3 起重大下线/退役（DeepSeek `deepseek-chat` `2026-07-24`、Groq Compound `2026-09-21`、Perplexity Sonar `/chat/completions` `2026-09-27`）；远端服务端搜索存在绕过本地白名单泄露原始聊天与坐标的结构性隐私风险（`M-07`）；OpenAI `gpt-4.1-mini` GA `web_search` 单次成本 `$0.0132` 约为路线 B 摘录增量 `$0.00024` 的 **55 倍**。
-3. **发现 2 项必须前置到 `J5-01` 的 P0 基线隐患**：
-   - `CloudProviderPreset.DEEPSEEK` 默认模型仍为已退役的 `deepseek-chat`，必须改为 `deepseek-flash`。
-   - `OpenAiCompatibleCloudProvider.testConnectionAsync` 的 `"ping"` 若遇用户手动填写 `:online` 或 `*-search-preview`，会触发隐蔽搜索计费与文本外发，必须加 `ConnectionTestGuard` 拦截。
-4. **数据源与合规关键定案**：
-   - **Modrinth** 严格限于本地 Java `METADATA` 解析，绝不把 `project.body` 转发给云端 LLM（规避其 ToS AI/ML 训练禁止条款）。
-   - **MC 百科 (`www.mcmod.cn`)** 因无公开官方 API 且存在反爬/WAF，正式移出自动抓取白名单，改为**仅引用/手动查阅链接**（同步修订旧 `docs/integrations.md` §4.3 草案）。
-   - **CurseForge** 因强制 `x-api-key` 且 ToS 禁止开源项目硬编码密钥，不进入单 Key 默认链路（仅可作可选 BYO-Key 扩展）。
-   - **Fandom / Reddit / Bilibili / 贴吧** 均不纳入路线 B 自动抓取。
-5. **J3 深度耦合修复洞察**：基线 `30363f3` 的 `DefaultTurnEvidenceProvider` 在存在 `unsupportedMechanicsNotes` 时会将整包标为 `INCOMPLETE`，且 `ProgressionEntry` 会提前清空隐藏任务字段；因此 J5 必须在 `INCOMPLETE` 状态下照常执行 `LOCAL_RUNTIME_WINS` 配方冲突保护，并在隐藏字段被清空前于本地 JVM 内存构建 `SpoilerGuardIndex`，且序列化入 LLM 前彻底剥离 `redacted_spoiler_ids[]`。
+### 3.1 自动化离线测试 + GameTest + JAR 校验（**已验证**）
+所有自动化任务均在 `aria.externalKnowledge.enabled=false`、`env -u ARIA_LLM_API_KEY` 下运行，零公网请求、零付费调用：
+
+1. **工具链、全量单测与构建**：
+   ```bash
+   cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=/home/wangziyi_google_com/aria/.tools/jdk-21 \
+     ./gradlew verifyJavaToolchain test build --rerun-tasks --no-daemon
+   ```
+   - **结果**：`BUILD SUCCESSFUL`（43s，13/13 tasks executed）；Java 21 (`21.0.13.1+2-LTS`) 工具链核验通过。
+   - **单测统计**：共 **`59`** 个测试类（较基线 `53` 新增 `+6`），**`610`** 项测试——**`609` 通过、`1` 跳过（`ExternalKnowledgeLiveSmokeTest` 显式 opt-in）、`0` 失败、`0` 错误**。
+2. **NeoForge GameTest（含只读 22 模组固件）**：
+   ```bash
+   cd mod && env -u ARIA_LLM_API_KEY JAVA_HOME=/home/wangziyi_google_com/aria/.tools/jdk-21 \
+     ./gradlew runGameTestServer --no-daemon
+   ```
+   - **结果**：`BUILD SUCCESSFUL`（25s）；**`26/26` GameTests 全部通过**（`7.657 s`），`McRegistrationHooks` 装载生产默认 `RouteBExternalKnowledgeService` 在独立服务端下零客户端类加载、零外网请求、零缓存目录残留。
+3. **发布 JAR 字节码与依赖审查**（`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`，`1,641,449` 字节，`481` 项）：
+   - **Java 版本**：全部 **`449`** 个 `.class` 文件均为 classfile major version `65`（纯 Java 21）。
+   - **零测试类混入**：无任何 `mod/src/test/**` 或 `LoopbackStubHttpTransport` 等测试类。
+   - **零公共代码引用客户端类**：经 `javap -v` 全量扫描，`com/aria/companion/external/*`（65 个 `.class`）及 `McRegistrationHooks` 对 `net/minecraft/client/*` 与 `com/aria/companion/client/*` 的引用数为 **`0`**（JAR 内非 `client/` 包中引用客户端类的仅有既有的 3 个客户端专用类 `AriaClientMod`、`McClientHooks`、`AriaCompanionClientRenderer`）。
+   - **零新增打包第三方库**：JAR 顶层目录仅为 `META-INF/`、`assets/`、`com/`，无 `jarJar` 或外部依赖包。
+
+### 3.2 单次礼貌实网冒烟（**已观测 `2026-12-18`**，执行 1 次，零 Key/零重试/零绕过）
+使用生产 `SafeExternalHttpClient` + `PinnedTlsHttpTransport` + `DnsResolver.SYSTEM`（详表见 `docs/integrations.md` §8.5）：
+- `GET https://api.modrinth.com/v2/project/mekanism`：**`200 OK`**（216 ms，5,769 B，gzip，`x-ratelimit-limit: 300`，`remaining: 299`），返回 `wiki_url`/`source_url`/`issues_url` 字段（`body`/`description` 被代码忽略）。
+- `GET https://api.github.com/repos/mekanism/Mekanism/readme`（`Accept: application/vnd.github.raw+json`）：**`200 OK`**（207 ms，5,158 B，`etag`，`x-ratelimit-limit: 60`，`remaining: 59`），直返原始 Markdown。
+- `GET https://raw.githubusercontent.com/mekanism/Mekanism/1.21.1/README.md`：**`404 NOT_FOUND`**（111 ms，验证猜测分支名易失效，而 `/readme` 端点更稳健）。
+- `GET https://minecraft.wiki/api.php?...`（先查 `GET https://minecraft.wiki/robots.txt`）：**`BLOCKED_ROBOTS`**（145 ms，`robots.txt` 返回 `200 OK` 4,150 B，无 Cloudflare 质询，但明确包含 `User-Agent: *` -> `Disallow: /*api.php`、`Disallow: /*rest.php/`、`Disallow: /*?action=`，同时允许 `/w/<Article_Title>`；客户端严格遵守，`0` 次请求打到 `api.php`，`0` 重试）。
+- **尚未实网探活的子项**：针对 `minecraft.wiki` / `zh.minecraft.wiki` 的 `/w/<Encoded_Title>` HTML 降级路径已在离线回环中完整验证（含中文 UTF-8 路径与 `robots.txt` 全站禁止场景），但**未在公网实际发起 `/w/` 请求**（遵守单次冒烟额度，真实 Weird Gloop Cloudflare 对 `/w/` HTML 的响应需留待后续实机观察）。
+
+### 3.3 真实 Minecraft 客户端实机运行（**未验证**）
+- 当前环境为无图形界面的 Linux 沙箱，**未启动真实 Minecraft 1.21.1 NeoForge 图形客户端**：
+  - 未目视核验 `AriaSettingsScreen` 在不同 GUI Scale / 分辨率下的按钮排版、中文折行与隐私说明显示；
+  - 未在实机游戏内点击切换“联网查阅官方文档”开关并验证整合包真实对话体验。
+
+### 3.4 真实云端大模型联调（**未验证**）
+- 全程严格 `0` 付费 API Key、`0` 真实云端大模型调用：
+  - 未实测真实 LLM 在不同模组问题上选择 `lookup_mod_documentation` / `search_gameplay_knowledge` / `retrieve_public_guide` 工具调用参数的准确率与多轮 28 秒总预算表现；
+  - 仅通过 `ExternalKnowledgeToolExecutorE2ETest` 对接真实 `DefaultPlanningToolExecutor` 验证了协议解析、注入剥离、版本冲突标注与 `LOCAL_RUNTIME_WINS`。
 
 ---
 
-## 5. 待决事项与下次最小步骤
+## 4. 已知风险与遗留注意事项
 
-### 5.1 待决事项（留待后续工程与产品拍板）
-1. **产品拍板**：确认 J5 首版开关默认值保持 `web_search_enabled = false`（保守手动开启，零意外网络访问）还是允许在首次遇到不支持机器机制时通过单次弹窗引导玩家手动开启。
-2. **实网冒烟待核验（`UNKNOWN` 项）**：`J5-01` 开工前用单次礼貌 Java HTTP 请求确认 `minecraft.wiki/api.php`、`zh.minecraft.wiki/api.php` 对 JDK 21 `HttpClient` 的 Cloudflare 响应，以及 `wiki.aidancbrady.com` 的实际 MediaWiki 路径与文稿许可。
-3. **远期路线 C 取舍**：视 `J5-01` 路线 B 在重型整合包中的官方文档命中率，再决定是否在 `J5-02` 为 DeepSeek 预设增加同 Key `/v1/tools/{search,fetch}` 可选补盲，或为高阶玩家提供可选 BYO-Key Brave/Tavily 扩展。
+1. **`minecraft.wiki` / `zh.minecraft.wiki` 实网 `/w/` 可达性**：`minecraft.wiki/robots.txt` 已实测禁止 `/*api.php`，代码已合规降级至 `/w/<Encoded_Title>` HTML；若实际访问 `/w/` 时 Weird Gloop Cloudflare 返回质询（`403`/`503`），Aria 会按策略诚实返回 `BLOCKED_BOT_CHALLENGE` 冷却并交由模型凭本地数据或明确说明作答，绝不绕过反爬。
+2. **无文档/非标文档站模组**：若某模组既未在 `mods.toml` 声明有效文档 URL，也无法在 Modrinth v2 通过元数据交叉核验，或官网依赖前端 SPA 渲染（无服务端静态 HTML 正文），Aria 将诚实返回 `NO_RESULTS`，不会捏造信息。
+3. **800 字符摘录预算**：单文档上限受冻结协议 `ExternalDocumentEvidence`（800 字符）约束，复杂多方块机器长文可能仅覆盖与提问关键词最匹配的段落；如后续实机反馈不足，需由 Lead 与 Team A 联合评估协议变更。
+4. **默认开关策略**：当前按技术负责人要求设为 `ExternalKnowledgeSettings.DEFAULT_ENABLED = true`（集中为单一命名常量，若项目所有者决定保守默认关闭，只需改这一处常量及对应单测预期）。
+5. **与并行团队的集成顺序**：`origin/a-planning/tools-for-questions` 与 `origin/g-companion/honest-feedback-active-character` 尚未合入 `main`；待合入后建议由技术负责人做一次实机带 Key 烟雾验证（开启设置开关，分别提问原版红石机制与已安装陌生模组机制）。
 
-### 5.2 下次最小可执行步骤
-1. 待会话 A 的 **J3.1** 修复及 **J4**（动态冒险规划）合入主仓库后，核对主仓最新 `HEAD` 与 `STATUS.md`。
-2. 审阅并批准 [`output/j5-task-card.md`](./j5-task-card.md)，在独立工程分支上启动 **`J5-01` 第一小步**：先完成 2 项 P0 修复（`CloudProviderPreset.DEEPSEEK` 改为 `deepseek-flash` + `ConnectionTestGuard` 拦截 `:online`/`*-search-preview` 并补齐单测），再按任务卡将 `output/probe/src/` 的纯 Java 21 离线原型迁移整合为正式 `com.aria.companion.tools.web.*` 包。
+---
+
+## 5. 历史归档：Wave 1 可行性研究交接摘要（`2026-12-16`，基线 `30363f3`）
+
+- Wave 1 独立离线研究与 PoC（`origin/f-search/j5-web-search-feasibility` @ `25bd65f`）已通过合并提交 `c600abd` 完整保留于本分支 `reports/f-search/` 下（含 `recommendation.md`、`provider-matrix.csv`、`evidence.json`、`j5-task-card.md`、`providers/`、`sources/`、`privacy/`、`probe/`）。
+- Wave 1 核心结论（选用纯 Java 零额外 Key 的 Route B 已知权威资料直读；禁止自动抓取 `mcmod.cn`/CurseForge/Fandom/Reddit/Bilibili/贴吧；Modrinth 严格仅做元数据解析绝不返回 `body`）已在 Wave 2 中完整落地为生产代码。其中 Wave 1 建议的「Java 触发状态机与本地事实冲突裁决器」已按 Wave 2 架构分工交由 Team A（模型自主工具调用 + `DefaultPlanningToolExecutor` / `ClaimVerificationEngine`）统一承载，两项 Provider P0 修复亦由 Team A 单独跟进；默认开关由技术负责人在 Wave 2 拍板为 `DEFAULT_ENABLED = true`。
