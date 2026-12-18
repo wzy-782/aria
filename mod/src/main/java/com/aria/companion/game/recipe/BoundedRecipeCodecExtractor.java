@@ -971,9 +971,31 @@ public final class BoundedRecipeCodecExtractor {
 
         if (values != null && values.length == 1 && values[0] instanceof Ingredient.TagValue tagVal) {
             String tagId = ItemIdentity.normalizeTagId(tagVal.tag().location().toString());
+            RecipeCaptureContext ctx = RecipeCaptureContext.current();
+            if (ctx != null) {
+                ctx.recordConsultedItemTag(tagId);
+            }
             List<IngredientAlternative> alts =
                     resolveTagAlternatives(tagVal.tag(), displayNameById);
             return RecipeIngredientSpec.tag(safeSlot, tagId, alts, 1);
+        }
+
+        if (values != null) {
+            RecipeCaptureContext ctx = RecipeCaptureContext.current();
+            if (ctx != null) {
+                for (Ingredient.Value v : values) {
+                    if (v instanceof Ingredient.TagValue tv) {
+                        ctx.recordConsultedItemTag(ItemIdentity.normalizeTagId(tv.tag().location().toString()));
+                    } else if (!(v instanceof Ingredient.ItemValue)) {
+                        ctx.recordConsultedUncacheableDynamicSource();
+                    }
+                }
+            }
+        } else {
+            RecipeCaptureContext ctx = RecipeCaptureContext.current();
+            if (ctx != null) {
+                ctx.recordConsultedUncacheableDynamicSource();
+            }
         }
 
         boolean[] truncatedOut = new boolean[1];
@@ -1135,6 +1157,9 @@ public final class BoundedRecipeCodecExtractor {
             ResourceLocation tagLoc = blockTag.getTag().location();
             String tagId = ItemIdentity.normalizeTagId(tagLoc.toString());
             RecipeCaptureContext ctx = RecipeCaptureContext.current();
+            if (ctx != null) {
+                ctx.recordConsultedBlockTag(tagId);
+            }
             boolean cacheable = ctx != null && ctx.isTrustedDisplayNameMap(displayNameById);
             if (cacheable) {
                 List<IngredientAlternative> cached = ctx.getRuntimeBlockTagAlts(tagLoc);
@@ -1183,6 +1208,11 @@ public final class BoundedRecipeCodecExtractor {
                 || lowerClass.contains("gas")
                 || lowerClass.contains("chemical")
                 || lowerClass.contains("energy");
+
+        RecipeCaptureContext customCtx = RecipeCaptureContext.current();
+        if (customCtx != null) {
+            customCtx.recordConsultedUncacheableDynamicSource();
+        }
 
         boolean[] truncatedOut = new boolean[1];
         List<IngredientAlternative> alternatives = extractAlternativesFromIngredient(
@@ -1331,6 +1361,9 @@ public final class BoundedRecipeCodecExtractor {
             return List.of();
         }
         RecipeCaptureContext ctx = RecipeCaptureContext.current();
+        if (ctx != null) {
+            ctx.recordConsultedItemTag(normTag);
+        }
         boolean cacheable = ctx != null
                 && registriesOrNull == ctx.registries()
                 && ctx.isTrustedDisplayNameMap(displayNameById);
@@ -1363,6 +1396,9 @@ public final class BoundedRecipeCodecExtractor {
             return List.of();
         }
         RecipeCaptureContext ctx = RecipeCaptureContext.current();
+        if (ctx != null) {
+            ctx.recordConsultedBlockTag(normTag);
+        }
         boolean cacheable = ctx != null
                 && registriesOrNull == ctx.registries()
                 && ctx.isTrustedDisplayNameMap(displayNameById);

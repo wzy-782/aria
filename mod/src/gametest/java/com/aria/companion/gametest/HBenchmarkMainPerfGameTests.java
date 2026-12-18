@@ -185,13 +185,150 @@ public final class HBenchmarkMainPerfGameTests {
     // Batch 1: Server-Thread Registry/Recipe Capture, Index Build, Retained Heap
     // =========================================================================
 
-    @GameTest(template = "empty", timeoutTicks = 600, batch = "hbench_main_1_capture")
+    @GameTest(template = "empty", timeoutTicks = 800, batch = "hbench_main_1_capture")
     public static void hbenchMain01ServerCaptureAndIndexBuild(GameTestHelper helper) {
         MinecraftServer server = helper.getLevel().getServer();
         GameEventCapture eventCapture = McRegistrationHooks.getEventCapture();
         helper.assertTrue(server.isSameThread(), "Batch 1 must run on Minecraft server thread");
 
-        Map<String, Object> section = new LinkedHashMap<>();
+        final Map<String, Object> section = new LinkedHashMap<>();
+        final AtomicBoolean syncPartDone = new AtomicBoolean(false);
+        final AtomicReference<RuntimeKnowledgeCapture> syncRefCapture = new AtomicReference<>();
+        final AtomicReference<RuntimeRegistryAndRecipeCapture.IncrementalCaptureSession> activeIncSession =
+                new AtomicReference<>();
+        final AtomicInteger incRunIdx = new AtomicInteger(0);
+        final int totalIncRuns = 3;
+        final List<SampleMeasurement> allIncSliceSamples = new ArrayList<>();
+        final List<Map<String, Object>> incRunSummaries = new ArrayList<>();
+        final List<Map<String, Object>> incCacheClearAudits = new ArrayList<>();
+        final Map<String, Double> perPhaseMaxMs = new LinkedHashMap<>();
+        final AtomicInteger currentRunSlices = new AtomicInteger(0);
+        final AtomicInteger currentRunWorkUnits = new AtomicInteger(0);
+        final AtomicInteger currentRunRecipes = new AtomicInteger(0);
+        final AtomicBoolean allIncIdentical = new AtomicBoolean(true);
+
+        helper.onEachTick(() -> {
+            if (eventCapture != null && eventCapture.getLatestKnowledgeCapture().isEmpty()) {
+                return;
+            }
+            try {
+                if (!syncPartDone.get()) {
+                    runBatch1SyncCaptureAndIndexBenchmarks(helper, server, eventCapture, section, syncRefCapture);
+                    syncPartDone.set(true);
+                    return;
+                }
+
+                // 6. Real tick-spread IncrementalCaptureSession cold benchmark (3 full cold cycles, 1 slice/tick)
+                RuntimeRegistryAndRecipeCapture.IncrementalCaptureSession session = activeIncSession.get();
+                if (session == null) {
+                    int run = incRunIdx.get();
+                    if (run >= totalIncRuns) {
+                        Map<String, Object> incSection = new LinkedHashMap<>();
+                        incSection.put("runs", totalIncRuns);
+                        incSection.put("budgetNanos", RuntimeRegistryAndRecipeCapture.DEFAULT_TICK_SLICE_BUDGET_NANOS);
+                        incSection.put("maxWorkUnitsPerSlice",
+                                RuntimeRegistryAndRecipeCapture.DEFAULT_MAX_WORK_UNITS_PER_SLICE);
+                        incSection.put("cacheClearAudits", incCacheClearAudits);
+                        incSection.put("perSliceSummary",
+                                summarizeSamples("server_capture.incremental_cold_slice", 0, allIncSliceSamples));
+                        incSection.put("perPhaseMaxMs", perPhaseMaxMs);
+                        incSection.put("runSummaries", incRunSummaries);
+                        incSection.put("outputIdenticalToSyncCapture", allIncIdentical.get());
+                        // Verify 100% provenance parity against upstream ResourceManager.listResourceStacks fallback
+                        java.lang.reflect.Method fastProvM = RuntimeRegistryAndRecipeCapture.class.getDeclaredMethod(
+                                "inspectRecipeProvenance", net.minecraft.server.packs.resources.ResourceManager.class);
+                        fastProvM.setAccessible(true);
+                        java.lang.reflect.Method fallbackProvM = RuntimeRegistryAndRecipeCapture.class.getDeclaredMethod(
+                                "inspectRecipeProvenanceFallbackForTesting",
+                                net.minecraft.server.packs.resources.ResourceManager.class);
+                        fallbackProvM.setAccessible(true);
+                        Object fastProv = fastProvM.invoke(null, server.getResourceManager());
+                        Object fallbackProv = fallbackProvM.invoke(null, server.getResourceManager());
+                        boolean provIdentical = fastProv != null && fastProv.equals(fallbackProv);
+                        helper.assertTrue(
+                                provIdentical,
+                                "MultiPack incremental/cached provenance MUST equal ResourceManager.listResourceStacks");
+                        incSection.put("provenanceIdenticalToFallback", provIdentical);
+                        section.put("incrementalTickSpreadColdCapture", incSection);
+
+                        writeProbeSection("serverCaptureAndIndexBuild", section);
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> sliceSummary = (Map<String, Object>) incSection.get("perSliceSummary");
+                        LOGGER.info(
+                                "[HBENCH_MAIN_01] OK: coldN={}, warmN={}, incSlicesN={}, incSliceP95={}ms, incSliceMax={}ms, items={}, recipes={}, retainedMedianMiB={}",
+                                ((Map<?, ?>) section.get("serverThreadCaptureColdCacheCleared")).get("sampleCount"),
+                                ((Map<?, ?>) section.get("serverThreadCaptureWarmSameRecipeManager")).get("sampleCount"),
+                                sliceSummary.get("sampleCount"),
+                                sliceSummary.get("p95Ms"),
+                                sliceSummary.get("maxMs"),
+                                syncRefCapture.get().registeredItems().size(),
+                                syncRefCapture.get().loadedRecipes().size(),
+                                ((Map<?, ?>) section.get("retainedHeap22Mod")).get("medianRetainedHeapMiB"));
+                        helper.succeed();
+                        return;
+                    }
+                    Map<String, Object> clearAudit = clearAllCachesIncludingItemMetaForColdMeasurement();
+                    incCacheClearAudits.add(clearAudit);
+                    currentRunSlices.set(0);
+                    currentRunWorkUnits.set(0);
+                    currentRunRecipes.set(0);
+                    session = RuntimeRegistryAndRecipeCapture.startIncrementalCapture(server, 1500L + run);
+                    activeIncSession.set(session);
+                }
+
+                final RuntimeRegistryAndRecipeCapture.IncrementalCaptureSession stepSession = session;
+                SampleMeasurement sliceM = measureOnce(() -> stepSession.step(
+                        RuntimeRegistryAndRecipeCapture.DEFAULT_TICK_SLICE_BUDGET_NANOS,
+                        RuntimeRegistryAndRecipeCapture.DEFAULT_MAX_WORK_UNITS_PER_SLICE));
+                RuntimeRegistryAndRecipeCapture.SliceResult sr =
+                        (RuntimeRegistryAndRecipeCapture.SliceResult) sliceM.result;
+                allIncSliceSamples.add(sliceM);
+                currentRunSlices.incrementAndGet();
+                currentRunWorkUnits.addAndGet(sr.workUnitsProcessed());
+                currentRunRecipes.addAndGet(sr.recipesProcessed());
+                double sliceMs = round4(sliceM.durationNs / 1_000_000.0);
+                perPhaseMaxMs.merge(sr.phase(), sliceMs, Math::max);
+
+                if (sr.done()) {
+                    RuntimeKnowledgeCapture incCap = sr.capture();
+                    RuntimeKnowledgeCapture syncCap = syncRefCapture.get();
+                    helper.assertTrue(incCap != null && incCap.complete(),
+                            "Incremental cold capture must complete cleanly");
+                    boolean identical = syncCap != null
+                            && incCap.complete() == syncCap.complete()
+                            && incCap.registeredItems().equals(syncCap.registeredItems())
+                            && incCap.tagToItemIds().equals(syncCap.tagToItemIds())
+                            && incCap.loadedRecipes().equals(syncCap.loadedRecipes())
+                            && incCap.unsupportedCategories().equals(syncCap.unsupportedCategories())
+                            && incCap.unknownReasons().equals(syncCap.unknownReasons())
+                            && incCap.installedMods().equals(syncCap.installedMods());
+                    helper.assertTrue(identical,
+                            "Incremental tick-spread capture output MUST be 100% identical to synchronous capture");
+                    if (!identical) {
+                        allIncIdentical.set(false);
+                    }
+                    Map<String, Object> runRow = new LinkedHashMap<>();
+                    runRow.put("runIndex", incRunIdx.get());
+                    runRow.put("sliceCount", currentRunSlices.get());
+                    runRow.put("totalWorkUnits", currentRunWorkUnits.get());
+                    runRow.put("totalRecipesProcessed", currentRunRecipes.get());
+                    runRow.put("outputIdentical", identical);
+                    incRunSummaries.add(runRow);
+                    activeIncSession.set(null);
+                    incRunIdx.incrementAndGet();
+                }
+            } catch (Exception ex) {
+                helper.fail("hbenchMain01ServerCaptureAndIndexBuild failed: " + ex);
+            }
+        });
+    }
+
+    private static void runBatch1SyncCaptureAndIndexBenchmarks(
+            GameTestHelper helper,
+            MinecraftServer server,
+            GameEventCapture eventCapture,
+            Map<String, Object> section,
+            AtomicReference<RuntimeKnowledgeCapture> syncRefCaptureOut) throws Exception {
         section.put("serverThreadName", Thread.currentThread().getName());
         section.put("serverTickAtStart", server.getTickCount());
 
@@ -211,8 +348,6 @@ public final class HBenchmarkMainPerfGameTests {
             bootInfo.put("bootInstalledMods", cap.installedMods().size());
         });
         section.put("bootServerStartedCapture", bootInfo);
-
-        try {
             // 1. Cold cache-cleared server-thread capture (N=5, raw-only p95=null) simulating world-load / cache-miss
             List<SampleMeasurement> coldCaptureSamples = new ArrayList<>();
             List<Map<String, Object>> cacheClearAudit = new ArrayList<>();
@@ -437,18 +572,7 @@ public final class HBenchmarkMainPerfGameTests {
 
             // 5. GC-settled retained heap of 22-mod LocalModpackKnowledgeService (3 fresh trials)
             section.put("retainedHeap22Mod", measureRetainedHeap22Mod(helper, capForIndex, 3));
-
-            writeProbeSection("serverCaptureAndIndexBuild", section);
-            LOGGER.info("[HBENCH_MAIN_01] OK: coldN={}, warmN={}, items={}, recipes={}, retainedMedianMiB={}",
-                    coldCaptureSamples.size(),
-                    warmCaptureSamples.size(),
-                    capForIndex.registeredItems().size(),
-                    capForIndex.loadedRecipes().size(),
-                    ((Map<?, ?>) section.get("retainedHeap22Mod")).get("medianRetainedHeapMiB"));
-            helper.succeed();
-        } catch (Exception ex) {
-            helper.fail("hbenchMain01ServerCaptureAndIndexBuild failed: " + ex);
-        }
+            syncRefCaptureOut.set(capForIndex);
     }
 
     // =========================================================================
@@ -1349,6 +1473,24 @@ public final class HBenchmarkMainPerfGameTests {
         GameEventCapture eventCapture = McRegistrationHooks.getEventCapture();
         helper.assertTrue(eventCapture != null, "Expected common GameEventCapture wired via McRegistrationHooks");
 
+        final AtomicBoolean started = new AtomicBoolean(false);
+        helper.onEachTick(() -> {
+            if (started.get()) {
+                return;
+            }
+            if (eventCapture.getLatestKnowledgeCapture().isEmpty() || !knowledgeService.getMetrics().indexReady()) {
+                return;
+            }
+            started.set(true);
+            runBatch4ReloadProbe(helper, server, knowledgeService, eventCapture);
+        });
+    }
+
+    private static void runBatch4ReloadProbe(
+            GameTestHelper helper,
+            MinecraftServer server,
+            LocalModpackKnowledgeService knowledgeService,
+            GameEventCapture eventCapture) {
         PackRepository packRepo = server.getPackRepository();
         List<String> originalSelected = new ArrayList<>(packRepo.getSelectedIds());
         Path datapackRoot = server.getWorldPath(LevelResource.DATAPACK_DIR).resolve("aria_hbench_main_probe_pack");
@@ -1826,6 +1968,9 @@ public final class HBenchmarkMainPerfGameTests {
         reloadFuture.join();
         long reloadJoinDoneNs = System.nanoTime();
         GcMemSnap afterReload = GcMemSnap.take();
+        long ariaOwnCaptureNs = RuntimeRegistryAndRecipeCapture.lastCaptureDurationNs();
+        com.aria.companion.game.recipe.RecipeCaptureContext.CaptureWorkStats reloadCaptureStats =
+                RuntimeRegistryAndRecipeCapture.lastCaptureWorkStats();
         observer.disarm();
         armed.set(false);
         eventCapture.setKnowledgeCaptureListener(null);
@@ -1911,6 +2056,15 @@ public final class HBenchmarkMainPerfGameTests {
         out.put("reloadResourcesTotalServerBlock", timingWithGc(reloadTotalNs, beforeReload, afterReload));
         out.put("tagsUpdatedEventServerBracket", timingNullable(tagsBracketNs));
         out.put("tagsHighestToAriaCaptureDispatch", timingNullable(tagsHighestToCaptureDoneNs));
+        out.put("ariaOwnCaptureServerThread", timingNullable(ariaOwnCaptureNs));
+        Map<String, Object> reloadStatsMap = new LinkedHashMap<>();
+        reloadStatsMap.put("immutablePackCacheHits", reloadCaptureStats.immutablePackCacheHits());
+        reloadStatsMap.put("immutablePackCacheStores", reloadCaptureStats.immutablePackCacheStores());
+        reloadStatsMap.put("machineConfigProbeCalls", reloadCaptureStats.machineConfigProbeCalls());
+        reloadStatsMap.put("tagAlternativeRegistryScans", reloadCaptureStats.tagAlternativeRegistryScans());
+        reloadStatsMap.put("tagAlternativeCacheHits", reloadCaptureStats.tagAlternativeCacheHits());
+        reloadStatsMap.put("provenanceUniquePacksSanitized", reloadCaptureStats.provenanceUniquePacksSanitized());
+        out.put("ariaReloadCaptureWorkStats", reloadStatsMap);
         out.put("datapackSyncEventServerBracket", timingNullable(datapackSyncBracketNs));
         out.put("serviceReportedLastBuildDurationMs", knowledgeService.getMetrics().lastBuildDurationMs());
 
@@ -2181,8 +2335,12 @@ public final class HBenchmarkMainPerfGameTests {
         Map<String, Object> info = new LinkedHashMap<>();
         boolean clearedRecordCache = false;
         boolean clearedMemoCache = false;
+        boolean clearedImmutablePackCache = false;
+        boolean clearedImmutableProvCache = false;
         int recordCacheSizeBefore = -1;
         int memoCacheSizeBefore = -1;
+        int immutablePackCacheSizeBefore = -1;
+        int immutableProvCacheSizeBefore = -1;
         try {
             Field f = RuntimeRegistryAndRecipeCapture.class.getDeclaredField("RECIPE_RECORD_CACHE");
             f.setAccessible(true);
@@ -2196,6 +2354,34 @@ public final class HBenchmarkMainPerfGameTests {
             }
         } catch (Throwable ex) {
             info.put("recordCacheClearError", ex.toString());
+        }
+        try {
+            Field f = RuntimeRegistryAndRecipeCapture.class.getDeclaredField("IMMUTABLE_PACK_RECIPE_CACHE");
+            f.setAccessible(true);
+            Object mapObj = f.get(null);
+            if (mapObj instanceof Map<?, ?> m) {
+                synchronized (m) {
+                    immutablePackCacheSizeBefore = m.size();
+                    m.clear();
+                    clearedImmutablePackCache = true;
+                }
+            }
+        } catch (Throwable ex) {
+            info.put("immutablePackCacheClearError", ex.toString());
+        }
+        try {
+            Field f = RuntimeRegistryAndRecipeCapture.class.getDeclaredField("IMMUTABLE_PACK_PROVENANCE_CACHE");
+            f.setAccessible(true);
+            Object mapObj = f.get(null);
+            if (mapObj instanceof Map<?, ?> m) {
+                synchronized (m) {
+                    immutableProvCacheSizeBefore = m.size();
+                    m.clear();
+                    clearedImmutableProvCache = true;
+                }
+            }
+        } catch (Throwable ex) {
+            info.put("immutableProvCacheClearError", ex.toString());
         }
         try {
             Field f = BoundedRecipeCodecExtractor.class.getDeclaredField("MEMO_CACHE");
@@ -2213,8 +2399,35 @@ public final class HBenchmarkMainPerfGameTests {
         }
         info.put("recipeRecordCacheCleared", clearedRecordCache);
         info.put("recipeRecordCacheSizeBeforeClear", recordCacheSizeBefore);
+        info.put("immutablePackCacheCleared", clearedImmutablePackCache);
+        info.put("immutablePackCacheSizeBeforeClear", immutablePackCacheSizeBefore);
+        info.put("immutablePackProvenanceCacheCleared", clearedImmutableProvCache);
+        info.put("immutablePackProvenanceCacheSizeBeforeClear", immutableProvCacheSizeBefore);
         info.put("codecMemoCacheCleared", clearedMemoCache);
         info.put("codecMemoCacheSizeBeforeClear", memoCacheSizeBefore);
+        return info;
+    }
+
+    private static Map<String, Object> clearAllCachesIncludingItemMetaForColdMeasurement() {
+        Map<String, Object> info = clearRecipeCachesForColdMeasurement();
+        boolean clearedItemMeta = false;
+        try {
+            Field lockField = RuntimeRegistryAndRecipeCapture.class.getDeclaredField("ITEM_CACHE_LOCK");
+            lockField.setAccessible(true);
+            Object lock = lockField.get(null);
+            Field metaField = RuntimeRegistryAndRecipeCapture.class.getDeclaredField("itemMetaCache");
+            metaField.setAccessible(true);
+            Field sortedField = RuntimeRegistryAndRecipeCapture.class.getDeclaredField("sortedItemsCache");
+            sortedField.setAccessible(true);
+            synchronized (lock) {
+                metaField.set(null, null);
+                sortedField.set(null, null);
+                clearedItemMeta = true;
+            }
+        } catch (Throwable ex) {
+            info.put("itemMetaCacheClearError", ex.toString());
+        }
+        info.put("itemMetaCacheCleared", clearedItemMeta);
         return info;
     }
 

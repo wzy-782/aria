@@ -55,6 +55,14 @@ public final class ModRecipeInterpreters {
         return DEFAULT_INTERPRETERS;
     }
 
+    public static long currentCreateConfigFingerprint(RecipeCaptureContext ctx) {
+        return ctx.getOrComputeCreateConfigFingerprint(ModMachineConfigProbe::captureCreateAll);
+    }
+
+    public static long currentMekanismConfigFingerprint(RecipeCaptureContext ctx) {
+        return ctx.getOrComputeMekanismConfigFingerprint(ModMachineConfigProbe::captureMekanismBundle);
+    }
+
     public static InterpretedRecipeSchema interpret(
             EncodedRecipeEnvelope envelope,
             Recipe<?> recipeOrNull,
@@ -207,6 +215,9 @@ public final class ModRecipeInterpreters {
             return List.of();
         }
         RecipeCaptureContext ctx = RecipeCaptureContext.current();
+        if (ctx != null) {
+            ctx.recordConsultedFluidTag(tagPath);
+        }
         boolean cacheable = ctx != null && safeComponents.isEmpty() && ctx.isTrustedDisplayNameMap(displayNameById);
         if (cacheable) {
             List<IngredientAlternative> cached = ctx.getFluidTagAlts(tagPath);
@@ -268,6 +279,9 @@ public final class ModRecipeInterpreters {
             return List.of();
         }
         RecipeCaptureContext ctx = RecipeCaptureContext.current();
+        if (ctx != null) {
+            ctx.recordConsultedChemicalTag(tagPath);
+        }
         boolean cacheable = ctx != null
                 && registriesOrNull == ctx.registries()
                 && ctx.isTrustedDisplayNameMap(displayNameById);

@@ -112,6 +112,11 @@ public final class GameEventCapture {
     private volatile String lastCaptureCause = "";
     private int tickCounter = 0;
     private int explorationTickCounter = 0;
+    private volatile com.aria.companion.game.RuntimeRegistryAndRecipeCapture.IncrementalCaptureSession activeCaptureSession;
+    private volatile long activeCaptureGeneration = 0L;
+    private volatile CompletableFuture<RuntimeKnowledgeCapture> activeCaptureFuture;
+    private volatile String activeCaptureCause = "";
+    private volatile RecipeManager activeCaptureRecipeManager;
 
     public GameEventCapture(AriaBridgeService bridgeService) {
         this.bridgeService = Objects.requireNonNull(bridgeService, "bridgeService");
@@ -194,10 +199,10 @@ public final class GameEventCapture {
         }
         try {
             if (server.isSameThread()) {
-                return CompletableFuture.completedFuture(
-                        captureAndDispatchKnowledge(server, "manual_recapture"));
+                return startIncrementalCaptureSession(server, "manual_recapture", true);
             }
-            return server.submit(() -> captureAndDispatchKnowledge(server, "manual_recapture"));
+            return server.submit(() -> startIncrementalCaptureSession(server, "manual_recapture", true))
+                    .thenCompose(java.util.function.Function.identity());
         } catch (Exception ex) {
             long gen = knowledgeGeneration.get();
             return CompletableFuture.completedFuture(
@@ -227,7 +232,7 @@ public final class GameEventCapture {
         MinecraftServer server = event.getServer();
         this.activeServer = server;
         this.bridgeService.setGameBridge(new LiveGameThreadBridge());
-        captureAndDispatchKnowledge(server, "ServerStartedEvent");
+        startIncrementalCaptureSession(server, "ServerStartedEvent", true);
         LOGGER.info("Aria server game bridge attached (knowledgeGen={})", knowledgeGeneration.get());
     }
 
@@ -282,8 +287,8 @@ public final class GameEventCapture {
         // Per-player login sync (event.getPlayer() != null) is NOT a datapack reload;
         // only lazily initialize if we have no capture yet.
         if (event.getPlayer() != null) {
-            if (this.latestKnowledgeCapture == null) {
-                captureAndDispatchKnowledge(server, "OnDatapackSyncEvent.initial");
+            if (this.latestKnowledgeCapture == null && this.activeCaptureSession == null) {
+                startIncrementalCaptureSession(server, "OnDatapackSyncEvent.initial", true);
             }
             return;
         }
@@ -327,7 +332,9 @@ public final class GameEventCapture {
     }
 
     private RuntimeKnowledgeCapture captureAndDispatchKnowledge(MinecraftServer server, String cause) {
+        cancelActiveCaptureSession("superseded_by_" + cause);
         long nextGen = knowledgeGeneration.incrementAndGet();
+        this.activeCaptureGeneration = nextGen;
         RuntimeKnowledgeCapture capture;
         try {
             capture = RuntimeRegistryAndRecipeCapture.captureOnServerThread(server, nextGen);
@@ -341,6 +348,121 @@ public final class GameEventCapture {
         this.lastCaptureCause = cause;
         dispatchKnowledgeCapture(capture);
         return capture;
+    }
+
+    private void cancelActiveCaptureSession(String cancelReason) {
+        com.aria.companion.game.RuntimeRegistryAndRecipeCapture.IncrementalCaptureSession prev =
+                this.activeCaptureSession;
+        this.activeCaptureSession = null;
+        CompletableFuture<RuntimeKnowledgeCapture> prevFuture = this.activeCaptureFuture;
+        this.activeCaptureFuture = null;
+        this.activeCaptureCause = "";
+        this.activeCaptureRecipeManager = null;
+        if (prev != null) {
+            prev.cancel();
+        }
+        if (prevFuture != null && !prevFuture.isDone()) {
+            long gen = prev != null ? prev.generation() : this.activeCaptureGeneration;
+            prevFuture.complete(RuntimeKnowledgeCapture.empty(gen, cancelReason));
+        }
+    }
+
+    private CompletableFuture<RuntimeKnowledgeCapture> startIncrementalCaptureSession(
+            MinecraftServer server, String cause, boolean advanceInitialSlice) {
+        cancelActiveCaptureSession("superseded_by_" + cause);
+        long nextGen = knowledgeGeneration.incrementAndGet();
+        this.activeCaptureGeneration = nextGen;
+        CompletableFuture<RuntimeKnowledgeCapture> future = new CompletableFuture<>();
+        com.aria.companion.game.RuntimeRegistryAndRecipeCapture.IncrementalCaptureSession session;
+        try {
+            session = com.aria.companion.game.RuntimeRegistryAndRecipeCapture.startIncrementalCapture(server, nextGen);
+        } catch (Throwable ex) {
+            LOGGER.warn("Failed to start incremental registry/recipe capture ({}): {}", cause, ex.getMessage());
+            RuntimeKnowledgeCapture empty = RuntimeKnowledgeCapture.empty(
+                    nextGen, "runtime_capture_failed:" + ex.getClass().getSimpleName());
+            this.latestKnowledgeCapture = empty;
+            this.lastCapturedRecipeManager = server.getRecipeManager();
+            this.lastCapturedTick = server.getTickCount();
+            this.lastCaptureCause = cause;
+            dispatchKnowledgeCapture(empty);
+            future.complete(empty);
+            return future;
+        }
+        this.activeCaptureCause = cause;
+        this.activeCaptureRecipeManager = server.getRecipeManager();
+        this.activeCaptureFuture = future;
+        this.activeCaptureSession = session;
+        if (advanceInitialSlice) {
+            advanceActiveCaptureSlice(server);
+        }
+        return future;
+    }
+
+    private void advanceActiveCaptureSlice(MinecraftServer server) {
+        com.aria.companion.game.RuntimeRegistryAndRecipeCapture.IncrementalCaptureSession session =
+                this.activeCaptureSession;
+        if (session == null) {
+            return;
+        }
+        if (server == null || !server.isRunning()) {
+            cancelActiveCaptureSession("server_stopped");
+            return;
+        }
+        long expectedGen = session.generation();
+        if (expectedGen != this.activeCaptureGeneration) {
+            session.cancel();
+            return;
+        }
+        try {
+            com.aria.companion.game.RuntimeRegistryAndRecipeCapture.SliceResult slice = session.step(
+                    com.aria.companion.game.RuntimeRegistryAndRecipeCapture.DEFAULT_TICK_SLICE_BUDGET_NANOS,
+                    com.aria.companion.game.RuntimeRegistryAndRecipeCapture.DEFAULT_MAX_WORK_UNITS_PER_SLICE);
+            if (expectedGen != this.activeCaptureGeneration) {
+                session.cancel();
+                return;
+            }
+            if (slice.done()) {
+                this.activeCaptureSession = null;
+                CompletableFuture<RuntimeKnowledgeCapture> future = this.activeCaptureFuture;
+                this.activeCaptureFuture = null;
+                String cause = this.activeCaptureCause;
+                RecipeManager capturedMgr = this.activeCaptureRecipeManager;
+                this.activeCaptureCause = "";
+                this.activeCaptureRecipeManager = null;
+                RuntimeKnowledgeCapture capture = slice.capture();
+                if (capture == null) {
+                    capture = RuntimeKnowledgeCapture.empty(expectedGen, "incremental_capture_cancelled");
+                }
+                this.latestKnowledgeCapture = capture;
+                this.lastCapturedRecipeManager = capturedMgr != null ? capturedMgr : server.getRecipeManager();
+                this.lastCapturedTick = server.getTickCount();
+                this.lastCaptureCause = cause;
+                dispatchKnowledgeCapture(capture);
+                if (future != null) {
+                    future.complete(capture);
+                }
+            }
+        } catch (Throwable ex) {
+            LOGGER.warn("Incremental registry/recipe capture failed: {}", ex.getMessage());
+            this.activeCaptureSession = null;
+            CompletableFuture<RuntimeKnowledgeCapture> future = this.activeCaptureFuture;
+            this.activeCaptureFuture = null;
+            String cause = this.activeCaptureCause;
+            this.activeCaptureCause = "";
+            this.activeCaptureRecipeManager = null;
+            RuntimeKnowledgeCapture failed = RuntimeKnowledgeCapture.empty(
+                    expectedGen, "runtime_capture_failed:" + ex.getClass().getSimpleName());
+            if (expectedGen == this.activeCaptureGeneration) {
+                this.latestKnowledgeCapture = failed;
+                this.lastCapturedRecipeManager = server.getRecipeManager();
+                this.lastCapturedTick = server.getTickCount();
+                this.lastCaptureCause = cause;
+                dispatchKnowledgeCapture(failed);
+            }
+            if (future != null) {
+                future.complete(failed);
+            }
+        }
     }
 
     void dispatchKnowledgeCapture(RuntimeKnowledgeCapture capture) {
@@ -874,6 +996,9 @@ public final class GameEventCapture {
     }
 
     private void onServerTickPost(ServerTickEvent.Post event) {
+        if (this.activeCaptureSession != null) {
+            advanceActiveCaptureSlice(this.activeServer);
+        }
         ExplorationObservationRecorder expRecorder = this.explorationRecorder;
         MinecraftServer server = this.activeServer;
         if (expRecorder != null && server != null && ++explorationTickCounter >= 20) {
