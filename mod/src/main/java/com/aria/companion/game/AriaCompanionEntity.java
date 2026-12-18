@@ -63,6 +63,7 @@ import net.neoforged.neoforge.common.util.FakePlayer;
  */
 public final class AriaCompanionEntity extends PathfinderMob {
     public static final String DEFAULT_NAME = "Aria";
+    public static final float MAX_HOSTILE_DAMAGE_PER_HIT = 4.0F;
 
     private static final EntityDataAccessor<Optional<UUID>> DATA_OWNER_UUID =
             SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.OPTIONAL_UUID);
@@ -91,6 +92,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
 
     private long bubbleClearAtGameTime = 0L;
     private int lookAtOwnerUntilTick = 0;
+    private int appliedActionCount = 0;
     private WeakReference<ServerPlayer> fakeOwnerRef = null;
 
     public record SummonResult(AriaCompanionEntity companion, boolean newlySpawned, boolean safeSpotFound) {
@@ -199,6 +201,10 @@ public final class AriaCompanionEntity extends PathfinderMob {
 
     public boolean isActivelyLookingAtOwner() {
         return this.tickCount < this.lookAtOwnerUntilTick;
+    }
+
+    public int getAppliedActionCount() {
+        return this.appliedActionCount;
     }
 
     public void bindTestOwner(ServerPlayer player) {
@@ -412,7 +418,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 || source.is(DamageTypes.CRAMMING)) {
             return false;
         }
-        return super.hurt(source, Math.min(amount, 4.0F));
+        return super.hurt(source, Math.min(amount, MAX_HOSTILE_DAMAGE_PER_HIT));
     }
 
     @Override
@@ -854,6 +860,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 companion.setCompanionMode(AriaCompanionMode.FOLLOW);
                 worldData.setCompanionMode(ownerUuid, AriaCompanionMode.FOLLOW);
                 companion.triggerLookAtPlayer(60);
+                companion.appliedActionCount++;
                 yield true;
             }
             case STAY -> {
@@ -861,11 +868,13 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 worldData.setCompanionMode(ownerUuid, AriaCompanionMode.STAY);
                 companion.getNavigation().stop();
                 companion.triggerLookAtPlayer(60);
+                companion.appliedActionCount++;
                 yield true;
             }
             case LOOK_AT_PLAYER -> {
                 companion.triggerLookAtPlayer(100);
                 companion.getLookControl().setLookAt(player, 30.0F, 30.0F);
+                companion.appliedActionCount++;
                 yield true;
             }
             case NONE -> false;

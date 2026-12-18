@@ -101,9 +101,13 @@ class ActiveCharacterAndPortTest {
         assertEquals(PlanningCompanionId.LYRA, ActiveCompanionRegistry.port().activeCompanion(save2OwnerA));
         assertEquals(PlanningCompanionId.ARIA, ActiveCompanionRegistry.port().activeCompanion(save1OwnerB));
 
-        // Switching character in save-one updates only save-one for ownerA.
-        ActiveCompanionRegistry.put("save-one", ownerA, PlanningCompanionId.LYRA);
-        assertEquals(PlanningCompanionId.LYRA, ActiveCompanionRegistry.resolve(save1OwnerA));
+        // Switching character in save-one updates only save-one for ownerA while save-two stays LYRA.
+        ActiveCompanionRegistry.put("save-one", ownerA, PlanningCompanionId.ARIA);
+        assertEquals(PlanningCompanionId.ARIA, ActiveCompanionRegistry.resolve(save1OwnerA));
+        assertEquals(PlanningCompanionId.LYRA, ActiveCompanionRegistry.resolve(save2OwnerA));
+
+        ActiveCompanionRegistry.put("save-one", ownerA, PlanningCompanionId.EMBER);
+        assertEquals(PlanningCompanionId.EMBER, ActiveCompanionRegistry.resolve(save1OwnerA));
         assertEquals(PlanningCompanionId.LYRA, ActiveCompanionRegistry.resolve(save2OwnerA));
 
         // Logout clear for save-one removes only save-one; save-two remains intact.

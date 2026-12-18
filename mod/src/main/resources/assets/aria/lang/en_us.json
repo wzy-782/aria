@@ -40,15 +40,15 @@
   "screen.aria.dialogue.empty_hint_secondary": "Try asking Aria what to do next, or use the local controls below.",
   "screen.aria.dialogue.silent_active": "Quiet mode active: Aria will only respond when you speak first.",
   "screen.aria.dialogue.footer_tip": "Esc to close (no pause) · Enter to send",
-  "message.aria.summoned": "Aria has joined you.",
-  "message.aria.moved_to_player": "Aria returned nearby (duplicate prevented).",
-  "message.aria.follow_set": "Aria: Alright, following you.",
-  "message.aria.stay_set": "Aria: Got it, waiting here.",
+  "message.aria.summoned": "%s has joined you.",
+  "message.aria.moved_to_player": "%s returned nearby (duplicate prevented).",
+  "message.aria.follow_set": "%s: Alright, following you.",
+  "message.aria.stay_set": "%s: Got it, waiting here.",
   "message.aria.bookmark_saved": "Aria bookmarked location: %s",
-  "message.aria.no_safe_landing": "Aria: No safe landing spot nearby; call me again once you reach safe ground.",
+  "message.aria.no_safe_landing": "%s: No safe landing spot nearby; call me again once you reach safe ground.",
   "message.aria.character_current": "Active companion character: %s (options: aria / ember / lyra).",
   "message.aria.character_switched": "Switched active companion character to %s.",
   "message.aria.character_switched_absent": "Saved active companion character %s, but no companion is currently present; use /aria summon to call them.",
-  "message.aria.follow_deferred_absent": "Saved FOLLOW mode preference, but Aria is not currently present or loaded; use /aria summon to call her.",
-  "message.aria.stay_deferred_absent": "Saved STAY mode preference, but Aria is not currently present or loaded; use /aria summon to call her."
+  "message.aria.follow_deferred_absent": "Saved FOLLOW mode preference, but %s is not currently present or loaded; use /aria summon to call.",
+  "message.aria.stay_deferred_absent": "Saved STAY mode preference, but %s is not currently present or loaded; use /aria summon to call."
 }

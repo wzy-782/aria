@@ -1,5 +1,35 @@
 # G-Companion 独立审稿与复验报告（`REVIEW.md`）
 
+## Wave 2 Follow-up — Pending 本地反馈、跨模组伤害封顶与指令去重独立审查（`g-companion/pending-feedback-damage-cap`）
+
+- **审查角色**：独立 QA 与审查员 `qa-tester` + 协调者 `coordinator` 独立复验
+- **基线与分支**：`origin/main` @ `c998cc1a03e74fc49f5bd06590e69e192029f4d2`（含 PR #16 `7da6e8fc`）-> `g-companion/pending-feedback-damage-cap`
+- **终审结论**：**PASS — 0 阻断项（P0/P1），0 禁止文件改动**；基线复现、基线 2,000 击必败复现、全量单测、20/20 连续无头 GameTest 与生产 JAR 字节码/隔离核查全部通过。
+
+### 3.1 文件所有权与并发合并安全审计
+- **授权生产文件（6/6 合规）**：
+  1. `mod/src/main/java/com/aria/companion/client/dialogue/DialogueViewState.java`：**0 行 import 改动**，仅修改 `onReplyReceived`（L325–365）与 `onError`（L398–435），基于明确桥接字段（`mode == "local_command"`、带 `local-`/`act-local-` 的 `offline_fallback`、`errorCode == "companion_absent"`）识别本地控制结果，绝不匹配文本。
+  2. `mod/src/main/java/com/aria/companion/game/AriaCompanionEntity.java`：公开 `MAX_HOSTILE_DAMAGE_PER_HIT = 4.0F` 并新增 `appliedActionCount`/`getAppliedActionCount()`，零客户端引用。
+  3. `mod/src/main/java/com/aria/companion/game/GameEventCapture.java`：**0 行 import 改动**，知识采集代码 **0 改动**；`register(IEventBus)` 末尾新增 1 行 `EventPriority.LOWEST` `onLivingDamagePre` 注册，处理方法紧跟 `executeCharacterSet`（L1141–1156），全部使用 FQN 且非同伴实体立即返回；修改 `executeSummon`/`executeFollow`/`executeStay`/`executeMute`/`executeStatus` 与 `LiveGameThreadBridge.summonOrCallCompanion`；**透明附注**：同步更新 `onPlayerChangedDimension`（L499–504）与 `onPlayerRespawn`（L518–523）两处 Team G 自有 `message.aria.no_safe_landing` 调用传入 `%s` 角色名参数，避免因 lang 键引入 `%s` 导致切维/重生输出字面 `"%s"`。
+  4. `mod/src/main/java/com/aria/companion/bridge/AriaBridgeService.java`：**0 行 import 改动**，`dispatchTurnNative` **0 改动**；仅将 `enqueueCompanionControlEvent` 改为 `public` 并加空值/`NONE` 保护（+4/-1）。
+  5. `mod/src/main/resources/assets/aria/lang/zh_cn.json` & `en_us.json`：精确仅修改契约 7 个键（各 52 键，UTF-8 JSON 校验通过），均以 `%s` 注入角色名，0 性别代词。
+- **授权测试与报告文件（5/5 合规）**：`DialogueViewStateHonestFeedbackTest.java`、`ActiveCharacterAndPortTest.java`、`AriaCompanionBehaviorGameTests.java`（**`g01`–`g09` 含 `g05` 严格 0 行改动**，仅新增 `g10`、`g11`）、`reports/g-companion/HANDOFF.md`、`reports/g-companion/REVIEW.md`。
+- **禁止文件与提交卫生核验**：`McRegistrationHooks.java`、`DialogueUiCallback.java`、`runtime/**`、`providers/**`、`planning/**`、`memory/**`、`tools/**`、`inventory/**`、其他 `client/**`、`mod/build.gradle`、`mod/gradle.properties`、根 `STATUS.md` 均 **0 改动**；自动刷新的 `reports/gametest/` 与 `reports/a-planning/run/` 已还原，`mod/.gametest_mods` 未加入追踪。
+
+### 3.2 Wave 2 Follow-up 实测验证矩阵（JDK `21.0.13.1+2-LTS` + `env -u ARIA_LLM_API_KEY`）
+| 验证项 | 命令与覆盖范围 | 实测结果 |
+|---|---|---|
+| **修改前基线复现** | `verifyJavaToolchain test --rerun-tasks` + `runGameTestServer`（`c998cc1a`） | **PASS** — `65` 类 / `587` 用例（`586` PASS / `1` opt-in SKIP）；`32 / 32` GameTests PASS（`8.171s`） |
+| **基线 2,000 击复现** | 未改生产代码运行新增 `g10DamageCapHoldsAcrossTwoThousandZombieHits` | **复现 FAIL（符合预期）** — **`93 / 2000`（4.65%）** 命中扣血 `6.0F > 4.0F`（ApothicAttributes 5% × 1.5× 暴击穿透） |
+| **修复后全量 JUnit + 构建** | `env -u ARIA_LLM_API_KEY ./gradlew verifyJavaToolchain test build --rerun-tasks --no-daemon` | **PASS（46s）** — `65` 类 / **`590` 用例（589 PASS，0 FAIL，0 ERROR，1 SKIP）**，`BUILD SUCCESSFUL` |
+| **修复后连续 20 次 GameTest** | `env -u ARIA_LLM_API_KEY ./gradlew runGameTestServer --no-daemon` × 20（`g05` 未改） | **20 / 20 PASS（680 / 680 用例，0 flake；40,000 / 40,000 次 Zombie 命中 `<= 4.0F`）** — Run 01–20 均 `34 / 34 PASS`（`8.211s`–`9.069s`） |
+| **生产 JAR 与专用服隔离** | `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`（`1,470,656` 字节）字节码 + `javap -v` | **PASS** — 全部 `397` 个 `.class` 为 Java 21（`min_major=65, max_major=65`）；`0` test/GameTest 泄漏；全部 `370` 个 common/server 类 **`0`** 处 `net/minecraft/client` 引用 |
+
+### 3.3 明确未验证项（需桌面客户端人工目视）
+- 无 GUI 环境下未运行交互式 Minecraft 1.21.1 桌面客户端渲染与实时联网提问：AI 提问 `pending` 期间 UI 视觉过渡、`/aria` 聊天栏与 3D 头顶气泡渲染、以及真机暴击怪物实战观感仍标记为 `manual_unverified`（清单见 `HANDOFF.md` §3.5）。
+
+---
+
 ## Wave 2 — 诚实反馈、可选角色与通用威胁规则独立审查（`g-companion/honest-feedback-active-character`）
 
 - **审查角色**：独立 QA 与审查员 `qa-tester` + 协调者 `coordinator` 独立复验

@@ -231,6 +231,7 @@ public final class GameEventCapture {
         gameEventBus.addListener(EventPriority.LOWEST, this::onBlockBreak);
         gameEventBus.addListener(this::onServerTickPost);
         gameEventBus.addListener(this::onRegisterCommands);
+        gameEventBus.addListener(EventPriority.LOWEST, this::onLivingDamagePre);
     }
 
     private void onServerStarted(ServerStartedEvent event) {
@@ -627,7 +628,9 @@ public final class GameEventCapture {
         if (worldData.getCompanionMode(player.getUUID()) == AriaCompanionMode.FOLLOW) {
             AriaCompanionEntity.SummonResult result = AriaCompanionEntity.relocateSurvivingCompanion(player);
             if (result.companion() != null && !result.safeSpotFound()) {
-                player.sendSystemMessage(Component.translatable("message.aria.no_safe_landing"));
+                player.sendSystemMessage(Component.translatable(
+                        "message.aria.no_safe_landing",
+                        worldData.getActiveCharacter(player.getUUID()).displayName()));
             }
         }
     }
@@ -644,7 +647,9 @@ public final class GameEventCapture {
         if (worldData.getCompanionMode(player.getUUID()) == AriaCompanionMode.FOLLOW) {
             AriaCompanionEntity.SummonResult result = AriaCompanionEntity.relocateSurvivingCompanion(player);
             if (result.companion() != null && !result.safeSpotFound()) {
-                player.sendSystemMessage(Component.translatable("message.aria.no_safe_landing"));
+                player.sendSystemMessage(Component.translatable(
+                        "message.aria.no_safe_landing",
+                        worldData.getActiveCharacter(player.getUUID()).displayName()));
             }
         }
     }
@@ -1071,13 +1076,15 @@ public final class GameEventCapture {
             source.sendFailure(Component.literal("此命令只能由玩家执行。"));
             return 0;
         }
+        MinecraftServer server = player.serverLevel().getServer();
+        String characterName = AriaWorldData.get(server).getActiveCharacter(player.getUUID()).displayName();
         AriaCompanionEntity.SummonResult result = AriaCompanionEntity.summonOrRecall(player);
         if (!result.safeSpotFound()) {
-            player.sendSystemMessage(Component.translatable("message.aria.no_safe_landing"));
+            player.sendSystemMessage(Component.translatable("message.aria.no_safe_landing", characterName));
             return 0;
         }
         String key = result.newlySpawned() ? "message.aria.summoned" : "message.aria.moved_to_player";
-        player.sendSystemMessage(Component.translatable(key));
+        player.sendSystemMessage(Component.translatable(key, characterName));
         return 1;
     }
 
@@ -1087,13 +1094,27 @@ public final class GameEventCapture {
             source.sendFailure(Component.literal("此命令只能由玩家执行。"));
             return 0;
         }
+        MinecraftServer server = player.serverLevel().getServer();
+        String characterName = AriaWorldData.get(server).getActiveCharacter(player.getUUID()).displayName();
         boolean applied = AriaCompanionEntity.applyAction(player, AllowedActionType.FOLLOW);
         if (!applied) {
-            player.sendSystemMessage(Component.translatable("message.aria.follow_deferred_absent"));
+            player.sendSystemMessage(Component.translatable("message.aria.follow_deferred_absent", characterName));
             return 0;
         }
-        bridgeService.issueLocalControl(AllowedActionType.FOLLOW);
-        player.sendSystemMessage(Component.translatable("message.aria.follow_set"));
+        AriaCompanionEntity.findOrDeduplicateCompanion(server, player.getUUID())
+                .ifPresent(companion -> companion.setOverheadBubble(
+                        "好，我跟着你。", AriaBridgeService.DEFAULT_BUBBLE_DURATION_MS));
+        SessionContext session = playerSessions.get(player.getUUID());
+        if (session == null) {
+            Optional<SessionContext> active = bridgeService.getActiveSession();
+            if (active.isPresent() && player.getUUID().toString().equals(active.get().playerUuid())) {
+                session = active.get();
+            }
+        }
+        if (session != null) {
+            bridgeService.enqueueCompanionControlEvent(session, AllowedActionType.FOLLOW);
+        }
+        player.sendSystemMessage(Component.translatable("message.aria.follow_set", characterName));
         return 1;
     }
 
@@ -1103,13 +1124,27 @@ public final class GameEventCapture {
             source.sendFailure(Component.literal("此命令只能由玩家执行。"));
             return 0;
         }
+        MinecraftServer server = player.serverLevel().getServer();
+        String characterName = AriaWorldData.get(server).getActiveCharacter(player.getUUID()).displayName();
         boolean applied = AriaCompanionEntity.applyAction(player, AllowedActionType.STAY);
         if (!applied) {
-            player.sendSystemMessage(Component.translatable("message.aria.stay_deferred_absent"));
+            player.sendSystemMessage(Component.translatable("message.aria.stay_deferred_absent", characterName));
             return 0;
         }
-        bridgeService.issueLocalControl(AllowedActionType.STAY);
-        player.sendSystemMessage(Component.translatable("message.aria.stay_set"));
+        AriaCompanionEntity.findOrDeduplicateCompanion(server, player.getUUID())
+                .ifPresent(companion -> companion.setOverheadBubble(
+                        "行，我先在这儿等你。", AriaBridgeService.DEFAULT_BUBBLE_DURATION_MS));
+        SessionContext session = playerSessions.get(player.getUUID());
+        if (session == null) {
+            Optional<SessionContext> active = bridgeService.getActiveSession();
+            if (active.isPresent() && player.getUUID().toString().equals(active.get().playerUuid())) {
+                session = active.get();
+            }
+        }
+        if (session != null) {
+            bridgeService.enqueueCompanionControlEvent(session, AllowedActionType.STAY);
+        }
+        player.sendSystemMessage(Component.translatable("message.aria.stay_set", characterName));
         return 1;
     }
 
@@ -1155,10 +1190,14 @@ public final class GameEventCapture {
             source.sendFailure(Component.literal("此命令只能由玩家执行。"));
             return 0;
         }
+        MinecraftServer server = player.serverLevel().getServer();
+        String characterName = AriaWorldData.get(server).getActiveCharacter(player.getUUID()).displayName();
         boolean next = explicitState != null ? explicitState : !bridgeService.isSilentMode();
         bridgeService.setSilentMode(next);
         player.sendSystemMessage(Component.literal(
-                next ? "Aria：好，我先不主动打扰你。" : "Aria：收到，有重要情况我会提醒你。"));
+                next
+                        ? characterName + "：好，我先不主动打扰你。"
+                        : characterName + "：收到，有重要情况我会提醒你。"));
         return 1;
     }
 
@@ -1170,6 +1209,7 @@ public final class GameEventCapture {
         }
         MinecraftServer server = player.serverLevel().getServer();
         AriaWorldData worldData = AriaWorldData.get(server);
+        String characterName = worldData.getActiveCharacter(player.getUUID()).displayName();
         AriaCompanionMode mode = worldData.getCompanionMode(player.getUUID());
         boolean present = AriaCompanionEntity.findOrDeduplicateCompanion(server, player.getUUID()).isPresent();
         int bookmarkCount = worldData.getBookmarksForOwner(player.getUUID()).size();
@@ -1178,7 +1218,8 @@ public final class GameEventCapture {
                 : worldData.getSaveId();
         String statusLine = String.format(
                 Locale.ROOT,
-                "Aria 状态 | 实体:%s | 模式:%s | 后端:%s | 静音:%s | 地点书签:%d | 存档:%s",
+                "%s 状态 | 实体:%s | 模式:%s | 后端:%s | 静音:%s | 地点书签:%d | 存档:%s",
+                characterName,
                 present ? "在场" : "未召唤",
                 mode.wireName(),
                 bridgeService.getConnectionState().name(),
@@ -1227,6 +1268,23 @@ public final class GameEventCapture {
                     Component.translatable("message.aria.character_switched_absent", chosen.displayName()));
         }
         return 1;
+    }
+
+    private void onLivingDamagePre(net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Pre event) {
+        if (!(event.getEntity() instanceof AriaCompanionEntity companion)) {
+            return;
+        }
+        DamageSource source = event.getSource();
+        if (source != null && source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            return;
+        }
+        if (companion.isOwnerAttributedDamage(source)) {
+            event.setNewDamage(0.0F);
+            return;
+        }
+        if (event.getNewDamage() > AriaCompanionEntity.MAX_HOSTILE_DAMAGE_PER_HIT) {
+            event.setNewDamage(AriaCompanionEntity.MAX_HOSTILE_DAMAGE_PER_HIT);
+        }
     }
 
     private void recordRecentChange(UUID playerUuid, String entry) {
@@ -1448,13 +1506,14 @@ public final class GameEventCapture {
                 if (player == null) {
                     return;
                 }
+                String characterName = AriaWorldData.get(server).getActiveCharacter(player.getUUID()).displayName();
                 AriaCompanionEntity.SummonResult result = AriaCompanionEntity.summonOrRecall(player);
                 if (!result.safeSpotFound()) {
-                    player.sendSystemMessage(Component.translatable("message.aria.no_safe_landing"));
+                    player.sendSystemMessage(Component.translatable("message.aria.no_safe_landing", characterName));
                     return;
                 }
                 String key = result.newlySpawned() ? "message.aria.summoned" : "message.aria.moved_to_player";
-                player.sendSystemMessage(Component.translatable(key));
+                player.sendSystemMessage(Component.translatable(key, characterName));
             });
             return true;
         }

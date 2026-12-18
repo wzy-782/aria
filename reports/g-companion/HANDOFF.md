@@ -1,5 +1,52 @@
 # Aria G-Companion 交接文档（`HANDOFF.md`）
 
+## Wave 2 Follow-up — Pending 本地反馈、跨模组伤害封顶与指令去重交接（`g-companion/pending-feedback-damage-cap`）
+
+### 3.1 分支、基线与隔离边界
+- **团队与批次**：Team G — Companion Behavior（Wave 2 Follow-up: feedback while a question is pending, damage cap that holds with other mods, character name in command messages, single-apply `/aria follow|stay`）
+- **仓库与分支**：`https://github.com/wzy-782/aria` 分支 `g-companion/pending-feedback-damage-cap`（基于 `origin/main` @ `c998cc1a03e74fc49f5bd06590e69e192029f4d2` 在独立隔离克隆中开发；已确认 `7da6e8fc741cb82dfd786448cfb6534ec2562b6c`（PR #16）为其祖先；推送前已 `git fetch origin && git merge --no-edit origin/main`，无 rebase）
+- **修改前基线复现**：
+  - JUnit：**65 测试类 / 587 用例（586 PASS，0 FAIL，0 ERROR，1 opt-in 真模型 SKIP）**
+  - GameTests：**32 / 32 PASS**（`8.171s`）
+  - **2,000 次 Zombie 15.0 伤害基线失败实证（修改生产代码前）**：仅新增 `g10DamageCapHoldsAcrossTwoThousandZombieHits` 后运行 `runGameTestServer`，32/33 通过，仅 `g10` 稳定失败——**`93 / 2000`（4.65%）**次命中扣血超过 `4.0F`（全部为 **`6.0F`**，`withinCap<=4.0 = 1907`）。经反编译 NeoForge 21.1.268 `LivingEntity.java` 与 `ApothicAttributes-1.21.1-2.11.0.jar` 字节码确认根因：`dev.shadowsoffire.apothic_attributes.impl.AttributeEvents.apothCriticalStrike` 监听 `LivingIncomingDamageEvent`，在 `AriaCompanionEntity.hurt()` 将输入夹紧至 `4.0F` 后再按默认 5% `CRIT_CHANCE` × 1.5× `CRIT_DAMAGE` 将伤害改写为 `6.0F`。
+- **工具链与云端约束**：Minecraft `1.21.1` / NeoForge `21.1.268` / JDK `21.0.13.1+2-LTS`（Eclipse Temurin），纯 Java 发行，全程 `env -u ARIA_LLM_API_KEY`，全部本地指令/角色切换/战斗行为保持 **`0` 次云端 HTTP 请求**。
+
+### 3.2 Wave 2 Follow-up 生产实现清单（6 个生产文件，全部修改）
+| 文件路径 | 核心落地内容 |
+|---|---|
+| `mod/src/main/java/com/aria/companion/client/dialogue/DialogueViewState.java` | 仅修改 `onReplyReceived`（L325–365）与 `onError`（L398–435），`0` 新增方法、`0` import 改动。**明确识别标识（绝不匹配消息文本）**：① 本地控制回复识别为 `reply.mode` 为 `"local_command"`，或 `reply.mode` 为 `"offline_fallback"` 且（`requestId` 以 `"local-"` 开头或 `reply.action.actionId` 以 `"act-local-"` 开头）；② 本地控制缺席错误识别为 `errorCode` 等于 `"companion_absent"`。继续前置执行 `sessionEnded`、`currentSession.matches` 与 `cancelledRequestIds` 守卫（取消/旧会话/已结束会话仍全部丢弃）；本地控制结果在 AI 提问 `pending` 期间不被过滤且不结束 `pending`、不清空 `activeRequestId`/`lastSent*`、不恢复 `draftInput`、不覆盖连接状态，待后续 AI 回答抵达后正常结束 `pending`。 |
+| `mod/src/main/java/com/aria/companion/game/AriaCompanionEntity.java` | 公开 `public static final float MAX_HOSTILE_DAMAGE_PER_HIT = 4.0F;` 并在 `hurt()` 使用；新增内存计数 `appliedActionCount` / `getAppliedActionCount()` 供实测校验 `/aria follow|stay` 精确单次生效。所有既有主人免伤、环境免疫、`BYPASSES_INVULNERABILITY`、护主/通用威胁判定与角色同步均完整保留。 |
+| `mod/src/main/java/com/aria/companion/game/GameEventCapture.java` | `0` import 改动、`0` 重排、知识采集代码 `0` 改动。① 在 `register(IEventBus)` 末尾新增 1 行 `gameEventBus.addListener(EventPriority.LOWEST, this::onLivingDamagePre);`，并在 `executeCharacterSet` 正后方新增 `onLivingDamagePre`（使用 FQN `LivingDamageEvent.Pre` / `DamageTypeTags`，非 `AriaCompanionEntity` 立即返回）：挂接 NeoForge 21.1.268 `LivingEntity.actuallyHurt` 在护甲/抗性/附魔减伤与所有更高优先级模组事件之后、吸收与 `setHealth` 之前的最终公开钩子，放行 `BYPASSES_INVULNERABILITY`、二次兜底主人伤害 `0.0F`、将超过 `4.0F` 的伤害封顶回 `4.0F`（低于 `4.0F` 的护甲/抗性减伤保持不变）。② `executeSummon`、`executeFollow`、`executeStay`、`executeMute`、`executeStatus`、`LiveGameThreadBridge.summonOrCallCompanion` 全部传入当前活跃角色展示名（`%s`）；同步为同文件内 `onPlayerChangedDimension`（L501）与 `onPlayerRespawn`（L518）的 `message.aria.no_safe_landing` 补齐 `%s` 参数，防止切维/重生失败打印字面 `"%s"`。③ `executeFollow` / `executeStay` 移除对 `bridgeService.issueLocalControl(...)` 的二次调用：仅通过 `AriaCompanionEntity.applyAction` 单次生效、直接调用实体 `setOverheadBubble` 显示头顶气泡、调用 `bridgeService.enqueueCompanionControlEvent(session, action)` 单次入队控制事件、仅发 1 条聊天提示且向对话历史追加 `0` 条记录。 |
+| `mod/src/main/java/com/aria/companion/bridge/AriaBridgeService.java` | 仅将 `enqueueCompanionControlEvent(SessionContext, AllowedActionType)` 改为 `public` 并增加空值/`NONE` 保护（+4/-1，`0` import 改动，`dispatchTurnNative` `0` 改动）。 |
+| `mod/src/main/resources/assets/aria/lang/zh_cn.json` & `en_us.json` | 精确仅修改契约列出的 7 个键（`summoned`、`moved_to_player`、`follow_set`、`stay_set`、`no_safe_landing`、`follow_deferred_absent`、`stay_deferred_absent`），统一使用 `%s` 注入活跃角色名，移除全部性别代词（无 `她`/`他`/`her`/`him`/`she`/`he`）。 |
+
+### 3.3 Wave 2 Follow-up 测试更新清单（3 个测试文件，`g05` 零改动）
+- `mod/src/test/java/com/aria/companion/client/dialogue/DialogueViewStateHonestFeedbackTest.java`（6/6 PASS）：真实接线 `AriaBridgeService` + `DialogueViewState`，新增 AI 提问 `pending` 期间点击「跟我来」按钮（`APPLIED`）与输入 `"跟我来"`（`FAILED_UNAVAILABLE`）完整校验、Legacy `offline_fallback` 在 `pending` 期间放行本地回复、取消请求（含伪装 `offline_fallback`）及旧/已结束会话继续丢弃。
+- `mod/src/test/java/com/aria/companion/game/ActiveCharacterAndPortTest.java`（3/3 PASS）：修正 L104–111 使 `save-one` 与 `save-two` 在切换前后始终持有不同角色（`EMBER -> ARIA -> EMBER` vs `LYRA`），确保跨存档串扰必败。
+- `mod/src/gametest/java/com/aria/companion/gametest/AriaCompanionBehaviorGameTests.java`（保留 `g01`–`g09`，**`g05` 0 行改动**，新增 `g10`–`g11`）：
+  - `g10DamageCapHoldsAcrossTwoThousandZombieHits`：2,000 次 Zombie `15.0F` 攻击 100% `<= 4.0F`，抗性 II 精确减伤至 `< 4.0F`（含实测触发 Apothic 1.5× 暴击后精确落于 `3.6F`），主人伤害 `0.0F`，`genericKill()` 不封顶；
+  - `g11CommandCharacterNamesAndSingleApplyNoDialogueDuplicate`：切至 `Ember` 后验证全部 `/aria` 指令消息命名 `Ember` 且无性别代词；在场 `/aria follow` 与 `/aria stay` 精确单次生效（`appliedActionCount +1`）、设置实体同步气泡、记录型 `DialogueUiCallback` 收到 `0` 条对话回复、控制事件精确入队 `+1`。
+
+### 3.4 Wave 2 Follow-up 实际执行的命令与结果
+| 序号 | 执行命令 | 实测结果 | 验证层级 |
+|---|---|---|---|
+| 1 | `env -u ARIA_LLM_API_KEY ./gradlew verifyJavaToolchain test --rerun-tasks --no-daemon`（修改前基线） | **PASS** — **65 类 / 587 用例（586 PASS，0 FAIL，0 ERROR，1 SKIP）** | 基线复现 |
+| 2 | `env -u ARIA_LLM_API_KEY ./gradlew runGameTestServer --no-daemon`（修改前基线） | **PASS** — **32 / 32 GameTests PASS**（`8.171s`） | 基线复现 |
+| 3 | `env -u ARIA_LLM_API_KEY ./gradlew runGameTestServer --no-daemon`（仅加 `g10` 未改生产代码） | **预期 FAIL（复现成功）** — 32/33 PASS，仅 `g10` 失败：**`93 / 2000` 次 Zombie 攻击打穿 4.0F 封顶（`maxRemoved = 6.0F`）** | 缺陷复现 |
+| 4 | `env -u ARIA_LLM_API_KEY ./gradlew verifyJavaToolchain test build --rerun-tasks --no-daemon`（最终） | **PASS（46s）** — JDK `21.0.13.1+2-LTS`；**65 类 / 590 用例（589 PASS，0 FAIL，0 ERROR，1 opt-in 真模型 SKIP）**，`BUILD SUCCESSFUL` | `unit_test` + 构建 |
+| 5 | `env -u ARIA_LLM_API_KEY ./gradlew runGameTestServer --no-daemon` × **20 次连续运行**（`g05` 未改动） | **20 / 20 PASS（680 / 680 用例，0 flake；总计 40,000 / 40,000 次 Zombie 攻击 `<= 4.0F`）** — Run 01–20 均为 `34 / 34 PASS`（耗时 `8.211s`–`9.069s`，`0` 云端 HTTP） | 稳定性 `gametest` |
+| 6 | `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` 字节码与隔离核查 | **PASS** — `1,470,656` 字节 / `428` 条目 / `397` 类全部为 Java 21（`min_major=65, max_major=65`）；**`0`** 个 test/GameTest 泄漏；`javap -v` 全量扫描全部 `370` 个 common/server 类 **`0`** 处 `net/minecraft/client` 引用 | 打包与隔离检查 |
+
+### 3.5 自动化验证边界与待人工桌面客户端目视核查项
+- **已由自动化 JUnit + 20 次无头 NeoForge 21.1.268 GameTest（含 ApothicAttributes 等 15 个模组）实证**：AI 提问 `pending` 期间本地控制回复与缺席错误正常展示且不干扰在途 AI 请求；取消/旧会话仍丢弃；40,000 次 Zombie 15.0F 攻击全部 `<= 4.0F` 且抗性 II 可减至 `< 4.0F`；`/aria summon|follow|stay|mute|status` 全量命名当前角色且无性别代词；`/aria follow|stay` 精确单次生效、显示同步气泡、单次入队控制事件且 0 对话面板重复条目。
+- **诚实说明的已知模组边界**：若某第三方 Boss 同时附加多种额外元素属性攻击（如 ApothicAttributes `meleeDamageAttributes` 在 `LivingIncomingDamageEvent` 触发独立的 `fire_damage`/`cold_damage`/`current_hp_damage` 嵌套 `hurt()`），每一次独立的伤害事件均被严格封顶在 `<= 4.0F`；本项不试图合并同一 tick 内的多段独立元素伤害。
+- **仍需在真实桌面 Minecraft 1.21.1 客户端人工目视确认**：
+  1. 向云端模型发出耗时提问（界面显示「正在翻笔记想一想…」`pending` 状态）期间，点击「跟我来」或输入 `"跟我来"`：确认同伴在场/缺席的本地反馈立即出现且不取消在途提问，随后 AI 回答正常到达并结束 `pending`；
+  2. 切换 `/aria character ember` 或 `lyra` 后，在客户端聊天栏与对话面板中复核 `/aria summon`、`J` 键呼唤、`/aria follow`、`/aria stay`、`/aria mute`、`/aria status` 的中英文文案角色名及 3D 头顶气泡观感（且 `/aria follow|stay` 不再在对话面板重复追加条目）；
+  3. 在整合包环境中让带暴击词条的怪物攻击同伴，目视确认生命条单次扣血不超过 2 颗心（4.0 HP）。
+
+---
+
 ## Wave 2 — 本地诚实反馈、可选角色与通用威胁判定交接（`g-companion/honest-feedback-active-character`）
 
 ### 2.1 分支、基线与隔离边界
