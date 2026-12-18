@@ -9,6 +9,9 @@
   "speaker": "Aria",
   "dialogue": "已按裁剪后的本地证据核查配方。",
   "overhead_bubble": "已核查本地配方",
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

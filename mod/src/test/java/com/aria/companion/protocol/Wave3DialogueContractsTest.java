@@ -1,0 +1,609 @@
+package com.aria.companion.protocol;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Unit tests for Wave 3 living-dialogue protocol contracts, bounds, sanitization,
+ * backward-compatible constructors, additive nullable DTO fields, and interface defaults.
+ */
+class Wave3DialogueContractsTest {
+
+    private static final SessionContext SESSION =
+            new SessionContext("sess-w3-001", "save-w3-alpha", "11111111-2222-3333-4444-555555555555");
+
+    private static final HeldItemSnapshot HELD_IRON = HeldItemSnapshot.of(
+            "minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of());
+
+    @Test
+    void companionMoodFromIdHandlesEnglishCaseChineseAndUnknownFallback() {
+        assertEquals(7, CompanionMood.values().length);
+
+        assertEquals(CompanionMood.CALM, CompanionMood.fromId("calm"));
+        assertEquals(CompanionMood.CURIOUS, CompanionMood.fromId("CURIOUS"));
+        assertEquals(CompanionMood.HAPPY, CompanionMood.fromId("  Happy  "));
+        assertEquals(CompanionMood.WORRIED, CompanionMood.fromId("WoRrIeD"));
+        assertEquals(CompanionMood.ALERT, CompanionMood.fromId("alert"));
+        assertEquals(CompanionMood.SURPRISED, CompanionMood.fromId("SURPRISED"));
+        assertEquals(CompanionMood.FOCUSED, CompanionMood.fromId("focused"));
+
+        // Chinese display labels
+        assertEquals(CompanionMood.CALM, CompanionMood.fromId("平静"));
+        assertEquals(CompanionMood.CURIOUS, CompanionMood.fromId(" 好奇 "));
+        assertEquals(CompanionMood.HAPPY, CompanionMood.fromId("开心"));
+        assertEquals(CompanionMood.WORRIED, CompanionMood.fromId("担心"));
+        assertEquals(CompanionMood.ALERT, CompanionMood.fromId("警惕"));
+        assertEquals(CompanionMood.SURPRISED, CompanionMood.fromId("错愕"));
+        assertEquals(CompanionMood.FOCUSED, CompanionMood.fromId("专注"));
+
+        // Labels & IDs
+        assertEquals("calm", CompanionMood.CALM.id());
+        assertEquals("平静", CompanionMood.CALM.displayNameZh());
+        assertEquals("curious", CompanionMood.CURIOUS.id());
+        assertEquals("好奇", CompanionMood.CURIOUS.displayNameZh());
+        assertEquals("alert", CompanionMood.ALERT.id());
+        assertEquals("警惕", CompanionMood.ALERT.displayNameZh());
+
+        // Null, blank, and unknown fallback to CALM
+        assertEquals(CompanionMood.CALM, CompanionMood.fromId(null));
+        assertEquals(CompanionMood.CALM, CompanionMood.fromId(""));
+        assertEquals(CompanionMood.CALM, CompanionMood.fromId("   "));
+        assertEquals(CompanionMood.CALM, CompanionMood.fromId("furious"));
+        assertEquals(CompanionMood.CALM, CompanionMood.fromId("愤怒"));
+    }
+
+    @Test
+    void companionGestureFromIdHandlesHyphenSpaceCaseAndUnknownFallback() {
+        assertEquals(6, CompanionGesture.values().length);
+
+        assertEquals(CompanionGesture.NONE, CompanionGesture.fromId("none"));
+        assertEquals(CompanionGesture.NOD, CompanionGesture.fromId("NOD"));
+        assertEquals(CompanionGesture.HEAD_TILT, CompanionGesture.fromId("head_tilt"));
+        assertEquals(CompanionGesture.HEAD_TILT, CompanionGesture.fromId("head-tilt"));
+        assertEquals(CompanionGesture.HEAD_TILT, CompanionGesture.fromId("  Head Tilt  "));
+        assertEquals(CompanionGesture.WAVE, CompanionGesture.fromId("wave"));
+        assertEquals(CompanionGesture.LOOK_TARGET, CompanionGesture.fromId("look-target"));
+        assertEquals(CompanionGesture.LOOK_TARGET, CompanionGesture.fromId("LOOK TARGET"));
+        assertEquals(CompanionGesture.ALERT_STANCE, CompanionGesture.fromId("alert-stance"));
+        assertEquals(CompanionGesture.ALERT_STANCE, CompanionGesture.fromId("alert stance"));
+        assertEquals(CompanionGesture.ALERT_STANCE, CompanionGesture.fromId("alert_stance"));
+
+        assertEquals("head_tilt", CompanionGesture.HEAD_TILT.id());
+        assertEquals("look_target", CompanionGesture.LOOK_TARGET.id());
+        assertEquals("alert_stance", CompanionGesture.ALERT_STANCE.id());
+
+        assertEquals(CompanionGesture.NONE, CompanionGesture.fromId(null));
+        assertEquals(CompanionGesture.NONE, CompanionGesture.fromId(""));
+        assertEquals(CompanionGesture.NONE, CompanionGesture.fromId("   "));
+        assertEquals(CompanionGesture.NONE, CompanionGesture.fromId("backflip"));
+    }
+
+    @Test
+    void conversationHistoryEntryNormalizesRolesBoundsStripsFormattingAndHandlesOptionalNarration() {
+        ConversationHistoryEntry user = ConversationHistoryEntry.user("player", "§a你好\u0007\r\n第二行", 100L);
+        assertEquals(ConversationHistoryEntry.ROLE_USER, user.role());
+        assertEquals("player", user.speaker());
+        assertEquals("你好\n第二行", user.text());
+        assertNull(user.narration());
+        assertEquals(100L, user.timestampMs());
+
+        ConversationHistoryEntry assistant = ConversationHistoryEntry.assistant(
+                "§eAria\n\t ", "§b先看看背包。\u0001", "§7她略微偏头看了一眼\n工作台\u0007", 200L);
+        assertEquals(ConversationHistoryEntry.ROLE_ASSISTANT, assistant.role());
+        assertEquals("Aria", assistant.speaker());
+        assertEquals("先看看背包。", assistant.text());
+        assertEquals("她略微偏头看了一眼 工作台", assistant.narration());
+
+        ConversationHistoryEntry ambient = ConversationHistoryEntry.ambient("Ember", "§6她听见水车转响", 300L);
+        assertEquals(ConversationHistoryEntry.ROLE_AMBIENT, ambient.role());
+        assertEquals("Ember", ambient.speaker());
+        assertEquals("她听见水车转响", ambient.text());
+        assertNull(ambient.narration());
+
+        // Unknown/blank roles default to user; formatting-only narration becomes null; negative ts -> 0
+        ConversationHistoryEntry normalized = new ConversationHistoryEntry(
+                "SYSTEM", "x".repeat(100), "y".repeat(2_000), "§c§l \t\n", -50L);
+        assertEquals(ConversationHistoryEntry.ROLE_USER, normalized.role());
+        assertEquals(ConversationHistoryEntry.MAX_SPEAKER_CHARS, normalized.speaker().length());
+        assertEquals(ConversationHistoryEntry.MAX_TEXT_CHARS, normalized.text().length());
+        assertNull(normalized.narration());
+        assertEquals(0L, normalized.timestampMs());
+
+        // Narration bound <= MAX_NARRATION_CHARS
+        ConversationHistoryEntry longNarration = ConversationHistoryEntry.assistant(
+                "Lyra", "ok", "旁".repeat(200), 10L);
+        assertNotNull(longNarration.narration());
+        assertEquals(ConversationHistoryEntry.MAX_NARRATION_CHARS, longNarration.narration().length());
+
+        // Case-insensitive valid roles
+        assertEquals(
+                ConversationHistoryEntry.ROLE_ASSISTANT,
+                new ConversationHistoryEntry(" ASSISTANT ", "Aria", "hi", null, 1L).role());
+        assertEquals(
+                ConversationHistoryEntry.ROLE_AMBIENT,
+                new ConversationHistoryEntry(" Ambient ", "Aria", "hi", null, 1L).role());
+        assertEquals(
+                ConversationHistoryEntry.ROLE_USER,
+                new ConversationHistoryEntry(null, "p", "hi", null, 1L).role());
+    }
+
+    @Test
+    void pendingCompanionObservationEnforcesBoundsCoordSafetyExpiryAndWithTargetPos() {
+        long createdAt = 10_000L;
+        PendingCompanionObservation obs = new PendingCompanionObservation(
+                "obs-1\n" + "a".repeat(100),
+                "Unfamiliar_Block_" + "b".repeat(100),
+                "Create:Brass_Casing_" + "c".repeat(200),
+                "§e黄铜机壳\n" + "d".repeat(120),
+                "前方十格\t" + "e".repeat(80),
+                Double.NaN,
+                64.0d,
+                10.0d,
+                true,
+                "发现陌生装置：" + "f".repeat(400),
+                "§b她停下脚步看向前方：" + "g".repeat(120),
+                null,
+                createdAt,
+                0L);
+
+        assertEquals(64, obs.observationId().length());
+        assertEquals(64, obs.category().length());
+        assertEquals(obs.category().toLowerCase(), obs.category());
+        assertEquals(160, obs.targetId().length());
+        assertEquals(obs.targetId().toLowerCase(), obs.targetId());
+        assertEquals(96, obs.targetDisplayName().length());
+        assertFalse(obs.targetDisplayName().contains("§"));
+        assertEquals(48, obs.relativeDirection().length());
+        assertEquals(320, obs.factSummary().length());
+        assertEquals(96, obs.systemNoticeText().length());
+        assertFalse(obs.systemNoticeText().contains("§"));
+        assertEquals(CompanionMood.CALM, obs.mood());
+
+        // Non-finite coordinates reset hasTargetPos to false and coords to 0.0
+        assertFalse(obs.hasTargetPos());
+        assertEquals(0.0d, obs.targetPosX());
+        assertEquals(0.0d, obs.targetPosY());
+        assertEquals(0.0d, obs.targetPosZ());
+
+        // Default TTL applied when expiresAtMs <= 0
+        assertEquals(createdAt + PendingCompanionObservation.DEFAULT_TTL_MS, obs.expiresAtMs());
+        assertFalse(obs.isExpired(createdAt));
+        assertFalse(obs.isExpired(createdAt + PendingCompanionObservation.DEFAULT_TTL_MS));
+        assertTrue(obs.isExpired(createdAt + PendingCompanionObservation.DEFAULT_TTL_MS + 1L));
+
+        // withTargetPos sets valid finite coordinates and rejects non-finite coordinates
+        PendingCompanionObservation positioned = obs.withTargetPos(12.5d, 70.0d, -34.25d);
+        assertTrue(positioned.hasTargetPos());
+        assertEquals(12.5d, positioned.targetPosX());
+        assertEquals(70.0d, positioned.targetPosY());
+        assertEquals(-34.25d, positioned.targetPosZ());
+        assertEquals(obs.observationId(), positioned.observationId());
+        assertEquals(obs.systemNoticeText(), positioned.systemNoticeText());
+
+        PendingCompanionObservation infPos = positioned.withTargetPos(1.0d, Double.POSITIVE_INFINITY, 2.0d);
+        assertFalse(infPos.hasTargetPos());
+        assertEquals(0.0d, infPos.targetPosX());
+        assertEquals(0.0d, infPos.targetPosY());
+        assertEquals(0.0d, infPos.targetPosZ());
+
+        // expiresAtMs < createdAtMs clamps to createdAtMs; negative createdAtMs clamps to 0
+        PendingCompanionObservation clamped = new PendingCompanionObservation(
+                "obs-2", "cat", "id", "name", "left", 1.0, 2.0, 3.0, false,
+                "fact", "notice", CompanionMood.ALERT, -100L, 50L);
+        assertFalse(clamped.hasTargetPos());
+        assertEquals(0.0d, clamped.targetPosX());
+        assertEquals(0L, clamped.createdAtMs());
+        assertEquals(50L, clamped.expiresAtMs());
+        assertEquals(CompanionMood.ALERT, clamped.mood());
+    }
+
+    @Test
+    void pinnedCrosshairTargetValidatesKindCoordsAndDistance() {
+        PinnedCrosshairTarget valid = new PinnedCrosshairTarget(
+                PerceivedObjectKind.BLOCK,
+                "Create:Mechanical_Press",
+                "§e动力冲压机\n",
+                "Create",
+                10.0d,
+                65.0d,
+                -4.0d,
+                true,
+                4.25d,
+                5_000L,
+                "§7上方挂着齿轮\t");
+        assertTrue(valid.isValid());
+        assertEquals("create:mechanical_press", valid.registryId());
+        assertEquals("动力冲压机", valid.displayName());
+        assertEquals("create", valid.modId());
+        assertTrue(valid.hasPos());
+        assertEquals(4.25d, valid.distanceBlocks());
+        assertEquals("上方挂着齿轮", valid.summaryHint());
+
+        // Display name alone (without registryId) is still valid when kind != UNKNOWN
+        PinnedCrosshairTarget nameOnly = new PinnedCrosshairTarget(
+                PerceivedObjectKind.ENTITY, "", "陌生生物", "", 0, 0, 0, false, 3.0d, 1L, "");
+        assertTrue(nameOnly.isValid());
+        assertFalse(nameOnly.hasPos());
+
+        // UNKNOWN kind or both ids empty -> invalid
+        PinnedCrosshairTarget unknownKind = new PinnedCrosshairTarget(
+                null, "minecraft:stone", "石头", "minecraft", 1, 2, 3, true, 1.0d, 1L, "");
+        assertEquals(PerceivedObjectKind.UNKNOWN, unknownKind.kind());
+        assertFalse(unknownKind.isValid());
+
+        PinnedCrosshairTarget emptyIds = new PinnedCrosshairTarget(
+                PerceivedObjectKind.BLOCK, "", "", "", 1, 2, 3, true, 1.0d, 1L, "");
+        assertFalse(emptyIds.isValid());
+
+        // Non-finite coords reset hasPos=false; negative / NaN / Infinity distance -> -1.0d
+        PinnedCrosshairTarget nonFinite = new PinnedCrosshairTarget(
+                PerceivedObjectKind.BLOCK,
+                "minecraft:chest",
+                "箱子",
+                "minecraft",
+                1.0d,
+                Double.NEGATIVE_INFINITY,
+                3.0d,
+                true,
+                -5.0d,
+                -10L,
+                "");
+        assertTrue(nonFinite.isValid());
+        assertFalse(nonFinite.hasPos());
+        assertEquals(0.0d, nonFinite.posX());
+        assertEquals(0.0d, nonFinite.posY());
+        assertEquals(0.0d, nonFinite.posZ());
+        assertEquals(-1.0d, nonFinite.distanceBlocks());
+        assertEquals(0L, nonFinite.capturedAtMs());
+
+        PinnedCrosshairTarget nanDist = new PinnedCrosshairTarget(
+                PerceivedObjectKind.BLOCK, "minecraft:chest", "箱子", "minecraft",
+                1.0d, 2.0d, 3.0d, true, Double.NaN, 1L, "");
+        assertEquals(-1.0d, nanDist.distanceBlocks());
+    }
+
+    @Test
+    void ambientReactionRequestClampsHealthRatioAndBoundsRecentNotices() {
+        assertThrows(NullPointerException.class, () -> new AmbientReactionRequest(
+                null, "aria", CompanionMood.CALM, "cat", "fact", "target", "front",
+                "minecraft:overworld", "day", 0.5d, List.of()));
+
+        AmbientReactionRequest overMax = new AmbientReactionRequest(
+                SESSION,
+                "EMBER",
+                null,
+                "Unfamiliar_Block",
+                "发现未知机械",
+                "未知机械",
+                "右前方",
+                "minecraft:overworld",
+                "dusk",
+                1.75d,
+                List.of("notice-1", "notice-2", "notice-3", "notice-4", "notice-5", "notice-6"));
+        assertEquals("ember", overMax.companionId());
+        assertEquals(CompanionMood.CALM, overMax.currentMood());
+        assertEquals("unfamiliar_block", overMax.eventCategory());
+        assertEquals(1.0d, overMax.playerHealthRatio());
+        assertEquals(4, overMax.recentNotices().size());
+        assertEquals(List.of("notice-3", "notice-4", "notice-5", "notice-6"), overMax.recentNotices());
+        assertThrows(UnsupportedOperationException.class, () -> overMax.recentNotices().add("x"));
+
+        // Negative and non-finite health ratio -> -1.0d
+        AmbientReactionRequest negHealth = new AmbientReactionRequest(
+                SESSION, "lyra", CompanionMood.WORRIED, "player_low_health", "低血量", "", "",
+                "minecraft:overworld", "night", -0.2d, null);
+        assertEquals(-1.0d, negHealth.playerHealthRatio());
+        assertTrue(negHealth.recentNotices().isEmpty());
+
+        AmbientReactionRequest nanHealth = new AmbientReactionRequest(
+                SESSION, "aria", CompanionMood.CALM, "cat", "fact", "", "",
+                "minecraft:overworld", "day", Double.NaN, List.of());
+        assertEquals(-1.0d, nanHealth.playerHealthRatio());
+
+        // withRecentNotices preserves all fields and bounds/cleans new notices
+        AmbientReactionRequest updated = overMax.withRecentNotices(
+                List.of("  ", "§a新提示一", "新提示二", "新提示三", "新提示四", "新提示五"));
+        assertEquals(overMax.session(), updated.session());
+        assertEquals(overMax.companionId(), updated.companionId());
+        assertEquals(overMax.eventCategory(), updated.eventCategory());
+        assertEquals(overMax.playerHealthRatio(), updated.playerHealthRatio());
+        assertEquals(List.of("新提示二", "新提示三", "新提示四", "新提示五"), updated.recentNotices());
+    }
+
+    @Test
+    void ambientReactionResultNormalizesStatusBoundsNoticeAndChecksIsOk() {
+        AriaProtocolModels.UsageStats usage = new AriaProtocolModels.UsageStats();
+        usage.inferenceRequests = 1;
+        AmbientReactionResult ok = AmbientReactionResult.ok(
+                "§b她微微停下脚步，抬头打量那座陌生装置。\u0007\n" + "字".repeat(100),
+                CompanionMood.CURIOUS,
+                CompanionGesture.LOOK_TARGET,
+                true,
+                usage);
+        assertEquals(AmbientReactionResult.STATUS_OK, ok.status());
+        assertTrue(ok.isOk());
+        assertEquals(AmbientReactionResult.MAX_SYSTEM_NOTICE_CHARS, ok.systemNotice().length());
+        assertFalse(ok.systemNotice().contains("§"));
+        assertFalse(ok.systemNotice().contains("\n"));
+        assertEquals(CompanionMood.CURIOUS, ok.mood());
+        assertEquals(CompanionGesture.LOOK_TARGET, ok.gesture());
+        assertTrue(ok.lookAtTarget());
+        assertSame(usage, ok.usage());
+
+        // Empty notice with STATUS_OK is NOT ok
+        AmbientReactionResult emptyOk = new AmbientReactionResult(
+                "OK", "§a   \t\n", null, null, false, null);
+        assertEquals(AmbientReactionResult.STATUS_OK, emptyOk.status());
+        assertFalse(emptyOk.isOk());
+        assertEquals(CompanionMood.CALM, emptyOk.mood());
+        assertEquals(CompanionGesture.NONE, emptyOk.gesture());
+
+        // Status normalization for all skipped statuses and unknown -> error
+        for (String status : List.of(
+                AmbientReactionResult.STATUS_SKIPPED_MUTED,
+                AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED,
+                AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED,
+                AmbientReactionResult.STATUS_SKIPPED_OFFLINE,
+                AmbientReactionResult.STATUS_ERROR)) {
+            AmbientReactionResult res = AmbientReactionResult.skipped(status.toUpperCase());
+            assertEquals(status, res.status());
+            assertFalse(res.isOk());
+        }
+
+        assertEquals(AmbientReactionResult.STATUS_ERROR, new AmbientReactionResult("bogus", "hi", null, null, false, null).status());
+        assertEquals(AmbientReactionResult.STATUS_ERROR, new AmbientReactionResult(null, "hi", null, null, false, null).status());
+        assertEquals(AmbientReactionResult.STATUS_ERROR, AmbientReactionResult.error().status());
+        assertFalse(AmbientReactionResult.error().isOk());
+    }
+
+    @Test
+    void nativeTurnRequestSupportsAllBackwardCompatibleConstructorsBoundsAndWithPreservation() {
+        // 8-arg constructor
+        NativeTurnRequest c8 = new NativeTurnRequest(
+                "r-8", SESSION, "hello", false, HELD_IRON, 100L, "minecraft:overworld", List.of());
+        assertEquals(MainHandState.PRESENT, c8.mainHandState());
+        assertEquals(CompanionMood.CALM, c8.currentMood());
+        assertTrue(c8.conversationHistory().isEmpty());
+        assertNull(c8.pendingObservation());
+        assertNull(c8.pinnedTarget());
+        assertTrue(c8.nearbyEntitiesInView().isEmpty());
+
+        // 9-arg constructor
+        NativeTurnRequest c9 = new NativeTurnRequest(
+                "r-9", SESSION, "hello", false, MainHandState.PRESENT, HELD_IRON, 100L, "minecraft:overworld", List.of());
+        assertEquals("", c9.companionId());
+
+        // 10-arg constructor
+        NativeTurnRequest c10 = new NativeTurnRequest(
+                "r-10", SESSION, "hello", false, MainHandState.PRESENT, HELD_IRON, 100L, "minecraft:overworld",
+                List.of(), null);
+        assertNull(c10.knowledgeEvidence());
+
+        // 11-arg constructor
+        NativeTurnRequest c11 = new NativeTurnRequest(
+                "r-11", SESSION, "hello", false, MainHandState.PRESENT, HELD_IRON, 100L, "minecraft:overworld",
+                List.of(), null, null);
+        assertNull(c11.planningContext());
+
+        // 12-arg constructor
+        NativeTurnRequest c12 = new NativeTurnRequest(
+                "r-12", SESSION, "hello", false, MainHandState.PRESENT, HELD_IRON, 100L, "minecraft:overworld",
+                List.of(), null, null, null);
+        assertNull(c12.gameContext());
+
+        // 14-arg constructor
+        NativeTurnRequest c14 = new NativeTurnRequest(
+                "r-14", SESSION, "hello", false, MainHandState.PRESENT, HELD_IRON, 100L, "minecraft:overworld",
+                List.of(), null, null, null, "ember", null);
+        assertEquals("ember", c14.resolvedCompanionId());
+        assertEquals(CompanionMood.CALM, c14.currentMood());
+
+        // fromCapture factory
+        NativeTurnRequest fromCap = NativeTurnRequest.fromCapture(
+                "r-cap", SESSION, "what is this", true, MainHandCaptureResult.of(HELD_IRON, "minecraft:overworld", 100L));
+        assertEquals(MainHandState.PRESENT, fromCap.mainHandState());
+        assertTrue(fromCap.detailRequested());
+
+        // Max 16 history entries keeping newest, dropping nulls & blank-text entries
+        List<ConversationHistoryEntry> rawHistory = new ArrayList<>();
+        rawHistory.add(null);
+        rawHistory.add(ConversationHistoryEntry.user("p", "§a  ", 1L)); // empty after sanitize -> skipped
+        for (int i = 1; i <= 20; i++) {
+            rawHistory.add(ConversationHistoryEntry.user("p", "turn-" + i, i));
+        }
+
+        // Max 5 valid nearby entities, filtering nulls and UNKNOWN targets
+        List<PerceivedObjectSnapshot> rawEntities = new ArrayList<>();
+        rawEntities.add(null);
+        rawEntities.add(PerceivedObjectSnapshot.unknown("not_visible"));
+        for (int i = 1; i <= 8; i++) {
+            rawEntities.add(validEntity("mod:entity_" + i, "实体" + i));
+        }
+
+        PendingCompanionObservation pending = new PendingCompanionObservation(
+                "obs-w3", "unfamiliar_block", "create:basin", "工作盆", "前方",
+                1, 2, 3, true, "发现工作盆", "她打量着工作盆", CompanionMood.CURIOUS, 100L, 10_000L);
+        PinnedCrosshairTarget pinned = new PinnedCrosshairTarget(
+                PerceivedObjectKind.BLOCK, "create:basin", "工作盆", "create",
+                1, 2, 3, true, 3.5d, 100L, "未连接动力");
+
+        NativeTurnRequest full = c14
+                .withConversationHistory(rawHistory)
+                .withCurrentMood(CompanionMood.CURIOUS)
+                .withPendingObservation(pending)
+                .withPinnedTarget(pinned)
+                .withNearbyEntitiesInView(rawEntities);
+
+        assertEquals(NativeTurnRequest.MAX_CONVERSATION_HISTORY_ENTRIES, full.conversationHistory().size());
+        assertEquals("turn-5", full.conversationHistory().get(0).text());
+        assertEquals("turn-20", full.conversationHistory().get(15).text());
+        assertEquals(NativeTurnRequest.MAX_NEARBY_ENTITIES_IN_VIEW, full.nearbyEntitiesInView().size());
+        assertEquals("mod:entity_1", full.nearbyEntitiesInView().get(0).registryId());
+        assertEquals("mod:entity_5", full.nearbyEntitiesInView().get(4).registryId());
+
+        // Every with* method preserves all Wave 3 and pre-Wave-3 fields
+        TurnToolContext toolCtx = TurnToolContext.initial(true, false);
+        NativeTurnRequest afterWiths = full
+                .withKnowledgeEvidence(null)
+                .withPlanningContext(null)
+                .withGameContext(null)
+                .withCompanionId("lyra")
+                .withToolContext(toolCtx);
+
+        assertEquals("lyra", afterWiths.resolvedCompanionId());
+        assertSame(toolCtx, afterWiths.toolContext());
+        assertEquals(16, afterWiths.conversationHistory().size());
+        assertEquals(CompanionMood.CURIOUS, afterWiths.currentMood());
+        assertEquals(pending, afterWiths.pendingObservation());
+        assertEquals(pinned, afterWiths.pinnedTarget());
+        assertEquals(5, afterWiths.nearbyEntitiesInView().size());
+    }
+
+    @Test
+    void protocolDtoAdditiveFieldsAndInterfaceDefaultMethodsRemainBackwardCompatible() {
+        // CompanionReplyResponse additive nullable fields
+        AriaProtocolModels.CompanionReplyResponse fresh = new AriaProtocolModels.CompanionReplyResponse();
+        assertNull(fresh.narration);
+        assertNull(fresh.mood);
+        assertNull(fresh.gesture);
+
+        fresh.narration = "她轻轻点了点头";
+        fresh.mood = CompanionMood.HAPPY.id();
+        fresh.gesture = CompanionGesture.NOD.id();
+        String json = ProtocolConstants.GSON.toJson(fresh);
+        assertTrue(json.contains("\"narration\""));
+        assertTrue(json.contains("\"mood\":\"happy\""));
+        assertTrue(json.contains("\"gesture\":\"nod\""));
+
+        AriaProtocolModels.CompanionReplyResponse roundTripped =
+                ProtocolConstants.GSON.fromJson(json, AriaProtocolModels.CompanionReplyResponse.class);
+        assertEquals("她轻轻点了点头", roundTripped.narration);
+        assertEquals("happy", roundTripped.mood);
+        assertEquals("nod", roundTripped.gesture);
+
+        // Older wire payload without Wave 3 fields deserializes safely with nulls
+        AriaProtocolModels.CompanionReplyResponse legacy = ProtocolConstants.GSON.fromJson(
+                "{\"request_id\":\"r1\",\"status\":\"ok\",\"dialogue\":\"你好\"}",
+                AriaProtocolModels.CompanionReplyResponse.class);
+        assertEquals("你好", legacy.dialogue);
+        assertNull(legacy.narration);
+        assertNull(legacy.mood);
+        assertNull(legacy.gesture);
+
+        // NativeModelProvider default generateAmbientReaction
+        AmbientReactionRequest ambientReq = new AmbientReactionRequest(
+                SESSION, "aria", CompanionMood.CALM, "unfamiliar_block", "fact", "block", "front",
+                "minecraft:overworld", "day", 1.0d, List.of());
+
+        NativeModelProvider testStub = new NativeModelProvider() {
+            @Override public String providerId() { return "test"; }
+            @Override public String modeTag() { return "test"; }
+            @Override public boolean isTestProvider() { return true; }
+            @Override public CompletableFuture<AriaProtocolModels.CompanionReplyResponse> generateReply(
+                    NativeTurnRequest request, CancellationToken cancellationToken) {
+                return CompletableFuture.completedFuture(new AriaProtocolModels.CompanionReplyResponse());
+            }
+        };
+        assertEquals(
+                AmbientReactionResult.STATUS_SKIPPED_OFFLINE,
+                testStub.generateAmbientReaction(ambientReq, CancellationToken.NONE).join().status());
+
+        NativeModelProvider liveStub = new NativeModelProvider() {
+            @Override public String providerId() { return "live"; }
+            @Override public String modeTag() { return "live"; }
+            @Override public boolean isTestProvider() { return false; }
+            @Override public CompletableFuture<AriaProtocolModels.CompanionReplyResponse> generateReply(
+                    NativeTurnRequest request, CancellationToken cancellationToken) {
+                return CompletableFuture.completedFuture(new AriaProtocolModels.CompanionReplyResponse());
+            }
+        };
+        assertEquals(
+                AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED,
+                liveStub.generateAmbientReaction(ambientReq, CancellationToken.NONE).join().status());
+
+        // NativeTurnRuntimePort defaults
+        NativeTurnRuntimePort runtimeStub = new NativeTurnRuntimePort() {
+            @Override public NativeRuntimeMode mode() { return NativeRuntimeMode.JAVA_OFFLINE_TEST; }
+            @Override public NativeTurnHandle submitTurn(NativeTurnRequest request) { return null; }
+            @Override public boolean cancel(String requestId, String reason) { return false; }
+            @Override public void onSessionChanged(SessionContext newSessionOrNull) {}
+            @Override public void shutdown() {}
+        };
+        assertEquals(28_000L, runtimeStub.defaultTimeoutMs());
+        assertEquals(
+                AmbientReactionResult.STATUS_SKIPPED_OFFLINE,
+                runtimeStub.submitAmbientReaction(ambientReq).join().status());
+        assertDoesNotThrow(() -> runtimeStub.recordPendingObservation(SESSION, null));
+        assertEquals(Optional.empty(), runtimeStub.peekPendingObservation(SESSION));
+        assertEquals(CompanionMood.CALM, runtimeStub.currentMood(SESSION));
+        assertFalse(runtimeStub.isSilentMode());
+        assertDoesNotThrow(() -> runtimeStub.setSilentMode(true));
+
+        // DialogueActionPort defaults
+        AtomicReference<String> lastSentText = new AtomicReference<>();
+        DialogueActionPort actionStub = new DialogueActionPort() {
+            @Override public String sendMessage(String text, boolean detailRequested) {
+                lastSentText.set(text + ":" + detailRequested);
+                return "req-default";
+            }
+            @Override public boolean cancelActiveRequest() { return false; }
+            @Override public boolean issueLocalControl(AllowedActionType action) { return false; }
+            @Override public void setSilentMode(boolean silent) {}
+            @Override public boolean isSilentMode() { return false; }
+            @Override public boolean summonOrCallCompanion() { return false; }
+            @Override public ConnectionState getConnectionState() { return ConnectionState.CONNECTED_LIVE; }
+            @Override public Optional<SessionContext> getActiveSession() { return Optional.of(SESSION); }
+        };
+        PinnedCrosshairTarget pinned = new PinnedCrosshairTarget(
+                PerceivedObjectKind.BLOCK, "minecraft:anvil", "铁砧", "minecraft",
+                0, 0, 0, false, 2.0d, 1L, "");
+        assertEquals("req-default", actionStub.sendMessage("这是什么？", true, pinned));
+        assertEquals("这是什么？:true", lastSentText.get());
+        assertEquals(CompanionMood.CALM, actionStub.getCurrentMood());
+        assertEquals(Optional.empty(), actionStub.getPendingObservation());
+        assertFalse(actionStub.isCompanionBusyInCombat());
+
+        // DialogueUiCallback defaults
+        DialogueUiCallback uiStub = new DialogueUiCallback() {
+            @Override public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply) {}
+            @Override public void onError(String requestId, String errorCode, String userMessage) {}
+            @Override public void onPendingChanged(boolean pending, String activeRequestId) {}
+            @Override public void onConnectionStateChanged(ConnectionState state, String detail) {}
+            @Override public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {}
+            @Override public void onSessionChanged(SessionContext newSession) {}
+        };
+        assertDoesNotThrow(() -> uiStub.onAmbientObservation(null));
+        assertDoesNotThrow(() -> uiStub.onMoodChanged(CompanionMood.CURIOUS, "test"));
+    }
+
+    private static PerceivedObjectSnapshot validEntity(String registryId, String displayName) {
+        return new PerceivedObjectSnapshot(
+                PerceivedObjectKind.ENTITY,
+                registryId,
+                "",
+                displayName,
+                "",
+                ModOwnershipResolution.unknown("test"),
+                List.of(),
+                0,
+                0,
+                0,
+                List.of(),
+                Map.of(),
+                "",
+                "",
+                20.0d,
+                20.0d,
+                PerceivedObjectSnapshot.AGGRESSION_PASSIVE,
+                EvidenceStatus.UNKNOWN,
+                null,
+                List.of());
+    }
+}

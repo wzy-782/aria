@@ -15,4 +15,8 @@ public interface DialogueUiCallback {
     void onOverheadBubble(String speaker, String bubbleText, long durationMs);
 
     void onSessionChanged(SessionContext newSession);
+
+    default void onAmbientObservation(PendingCompanionObservation observation) {}
+
+    default void onMoodChanged(CompanionMood mood, String reason) {}
 }

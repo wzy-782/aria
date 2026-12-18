@@ -9,6 +9,9 @@
   "speaker": "Aria",
   "dialogue": "黄铜手部零件常用于制作部署器。",
   "overhead_bubble": "部署器关键组件",
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

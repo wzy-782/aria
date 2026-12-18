@@ -1,5 +1,6 @@
 package com.aria.companion.protocol;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -20,7 +21,15 @@ public record NativeTurnRequest(
         PlanningTurnBundle planningContext,
         TurnGameContextCapture gameContext,
         String companionId,
-        TurnToolContext toolContext) {
+        TurnToolContext toolContext,
+        List<ConversationHistoryEntry> conversationHistory,
+        CompanionMood currentMood,
+        PendingCompanionObservation pendingObservation,
+        PinnedCrosshairTarget pinnedTarget,
+        List<PerceivedObjectSnapshot> nearbyEntitiesInView) {
+
+    public static final int MAX_CONVERSATION_HISTORY_ENTRIES = 16;
+    public static final int MAX_NEARBY_ENTITIES_IN_VIEW = 5;
 
     public NativeTurnRequest {
         if (requestId == null || requestId.isBlank()) {
@@ -47,6 +56,46 @@ public record NativeTurnRequest(
         dimension = (dimension == null || dimension.isBlank()) ? "unknown" : dimension.trim();
         unknownFields = unknownFields == null ? List.of() : List.copyOf(unknownFields);
         companionId = (companionId == null || companionId.isBlank()) ? "" : companionId.trim();
+        conversationHistory = boundHistory(conversationHistory);
+        currentMood = currentMood == null ? CompanionMood.CALM : currentMood;
+        nearbyEntitiesInView = boundNearbyEntities(nearbyEntitiesInView);
+    }
+
+    public NativeTurnRequest(
+            String requestId,
+            SessionContext session,
+            String playerMessage,
+            boolean detailRequested,
+            MainHandState mainHandState,
+            HeldItemSnapshot mainHandItem,
+            long capturedAtMs,
+            String dimension,
+            List<String> unknownFields,
+            KnowledgeEvidenceBundle knowledgeEvidence,
+            PlanningTurnBundle planningContext,
+            TurnGameContextCapture gameContext,
+            String companionId,
+            TurnToolContext toolContext) {
+        this(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                gameContext,
+                companionId,
+                toolContext,
+                List.of(),
+                CompanionMood.CALM,
+                null,
+                null,
+                List.of());
     }
 
     public NativeTurnRequest(
@@ -196,7 +245,12 @@ public record NativeTurnRequest(
                 planningContext,
                 gameContext,
                 companionId,
-                toolContext);
+                toolContext,
+                conversationHistory,
+                currentMood,
+                pendingObservation,
+                pinnedTarget,
+                nearbyEntitiesInView);
     }
 
     public NativeTurnRequest withPlanningContext(PlanningTurnBundle planning) {
@@ -214,7 +268,12 @@ public record NativeTurnRequest(
                 planning,
                 gameContext,
                 companionId,
-                toolContext);
+                toolContext,
+                conversationHistory,
+                currentMood,
+                pendingObservation,
+                pinnedTarget,
+                nearbyEntitiesInView);
     }
 
     public NativeTurnRequest withGameContext(TurnGameContextCapture capture) {
@@ -232,7 +291,12 @@ public record NativeTurnRequest(
                 planningContext,
                 capture,
                 companionId,
-                toolContext);
+                toolContext,
+                conversationHistory,
+                currentMood,
+                pendingObservation,
+                pinnedTarget,
+                nearbyEntitiesInView);
     }
 
     public NativeTurnRequest withCompanionId(String nextCompanionId) {
@@ -250,7 +314,12 @@ public record NativeTurnRequest(
                 planningContext,
                 gameContext,
                 nextCompanionId,
-                toolContext);
+                toolContext,
+                conversationHistory,
+                currentMood,
+                pendingObservation,
+                pinnedTarget,
+                nearbyEntitiesInView);
     }
 
     public NativeTurnRequest withToolContext(TurnToolContext nextToolContext) {
@@ -268,7 +337,127 @@ public record NativeTurnRequest(
                 planningContext,
                 gameContext,
                 companionId,
-                nextToolContext);
+                nextToolContext,
+                conversationHistory,
+                currentMood,
+                pendingObservation,
+                pinnedTarget,
+                nearbyEntitiesInView);
+    }
+
+    public NativeTurnRequest withConversationHistory(List<ConversationHistoryEntry> nextHistory) {
+        return new NativeTurnRequest(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                gameContext,
+                companionId,
+                toolContext,
+                nextHistory,
+                currentMood,
+                pendingObservation,
+                pinnedTarget,
+                nearbyEntitiesInView);
+    }
+
+    public NativeTurnRequest withCurrentMood(CompanionMood nextMood) {
+        return new NativeTurnRequest(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                gameContext,
+                companionId,
+                toolContext,
+                conversationHistory,
+                nextMood,
+                pendingObservation,
+                pinnedTarget,
+                nearbyEntitiesInView);
+    }
+
+    public NativeTurnRequest withPendingObservation(PendingCompanionObservation nextObservation) {
+        return new NativeTurnRequest(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                gameContext,
+                companionId,
+                toolContext,
+                conversationHistory,
+                currentMood,
+                nextObservation,
+                pinnedTarget,
+                nearbyEntitiesInView);
+    }
+
+    public NativeTurnRequest withPinnedTarget(PinnedCrosshairTarget nextPinnedTarget) {
+        return new NativeTurnRequest(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                gameContext,
+                companionId,
+                toolContext,
+                conversationHistory,
+                currentMood,
+                pendingObservation,
+                nextPinnedTarget,
+                nearbyEntitiesInView);
+    }
+
+    public NativeTurnRequest withNearbyEntitiesInView(List<PerceivedObjectSnapshot> nextNearbyEntities) {
+        return new NativeTurnRequest(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                gameContext,
+                companionId,
+                toolContext,
+                conversationHistory,
+                currentMood,
+                pendingObservation,
+                pinnedTarget,
+                nextNearbyEntities);
     }
 
     public String resolvedCompanionId() {
@@ -301,5 +490,37 @@ public record NativeTurnRequest(
                 null,
                 null,
                 null);
+    }
+
+    private static List<ConversationHistoryEntry> boundHistory(List<ConversationHistoryEntry> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        List<ConversationHistoryEntry> filtered = new ArrayList<>(raw.size());
+        for (ConversationHistoryEntry entry : raw) {
+            if (entry != null && !entry.text().isEmpty()) {
+                filtered.add(entry);
+            }
+        }
+        if (filtered.size() <= MAX_CONVERSATION_HISTORY_ENTRIES) {
+            return List.copyOf(filtered);
+        }
+        return List.copyOf(filtered.subList(filtered.size() - MAX_CONVERSATION_HISTORY_ENTRIES, filtered.size()));
+    }
+
+    private static List<PerceivedObjectSnapshot> boundNearbyEntities(List<PerceivedObjectSnapshot> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        List<PerceivedObjectSnapshot> filtered = new ArrayList<>(Math.min(raw.size(), MAX_NEARBY_ENTITIES_IN_VIEW));
+        for (PerceivedObjectSnapshot snap : raw) {
+            if (snap != null && snap.isValidTarget()) {
+                filtered.add(snap);
+                if (filtered.size() >= MAX_NEARBY_ENTITIES_IN_VIEW) {
+                    break;
+                }
+            }
+        }
+        return List.copyOf(filtered);
     }
 }

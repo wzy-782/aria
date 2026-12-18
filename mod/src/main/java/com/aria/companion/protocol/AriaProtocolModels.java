@@ -331,7 +331,14 @@ public final class AriaProtocolModels {
         public String dialogue = "";
         @SerializedName("overhead_bubble")
         public String overheadBubble;
+        @SerializedName("narration")
+        public String narration;
+        @SerializedName("mood")
+        public String mood;
+        @SerializedName("gesture")
+        public String gesture;
         public AllowedAction action = new AllowedAction();
+        public transient boolean actionAppliedVerified;
         @SerializedName("proposed_goal_changes")
         public List<GoalChangeProposal> proposedGoalChanges = new ArrayList<>();
         public List<EvidenceRef> evidence = new ArrayList<>();

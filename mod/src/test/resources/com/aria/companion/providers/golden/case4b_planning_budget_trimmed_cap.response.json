@@ -9,6 +9,9 @@
   "speaker": "Aria",
   "dialogue": "上下文已极限裁剪，仍建议先补齐护甲。",
   "overhead_bubble": "先补护甲",
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

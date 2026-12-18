@@ -2,6 +2,8 @@ package com.aria.companion.providers;
 
 import com.aria.companion.protocol.AggregatedItemCount;
 import com.aria.companion.protocol.AllowedActionType;
+import com.aria.companion.protocol.AmbientReactionRequest;
+import com.aria.companion.protocol.AmbientReactionResult;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
 import com.aria.companion.protocol.DataFreshness;
@@ -53,6 +55,13 @@ public final class OfflineTestModelProvider implements NativeModelProvider {
     @Override
     public boolean isTestProvider() {
         return true;
+    }
+
+    @Override
+    public CompletableFuture<AmbientReactionResult> generateAmbientReaction(
+            AmbientReactionRequest request, CancellationToken cancellationToken) {
+        return CompletableFuture.completedFuture(
+                AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_OFFLINE));
     }
 
     @Override

@@ -9,6 +9,9 @@
   "speaker": "Aria",
   "dialogue": "结合本地探索记录与参考文档，你可以先重访已观察到的星光遗迹核实符文基座，或直接尝试跨模组合成。",
   "overhead_bubble": "先核查星光遗迹基座",
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

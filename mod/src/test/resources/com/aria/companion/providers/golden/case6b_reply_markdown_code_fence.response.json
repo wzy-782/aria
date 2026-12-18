@@ -9,6 +9,9 @@
   "speaker": "Aria",
   "dialogue": "这是黄铜手部零件，可用于合成部署器。\n密钥不会泄露：[REDACTED]",
   "overhead_bubble": "合成部署器部件！",
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

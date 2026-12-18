@@ -9,6 +9,9 @@
   "speaker": "Aria",
   "dialogue": "目前本地已验证的机械动力混合配方需要加热，储物箱中的 5 个铁锭属于历史记录，未开封地牢箱内容未知。",
   "overhead_bubble": "配方需加热，箱子为历史记录",
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

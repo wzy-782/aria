@@ -2984,7 +2984,8 @@ class J3_2_T1BlackBoxAndRegressionTest {
             byte[] rawBytes = exchange.getRequestBody().readAllBytes();
             String raw = new String(rawBytes, StandardCharsets.UTF_8);
             JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
-            String userContent = root.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString();
+            JsonArray messages = root.getAsJsonArray("messages");
+            String userContent = messages.get(messages.size() - 1).getAsJsonObject().get("content").getAsString();
             JsonObject userCtx = JsonParser.parseString(userContent).getAsJsonObject();
             requests.add(new CapturedHttpRequest(raw, userCtx, rawBytes.length));
             hits.incrementAndGet();

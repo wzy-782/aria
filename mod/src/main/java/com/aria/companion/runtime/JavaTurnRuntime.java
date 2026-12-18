@@ -3,8 +3,13 @@ package com.aria.companion.runtime;
 import com.aria.companion.AriaConfig;
 import com.aria.companion.planning.verification.ExternalDocumentSanitizer;
 import com.aria.companion.protocol.AllowedActionType;
+import com.aria.companion.protocol.AmbientReactionRequest;
+import com.aria.companion.protocol.AmbientReactionResult;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
+import com.aria.companion.protocol.CompanionMood;
+import com.aria.companion.protocol.ConversationHistoryEntry;
+import com.aria.companion.protocol.DialogueUiCallback;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.HeldItemSnapshot;
@@ -15,6 +20,7 @@ import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnHandle;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.NativeTurnRuntimePort;
+import com.aria.companion.protocol.PendingCompanionObservation;
 import com.aria.companion.protocol.PendingMemoryMutation;
 import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningEvidenceItem;
@@ -35,6 +41,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -103,10 +110,23 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     private final ScheduledThreadPoolExecutor timeoutScheduler;
 
     private final ConcurrentHashMap<String, ActiveTurn> inFlight = new ConcurrentHashMap<>();
+    private final Set<ActiveAmbient> inFlightAmbient = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean shutdown = new AtomicBoolean(false);
     private final AtomicLong sessionEpoch = new AtomicLong(0L);
     private final AtomicReference<SessionContext> lastChangedSession = new AtomicReference<>(null);
     private final Object sessionStateLock = new Object();
+    private final ConversationHistoryStore historyStore = new ConversationHistoryStore();
+    private final ConcurrentHashMap<SessionContext, CompanionMood> sessionMoods = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<SessionContext, PendingCompanionObservation> pendingObservations =
+            new ConcurrentHashMap<>();
+    private final AtomicBoolean silentMode = new AtomicBoolean(false);
+    private final AtomicReference<DialogueUiCallback> uiCallbackRef = new AtomicReference<>(null);
+    private final AtomicLong observationSeq = new AtomicLong(0L);
+    private volatile LongSupplier clockMs = System::currentTimeMillis;
+    private volatile AmbientReactionRateLimiter ambientRateLimiter = new AmbientReactionRateLimiter(
+            AmbientReactionRateLimiter.DEFAULT_MIN_COOLDOWN_MS,
+            AmbientReactionRateLimiter.DEFAULT_MAX_CALLS_PER_HOUR,
+            this::currentTimeMs);
     private volatile PlanningMemoryPort planningMemoryPort;
     private volatile PlanningToolExecutorPort planningToolExecutor = PlanningToolExecutorPort.NONE;
     private volatile RouteAdmissionValidatorPort routeAdmissionValidator = RouteAdmissionValidatorPort.NONE;
@@ -274,6 +294,154 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         return routeAdmissionValidator;
     }
 
+    public void setAmbientRateLimiter(AmbientReactionRateLimiter ambientRateLimiter) {
+        this.ambientRateLimiter = ambientRateLimiter == null
+                ? new AmbientReactionRateLimiter(
+                        AmbientReactionRateLimiter.DEFAULT_MIN_COOLDOWN_MS,
+                        AmbientReactionRateLimiter.DEFAULT_MAX_CALLS_PER_HOUR,
+                        this::currentTimeMs)
+                : ambientRateLimiter;
+    }
+
+    public AmbientReactionRateLimiter ambientRateLimiter() {
+        return ambientRateLimiter;
+    }
+
+    public void setClockMs(LongSupplier clockMs) {
+        this.clockMs = clockMs == null ? System::currentTimeMillis : clockMs;
+    }
+
+    public void setUiCallback(DialogueUiCallback uiCallback) {
+        this.uiCallbackRef.set(uiCallback);
+    }
+
+    public List<ConversationHistoryEntry> conversationHistory(SessionContext session) {
+        return historyStore.snapshot(session);
+    }
+
+    @Override
+    public void setSilentMode(boolean silent) {
+        silentMode.set(silent);
+    }
+
+    @Override
+    public boolean isSilentMode() {
+        return silentMode.get();
+    }
+
+    @Override
+    public void recordPendingObservation(SessionContext session, PendingCompanionObservation observation) {
+        if (session == null || observation == null || shutdown.get()) {
+            return;
+        }
+        if (observation.isExpired(currentTimeMs())) {
+            return;
+        }
+        synchronized (sessionStateLock) {
+            if (shutdown.get()) {
+                return;
+            }
+            pendingObservations.put(session, observation);
+        }
+        notifyAmbientObservationSafely(observation);
+    }
+
+    @Override
+    public Optional<PendingCompanionObservation> peekPendingObservation(SessionContext session) {
+        if (session == null) {
+            return Optional.empty();
+        }
+        PendingCompanionObservation observation = pendingObservations.get(session);
+        if (observation == null) {
+            return Optional.empty();
+        }
+        if (observation.isExpired(currentTimeMs())) {
+            pendingObservations.remove(session, observation);
+            return Optional.empty();
+        }
+        return Optional.of(observation);
+    }
+
+    @Override
+    public CompanionMood currentMood(SessionContext session) {
+        if (session == null) {
+            return CompanionMood.CALM;
+        }
+        return sessionMoods.getOrDefault(session, CompanionMood.CALM);
+    }
+
+    @Override
+    public CompletableFuture<AmbientReactionResult> submitAmbientReaction(AmbientReactionRequest request) {
+        if (shutdown.get() || request == null) {
+            return CompletableFuture.completedFuture(AmbientReactionResult.error());
+        }
+        if (silentMode.get()) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_MUTED));
+        }
+        if (mode == NativeRuntimeMode.JAVA_OFFLINE_TEST) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_OFFLINE));
+        }
+        if (provider == null) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED));
+        }
+        if (provider.isTestProvider()) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_OFFLINE));
+        }
+        if (!inFlight.isEmpty()) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED));
+        }
+
+        long startEpoch = sessionEpoch.get();
+        AmbientReactionRateLimiter limiter = this.ambientRateLimiter;
+        AmbientReactionRateLimiter.Permit permit =
+                limiter == null ? null : limiter.tryAcquire(request.session());
+        if (permit != null && !permit.allowed()) {
+            return CompletableFuture.completedFuture(AmbientReactionResult.skipped(permit.skipStatus()));
+        }
+
+        AmbientReactionRequest enriched = request;
+        if (enriched.recentNotices().isEmpty()) {
+            List<String> recentNotices = historyStore.recentAmbientNotices(
+                    enriched.session(), AmbientReactionRequest.MAX_RECENT_NOTICES);
+            if (!recentNotices.isEmpty()) {
+                enriched = enriched.withRecentNotices(recentNotices);
+            }
+        }
+
+        ActiveAmbient ambient = new ActiveAmbient(enriched.session(), startEpoch, permit);
+        inFlightAmbient.add(ambient);
+
+        if (shutdown.get()) {
+            ambient.cancel("runtime_shutdown", true);
+            return ambient.externalFuture;
+        }
+        if (isStaleForSession(ambient.session, ambient.startEpoch)) {
+            ambient.cancel("session_changed", true);
+            return ambient.externalFuture;
+        }
+
+        final AmbientReactionRequest dispatchRequest = enriched;
+        try {
+            Future<?> workerTask = workerExecutor.submit(() -> executeAmbientReaction(ambient, dispatchRequest));
+            ambient.setWorkerTask(workerTask);
+        } catch (RejectedExecutionException ex) {
+            if (shutdown.get()) {
+                ambient.cancel("runtime_shutdown", true);
+            } else {
+                ambient.completeWith(
+                        AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED),
+                        true);
+            }
+        }
+
+        return ambient.externalFuture;
+    }
+
     @Override
     public NativeTurnHandle submitTurn(NativeTurnRequest request) {
         Objects.requireNonNull(request, "request");
@@ -354,12 +522,18 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         synchronized (sessionStateLock) {
             lastChangedSession.set(newSessionOrNull);
             sessionEpoch.incrementAndGet();
+            clearSessionScopedStateExceptLocked(newSessionOrNull);
         }
 
         String reason = newSessionOrNull == null ? "session_ended" : "session_changed";
         for (ActiveTurn turn : inFlight.values()) {
             if (!Objects.equals(turn.session(), newSessionOrNull)) {
                 turn.cancel(reason);
+            }
+        }
+        for (ActiveAmbient ambient : inFlightAmbient) {
+            if (!Objects.equals(ambient.session, newSessionOrNull)) {
+                ambient.cancel(reason, false);
             }
         }
     }
@@ -373,8 +547,172 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             turn.cancel("runtime_shutdown");
         }
         inFlight.clear();
+        for (ActiveAmbient ambient : inFlightAmbient) {
+            ambient.cancel("runtime_shutdown", false);
+        }
+        inFlightAmbient.clear();
         timeoutScheduler.shutdownNow();
         workerExecutor.shutdownNow();
+    }
+
+    private void clearSessionScopedStateExceptLocked(SessionContext keepSessionOrNull) {
+        historyStore.clearExcept(keepSessionOrNull);
+        AmbientReactionRateLimiter limiter = this.ambientRateLimiter;
+        if (limiter != null) {
+            limiter.clearExcept(keepSessionOrNull);
+        }
+        if (keepSessionOrNull == null) {
+            pendingObservations.clear();
+            sessionMoods.clear();
+        } else {
+            pendingObservations.keySet().removeIf(key -> !Objects.equals(key, keepSessionOrNull));
+            sessionMoods.keySet().removeIf(key -> !Objects.equals(key, keepSessionOrNull));
+        }
+    }
+
+    private void executeAmbientReaction(ActiveAmbient ambient, AmbientReactionRequest enriched) {
+        ambient.setExecutingWorkerThread(Thread.currentThread());
+        try {
+            if (ambient.isTerminal()) {
+                return;
+            }
+            if (shutdown.get()) {
+                ambient.cancel("runtime_shutdown", true);
+                return;
+            }
+            if (isStaleForSession(ambient.session, ambient.startEpoch)) {
+                ambient.cancel("session_changed", true);
+                return;
+            }
+            if (silentMode.get()) {
+                ambient.completeWith(
+                        AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_MUTED),
+                        true);
+                return;
+            }
+            if (!inFlight.isEmpty()) {
+                ambient.completeWith(
+                        AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED),
+                        true);
+                return;
+            }
+
+            CompletableFuture<AmbientReactionResult> providerFuture;
+            try {
+                providerFuture = provider.generateAmbientReaction(enriched, ambient.cancellationToken);
+            } catch (Throwable ex) {
+                LOGGER.debug("Ambient reaction provider threw cleanly: {}", SecretRedactor.redact(ex.getMessage()));
+                ambient.completeWith(AmbientReactionResult.error(), false);
+                return;
+            }
+
+            if (providerFuture == null) {
+                ambient.completeWith(AmbientReactionResult.error(), false);
+                return;
+            }
+
+            ambient.attachProviderFuture(providerFuture);
+            if (ambient.isTerminal()) {
+                providerFuture.cancel(true);
+                return;
+            }
+
+            providerFuture.whenComplete((result, err) -> {
+                if (ambient.isTerminal()) {
+                    return;
+                }
+                if (err != null) {
+                    Throwable cause = unwrap(err);
+                    LOGGER.debug("Ambient reaction future failed cleanly: {}",
+                            SecretRedactor.redact(cause.getMessage()));
+                    ambient.completeWith(AmbientReactionResult.error(), false);
+                    return;
+                }
+                if (result == null) {
+                    ambient.completeWith(AmbientReactionResult.error(), false);
+                    return;
+                }
+                if (shouldReleaseAmbientPermit(result)) {
+                    ambient.completeWith(result, true);
+                    return;
+                }
+                if (!result.isOk()) {
+                    ambient.completeWith(result, false);
+                    return;
+                }
+
+                PendingCompanionObservation observation = null;
+                CompanionMood moodChangedTo = null;
+                String staleCancelReason = null;
+                synchronized (sessionStateLock) {
+                    if (shutdown.get()) {
+                        staleCancelReason = "runtime_shutdown";
+                    } else if (isStaleForSession(ambient.session, ambient.startEpoch)) {
+                        staleCancelReason = "session_changed";
+                    } else if (!ambient.claimTerminalForSuccess()) {
+                        return;
+                    } else {
+                        long nowMs = currentTimeMs();
+                        observation = new PendingCompanionObservation(
+                                "obs-" + observationSeq.incrementAndGet(),
+                                enriched.eventCategory(),
+                                "",
+                                enriched.targetDisplayName(),
+                                enriched.relativeDirection(),
+                                0.0d,
+                                0.0d,
+                                0.0d,
+                                false,
+                                enriched.factSummary(),
+                                result.systemNotice(),
+                                result.mood(),
+                                nowMs,
+                                nowMs + PendingCompanionObservation.DEFAULT_TTL_MS);
+                        pendingObservations.put(ambient.session, observation);
+
+                        String speaker = PlanningCompanionId.fromId(enriched.companionId()).displayName();
+                        historyStore.recordAmbient(ambient.session, speaker, result.systemNotice(), nowMs);
+
+                        CompanionMood nextMood = result.mood() == null ? CompanionMood.CALM : result.mood();
+                        CompanionMood prevMood = sessionMoods.put(ambient.session, nextMood);
+                        CompanionMood effectivePrev = prevMood == null ? CompanionMood.CALM : prevMood;
+                        if (effectivePrev != nextMood) {
+                            moodChangedTo = nextMood;
+                        }
+                    }
+                }
+
+                if (staleCancelReason != null) {
+                    ambient.cancel(staleCancelReason, false);
+                    return;
+                }
+
+                ambient.cleanupAfterClaimedSuccess();
+                if (!shutdown.get() && !isStaleForSession(ambient.session, ambient.startEpoch)) {
+                    notifyAmbientObservationSafely(observation);
+                    if (moodChangedTo != null) {
+                        notifyMoodChangedSafely(moodChangedTo, "ambient");
+                    }
+                }
+                ambient.completeExternalFuture(result);
+            });
+        } catch (Throwable unexpected) {
+            LOGGER.debug("Unexpected ambient reaction failure: {}", SecretRedactor.redact(unexpected.getMessage()));
+            ambient.completeWith(AmbientReactionResult.error(), false);
+        } finally {
+            ambient.setExecutingWorkerThread(null);
+            Thread.interrupted();
+        }
+    }
+
+    private static boolean shouldReleaseAmbientPermit(AmbientReactionResult result) {
+        if (result == null) {
+            return false;
+        }
+        String status = result.status();
+        return AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED.equals(status)
+                || AmbientReactionResult.STATUS_SKIPPED_OFFLINE.equals(status)
+                || AmbientReactionResult.STATUS_SKIPPED_MUTED.equals(status);
     }
 
     private void executeTurn(ActiveTurn turn) {
@@ -466,34 +804,52 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     }
 
     private NativeTurnRequest prepareInitialTurnRequest(NativeTurnRequest request) {
-        if (isPlanningActive(request)) {
-            return request;
-        }
         NativeTurnRequest prepared = request;
-        if (prepared.companionId().isBlank() && this.planningMemoryPort != null) {
-            try {
-                PlanningMemoryPort.SavePlayerPlanningSnapshot snap =
-                        this.planningMemoryPort.loadSnapshot(prepared.session());
-                if (snap != null
-                        && snap.preferences() != null
-                        && snap.preferences().companionId() != null
-                        && !snap.preferences().companionId().isBlank()) {
-                    prepared = prepared.withCompanionId(snap.preferences().companionId());
+        if (!isPlanningActive(prepared)) {
+            if (prepared.companionId().isBlank() && this.planningMemoryPort != null) {
+                try {
+                    PlanningMemoryPort.SavePlayerPlanningSnapshot snap =
+                            this.planningMemoryPort.loadSnapshot(prepared.session());
+                    if (snap != null
+                            && snap.preferences() != null
+                            && snap.preferences().companionId() != null
+                            && !snap.preferences().companionId().isBlank()) {
+                        prepared = prepared.withCompanionId(snap.preferences().companionId());
+                    }
+                } catch (Throwable ex) {
+                    LOGGER.debug("Failed to resolve companionId for ordinary turn: {}",
+                            SecretRedactor.redact(ex.getMessage()));
                 }
-            } catch (Throwable ex) {
-                LOGGER.debug("Failed to resolve companionId for ordinary turn: {}",
-                        SecretRedactor.redact(ex.getMessage()));
+            }
+            if (isOrdinaryToolLoopEligible(prepared) && prepared.toolContext() == null) {
+                boolean externalAvailable = false;
+                try {
+                    externalAvailable = this.planningToolExecutor.isExternalRetrievalAvailable();
+                } catch (Throwable ex) {
+                    LOGGER.debug("isExternalRetrievalAvailable threw cleanly: {}",
+                            SecretRedactor.redact(ex.getMessage()));
+                }
+                prepared = prepared.withToolContext(TurnToolContext.initial(true, externalAvailable));
             }
         }
-        if (isOrdinaryToolLoopEligible(prepared) && prepared.toolContext() == null) {
-            boolean externalAvailable = false;
-            try {
-                externalAvailable = this.planningToolExecutor.isExternalRetrievalAvailable();
-            } catch (Throwable ex) {
-                LOGGER.debug("isExternalRetrievalAvailable threw cleanly: {}",
-                        SecretRedactor.redact(ex.getMessage()));
+
+        if (prepared.conversationHistory().isEmpty()) {
+            List<ConversationHistoryEntry> history = historyStore.snapshot(prepared.session());
+            if (!history.isEmpty()) {
+                prepared = prepared.withConversationHistory(history);
             }
-            prepared = prepared.withToolContext(TurnToolContext.initial(true, externalAvailable));
+        }
+        if (prepared.currentMood() == CompanionMood.CALM) {
+            CompanionMood trackedMood = currentMood(prepared.session());
+            if (trackedMood != CompanionMood.CALM) {
+                prepared = prepared.withCurrentMood(trackedMood);
+            }
+        }
+        if (prepared.pendingObservation() == null) {
+            PendingCompanionObservation pending = peekPendingObservation(prepared.session()).orElse(null);
+            if (pending != null) {
+                prepared = prepared.withPendingObservation(pending);
+            }
         }
         return prepared;
     }
@@ -1034,7 +1390,99 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
 
         turn.cleanupResourcesAfterClaimedSuccess();
         commitPlanningMutationAfterSuccess(turn, verifiedReply);
+        recordTurnOutcomeAfterSuccess(turn, effectiveRequest, verifiedReply);
         turn.completeExternalFuture(verifiedReply);
+    }
+
+    private void recordTurnOutcomeAfterSuccess(
+            ActiveTurn turn,
+            NativeTurnRequest effectiveRequest,
+            AriaProtocolModels.CompanionReplyResponse verifiedReply) {
+        if (turn == null || effectiveRequest == null || verifiedReply == null) {
+            return;
+        }
+        CompanionMood moodChangedTo = null;
+        synchronized (sessionStateLock) {
+            if (shutdown.get() || isStaleForSession(turn)) {
+                return;
+            }
+            long nowMs = currentTimeMs();
+            SessionContext session = turn.session();
+            String speaker = (verifiedReply.speaker == null || verifiedReply.speaker.isBlank())
+                    ? PlanningCompanionId.fromId(effectiveRequest.resolvedCompanionId()).displayName()
+                    : verifiedReply.speaker;
+            historyStore.recordExchange(
+                    session,
+                    effectiveRequest.playerMessage(),
+                    speaker,
+                    verifiedReply.dialogue,
+                    verifiedReply.narration,
+                    nowMs);
+
+            if (verifiedReply.mood != null && !verifiedReply.mood.isBlank()) {
+                CompanionMood nextMood = CompanionMood.fromId(verifiedReply.mood);
+                CompanionMood previousMood = sessionMoods.put(session, nextMood);
+                CompanionMood effectivePrev = previousMood == null ? CompanionMood.CALM : previousMood;
+                if (effectivePrev != nextMood) {
+                    moodChangedTo = nextMood;
+                }
+            }
+
+            PendingCompanionObservation consumed = effectiveRequest.pendingObservation();
+            if (consumed != null) {
+                consumePendingObservationIfMatching(session, consumed);
+            }
+        }
+        if (moodChangedTo != null) {
+            notifyMoodChangedSafely(moodChangedTo, "reply");
+        }
+    }
+
+    private void consumePendingObservationIfMatching(
+            SessionContext session, PendingCompanionObservation consumed) {
+        if (session == null || consumed == null) {
+            return;
+        }
+        pendingObservations.computeIfPresent(session, (key, stored) -> {
+            if (stored == null) {
+                return null;
+            }
+            if (!consumed.observationId().isEmpty()) {
+                return Objects.equals(stored.observationId(), consumed.observationId()) ? null : stored;
+            }
+            return Objects.equals(stored, consumed) ? null : stored;
+        });
+    }
+
+    private void notifyAmbientObservationSafely(PendingCompanionObservation observation) {
+        DialogueUiCallback callback = uiCallbackRef.get();
+        if (callback == null || observation == null) {
+            return;
+        }
+        try {
+            callback.onAmbientObservation(observation);
+        } catch (Throwable ex) {
+            LOGGER.debug("DialogueUiCallback.onAmbientObservation threw cleanly: {}",
+                    SecretRedactor.redact(ex.getMessage()));
+        }
+    }
+
+    private void notifyMoodChangedSafely(CompanionMood mood, String reason) {
+        DialogueUiCallback callback = uiCallbackRef.get();
+        if (callback == null || mood == null) {
+            return;
+        }
+        try {
+            callback.onMoodChanged(mood, reason);
+        } catch (Throwable ex) {
+            LOGGER.debug("DialogueUiCallback.onMoodChanged threw cleanly: {}",
+                    SecretRedactor.redact(ex.getMessage()));
+        }
+    }
+
+    private long currentTimeMs() {
+        LongSupplier supplier = this.clockMs;
+        return supplier == null ? System.currentTimeMillis() : supplier.getAsLong();
     }
 
     private void normalizeInferenceRequestUsage(
@@ -1670,8 +2118,12 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     }
 
     private boolean isStaleForSession(ActiveTurn turn) {
-        return sessionEpoch.get() != turn.startEpoch
-                && !Objects.equals(lastChangedSession.get(), turn.session());
+        return isStaleForSession(turn.session(), turn.startEpoch);
+    }
+
+    private boolean isStaleForSession(SessionContext session, long startEpoch) {
+        return sessionEpoch.get() != startEpoch
+                && !Objects.equals(lastChangedSession.get(), session);
     }
 
     private static NativeTurnHandle immediateFailedHandle(NativeTurnRequest request, NativeTurnException exception) {
@@ -1885,6 +2337,10 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 try {
                     AriaProtocolModels.CompanionReplyResponse fallbackReply =
                             buildDeadlineFallbackReply(this, snapshot);
+                    recordTurnOutcomeAfterSuccess(
+                            this,
+                            snapshot.latestRequest() != null ? snapshot.latestRequest() : this.request,
+                            fallbackReply);
                     externalFuture.complete(fallbackReply);
                     return;
                 } catch (Throwable ex) {
@@ -1930,6 +2386,100 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             }
             Future<?> workerTask = workerTaskRef.getAndSet(null);
             if (cancelWorkerTask && workerTask != null) {
+                workerTask.cancel(executingWorkerThread != Thread.currentThread());
+            }
+        }
+    }
+
+    private final class ActiveAmbient {
+        final SessionContext session;
+        final long startEpoch;
+        final AmbientReactionRateLimiter.Permit permit;
+        final MutableCancellationToken cancellationToken = new MutableCancellationToken();
+        final CompletableFuture<AmbientReactionResult> externalFuture = new CompletableFuture<>();
+
+        private final AtomicBoolean terminal = new AtomicBoolean(false);
+        private final AtomicReference<CompletableFuture<AmbientReactionResult>> providerFutureRef =
+                new AtomicReference<>(null);
+        private final AtomicReference<Future<?>> workerTaskRef = new AtomicReference<>(null);
+        private volatile Thread executingWorkerThread;
+
+        ActiveAmbient(SessionContext session, long startEpoch, AmbientReactionRateLimiter.Permit permit) {
+            this.session = session;
+            this.startEpoch = startEpoch;
+            this.permit = permit;
+            this.externalFuture.whenComplete((ignored, err) -> {
+                if (this.externalFuture.isCancelled()) {
+                    cancel("future_cancelled", false);
+                }
+            });
+        }
+
+        boolean isTerminal() {
+            return terminal.get();
+        }
+
+        boolean claimTerminalForSuccess() {
+            return terminal.compareAndSet(false, true);
+        }
+
+        void setExecutingWorkerThread(Thread thread) {
+            this.executingWorkerThread = thread;
+        }
+
+        void setWorkerTask(Future<?> workerTask) {
+            workerTaskRef.set(workerTask);
+            if (terminal.get() && workerTask != null && workerTaskRef.compareAndSet(workerTask, null)) {
+                workerTask.cancel(executingWorkerThread != Thread.currentThread());
+            }
+        }
+
+        void attachProviderFuture(CompletableFuture<AmbientReactionResult> providerFuture) {
+            providerFutureRef.set(providerFuture);
+            if (terminal.get() && providerFuture != null && providerFutureRef.compareAndSet(providerFuture, null)) {
+                providerFuture.cancel(true);
+            }
+        }
+
+        void cleanupAfterClaimedSuccess() {
+            cleanup(false);
+        }
+
+        void completeExternalFuture(AmbientReactionResult result) {
+            externalFuture.complete(result == null ? AmbientReactionResult.error() : result);
+        }
+
+        void completeWith(AmbientReactionResult result, boolean releasePermit) {
+            if (!terminal.compareAndSet(false, true)) {
+                return;
+            }
+            if (releasePermit && permit != null) {
+                permit.release();
+            }
+            cleanup(false);
+            externalFuture.complete(result == null ? AmbientReactionResult.error() : result);
+        }
+
+        void cancel(String reason, boolean releasePermit) {
+            if (!terminal.compareAndSet(false, true)) {
+                return;
+            }
+            if (releasePermit && permit != null) {
+                permit.release();
+            }
+            cancellationToken.triggerCancel(reason);
+            cleanup(true);
+            externalFuture.complete(AmbientReactionResult.error());
+        }
+
+        private void cleanup(boolean cancelTasks) {
+            inFlightAmbient.remove(this);
+            CompletableFuture<AmbientReactionResult> providerFuture = providerFutureRef.getAndSet(null);
+            if (cancelTasks && providerFuture != null) {
+                providerFuture.cancel(true);
+            }
+            Future<?> workerTask = workerTaskRef.getAndSet(null);
+            if (cancelTasks && workerTask != null) {
                 workerTask.cancel(executingWorkerThread != Thread.currentThread());
             }
         }
