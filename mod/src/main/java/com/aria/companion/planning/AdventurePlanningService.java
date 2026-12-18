@@ -1,5 +1,6 @@
 package com.aria.companion.planning;
 
+import com.aria.companion.protocol.ActiveCompanionPort;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExplorationObservationPort;
 import com.aria.companion.protocol.ExternalKnowledgeLookupPort;
@@ -58,6 +59,7 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
     private volatile ExternalKnowledgeLookupPort externalKnowledgeLookupPort;
     private volatile PlanningToolExecutorPort toolExecutorPort;
     private volatile RouteAdmissionValidatorPort routeAdmissionValidator;
+    private volatile ActiveCompanionPort activeCompanionPort;
 
     public AdventurePlanningService(
             ModpackKnowledgePort knowledgePort,
@@ -94,6 +96,28 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                 inventoryPort,
                 visibilityPolicy,
                 memoryPort,
+                explorationObservationPort,
+                externalKnowledgeLookupPort,
+                toolExecutorPort,
+                routeAdmissionValidator,
+                null);
+    }
+
+    public AdventurePlanningService(
+            ModpackKnowledgePort knowledgePort,
+            InventoryAwarenessPort inventoryPort,
+            InformationVisibilityPolicy visibilityPolicy,
+            PlanningMemoryPort memoryPort,
+            ExplorationObservationPort explorationObservationPort,
+            ExternalKnowledgeLookupPort externalKnowledgeLookupPort,
+            PlanningToolExecutorPort toolExecutorPort,
+            RouteAdmissionValidatorPort routeAdmissionValidator,
+            ActiveCompanionPort activeCompanionPort) {
+        this(
+                knowledgePort,
+                inventoryPort,
+                visibilityPolicy,
+                memoryPort,
                 System::currentTimeMillis,
                 PlanningQueryBudget.DEFAULT_MAX_KNOWLEDGE_CALLS,
                 PlanningQueryBudget.DEFAULT_MAX_CANDIDATE_ITEMS,
@@ -102,7 +126,8 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                 explorationObservationPort,
                 externalKnowledgeLookupPort,
                 toolExecutorPort,
-                routeAdmissionValidator);
+                routeAdmissionValidator,
+                activeCompanionPort);
     }
 
     public AdventurePlanningService(
@@ -145,6 +170,38 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
             ExternalKnowledgeLookupPort externalKnowledgeLookupPort,
             PlanningToolExecutorPort toolExecutorPort,
             RouteAdmissionValidatorPort routeAdmissionValidator) {
+        this(
+                knowledgePort,
+                inventoryPort,
+                visibilityPolicy,
+                memoryPort,
+                clockMillis,
+                maxKnowledgeCalls,
+                maxCandidateItems,
+                maxRoutes,
+                maxContextBytes,
+                explorationObservationPort,
+                externalKnowledgeLookupPort,
+                toolExecutorPort,
+                routeAdmissionValidator,
+                null);
+    }
+
+    public AdventurePlanningService(
+            ModpackKnowledgePort knowledgePort,
+            InventoryAwarenessPort inventoryPort,
+            InformationVisibilityPolicy visibilityPolicy,
+            PlanningMemoryPort memoryPort,
+            LongSupplier clockMillis,
+            int maxKnowledgeCalls,
+            int maxCandidateItems,
+            int maxRoutes,
+            int maxContextBytes,
+            ExplorationObservationPort explorationObservationPort,
+            ExternalKnowledgeLookupPort externalKnowledgeLookupPort,
+            PlanningToolExecutorPort toolExecutorPort,
+            RouteAdmissionValidatorPort routeAdmissionValidator,
+            ActiveCompanionPort activeCompanionPort) {
         this.knowledgePort = knowledgePort;
         this.inventoryPort = inventoryPort;
         this.visibilityPolicy = visibilityPolicy;
@@ -154,8 +211,9 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
         this.maxCandidateItems = Math.max(1, maxCandidateItems);
         this.maxRoutes = Math.max(1, Math.min(3, maxRoutes));
         this.maxContextBytes = Math.max(1_024, maxContextBytes);
+        this.activeCompanionPort = activeCompanionPort;
         this.liveSnapshotBuilder = new LivePlanningSnapshotBuilder(
-                knowledgePort, inventoryPort, visibilityPolicy, memoryPort, this.clockMillis);
+                knowledgePort, inventoryPort, visibilityPolicy, memoryPort, this.clockMillis, activeCompanionPort);
         this.explorationObservationPort = explorationObservationPort;
         this.externalKnowledgeLookupPort = externalKnowledgeLookupPort;
         this.toolExecutorPort = toolExecutorPort == null ? PlanningToolExecutorPort.NONE : toolExecutorPort;
@@ -180,6 +238,15 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
         this.routeAdmissionValidator = routeAdmissionValidator == null
                 ? RouteAdmissionValidatorPort.NONE
                 : routeAdmissionValidator;
+    }
+
+    public void setActiveCompanionPort(ActiveCompanionPort activeCompanionPort) {
+        this.activeCompanionPort = activeCompanionPort;
+        this.liveSnapshotBuilder.setActiveCompanionPort(activeCompanionPort);
+    }
+
+    public ActiveCompanionPort activeCompanionPort() {
+        return activeCompanionPort;
     }
 
     public ExplorationObservationPort explorationObservationPort() {
@@ -212,14 +279,25 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
             String playerMessage,
             TurnGameContextCapture gameContext,
             KnowledgeEvidenceBundle knowledgeBundle) {
-        String companionId = PlanningCompanionId.ARIA.id();
+        ActiveCompanionPort companionPort = this.activeCompanionPort;
+        String authoritativeCompanionId = null;
+        if (companionPort != null && session != null) {
+            PlanningCompanionId resolved = companionPort.activeCompanion(session);
+            authoritativeCompanionId = (resolved == null ? PlanningCompanionId.ARIA : resolved).id();
+        }
+
+        String companionId = authoritativeCompanionId != null
+                ? authoritativeCompanionId
+                : PlanningCompanionId.ARIA.id();
         boolean hasActiveProposals = false;
         boolean hasPriorGoals = false;
 
         if (memoryPort != null && session != null) {
             PlanningMemoryPort.SavePlayerPlanningSnapshot snap = memoryPort.loadSnapshot(session);
             if (snap != null) {
-                companionId = snap.preferences().companionId();
+                if (authoritativeCompanionId == null) {
+                    companionId = snap.preferences().companionId();
+                }
                 hasActiveProposals = snap.activeSessionProposals() != null
                         && !snap.activeSessionProposals().displayedRoutes().isEmpty();
                 hasPriorGoals = !snap.activeAcceptedGoals().isEmpty() || !snap.pausedGoals().isEmpty();
@@ -242,7 +320,8 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                 knowledgeBundle,
                 budgetTracker,
                 explorationObservationPort,
-                externalKnowledgeLookupPort);
+                externalKnowledgeLookupPort,
+                authoritativeCompanionId);
 
         return planFromSnapshotInternal(snapshotInput, budgetTracker);
     }

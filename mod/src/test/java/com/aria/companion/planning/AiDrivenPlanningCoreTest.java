@@ -12,6 +12,7 @@ import com.aria.companion.inventory.SaveScopedInventoryService;
 import com.aria.companion.memory.FilePlanningMemoryStore;
 import com.aria.companion.planning.tools.DefaultPlanningToolExecutor;
 import com.aria.companion.planning.tools.FakeExternalKnowledgeRetrievalPort;
+import com.aria.companion.protocol.ActiveCompanionPort;
 import com.aria.companion.protocol.CancellationToken;
 import com.aria.companion.protocol.CompletenessInfo;
 import com.aria.companion.protocol.ContainerIdentity;
@@ -30,10 +31,12 @@ import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.OwnershipConfidence;
+import com.aria.companion.protocol.PendingMemoryMutation;
 import com.aria.companion.protocol.PerceivedObjectKind;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.PersistedGoalRecord;
 import com.aria.companion.protocol.PlannedRouteCandidate;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningEvidenceItem;
 import com.aria.companion.protocol.PlanningGoalAction;
 import com.aria.companion.protocol.PlanningGoalStatus;
@@ -64,6 +67,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -1011,6 +1015,188 @@ class AiDrivenPlanningCoreTest {
         assertSame(PlanningToolExecutorPort.NONE, dynamicService.toolExecutorPort());
         assertFalse(dynamicService.preparePlanningTurn(
                 "req-dyn-5", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK")).externalRetrievalAvailable());
+    }
+
+    @Test
+    void activeCompanionPortOverridesStaleMemoryOnPlanningAndPassthroughTurnsWhileNullPreservesLegacyMemory() {
+        DefaultInformationVisibilityPolicy vis = new DefaultInformationVisibilityPolicy();
+        SaveScopedExplorationService exploration = new SaveScopedExplorationService(() -> NOW_MS, vis);
+        SaveScopedInventoryService inv = new SaveScopedInventoryService(() -> NOW_MS, vis);
+        DefaultExternalKnowledgeLookupService lookupService = new DefaultExternalKnowledgeLookupService();
+        FilePlanningMemoryStore mem = FilePlanningMemoryStore.inMemory();
+        LocalModpackKnowledgeService knowledge = new LocalModpackKnowledgeService();
+        knowledge.updateFromCapture(new RuntimeKnowledgeCapture(
+                1L,
+                NOW_MS,
+                List.of(new ItemIdentity("minecraft:iron_ingot", "minecraft", "iron_ingot", "铁锭", "", List.of(), true)),
+                Map.of(),
+                List.of(),
+                List.of(),
+                true,
+                List.of(),
+                List.of()));
+
+        // Seed stale "ember" companionId in FilePlanningMemoryStore.
+        assertTrue(mem.applyGuardedMutation(
+                SESSION,
+                new PendingMemoryMutation(
+                        SESSION.sessionId(),
+                        SESSION.saveId(),
+                        SESSION.playerUuid(),
+                        "req-seed-stale-ember",
+                        false,
+                        null,
+                        PlanningGoalAction.NONE,
+                        null,
+                        false,
+                        "",
+                        "",
+                        null,
+                        new PlayerPreferenceProfile(
+                                "ember",
+                                null,
+                                List.of(),
+                                List.of(),
+                                List.of(),
+                                PlayerPreferenceProfile.PROVENANCE_PLAYER_STATED),
+                        true),
+                true).applied());
+        assertEquals("ember", mem.loadSnapshot(SESSION).preferences().companionId());
+
+        TurnGameContextCapture ctx = new TurnGameContextCapture(
+                MainHandCaptureResult.of(
+                        new HeldItemSnapshot(false, "minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of()),
+                        "minecraft:overworld",
+                        NOW_MS),
+                null,
+                List.of(),
+                List.of(ItemStackData.of("minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of())),
+                EvidenceStatus.VERIFIED_CURRENT,
+                "none",
+                "",
+                "",
+                null,
+                null,
+                null,
+                null,
+                null,
+                NOW_MS,
+                "minecraft:overworld",
+                List.of());
+
+        AtomicReference<PlanningCompanionId> activeRef = new AtomicReference<>(PlanningCompanionId.ARIA);
+        ActiveCompanionPort activePort = session -> activeRef.get();
+
+        // 1) Wired via 9-arg constructor: ARIA -> EMBER -> LYRA -> ARIA updates BOTH planning and passthrough turns,
+        //    overriding stale FilePlanningMemoryStore("ember") including switching back to ARIA!
+        AdventurePlanningService wiredService = new AdventurePlanningService(
+                knowledge,
+                inv,
+                vis,
+                mem,
+                exploration,
+                lookupService,
+                PlanningToolExecutorPort.NONE,
+                RouteAdmissionValidatorPort.NONE,
+                activePort);
+        assertSame(activePort, wiredService.activeCompanionPort());
+
+        List<PlanningCompanionId> transitions = List.of(
+                PlanningCompanionId.ARIA,
+                PlanningCompanionId.EMBER,
+                PlanningCompanionId.LYRA,
+                PlanningCompanionId.ARIA);
+        for (int i = 0; i < transitions.size(); i++) {
+            PlanningCompanionId expected = transitions.get(i);
+            activeRef.set(expected);
+
+            PlanningTurnBundle planningBundle = wiredService.preparePlanningTurn(
+                    "req-active-plan-" + i, SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK"));
+            assertTrue(planningBundle.planningActive(), "Step " + i + " planning turn should be active");
+            assertEquals(expected.id(), planningBundle.companionId(),
+                    "Step " + i + " planning companionId must match ActiveCompanionPort=" + expected);
+            assertEquals(expected.id(), planningBundle.preferences().companionId(),
+                    "Step " + i + " effectivePreferences.companionId must match ActiveCompanionPort=" + expected);
+
+            PlanningTurnBundle passthroughBundle = wiredService.preparePlanningTurn(
+                    "req-active-pass-" + i, SESSION, "铁镐怎么合成？", ctx, emptyBundle("CRAFTING_RECIPE"));
+            assertFalse(passthroughBundle.planningActive(), "Step " + i + " factual turn should stay passthrough");
+            assertEquals(expected.id(), passthroughBundle.companionId(),
+                    "Step " + i + " passthrough companionId must match ActiveCompanionPort=" + expected);
+        }
+
+        // Also seed stale "lyra" in memory and verify switching ActiveCompanionPort back to ARIA still wins.
+        assertTrue(mem.applyGuardedMutation(
+                SESSION,
+                new PendingMemoryMutation(
+                        SESSION.sessionId(),
+                        SESSION.saveId(),
+                        SESSION.playerUuid(),
+                        "req-seed-stale-lyra",
+                        false,
+                        null,
+                        PlanningGoalAction.NONE,
+                        null,
+                        false,
+                        "",
+                        "",
+                        null,
+                        new PlayerPreferenceProfile(
+                                "lyra",
+                                null,
+                                List.of(),
+                                List.of(),
+                                List.of(),
+                                PlayerPreferenceProfile.PROVENANCE_PLAYER_STATED),
+                        true),
+                true).applied());
+        assertEquals("lyra", mem.loadSnapshot(SESSION).preferences().companionId());
+        activeRef.set(PlanningCompanionId.ARIA);
+        PlanningTurnBundle backToAriaPlan = wiredService.preparePlanningTurn(
+                "req-back-aria-plan", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK"));
+        PlanningTurnBundle backToAriaPass = wiredService.preparePlanningTurn(
+                "req-back-aria-pass", SESSION, "铁镐怎么合成？", ctx, emptyBundle("CRAFTING_RECIPE"));
+        assertTrue(backToAriaPlan.planningActive());
+        assertEquals("aria", backToAriaPlan.companionId());
+        assertEquals("aria", backToAriaPlan.preferences().companionId());
+        assertFalse(backToAriaPass.planningActive());
+        assertEquals("aria", backToAriaPass.companionId());
+
+        // Null return from ActiveCompanionPort safely falls back to ARIA (still overriding stale memory).
+        activeRef.set(null);
+        assertEquals("aria", wiredService.preparePlanningTurn(
+                "req-null-return-plan", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK")).companionId());
+        assertEquals("aria", wiredService.preparePlanningTurn(
+                "req-null-return-pass", SESSION, "铁镐怎么合成？", ctx, emptyBundle("CRAFTING_RECIPE")).companionId());
+
+        // 2) Unwired (null ActiveCompanionPort): preserves legacy FilePlanningMemoryStore behavior!
+        AdventurePlanningService legacyService = new AdventurePlanningService(knowledge, inv, vis, mem);
+        assertNull(legacyService.activeCompanionPort());
+        PlanningTurnBundle legacyPlan = legacyService.preparePlanningTurn(
+                "req-legacy-plan", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK"));
+        PlanningTurnBundle legacyPass = legacyService.preparePlanningTurn(
+                "req-legacy-pass", SESSION, "铁镐怎么合成？", ctx, emptyBundle("CRAFTING_RECIPE"));
+        assertTrue(legacyPlan.planningActive());
+        assertEquals("lyra", legacyPlan.companionId(),
+                "Unwired service must preserve legacy FilePlanningMemoryStore companionId on planning turns");
+        assertEquals("lyra", legacyPlan.preferences().companionId());
+        assertFalse(legacyPass.planningActive());
+        assertEquals("lyra", legacyPass.companionId(),
+                "Unwired service must preserve legacy FilePlanningMemoryStore companionId on passthrough turns");
+
+        // Dynamic setter setActiveCompanionPort(port) / setActiveCompanionPort(null) switches behavior live.
+        activeRef.set(PlanningCompanionId.EMBER);
+        legacyService.setActiveCompanionPort(activePort);
+        assertEquals("ember", legacyService.preparePlanningTurn(
+                "req-dyn-wired-plan", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK")).companionId());
+        assertEquals("ember", legacyService.preparePlanningTurn(
+                "req-dyn-wired-pass", SESSION, "铁镐怎么合成？", ctx, emptyBundle("CRAFTING_RECIPE")).companionId());
+
+        legacyService.setActiveCompanionPort(null);
+        assertEquals("lyra", legacyService.preparePlanningTurn(
+                "req-dyn-unwired-plan", SESSION, "我现在该干什么？", ctx, emptyBundle("GENERAL_MODPACK")).companionId());
+        assertEquals("lyra", legacyService.preparePlanningTurn(
+                "req-dyn-unwired-pass", SESSION, "铁镐怎么合成？", ctx, emptyBundle("CRAFTING_RECIPE")).companionId());
     }
 
     private static KnowledgeEvidenceBundle emptyBundle(String queryKind) {
