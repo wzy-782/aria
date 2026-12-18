@@ -33,8 +33,17 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
     public static final float MAX_LEG_SWING_DEG = 45.0F;
     public static final float MAX_ARM_SWING_DEG = 40.0F;
 
+    private static final float MAX_HEAD_YAW_RAD = deg(MAX_HEAD_YAW_DEG);
+    private static final float MIN_HEAD_PITCH_RAD = deg(MIN_HEAD_PITCH_DEG);
+    private static final float MAX_HEAD_PITCH_RAD = deg(MAX_HEAD_PITCH_DEG);
+    private static final float MAX_HEAD_ROLL_RAD = deg(20.0F);
     private static final float MAX_LEG_SWING_RAD = deg(MAX_LEG_SWING_DEG);
     private static final float MAX_ARM_SWING_RAD = deg(MAX_ARM_SWING_DEG);
+    private static final float MAX_WAVE_ARM_LIFT_RAD = deg(130.0F);
+    private static final float MIN_ARM_ABDUCTION_RAD = 0.015F;
+    private static final float MAX_ARM_ABDUCTION_RAD = deg(65.0F);
+    private static final float MAX_HAIR_SWAY_RAD = deg(6.0F);
+    private static final float MAX_BACKPACK_SWAY_RAD = deg(5.0F);
     private static final float ITEM_HOLD_PITCH_RAD = (float) (Math.PI / 10.0D);
 
     private final ModelPart hair;
@@ -49,6 +58,7 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
     private final ModelPart leftBootCuff;
 
     private Boolean backpackVisibilityOverride;
+    private CompanionProceduralAnimator.PoseDelta lastPoseDelta = CompanionProceduralAnimator.PoseDelta.ZERO;
 
     public EmberCompanionModel(ModelPart root) {
         super(root);
@@ -417,6 +427,10 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
         return this.backpackVisibilityOverride;
     }
 
+    public CompanionProceduralAnimator.PoseDelta getLastPoseDelta() {
+        return this.lastPoseDelta;
+    }
+
     @Override
     public void setupAnim(
             AriaCompanionEntity entity,
@@ -451,8 +465,26 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
                 hasRightHandItem,
                 hasLeftHandItem);
 
-        if (entity != null && Float.isFinite(this.attackTime) && this.attackTime > 0.0F) {
-            this.attackTime = Mth.clamp(this.attackTime, 0.0F, 1.0F);
+        float safeAttackTime = Float.isFinite(this.attackTime) ? Mth.clamp(this.attackTime, 0.0F, 1.0F) : 0.0F;
+        if (entity != null) {
+            CompanionProceduralAnimator.AnimationInput input = CompanionProceduralAnimator.AnimationInput.fromEntity(
+                    entity,
+                    limbSwing,
+                    limbSwingAmount,
+                    ageInTicks,
+                    netHeadYaw,
+                    headPitch,
+                    safeAttackTime,
+                    CompanionClientPoseState.isClientThinking());
+            CompanionClientPoseState.EntityPoseMemory memory = CompanionClientPoseState.getOrCreate(entity.getId());
+            CompanionProceduralAnimator.PoseDelta delta = CompanionProceduralAnimator.evaluate(input, memory);
+            applyProceduralDeltas(delta, safeAttackTime);
+        } else {
+            this.lastPoseDelta = CompanionProceduralAnimator.PoseDelta.ZERO;
+        }
+
+        if (entity != null && safeAttackTime > 0.0F) {
+            this.attackTime = safeAttackTime;
             this.setupAttackAnimation(entity, sanitizeFinite(ageInTicks));
             this.hat.copyFrom(this.head);
         }
@@ -482,8 +514,10 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
         // Reset all animated bone pivots and rotations to Ember's rest pose before applying deltas.
         this.head.setPos(0.0F, 0.0F, 0.0F);
         this.head.setRotation(0.0F, 0.0F, 0.0F);
+        this.hair.setRotation(0.0F, 0.0F, 0.0F);
         this.body.setPos(0.0F, 0.0F, 0.0F);
         this.body.setRotation(0.0F, 0.0F, 0.0F);
+        this.backpack.setRotation(0.0F, 0.0F, 0.0F);
         this.rightArm.setPos(-5.0F, 2.0F, 0.0F);
         this.rightArm.setRotation(0.0F, 0.0F, 0.0F);
         this.leftArm.setPos(5.0F, 2.0F, 0.0F);
@@ -557,6 +591,105 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
                 : !stayMode;
         this.propWrench.visible = !hasMainHandItem;
         this.propFieldManual.visible = !hasOffhandItem;
+
+        this.hat.copyFrom(this.head);
+    }
+
+    /**
+     * Headless-testable full procedural pose evaluation: runs {@link #applyPose} followed by
+     * {@link CompanionProceduralAnimator#evaluate} and {@link #applyProceduralDeltas} within
+     * Ember's verified anti-clipping envelope.
+     */
+    public CompanionProceduralAnimator.PoseDelta applyProceduralPose(
+            CompanionProceduralAnimator.AnimationInput input,
+            CompanionClientPoseState.EntityPoseMemory memory) {
+        if (input == null) {
+            this.crouching = false;
+            this.riding = false;
+            this.attackTime = 0.0F;
+            applyPose(0.0F, 0.0F, 0.0F, 0.0F, 0.0F, AriaCompanionMode.IDLE, false, false);
+            this.lastPoseDelta = CompanionProceduralAnimator.PoseDelta.ZERO;
+            return this.lastPoseDelta;
+        }
+        float safeAttackTime = Mth.clamp(sanitizeFinite(input.attackTime()), 0.0F, 1.0F);
+        this.crouching = input.crouching();
+        this.riding = input.riding();
+        this.attackTime = safeAttackTime;
+        applyPose(
+                input.limbSwing(),
+                input.limbSwingAmount(),
+                input.ageInTicks(),
+                input.targetHeadYawDeg(),
+                input.targetHeadPitchDeg(),
+                input.mode(),
+                input.hasMainHandItem(),
+                input.hasOffhandItem());
+        CompanionProceduralAnimator.PoseDelta delta = CompanionProceduralAnimator.evaluate(input, memory);
+        applyProceduralDeltas(delta, safeAttackTime);
+        return delta;
+    }
+
+    /**
+     * Headless-testable procedural delta layer applied after {@link #applyPose}. Enforces Ember's
+     * verified anti-clipping joint bounds (head {@code ±45°} yaw / {@code [-25°, +30°]} pitch,
+     * outward arm abduction clearing vest and backpack pouches, backward arm swing {@code <= +40°},
+     * tight hair/backpack secondary sway) and always keeps {@code hat} synced to {@code head}.
+     */
+    public void applyProceduralDeltas(CompanionProceduralAnimator.PoseDelta delta, float attackTime) {
+        CompanionProceduralAnimator.PoseDelta safeDelta =
+                delta != null ? delta : CompanionProceduralAnimator.PoseDelta.ZERO;
+        this.lastPoseDelta = safeDelta;
+
+        float safeAttackTime = Float.isFinite(attackTime) ? Mth.clamp(attackTime, 0.0F, 1.0F) : 0.0F;
+
+        this.head.yRot = Mth.clamp(
+                safeDelta.smoothedHeadYawRad() + safeDelta.headYawDeltaRad(),
+                -MAX_HEAD_YAW_RAD,
+                MAX_HEAD_YAW_RAD);
+        this.head.xRot = Mth.clamp(
+                safeDelta.smoothedHeadPitchRad() + safeDelta.headPitchDeltaRad(),
+                MIN_HEAD_PITCH_RAD,
+                MAX_HEAD_PITCH_RAD);
+        this.head.zRot = Mth.clamp(safeDelta.headRollDeltaRad(), -MAX_HEAD_ROLL_RAD, MAX_HEAD_ROLL_RAD);
+        this.head.y = sanitizeFinite(this.head.y + safeDelta.headBobY());
+
+        this.body.xRot = Mth.clamp(this.body.xRot + safeDelta.bodyPitchDeltaRad(), -deg(35.0F), deg(38.0F));
+        this.body.zRot = Mth.clamp(safeDelta.bodyRollDeltaRad(), -deg(8.0F), deg(8.0F));
+
+        if (safeAttackTime <= 0.0F) {
+            this.body.yRot = Mth.clamp(this.body.yRot + safeDelta.bodyYawDeltaRad(), -deg(15.0F), deg(15.0F));
+            this.rightArm.y = sanitizeFinite(this.rightArm.y + safeDelta.armBobY());
+            this.leftArm.y = sanitizeFinite(this.leftArm.y + safeDelta.armBobY());
+
+            float rightMinX = safeDelta.waveRightArmActive() ? -MAX_WAVE_ARM_LIFT_RAD : -MAX_ARM_SWING_RAD;
+            float leftMinX = safeDelta.waveLeftArmActive() ? -MAX_WAVE_ARM_LIFT_RAD : -MAX_ARM_SWING_RAD;
+
+            this.rightArm.xRot = Mth.clamp(
+                    this.rightArm.xRot + safeDelta.rightArmPitchDeltaRad(), rightMinX, MAX_ARM_SWING_RAD);
+            this.leftArm.xRot = Mth.clamp(
+                    this.leftArm.xRot + safeDelta.leftArmPitchDeltaRad(), leftMinX, MAX_ARM_SWING_RAD);
+
+            this.rightArm.yRot = Mth.clamp(
+                    this.rightArm.yRot + safeDelta.rightArmYawDeltaRad(), -deg(25.0F), deg(25.0F));
+            this.leftArm.yRot = Mth.clamp(
+                    this.leftArm.yRot + safeDelta.leftArmYawDeltaRad(), -deg(25.0F), deg(25.0F));
+
+            this.rightArm.zRot = Mth.clamp(
+                    this.rightArm.zRot + safeDelta.rightArmRollDeltaRad(),
+                    MIN_ARM_ABDUCTION_RAD,
+                    MAX_ARM_ABDUCTION_RAD);
+            this.leftArm.zRot = Mth.clamp(
+                    this.leftArm.zRot + safeDelta.leftArmRollDeltaRad(),
+                    -MAX_ARM_ABDUCTION_RAD,
+                    -MIN_ARM_ABDUCTION_RAD);
+        }
+
+        this.hair.xRot = Mth.clamp(safeDelta.hairPitchDeltaRad(), -MAX_HAIR_SWAY_RAD, MAX_HAIR_SWAY_RAD);
+        this.hair.zRot = Mth.clamp(safeDelta.hairRollDeltaRad(), -MAX_HAIR_SWAY_RAD, MAX_HAIR_SWAY_RAD);
+        this.backpack.xRot = Mth.clamp(
+                safeDelta.backpackPitchDeltaRad(), -MAX_BACKPACK_SWAY_RAD, MAX_BACKPACK_SWAY_RAD);
+        this.backpack.zRot = Mth.clamp(
+                safeDelta.backpackRollDeltaRad(), -MAX_BACKPACK_SWAY_RAD, MAX_BACKPACK_SWAY_RAD);
 
         this.hat.copyFrom(this.head);
     }

@@ -1,0 +1,783 @@
+package com.aria.companion.client.render;
+
+import com.aria.companion.game.AriaCompanionEntity;
+import com.aria.companion.game.AriaCompanionMode;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
+
+/**
+ * Pure-Java procedural living animation evaluator shared by {@link AriaHumanoidCompanionModel} and
+ * {@link EmberCompanionModel}.
+ *
+ * <p>Evaluates idle breathing, smooth {@code partialTick}-safe head damping, ease-in/ease-out
+ * gestures ({@code nod}, {@code head_tilt}, {@code wave}, {@code look_target},
+ * {@code alert_stance}), gentle non-robotic idle waiting head scans, deterministic blink timing,
+ * subtle mood &amp; client-thinking nuance, secondary hair/backpack sway, and combat/held-item safe
+ * blending. Holds zero OpenGL or {@code Minecraft.getInstance()} dependencies so every curve can be
+ * tested headlessly.
+ */
+@OnlyIn(Dist.CLIENT)
+public final class CompanionProceduralAnimator {
+
+    /** Blink window length in ticks (4.5s at 20 TPS). */
+    public static final float BLINK_WINDOW_TICKS = 90.0F;
+
+    /** Minimum inter-blink interval in ticks (3.0s at 20 TPS). */
+    public static final float BLINK_MIN_INTERVAL_TICKS = 60.0F;
+
+    /** Maximum inter-blink interval in ticks (6.0s at 20 TPS). */
+    public static final float BLINK_MAX_INTERVAL_TICKS = 120.0F;
+
+    /** Single blink closure/open duration in ticks (~0.14s at 20 TPS). */
+    public static final float BLINK_DURATION_TICKS = 2.8F;
+
+    private static final float BLINK_WINDOW_BASE_OFFSET_TICKS = 20.0F;
+    private static final float BLINK_WINDOW_JITTER_SPAN_TICKS = 30.0F;
+
+    public static final float MAX_SMOOTHED_HEAD_YAW_DEG = 55.0F;
+    public static final float MIN_SMOOTHED_HEAD_PITCH_DEG = -30.0F;
+    public static final float MAX_SMOOTHED_HEAD_PITCH_DEG = 35.0F;
+
+    private static final float NORMAL_HEAD_RESPONSE_RATE = 0.28F;
+    private static final float ALERT_HEAD_RESPONSE_RATE = 0.42F;
+
+    private static final float MAX_HEAD_YAW_DELTA_RAD = deg(25.0F);
+    private static final float MAX_HEAD_PITCH_DELTA_RAD = deg(25.0F);
+    private static final float MAX_HEAD_ROLL_DELTA_RAD = deg(22.0F);
+    private static final float MAX_VERTICAL_BOB = 0.35F;
+    private static final float MAX_BODY_PITCH_DELTA_RAD = deg(12.0F);
+    private static final float MAX_BODY_YAW_DELTA_RAD = deg(15.0F);
+    private static final float MAX_BODY_ROLL_DELTA_RAD = deg(8.0F);
+    private static final float MIN_ARM_PITCH_DELTA_RAD = deg(-125.0F);
+    private static final float MAX_ARM_PITCH_DELTA_RAD = deg(35.0F);
+    private static final float MAX_ARM_YAW_DELTA_RAD = deg(25.0F);
+    private static final float MAX_ARM_ROLL_DELTA_RAD = deg(45.0F);
+    private static final float MAX_HAIR_PITCH_DELTA_RAD = deg(6.0F);
+    private static final float MAX_HAIR_ROLL_DELTA_RAD = deg(5.0F);
+    private static final float MAX_BACKPACK_PITCH_DELTA_RAD = deg(5.0F);
+    private static final float MAX_BACKPACK_ROLL_DELTA_RAD = deg(4.0F);
+
+    private CompanionProceduralAnimator() {}
+
+    /** Immutable snapshot of inputs needed to evaluate one animation frame headlessly. */
+    @OnlyIn(Dist.CLIENT)
+    public record AnimationInput(
+            int entityId,
+            float ageInTicks,
+            float limbSwing,
+            float limbSwingAmount,
+            float horizontalSpeed,
+            float targetHeadYawDeg,
+            float targetHeadPitchDeg,
+            AriaCompanionMode mode,
+            String gestureId,
+            int gestureNonce,
+            int gestureDurationTicks,
+            String moodId,
+            boolean hasLookTarget,
+            boolean dialogueFocused,
+            boolean busyInCombat,
+            boolean clientThinking,
+            boolean hasMainHandItem,
+            boolean hasOffhandItem,
+            float attackTime,
+            boolean crouching,
+            boolean riding) {
+
+        /** Creates a fluent builder pre-populated with calm idle defaults. */
+        public static Builder builder() {
+            return new Builder();
+        }
+
+        /**
+         * Extracts an {@link AnimationInput} from a live {@link AriaCompanionEntity} using only the
+         * frozen Wave 3A synced getters and standard entity state.
+         */
+        public static AnimationInput fromEntity(
+                AriaCompanionEntity entity,
+                float limbSwing,
+                float limbSwingAmount,
+                float ageInTicks,
+                float netHeadYaw,
+                float headPitch,
+                float attackTime,
+                boolean clientThinking) {
+            if (entity == null) {
+                return builder()
+                        .ageInTicks(ageInTicks)
+                        .limbSwing(limbSwing)
+                        .limbSwingAmount(limbSwingAmount)
+                        .targetHeadYawDeg(netHeadYaw)
+                        .targetHeadPitchDeg(headPitch)
+                        .attackTime(attackTime)
+                        .clientThinking(clientThinking)
+                        .build();
+            }
+            boolean rightMain = entity.getMainArm() == HumanoidArm.RIGHT;
+            boolean hasRightItem = rightMain
+                    ? !entity.getMainHandItem().isEmpty()
+                    : !entity.getOffhandItem().isEmpty();
+            boolean hasLeftItem = rightMain
+                    ? !entity.getOffhandItem().isEmpty()
+                    : !entity.getMainHandItem().isEmpty();
+            Vec3 movement = entity.getDeltaMovement();
+            float horizontalSpeed = movement == null ? 0.0F : (float) movement.horizontalDistance();
+            return new AnimationInput(
+                    entity.getId(),
+                    ageInTicks,
+                    limbSwing,
+                    limbSwingAmount,
+                    horizontalSpeed,
+                    netHeadYaw,
+                    headPitch,
+                    entity.getCompanionMode(),
+                    entity.getActiveGestureId(),
+                    entity.getGestureTriggerNonce(),
+                    entity.getGestureDurationTicks(),
+                    entity.getActiveMoodId(),
+                    entity.hasLookTarget(),
+                    entity.isDialogueFocused(),
+                    entity.isBusyInCombat(),
+                    clientThinking,
+                    hasRightItem,
+                    hasLeftItem,
+                    attackTime,
+                    entity.isCrouching(),
+                    entity.isPassenger());
+        }
+
+        /** Fluent builder for concise test and caller construction. */
+        @OnlyIn(Dist.CLIENT)
+        public static final class Builder {
+            private int entityId = 1;
+            private float ageInTicks = 0.0F;
+            private float limbSwing = 0.0F;
+            private float limbSwingAmount = 0.0F;
+            private float horizontalSpeed = 0.0F;
+            private float targetHeadYawDeg = 0.0F;
+            private float targetHeadPitchDeg = 0.0F;
+            private AriaCompanionMode mode = AriaCompanionMode.IDLE;
+            private String gestureId = AriaCompanionEntity.GESTURE_NONE;
+            private int gestureNonce = 0;
+            private int gestureDurationTicks = 0;
+            private String moodId = AriaCompanionEntity.MOOD_CALM;
+            private boolean hasLookTarget = false;
+            private boolean dialogueFocused = false;
+            private boolean busyInCombat = false;
+            private boolean clientThinking = false;
+            private boolean hasMainHandItem = false;
+            private boolean hasOffhandItem = false;
+            private float attackTime = 0.0F;
+            private boolean crouching = false;
+            private boolean riding = false;
+
+            public Builder entityId(int value) {
+                this.entityId = value;
+                return this;
+            }
+
+            public Builder ageInTicks(float value) {
+                this.ageInTicks = value;
+                return this;
+            }
+
+            public Builder limbSwing(float value) {
+                this.limbSwing = value;
+                return this;
+            }
+
+            public Builder limbSwingAmount(float value) {
+                this.limbSwingAmount = value;
+                return this;
+            }
+
+            public Builder horizontalSpeed(float value) {
+                this.horizontalSpeed = value;
+                return this;
+            }
+
+            public Builder targetHeadYawDeg(float value) {
+                this.targetHeadYawDeg = value;
+                return this;
+            }
+
+            public Builder targetHeadPitchDeg(float value) {
+                this.targetHeadPitchDeg = value;
+                return this;
+            }
+
+            public Builder mode(AriaCompanionMode value) {
+                this.mode = value;
+                return this;
+            }
+
+            public Builder gesture(String id, int nonce, int durationTicks) {
+                this.gestureId = id;
+                this.gestureNonce = nonce;
+                this.gestureDurationTicks = durationTicks;
+                return this;
+            }
+
+            public Builder moodId(String value) {
+                this.moodId = value;
+                return this;
+            }
+
+            public Builder hasLookTarget(boolean value) {
+                this.hasLookTarget = value;
+                return this;
+            }
+
+            public Builder dialogueFocused(boolean value) {
+                this.dialogueFocused = value;
+                return this;
+            }
+
+            public Builder busyInCombat(boolean value) {
+                this.busyInCombat = value;
+                return this;
+            }
+
+            public Builder clientThinking(boolean value) {
+                this.clientThinking = value;
+                return this;
+            }
+
+            public Builder hasMainHandItem(boolean value) {
+                this.hasMainHandItem = value;
+                return this;
+            }
+
+            public Builder hasOffhandItem(boolean value) {
+                this.hasOffhandItem = value;
+                return this;
+            }
+
+            public Builder attackTime(float value) {
+                this.attackTime = value;
+                return this;
+            }
+
+            public Builder crouching(boolean value) {
+                this.crouching = value;
+                return this;
+            }
+
+            public Builder riding(boolean value) {
+                this.riding = value;
+                return this;
+            }
+
+            public AnimationInput build() {
+                return new AnimationInput(
+                        entityId,
+                        ageInTicks,
+                        limbSwing,
+                        limbSwingAmount,
+                        horizontalSpeed,
+                        targetHeadYawDeg,
+                        targetHeadPitchDeg,
+                        mode,
+                        gestureId,
+                        gestureNonce,
+                        gestureDurationTicks,
+                        moodId,
+                        hasLookTarget,
+                        dialogueFocused,
+                        busyInCombat,
+                        clientThinking,
+                        hasMainHandItem,
+                        hasOffhandItem,
+                        attackTime,
+                        crouching,
+                        riding);
+            }
+        }
+    }
+
+    /**
+     * Bounded, finite procedural animation output for a single frame.
+     *
+     * <p>All angles are in radians; {@code headBobY} and {@code armBobY} are in Minecraft model
+     * units (16 units = 1 block).
+     */
+    @OnlyIn(Dist.CLIENT)
+    public record PoseDelta(
+            float smoothedHeadYawRad,
+            float smoothedHeadPitchRad,
+            float headYawDeltaRad,
+            float headPitchDeltaRad,
+            float headRollDeltaRad,
+            float headBobY,
+            float bodyPitchDeltaRad,
+            float bodyYawDeltaRad,
+            float bodyRollDeltaRad,
+            float rightArmPitchDeltaRad,
+            float rightArmYawDeltaRad,
+            float rightArmRollDeltaRad,
+            float leftArmPitchDeltaRad,
+            float leftArmYawDeltaRad,
+            float leftArmRollDeltaRad,
+            float armBobY,
+            float hairPitchDeltaRad,
+            float hairRollDeltaRad,
+            float backpackPitchDeltaRad,
+            float backpackRollDeltaRad,
+            float gestureWeight,
+            float blinkAmount,
+            float idleWeight,
+            boolean waveRightArmActive,
+            boolean waveLeftArmActive) {
+
+        public static final PoseDelta ZERO = new PoseDelta(
+                0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
+                0.0F, 0.0F, 0.0F,
+                0.0F, 0.0F, 0.0F,
+                0.0F, 0.0F, 0.0F,
+                0.0F,
+                0.0F, 0.0F, 0.0F, 0.0F,
+                0.0F, 0.0F, 1.0F,
+                false, false);
+
+        public boolean isWavingArm() {
+            return this.waveRightArmActive || this.waveLeftArmActive;
+        }
+    }
+
+    /**
+     * Evaluates procedural pose deltas for {@code input}, updating per-entity memory when provided
+     * (or creating an ephemeral memory for stateless evaluation when {@code memory == null}).
+     */
+    public static PoseDelta evaluate(
+            AnimationInput input, CompanionClientPoseState.EntityPoseMemory memory) {
+        if (input == null) {
+            return PoseDelta.ZERO;
+        }
+
+        CompanionClientPoseState.EntityPoseMemory poseMemory =
+                memory != null ? memory : new CompanionClientPoseState.EntityPoseMemory(input.entityId());
+
+        float safeAge = sanitizeFinite(input.ageInTicks());
+        float safeLimbSwing = sanitizeFinite(input.limbSwing());
+        float safeLimbSwingAmount = Mth.clamp(sanitizeFinite(input.limbSwingAmount()), 0.0F, 1.0F);
+        float safeSpeed = Mth.clamp(sanitizeFinite(input.horizontalSpeed()), 0.0F, 10.0F);
+        float clampedTargetYawDeg = Mth.clamp(
+                sanitizeFinite(input.targetHeadYawDeg()),
+                -MAX_SMOOTHED_HEAD_YAW_DEG,
+                MAX_SMOOTHED_HEAD_YAW_DEG);
+        float clampedTargetPitchDeg = Mth.clamp(
+                sanitizeFinite(input.targetHeadPitchDeg()),
+                MIN_SMOOTHED_HEAD_PITCH_DEG,
+                MAX_SMOOTHED_HEAD_PITCH_DEG);
+        float safeAttackTime = Mth.clamp(sanitizeFinite(input.attackTime()), 0.0F, 1.0F);
+
+        AriaCompanionMode safeMode = input.mode() == null ? AriaCompanionMode.IDLE : input.mode();
+        String normalizedMood = AriaCompanionEntity.normalizeMoodId(input.moodId());
+        boolean attacking = safeAttackTime > 0.0F;
+        boolean busyInCombat = input.busyInCombat();
+        boolean stayMode = safeMode == AriaCompanionMode.STAY;
+
+        // 1. Frame dt & smooth partialTick-safe head damping.
+        float dtTicks = poseMemory.advanceFrameAndComputeDt(safeAge);
+        float headResponseRate = (busyInCombat
+                        || input.hasLookTarget()
+                        || AriaCompanionEntity.MOOD_ALERT.equals(normalizedMood))
+                ? ALERT_HEAD_RESPONSE_RATE
+                : NORMAL_HEAD_RESPONSE_RATE;
+        poseMemory.updateSmoothedHead(clampedTargetYawDeg, clampedTargetPitchDeg, dtTicks, headResponseRate);
+
+        float smoothedHeadYawRad = deg(Mth.clamp(
+                sanitizeFinite(poseMemory.smoothedHeadYawDeg()),
+                -MAX_SMOOTHED_HEAD_YAW_DEG,
+                MAX_SMOOTHED_HEAD_YAW_DEG));
+        float smoothedHeadPitchRad = deg(Mth.clamp(
+                sanitizeFinite(poseMemory.smoothedHeadPitchDeg()),
+                MIN_SMOOTHED_HEAD_PITCH_DEG,
+                MAX_SMOOTHED_HEAD_PITCH_DEG));
+
+        // 2. Idle / movement blend weight (1.0 when standing still, 0.0 when running/sprinting).
+        float speedFactor = Mth.clamp(Math.max(safeLimbSwingAmount, safeSpeed * 4.5F), 0.0F, 1.0F);
+        float idleWeight = 1.0F - smoothstep(0.05F, 0.75F, speedFactor);
+        float modeBreathScale = stayMode ? 0.85F : 1.0F;
+        float breathScale = (0.28F + 0.72F * idleWeight) * modeBreathScale;
+
+        // Arm attenuation for held items & combat swings so tools and attacks stay crisp.
+        float rightArmBreathScale = attacking ? 0.0F : (input.hasMainHandItem() ? 0.40F : 1.0F);
+        float leftArmBreathScale = attacking ? 0.0F : (input.hasOffhandItem() ? 0.40F : 1.0F);
+
+        // Accumulators (all in radians / model units).
+        float headYawDelta = 0.0F;
+        float headPitchDelta = 0.0F;
+        float headRollDelta = 0.0F;
+        float headBobY = 0.0F;
+
+        float bodyPitchDelta = 0.0F;
+        float bodyYawDelta = 0.0F;
+        float bodyRollDelta = 0.0F;
+
+        float rightArmPitchDelta = 0.0F;
+        float rightArmYawDelta = 0.0F;
+        float rightArmRollDelta = 0.0F;
+        float leftArmPitchDelta = 0.0F;
+        float leftArmYawDelta = 0.0F;
+        float leftArmRollDelta = 0.0F;
+        float armBobY = 0.0F;
+
+        // 3. Idle breathing (attenuated while walking/sprinting; 0 vertical bob at age == 0).
+        float breathRate = (busyInCombat || AriaCompanionEntity.MOOD_ALERT.equals(normalizedMood))
+                ? 0.14F
+                : 0.085F;
+        float breathSin = Mth.sin(safeAge * breathRate);
+
+        bodyPitchDelta += breathSin * 0.022F * breathScale;
+        headPitchDelta += -breathSin * 0.014F * breathScale;
+        headBobY += -breathSin * 0.09F * breathScale;
+
+        if (!attacking) {
+            armBobY += -breathSin * 0.11F * breathScale;
+            rightArmPitchDelta += breathSin * 0.028F * breathScale * rightArmBreathScale;
+            leftArmPitchDelta += -breathSin * 0.024F * breathScale * leftArmBreathScale;
+            float shoulderOut = (0.016F + breathSin * 0.014F) * breathScale;
+            rightArmRollDelta += shoulderOut;
+            leftArmRollDelta += -shoulderOut;
+            bodyRollDelta += Mth.sin(safeAge * 0.031F) * 0.015F * idleWeight;
+        }
+
+        // 4. Secondary motion for Ember hair & backpack (subtle idle breath + phase-lagged walk bob).
+        float walkHairPitch = Mth.sin(safeLimbSwing * 1.3324F - 0.6F) * 0.045F * safeLimbSwingAmount;
+        float walkHairRoll = Mth.sin(safeLimbSwing * 0.6662F - 0.4F) * 0.030F * safeLimbSwingAmount;
+        float idleHairPitch = Mth.sin(safeAge * 0.085F - 0.5F) * 0.016F * breathScale;
+        float idleHairRoll = Mth.sin(safeAge * 0.053F) * 0.014F * breathScale;
+        float hairPitchDelta = walkHairPitch + idleHairPitch;
+        float hairRollDelta = walkHairRoll + idleHairRoll;
+
+        float walkPackPitch = Mth.sin(safeLimbSwing * 1.3324F - 0.9F) * 0.035F * safeLimbSwingAmount;
+        float walkPackRoll = Mth.cos(safeLimbSwing * 0.6662F - 0.5F) * 0.028F * safeLimbSwingAmount;
+        float idlePackPitch = Mth.sin(safeAge * 0.085F - 0.7F) * 0.010F * breathScale;
+        float backpackPitchDelta = walkPackPitch + idlePackPitch;
+        float backpackRollDelta = walkPackRoll;
+
+        // 5. One-shot gesture curves (retriggered cleanly whenever nonce increments).
+        float gestureProgress = poseMemory.updateAndSampleGestureProgress(
+                input.gestureId(), input.gestureNonce(), input.gestureDurationTicks(), safeAge);
+        float gestureWeight = 0.0F;
+        boolean waveRightArmActive = false;
+        boolean waveLeftArmActive = false;
+        boolean alertStanceActive = false;
+
+        if (gestureProgress >= 0.0F && gestureProgress < 1.0F) {
+            String activeGesture = poseMemory.activeGestureId();
+            gestureWeight = gestureEnvelope(gestureProgress, 0.18F, 0.24F);
+            switch (activeGesture) {
+                case AriaCompanionEntity.GESTURE_NOD -> {
+                    float primaryNod = Mth.sin(gestureProgress * Mth.PI);
+                    float doubleAccent = 0.5F * (1.0F - Mth.cos(gestureProgress * Mth.TWO_PI * 2.0F));
+                    float nodShape = (0.45F * primaryNod + 0.65F * doubleAccent) * gestureWeight;
+                    headPitchDelta += deg(14.0F) * nodShape;
+                    bodyPitchDelta += deg(2.5F) * nodShape;
+                }
+                case AriaCompanionEntity.GESTURE_HEAD_TILT -> {
+                    headRollDelta += deg(14.0F) * gestureWeight;
+                    headPitchDelta += deg(-3.0F) * gestureWeight;
+                    headYawDelta += deg(4.0F) * gestureWeight;
+                }
+                case AriaCompanionEntity.GESTURE_WAVE -> {
+                    float waveWag = Mth.sin(gestureProgress * Mth.TWO_PI * 2.5F);
+                    headRollDelta += deg(-6.0F) * gestureWeight;
+                    if (!attacking && !busyInCombat) {
+                        bodyYawDelta += deg(-5.0F) * gestureWeight;
+                        if (!input.hasMainHandItem()) {
+                            waveRightArmActive = true;
+                            rightArmPitchDelta += -1.85F * gestureWeight;
+                            rightArmRollDelta += (0.34F + 0.22F * waveWag) * gestureWeight;
+                            rightArmYawDelta += -0.10F * gestureWeight;
+                        } else if (!input.hasOffhandItem()) {
+                            waveLeftArmActive = true;
+                            leftArmPitchDelta += -1.85F * gestureWeight;
+                            leftArmRollDelta += -(0.34F + 0.22F * waveWag) * gestureWeight;
+                            leftArmYawDelta += 0.10F * gestureWeight;
+                        } else {
+                            // Both hands hold real items: polite restrained greeting lift + friendly nod.
+                            rightArmPitchDelta += -0.26F * gestureWeight;
+                            rightArmRollDelta += 0.10F * gestureWeight;
+                            headPitchDelta += deg(6.0F) * gestureWeight;
+                        }
+                    } else {
+                        // In combat / attack swing: keep wave purely to a subtle head accent.
+                        headPitchDelta += deg(4.0F) * gestureWeight;
+                    }
+                }
+                case AriaCompanionEntity.GESTURE_LOOK_TARGET -> {
+                    headRollDelta += deg(5.5F) * gestureWeight;
+                    bodyPitchDelta += deg(3.5F) * gestureWeight;
+                    if (!attacking && !busyInCombat) {
+                        if (!input.hasMainHandItem()) {
+                            rightArmPitchDelta += -0.22F * gestureWeight;
+                            rightArmRollDelta += 0.08F * gestureWeight;
+                        } else if (!input.hasOffhandItem()) {
+                            leftArmPitchDelta += -0.22F * gestureWeight;
+                            leftArmRollDelta += -0.08F * gestureWeight;
+                        }
+                    }
+                }
+                case AriaCompanionEntity.GESTURE_ALERT_STANCE -> {
+                    alertStanceActive = gestureWeight > 0.01F;
+                    bodyPitchDelta += deg(5.0F) * gestureWeight;
+                    headPitchDelta += deg(-3.0F) * gestureWeight;
+                    if (!attacking) {
+                        float rScale = input.hasMainHandItem() ? 0.55F : 1.0F;
+                        float lScale = input.hasOffhandItem() ? 0.55F : 1.0F;
+                        rightArmPitchDelta += -0.32F * gestureWeight * rScale;
+                        leftArmPitchDelta += -0.26F * gestureWeight * lScale;
+                        rightArmRollDelta += 0.14F * gestureWeight;
+                        leftArmRollDelta += -0.14F * gestureWeight;
+                    }
+                }
+                default -> gestureWeight = 0.0F;
+            }
+        }
+
+        // 6. Gentle non-robotic idle look-around scan when standing still in IDLE/STAY.
+        boolean modeAllowsScan = safeMode == AriaCompanionMode.IDLE || safeMode == AriaCompanionMode.STAY;
+        boolean lowVelocity = safeLimbSwingAmount < 0.08F && safeSpeed < 0.03F;
+        boolean canIdleScan = modeAllowsScan
+                && lowVelocity
+                && !busyInCombat
+                && !input.dialogueFocused()
+                && !input.hasLookTarget()
+                && !input.clientThinking()
+                && gestureWeight <= 0.01F;
+        if (canIdleScan) {
+            float phaseOffset = (poseMemory.blinkSeed() & 0x3FF) * 0.017F;
+            float scanT = safeAge * 0.022F + phaseOffset;
+            // Incommensurate golden-ratio harmonics + deadzone shaping for organic glance-and-pause rhythm.
+            float rawScanYaw = 0.62F * Mth.sin(scanT) + 0.38F * Mth.sin(scanT * 1.6180339F + 1.3F);
+            float shapedYaw = Math.signum(rawScanYaw) * smoothstep(0.22F, 0.92F, Math.abs(rawScanYaw));
+
+            float rawScanPitch = 0.65F * Mth.sin(scanT * 0.73F + 2.1F) + 0.35F * Mth.cos(scanT * 1.37F);
+            float shapedPitch = Math.signum(rawScanPitch) * smoothstep(0.30F, 0.95F, Math.abs(rawScanPitch));
+
+            headYawDelta += deg(14.0F) * shapedYaw * idleWeight;
+            headPitchDelta += deg(5.5F) * shapedPitch * idleWeight;
+            headRollDelta += deg(2.2F) * shapedYaw * idleWeight;
+        }
+
+        // 7. Subtle mood nuance across all 7 canonical moods.
+        switch (normalizedMood) {
+            case AriaCompanionEntity.MOOD_CURIOUS -> {
+                headRollDelta += deg(6.5F);
+                headPitchDelta += deg(-2.5F);
+                bodyPitchDelta += deg(1.5F);
+            }
+            case AriaCompanionEntity.MOOD_HAPPY -> {
+                headPitchDelta += deg(-3.0F);
+                headRollDelta += deg(3.0F) * Mth.sin(safeAge * 0.11F);
+                headBobY += -0.05F * (0.5F + 0.5F * Mth.sin(safeAge * 0.11F)) * idleWeight;
+                if (!attacking) {
+                    rightArmRollDelta += 0.03F * idleWeight;
+                    leftArmRollDelta += -0.03F * idleWeight;
+                }
+            }
+            case AriaCompanionEntity.MOOD_WORRIED -> {
+                headPitchDelta += deg(5.5F);
+                headRollDelta += deg(-4.0F);
+                bodyPitchDelta += deg(3.0F);
+                if (!attacking) {
+                    rightArmPitchDelta += -0.08F * rightArmBreathScale;
+                    leftArmPitchDelta += -0.08F * leftArmBreathScale;
+                }
+            }
+            case AriaCompanionEntity.MOOD_ALERT -> {
+                headPitchDelta += deg(-2.0F);
+                bodyPitchDelta += deg(3.5F);
+                if (!attacking) {
+                    rightArmPitchDelta += -0.14F * rightArmBreathScale;
+                    leftArmPitchDelta += -0.10F * leftArmBreathScale;
+                    rightArmRollDelta += 0.06F;
+                    leftArmRollDelta += -0.06F;
+                }
+            }
+            case AriaCompanionEntity.MOOD_SURPRISED -> {
+                headPitchDelta += deg(-5.5F);
+                bodyPitchDelta += deg(-2.5F);
+                if (!attacking) {
+                    rightArmRollDelta += 0.08F;
+                    leftArmRollDelta += -0.08F;
+                }
+            }
+            case AriaCompanionEntity.MOOD_FOCUSED -> {
+                bodyPitchDelta += deg(2.5F);
+                headPitchDelta += deg(2.0F);
+            }
+            default -> {
+                // MOOD_CALM: neutral baseline.
+            }
+        }
+
+        // 7b. Combat-busy cautious guard stance even when mood remains calm (avoids double-stacking
+        // with MOOD_ALERT, MOOD_WORRIED, or an active GESTURE_ALERT_STANCE).
+        if (busyInCombat
+                && !alertStanceActive
+                && !AriaCompanionEntity.MOOD_ALERT.equals(normalizedMood)
+                && !AriaCompanionEntity.MOOD_WORRIED.equals(normalizedMood)) {
+            bodyPitchDelta += deg(3.5F);
+            headPitchDelta += deg(-1.5F);
+            if (!attacking) {
+                rightArmPitchDelta += -0.14F * rightArmBreathScale;
+                leftArmPitchDelta += -0.10F * leftArmBreathScale;
+                rightArmRollDelta += 0.06F;
+                leftArmRollDelta += -0.06F;
+            }
+        }
+
+        // 8. Client-thinking gentle listening/head-tilt cue (suppressed in active combat).
+        if (input.clientThinking() && !busyInCombat) {
+            headRollDelta += deg(9.5F) + deg(2.0F) * Mth.sin(safeAge * 0.08F);
+            headPitchDelta += deg(-2.5F);
+        }
+
+        // 9. Deterministic non-destructive procedural blink timing ([3s, 6s] interval, ~0.14s duration).
+        float blinkAmount = evaluateBlinkAmount(safeAge, poseMemory.blinkSeed());
+
+        // 10. Final NaN/Infinity sanitization and strict rotation/offset bounds.
+        return new PoseDelta(
+                sanitizeAndClamp(smoothedHeadYawRad, -deg(MAX_SMOOTHED_HEAD_YAW_DEG), deg(MAX_SMOOTHED_HEAD_YAW_DEG)),
+                sanitizeAndClamp(
+                        smoothedHeadPitchRad, deg(MIN_SMOOTHED_HEAD_PITCH_DEG), deg(MAX_SMOOTHED_HEAD_PITCH_DEG)),
+                sanitizeAndClamp(headYawDelta, -MAX_HEAD_YAW_DELTA_RAD, MAX_HEAD_YAW_DELTA_RAD),
+                sanitizeAndClamp(headPitchDelta, -MAX_HEAD_PITCH_DELTA_RAD, MAX_HEAD_PITCH_DELTA_RAD),
+                sanitizeAndClamp(headRollDelta, -MAX_HEAD_ROLL_DELTA_RAD, MAX_HEAD_ROLL_DELTA_RAD),
+                sanitizeAndClamp(headBobY, -MAX_VERTICAL_BOB, MAX_VERTICAL_BOB),
+                sanitizeAndClamp(bodyPitchDelta, -MAX_BODY_PITCH_DELTA_RAD, MAX_BODY_PITCH_DELTA_RAD),
+                sanitizeAndClamp(bodyYawDelta, -MAX_BODY_YAW_DELTA_RAD, MAX_BODY_YAW_DELTA_RAD),
+                sanitizeAndClamp(bodyRollDelta, -MAX_BODY_ROLL_DELTA_RAD, MAX_BODY_ROLL_DELTA_RAD),
+                sanitizeAndClamp(rightArmPitchDelta, MIN_ARM_PITCH_DELTA_RAD, MAX_ARM_PITCH_DELTA_RAD),
+                sanitizeAndClamp(rightArmYawDelta, -MAX_ARM_YAW_DELTA_RAD, MAX_ARM_YAW_DELTA_RAD),
+                sanitizeAndClamp(rightArmRollDelta, -MAX_ARM_ROLL_DELTA_RAD, MAX_ARM_ROLL_DELTA_RAD),
+                sanitizeAndClamp(leftArmPitchDelta, MIN_ARM_PITCH_DELTA_RAD, MAX_ARM_PITCH_DELTA_RAD),
+                sanitizeAndClamp(leftArmYawDelta, -MAX_ARM_YAW_DELTA_RAD, MAX_ARM_YAW_DELTA_RAD),
+                sanitizeAndClamp(leftArmRollDelta, -MAX_ARM_ROLL_DELTA_RAD, MAX_ARM_ROLL_DELTA_RAD),
+                sanitizeAndClamp(armBobY, -MAX_VERTICAL_BOB, MAX_VERTICAL_BOB),
+                sanitizeAndClamp(hairPitchDelta, -MAX_HAIR_PITCH_DELTA_RAD, MAX_HAIR_PITCH_DELTA_RAD),
+                sanitizeAndClamp(hairRollDelta, -MAX_HAIR_ROLL_DELTA_RAD, MAX_HAIR_ROLL_DELTA_RAD),
+                sanitizeAndClamp(backpackPitchDelta, -MAX_BACKPACK_PITCH_DELTA_RAD, MAX_BACKPACK_PITCH_DELTA_RAD),
+                sanitizeAndClamp(backpackRollDelta, -MAX_BACKPACK_ROLL_DELTA_RAD, MAX_BACKPACK_ROLL_DELTA_RAD),
+                sanitizeAndClamp(gestureWeight, 0.0F, 1.0F),
+                sanitizeAndClamp(blinkAmount, 0.0F, 1.0F),
+                sanitizeAndClamp(idleWeight, 0.0F, 1.0F),
+                waveRightArmActive,
+                waveLeftArmActive);
+    }
+
+    /**
+     * Exponential {@code partialTick}-safe angular smoothing in degrees along the shortest wrapped
+     * arc. Identical frames ({@code dtTicks == 0}) are strictly idempotent.
+     */
+    public static float smoothHeadAngleDeg(
+            float currentDeg, float targetDeg, float dtTicks, float responseRate) {
+        float safeCurrent = sanitizeFinite(currentDeg);
+        float safeTarget = sanitizeFinite(targetDeg);
+        float safeDt = sanitizeFinite(dtTicks);
+        float safeRate = Math.max(0.0F, sanitizeFinite(responseRate));
+        if (safeDt <= 0.0F || safeRate <= 0.0F) {
+            return safeCurrent;
+        }
+        float alpha = 1.0F - (float) Math.exp(-Math.min(safeDt, 40.0F) * safeRate);
+        alpha = Mth.clamp(alpha, 0.0F, 1.0F);
+        float shortestDelta = Mth.wrapDegrees(safeTarget - safeCurrent);
+        return safeCurrent + shortestDelta * alpha;
+    }
+
+    /**
+     * Smooth ease-in/ease-out gesture envelope over normalized progress {@code [0, 1]}. Returns
+     * {@code 0.0F} at or outside {@code [0, 1]} and peaks cleanly at {@code 1.0F} across the middle.
+     */
+    public static float gestureEnvelope(float progress, float easeInFraction, float easeOutFraction) {
+        float u = sanitizeFinite(progress);
+        if (u <= 0.0F || u >= 1.0F) {
+            return 0.0F;
+        }
+        float inFrac = Mth.clamp(sanitizeFinite(easeInFraction), 0.01F, 0.49F);
+        float outFrac = Mth.clamp(sanitizeFinite(easeOutFraction), 0.01F, 0.49F);
+        if (u < inFrac) {
+            return smootherstep(0.0F, inFrac, u);
+        }
+        if (u > 1.0F - outFrac) {
+            return 1.0F - smootherstep(1.0F - outFrac, 1.0F, u);
+        }
+        return 1.0F;
+    }
+
+    /**
+     * Deterministic O(1) procedural blink curve returning {@code blinkAmount in [0, 1]} with every
+     * inter-blink interval guaranteed inside {@code [60, 120]} ticks ({@code 3.0s–6.0s}) and blink
+     * duration {@code 2.8} ticks ({@code ~0.14s}).
+     */
+    public static float evaluateBlinkAmount(float ageInTicks, int entitySeed) {
+        float safeAge = sanitizeFinite(ageInTicks);
+        long windowIndex = (long) Math.floor(safeAge / (double) BLINK_WINDOW_TICKS);
+        double blinkStart = blinkStartTickForWindow(windowIndex, entitySeed);
+        double elapsed = safeAge - blinkStart;
+        if (elapsed <= 0.0D || elapsed >= BLINK_DURATION_TICKS) {
+            return 0.0F;
+        }
+        float localT = (float) (elapsed / BLINK_DURATION_TICKS);
+        // Fast natural close ([0, 0.4]) followed by gentler eyelid open ([0.4, 1.0]).
+        if (localT < 0.4F) {
+            return smootherstep(0.0F, 0.4F, localT);
+        }
+        return 1.0F - smootherstep(0.4F, 1.0F, localT);
+    }
+
+    /**
+     * Returns the deterministic blink start tick inside a given {@link #BLINK_WINDOW_TICKS} window.
+     */
+    public static double blinkStartTickForWindow(long windowIndex, int entitySeed) {
+        float jitter01 = deterministicWindowHash01(windowIndex, entitySeed);
+        return windowIndex * (double) BLINK_WINDOW_TICKS
+                + BLINK_WINDOW_BASE_OFFSET_TICKS
+                + jitter01 * BLINK_WINDOW_JITTER_SPAN_TICKS;
+    }
+
+    private static float deterministicWindowHash01(long windowIndex, int entitySeed) {
+        long h = windowIndex * 0x9E3779B97F4A7C15L ^ (entitySeed * 0xBF58476D1CE4E5B9L);
+        h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L;
+        h = (h ^ (h >>> 27)) * 0x94D049BB133111EBL;
+        h = h ^ (h >>> 31);
+        int bits24 = (int) (h & 0xFFFFFFL);
+        return bits24 / (float) 0x1000000;
+    }
+
+    public static float smoothstep(float edge0, float edge1, float x) {
+        float safeX = sanitizeFinite(x);
+        if (edge1 <= edge0) {
+            return safeX >= edge1 ? 1.0F : 0.0F;
+        }
+        float t = Mth.clamp((safeX - edge0) / (edge1 - edge0), 0.0F, 1.0F);
+        return t * t * (3.0F - 2.0F * t);
+    }
+
+    private static float smootherstep(float edge0, float edge1, float x) {
+        float safeX = sanitizeFinite(x);
+        if (edge1 <= edge0) {
+            return safeX >= edge1 ? 1.0F : 0.0F;
+        }
+        float t = Mth.clamp((safeX - edge0) / (edge1 - edge0), 0.0F, 1.0F);
+        return t * t * t * (t * (t * 6.0F - 15.0F) + 10.0F);
+    }
+
+    public static float sanitizeFinite(float value) {
+        return Float.isFinite(value) ? value : 0.0F;
+    }
+
+    private static float sanitizeAndClamp(float value, float min, float max) {
+        return Mth.clamp(sanitizeFinite(value), min, max);
+    }
+
+    private static float deg(float degrees) {
+        return degrees * Mth.DEG_TO_RAD;
+    }
+}

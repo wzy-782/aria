@@ -91,6 +91,7 @@ public final class McRegistrationHooks {
             return;
         }
         AriaEntities.register(modEventBus);
+        AriaSounds.register(modEventBus);
         AriaBridgeService service = getOrCreateBridgeService();
         GameEventCapture capture = new GameEventCapture(service);
         capture.setInventoryAwarenessPort(getOrCreateInventoryService());
