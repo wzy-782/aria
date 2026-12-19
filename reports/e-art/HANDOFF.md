@@ -5,7 +5,7 @@
 - **执行批次**: Aria E-Art — 角色美术可行性与单角色样件（首轮交付 Ember 完整可预览样件，Aria 与 Lyra 交付背影轮廓与色板规划）
 - **参考仓库基线**: `30363f3fce92d64a106391eed2f660282293e095`（`2026-12-16 08:08:32 +0000`，`feat(java): complete J3 modpack data, inventory awareness, visibility and Phase 0 fixes`），以只读 `git archive` 独立检出至本会话 `scratch/repo/`（**未进入 `output/`**）
 - **核对后的技术约束**: Minecraft `1.21.1` / NeoForge `21.1.268`（`mod/gradle.properties`），纯 Java 发布，无 GeckoLib 等第三方动画依赖；基线实体碰撞箱 `sized(0.6F, 1.8F)` / `eyeHeight(1.62F)`，基线渲染器为 `HumanoidMobRenderer` + `ModelLayers.PLAYER_SLIM`；不假设 J3.1 已合并
-- **输入来源与只读边界**: 独立根目录 `/home/wangziyi_google_com/E-Art/`；对话附带 `input.zip` 解包并设为只读（`chmod 444/555`）存于 `input/`（`Aria-Module-01-Characters.md`、`Aria-Module-02-First-Meeting.md`、`Aria-Module-06-Art-and-Interaction.md`）；历史概念图 `scratch/repo/narrative-swarm/Aria-Trio.png` 仅用于只读比对，未复制像素、未带入 `output/`
+- **输入来源与只读边界**: 在独立美术工作区，将原始 `input.zip` 解包并设为只读（`chmod 444/555`）存于 `input/`（`Aria-Module-01-Characters.md`、`Aria-Module-02-First-Meeting.md`、`Aria-Module-06-Art-and-Interaction.md`）；历史概念图 [Aria-Trio.png](../../narrative/art/Aria-Trio.png) 仅用于只读比对，未复制像素、未带入 `output/`
 - **会话 A 隔离验证**: 全程未写入、切换、重置或污染 `/home/wangziyi_google_com/aria`、共享 `STATUS.md`、Mod 构建文件或任何真实游戏实例
 
 ---

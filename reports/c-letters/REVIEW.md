@@ -1,11 +1,13 @@
 # Aria C · Aria 与 Lyra 私人通信第二批（`C-Letters`）审查与验收总结（`REVIEW.md`）
 
+> 历史评审记录。文中的分工、旧路径和行号指当时的版本，不是现行写作要求。请以[现行设定](../../narrative/README.md)为准。
+
 - **审查批次**：`Aria C · Aria 与 Lyra 私人通信第二批`（`c-narrative/private-letters`）
 - **仓库基线**：`wzy-782/aria` commit `23b7233785b08634a4c9d08700b73827f14efa40`（独立副本 `/home/wangziyi_google_com/C-Narrative/repo`，已验证 `reports/c-narrative/` 与主工作区 `/home/wangziyi_google_com/aria` 零改动、零推进至远端）
-- **参与角色**：`coordinator`（主编协调与集成校验）、`aria`（Aria 私人来信作者，独占 [`aria/aria_letters.md`](aria/aria_letters.md)）、`lyra`（Lyra 私人来信作者，独占 [`lyra/lyra_letters.md`](lyra/lyra_letters.md)）、`editor`（独立只读审稿与盲读，独占 [`checks/`](checks/wave2_editor_review.md)）
+- **参与角色**：`coordinator`（主编协调与集成校验）、`aria`（Aria 私人来信作者，独占 [`aria/aria_letters.md`](../../narrative/correspondence/aria_letters.md)）、`lyra`（Lyra 私人来信作者，独占 [`lyra/lyra_letters.md`](../../narrative/correspondence/lyra_letters.md)）、`editor`（独立只读审稿与盲读，独占 [`checks/`](checks/wave2_editor_review.md)）
 - **关键边界声明**：
   1. 本批所有人工/AI 审稿、匿名短评盲读与离线脚本校验，**不替代真人玩家体验或用户研究，亦不证明 Minecraft 1.21.1 NeoForge 游戏内收发器、文书柜 UI 或存档投递系统已实现**。
-  2. 原批 [`../c-narrative/v2-index.json`](../c-narrative/v2-index.json) 保持零改动；所有新增 6 条仅收于 [`v2-index.additions.json`](v2-index.additions.json)，由可复跑双根校验脚本 [`validate_letters.py`](validate_letters.py) 合并检查。
+  2. 原批 [`v2-index.json`](../../narrative/v2-index.json) 保持零改动；所有新增 6 条仅收于 [`v2-index.additions.json`](../../narrative/v2-index.additions.json)，由可复跑双根校验脚本 [`validate_letters.py`](validate_letters.py) 合并检查。
 
 ---
 
@@ -39,12 +41,12 @@
 
 | 条目 ID | 所属文件与锚点 | 受众 | `### 可直读正文` 汉字数（非空白） | 可选短评字数（去引号，5–20 档） | `requires_received` | 核心检查结论 |
 |---|---|---|---|---|---|---|
-| `v2.aria.01` | [`aria/aria_letters.md#v2-aria-01`](aria/aria_letters.md#L9) | `aria` | **258**（283） | **16** | `[]` | 市井柴粉账与棕耳老狗；舍留钱修窝 |
-| `v2.aria.02` | [`aria/aria_letters.md#v2-aria-02`](aria/aria_letters.md#L71) | `aria` | **261**（290） | **16** | `["v2.aria.01"]` | 88 铜子工料明细与冬柴押金；绕弯照顾人情 |
-| `v2.aria.03` | [`aria/aria_letters.md#v2-aria-03`](aria/aria_letters.md#L134) | `aria` | **253**（276） | **16** | `["v2.aria.02"]` | 封河对半抵账与改换店招；诚实未知能否回街 |
-| `v2.lyra.01` | [`lyra/lyra_letters.md#v2-lyra-01`](lyra/lyra_letters.md#L9) | `lyra` | **267**（294） | **15** | `[]` | 逾期两本孤本小说、14 枚记账与第 47 页李子皮 |
-| `v2.lyra.02` | [`lyra/lyra_letters.md#v2-lyra-02`](lyra/lyra_letters.md#L70) | `lyra` | **301**（329） | **17** | `["v2.lyra.01"]` | 柠檬糖水味黄铜圆片送错局与两副老花镜乌龙 |
-| `v2.lyra.03` | [`lyra/lyra_letters.md#v2-lyra-03`](lyra/lyra_letters.md#L132) | `lyra` | **296**（325） | **17** | `["v2.lyra.02"]` | 问明运费改 80 押金扣 66 余 14，铜片垫瘸腿木架 |
+| `v2.aria.01` | [`v2-aria-01`](../../narrative/correspondence/aria_letters.md#v2-aria-01) | `aria` | **258**（283） | **16** | `[]` | 市井柴粉账与棕耳老狗；舍留钱修窝 |
+| `v2.aria.02` | [`v2-aria-02`](../../narrative/correspondence/aria_letters.md#v2-aria-02) | `aria` | **261**（290） | **16** | `["v2.aria.01"]` | 88 铜子工料明细与冬柴押金；绕弯照顾人情 |
+| `v2.aria.03` | [`v2-aria-03`](../../narrative/correspondence/aria_letters.md#v2-aria-03) | `aria` | **253**（276） | **16** | `["v2.aria.02"]` | 封河对半抵账与改换店招；诚实未知能否回街 |
+| `v2.lyra.01` | [`v2-lyra-01`](../../narrative/correspondence/lyra_letters.md#v2-lyra-01) | `lyra` | **267**（294） | **15** | `[]` | 逾期两本孤本小说、14 枚记账与第 47 页李子皮 |
+| `v2.lyra.02` | [`v2-lyra-02`](../../narrative/correspondence/lyra_letters.md#v2-lyra-02) | `lyra` | **301**（329） | **17** | `["v2.lyra.01"]` | 柠檬糖水味黄铜圆片送错局与两副老花镜乌龙 |
+| `v2.lyra.03` | [`v2-lyra-03`](../../narrative/correspondence/lyra_letters.md#v2-lyra-03) | `lyra` | **296**（325） | **17** | `["v2.lyra.02"]` | 问明运费改 80 押金扣 66 余 14，铜片垫瘸腿木架 |
 
 ### 专项边界与跨情境复核结论
 1. **隔封声线辨识度**：
@@ -59,7 +61,7 @@
 
 ## 三、17 条合并索引校验与分存档可见矩阵
 
-`validate_letters.py --strict-inputs` 在不修改 [`../c-narrative/v2-index.json`](../c-narrative/v2-index.json) 及既有相对路径的前提下，分别从 `reports/c-narrative/` 与 `reports/c-letters/` 双根目录解析 11 + 6 = **17** 条材料并校验通过（67 条次 `source_sections` 引用与 `input/Aria-Module-00..06.md` 标题 100% 匹配，且 [`/home/wangziyi_google_com/C-Narrative/scratch/test_validate_letters.py`](/home/wangziyi_google_com/C-Narrative/scratch/test_validate_letters.py) 7 项正反测试全部通过）：
+`validate_letters.py --strict-inputs` 在不修改 [`v2-index.json`](../../narrative/v2-index.json) 及既有相对路径的前提下，分别从 `reports/c-narrative/` 与 `reports/c-letters/` 双根目录解析 11 + 6 = **17** 条材料并校验通过（67 条次 `source_sections` 引用与 `input/Aria-Module-00..06.md` 标题 100% 匹配，且 当时的外部测试脚本 `test_validate_letters.py` 7 项正反测试全部通过）：
 
 | 单旅伴存档 | 可见公共条目（8 条） | 可见私人条目（3 条） | 总计（11 条） | 隔离确认 |
 |---|---|---|---|---|
