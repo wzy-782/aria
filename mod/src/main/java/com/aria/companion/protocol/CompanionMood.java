@@ -1,6 +1,7 @@
 package com.aria.companion.protocol;
 
 import java.util.Locale;
+import java.util.Optional;
 
 /**
  * Structured companion mood cue shared between the dialogue brain, runtime state,
@@ -32,18 +33,26 @@ public enum CompanionMood {
     }
 
     /**
+     * Parses a wire/model mood identifier safely, returning {@link Optional#empty()} when null, blank, or unknown.
+     */
+    public static Optional<CompanionMood> tryFromId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Optional.empty();
+        }
+        String trimmed = raw.trim();
+        String normalized = trimmed.toLowerCase(Locale.ROOT).replace('-', '_');
+        for (CompanionMood mood : values()) {
+            if (mood.id.equals(normalized) || mood.displayNameZh.equals(trimmed)) {
+                return Optional.of(mood);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
      * Parses a wire/model mood identifier safely, defaulting to {@link #CALM} for null, blank, or unknown values.
      */
     public static CompanionMood fromId(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return CALM;
-        }
-        String normalized = raw.trim().toLowerCase(Locale.ROOT).replace('-', '_');
-        for (CompanionMood mood : values()) {
-            if (mood.id.equals(normalized) || mood.displayNameZh.equals(raw.trim())) {
-                return mood;
-            }
-        }
-        return CALM;
+        return tryFromId(raw).orElse(CALM);
     }
 }

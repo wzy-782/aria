@@ -2,7 +2,10 @@ package com.aria.companion.protocol;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -57,6 +60,19 @@ class Wave3DialogueContractsTest {
         assertEquals(CompanionMood.CALM, CompanionMood.fromId("   "));
         assertEquals(CompanionMood.CALM, CompanionMood.fromId("furious"));
         assertEquals(CompanionMood.CALM, CompanionMood.fromId("愤怒"));
+
+        // tryFromId distinguishes explicit recognized moods (including calm) from null/blank/unknown
+        for (CompanionMood mood : CompanionMood.values()) {
+            assertEquals(Optional.of(mood), CompanionMood.tryFromId(mood.id()));
+            assertEquals(Optional.of(mood), CompanionMood.tryFromId("  " + mood.id().toUpperCase() + "  "));
+            assertEquals(Optional.of(mood), CompanionMood.tryFromId(" " + mood.displayNameZh() + " "));
+        }
+        assertEquals(Optional.empty(), CompanionMood.tryFromId(null));
+        assertEquals(Optional.empty(), CompanionMood.tryFromId(""));
+        assertEquals(Optional.empty(), CompanionMood.tryFromId("   "));
+        assertEquals(Optional.empty(), CompanionMood.tryFromId("\u3000"));
+        assertEquals(Optional.empty(), CompanionMood.tryFromId("furious"));
+        assertEquals(Optional.empty(), CompanionMood.tryFromId("愤怒"));
     }
 
     @Test
@@ -193,6 +209,29 @@ class Wave3DialogueContractsTest {
         assertEquals(0.0d, infPos.targetPosY());
         assertEquals(0.0d, infPos.targetPosZ());
 
+        // withTargetId sanitizes/lowercases/bounds targetId and preserves all other fields
+        PendingCompanionObservation retargeted = positioned.withTargetId("§aCreate:Mechanical_Mixer\n");
+        assertEquals("create:mechanical_mixer", retargeted.targetId());
+        assertEquals(positioned.observationId(), retargeted.observationId());
+        assertEquals(positioned.category(), retargeted.category());
+        assertEquals(positioned.targetDisplayName(), retargeted.targetDisplayName());
+        assertEquals(positioned.relativeDirection(), retargeted.relativeDirection());
+        assertTrue(retargeted.hasTargetPos());
+        assertEquals(12.5d, retargeted.targetPosX());
+        assertEquals(70.0d, retargeted.targetPosY());
+        assertEquals(-34.25d, retargeted.targetPosZ());
+        assertEquals(positioned.factSummary(), retargeted.factSummary());
+        assertEquals(positioned.systemNoticeText(), retargeted.systemNoticeText());
+        assertEquals(positioned.mood(), retargeted.mood());
+        assertEquals(positioned.createdAtMs(), retargeted.createdAtMs());
+        assertEquals(positioned.expiresAtMs(), retargeted.expiresAtMs());
+
+        PendingCompanionObservation longTarget = positioned.withTargetId("Mod:" + "X".repeat(200));
+        assertEquals(160, longTarget.targetId().length());
+        assertEquals(longTarget.targetId().toLowerCase(), longTarget.targetId());
+        assertEquals("", positioned.withTargetId(null).targetId());
+        assertEquals("", positioned.withTargetId("   ").targetId());
+
         // expiresAtMs < createdAtMs clamps to createdAtMs; negative createdAtMs clamps to 0
         PendingCompanionObservation clamped = new PendingCompanionObservation(
                 "obs-2", "cat", "id", "name", "left", 1.0, 2.0, 3.0, false,
@@ -315,6 +354,130 @@ class Wave3DialogueContractsTest {
         assertEquals(overMax.eventCategory(), updated.eventCategory());
         assertEquals(overMax.playerHealthRatio(), updated.playerHealthRatio());
         assertEquals(List.of("新提示二", "新提示三", "新提示四", "新提示五"), updated.recentNotices());
+
+        // 11-arg constructor defaults local-only target metadata to empty / no position
+        assertEquals("", overMax.targetId());
+        assertFalse(overMax.hasTargetPos());
+        assertEquals(0.0d, overMax.targetPosX());
+        assertEquals(0.0d, overMax.targetPosY());
+        assertEquals(0.0d, overMax.targetPosZ());
+
+        // 16-arg constructor sanitizes targetId and preserves finite coords when hasTargetPos=true
+        AmbientReactionRequest with16 = new AmbientReactionRequest(
+                SESSION,
+                "aria",
+                CompanionMood.CURIOUS,
+                "Unfamiliar_Block",
+                "发现陌生祭坛",
+                "符文祭坛",
+                "左前方",
+                "minecraft:overworld",
+                "day",
+                0.75d,
+                Arrays.asList("n1", "n2", null, "n3", "", "   ", "n4", "\u3000", "§a", "n5", null, "", "   ", "\u3000", "§a"),
+                "§bMystic:Rune_Altar\t",
+                123.5d,
+                64.25d,
+                -456.75d,
+                true);
+        assertEquals("mystic:rune_altar", with16.targetId());
+        assertTrue(with16.hasTargetPos());
+        assertEquals(123.5d, with16.targetPosX());
+        assertEquals(64.25d, with16.targetPosY());
+        assertEquals(-456.75d, with16.targetPosZ());
+        // Blanks (null, "", "   ", "\u3000", "§a") must be filtered BEFORE slicing the last 4
+        assertEquals(List.of("n2", "n3", "n4", "n5"), with16.recentNotices());
+
+        // All-blank notices collapse to empty immutable list
+        AmbientReactionRequest allBlankNotices = with16.withRecentNotices(
+                Arrays.asList(null, "", "   ", "\u3000", "§a", "§c§l"));
+        assertTrue(allBlankNotices.recentNotices().isEmpty());
+        // withRecentNotices preserves targetId and targetPos*
+        assertEquals("mystic:rune_altar", allBlankNotices.targetId());
+        assertTrue(allBlankNotices.hasTargetPos());
+        assertEquals(123.5d, allBlankNotices.targetPosX());
+        assertEquals(64.25d, allBlankNotices.targetPosY());
+        assertEquals(-456.75d, allBlankNotices.targetPosZ());
+
+        // 16-arg with hasTargetPos=false zeroes coordinates while keeping targetId
+        AmbientReactionRequest noPosFlag = new AmbientReactionRequest(
+                SESSION, "aria", CompanionMood.CALM, "cat", "fact", "name", "front",
+                "minecraft:overworld", "day", 0.5d, List.of(),
+                "Mod:" + "Z".repeat(200), 10.0d, 20.0d, 30.0d, false);
+        assertEquals(160, noPosFlag.targetId().length());
+        assertEquals(noPosFlag.targetId().toLowerCase(), noPosFlag.targetId());
+        assertFalse(noPosFlag.hasTargetPos());
+        assertEquals(0.0d, noPosFlag.targetPosX());
+        assertEquals(0.0d, noPosFlag.targetPosY());
+        assertEquals(0.0d, noPosFlag.targetPosZ());
+
+        // withTarget attaches local-only metadata and preserves existing fields
+        AmbientReactionRequest targeted = overMax.withTarget("Create:Brass_Funnel", -12.5d, 80.0d, 99.75d);
+        assertEquals("create:brass_funnel", targeted.targetId());
+        assertTrue(targeted.hasTargetPos());
+        assertEquals(-12.5d, targeted.targetPosX());
+        assertEquals(80.0d, targeted.targetPosY());
+        assertEquals(99.75d, targeted.targetPosZ());
+        assertEquals(overMax.recentNotices(), targeted.recentNotices());
+        assertEquals(overMax.companionId(), targeted.companionId());
+
+        // Non-finite X/Y/Z coordinates clear hasTargetPos and zero all coordinates while keeping targetId
+        for (AmbientReactionRequest badCoords : List.of(
+                overMax.withTarget("create:basin", Double.NaN, 64.0d, 1.0d),
+                overMax.withTarget("create:basin", 1.0d, Double.POSITIVE_INFINITY, 1.0d),
+                overMax.withTarget("create:basin", 1.0d, 64.0d, Double.NEGATIVE_INFINITY))) {
+            assertEquals("create:basin", badCoords.targetId());
+            assertFalse(badCoords.hasTargetPos());
+            assertEquals(0.0d, badCoords.targetPosX());
+            assertEquals(0.0d, badCoords.targetPosY());
+            assertEquals(0.0d, badCoords.targetPosZ());
+        }
+    }
+
+    @Test
+    void truncationGuardsStripTrailingLoneHighSurrogatesAcrossProtocolModels() {
+        String emoji = "\uD83D\uDE00"; // 2 UTF-16 code units
+
+        // ConversationHistoryEntry: speaker (48), text (1000), narration (80)
+        String splitSpeaker = "s".repeat(ConversationHistoryEntry.MAX_SPEAKER_CHARS - 1) + emoji;
+        String splitText = "t".repeat(ConversationHistoryEntry.MAX_TEXT_CHARS - 1) + emoji;
+        String splitNarration = "n".repeat(ConversationHistoryEntry.MAX_NARRATION_CHARS - 1) + emoji;
+        ConversationHistoryEntry entry = ConversationHistoryEntry.assistant(splitSpeaker, splitText, splitNarration, 1L);
+        assertEquals(ConversationHistoryEntry.MAX_SPEAKER_CHARS - 1, entry.speaker().length());
+        assertFalse(Character.isHighSurrogate(entry.speaker().charAt(entry.speaker().length() - 1)));
+        assertEquals(ConversationHistoryEntry.MAX_TEXT_CHARS - 1, entry.text().length());
+        assertFalse(Character.isHighSurrogate(entry.text().charAt(entry.text().length() - 1)));
+        assertNotNull(entry.narration());
+        assertEquals(ConversationHistoryEntry.MAX_NARRATION_CHARS - 1, entry.narration().length());
+        assertFalse(Character.isHighSurrogate(entry.narration().charAt(entry.narration().length() - 1)));
+
+        // Space immediately before a split surrogate is also trimmed; intact pair fitting exactly is kept
+        String spaceBeforeSplit = "a".repeat(ConversationHistoryEntry.MAX_TEXT_CHARS - 2) + " " + emoji;
+        ConversationHistoryEntry trimmedEntry = ConversationHistoryEntry.user("p", spaceBeforeSplit, 2L);
+        assertEquals(ConversationHistoryEntry.MAX_TEXT_CHARS - 2, trimmedEntry.text().length());
+        assertFalse(trimmedEntry.text().endsWith(" "));
+
+        String exactFitText = "a".repeat(ConversationHistoryEntry.MAX_TEXT_CHARS - 2) + emoji;
+        ConversationHistoryEntry exactEntry = ConversationHistoryEntry.user("p", exactFitText, 3L);
+        assertEquals(ConversationHistoryEntry.MAX_TEXT_CHARS, exactEntry.text().length());
+        assertTrue(exactEntry.text().endsWith(emoji));
+
+        // AmbientReactionResult: systemNotice (72)
+        String splitNotice = "字".repeat(AmbientReactionResult.MAX_SYSTEM_NOTICE_CHARS - 1) + emoji;
+        AmbientReactionResult amb = AmbientReactionResult.ok(
+                splitNotice, CompanionMood.CALM, CompanionGesture.NONE, false, null);
+        assertEquals(AmbientReactionResult.MAX_SYSTEM_NOTICE_CHARS - 1, amb.systemNotice().length());
+        assertFalse(Character.isHighSurrogate(amb.systemNotice().charAt(amb.systemNotice().length() - 1)));
+
+        // InstalledModMetadata: sanitizeInline & sanitizeToken
+        String splitInline = InstalledModMetadata.sanitizeInline("abcde" + emoji, 6);
+        assertEquals("abcde", splitInline);
+        String splitInlineAfterSpace = InstalledModMetadata.sanitizeInline("abcd " + emoji, 6);
+        assertEquals("abcd", splitInlineAfterSpace);
+        String intactInline = InstalledModMetadata.sanitizeInline("abcd" + emoji, 6);
+        assertEquals("abcd" + emoji, intactInline);
+        assertEquals("abcde", InstalledModMetadata.sanitizeToken("abcde" + emoji, 6));
+        assertEquals("", InstalledModMetadata.sanitizeInline(emoji, 1));
     }
 
     @Test
@@ -467,26 +630,39 @@ class Wave3DialogueContractsTest {
     }
 
     @Test
-    void protocolDtoAdditiveFieldsAndInterfaceDefaultMethodsRemainBackwardCompatible() {
-        // CompanionReplyResponse additive nullable fields
+    void protocolDtoAdditiveFieldsAndInterfaceDefaultMethodsRemainBackwardCompatible() throws Exception {
+        // CompanionReplyResponse additive nullable fields + transient moodExplicit (default false)
+        Field moodExplicitField = AriaProtocolModels.CompanionReplyResponse.class.getField("moodExplicit");
+        assertTrue(Modifier.isTransient(moodExplicitField.getModifiers()), "moodExplicit must be transient");
+
         AriaProtocolModels.CompanionReplyResponse fresh = new AriaProtocolModels.CompanionReplyResponse();
         assertNull(fresh.narration);
         assertNull(fresh.mood);
         assertNull(fresh.gesture);
+        assertFalse(fresh.moodExplicit);
 
         fresh.narration = "她轻轻点了点头";
         fresh.mood = CompanionMood.HAPPY.id();
+        fresh.moodExplicit = true;
         fresh.gesture = CompanionGesture.NOD.id();
         String json = ProtocolConstants.GSON.toJson(fresh);
         assertTrue(json.contains("\"narration\""));
         assertTrue(json.contains("\"mood\":\"happy\""));
         assertTrue(json.contains("\"gesture\":\"nod\""));
+        assertFalse(json.contains("moodExplicit"), "transient moodExplicit must not be serialized");
+        assertFalse(json.contains("mood_explicit"), "transient moodExplicit must not be serialized");
 
         AriaProtocolModels.CompanionReplyResponse roundTripped =
                 ProtocolConstants.GSON.fromJson(json, AriaProtocolModels.CompanionReplyResponse.class);
         assertEquals("她轻轻点了点头", roundTripped.narration);
         assertEquals("happy", roundTripped.mood);
         assertEquals("nod", roundTripped.gesture);
+        assertFalse(roundTripped.moodExplicit, "transient moodExplicit must default to false after deserialization");
+
+        AriaProtocolModels.CompanionReplyResponse withWireMoodExplicit = ProtocolConstants.GSON.fromJson(
+                "{\"request_id\":\"r2\",\"status\":\"ok\",\"mood\":\"calm\",\"moodExplicit\":true}",
+                AriaProtocolModels.CompanionReplyResponse.class);
+        assertFalse(withWireMoodExplicit.moodExplicit, "Gson must ignore transient moodExplicit on wire");
 
         // Older wire payload without Wave 3 fields deserializes safely with nulls
         AriaProtocolModels.CompanionReplyResponse legacy = ProtocolConstants.GSON.fromJson(
@@ -581,6 +757,8 @@ class Wave3DialogueContractsTest {
         };
         assertDoesNotThrow(() -> uiStub.onAmbientObservation(null));
         assertDoesNotThrow(() -> uiStub.onMoodChanged(CompanionMood.CURIOUS, "test"));
+        assertDoesNotThrow(() -> runtimeStub.setUiCallback(uiStub));
+        assertDoesNotThrow(() -> runtimeStub.setUiCallback(null));
     }
 
     private static PerceivedObjectSnapshot validEntity(String registryId, String displayName) {

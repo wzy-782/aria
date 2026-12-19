@@ -290,7 +290,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
 
         JsonObject payload = CloudPromptAssembler.buildAmbientReactionPayload(config, request);
         byte[] requestBytes = ProtocolConstants.GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
-        if (requestBytes.length > MAX_REQUEST_BYTES) {
+        if (requestBytes.length > CloudPromptAssembler.AMBIENT_MAX_REQUEST_BYTES) {
             return CompletableFuture.completedFuture(AmbientReactionResult.error());
         }
 

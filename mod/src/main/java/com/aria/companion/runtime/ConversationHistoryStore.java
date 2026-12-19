@@ -2,7 +2,9 @@ package com.aria.companion.runtime;
 
 import com.aria.companion.protocol.AmbientReactionRequest;
 import com.aria.companion.protocol.ConversationHistoryEntry;
+import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.NativeTurnRequest;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.providers.SecretRedactor;
 import java.util.ArrayDeque;
@@ -13,11 +15,13 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Thread-safe, save/session-scoped bounded ring buffer storing recent conversation exchanges
- * and ambient notices keyed by {@link SessionContext} ({@code saveId + playerUuid + sessionId}).
+ * Thread-safe, save/session- and companion-scoped bounded ring buffer storing recent conversation
+ * exchanges and ambient notices keyed by {@link SessionCompanionKey}
+ * ({@code SessionContext + normalized companionId}).
  *
- * <p>Different saves and sessions never share history; {@link #clearExcept(SessionContext)}
- * strictly evicts all other sessions whenever the active session rotates or ends.
+ * <p>Different saves, sessions, and companions never share history;
+ * {@link #clearExcept(SessionContext)} strictly evicts all other sessions whenever the active
+ * session rotates or ends.
  */
 public final class ConversationHistoryStore {
     public static final int DEFAULT_MAX_ENTRIES = NativeTurnRequest.MAX_CONVERSATION_HISTORY_ENTRIES;
@@ -25,10 +29,17 @@ public final class ConversationHistoryStore {
 
     private static final String DEFAULT_USER_SPEAKER = "player";
 
+    record SessionCompanionKey(SessionContext session, String companionId) {
+        SessionCompanionKey {
+            Objects.requireNonNull(session, "session");
+            companionId = PlanningCompanionId.fromId(companionId).id();
+        }
+    }
+
     private final int maxEntries;
     private final int maxAmbientNotices;
     private final Object lock = new Object();
-    private final Map<SessionContext, SessionHistory> sessions = new HashMap<>();
+    private final Map<SessionCompanionKey, SessionHistory> sessions = new HashMap<>();
 
     public ConversationHistoryStore() {
         this(DEFAULT_MAX_ENTRIES, DEFAULT_MAX_AMBIENT_NOTICES);
@@ -58,8 +69,8 @@ public final class ConversationHistoryStore {
     }
 
     /**
-     * Records a completed user + assistant turn exchange into the session's bounded ring buffer.
-     * Blank or formatting-only inputs are safely skipped.
+     * Records a completed user + assistant turn exchange for the default companion ({@code aria}).
+     * Requires both entries to be non-blank and {@code maxEntries >= 2}.
      */
     public void recordExchange(
             SessionContext session,
@@ -68,31 +79,60 @@ public final class ConversationHistoryStore {
             String assistantDialogue,
             String narration,
             long timestampMs) {
-        if (session == null) {
+        recordExchange(
+                session,
+                PlanningCompanionId.ARIA.id(),
+                userMessage,
+                speaker,
+                assistantDialogue,
+                narration,
+                timestampMs);
+    }
+
+    /**
+     * Records a completed user + assistant turn exchange into the {@code (session, companionId)}
+     * bounded ring buffer. Both entries must be non-blank and {@code maxEntries >= 2} so unpaired
+     * turns are never stored.
+     */
+    public void recordExchange(
+            SessionContext session,
+            String companionId,
+            String userMessage,
+            String speaker,
+            String assistantDialogue,
+            String narration,
+            long timestampMs) {
+        if (session == null || maxEntries < 2) {
             return;
         }
         ConversationHistoryEntry userEntry = buildUserEntry(userMessage, timestampMs);
         ConversationHistoryEntry assistantEntry =
                 buildAssistantEntry(speaker, assistantDialogue, narration, timestampMs);
-        if (userEntry == null && assistantEntry == null) {
+        if (userEntry == null || assistantEntry == null) {
             return;
         }
+        SessionCompanionKey key = new SessionCompanionKey(session, companionId);
         synchronized (lock) {
-            SessionHistory history = sessions.computeIfAbsent(session, ignored -> new SessionHistory());
-            if (userEntry != null) {
-                history.appendEntry(userEntry, maxEntries);
-            }
-            if (assistantEntry != null) {
-                history.appendEntry(assistantEntry, maxEntries);
-            }
+            SessionHistory history = sessions.computeIfAbsent(key, ignored -> new SessionHistory());
+            history.appendEntry(userEntry, maxEntries);
+            history.appendEntry(assistantEntry, maxEntries);
         }
     }
 
     /**
-     * Records an accepted ambient companion notice into both the conversation ring buffer
-     * (as role {@code ambient}) and the bounded recent ambient notices ring buffer.
+     * Records an accepted ambient companion notice for the default companion ({@code aria}).
      */
     public void recordAmbient(SessionContext session, String speaker, String noticeText, long timestampMs) {
+        recordAmbient(session, PlanningCompanionId.ARIA.id(), speaker, noticeText, timestampMs);
+    }
+
+    /**
+     * Records an accepted ambient companion notice into both the {@code (session, companionId)}
+     * conversation ring buffer (as role {@code ambient}) and the bounded recent ambient notices
+     * ring buffer.
+     */
+    public void recordAmbient(
+            SessionContext session, String companionId, String speaker, String noticeText, long timestampMs) {
         if (session == null || noticeText == null || noticeText.isBlank()) {
             return;
         }
@@ -100,28 +140,40 @@ public final class ConversationHistoryStore {
         String redactedSpeaker = speaker == null ? "" : SecretRedactor.redact(speaker);
         ConversationHistoryEntry ambientEntry =
                 ConversationHistoryEntry.ambient(redactedSpeaker, redactedNotice, timestampMs);
-        if (ambientEntry.text().isEmpty()) {
+        if (ambientEntry.text().isBlank()) {
             return;
         }
-        String singleLineNotice = collapseSingleLine(ambientEntry.text());
+        String singleLineNotice = InstalledModMetadata.sanitizeInline(
+                ambientEntry.text(), ConversationHistoryEntry.MAX_TEXT_CHARS);
+        SessionCompanionKey key = new SessionCompanionKey(session, companionId);
         synchronized (lock) {
-            SessionHistory history = sessions.computeIfAbsent(session, ignored -> new SessionHistory());
+            SessionHistory history = sessions.computeIfAbsent(key, ignored -> new SessionHistory());
             history.appendEntry(ambientEntry, maxEntries);
-            if (!singleLineNotice.isEmpty()) {
+            if (!singleLineNotice.isBlank()) {
                 history.appendAmbientNotice(singleLineNotice, maxAmbientNotices);
             }
         }
     }
 
     /**
-     * Returns an immutable chronological snapshot (oldest first) of the session's conversation history.
+     * Returns an immutable chronological snapshot (oldest first) of the default companion's
+     * ({@code aria}) conversation history for {@code session}.
      */
     public List<ConversationHistoryEntry> snapshot(SessionContext session) {
+        return snapshot(session, PlanningCompanionId.ARIA.id());
+    }
+
+    /**
+     * Returns an immutable chronological snapshot (oldest first) of the {@code (session, companionId)}
+     * conversation history.
+     */
+    public List<ConversationHistoryEntry> snapshot(SessionContext session, String companionId) {
         if (session == null) {
             return List.of();
         }
+        SessionCompanionKey key = new SessionCompanionKey(session, companionId);
         synchronized (lock) {
-            SessionHistory history = sessions.get(session);
+            SessionHistory history = sessions.get(key);
             if (history == null || history.entries.isEmpty()) {
                 return List.of();
             }
@@ -130,14 +182,24 @@ public final class ConversationHistoryStore {
     }
 
     /**
-     * Returns up to {@code limit} most recent ambient notices for the session in chronological order.
+     * Returns up to {@code limit} most recent ambient notices for the default companion ({@code aria})
+     * in chronological order.
      */
     public List<String> recentAmbientNotices(SessionContext session, int limit) {
+        return recentAmbientNotices(session, PlanningCompanionId.ARIA.id(), limit);
+    }
+
+    /**
+     * Returns up to {@code limit} most recent ambient notices for {@code (session, companionId)}
+     * in chronological order.
+     */
+    public List<String> recentAmbientNotices(SessionContext session, String companionId, int limit) {
         if (session == null || limit <= 0) {
             return List.of();
         }
+        SessionCompanionKey key = new SessionCompanionKey(session, companionId);
         synchronized (lock) {
-            SessionHistory history = sessions.get(session);
+            SessionHistory history = sessions.get(key);
             if (history == null || history.ambientNotices.isEmpty()) {
                 return List.of();
             }
@@ -163,16 +225,7 @@ public final class ConversationHistoryStore {
                 sessions.clear();
                 return;
             }
-            sessions.keySet().removeIf(key -> !Objects.equals(key, keepSessionOrNull));
-        }
-    }
-
-    /**
-     * Clears all stored conversation histories and ambient notices across every session.
-     */
-    public void clearAll() {
-        synchronized (lock) {
-            sessions.clear();
+            sessions.keySet().removeIf(key -> !Objects.equals(key.session(), keepSessionOrNull));
         }
     }
 
@@ -198,27 +251,6 @@ public final class ConversationHistoryStore {
         return entry.text().isEmpty() ? null : entry;
     }
 
-    private static String collapseSingleLine(String text) {
-        if (text == null || text.isEmpty()) {
-            return "";
-        }
-        StringBuilder out = new StringBuilder(text.length());
-        boolean prevSpace = false;
-        for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if (Character.isWhitespace(ch) || ch < 0x20 || ch == 0x7F) {
-                if (!prevSpace && !out.isEmpty()) {
-                    out.append(' ');
-                    prevSpace = true;
-                }
-            } else {
-                out.append(ch);
-                prevSpace = false;
-            }
-        }
-        return out.toString().trim();
-    }
-
     private static final class SessionHistory {
         final ArrayDeque<ConversationHistoryEntry> entries = new ArrayDeque<>();
         final ArrayDeque<String> ambientNotices = new ArrayDeque<>();
@@ -228,6 +260,10 @@ public final class ConversationHistoryStore {
                 entries.removeFirst();
             }
             entries.addLast(entry);
+            while (!entries.isEmpty()
+                    && ConversationHistoryEntry.ROLE_ASSISTANT.equals(entries.peekFirst().role())) {
+                entries.removeFirst();
+            }
         }
 
         void appendAmbientNotice(String notice, int capacity) {

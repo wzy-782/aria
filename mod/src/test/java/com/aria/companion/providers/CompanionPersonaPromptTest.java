@@ -2,10 +2,12 @@ package com.aria.companion.providers;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.protocol.AmbientReactionRequest;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
 import com.aria.companion.protocol.CloudProviderConfig;
 import com.aria.companion.protocol.CloudProviderPreset;
+import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.InventoryAccountingRow;
@@ -56,8 +58,9 @@ import org.junit.jupiter.api.Test;
  */
 class CompanionPersonaPromptTest {
 
-    private static final int MAX_PERSONA_UTF8_BYTES = 1_600;
+    private static final int MAX_PERSONA_UTF8_BYTES = 2_200;
     private static final int MIN_PERSONA_UTF8_BYTES = 400;
+    private static final int MAX_AMBIENT_IDENTITY_UTF8_BYTES = 240;
 
     private static final SessionContext SESSION =
             new SessionContext("sess-persona-001", "save-persona-alpha", "11111111-2222-3333-4444-555555555555");
@@ -70,6 +73,15 @@ class CompanionPersonaPromptTest {
             PlanningCompanionId.EMBER, "艾姆柏",
             PlanningCompanionId.LYRA, "莉拉");
 
+    /**
+     * Terms forbidden on the Layer-1A selection screen (and kept out of concise ambient lines),
+     * but permitted in post-recruitment Layer-1B persona prompts (with "弟弟" scoped to Ember only).
+     */
+    private static final List<String> SELECTION_SCREEN_1A_ONLY_TERMS = List.of(
+            "测绘局",
+            "局里",
+            "弟弟");
+
     private static final List<String> LAYER3_AND_INSTITUTIONAL_BANNED_TERMS = List.of(
             "托马斯",
             "埃德温",
@@ -81,7 +93,8 @@ class CompanionPersonaPromptTest {
             "417",
             "检疫",
             "失联",
-            "弟弟",
+            "小六岁",
+            "学徒",
             "合伙",
             "毕业设计",
             "教授",
@@ -91,8 +104,9 @@ class CompanionPersonaPromptTest {
             "author_only",
             "save_observed",
             "地理测绘、远地勘察及特别事务总局",
-            "测绘局",
-            "局里",
+            "远地勘察",
+            "特别事务",
+            "总局",
             "父亲",
             "妹妹",
             "姐姐",
@@ -125,6 +139,9 @@ class CompanionPersonaPromptTest {
             "柯林",
             "老耿",
             "老巴伦",
+            "梅姨",
+            "维斯",
+            "记星官",
             "铁砧理事会",
             "提灯互助社",
             "Amber",
@@ -134,6 +151,57 @@ class CompanionPersonaPromptTest {
             "尖顶帽",
             "星图",
             "提灯",
+            "非学院派",
+            "商队",
+            "汛水",
+            "足迹先于墨水",
+            "双证方成定论",
+            "画图不替人走路",
+            "野外手记",
+            "羊皮路图",
+            "黄铜罗盘",
+            "烤大麦饼",
+            "干艾草茶",
+            "炒南瓜籽",
+            "水黾",
+            "小歪头狼",
+            "火石与盐",
+            "崖边矿镇",
+            "铜阀",
+            "红石回路",
+            "水车齿轮",
+            "暖光防风铜灯",
+            "教徒看图",
+            "铜壶清哨",
+            "顺滑门轴",
+            "四拍水车",
+            "咸麦饼",
+            "姜丝炖梨",
+            "烤栗子",
+            "火石盐",
+            "青绿镜黄铜护目镜",
+            "黄领巾",
+            "扳手工具囊",
+            "早年记忆略糊",
+            "研墨",
+            "纸灯",
+            "烘大麦茶",
+            "单界实证",
+            "古碑文",
+            "旧皮笔记",
+            "脆苹果圈",
+            "迷迭香粗盐烤土豆",
+            "冷泡薄荷水",
+            "缺口铁杯",
+            "肉桂大麦茶",
+            "素压叶夹",
+            "压蕨叶",
+            "无用机械玩具",
+            "分清物件隐私",
+            "省力耐用",
+            "随时停得住",
+            "离营",
+            "离灶",
             "ARIA_LLM_API_KEY",
             ".env");
 
@@ -254,47 +322,119 @@ class CompanionPersonaPromptTest {
 
     @Test
     void enforcesCrossCompanionLayer3InstitutionalAndV1IsolationAcrossAllCompanions() {
+        assertEquals(
+                CompanionPersonaPrompt.ambientIdentityLine(PlanningCompanionId.ARIA),
+                CompanionPersonaPrompt.ambientIdentityLine(null),
+                "ambientIdentityLine(null) must match ARIA exactly");
+
+        Set<String> seenAmbient = new LinkedHashSet<>();
+        CloudProviderConfig ambientCfg = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI_COMPATIBLE, "http://127.0.0.1:" + serverPort + "/v1", "gpt-4.1-mini", 5_000, 512);
         for (PlanningCompanionId companion : PlanningCompanionId.values()) {
             String prompt = CompanionPersonaPrompt.identityOpeningLine(companion);
-            String lower = prompt.toLowerCase(Locale.ROOT);
+            assertPromptIsolatedAndClean(companion, "identityOpeningLine", prompt);
 
-            // Cross-companion isolation (EN display name, lowercase id, and ZH name)
+            if (companion == PlanningCompanionId.EMBER) {
+                assertTrue(prompt.contains("弟弟"), "Ember Layer-1B prompt should include 弟弟");
+            } else {
+                assertFalse(prompt.contains("弟弟"), companion + " must not mention Ember's 弟弟");
+            }
+
+            String ambient = CompanionPersonaPrompt.ambientIdentityLine(companion);
+            assertNotNull(ambient);
+            assertFalse(ambient.isBlank(), companion + " ambientIdentityLine must not be blank");
+            assertTrue(
+                    ambient.contains(companion.displayName()),
+                    companion + " ambientIdentityLine must include display name");
+            int ambientBytes = ambient.getBytes(StandardCharsets.UTF_8).length;
+            assertTrue(
+                    ambientBytes <= MAX_AMBIENT_IDENTITY_UTF8_BYTES,
+                    companion + " ambientIdentityLine exceeded byte cap (" + ambientBytes + " bytes)");
+            assertPromptIsolatedAndClean(companion, "ambientIdentityLine", ambient);
+            for (String selectionOnly : SELECTION_SCREEN_1A_ONLY_TERMS) {
+                assertFalse(
+                        ambient.contains(selectionOnly),
+                        companion + " ambientIdentityLine must stay free of 1A-excluded term: " + selectionOnly);
+            }
+            assertFalse(ambient.contains("\n") || ambient.contains("\r"),
+                    companion + " ambientIdentityLine must remain a single line");
+            assertTrue(seenAmbient.add(ambient),
+                    companion + " ambientIdentityLine must be distinct from the other companions");
+
+            // Also scan the full assembled ambient system prompt for cross-companion (EN/id/ZH) and banned terms.
+            AmbientReactionRequest ambReq = new AmbientReactionRequest(
+                    SESSION, companion.id(), CompanionMood.CALM, "unfamiliar_block",
+                    "前方有陌生方块", "陌生方块", "前方", "minecraft:overworld", "day", 1.0d, List.of());
+            String ambientSys = CloudPromptAssembler.buildAmbientReactionPayload(ambientCfg, ambReq)
+                    .getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString();
+            String lowerAmbientSys = ambientSys.toLowerCase(Locale.ROOT);
             for (PlanningCompanionId other : PlanningCompanionId.values()) {
                 if (other == companion) {
                     continue;
                 }
-                assertFalse(
-                        prompt.contains(other.displayName()),
-                        companion + " must not mention " + other.displayName());
-                assertFalse(
-                        lower.contains(other.id()),
-                        companion + " must not contain lowercase id '" + other.id() + "'");
-                String otherZh = COMPANION_ZH_NAMES.get(other);
-                assertFalse(
-                        prompt.contains(otherZh),
-                        companion + " must not mention Chinese name '" + otherZh + "'");
+                assertFalse(ambientSys.contains(other.displayName()),
+                        companion + " ambient system prompt leaked " + other.displayName());
+                assertFalse(lowerAmbientSys.contains(other.id()),
+                        companion + " ambient system prompt leaked id " + other.id());
+                assertFalse(ambientSys.contains(COMPANION_ZH_NAMES.get(other)),
+                        companion + " ambient system prompt leaked ZH name " + COMPANION_ZH_NAMES.get(other));
             }
-
-            // Layer-3 author_only secrets & institutional jargon
             for (String forbidden : LAYER3_AND_INSTITUTIONAL_BANNED_TERMS) {
-                assertFalse(
-                        prompt.contains(forbidden),
-                        companion + " must not leak Layer-3/institutional/internal term: " + forbidden);
+                assertFalse(lowerAmbientSys.contains(forbidden.toLowerCase(Locale.ROOT)),
+                        companion + " ambient system prompt leaked Layer-3 term: " + forbidden);
             }
-
-            // Internal prompt format & stage-action symbols
-            for (String marker : PROMPT_ONLY_INTERNAL_MARKERS) {
-                assertFalse(
-                        prompt.contains(marker),
-                        companion + " prompt must not embed internal/stage-action marker: " + marker);
-            }
-
-            // v1 banned lore terms, misspellings, and secret references
             for (String v1Term : V1_AND_SECRET_BANNED_TERMS) {
-                assertFalse(
-                        prompt.contains(v1Term),
-                        companion + " must not contain v1/misspelled/secret term: " + v1Term);
+                assertFalse(ambientSys.contains(v1Term),
+                        companion + " ambient system prompt leaked v1/secret term: " + v1Term);
             }
+            for (String selectionOnly : SELECTION_SCREEN_1A_ONLY_TERMS) {
+                assertFalse(ambientSys.contains(selectionOnly),
+                        companion + " ambient system prompt leaked 1A-excluded term: " + selectionOnly);
+            }
+        }
+        assertEquals(3, seenAmbient.size());
+    }
+
+    private static void assertPromptIsolatedAndClean(
+            PlanningCompanionId companion, String label, String text) {
+        String lower = text.toLowerCase(Locale.ROOT);
+
+        // Cross-companion isolation (EN display name, lowercase id, and ZH name)
+        for (PlanningCompanionId other : PlanningCompanionId.values()) {
+            if (other == companion) {
+                continue;
+            }
+            assertFalse(
+                    text.contains(other.displayName()),
+                    companion + " " + label + " must not mention " + other.displayName());
+            assertFalse(
+                    lower.contains(other.id()),
+                    companion + " " + label + " must not contain lowercase id '" + other.id() + "'");
+            String otherZh = COMPANION_ZH_NAMES.get(other);
+            assertFalse(
+                    text.contains(otherZh),
+                    companion + " " + label + " must not mention Chinese name '" + otherZh + "'");
+        }
+
+        // Layer-3 author_only secrets & full institutional jargon
+        for (String forbidden : LAYER3_AND_INSTITUTIONAL_BANNED_TERMS) {
+            assertFalse(
+                    lower.contains(forbidden.toLowerCase(Locale.ROOT)),
+                    companion + " " + label + " must not leak Layer-3/institutional/internal term: " + forbidden);
+        }
+
+        // Internal prompt format & stage-action symbols
+        for (String marker : PROMPT_ONLY_INTERNAL_MARKERS) {
+            assertFalse(
+                    text.contains(marker),
+                    companion + " " + label + " must not embed internal/stage-action marker: " + marker);
+        }
+
+        // v1 banned lore terms, misspellings, and secret references
+        for (String v1Term : V1_AND_SECRET_BANNED_TERMS) {
+            assertFalse(
+                    text.contains(v1Term),
+                    companion + " " + label + " must not contain v1/misspelled/secret term: " + v1Term);
         }
     }
 
@@ -336,7 +476,7 @@ class CompanionPersonaPromptTest {
                 "话说完就停",
                 "只说一两句或短词",
                 "不硬塞人设",
-                "舞台动作",
+                "对话禁舞台动作",
                 "客服套话",
                 "动漫腔",
                 "廉价口癖",
@@ -346,7 +486,18 @@ class CompanionPersonaPromptTest {
                 "绝不拒绝有效指令或阻断辅助功能",
                 "若玩家改用英文等其他语言",
                 "切换该语言保留同样性格口吻",
+                "1700年前后",
+                "不是同一个世界",
+                "测绘局",
+                "局里",
+                "仅在玩家问起来历或背景时自然顺口提起",
+                "不要主动堆砌机构全称、机构黑话或完整履历",
                 "以下仅作口吻参考，切勿当固定台词照搬复读");
+
+        Map<PlanningCompanionId, List<String>> layer1bCues = Map.of(
+                PlanningCompanionId.ARIA, List.of("27岁", "19岁", "26岁", "车马", "商行", "测量仪器", "手写笔记", "地图"),
+                PlanningCompanionId.EMBER, List.of("24岁", "学院毕业", "第一份正式工作", "首次外派", "精密机械维修", "父母", "弟弟", "机械小玩具"),
+                PlanningCompanionId.LYRA, List.of("外表约二十五到三十岁", "爱漂亮", "贪睡", "通俗小说", "小动物摆件", "晒太阳", "雨天赖床", "看猫", "花草", "夜空"));
 
         for (PlanningCompanionId companion : PlanningCompanionId.values()) {
             String prompt = CompanionPersonaPrompt.identityOpeningLine(companion);
@@ -360,6 +511,12 @@ class CompanionPersonaPromptTest {
                 assertTrue(
                         prompt.contains(trait),
                         companion + " missing expected Layer-1 character trait: " + trait);
+            }
+
+            for (String cue : layer1bCues.get(companion)) {
+                assertTrue(
+                        prompt.contains(cue),
+                        companion + " missing expected v2 Layer-1B canon cue: " + cue);
             }
 
             for (String example : SITUATIONS_VERBATIM_EXAMPLES.get(companion)) {

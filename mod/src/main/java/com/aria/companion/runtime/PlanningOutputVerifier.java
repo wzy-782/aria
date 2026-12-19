@@ -6,6 +6,8 @@ import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
 import com.aria.companion.protocol.AiRouteProposal;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.CompanionGesture;
+import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.NativeTurnRequest;
@@ -47,6 +49,7 @@ import java.util.regex.Pattern;
  */
 public final class PlanningOutputVerifier {
     private static final int MAX_BUBBLE_CHARS = 64;
+    private static final int MAX_NARRATION_CHARS = 36;
     private static final int MAX_IMMEDIATE_STEP_CHARS = 240;
     private static final int MAX_FACT_CHARS = 180;
 
@@ -171,6 +174,8 @@ public final class PlanningOutputVerifier {
         List<String> mergedUncertainties = new ArrayList<>(authoritative.unknownUncertaintiesStated());
         boolean aiRoutesAdmitted = false;
         boolean allAiRoutesRejectedFallback = false;
+        boolean dialogueSafetyFallback = false;
+        List<RouteAdmissionResult> rejectedProposalResults = List.of();
 
         if (fallbackTriggered) {
             extraGuardNotes.add("dialogue_fallback:" + String.join(",", dialogueViolations));
@@ -231,11 +236,13 @@ public final class PlanningOutputVerifier {
                 } else {
                     verifiedRoutes = authoritative.proposedRoutes();
                     allAiRoutesRejectedFallback = true;
+                    rejectedProposalResults = batch.perProposalResults();
                     extraGuardNotes.add("all_ai_routes_rejected_fallback_deterministic");
                     if (dialogueLeaksRejectedSafetyContent(finalDialogue, authoritative, batch.perProposalResults())) {
                         extraGuardNotes.add("dialogue_fallback:rejected_ai_safety_leak");
                         finalDialogue = buildSafeGroundedReply(authoritative, activeCompanion);
                         finalBubble = buildSafeGroundedBubble(authoritative, finalDialogue, activeCompanion);
+                        dialogueSafetyFallback = true;
                     }
                 }
             } else {
@@ -261,6 +268,19 @@ public final class PlanningOutputVerifier {
 
         response.dialogue = finalDialogue;
         response.overheadBubble = finalBubble.isEmpty() ? null : finalBubble;
+        if (fallbackTriggered || dialogueSafetyFallback) {
+            response.narration = null;
+            response.mood = CompanionMood.CALM.id();
+            response.gesture = CompanionGesture.NONE.id();
+            response.moodExplicit = false;
+        } else if (response.narration != null) {
+            response.narration = verifyNarration(
+                    response.narration,
+                    activeCompanion,
+                    authoritative,
+                    allAiRoutesRejectedFallback,
+                    rejectedProposalResults);
+        }
 
         int observedCloudCalls = resolveObservedCloudCalls(authoritative, response);
         boolean finalFallbackUsed = authoritative.offlineFallbackUsed()
@@ -306,6 +326,7 @@ public final class PlanningOutputVerifier {
 
     private static void clampActionReadOnly(
             AriaProtocolModels.CompanionReplyResponse response, List<String> guardNotes) {
+        response.actionAppliedVerified = false;
         if (response.action == null) {
             AriaProtocolModels.AllowedAction safeAction = new AriaProtocolModels.AllowedAction();
             safeAction.actionId = "";
@@ -1072,10 +1093,59 @@ public final class PlanningOutputVerifier {
         return out.toString().trim();
     }
 
-    private static String truncate(String text, int maxLen) {
-        if (text == null || text.length() <= maxLen) {
-            return text == null ? "" : text;
+    private static String verifyNarration(
+            String rawNarration,
+            PlanningCompanionId activeCompanion,
+            PlanningTurnBundle authoritative,
+            boolean allAiRoutesRejectedFallback,
+            List<RouteAdmissionResult> rejectedProposalResults) {
+        String preRedacted = SecretRedactor.redact(rawNarration);
+        String strippedControls = stripFormattingAndNonWhitespaceControls(preRedacted);
+        String clean = SecretRedactor.redact(sanitizeSingleLine(strippedControls)).trim();
+        if (clean.isEmpty() || !detectBubbleViolations(clean, activeCompanion).isEmpty()) {
+            return null;
         }
-        return text.substring(0, Math.max(0, maxLen - 1)) + "…";
+        if (allAiRoutesRejectedFallback
+                && dialogueLeaksRejectedSafetyContent(clean, authoritative, rejectedProposalResults)) {
+            return null;
+        }
+        String truncated = truncate(clean, MAX_NARRATION_CHARS);
+        return truncated.isEmpty() ? null : truncated;
+    }
+
+    private static String stripFormattingAndNonWhitespaceControls(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(raw.length());
+        int len = raw.length();
+        for (int i = 0; i < len; i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\u00A7') {
+                if (i + 1 < len) {
+                    i++;
+                }
+                continue;
+            }
+            if (Character.isISOControl(ch) && ch != '\n' && ch != '\r' && ch != '\t') {
+                continue;
+            }
+            out.append(ch);
+        }
+        return out.toString();
+    }
+
+    private static String truncate(String text, int maxLen) {
+        if (text == null || maxLen <= 0) {
+            return "";
+        }
+        if (text.length() <= maxLen) {
+            return text;
+        }
+        int cut = maxLen - 1;
+        while (cut > 0 && Character.isHighSurrogate(text.charAt(cut - 1))) {
+            cut--;
+        }
+        return text.substring(0, cut) + "…";
     }
 }

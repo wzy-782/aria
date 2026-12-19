@@ -4,6 +4,7 @@ import static com.aria.companion.providers.CloudTextSanitizer.MAX_BUBBLE_CHARS;
 import static com.aria.companion.providers.CloudTextSanitizer.deriveOverheadBubble;
 import static com.aria.companion.providers.CloudTextSanitizer.sanitizeDialogue;
 import static com.aria.companion.providers.CloudTextSanitizer.sanitizeSingleLine;
+import static com.aria.companion.providers.CloudTextSanitizer.sanitizeUntrustedPreservingLength;
 import static com.aria.companion.providers.CloudTextSanitizer.stripMarkdownCodeFence;
 import static com.aria.companion.providers.CloudTextSanitizer.stripThinkBlocks;
 
@@ -38,6 +39,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -54,6 +56,8 @@ final class CloudReplyParser {
     private static final int MAX_TOOL_REQUESTS_PARSED = 4;
     private static final int MAX_IMMEDIATE_STEP_CHARS = 240;
     static final int MAX_NARRATION_CHARS = 36;
+
+    private static final Pattern JSON_KEY_COLON_PATTERN = Pattern.compile("\"[^\"]{1,64}\"\\s*:");
 
     private static final Pattern ROBOTIC_PREFIX_PATTERN = Pattern.compile(
             "^(?:[\\[【]\\s*(?:系统提示|系统通知|系统|提示|旁白|观察|环境|见闻|刚才的见闻|system|notice|alert|tip|info|ambient|"
@@ -127,7 +131,8 @@ final class CloudReplyParser {
                 extracted.proposedAiRoutes,
                 extracted.narration,
                 extracted.mood,
-                extracted.gesture);
+                extracted.gesture,
+                extracted.moodExplicit);
     }
 
     static AmbientReactionResult parseAmbientReactionResponse(
@@ -194,7 +199,7 @@ final class CloudReplyParser {
                     } else {
                         return AmbientReactionResult.error();
                     }
-                    mood = parseMoodField(obj.get("mood"));
+                    mood = tryParseMoodField(obj.get("mood")).orElse(CompanionMood.CALM);
                     gesture = parseGestureField(obj.get("gesture"));
                     lookAtTarget = parseBooleanField(obj.get("look_at_target"));
                 } else {
@@ -203,15 +208,31 @@ final class CloudReplyParser {
             } catch (JsonParseException | IllegalStateException ex) {
                 return AmbientReactionResult.error();
             }
-        } else if (candidate.startsWith("{")) {
-            // Truncated or malformed JSON object: never display raw JSON fragment in HUD.
-            return AmbientReactionResult.error();
+            if (looksLikeAmbientJsonOrFence(stripRoboticPrefixes(rawNotice, companionId), true)) {
+                return AmbientReactionResult.error();
+            }
         } else {
-            rawNotice = withoutThink;
+            // Reject truncated/fenced JSON objects, JSON arrays, and key-colon fragments before HUD display.
+            if (looksLikeAmbientJsonOrFence(candidate, false)
+                    || looksLikeAmbientJsonOrFence(stripRoboticPrefixes(candidate, companionId), true)) {
+                return AmbientReactionResult.error();
+            }
+            rawNotice = candidate;
+        }
+
+        String unformattedUnprefixed = stripRoboticPrefixes(
+                sanitizeUntrustedPreservingLength(rawNotice), companionId);
+        if (looksLikeAmbientJsonOrFence(unformattedUnprefixed, true)
+                || looksLikeAmbientJsonOrFence(
+                        stripRoboticPrefixes(stripStageAsterisksAndBraces(unformattedUnprefixed), companionId),
+                        true)) {
+            return AmbientReactionResult.error();
         }
 
         String cleanNotice = sanitizeAmbientNotice(rawNotice, companionId, apiKey);
-        if (cleanNotice.isEmpty()) {
+        if (cleanNotice.isEmpty()
+                || looksLikeAmbientJsonOrFence(
+                        cleanNotice, !cleanNotice.startsWith(SecretRedactor.REDACTED))) {
             return AmbientReactionResult.error();
         }
 
@@ -328,7 +349,9 @@ final class CloudReplyParser {
                                 && narrationEl.getAsJsonPrimitive().isString()) {
                             narration = sanitizeNarration(narrationEl.getAsString(), apiKey);
                         }
-                        CompanionMood mood = parseMoodField(obj.get("mood"));
+                        Optional<CompanionMood> explicitMood = tryParseMoodField(obj.get("mood"));
+                        CompanionMood mood = explicitMood.orElse(CompanionMood.CALM);
+                        boolean moodExplicit = explicitMood.isPresent();
                         CompanionGesture gesture = parseGestureField(obj.get("gesture"));
                         List<String> parseGuardNotes = detectAttemptedIllegalJsonAction(obj);
                         return new ExtractedReply(
@@ -343,7 +366,8 @@ final class CloudReplyParser {
                                 parsedAiRoutes,
                                 narration,
                                 mood,
-                                gesture);
+                                gesture,
+                                moodExplicit);
                     }
                 }
             } catch (JsonParseException | IllegalStateException ignored) {
@@ -368,16 +392,33 @@ final class CloudReplyParser {
                 List.of(),
                 null,
                 CompanionMood.CALM,
-                CompanionGesture.NONE);
+                CompanionGesture.NONE,
+                false);
+    }
+
+    private static boolean looksLikeAmbientJsonOrFence(String text, boolean rejectLeadingBracket) {
+        if (text == null || text.isEmpty()) {
+            return false;
+        }
+        String trimmed = text.trim();
+        if (trimmed.startsWith("{") || trimmed.startsWith("```")) {
+            return true;
+        }
+        if (rejectLeadingBracket && trimmed.startsWith("[")) {
+            return true;
+        }
+        return JSON_KEY_COLON_PATTERN.matcher(trimmed).find();
     }
 
     private static String sanitizeNarration(String raw, String apiKey) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        String redacted = SecretRedactor.redact(raw, apiKey);
-        String stripped = stripStageAsterisksAndBraces(redacted);
-        String clean = sanitizeSingleLine(stripped, MAX_NARRATION_CHARS);
+        String redacted = SecretRedactor.redact(redactDelimiterSplitKnownSecret(raw, apiKey), apiKey);
+        String unformatted = sanitizeUntrustedPreservingLength(redacted);
+        String stripped = stripStageAsterisksAndBraces(unformatted);
+        String reredacted = SecretRedactor.redact(stripped, apiKey);
+        String clean = sanitizeSingleLine(reredacted, MAX_NARRATION_CHARS);
         return clean.isEmpty() ? null : clean;
     }
 
@@ -385,12 +426,83 @@ final class CloudReplyParser {
         if (raw == null || raw.isBlank()) {
             return "";
         }
-        String redacted = SecretRedactor.redact(raw, apiKey);
-        String stripped = stripStageAsterisksAndBraces(redacted);
-        // First collapse formatting codes/control chars/newlines without truncating so prefix stripping is exact.
-        String flattened = sanitizeSingleLine(stripped, 512);
+        String redacted = SecretRedactor.redact(redactDelimiterSplitKnownSecret(raw, apiKey), apiKey);
+        String unformatted = sanitizeUntrustedPreservingLength(redacted);
+        String stripped = stripStageAsterisksAndBraces(unformatted);
+        // Collapse whitespace without truncating so prefix stripping and second-pass redaction see the full text.
+        String flattened = sanitizeSingleLine(stripped, Math.max(1, stripped.length()));
         String withoutPrefix = stripRoboticPrefixes(flattened, companionId);
-        return sanitizeSingleLine(withoutPrefix, AmbientReactionResult.MAX_SYSTEM_NOTICE_CHARS);
+        String reredacted = SecretRedactor.redact(withoutPrefix, apiKey);
+        return sanitizeSingleLine(reredacted, AmbientReactionResult.MAX_SYSTEM_NOTICE_CHARS);
+    }
+
+    /**
+     * Replaces occurrences of {@code apiKey} split across stripped formatting codes, non-whitespace
+     * control characters, or stage delimiters (asterisks and curly braces) before the first
+     * {@link SecretRedactor#redact} pass so a partial prefix match (such as {@code sk-abc}) cannot
+     * consume the prefix and leave the secret's suffix behind.
+     */
+    private static String redactDelimiterSplitKnownSecret(String raw, String apiKey) {
+        if (raw == null || raw.isEmpty() || apiKey == null) {
+            return raw;
+        }
+        String secret = apiKey.trim();
+        if (secret.length() < 4 || SecretRedactor.REDACTED.equals(secret) || !hasStrippableDelimiter(raw)) {
+            return raw;
+        }
+        int len = raw.length();
+        StringBuilder flat = new StringBuilder(len);
+        int[] origins = new int[len];
+        for (int i = 0; i < len; i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\u00A7') {
+                if (i + 1 < len) {
+                    i++;
+                }
+                continue;
+            }
+            if (ch == '*' || ch == '{' || ch == '}') {
+                continue;
+            }
+            if (ch < 0x20 || ch == 0x7F) {
+                if (ch == '\n' || ch == '\r' || ch == '\t') {
+                    origins[flat.length()] = i;
+                    flat.append(' ');
+                }
+                continue;
+            }
+            origins[flat.length()] = i;
+            flat.append(ch);
+        }
+        String flatStr = flat.toString();
+        int match = flatStr.indexOf(secret);
+        if (match < 0) {
+            return raw;
+        }
+        StringBuilder out = new StringBuilder(len);
+        int rawCursor = 0;
+        int secretLen = secret.length();
+        while (match >= 0) {
+            int rawStart = origins[match];
+            int rawEnd = origins[match + secretLen - 1] + 1;
+            out.append(raw, rawCursor, rawStart).append(SecretRedactor.REDACTED);
+            rawCursor = rawEnd;
+            match = flatStr.indexOf(secret, match + secretLen);
+        }
+        out.append(raw, rawCursor, len);
+        return out.toString();
+    }
+
+    private static boolean hasStrippableDelimiter(String raw) {
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\u00A7' || ch == '*' || ch == '{' || ch == '}'
+                    || (ch < 0x20 && ch != '\n' && ch != '\r' && ch != '\t')
+                    || ch == 0x7F) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String stripStageAsterisksAndBraces(String raw) {
@@ -431,11 +543,11 @@ final class CloudReplyParser {
         return current;
     }
 
-    private static CompanionMood parseMoodField(JsonElement el) {
+    private static Optional<CompanionMood> tryParseMoodField(JsonElement el) {
         if (el != null && el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) {
-            return CompanionMood.fromId(el.getAsString());
+            return CompanionMood.tryFromId(el.getAsString());
         }
-        return CompanionMood.CALM;
+        return Optional.empty();
     }
 
     private static CompanionGesture parseGestureField(JsonElement el) {
@@ -739,10 +851,9 @@ final class CloudReplyParser {
         response.overheadBubble = parsed.overheadBubble == null
                 ? null
                 : SecretRedactor.redact(parsed.overheadBubble, apiKey);
-        response.narration = parsed.narration == null
-                ? null
-                : SecretRedactor.redact(parsed.narration, apiKey);
+        response.narration = sanitizeNarration(parsed.narration, apiKey);
         response.mood = (parsed.mood == null ? CompanionMood.CALM : parsed.mood).id();
+        response.moodExplicit = parsed.moodExplicit;
         response.gesture = (parsed.gesture == null ? CompanionGesture.NONE : parsed.gesture).id();
         response.mode = OpenAiCompatibleCloudProvider.MODE_TAG;
 
@@ -753,6 +864,7 @@ final class CloudReplyParser {
         action.requiresExplicitIntent = true;
         action.reason = "cloud_read_only_j2";
         response.action = action;
+        response.actionAppliedVerified = false;
 
         response.usage = parsed.usage;
 
@@ -871,7 +983,8 @@ final class CloudReplyParser {
             List<AiRouteProposal> proposedAiRoutes,
             String narration,
             CompanionMood mood,
-            CompanionGesture gesture) {
+            CompanionGesture gesture,
+            boolean moodExplicit) {
         private static ExtractedReply empty() {
             return new ExtractedReply(
                     "",
@@ -885,7 +998,8 @@ final class CloudReplyParser {
                     List.of(),
                     null,
                     CompanionMood.CALM,
-                    CompanionGesture.NONE);
+                    CompanionGesture.NONE,
+                    false);
         }
     }
 
@@ -904,6 +1018,7 @@ final class CloudReplyParser {
         final String narration;
         final CompanionMood mood;
         final CompanionGesture gesture;
+        final boolean moodExplicit;
 
         ParsedCompletion(
                 String dialogue,
@@ -998,6 +1113,40 @@ final class CloudReplyParser {
                 String narration,
                 CompanionMood mood,
                 CompanionGesture gesture) {
+            this(
+                    dialogue,
+                    overheadBubble,
+                    resolvedModel,
+                    usage,
+                    hasCitedEvidenceIds,
+                    citedEvidenceIds,
+                    rankedRouteIds,
+                    immediateVerifiableStep,
+                    parseGuardNotes,
+                    toolRequests,
+                    proposedAiRoutes,
+                    narration,
+                    mood,
+                    gesture,
+                    false);
+        }
+
+        ParsedCompletion(
+                String dialogue,
+                String overheadBubble,
+                String resolvedModel,
+                AriaProtocolModels.UsageStats usage,
+                boolean hasCitedEvidenceIds,
+                List<String> citedEvidenceIds,
+                List<String> rankedRouteIds,
+                String immediateVerifiableStep,
+                List<String> parseGuardNotes,
+                List<PlanningToolRequest> toolRequests,
+                List<AiRouteProposal> proposedAiRoutes,
+                String narration,
+                CompanionMood mood,
+                CompanionGesture gesture,
+                boolean moodExplicit) {
             this.dialogue = dialogue;
             this.overheadBubble = overheadBubble;
             this.resolvedModel = resolvedModel;
@@ -1012,6 +1161,7 @@ final class CloudReplyParser {
             this.narration = narration;
             this.mood = mood == null ? CompanionMood.CALM : mood;
             this.gesture = gesture == null ? CompanionGesture.NONE : gesture;
+            this.moodExplicit = mood != null && moodExplicit;
         }
     }
 }

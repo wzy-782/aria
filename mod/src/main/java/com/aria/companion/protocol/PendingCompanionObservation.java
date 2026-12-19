@@ -33,19 +33,19 @@ public record PendingCompanionObservation(
     public static final String CATEGORY_COMBAT_AFTERMATH = "combat_aftermath";
 
     public PendingCompanionObservation {
-        observationId = sanitizeInline(observationId, 64);
-        category = sanitizeToken(category, 64);
-        targetId = sanitizeToken(targetId, 160);
-        targetDisplayName = sanitizeInline(targetDisplayName, 96);
-        relativeDirection = sanitizeInline(relativeDirection, 48);
+        observationId = InstalledModMetadata.sanitizeInline(observationId, 64);
+        category = InstalledModMetadata.sanitizeToken(category, 64).toLowerCase(Locale.ROOT);
+        targetId = InstalledModMetadata.sanitizeToken(targetId, 160).toLowerCase(Locale.ROOT);
+        targetDisplayName = InstalledModMetadata.sanitizeInline(targetDisplayName, 96);
+        relativeDirection = InstalledModMetadata.sanitizeInline(relativeDirection, 48);
         if (!hasTargetPos || !Double.isFinite(targetPosX) || !Double.isFinite(targetPosY) || !Double.isFinite(targetPosZ)) {
             hasTargetPos = false;
             targetPosX = 0.0d;
             targetPosY = 0.0d;
             targetPosZ = 0.0d;
         }
-        factSummary = sanitizeInline(factSummary, 320);
-        systemNoticeText = sanitizeInline(systemNoticeText, 96);
+        factSummary = InstalledModMetadata.sanitizeInline(factSummary, 320);
+        systemNoticeText = InstalledModMetadata.sanitizeInline(systemNoticeText, 96);
         mood = mood == null ? CompanionMood.CALM : mood;
         createdAtMs = Math.max(0L, createdAtMs);
         expiresAtMs = expiresAtMs <= 0L ? (createdAtMs + DEFAULT_TTL_MS) : Math.max(createdAtMs, expiresAtMs);
@@ -53,6 +53,24 @@ public record PendingCompanionObservation(
 
     public boolean isExpired(long nowMs) {
         return expiresAtMs > 0L && nowMs > expiresAtMs;
+    }
+
+    public PendingCompanionObservation withTargetId(String nextTargetId) {
+        return new PendingCompanionObservation(
+                observationId,
+                category,
+                nextTargetId,
+                targetDisplayName,
+                relativeDirection,
+                targetPosX,
+                targetPosY,
+                targetPosZ,
+                hasTargetPos,
+                factSummary,
+                systemNoticeText,
+                mood,
+                createdAtMs,
+                expiresAtMs);
     }
 
     public PendingCompanionObservation withTargetPos(double x, double y, double z) {
@@ -71,19 +89,5 @@ public record PendingCompanionObservation(
                 mood,
                 createdAtMs,
                 expiresAtMs);
-    }
-
-    private static String sanitizeToken(String raw, int maxLen) {
-        if (raw == null || raw.isBlank()) {
-            return "";
-        }
-        return InstalledModMetadata.sanitizeToken(raw, maxLen).toLowerCase(Locale.ROOT);
-    }
-
-    private static String sanitizeInline(String raw, int maxLen) {
-        if (raw == null || raw.isBlank()) {
-            return "";
-        }
-        return InstalledModMetadata.sanitizeInline(raw, maxLen);
     }
 }

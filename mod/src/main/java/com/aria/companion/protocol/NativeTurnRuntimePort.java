@@ -66,4 +66,11 @@ public interface NativeTurnRuntimePort {
     default boolean isSilentMode() {
         return false;
     }
+
+    /**
+     * Registers an optional callback receiving ambient observation and mood-change events.
+     * Callbacks may execute off the client thread (on runtime worker/HTTP threads); callers
+     * must marshal UI work onto the client thread.
+     */
+    default void setUiCallback(DialogueUiCallback callback) {}
 }

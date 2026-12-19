@@ -3,16 +3,14 @@ package com.aria.companion.runtime;
 import com.aria.companion.protocol.AmbientReactionResult;
 import com.aria.companion.protocol.SessionContext;
 import java.util.ArrayDeque;
-import java.util.HashMap;
 import java.util.Iterator;
-import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
 /**
- * Thread-safe, per-session rate limiter governing ambient companion LLM reactions.
+ * Thread-safe, shared instance-level rate limiter governing ambient companion LLM reactions
+ * across all sessions, rejoins, and companions served by a runtime instance.
  *
  * <p>Enforces both a minimum per-call cooldown ({@code now - lastCallMs < minCooldownMs})
  * and a rolling 1-hour call budget ({@code callsInLastHour >= maxCallsPerHour}), with
@@ -33,7 +31,7 @@ public final class AmbientReactionRateLimiter {
     private final int maxCallsPerHour;
     private final LongSupplier clockMs;
     private final Object lock = new Object();
-    private final Map<SessionContext, SessionWindow> windows = new HashMap<>();
+    private final ArrayDeque<CallRecord> calls = new ArrayDeque<>();
     private final AtomicLong permitSeq = new AtomicLong(0L);
 
     public AmbientReactionRateLimiter() {
@@ -59,123 +57,86 @@ public final class AmbientReactionRateLimiter {
     }
 
     /**
-     * Checks cooldown and rolling 1-hour limits for {@code session}. If allowed, reserves a
-     * call slot immediately and returns an allowed {@link Permit} whose {@link Permit#release()}
-     * can roll back the reservation if no downstream inference call was actually made.
+     * Checks shared cooldown and rolling 1-hour limits for a non-null {@code session}. If allowed,
+     * reserves a call slot immediately and returns an allowed {@link Permit} whose
+     * {@link Permit#release()} can roll back the reservation if no downstream inference call was
+     * actually made.
      */
     public Permit tryAcquire(SessionContext session) {
         if (session == null) {
             return Permit.denied(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED);
         }
-        long nowMs = clockMs.getAsLong();
         synchronized (lock) {
-            SessionWindow window = windows.computeIfAbsent(session, ignored -> new SessionWindow());
-            pruneExpired(window, nowMs);
+            long nowMs = clockMs.getAsLong();
+            pruneExpired(nowMs);
 
-            if (!window.calls.isEmpty()) {
-                long lastCallMs = window.calls.peekLast().timestampMs;
+            if (!calls.isEmpty()) {
+                long lastCallMs = calls.peekLast().timestampMs;
                 if (minCooldownMs > 0L && (nowMs - lastCallMs) < minCooldownMs) {
                     return Permit.denied(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED);
                 }
             }
 
-            if (countCallsInLastHour(window, nowMs) >= maxCallsPerHour) {
+            if (countCallsInLastHour(nowMs) >= maxCallsPerHour) {
                 return Permit.denied(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED);
             }
 
             CallRecord record = new CallRecord(permitSeq.incrementAndGet(), nowMs);
-            window.calls.addLast(record);
-            return Permit.granted(this, session, window, record);
+            calls.addLast(record);
+            return Permit.granted(this, record);
         }
     }
 
     /**
-     * Returns the number of recorded ambient calls in the rolling 1-hour window for {@code session}.
+     * Returns the number of recorded ambient calls in the shared rolling 1-hour window,
+     * or {@code 0} when {@code session} is {@code null}.
      */
     public int callsInLastHour(SessionContext session) {
         if (session == null) {
             return 0;
         }
-        long nowMs = clockMs.getAsLong();
         synchronized (lock) {
-            SessionWindow window = windows.get(session);
-            if (window == null) {
-                return 0;
-            }
-            pruneExpired(window, nowMs);
-            return countCallsInLastHour(window, nowMs);
+            long nowMs = clockMs.getAsLong();
+            pruneExpired(nowMs);
+            return countCallsInLastHour(nowMs);
         }
     }
 
-    /**
-     * Evicts rate-limit state for all sessions other than {@code keepSessionOrNull},
-     * or clears all sessions when {@code null}.
-     */
-    public void clearExcept(SessionContext keepSessionOrNull) {
+    private void releasePermit(CallRecord record) {
         synchronized (lock) {
-            if (keepSessionOrNull == null) {
-                windows.clear();
-                return;
-            }
-            windows.keySet().removeIf(key -> !Objects.equals(key, keepSessionOrNull));
-        }
-    }
-
-    /**
-     * Clears rate-limit state for every session.
-     */
-    public void clearAll() {
-        synchronized (lock) {
-            windows.clear();
-        }
-    }
-
-    private void releasePermit(SessionContext session, SessionWindow expectedWindow, CallRecord record) {
-        synchronized (lock) {
-            SessionWindow current = windows.get(session);
-            if (current != expectedWindow || current == null) {
-                return;
-            }
-            Iterator<CallRecord> it = current.calls.descendingIterator();
+            Iterator<CallRecord> it = calls.descendingIterator();
             while (it.hasNext()) {
                 if (it.next().permitId == record.permitId) {
                     it.remove();
                     break;
                 }
             }
-            if (current.calls.isEmpty()) {
-                windows.remove(session, current);
-            }
         }
     }
 
-    private void pruneExpired(SessionWindow window, long nowMs) {
+    private void pruneExpired(long nowMs) {
         long retentionMs = Math.max(ONE_HOUR_MS, minCooldownMs);
-        while (!window.calls.isEmpty()) {
-            long ageMs = nowMs - window.calls.peekFirst().timestampMs;
+        while (!calls.isEmpty()) {
+            long ageMs = nowMs - calls.peekFirst().timestampMs;
             if (ageMs >= retentionMs) {
-                window.calls.removeFirst();
+                calls.removeFirst();
             } else {
                 break;
             }
         }
     }
 
-    private int countCallsInLastHour(SessionWindow window, long nowMs) {
+    private int countCallsInLastHour(long nowMs) {
         if (minCooldownMs <= ONE_HOUR_MS) {
-            return window.calls.size();
+            return calls.size();
         }
         int count = 0;
-        for (CallRecord record : window.calls) {
+        for (CallRecord record : calls) {
             if ((nowMs - record.timestampMs) < ONE_HOUR_MS) {
                 count++;
             }
         }
         return count;
-    }
-
-    private static final class SessionWindow {
-        final ArrayDeque<CallRecord> calls = new ArrayDeque<>();
     }
 
     private record CallRecord(long permitId, long timestampMs) {}
@@ -187,8 +148,6 @@ public final class AmbientReactionRateLimiter {
         private final boolean allowed;
         private final String skipStatus;
         private final AmbientReactionRateLimiter owner;
-        private final SessionContext session;
-        private final SessionWindow window;
         private final CallRecord record;
         private final AtomicBoolean settled = new AtomicBoolean(false);
 
@@ -196,27 +155,19 @@ public final class AmbientReactionRateLimiter {
                 boolean allowed,
                 String skipStatus,
                 AmbientReactionRateLimiter owner,
-                SessionContext session,
-                SessionWindow window,
                 CallRecord record) {
             this.allowed = allowed;
             this.skipStatus = skipStatus == null ? "" : skipStatus;
             this.owner = owner;
-            this.session = session;
-            this.window = window;
             this.record = record;
         }
 
-        private static Permit granted(
-                AmbientReactionRateLimiter owner,
-                SessionContext session,
-                SessionWindow window,
-                CallRecord record) {
-            return new Permit(true, "", owner, session, window, record);
+        private static Permit granted(AmbientReactionRateLimiter owner, CallRecord record) {
+            return new Permit(true, "", owner, record);
         }
 
         private static Permit denied(String skipStatus) {
-            return new Permit(false, skipStatus, null, null, null, null);
+            return new Permit(false, skipStatus, null, null);
         }
 
         public boolean allowed() {
@@ -228,24 +179,14 @@ public final class AmbientReactionRateLimiter {
         }
 
         /**
-         * Finalizes this reservation so any subsequent {@link #release()} becomes a no-op.
-         * Calling {@code commit()} is optional; granted permits stay reserved unless released.
-         */
-        public void commit() {
-            if (allowed) {
-                settled.set(true);
-            }
-        }
-
-        /**
-         * Rolls back a granted reservation (idempotent). No-op if denied or already settled.
+         * Rolls back a granted reservation (idempotent). No-op if denied or already released.
          */
         public void release() {
             if (!allowed || owner == null || record == null) {
                 return;
             }
             if (settled.compareAndSet(false, true)) {
-                owner.releasePermit(session, window, record);
+                owner.releasePermit(record);
             }
         }
     }

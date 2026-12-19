@@ -55,7 +55,7 @@ public record ConversationHistoryEntry(
         };
     }
 
-    private static String sanitizeSingleLine(String raw, int maxLen) {
+    static String sanitizeSingleLine(String raw, int maxLen) {
         if (raw == null || raw.isEmpty() || maxLen <= 0) {
             return "";
         }
@@ -79,6 +79,9 @@ public record ConversationHistoryEntry(
             }
             out.append(ch);
             prevSpace = false;
+        }
+        if (!out.isEmpty() && Character.isHighSurrogate(out.charAt(out.length() - 1))) {
+            out.setLength(out.length() - 1);
         }
         return out.toString().trim();
     }
@@ -120,6 +123,9 @@ public record ConversationHistoryEntry(
             }
             out.append(ch);
             prevNewline = false;
+        }
+        if (!out.isEmpty() && Character.isHighSurrogate(out.charAt(out.length() - 1))) {
+            out.setLength(out.length() - 1);
         }
         return out.toString().trim();
     }

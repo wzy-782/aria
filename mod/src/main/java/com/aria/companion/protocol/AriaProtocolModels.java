@@ -335,6 +335,8 @@ public final class AriaProtocolModels {
         public String narration;
         @SerializedName("mood")
         public String mood;
+        /** True only when the provider explicitly returned a recognized {@link CompanionMood}. */
+        public transient boolean moodExplicit;
         @SerializedName("gesture")
         public String gesture;
         public AllowedAction action = new AllowedAction();

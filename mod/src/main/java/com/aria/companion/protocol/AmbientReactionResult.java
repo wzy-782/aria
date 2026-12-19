@@ -24,7 +24,7 @@ public record AmbientReactionResult(
 
     public AmbientReactionResult {
         status = normalizeStatus(status);
-        systemNotice = sanitizeNotice(systemNotice, MAX_SYSTEM_NOTICE_CHARS);
+        systemNotice = ConversationHistoryEntry.sanitizeSingleLine(systemNotice, MAX_SYSTEM_NOTICE_CHARS);
         mood = mood == null ? CompanionMood.CALM : mood;
         gesture = gesture == null ? CompanionGesture.NONE : gesture;
     }
@@ -64,33 +64,5 @@ public record AmbientReactionResult(
                     STATUS_ERROR -> lower;
             default -> STATUS_ERROR;
         };
-    }
-
-    private static String sanitizeNotice(String raw, int maxLen) {
-        if (raw == null || raw.isBlank() || maxLen <= 0) {
-            return "";
-        }
-        StringBuilder out = new StringBuilder(Math.min(raw.length(), maxLen));
-        boolean prevSpace = false;
-        int len = raw.length();
-        for (int i = 0; i < len && out.length() < maxLen; i++) {
-            char ch = raw.charAt(i);
-            if (ch == '\u00A7') {
-                if (i + 1 < len) {
-                    i++;
-                }
-                continue;
-            }
-            if (ch < 0x20 || ch == 0x7F || Character.isWhitespace(ch)) {
-                if (!prevSpace && !out.isEmpty()) {
-                    out.append(' ');
-                    prevSpace = true;
-                }
-                continue;
-            }
-            out.append(ch);
-            prevSpace = false;
-        }
-        return out.toString().trim();
     }
 }

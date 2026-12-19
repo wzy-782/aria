@@ -221,6 +221,9 @@ public record InstalledModMetadata(
                 break;
             }
         }
+        if (!sb.isEmpty() && Character.isHighSurrogate(sb.charAt(sb.length() - 1))) {
+            sb.setLength(sb.length() - 1);
+        }
         int len = sb.length();
         if (len > 0 && sb.charAt(len - 1) == ' ') {
             sb.setLength(len - 1);
