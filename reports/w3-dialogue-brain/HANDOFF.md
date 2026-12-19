@@ -1,9 +1,9 @@
 # Wave 3A Track 1 (Team A + Team C) — Living Dialogue Brain & Shared Wave 3 Contracts (`HANDOFF.md`)
 
-- **Branch**: `a-c/living-dialogue-brain` (focused runtime & text-boundary fix commit on top of `363e8828817d0d9cc870a06a991ffcb0e659ddd1`; prior `28dadf15ebd1cf8e38ef42b501baa6f72bebcc6c`, `992c00171c9c57da23e03e1c54e0467b4dd14c13`)
-- **Reviewed Base (merge-base)**: `efb9333fa5a2c6736ea4c4ee786d8d6b9224cfb9`. Current `origin/main` is `9ab52bcc3a4366ea6175269cf7a400a836480fb5` (PR #26, Track 2 `e-g/living-animation-and-voice`, 16 files, zero file overlap with this branch; intentionally **not** merged into this branch per instruction to commit directly on top of `363e882`).
+- **Branch**: `a-c/living-dialogue-brain` (fix commit `752972d581bccc3b2579e27f68b8e95ed3787b63` on top of `363e8828817d0d9cc870a06a991ffcb0e659ddd1`, merged with `origin/main` @ `9ab52bcc3a4366ea6175269cf7a400a836480fb5` in `7bfbfe620c70147e628e9cd3357c06a5285b313a`, plus this doc update; prior `28dadf15ebd1cf8e38ef42b501baa6f72bebcc6c`, `992c00171c9c57da23e03e1c54e0467b4dd14c13`)
+- **Base (merge-base)**: `9ab52bcc3a4366ea6175269cf7a400a836480fb5` (`origin/main`, PR #26 `e-g/living-animation-and-voice`, 16 files, merged cleanly via `git merge --no-ff` with zero conflicts and zero edits to E+G registration, tests, or assets; original review base `efb9333fa5a2c6736ea4c4ee786d8d6b9224cfb9`). Feature delta vs `9ab52bc` is 63 files (16 `main/protocol`, 6 `main/providers`, 4 `main/runtime`, 1 `test/protocol`, 2 `test/providers`, 2 `test/runtime`, 7 lead-approved `test/qa`, 24 lead-approved `test/resources/golden`, 1 `reports/w3-dialogue-brain/HANDOFF.md`), patch-identical to `efb9333..752972d` before this `HANDOFF.md` update. `CompanionMood` (7 IDs) and `CompanionGesture` (6 IDs) match PR #26's `AriaCompanionEntity` IDs verbatim.
 - **Isolated Worktree**: `/home/wangziyi_google_com/W3A-Track1/repo` (`/home/wangziyi_google_com/aria`, root `STATUS.md`, `README.md`, `TESTING.md`, `mod/build.gradle`, `providers/`, `bridge/`, `client/`, `game/`, `planning/`, `resources/assets/`, `protocol/`/`providers/`/`qa/` tests, and all `providers/golden/*` files untouched in this round)
-- **Toolchain**: Eclipse Adoptium OpenJDK `21.0.13.1+2-LTS`, Gradle `8.14.2`, Minecraft `1.21.1` / NeoForge `21.1.268` (zero paid/external API calls; `ARIA_LLM_API_KEY`, `ARIA_UPDATE_GOLDENS`, `ARIA_EXTERNAL_LIVE_SMOKE`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` all unset)
+- **Toolchain**: Eclipse Adoptium OpenJDK `21.0.13.1+2-LTS`, Gradle `8.14.2`, Minecraft `1.21.1` / NeoForge `21.1.268` (zero paid/external API calls; `ARIA_LIVE_EVAL`, `ARIA_LLM_API_KEY`, `ARIA_UPDATE_GOLDENS`, `ARIA_EXTERNAL_LIVE_SMOKE`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` all unset; `-Daria.externalKnowledge.liveSmoke=true` not enabled)
 
 ---
 
@@ -78,20 +78,24 @@ Phase A added 14 focused reproduction tests (using only `28dadf15` APIs, real `J
 
 ## 3. Verification Commands & Actual Results
 
-Executed in one shell from `/home/wangziyi_google_com/W3A-Track1/repo` with `JAVA_HOME=/home/wangziyi_google_com/aria/.tools/jdk-21`:
+Executed on merged commit `7bfbfe620c70147e628e9cd3357c06a5285b313a` in one shell from `/home/wangziyi_google_com/W3A-Track1/repo` with `JAVA_HOME=/home/wangziyi_google_com/aria/.tools/jdk-21` and isolated Gradle user/project caches (`GRADLE_USER_HOME=/home/wangziyi_google_com/W3A-Track1/.gradle-user`, seeded by copying `wrapper`, `caches/modules-2`, and `caches/neoformruntime` with `*.lock` removed and `0` references to shared `~/.gradle/` in the run log; `--project-cache-dir /home/wangziyi_google_com/W3A-Track1/.gradle-project`; temporary caches removed after verification to reclaim disk):
 
 ```bash
-unset ARIA_LLM_API_KEY ARIA_UPDATE_GOLDENS ARIA_EXTERNAL_LIVE_SMOKE OPENAI_API_KEY DEEPSEEK_API_KEY
+export JAVA_HOME=/home/wangziyi_google_com/aria/.tools/jdk-21
+export GRADLE_USER_HOME=/home/wangziyi_google_com/W3A-Track1/.gradle-user
+unset ARIA_LIVE_EVAL ARIA_LLM_API_KEY ARIA_UPDATE_GOLDENS ARIA_EXTERNAL_LIVE_SMOKE OPENAI_API_KEY DEEPSEEK_API_KEY
 cd mod
-./gradlew verifyJavaToolchain test build --no-daemon --no-build-cache --console=plain && ./gradlew runGameTestServer --no-daemon --no-build-cache --console=plain
+./gradlew --project-cache-dir /home/wangziyi_google_com/W3A-Track1/.gradle-project verifyJavaToolchain test build --no-daemon --no-build-cache --console=plain && ./gradlew --project-cache-dir /home/wangziyi_google_com/W3A-Track1/.gradle-project runGameTestServer --no-daemon --no-build-cache --console=plain
 ```
 
 - **Phase A red-phase (before fixes, `363e8828`)**: targeted 2-class run (`MultiTurnAndAmbientRuntimeTest`, `PlanningOutputVerifierTest`) — `59` tests (`47` passed, `12` failed, exit 1).
-- **Phase C full JUnit + toolchain + build** (after clearing `mod/build/test-results/test`): **PASS** (`BUILD SUCCESSFUL in 1m 8s`) — **`82` suites, `822` tests (`820` passed, `2` skipped, `0` failures, `0` errors)**.
-  - Focused suites: `MultiTurnAndAmbientRuntimeTest` `42/42`, `PlanningOutputVerifierTest` `17/17`, `Wave3DialogueContractsTest` `13/13`, `LivingDialoguePromptAndParserTest` `15/15`, `OpenAiCompatibleCloudProviderGoldenTest` `10/10`, `CompanionPersonaPromptTest` `5/5`, `OrdinaryQuestionToolLoopTest` `16/16`, `JavaTurnRuntimePlanningTest` `8/8`.
+- **Pre-merge check (`752972d5`, before merging PR #26)**: JUnit `82` suites, `822` tests (`820` passed, `2` skipped); GameTests `39/39` passed in `13.68 s`.
+- **Merged full JUnit + toolchain + build (`7bfbfe62`, after clearing `mod/build/test-results/test`)**: **PASS** (`BUILD SUCCESSFUL in 1m 54s`, `14 actionable tasks: 14 executed`) — **`84` suites, `847` tests (`845` passed, `2` skipped, `0` failures, `0` errors)** (matches lead's `832` passing on `363e8828` + PR #26 plus `13` new tests).
+  - Focused A+C suites: `MultiTurnAndAmbientRuntimeTest` `42/42`, `PlanningOutputVerifierTest` `17/17`, `Wave3DialogueContractsTest` `13/13`, `LivingDialoguePromptAndParserTest` `15/15`, `OpenAiCompatibleCloudProviderGoldenTest` `10/10`, `CompanionPersonaPromptTest` `5/5`, `OrdinaryQuestionToolLoopTest` `16/16`, `JavaTurnRuntimePlanningTest` `8/8`.
+  - Focused E+G (PR #26) suites: `CompanionProceduralAnimatorTest` `18/18`, `AriaSoundsAndVoiceDispatcherTest` `7/7`, `EmberCompanionRendererTest` `9/9`, `ClientRenderDistIsolationTest` `4/4`.
   - Skipped (established live opt-ins only): `ExternalKnowledgeLiveSmokeTest#liveAcceptanceSuite4aThrough4f(Path)` (gated on `-Daria.externalKnowledge.liveSmoke=true`), `DPlanningLiveModelEvalExportTest#exportLiveModelDPlanningRunIfOptedIn()` (gated on `ARIA_LIVE_EVAL=1` plus non-blank `ARIA_LIVE_EVAL_BASE_URL`, `ARIA_LIVE_EVAL_MODEL`, and `ARIA_LIVE_EVAL_API_KEY`).
-- **Phase C headless NeoForge GameTests**: **PASS** (`BUILD SUCCESSFUL in 31s`) — **`39/39` required tests passed in `13.68 s`** (`HBENCH_MAIN_05`: `passiveHits=0, positiveControlHits=1, bodyBytes=10514`). Auto-generated `reports/a-planning/run/manifest.json` and `reports/gametest/{gametest_report.json,j3_2_t1_gametest_metrics.json,j3_2_t1_per_recipe_after.json,j3_gametest_metrics.json,j3_recipe_coverage.json,summary.md}` were restored.
-- **Production JAR audit (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`)**: **PASS** — `1,983,548` bytes, SHA-256 `775dfefa472c97abf9c481293e831f3ec991c86d33bc7bd57305b612f7efb24a`, `570` entries, `538/538` Java 21 classes (`major=65`), `0` non-`com/aria/` classes, `0` test/gametest/golden/jar/jarjar/script/secret/log/world entries (`6` non-class files: `MANIFEST.MF`, 2 entity PNGs, 2 lang JSONs, `neoforge.mods.toml`), `511/511` common classes with `0` `net/minecraft/client/`, `com/mojang/blaze3d/`, or `com/aria/companion/client/` references (`27` client-only classes).
+- **Merged headless NeoForge GameTests (`7bfbfe62`)**: **PASS** (`BUILD SUCCESSFUL in 32s`, `11 actionable tasks: 4 executed, 7 up-to-date`) — **`46/46` required tests passed in `14.45 s`** (including `w3a01`–`w3a07` and `HBENCH_MAIN_05`: `passiveHits=0, positiveControlHits=1, bodyBytes=10514`; `0` sound warnings and `0` `aria` `WARN`/`ERROR` lines). Auto-generated `reports/a-planning/run/manifest.json` and `reports/gametest/{gametest_report.json,j3_2_t1_gametest_metrics.json,j3_2_t1_per_recipe_after.json,j3_gametest_metrics.json,summary.md}` were restored.
+- **Merged production JAR audit (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`)**: **PASS** — `2,036,781` bytes, SHA-256 `bbb6ea08265dad1a4507aa1d3aabcbb7d3ff58f628be485cbe50bf6be7dd5052`, `587` entries, `554/554` Java 21 classes (`major=65`), `0` non-`com/aria/` classes, `0` test/gametest/golden/jar/jarjar/script/secret/log/world entries (`7` non-class files: `MANIFEST.MF`, 2 entity PNGs, `assets/aria/sounds.json`, 2 lang JSONs, `neoforge.mods.toml`), `518/518` common classes with `0` `net/minecraft/client`, `com/mojang/blaze3d`, or `com/aria/companion/client` references in slash or dot form (`36` client-only classes).
 
 ---
 
