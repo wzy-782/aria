@@ -3,9 +3,10 @@ package com.aria.companion.client.dialogue;
 /**
  * Pure Java, Minecraft-independent geometry solver for Aria's right-docked split dialogue panel.
  *
- * <p>Keeps the left {@link #worldViewport()} unobstructed (at least 40% of {@code screenWidth} for
- * all supported {@code >= 320x240} screens) and guarantees that every non-empty region and widget
- * sits strictly inside {@link #panel()} without pairwise overlap.
+ * <p>Keeps the left {@link #worldViewport()} unobstructed and clear of the screen center (with a
+ * 16–20 px center clearance, strictly over 50% of {@code screenWidth}, for all supported
+ * {@code >= 320x240} screens) and guarantees that every non-empty region and widget sits strictly
+ * inside {@link #panel()} without pairwise overlap.
  */
 public record DialogueSplitLayout(
         int screenWidth,
@@ -34,11 +35,13 @@ public record DialogueSplitLayout(
         Rect sendButton) {
 
     private static final int COMPACT_PANEL_WIDTH_THRESHOLD = 230;
+    private static final int NARROW_PANEL_WIDTH_THRESHOLD = 188;
     private static final int TIGHT_PANEL_HEIGHT_THRESHOLD = 252;
     private static final int MIN_SUPPORTED_PANEL_WIDTH = 180;
     private static final int MAX_PANEL_WIDTH = 384;
     private static final int MAX_LABEL_WIDTH_INPUT = 10_000;
     private static final int ONBOARDING_STRIP_HEIGHT = 32;
+    private static final int NARROW_ONBOARDING_STRIP_HEIGHT = 36;
 
     /**
      * Axis-aligned rectangle using half-open bounds {@code [x, x + width) x [y, y + height)}.
@@ -127,8 +130,10 @@ public record DialogueSplitLayout(
 
         Rect worldViewport = safeRect(0, 0, panel.x(), safeH);
 
-        int padX = compact ? 6 : (panel.width() < 320 ? 8 : 10);
-        int padY = tightHeight ? 5 : 8;
+        // Derive narrow from panel.width() so padX cannot oscillate around the 176 px innerW boundary (188 - 12 = 176).
+        boolean narrow = panel.width() < NARROW_PANEL_WIDTH_THRESHOLD;
+        int padX = narrow ? 4 : (compact ? 6 : (panel.width() < 320 ? 8 : 10));
+        int padY = narrow ? 4 : (tightHeight ? 5 : 8);
         if (panel.width() <= padX * 2) {
             padX = panel.width() > 2 ? 1 : 0;
         }
@@ -143,27 +148,30 @@ public record DialogueSplitLayout(
         int innerRight = innerX + innerW;
         int innerBottom = innerY + innerH;
 
-        int headerH = tightHeight ? 16 : 18;
+        int headerH = narrow ? 14 : (tightHeight ? 16 : 18);
         int gapAfterHeader = tightHeight ? 2 : 3;
-        int statusRowH = compact ? 11 : 13;
+        int statusRowH = narrow ? 10 : (compact ? 11 : 13);
         int gapStatusStack = compact ? 2 : 0;
         int statusBadgeStackH = compact ? 12 : 0;
         int gapDivider = tightHeight ? 3 : 5;
-        int onboardingH = showOnboarding ? ONBOARDING_STRIP_HEIGHT : 0;
-        int gapAfterOnboarding = showOnboarding ? (tightHeight ? 3 : 4) : 0;
+        int onboardingH = showOnboarding ? (narrow ? NARROW_ONBOARDING_STRIP_HEIGHT : ONBOARDING_STRIP_HEIGHT) : 0;
+        int gapAfterOnboarding = showOnboarding ? (narrow ? 2 : (tightHeight ? 3 : 4)) : 0;
         int gapBeforeBanner = tightHeight ? 2 : 3;
-        int bannerH = tightHeight ? 11 : 12;
+        int bannerH = narrow ? 10 : (tightHeight ? 11 : 12);
         int gapAfterBanner = tightHeight ? 2 : 3;
-        int quickH = tightHeight ? 16 : 18;
-        int gapAfterQuick = tightHeight ? 3 : 4;
-        int inputH = tightHeight ? 18 : 20;
-        int gapAfterInput = tightHeight ? 3 : 4;
-        int actionH = tightHeight ? 16 : 18;
+        int quickH = narrow ? 14 : (tightHeight ? 16 : 18);
+        int gapBetweenQuickRows = narrow ? 2 : 0;
+        int quickRow2H = narrow ? 14 : 0;
+        int gapAfterQuick = narrow ? 2 : (tightHeight ? 3 : 4);
+        int inputH = narrow ? 16 : (tightHeight ? 18 : 20);
+        int gapAfterInput = narrow ? 2 : (tightHeight ? 3 : 4);
+        int actionH = narrow ? 14 : (tightHeight ? 16 : 18);
 
         int fixedH = headerH + gapAfterHeader + statusRowH + gapStatusStack + statusBadgeStackH
                 + gapDivider + onboardingH + gapAfterOnboarding
                 + gapBeforeBanner + bannerH + gapAfterBanner
-                + quickH + gapAfterQuick + inputH + gapAfterInput + actionH;
+                + quickH + gapBetweenQuickRows + quickRow2H + gapAfterQuick
+                + inputH + gapAfterInput + actionH;
 
         if (innerH < fixedH) {
             // Degenerate tiny screen: scale vertical bands proportionally so no rect overflows or turns negative.
@@ -179,6 +187,8 @@ public record DialogueSplitLayout(
             bannerH = scaleDown(bannerH, innerH, fixedH);
             gapAfterBanner = scaleDown(gapAfterBanner, innerH, fixedH);
             quickH = scaleDown(quickH, innerH, fixedH);
+            gapBetweenQuickRows = scaleDown(gapBetweenQuickRows, innerH, fixedH);
+            quickRow2H = scaleDown(quickRow2H, innerH, fixedH);
             gapAfterQuick = scaleDown(gapAfterQuick, innerH, fixedH);
             inputH = scaleDown(inputH, innerH, fixedH);
             gapAfterInput = scaleDown(gapAfterInput, innerH, fixedH);
@@ -187,11 +197,11 @@ public record DialogueSplitLayout(
 
         // Top-down: header row (title + settings + close).
         int y = innerY;
-        int headerGap = innerW < 24 ? 0 : (compact ? 3 : 4);
-        int btnPad = compact ? 8 : 10;
+        int headerGap = innerW < 24 ? 0 : (narrow ? 2 : (compact ? 3 : 4));
+        int btnPad = narrow ? 6 : (compact ? 8 : 10);
         int safeSettingsLabelW = clamp(settingsLabelWidth, 0, MAX_LABEL_WIDTH_INPUT);
         int safeCloseLabelW = clamp(closeLabelWidth, 0, MAX_LABEL_WIDTH_INPUT);
-        int closeW = clamp(safeCloseLabelW + btnPad, compact ? 16 : 32, compact ? 42 : 60);
+        int closeW = clamp(safeCloseLabelW + btnPad, narrow ? 14 : (compact ? 16 : 32), compact ? 42 : 60);
         int settingsW = clamp(safeSettingsLabelW + btnPad, compact ? 32 : 40, compact ? 64 : 84);
         int minTitleW = innerW > 0 ? Math.min(48, Math.max(1, innerW / 3)) : 0;
         int maxButtonsW = Math.max(0, innerW - minTitleW - headerGap * 2);
@@ -218,7 +228,7 @@ public record DialogueSplitLayout(
             y += statusBadgeStackH + gapDivider;
         } else {
             int statusGap = 4;
-            int badgeW = Math.min(88, Math.max(1, innerW / 2));
+            int badgeW = Math.min(94, Math.max(1, innerW / 2));
             int rowW = Math.max(0, innerW - badgeW - statusGap);
             statusRow = clipRect(innerX, y, rowW, statusRowH, innerRight, innerBottom);
             statusBadge = clipRect(innerRight - badgeW, y, badgeW, statusRowH, innerRight, innerBottom);
@@ -232,87 +242,150 @@ public record DialogueSplitLayout(
         if (showOnboarding && onboardingH > 0 && innerW > 0) {
             onboardingStrip = clipRect(innerX, y, innerW, onboardingH, innerRight, innerBottom);
             if (!onboardingStrip.isEmpty()) {
-                int stripPadX = onboardingStrip.width() > 20 ? 4 : 0;
-                int stripPadY = onboardingStrip.height() > 8 ? 2 : 0;
-                int stripInnerW = Math.max(0, onboardingStrip.width() - stripPadX * 2);
-                int stripInnerH = Math.max(0, onboardingStrip.height() - stripPadY * 2);
-                int onbGap = stripInnerW > 12 ? (compact ? 3 : 4) : 0;
-                int onbBtnW = compact ? 54 : 60;
-                if (onbBtnW + onbGap + 20 > stripInnerW) {
-                    onbBtnW = Math.max(0, (stripInnerW - onbGap) / 2);
+                if (narrow) {
+                    int stripPadX = onboardingStrip.width() > 20 ? 3 : 0;
+                    int stripPadY = onboardingStrip.height() > 8 ? 1 : 0;
+                    int stripInnerW = Math.max(0, onboardingStrip.width() - stripPadX * 2);
+                    int stripInnerH = Math.max(0, onboardingStrip.height() - stripPadY * 2);
+                    int onbGap = stripInnerH >= 34 ? 2 : (stripInnerH > 6 ? 1 : 0);
+                    int onbAvailH = Math.max(0, stripInnerH - onbGap);
+                    int onbBtnH = onbAvailH >= 32 ? 14 : scaleDown(14, onbAvailH, 32);
+                    int onbTextH = Math.max(0, onbAvailH - onbBtnH);
+                    int stripInnerX = onboardingStrip.x() + stripPadX;
+                    int stripInnerY = onboardingStrip.y() + stripPadY;
+                    onboardingText = clipRect(
+                            stripInnerX,
+                            stripInnerY,
+                            stripInnerW,
+                            onbTextH,
+                            onboardingStrip.right(),
+                            onboardingStrip.bottom());
+                    onboardingButton = clipRect(
+                            stripInnerX,
+                            stripInnerY + onbTextH + onbGap,
+                            stripInnerW,
+                            onbBtnH,
+                            onboardingStrip.right(),
+                            onboardingStrip.bottom());
+                } else {
+                    int stripPadX = onboardingStrip.width() > 20 ? 4 : 0;
+                    int stripPadY = onboardingStrip.height() > 8 ? 2 : 0;
+                    int stripInnerW = Math.max(0, onboardingStrip.width() - stripPadX * 2);
+                    int stripInnerH = Math.max(0, onboardingStrip.height() - stripPadY * 2);
+                    int onbGap = stripInnerW > 12 ? (compact ? 3 : 4) : 0;
+                    int onbBtnW = compact ? 58 : 60;
+                    if (onbBtnW + onbGap + 20 > stripInnerW) {
+                        onbBtnW = Math.max(0, (stripInnerW - onbGap) / 2);
+                    }
+                    int onbTextW = Math.max(0, stripInnerW - onbBtnW - onbGap);
+                    int onbBtnH = Math.min(stripInnerH, tightHeight ? 16 : 18);
+                    int onbBtnY = onboardingStrip.y() + stripPadY + (stripInnerH - onbBtnH) / 2;
+                    onboardingText = clipRect(
+                            onboardingStrip.x() + stripPadX,
+                            onboardingStrip.y() + stripPadY,
+                            onbTextW,
+                            stripInnerH,
+                            onboardingStrip.right(),
+                            onboardingStrip.bottom());
+                    onboardingButton = clipRect(
+                            onboardingStrip.x() + stripPadX + onbTextW + onbGap,
+                            onbBtnY,
+                            onbBtnW,
+                            onbBtnH,
+                            onboardingStrip.right(),
+                            onboardingStrip.bottom());
                 }
-                int onbTextW = Math.max(0, stripInnerW - onbBtnW - onbGap);
-                int onbBtnH = Math.min(stripInnerH, tightHeight ? 16 : 18);
-                int onbBtnY = onboardingStrip.y() + stripPadY + (stripInnerH - onbBtnH) / 2;
-                onboardingText = clipRect(
-                        onboardingStrip.x() + stripPadX,
-                        onboardingStrip.y() + stripPadY,
-                        onbTextW,
-                        stripInnerH,
-                        onboardingStrip.right(),
-                        onboardingStrip.bottom());
-                onboardingButton = clipRect(
-                        onboardingStrip.x() + stripPadX + onbTextW + onbGap,
-                        onbBtnY,
-                        onbBtnW,
-                        onbBtnH,
-                        onboardingStrip.right(),
-                        onboardingStrip.bottom());
             }
             y += onboardingH + gapAfterOnboarding;
         }
 
         int historyTop = y;
 
-        // Bottom-up: action row (detail toggle, cancel, send).
+        // Bottom-up: action row (cancel + send on narrow; detail toggle + cancel + send otherwise).
         int actionY = innerBottom - actionH;
-        int actionGap = innerW < 18 ? 0 : (compact ? 3 : 4);
-        int actionAvail = Math.max(0, innerW - actionGap * 2);
+        int actionGap = innerW < 18 ? 0 : (narrow ? 2 : (compact ? 3 : 4));
         Rect detailButton;
         Rect cancelButton;
         Rect sendButton;
-        if (compact || actionAvail <= 220) {
-            int detailW = Math.min(88, (actionAvail * 42) / 100);
-            int cancelW = (actionAvail - detailW) / 2;
-            int sendW = actionAvail - detailW - cancelW;
-            detailButton = clipRect(innerX, actionY, detailW, actionH, innerRight, innerBottom);
-            cancelButton = clipRect(innerX + detailW + actionGap, actionY, cancelW, actionH, innerRight, innerBottom);
-            sendButton = clipRect(
-                    innerX + detailW + actionGap + cancelW + actionGap,
-                    actionY,
-                    sendW,
-                    actionH,
-                    innerRight,
-                    innerBottom);
+        if (narrow) {
+            int actionAvail = Math.max(0, innerW - actionGap);
+            int cancelW = actionAvail / 2;
+            int sendW = actionAvail - cancelW;
+            detailButton = Rect.EMPTY;
+            cancelButton = clipRect(innerX, actionY, cancelW, actionH, innerRight, innerBottom);
+            sendButton = clipRect(innerX + cancelW + actionGap, actionY, sendW, actionH, innerRight, innerBottom);
         } else {
-            int detailW = 88;
-            int cancelW = 64;
-            int sendW = 68;
-            detailButton = clipRect(innerX, actionY, detailW, actionH, innerRight, innerBottom);
-            sendButton = clipRect(innerRight - sendW, actionY, sendW, actionH, innerRight, innerBottom);
-            cancelButton = clipRect(
-                    innerRight - sendW - actionGap - cancelW, actionY, cancelW, actionH, innerRight, innerBottom);
+            int actionAvail = Math.max(0, innerW - actionGap * 2);
+            if (compact || actionAvail <= 220) {
+                int detailW = Math.min(88, (actionAvail * 42) / 100);
+                int cancelW = (actionAvail - detailW) / 2;
+                int sendW = actionAvail - detailW - cancelW;
+                detailButton = clipRect(innerX, actionY, detailW, actionH, innerRight, innerBottom);
+                cancelButton = clipRect(
+                        innerX + detailW + actionGap, actionY, cancelW, actionH, innerRight, innerBottom);
+                sendButton = clipRect(
+                        innerX + detailW + actionGap + cancelW + actionGap,
+                        actionY,
+                        sendW,
+                        actionH,
+                        innerRight,
+                        innerBottom);
+            } else {
+                int detailW = 88;
+                int cancelW = 64;
+                int sendW = 68;
+                detailButton = clipRect(innerX, actionY, detailW, actionH, innerRight, innerBottom);
+                sendButton = clipRect(innerRight - sendW, actionY, sendW, actionH, innerRight, innerBottom);
+                cancelButton = clipRect(
+                        innerRight - sendW - actionGap - cancelW, actionY, cancelW, actionH, innerRight, innerBottom);
+            }
         }
 
         // Full-width input box row for comfortable Chinese/IME typing.
         int inputY = actionY - gapAfterInput - inputH;
         Rect inputBox = clipRect(innerX, inputY, innerW, inputH, innerRight, innerBottom);
 
-        // Quick local controls row (follow, stay, summon, mute).
-        int quickY = inputY - gapAfterQuick - quickH;
+        // Quick local controls (2 rows including detail toggle on narrow panels; 1 row otherwise).
         int quickGap = innerW < 20 ? 0 : (compact ? 2 : 4);
-        int quickAvail = Math.max(0, innerW - quickGap * 3);
-        int followW = (quickAvail * 25) / 100;
-        int stayW = (quickAvail * 22) / 100;
-        int summonW = (quickAvail * 22) / 100;
-        int muteW = quickAvail - followW - stayW - summonW;
-        int stayX = innerX + followW + quickGap;
-        int summonX = stayX + stayW + quickGap;
-        int muteX = summonX + summonW + quickGap;
-        Rect followButton = clipRect(innerX, quickY, followW, quickH, innerRight, innerBottom);
-        Rect stayButton = clipRect(stayX, quickY, stayW, quickH, innerRight, innerBottom);
-        Rect summonButton = clipRect(summonX, quickY, summonW, quickH, innerRight, innerBottom);
-        Rect muteButton = clipRect(muteX, quickY, muteW, quickH, innerRight, innerBottom);
+        int quickY;
+        Rect followButton;
+        Rect stayButton;
+        Rect summonButton;
+        Rect muteButton;
+        if (narrow) {
+            int quickRow2Y = inputY - gapAfterQuick - quickRow2H;
+            int row2Avail = Math.max(0, innerW - quickGap);
+            int muteW = (row2Avail * 42) / 100;
+            int detailW = row2Avail - muteW;
+            muteButton = clipRect(innerX, quickRow2Y, muteW, quickRow2H, innerRight, innerBottom);
+            detailButton = clipRect(
+                    innerX + muteW + quickGap, quickRow2Y, detailW, quickRow2H, innerRight, innerBottom);
+
+            quickY = quickRow2Y - gapBetweenQuickRows - quickH;
+            int row1Avail = Math.max(0, innerW - quickGap * 2);
+            int followW = (row1Avail * 38) / 100;
+            int stayW = (row1Avail - followW) / 2;
+            int summonW = row1Avail - followW - stayW;
+            int stayX = innerX + followW + quickGap;
+            int summonX = stayX + stayW + quickGap;
+            followButton = clipRect(innerX, quickY, followW, quickH, innerRight, innerBottom);
+            stayButton = clipRect(stayX, quickY, stayW, quickH, innerRight, innerBottom);
+            summonButton = clipRect(summonX, quickY, summonW, quickH, innerRight, innerBottom);
+        } else {
+            quickY = inputY - gapAfterQuick - quickH;
+            int quickAvail = Math.max(0, innerW - quickGap * 3);
+            int followW = (quickAvail * 25) / 100;
+            int stayW = (quickAvail * 22) / 100;
+            int summonW = (quickAvail * 22) / 100;
+            int muteW = quickAvail - followW - stayW - summonW;
+            int stayX = innerX + followW + quickGap;
+            int summonX = stayX + stayW + quickGap;
+            int muteX = summonX + summonW + quickGap;
+            followButton = clipRect(innerX, quickY, followW, quickH, innerRight, innerBottom);
+            stayButton = clipRect(stayX, quickY, stayW, quickH, innerRight, innerBottom);
+            summonButton = clipRect(summonX, quickY, summonW, quickH, innerRight, innerBottom);
+            muteButton = clipRect(muteX, quickY, muteW, quickH, innerRight, innerBottom);
+        }
 
         // Status banner and remaining scrollable history viewport.
         int bannerY = quickY - gapAfterBanner - bannerH;
@@ -362,8 +435,16 @@ public record DialogueSplitLayout(
             margin = 10;
         }
 
-        // Exact ceil(0.40 * safeW) in long arithmetic to avoid overflow and floating-point drift.
-        int minViewportW = (int) ((safeW * 2L + 4L) / 5L);
+        // Keep the panel clear of the centered crosshair in long arithmetic to avoid overflow at Integer.MAX_VALUE.
+        int minViewportW;
+        if (safeW >= 320) {
+            long centerClearance = Math.max(16L, Math.min(20L, safeW / 20L));
+            minViewportW = (int) (safeW / 2L + centerClearance);
+        } else if (safeW > 0) {
+            minViewportW = safeW / 2 + 1;
+        } else {
+            minViewportW = 0;
+        }
         int maxPanelW = Math.max(0, safeW - margin - minViewportW);
         int panelW;
         if (safeW >= 320) {

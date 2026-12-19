@@ -58,6 +58,7 @@ import net.minecraft.util.StringDecomposer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -84,13 +85,20 @@ class W3UxDialogueLayoutTest {
         {320, 240},
         {320, 260},
         {400, 260},
+        {422, 240},
+        {423, 240},
+        {426, 270},
+        {427, 270},
         {462, 270},
         {463, 270},
         {480, 270},
+        {510, 270},
+        {511, 270},
         {600, 360},
         {640, 240},
         {640, 360},
         {854, 480},
+        {960, 540},
         {1000, 600},
         {1280, 720},
         {Integer.MAX_VALUE, 240},
@@ -146,14 +154,16 @@ class W3UxDialogueLayoutTest {
             }
         }
 
-        // Verify compact-threshold stacking transition (462 -> panelW 229 compact; 463 -> panelW 230 wide).
-        DialogueSplitLayout at462 = DialogueSplitLayout.compute(462, 270, true);
-        assertTrue(at462.compact(), "462x270 should be compact (panelW < 230)");
-        assertTrue(at462.statusRow().bottom() <= at462.statusBadge().y(), "Compact status badge must stack below row");
+        // Verify compact-threshold stacking transition (510 -> panelW 229 compact; 511 -> panelW 230 wide).
+        DialogueSplitLayout at510 = DialogueSplitLayout.compute(510, 270, true);
+        assertEquals(229, at510.panel().width(), "510x270 should have panelW == 229");
+        assertTrue(at510.compact(), "510x270 should be compact (panelW < 230)");
+        assertTrue(at510.statusRow().bottom() <= at510.statusBadge().y(), "Compact status badge must stack below row");
 
-        DialogueSplitLayout at463 = DialogueSplitLayout.compute(463, 270, true);
-        assertFalse(at463.compact(), "463x270 should be non-compact (panelW >= 230)");
-        assertTrue(at463.statusRow().right() <= at463.statusBadge().x(), "Wide status badge must sit right of row");
+        DialogueSplitLayout at511 = DialogueSplitLayout.compute(511, 270, true);
+        assertEquals(230, at511.panel().width(), "511x270 should have panelW == 230");
+        assertFalse(at511.compact(), "511x270 should be non-compact (panelW >= 230)");
+        assertTrue(at511.statusRow().right() <= at511.statusBadge().x(), "Wide status badge must sit right of row");
 
         // Verify 320x240 history minimum height with onboarding visible and hidden.
         DialogueSplitLayout minWithOnb = DialogueSplitLayout.compute(320, 240, true);
@@ -164,6 +174,251 @@ class W3UxDialogueLayoutTest {
         assertTrue(
                 minWithoutOnb.history().height() > minWithOnb.history().height(),
                 "Hiding onboarding should expand history height");
+    }
+
+    @Test
+    void unframedLayoutProtectsCenteredSubjectAndKeepsUsableControlBounds(@TempDir Path tempDir) throws Exception {
+        ExternalKnowledgeSettings.setSharedOverrideForTesting(new ExternalKnowledgeSettings(
+                () -> tempDir.resolve("ext-unframed.json"), k -> null, k -> null));
+        List<Executable> checks = new ArrayList<>();
+        List<String> keyMeasurements = new ArrayList<>();
+
+        // 1. Named sizes (320x240, 480x270, 640x360, 960x540) with exact measurements.
+        int[][] keySizes = {{320, 240}, {480, 270}, {640, 360}, {960, 540}};
+        for (int[] size : keySizes) {
+            int w = size[0];
+            int h = size[1];
+            for (boolean showOnboarding : new boolean[] {false, true}) {
+                DialogueSplitLayout layout = DialogueSplitLayout.compute(w, h, showOnboarding);
+                String ctx = w + "x" + h + " onb=" + showOnboarding;
+                int minPanelX = w / 2 + Math.min(20, Math.max(16, w / 20));
+                String violation = centerProtectionViolation(layout.panel(), w, h);
+                if (!showOnboarding) {
+                    keyMeasurements.add(w + "x" + h + " panel.x=" + layout.panel().x()
+                            + " (min=" + minPanelX + ", " + (violation == null ? "PASS" : "FAIL") + ")");
+                }
+                checks.add(() -> assertNull(violation, ctx + ": " + violation));
+            }
+        }
+
+        // 2. Full width sweep 320..1280 at h=240, 270, 360 (both showOnboarding states).
+        for (int h : new int[] {240, 270, 360}) {
+            for (boolean showOnboarding : new boolean[] {false, true}) {
+                int failCount = 0;
+                int centerHitCount = 0;
+                int crosshairHitCount = 0;
+                String firstFail = null;
+                String lastFail = null;
+                for (int w = 320; w <= 1280; w++) {
+                    Rect panel = DialogueSplitLayout.compute(w, h, showOnboarding).panel();
+                    Rect crosshair = new Rect((w - 15) / 2, (h - 15) / 2, 15, 15);
+                    if (panel.contains(w / 2.0, h / 2.0) || panel.contains(w / 2, h / 2)) {
+                        centerHitCount++;
+                    }
+                    if (panel.overlaps(crosshair)) {
+                        crosshairHitCount++;
+                    }
+                    String violation = centerProtectionViolation(panel, w, h);
+                    if (violation != null) {
+                        failCount++;
+                        String entry = w + "x" + h + " " + violation;
+                        if (firstFail == null) {
+                            firstFail = entry;
+                        }
+                        lastFail = entry;
+                    }
+                }
+                int totalFails = failCount;
+                String summary = "sweep 320..1280 h=" + h + " onb=" + showOnboarding
+                        + ": " + failCount + " failing widths (centerHits=" + centerHitCount
+                        + ", crosshairHits=" + crosshairHitCount + "), first=[" + firstFail
+                        + "], last=[" + lastFail + "]";
+                checks.add(() -> assertEquals(0, totalFails, summary));
+            }
+        }
+
+        // 3. Usable pixel bounds & zero overlap in zh_cn and en_us (including toggled unmute_short & detail_on/off).
+        Font font = createHeadlessFont();
+        List<Map.Entry<String, Language>> locales = List.of(
+                Map.entry("zh_cn", mapLanguage(loadLangFileStrict("zh_cn.json"))),
+                Map.entry("en_us", mapLanguage(loadLangFileStrict("en_us.json"))));
+        int[][] usableSizes = {
+            {320, 240}, {400, 260}, {422, 240}, {423, 240}, {426, 270}, {427, 270},
+            {480, 270}, {640, 360}, {854, 480}, {960, 540}, {1280, 720}
+        };
+        for (Map.Entry<String, Language> locale : locales) {
+            for (int[] size : usableSizes) {
+                for (boolean showOnboarding : new boolean[] {false, true}) {
+                    int w = size[0];
+                    int h = size[1];
+                    String ctx = "bounds " + locale.getKey() + " " + w + "x" + h + " onb=" + showOnboarding;
+                    checks.add(() -> {
+                        Language.inject(locale.getValue());
+                        DialogueViewState state = new DialogueViewState();
+                        state.onSessionChanged(DEFAULT_SESSION);
+                        ConnectionState conn = showOnboarding ? ConnectionState.DEGRADED : ConnectionState.CONNECTED_LIVE;
+                        FakeActionPort port = new FakeActionPort(conn, DEFAULT_SESSION);
+                        CloudConfigPort cloudPort = strictCloudPort(
+                                NativeRuntimeMode.JAVA_LIVE, CloudProviderConfig.defaults(), !showOnboarding, conn);
+                        AriaDialogueScreen screen = new AriaDialogueScreen(
+                                state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                                () -> presentSnapshot("aria", "Aria"), s -> {}, new DialogueCameraController());
+                        initScreen(screen, font, w, h);
+
+                        DialogueSplitLayout layout = screen.getLayout();
+                        assertScreenWidgetsMatchLayout(screen, ctx);
+                        assertPairwiseDisjoint(leafRegions(layout), ctx);
+
+                        List<String> issues = new ArrayList<>();
+                        if (layout.inputBox().width() < 120 || layout.inputBox().height() < 16) {
+                            issues.add("inputBox=" + layout.inputBox() + " expected >=120x16");
+                        }
+                        if (layout.history().width() < 120 || layout.history().height() < 64) {
+                            issues.add("history=" + layout.history() + " expected >=120x64");
+                        }
+                        if (layout.headerTitle().width() < 48) {
+                            issues.add("headerTitle.width=" + layout.headerTitle().width() + " expected >=48");
+                        }
+                        for (GuiEventListener child : screen.children()) {
+                            if (child instanceof Button btn && btn.visible) {
+                                collectButtonFitIssue(btn, font, issues);
+                            }
+                        }
+                        Button muteBtn = findButtonByKey(screen, "screen.aria.dialogue.mute_short");
+                        Button detailBtn = findButtonByKey(screen, "screen.aria.dialogue.detail_off");
+                        muteBtn.onPress();
+                        detailBtn.onPress();
+                        collectButtonFitIssue(
+                                findButtonByKey(screen, "screen.aria.dialogue.unmute_short"), font, issues);
+                        collectButtonFitIssue(
+                                findButtonByKey(screen, "screen.aria.dialogue.detail_on"), font, issues);
+                        assertTrue(issues.isEmpty(), ctx + ": " + String.join("; ", issues));
+                    });
+                }
+            }
+        }
+
+        // 4. Real AriaDialogueScreen unframed paths at 320x240 and 480x270.
+        for (int[] size : new int[][] {{320, 240}, {480, 270}}) {
+            int w = size[0];
+            int h = size[1];
+            CloudConfigPort liveCloud = strictCloudPort(
+                    NativeRuntimeMode.JAVA_LIVE, CloudProviderConfig.defaults(), true, ConnectionState.CONNECTED_LIVE);
+
+            checks.add(() -> {
+                Language.inject(emptyFallbackLanguage());
+                DialogueViewState state = new DialogueViewState();
+                state.onSessionChanged(DEFAULT_SESSION);
+                DialogueCameraController camera = new DialogueCameraController();
+                AriaDialogueScreen screen = new AriaDialogueScreen(
+                        state, new FakeActionPort(ConnectionState.CONNECTED_LIVE, DEFAULT_SESSION),
+                        DialogueOpenOrigin.KEYBOARD, () -> liveCloud,
+                        () -> presentSnapshot("aria", "Aria"), s -> {}, camera);
+                initScreen(screen, font, w, h);
+                assertUnframedScreenProtectsCenter(screen, camera, w, h, "keyboard " + w + "x" + h);
+            });
+
+            checks.add(() -> {
+                Language.inject(emptyFallbackLanguage());
+                DialogueViewState state = new DialogueViewState();
+                state.onSessionChanged(DEFAULT_SESSION);
+                DialogueCameraController camera = new DialogueCameraController();
+                AriaDialogueScreen screen = new AriaDialogueScreen(
+                        state, new FakeActionPort(ConnectionState.CONNECTED_LIVE, DEFAULT_SESSION),
+                        DialogueOpenOrigin.IN_PERSON, () -> liveCloud,
+                        () -> presentSnapshot("aria", "Aria"), s -> {}, camera);
+                initScreen(screen, font, w, h);
+                camera.beginSession(screen, new DialogueCameraController.SessionAnchor(
+                        OWNER_UUID, COMPANION_UUID, "aria", "minecraft:overworld", w, h));
+                assertTrue(camera.isActive());
+                findButtonByKey(screen, "screen.aria.dialogue.settings").onPress();
+                screen.removed();
+                AriaSettingsScreen settings = new AriaSettingsScreen(screen, null);
+                initScreen(settings, font, w, h);
+                findButtonByKey(settings, "screen.aria.settings.back").onPress();
+                settings.removed();
+                initScreen(screen, font, w, h);
+                assertUnframedScreenProtectsCenter(screen, camera, w, h, "in-person settings-return " + w + "x" + h);
+            });
+
+            checks.add(() -> {
+                Language.inject(emptyFallbackLanguage());
+                DialogueViewState state = new DialogueViewState();
+                state.onSessionChanged(DEFAULT_SESSION);
+                DialogueCameraController camera = new DialogueCameraController();
+                AriaDialogueScreen screen = new AriaDialogueScreen(
+                        state, new FakeActionPort(ConnectionState.CONNECTED_LIVE, DEFAULT_SESSION),
+                        DialogueOpenOrigin.IN_PERSON, () -> liveCloud,
+                        () -> presentSnapshot("aria", "Aria"), s -> {}, camera);
+                initScreen(screen, font, 640, 360);
+                camera.beginSession(screen, new DialogueCameraController.SessionAnchor(
+                        OWNER_UUID, COMPANION_UUID, "aria", "minecraft:overworld", 640, 360));
+                assertTrue(camera.isActive());
+                screen.resize(null, w, h);
+                assertUnframedScreenProtectsCenter(screen, camera, w, h, "in-person resize 640x360->" + w + "x" + h);
+            });
+
+            checks.add(() -> {
+                Language.inject(emptyFallbackLanguage());
+                DialogueViewState state = new DialogueViewState();
+                state.onSessionChanged(DEFAULT_SESSION);
+                DialogueCameraController camera = new DialogueCameraController();
+                AriaDialogueScreen screen = new AriaDialogueScreen(
+                        state, new FakeActionPort(ConnectionState.CONNECTED_LIVE, DEFAULT_SESSION),
+                        DialogueOpenOrigin.IN_PERSON, () -> liveCloud,
+                        () -> presentSnapshot("aria", "Aria"), s -> {}, camera);
+                initScreen(screen, font, w, h);
+                camera.beginSession(screen, new DialogueCameraController.SessionAnchor(
+                        OWNER_UUID, COMPANION_UUID, "aria", "minecraft:overworld", w, h));
+                findSingleEditBox(screen).setValue("取消前的问题");
+                findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+                assertTrue(state.isPending());
+                findButtonByKey(screen, "screen.aria.dialogue.cancel").onPress();
+                assertUnframedScreenProtectsCenter(screen, camera, w, h, "in-person after-cancel " + w + "x" + h);
+            });
+
+            checks.add(() -> {
+                Language.inject(emptyFallbackLanguage());
+                DialogueViewState state = new DialogueViewState();
+                state.onSessionChanged(DEFAULT_SESSION);
+                DialogueCameraController camera = new DialogueCameraController();
+                AriaDialogueScreen screen = new AriaDialogueScreen(
+                        state, new FakeActionPort(ConnectionState.CONNECTED_LIVE, DEFAULT_SESSION),
+                        DialogueOpenOrigin.IN_PERSON, () -> liveCloud,
+                        () -> presentSnapshot("aria", "Aria"), s -> {}, camera);
+                initScreen(screen, font, w, h);
+                assertUnframedScreenProtectsCenter(screen, camera, w, h, "in-person safe-fallback " + w + "x" + h);
+            });
+        }
+
+        // 5. Tab/children order matches visual order (detail before input on narrow, after on non-narrow).
+        checks.add(() -> {
+            Language.inject(emptyFallbackLanguage());
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            CloudConfigPort liveCloud = strictCloudPort(
+                    NativeRuntimeMode.JAVA_LIVE, CloudProviderConfig.defaults(), true, ConnectionState.CONNECTED_LIVE);
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, new FakeActionPort(ConnectionState.CONNECTED_LIVE, DEFAULT_SESSION),
+                    DialogueOpenOrigin.KEYBOARD, () -> liveCloud,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 320, 240);
+            assertTrue(screen.children().indexOf(findButtonByKey(screen, "screen.aria.dialogue.detail_off"))
+                    < screen.children().indexOf(findSingleEditBox(screen)), "320x240 detail before input");
+            screen.resize(null, 480, 270);
+            assertTrue(screen.children().indexOf(findSingleEditBox(screen))
+                    < screen.children().indexOf(findButtonByKey(screen, "screen.aria.dialogue.detail_off")),
+                    "480x270 input before detail");
+            screen.resize(null, 640, 360);
+            assertTrue(screen.children().indexOf(findSingleEditBox(screen))
+                    < screen.children().indexOf(findButtonByKey(screen, "screen.aria.dialogue.detail_off")),
+                    "640x360 input before detail");
+            screen.resize(null, 320, 240);
+            assertTrue(screen.children().indexOf(findButtonByKey(screen, "screen.aria.dialogue.detail_off"))
+                    < screen.children().indexOf(findSingleEditBox(screen)), "640->320 detail before input");
+        });
+
+        assertAll("unframed center protection [" + String.join(", ", keyMeasurements) + "]", checks);
     }
 
     @Test
@@ -712,6 +967,50 @@ class W3UxDialogueLayoutTest {
     // --- Layout assertion helpers ---
 
     private record NamedRect(String name, Rect rect) {}
+
+    private static String centerProtectionViolation(Rect panel, int w, int h) {
+        int minPanelX = w / 2 + Math.min(20, Math.max(16, w / 20));
+        Rect crosshair = new Rect((w - 15) / 2, (h - 15) / 2, 15, 15);
+        boolean containsDouble = panel.contains(w / 2.0, h / 2.0);
+        boolean containsInt = panel.contains(w / 2, h / 2);
+        boolean overlapsCrosshair = panel.overlaps(crosshair);
+        if (!containsDouble && !containsInt && !overlapsCrosshair && panel.x() >= minPanelX) {
+            return null;
+        }
+        return "panel=" + panel + " center=(" + (w / 2) + "," + (h / 2) + ")"
+                + " containsDouble=" + containsDouble
+                + " containsInt=" + containsInt
+                + " overlapsCrosshair=" + overlapsCrosshair
+                + " (crosshairRight=" + crosshair.right() + ")"
+                + " expected panel.x>=" + minPanelX;
+    }
+
+    private static void collectButtonFitIssue(Button btn, Font font, List<String> issues) {
+        String label = btn.getMessage().getString();
+        int minW = font.width(label) + 4;
+        if (btn.getWidth() < minW || btn.getHeight() < 14) {
+            issues.add("button '" + label + "' " + btn.getWidth() + "x" + btn.getHeight()
+                    + " expected >=" + minW + "x14");
+        }
+    }
+
+    private static void assertUnframedScreenProtectsCenter(
+            AriaDialogueScreen screen, DialogueCameraController camera, int w, int h, String ctx) throws Exception {
+        assertFalse(camera.isActive(), ctx + " camera must be inactive");
+        assertFalse(screen.isPauseScreen(), ctx + " must not pause game");
+        Rect panel = screen.getLayout().panel();
+        Rect leftOfPanel = new Rect(0, 0, panel.x(), h);
+        RecordingGuiGraphics bg = RecordingGuiGraphics.create();
+        screen.renderBackground(bg, 0, 0, 0.0F);
+        assertFalse(bg.drawnRects.isEmpty(), ctx + " expected panel background draws");
+        for (Rect drawn : bg.drawnRects) {
+            assertTrue(drawn.x() >= panel.x() && !drawn.overlaps(leftOfPanel),
+                    ctx + " renderBackground drew in [0, " + panel.x() + "): " + drawn);
+            assertInsideOrEqual(drawn, panel, ctx + " renderBackground draw");
+        }
+        String violation = centerProtectionViolation(panel, w, h);
+        assertNull(violation, ctx + ": " + violation);
+    }
 
     private static void assertSupportedLayoutInvariants(
             DialogueSplitLayout layout, int w, int h, boolean showOnboarding, String ctx) {

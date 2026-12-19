@@ -4,12 +4,14 @@ import com.aria.companion.protocol.ActionAllowlist;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
+import com.aria.companion.protocol.CloudErrorCategory;
 import com.aria.companion.protocol.CloudProviderConfig;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.providers.SecretRedactor;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -17,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 import java.util.function.ToIntFunction;
 
@@ -32,6 +35,7 @@ public final class DialogueViewState implements DialogueUiCallback {
     private static final int MAX_CANCELLED_REQUEST_IDS = 64;
     private static final String DEFAULT_SPEAKER_NAME = "Aria";
     private static final String LINE_START_FORBIDDEN_PUNCT = "，。！？、；：）】》」』”’.,!?;:)";
+    private static final AtomicLong CLOUD_CONFIG_REVISION = new AtomicLong(0L);
 
     public enum EntryRole {
         PLAYER,
@@ -83,6 +87,12 @@ public final class DialogueViewState implements DialogueUiCallback {
     private boolean lastRequestCancelled = false;
     private ConnectionState connectionState = ConnectionState.OFFLINE;
     private String connectionDetail = "";
+    private boolean runtimeCloudDegraded = false;
+    private long degradedAtCloudRevision = 0L;
+    private boolean sawCloudDegradedSinceFailure = false;
+    private boolean sawLiveInCurrentSession = false;
+    private ConnectionState lastActionPortState = null;
+    private boolean inSubmitDraft = false;
     private String statusNotice = "";
     private boolean silentMode = false;
     private String activeSpeakerName = DEFAULT_SPEAKER_NAME;
@@ -290,21 +300,88 @@ public final class DialogueViewState implements DialogueUiCallback {
         return Optional.ofNullable(currentSession);
     }
 
+    static void recordCloudReconfiguration() {
+        CLOUD_CONFIG_REVISION.incrementAndGet();
+    }
+
     public void syncFromActionPort(DialogueActionPort port) {
         if (port == null) {
             return;
         }
         this.silentMode = port.isSilentMode();
-        ConnectionState state = port.getConnectionState();
-        if (state != null) {
-            this.connectionState = state;
-        }
+        ConnectionState portState = port.getConnectionState();
         Optional<SessionContext> active = port.getActiveSession();
         if (active != null && active.isPresent() && !Objects.equals(this.currentSession, active.get())) {
+            if (portState != null) {
+                this.connectionState = portState;
+            }
             onSessionChanged(active.get());
-        } else {
-            notifyChanged();
+            if (portState != null) {
+                this.lastActionPortState = portState;
+                if (this.connectionState == ConnectionState.CONNECTED_LIVE) {
+                    this.sawLiveInCurrentSession = true;
+                }
+            }
+            return;
         }
+        if (portState != null) {
+            ConnectionState prevPortState = this.lastActionPortState;
+            this.lastActionPortState = portState;
+            if (prevPortState == ConnectionState.CONNECTED_LIVE
+                    && (portState == ConnectionState.DEGRADED || portState == ConnectionState.OFFLINE)) {
+                // Do not overwrite degradedAtCloudRevision on a delayed poll of an already-latched failure.
+                if (!this.runtimeCloudDegraded) {
+                    latchRuntimeCloudDegraded();
+                }
+                this.connectionState = portState;
+            } else if (portState == ConnectionState.CONNECTED_LIVE) {
+                if (this.runtimeCloudDegraded) {
+                    boolean portRecovered = prevPortState != null && prevPortState != ConnectionState.CONNECTED_LIVE;
+                    boolean reconfigured = CLOUD_CONFIG_REVISION.get() > this.degradedAtCloudRevision;
+                    if (portRecovered || reconfigured) {
+                        clearRuntimeCloudDegraded();
+                        this.connectionState = ConnectionState.CONNECTED_LIVE;
+                        this.sawLiveInCurrentSession = true;
+                    } else {
+                        this.connectionState = ConnectionState.DEGRADED;
+                    }
+                } else {
+                    this.connectionState = ConnectionState.CONNECTED_LIVE;
+                    this.sawLiveInCurrentSession = true;
+                }
+            } else {
+                this.connectionState = portState;
+            }
+        }
+        notifyChanged();
+    }
+
+    void syncFromCloudPort(ConnectionState cloudState) {
+        if (cloudState == null) {
+            return;
+        }
+        ConnectionState next = cloudState;
+        if (cloudState == ConnectionState.CONNECTED_LIVE && this.runtimeCloudDegraded) {
+            if (CLOUD_CONFIG_REVISION.get() > this.degradedAtCloudRevision || this.sawCloudDegradedSinceFailure) {
+                clearRuntimeCloudDegraded();
+            } else {
+                next = ConnectionState.DEGRADED;
+            }
+        } else if (cloudState != ConnectionState.CONNECTED_LIVE && this.runtimeCloudDegraded) {
+            this.sawCloudDegradedSinceFailure = true;
+        }
+        if (next != this.connectionState) {
+            this.connectionDetail = "";
+        }
+        this.connectionState = next;
+        if (next == ConnectionState.CONNECTED_LIVE) {
+            this.sawLiveInCurrentSession = true;
+        }
+        if ((next == ConnectionState.CONNECTED_LIVE || next == ConnectionState.CONNECTED_FAKE)
+                && this.statusNotice.contains("未连接")) {
+            this.statusNotice = "";
+        }
+        notifyChanged();
     }
 
     public SubmitOutcome submitDraft(DialogueActionPort port, boolean detailRequested) {
@@ -341,12 +418,16 @@ public final class DialogueViewState implements DialogueUiCallback {
 
         long terminalSeqBefore = this.terminalEventSeq;
         String requestId;
+        this.inSubmitDraft = true;
         try {
             requestId = port.sendMessage(trimmed, detailRequested);
         } catch (RuntimeException ex) {
+            this.inSubmitDraft = false;
             this.statusNotice = "发送失败，你的输入已保留，稍后可重试。";
             notifyChanged();
             return SubmitOutcome.SEND_FAILED_DRAFT_PRESERVED;
+        } finally {
+            this.inSubmitDraft = false;
         }
 
         if (requestId == null || requestId.isBlank()) {
@@ -399,6 +480,7 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.explicitRequestId = null;
         this.lastRequestCancelled = true;
         this.lastSentText = null;
+        this.lastSentRequestId = null;
         this.statusNotice = "已取消本次提问。";
         if (port != null) {
             try {
@@ -481,34 +563,49 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
         recordSeenReplyId(dedupKey);
 
+        String status = reply.status == null ? "ok" : reply.status.trim().toLowerCase(Locale.ROOT);
+        boolean isError = "error".equals(status);
+
         if (!localControlReply) {
             this.terminalEventSeq++;
-            if (Objects.equals(activeRequestId, reqId) || (!reqId.isEmpty() && reqId.equals(activeRequestId))) {
+            boolean matchesActive = Objects.equals(activeRequestId, reqId)
+                    || (!reqId.isEmpty() && reqId.equals(activeRequestId));
+            boolean matchesLastSent = !reqId.isEmpty() && reqId.equals(this.lastSentRequestId);
+            boolean matchesRequest = matchesActive || matchesLastSent;
+            if (matchesActive) {
                 this.pending = false;
                 this.activeRequestId = null;
                 this.explicitRequestId = null;
-                this.lastSentText = null;
-                this.lastSentRequestId = null;
                 this.lastRequestCancelled = false;
-            } else if (!reqId.isEmpty() && reqId.equals(this.lastSentRequestId)) {
-                if (reqId.equals(this.explicitRequestId)) {
-                    this.explicitRequestId = null;
+            } else if (matchesLastSent && reqId.equals(this.explicitRequestId)) {
+                this.explicitRequestId = null;
+            }
+            if (matchesRequest) {
+                if (isError) {
+                    restoreDraftIfEligible(reply.errorCode);
                 }
                 this.lastSentText = null;
                 this.lastSentRequestId = null;
             }
 
-            updateModeFromReply(reply.mode);
+            if (isError) {
+                if (matchesRequest || this.inSubmitDraft) {
+                    recordErrorDegradation(reply.errorCode);
+                }
+            } else if (!"cancelled".equals(status) && !"silent".equals(status) && !"degraded".equals(status)) {
+                updateModeFromReply(reply.mode);
+            }
         }
 
-        String status = reply.status == null ? "ok" : reply.status.trim().toLowerCase(Locale.ROOT);
         if ("cancelled".equals(status) || "silent".equals(status)) {
             notifyChanged();
             return;
         }
-        if ("error".equals(status)) {
-            String errText = sanitizeMultilineText(
-                    (reply.errorMessage != null && !reply.errorMessage.isBlank()) ? reply.errorMessage : reply.dialogue);
+        if (isError) {
+            String rawErr = (reply.errorMessage != null && !reply.errorMessage.isBlank())
+                    ? reply.errorMessage
+                    : reply.dialogue;
+            String errText = redactMultilineText(rawErr);
             if (errText.isEmpty()) {
                 errText = this.activeSpeakerName + " 暂时没能整理好回复。";
             }
@@ -554,7 +651,8 @@ public final class DialogueViewState implements DialogueUiCallback {
             this.terminalEventSeq++;
             boolean matchesActive = reqId.isEmpty() || Objects.equals(activeRequestId, reqId);
             boolean matchesLastSent = !reqId.isEmpty() && Objects.equals(lastSentRequestId, reqId);
-            if ((pending && matchesActive) || matchesLastSent) {
+            boolean matchesRequest = (pending && matchesActive) || matchesLastSent;
+            if (matchesRequest) {
                 if (pending && matchesActive) {
                     this.pending = false;
                     this.activeRequestId = null;
@@ -562,18 +660,16 @@ public final class DialogueViewState implements DialogueUiCallback {
                 } else if (!reqId.isEmpty() && reqId.equals(this.explicitRequestId)) {
                     this.explicitRequestId = null;
                 }
-                if (isTransientOutageError(errorCode)
-                        && this.draftInput.isEmpty()
-                        && this.lastSentText != null
-                        && !this.lastSentText.isBlank()) {
-                    this.draftInput = this.lastSentText;
-                }
+                restoreDraftIfEligible(errorCode);
                 this.lastSentText = null;
                 this.lastSentRequestId = null;
             }
+            if (matchesRequest || this.inSubmitDraft) {
+                recordErrorDegradation(errorCode);
+            }
         }
 
-        String cleanMsg = sanitizeMultilineText(userMessage);
+        String cleanMsg = redactMultilineText(userMessage);
         if (cleanMsg.isEmpty()) {
             cleanMsg = "请求暂时未能完成。";
         }
@@ -594,6 +690,10 @@ public final class DialogueViewState implements DialogueUiCallback {
             }
             if (!reqId.isEmpty() && !reqId.equals(this.explicitRequestId)) {
                 this.explicitRequestId = null;
+            }
+            if (!reqId.isEmpty() && this.lastSentRequestId != null && !this.lastSentRequestId.equals(reqId)) {
+                this.lastSentText = null;
+                this.lastSentRequestId = null;
             }
             if (this.activeRequestId != null
                     && !this.activeRequestId.isBlank()
@@ -618,8 +718,20 @@ public final class DialogueViewState implements DialogueUiCallback {
     @Override
     public void onConnectionStateChanged(ConnectionState state, String detail) {
         ConnectionState next = state == null ? ConnectionState.OFFLINE : state;
+        ConnectionState previous = this.connectionState;
+        if ((next == ConnectionState.DEGRADED || next == ConnectionState.OFFLINE)
+                && this.sawLiveInCurrentSession
+                && previous == ConnectionState.CONNECTED_LIVE) {
+            latchRuntimeCloudDegraded();
+        } else if (next == ConnectionState.CONNECTED_LIVE || next == ConnectionState.CONNECTED_FAKE) {
+            clearRuntimeCloudDegraded();
+            if (next == ConnectionState.CONNECTED_LIVE) {
+                this.sawLiveInCurrentSession = true;
+            }
+        }
         this.connectionState = next;
-        this.connectionDetail = OverheadBubbleState.sanitizeSingleLine(detail);
+        this.connectionDetail = SecretRedactor.redact(
+                OverheadBubbleState.sanitizeSingleLine(SecretRedactor.redact(stripFormattingCodes(detail))));
         // Draft input is intentionally preserved across outages and reconnects.
         if ((next == ConnectionState.CONNECTED_LIVE || next == ConnectionState.CONNECTED_FAKE)
                 && this.statusNotice.contains("未连接")) {
@@ -645,6 +757,9 @@ public final class DialogueViewState implements DialogueUiCallback {
         if (this.activeRequestId != null && !this.activeRequestId.isBlank()) {
             recordCancelledRequestId(this.activeRequestId);
         }
+        if (this.lastSentRequestId != null && !this.lastSentRequestId.isBlank()) {
+            recordCancelledRequestId(this.lastSentRequestId);
+        }
         SessionContext previous = this.currentSession;
         this.currentSession = newSession;
         this.sessionEnded = (newSession == null);
@@ -655,6 +770,12 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.lastRequestCancelled = false;
         this.lastSentText = null;
         this.lastSentRequestId = null;
+        this.runtimeCloudDegraded = false;
+        this.degradedAtCloudRevision = 0L;
+        this.sawCloudDegradedSinceFailure = false;
+        this.sawLiveInCurrentSession = false;
+        this.lastActionPortState = null;
+        this.inSubmitDraft = false;
         this.activeSpeakerName = DEFAULT_SPEAKER_NAME;
         this.detailRequested = false;
         this.entries.clear();
@@ -718,13 +839,108 @@ public final class DialogueViewState implements DialogueUiCallback {
             return;
         }
         switch (mode.trim().toLowerCase(Locale.ROOT)) {
-            case "live", "java_live" -> this.connectionState = ConnectionState.CONNECTED_LIVE;
-            case "fake", "java_offline_test" -> this.connectionState = ConnectionState.CONNECTED_FAKE;
+            case "live", "java_live" -> {
+                clearRuntimeCloudDegraded();
+                this.connectionState = ConnectionState.CONNECTED_LIVE;
+                this.sawLiveInCurrentSession = true;
+            }
+            case "fake", "java_offline_test" -> {
+                clearRuntimeCloudDegraded();
+                this.connectionState = ConnectionState.CONNECTED_FAKE;
+            }
             case "offline_fallback" -> this.connectionState = ConnectionState.DEGRADED;
             default -> {
                 // Keep existing state for unrecognized mode strings.
             }
         }
+    }
+
+    private void latchRuntimeCloudDegraded() {
+        this.runtimeCloudDegraded = true;
+        this.degradedAtCloudRevision = CLOUD_CONFIG_REVISION.get();
+        this.sawCloudDegradedSinceFailure = false;
+    }
+
+    private void clearRuntimeCloudDegraded() {
+        this.runtimeCloudDegraded = false;
+        this.sawCloudDegradedSinceFailure = false;
+    }
+
+    private void recordErrorDegradation(String errorCode) {
+        if (isConfiguredFailureError(errorCode)) {
+            latchRuntimeCloudDegraded();
+            if (this.connectionState == ConnectionState.CONNECTED_LIVE
+                    || this.connectionState == ConnectionState.CONNECTING) {
+                this.connectionState = ConnectionState.DEGRADED;
+            }
+        } else if (isSetupOrAuthError(errorCode) && this.connectionState == ConnectionState.CONNECTED_LIVE) {
+            this.connectionState = ConnectionState.DEGRADED;
+            latchRuntimeCloudDegraded();
+        }
+    }
+
+    private void restoreDraftIfEligible(String errorCode) {
+        if (isDraftRestorableError(errorCode)
+                && this.draftInput.isEmpty()
+                && this.lastSentText != null
+                && !this.lastSentText.isBlank()) {
+            this.draftInput = this.lastSentText;
+        }
+    }
+
+    private static boolean isDraftRestorableError(String errorCode) {
+        return isTransientOutageError(errorCode) || isSetupOrAuthError(errorCode);
+    }
+
+    private static boolean isSetupOrAuthError(String errorCode) {
+        if (errorCode == null || errorCode.isBlank()) {
+            return false;
+        }
+        String normalized = errorCode.trim().toLowerCase(Locale.ROOT);
+        if ("missing_auth_token".equals(normalized) || "unauthorized".equals(normalized)) {
+            return true;
+        }
+        CloudErrorCategory category = CloudErrorCategory.fromErrorCode(normalized);
+        return category == CloudErrorCategory.MISSING_CREDENTIALS
+                || category == CloudErrorCategory.AUTHENTICATION_FAILED
+                || category == CloudErrorCategory.INVALID_CONFIGURATION;
+    }
+
+    private static boolean isConfiguredFailureError(String errorCode) {
+        if (errorCode == null || errorCode.isBlank()) {
+            return false;
+        }
+        String normalized = errorCode.trim().toLowerCase(Locale.ROOT);
+        if ("unauthorized".equals(normalized)) {
+            return true;
+        }
+        CloudErrorCategory category = CloudErrorCategory.fromErrorCode(normalized);
+        return category == CloudErrorCategory.AUTHENTICATION_FAILED
+                || category == CloudErrorCategory.INVALID_CONFIGURATION;
+    }
+
+    private static String redactMultilineText(String raw) {
+        return SecretRedactor.redact(sanitizeMultilineText(SecretRedactor.redact(stripFormattingCodes(raw))));
+    }
+
+    private static String stripFormattingCodes(String raw) {
+        if (raw == null || raw.isEmpty() || raw.indexOf('\u00A7') < 0) {
+            return raw == null ? "" : raw;
+        }
+        StringBuilder out = new StringBuilder(raw.length());
+        int len = raw.length();
+        for (int i = 0; i < len; i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\u00A7') {
+                // Keep "sk-" intact so "§sk-..." redacts as a full key instead of stripping 's'.
+                if (i + 1 < len && !raw.startsWith("sk-", i + 1)) {
+                    i++;
+                }
+                continue;
+            }
+            out.append(ch);
+        }
+        return out.toString();
     }
 
     private static boolean isTransientOutageError(String errorCode) {

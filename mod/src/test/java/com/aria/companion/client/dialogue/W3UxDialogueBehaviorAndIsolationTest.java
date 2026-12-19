@@ -48,6 +48,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.lwjgl.glfw.GLFW;
 
@@ -581,6 +582,608 @@ class W3UxDialogueBehaviorAndIsolationTest {
     }
 
     @Test
+    void setupAndAuthErrorsRestoreDraftWithoutOverwritingOrLeakingKeys(@TempDir Path tempDir) {
+        ExternalKnowledgeSettings.setSharedOverrideForTesting(new ExternalKnowledgeSettings(
+                () -> tempDir.resolve("ext-draft-restore.json"), k -> null, k -> null));
+        Font font = createHeadlessFont();
+        List<Executable> checks = new ArrayList<>();
+
+        // 1. Setup/auth errors plus timeout control (pending cleared before onError).
+        for (String code : List.of(
+                "missing_api_key",
+                "auth_failed",
+                "invalid_configuration",
+                "live_provider_not_configured",
+                "missing_auth_token",
+                "unauthorized",
+                "timeout")) {
+            checks.add(() -> {
+                DialogueViewState state = new DialogueViewState();
+                state.onSessionChanged(DEFAULT_SESSION);
+                FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+                state.syncFromActionPort(port);
+                String draft = "我们接下来干嘛？[" + code + "]";
+                state.setDraftInput(draft);
+                assertEquals(DialogueViewState.SubmitOutcome.SENT, state.submitDraft(port, false), code);
+                String reqId = state.getActiveRequestId();
+                assertEquals("", state.getDraftInput(), code);
+                state.onPendingChanged(false, null);
+                state.onError(reqId, code, "失败: " + code);
+                assertEquals(draft, state.getDraftInput(), "onError(" + code + ") must restore draft");
+            });
+        }
+
+        // onReplyReceived status="error" with errorCode="auth_failed".
+        checks.add(() -> {
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            state.syncFromActionPort(port);
+            String draft = "错误回复应保留的草稿";
+            state.setDraftInput(draft);
+            assertEquals(DialogueViewState.SubmitOutcome.SENT, state.submitDraft(port, false));
+            String reqId = state.getActiveRequestId();
+            state.onPendingChanged(false, null);
+            AriaProtocolModels.CompanionReplyResponse errReply =
+                    makeReply(DEFAULT_SESSION, reqId, "error", "Aria", "", null, "java_live");
+            errReply.errorCode = "auth_failed";
+            errReply.errorMessage = "401 Unauthorized";
+            state.onReplyReceived(errReply);
+            assertEquals(draft, state.getDraftInput(), "onReplyReceived(error, auth_failed) must restore draft");
+            assertEquals(ConnectionState.DEGRADED, state.getConnectionState(),
+                    "onReplyReceived(error, auth_failed) must not promote to CONNECTED_LIVE");
+        });
+
+        // 2. Negative controls.
+        for (String typed : List.of("新输入的问题", " ")) {
+            checks.add(() -> {
+                DialogueViewState state = new DialogueViewState();
+                state.onSessionChanged(DEFAULT_SESSION);
+                FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+                state.syncFromActionPort(port);
+                state.setDraftInput("旧问题");
+                assertEquals(DialogueViewState.SubmitOutcome.SENT, state.submitDraft(port, false));
+                String reqId = state.getActiveRequestId();
+                state.onPendingChanged(false, null);
+                state.setDraftInput(typed);
+                state.onError(reqId, "auth_failed", "401");
+                assertEquals(typed, state.getDraftInput(), "Must not overwrite typed draft '" + typed + "'");
+            });
+        }
+
+        checks.add(() -> {
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            state.syncFromActionPort(port);
+            state.setDraftInput("已取消的问题");
+            assertEquals(DialogueViewState.SubmitOutcome.SENT, state.submitDraft(port, false));
+            String reqId = state.getActiveRequestId();
+            assertTrue(state.cancelActiveRequest(port));
+            state.onPendingChanged(false, null);
+            state.onError(reqId, "auth_failed", "401");
+            assertEquals("", state.getDraftInput(), "Cancelled request must not resurrect draft");
+        });
+
+        checks.add(() -> {
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            state.syncFromActionPort(port);
+            String draft = "当前有效的问题";
+            state.setDraftInput(draft);
+            assertEquals(DialogueViewState.SubmitOutcome.SENT, state.submitDraft(port, false));
+            String reqId = state.getActiveRequestId();
+            state.onError("stale-while-pending", "auth_failed", "401");
+            assertEquals("", state.getDraftInput(), "Stale error while pending must not restore draft");
+            state.onPendingChanged(false, null);
+            state.onError("stale-after-pending", "auth_failed", "401");
+            assertEquals("", state.getDraftInput(), "Stale error after pending must not restore draft");
+            state.onError(reqId, "auth_failed", "401");
+            assertEquals(draft, state.getDraftInput(), "Stale error must not wipe active lastSentText");
+        });
+
+        checks.add(() -> {
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            state.syncFromActionPort(port);
+            String draft = "只恢复一次";
+            state.setDraftInput(draft);
+            assertEquals(DialogueViewState.SubmitOutcome.SENT, state.submitDraft(port, false));
+            String reqId = state.getActiveRequestId();
+            state.onPendingChanged(false, null);
+            state.onError(reqId, "auth_failed", "401");
+            String afterFirst = state.getDraftInput();
+            state.setDraftInput("");
+            state.onError(reqId, "auth_failed", "401");
+            assertEquals("", state.getDraftInput(), "Duplicate onError must not resurrect cleared draft");
+            assertEquals(draft, afterFirst, "First auth_failed must restore draft before user clears it");
+        });
+
+        for (SessionContext nextSession : new SessionContext[] {
+            null, new SessionContext("sess-w3-other", "save-w3-other", OWNER_UUID.toString())
+        }) {
+            checks.add(() -> {
+                DialogueViewState state = new DialogueViewState();
+                state.onSessionChanged(DEFAULT_SESSION);
+                FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+                state.syncFromActionPort(port);
+                state.setDraftInput("跨会话旧问题");
+                assertEquals(DialogueViewState.SubmitOutcome.SENT, state.submitDraft(port, false));
+                String reqId = state.getActiveRequestId();
+                state.onPendingChanged(false, null);
+                state.onSessionChanged(nextSession);
+                state.onError(reqId, "auth_failed", "401");
+                assertEquals("", state.getDraftInput(), "onSessionChanged(" + nextSession + ") must not resurrect");
+            });
+        }
+
+        for (String nonRestoring : List.of("companion_absent", "malformed_response")) {
+            checks.add(() -> {
+                DialogueViewState state = new DialogueViewState();
+                state.onSessionChanged(DEFAULT_SESSION);
+                FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+                state.syncFromActionPort(port);
+                state.setDraftInput("不应恢复的问题");
+                assertEquals(DialogueViewState.SubmitOutcome.SENT, state.submitDraft(port, false));
+                String reqId = state.getActiveRequestId();
+                state.onPendingChanged(false, null);
+                state.onError(reqId, nonRestoring, "err");
+                assertEquals("", state.getDraftInput(), nonRestoring + " must not restore draft");
+            });
+        }
+
+        // 3. Key non-echo across state and rendered dialogue surfaces.
+        checks.add(() -> {
+            String querySecret = "tok-secret-999";
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            CloudConfigPort cloudPort = strictCloudPort(
+                    NativeRuntimeMode.JAVA_LIVE, CloudProviderConfig.defaults(), true, ConnectionState.DEGRADED);
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 640, 360);
+            findSingleEditBox(screen).setValue("密钥不回显测试");
+            findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+            String reqId = state.getActiveRequestId();
+            state.onPendingChanged(false, null);
+            state.onConnectionStateChanged(ConnectionState.DEGRADED, "Bearer " + SYNTHETIC_SECRET);
+            state.onError(reqId, "auth_failed",
+                    "401 Unauthorized Bearer " + SYNTHETIC_SECRET + " ?api_key=" + querySecret);
+
+            Map<String, String> surfaces = Map.of(
+                    "draftInput", state.getDraftInput(),
+                    "statusNotice", state.getStatusNotice(),
+                    "entries", state.getEntries().toString(),
+                    "connectionDetail", state.getConnectionDetail(),
+                    "statusBanner", screen.getStatusBannerText(),
+                    "cachedLines", String.join("", screen.getCachedLineTexts()));
+            List<String> leaks = new ArrayList<>();
+            for (String name : List.of(
+                    "draftInput", "statusNotice", "entries", "connectionDetail", "statusBanner", "cachedLines")) {
+                String value = surfaces.get(name);
+                if (value.contains(SYNTHETIC_SECRET)) {
+                    leaks.add(name + " leaked SYNTHETIC_SECRET");
+                }
+                if (value.contains(querySecret)) {
+                    leaks.add(name + " leaked query api_key");
+                }
+            }
+            assertFalse(state.getStatusNotice().isBlank(), "Redacted error notice should remain visible");
+            assertTrue(leaks.isEmpty(), "Secret leak(s): " + String.join(", ", leaks));
+
+            // §-split sk-, X-Api-Key, Authorization, URL userinfo, NUL-split Bearer, and onReplyReceived(error).
+            state.onConnectionStateChanged(ConnectionState.DEGRADED,
+                    "sk-abc§adef123456 §sk-lead999888 Bearer my\u0000nul777");
+            assertFalse(state.getConnectionDetail().contains("def123456"), state.getConnectionDetail());
+            assertFalse(state.getConnectionDetail().contains("lead999888"), state.getConnectionDetail());
+            assertFalse(state.getConnectionDetail().contains("nul777"), state.getConnectionDetail());
+            assertTrue(state.getConnectionDetail().contains("[REDACTED]"), state.getConnectionDetail());
+
+            AriaProtocolModels.CompanionReplyResponse errReply =
+                    makeReply(DEFAULT_SESSION, "err-redact-1", "error", "Aria", "", null, "java_live");
+            errReply.errorCode = "auth_failed";
+            errReply.errorMessage = "X-Api-Key: hdr-secret-111 Authorization: Basic auth-secret-222 "
+                    + "https://u:pw-secret-333@example.com/v1 sk-secret§a444555 §sk-lead666777";
+            state.onReplyReceived(errReply);
+            String notice = state.getStatusNotice();
+            for (String tok : List.of("hdr-secret-111", "auth-secret-222", "pw-secret-333", "444555", "lead666777")) {
+                assertFalse(notice.contains(tok), "onReplyReceived(error) leaked " + tok + ": " + notice);
+            }
+            assertEquals(5, countOccurrences(notice, "[REDACTED]"), notice);
+        });
+
+        // 4. Restored draft survives settings roundtrip (error before opening and while in settings) + reopen.
+        for (boolean errorWhileInSettings : new boolean[] {false, true}) {
+            checks.add(() -> {
+                String label = errorWhileInSettings ? "error-in-settings" : "error-before-settings";
+                MutableCloudConfigPort cloudPort = new MutableCloudConfigPort();
+                UxClientHooks.bindCloudConfigPort(cloudPort);
+                DialogueViewState state = new DialogueViewState();
+                state.onSessionChanged(DEFAULT_SESSION);
+                FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+                AriaDialogueScreen dialogue = new AriaDialogueScreen(
+                        state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                        () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+                initScreen(dialogue, font, 640, 360);
+
+                String draft = errorWhileInSettings ? "设置期间失败的草稿" : "打开设置前失败的草稿";
+                findSingleEditBox(dialogue).setValue(draft);
+                findButtonByKey(dialogue, "screen.aria.dialogue.send").onPress();
+                String reqId = state.getActiveRequestId();
+
+                if (!errorWhileInSettings) {
+                    state.onPendingChanged(false, null);
+                    state.onError(reqId, "missing_api_key", "未配置密钥");
+                    assertEquals(draft, findSingleEditBox(dialogue).getValue(), label + " before opening settings");
+                }
+
+                findButtonByKey(dialogue, "screen.aria.dialogue.settings").onPress();
+                dialogue.removed();
+                AriaSettingsScreen settings = new AriaSettingsScreen(dialogue, cloudPort);
+                initScreen(settings, font, 320, 240);
+
+                if (errorWhileInSettings) {
+                    state.onPendingChanged(false, null);
+                    state.onError(reqId, "missing_api_key", "未配置密钥");
+                    assertEquals(draft, state.getDraftInput(), label + " while in settings");
+                }
+
+                findEditBoxByKey(settings, "screen.aria.settings.api_key").setValue("sk-test-replacement-123456");
+                findButtonByKey(settings, "screen.aria.settings.save").onPress();
+                findButtonByKey(settings, "screen.aria.settings.back").onPress();
+                settings.removed();
+
+                initScreen(dialogue, font, 640, 360);
+                assertEquals(draft, findSingleEditBox(dialogue).getValue(), label + " after returning from settings");
+                assertEquals(OnboardingState.NONE, dialogue.getOnboardingState(), label + " onboarding after save");
+
+                dialogue.onClose();
+                dialogue.removed();
+                AriaDialogueScreen reopened = new AriaDialogueScreen(
+                        state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                        () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+                initScreen(reopened, font, 640, 360);
+                assertEquals(draft, findSingleEditBox(reopened).getValue(), label + " after fresh reopen");
+            });
+        }
+
+        // 5. Local commands still work in DEGRADED without clearing restored draft; typed "跟我来" runs locally.
+        checks.add(() -> {
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            CloudConfigPort cloudPort = strictCloudPort(
+                    NativeRuntimeMode.JAVA_LIVE, CloudProviderConfig.defaults(), false, ConnectionState.DEGRADED);
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 640, 360);
+
+            String draft = "降级时保留的草稿";
+            findSingleEditBox(screen).setValue(draft);
+            findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+            String reqId = state.getActiveRequestId();
+            state.onPendingChanged(false, null);
+            state.onError(reqId, "missing_api_key", "未配置密钥");
+
+            findButtonByKey(screen, "screen.aria.dialogue.follow_short").onPress();
+            findButtonByKey(screen, "screen.aria.dialogue.stay_short").onPress();
+            findButtonByKey(screen, "screen.aria.dialogue.summon").onPress();
+            findButtonByKey(screen, "screen.aria.dialogue.mute_short").onPress();
+            assertEquals(ConnectionState.DEGRADED, state.getConnectionState());
+            assertEquals(List.of(AllowedActionType.FOLLOW, AllowedActionType.STAY), port.localControls);
+            assertEquals(1, port.summonCalls);
+            assertTrue(port.silentMode);
+            String draftAfterLocalButtons = findSingleEditBox(screen).getValue();
+
+            int sendsBefore = port.sendCalls;
+            findSingleEditBox(screen).setValue("跟我来");
+            findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+            assertEquals(sendsBefore, port.sendCalls, "Typed local command must not call sendMessage");
+            assertEquals(
+                    List.of(AllowedActionType.FOLLOW, AllowedActionType.STAY, AllowedActionType.FOLLOW),
+                    port.localControls);
+            assertEquals("", findSingleEditBox(screen).getValue());
+            assertEquals(draft, draftAfterLocalButtons, "Local buttons in DEGRADED must keep restored draft");
+        });
+
+        assertAll("setup/auth draft restoration and key redaction", checks);
+    }
+
+    @Test
+    void authFailedDegradationSurvivesResizeAndReopenUntilReconfigured(@TempDir Path tempDir) {
+        ExternalKnowledgeSettings.setSharedOverrideForTesting(new ExternalKnowledgeSettings(
+                () -> tempDir.resolve("ext-auth-degraded.json"), k -> null, k -> null));
+        Font font = createHeadlessFont();
+        List<Executable> checks = new ArrayList<>();
+
+        // (a1) DEGRADED FakeActionPort, error arrives while already DEGRADED before screen open.
+        checks.add(() -> {
+            MutableCloudConfigPort cloudPort = configuredCloudPort();
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            state.syncFromActionPort(port);
+            state.setDraftInput("鉴权测试 a1");
+            assertEquals(DialogueViewState.SubmitOutcome.SENT, state.submitDraft(port, false));
+            String reqId = state.getActiveRequestId();
+            state.onPendingChanged(false, null);
+            state.onError(reqId, "auth_failed", "401 Unauthorized");
+            assertEquals(ConnectionState.DEGRADED, state.getConnectionState());
+
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 640, 360);
+            assertDegradationPersistsAcrossResizeReopenAndSettingsBack(
+                    "a1-degraded-port-pre-open", state, port, cloudPort, screen, font);
+        });
+
+        // (a2) DEGRADED FakeActionPort, error arrives while screen is open (no onConnectionStateChanged).
+        checks.add(() -> {
+            MutableCloudConfigPort cloudPort = configuredCloudPort();
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 640, 360);
+            findSingleEditBox(screen).setValue("鉴权测试 a2");
+            findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+            String reqId = state.getActiveRequestId();
+            state.onPendingChanged(false, null);
+            state.onError(reqId, "auth_failed", "401 Unauthorized");
+            assertDegradationPersistsAcrossResizeReopenAndSettingsBack(
+                    "a2-degraded-port-open", state, port, cloudPort, screen, font);
+        });
+
+        // (b1/b2) CONNECTED_LIVE -> onConnectionStateChanged(DEGRADED) + onError(auth_failed), port kept or flipped.
+        for (boolean flipPortToDegraded : new boolean[] {false, true}) {
+            checks.add(() -> {
+                String label = flipPortToDegraded ? "b2-live-port-flipped" : "b1-live-port-stale";
+                MutableCloudConfigPort cloudPort = configuredCloudPort();
+                DialogueViewState state = new DialogueViewState();
+                state.onSessionChanged(DEFAULT_SESSION);
+                FakeActionPort port = new FakeActionPort(ConnectionState.CONNECTED_LIVE, DEFAULT_SESSION);
+                AriaDialogueScreen screen = new AriaDialogueScreen(
+                        state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                        () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+                initScreen(screen, font, 640, 360);
+                findSingleEditBox(screen).setValue("鉴权测试 " + label);
+                findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+                String reqId = state.getActiveRequestId();
+                state.onPendingChanged(false, null);
+                if (flipPortToDegraded) {
+                    port.connectionState = ConnectionState.DEGRADED;
+                }
+                state.onConnectionStateChanged(ConnectionState.DEGRADED, "401 Unauthorized");
+                state.onError(reqId, "auth_failed", "401 Unauthorized");
+                assertDegradationPersistsAcrossResizeReopenAndSettingsBack(
+                        label, state, port, cloudPort, screen, font);
+            });
+        }
+
+        // (b3) CONNECTED_LIVE -> onConnectionStateChanged(DEGRADED) transition without onError.
+        checks.add(() -> {
+            MutableCloudConfigPort cloudPort = configuredCloudPort();
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.CONNECTED_LIVE, DEFAULT_SESSION);
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 640, 360);
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState());
+            state.onConnectionStateChanged(ConnectionState.DEGRADED, "401 Unauthorized");
+            assertDegradationPersistsAcrossResizeReopenAndSettingsBack(
+                    "b3-live-transition-no-error", state, port, cloudPort, screen, font);
+        });
+
+        // (i) Recovery via saving a new key in AriaSettingsScreen (survives subsequent resize).
+        checks.add(() -> {
+            MutableCloudConfigPort cloudPort = configuredCloudPort();
+            UxClientHooks.bindCloudConfigPort(cloudPort);
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 640, 360);
+            findSingleEditBox(screen).setValue("准备换密钥");
+            findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+            String reqId = state.getActiveRequestId();
+            state.onPendingChanged(false, null);
+            state.onConnectionStateChanged(ConnectionState.DEGRADED, "401");
+            state.onError(reqId, "auth_failed", "401");
+
+            findButtonByKey(screen, "screen.aria.dialogue.settings").onPress();
+            screen.removed();
+            AriaSettingsScreen settings = new AriaSettingsScreen(screen, cloudPort);
+            initScreen(settings, font, 320, 240);
+            findEditBoxByKey(settings, "screen.aria.settings.api_key").setValue("sk-test-rotated-key-654321");
+            findButtonByKey(settings, "screen.aria.settings.save").onPress();
+            findButtonByKey(settings, "screen.aria.settings.back").onPress();
+            settings.removed();
+
+            initScreen(screen, font, 640, 360);
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(), "recovery-save state");
+            assertEquals(OnboardingState.NONE, screen.getOnboardingState(), "recovery-save onboarding");
+            screen.resize(null, 480, 270);
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(), "recovery-save after resize");
+            assertEquals(OnboardingState.NONE, screen.getOnboardingState(), "recovery-save onboarding after resize");
+        });
+
+        // (i-b) Singleton UxClientHooks.getViewState() with actionPort flipping CONNECTED_LIVE -> DEGRADED before save.
+        checks.add(() -> {
+            MutableCloudConfigPort cloudPort = configuredCloudPort();
+            FakeActionPort port = new FakeActionPort(ConnectionState.CONNECTED_LIVE, DEFAULT_SESSION);
+            UxClientHooks.bindActionPort(port);
+            UxClientHooks.bindCloudConfigPort(cloudPort);
+            DialogueViewState state = UxClientHooks.getViewState();
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 640, 360);
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState());
+            findSingleEditBox(screen).setValue("单例 401 恢复");
+            findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+            String reqId = state.getActiveRequestId();
+            port.connectionState = ConnectionState.DEGRADED;
+            UxClientHooks.getUiCallback().onConnectionStateChanged(ConnectionState.DEGRADED, "401");
+            UxClientHooks.getUiCallback().onPendingChanged(false, null);
+            UxClientHooks.getUiCallback().onError(reqId, "auth_failed", "401");
+            assertEquals(ConnectionState.DEGRADED, state.getConnectionState());
+
+            findButtonByKey(screen, "screen.aria.dialogue.settings").onPress();
+            screen.removed();
+            AriaSettingsScreen settings = new AriaSettingsScreen(screen, cloudPort);
+            initScreen(settings, font, 320, 240);
+            findEditBoxByKey(settings, "screen.aria.settings.api_key").setValue("sk-test-singleton-999");
+            findButtonByKey(settings, "screen.aria.settings.save").onPress();
+            findButtonByKey(settings, "screen.aria.settings.back").onPress();
+            settings.removed();
+
+            initScreen(screen, font, 640, 360);
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(), "singleton recovery-save");
+            assertEquals(OnboardingState.NONE, screen.getOnboardingState(), "singleton recovery onboarding");
+            assertEquals("单例 401 恢复", findSingleEditBox(screen).getValue(), "singleton draft preserved");
+            screen.resize(null, 320, 240);
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(), "singleton after resize");
+            screen.removed();
+        });
+
+        // (ii) Recovery via onConnectionStateChanged(CONNECTED_LIVE, ...) (e.g. passing Test Connection).
+        checks.add(() -> {
+            CloudConfigPort cloudPort = strictCloudPort(
+                    NativeRuntimeMode.JAVA_LIVE, CloudProviderConfig.defaults(), true, ConnectionState.CONNECTED_LIVE);
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 640, 360);
+            state.onConnectionStateChanged(ConnectionState.DEGRADED, "401");
+            state.onConnectionStateChanged(ConnectionState.CONNECTED_LIVE, "连接测试成功");
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(), "recovery-conn state");
+            assertEquals(OnboardingState.NONE, screen.getOnboardingState(), "recovery-conn onboarding");
+            screen.resize(null, 480, 270);
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(), "recovery-conn after resize");
+            assertEquals(OnboardingState.NONE, screen.getOnboardingState(), "recovery-conn onboarding after resize");
+        });
+
+        // (iii) status="error" mode="java_live" does NOT recover; status="ok" mode="java_live" DOES recover.
+        checks.add(() -> {
+            CloudConfigPort cloudPort = strictCloudPort(
+                    NativeRuntimeMode.JAVA_LIVE, CloudProviderConfig.defaults(), true, ConnectionState.CONNECTED_LIVE);
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 640, 360);
+            findSingleEditBox(screen).setValue("先触发 401");
+            findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+            String req1 = state.getActiveRequestId();
+            state.onPendingChanged(false, null);
+            state.onConnectionStateChanged(ConnectionState.DEGRADED, "401");
+            state.onError(req1, "auth_failed", "401");
+
+            findSingleEditBox(screen).setValue("错误回复");
+            findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+            String errReq = state.getActiveRequestId();
+            AriaProtocolModels.CompanionReplyResponse errReply =
+                    makeReply(DEFAULT_SESSION, errReq, "error", "Aria", "", null, "java_live");
+            errReply.errorCode = "provider_error";
+            errReply.errorMessage = "500";
+            state.onReplyReceived(errReply);
+            ConnectionState afterErrReply = state.getConnectionState();
+            screen.resize(null, 480, 270);
+            ConnectionState afterErrResize = state.getConnectionState();
+
+            for (String nonOk : List.of("cancelled", "silent", "degraded")) {
+                state.onReplyReceived(makeReply(DEFAULT_SESSION, "non-ok-" + nonOk, nonOk, "Aria", "", null, "java_live"));
+                assertEquals(ConnectionState.DEGRADED, state.getConnectionState(),
+                        "status=" + nonOk + " must not promote to CONNECTED_LIVE");
+            }
+
+            findSingleEditBox(screen).setValue("正常回复");
+            findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+            String okReq = state.getActiveRequestId();
+            state.onReplyReceived(makeReply(DEFAULT_SESSION, okReq, "ok", "Aria", "恢复正常", null, "java_live"));
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(), "recovery-ok-reply state");
+            assertEquals(OnboardingState.NONE, screen.getOnboardingState(), "recovery-ok-reply onboarding");
+            screen.resize(null, 640, 360);
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(), "recovery-ok-reply after resize");
+
+            assertEquals(ConnectionState.DEGRADED, afterErrReply,
+                    "status=error mode=java_live must not promote to CONNECTED_LIVE");
+            assertEquals(ConnectionState.DEGRADED, afterErrResize,
+                    "status=error mode=java_live must keep degradation across resize");
+        });
+
+        // (iv) Fresh session with pre-configured key (no 401) still shows CONNECTED_LIVE.
+        checks.add(() -> {
+            CloudConfigPort cloudPort = strictCloudPort(
+                    NativeRuntimeMode.JAVA_LIVE, CloudProviderConfig.defaults(), true, ConnectionState.CONNECTED_LIVE);
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 640, 360);
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(), "fresh-session state");
+            assertEquals(OnboardingState.NONE, screen.getOnboardingState(), "fresh-session onboarding");
+
+            // Switching to a new session after a 401 also clears the prior session's latch.
+            state.onConnectionStateChanged(ConnectionState.DEGRADED, "401");
+            SessionContext nextSession = new SessionContext("sess-w3-fresh", "save-w3-fresh", OWNER_UUID.toString());
+            port.session = nextSession;
+            state.onSessionChanged(nextSession);
+            AriaDialogueScreen fresh = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(fresh, font, 640, 360);
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(), "new-session state");
+            assertEquals(OnboardingState.NONE, fresh.getOnboardingState(), "new-session onboarding");
+        });
+
+        // (v) Stale onError("old-req", "auth_failed", ...) after completion does NOT falsely latch degradation.
+        checks.add(() -> {
+            CloudConfigPort cloudPort = strictCloudPort(
+                    NativeRuntimeMode.JAVA_LIVE, CloudProviderConfig.defaults(), true, ConnectionState.CONNECTED_LIVE);
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+            initScreen(screen, font, 640, 360);
+            findSingleEditBox(screen).setValue("已完成的问题");
+            findButtonByKey(screen, "screen.aria.dialogue.send").onPress();
+            String reqId = state.getActiveRequestId();
+            state.onReplyReceived(makeReply(DEFAULT_SESSION, reqId, "ok", "Aria", "完成", null, "java_live"));
+            state.onError("old-req", "auth_failed", "401 stale");
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(), "stale 401 must not degrade");
+            assertEquals(OnboardingState.NONE, screen.getOnboardingState(), "stale 401 onboarding");
+            screen.resize(null, 480, 270);
+            assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState(),
+                    "stale 401 must not latch across resize");
+            assertEquals(OnboardingState.NONE, screen.getOnboardingState(), "stale 401 onboarding after resize");
+        });
+
+        assertAll("401 degradation persistence and recovery", checks);
+    }
+
+    @Test
     void enterDedupDetailToggleCancelMidReplyCloseAbsentControlsOfflineAndCjkInput() throws Exception {
         Font font = createHeadlessFont();
         DialogueViewState state = new DialogueViewState();
@@ -872,21 +1475,29 @@ class W3UxDialogueBehaviorAndIsolationTest {
         assertEquals("取消免打扰", zh.get("screen.aria.dialogue.unmute"));
         assertEquals("Unmute", en.get("screen.aria.dialogue.unmute"));
 
-        // Team E (UX) defines message.aria.companion_busy in lang files only; Team G owns emitting it in game/.
+        // Team E (UX) defines message.aria.companion_busy in lang files only; Team G owns the single emitter in game/.
         Path mainRoot = resolveMainJavaRoot();
-        List<Path> uxScopedFiles = new ArrayList<>();
-        uxScopedFiles.add(mainRoot.resolve("AriaClientMod.java"));
-        try (Stream<Path> walk = Files.walk(mainRoot.resolve("client/dialogue"))) {
-            uxScopedFiles.addAll(walk.filter(Files::isRegularFile).sorted().toList());
-        }
-        List<String> hits = new ArrayList<>();
-        for (Path file : uxScopedFiles) {
-            String raw = Files.readString(file, StandardCharsets.UTF_8);
-            if (raw.contains("companion_busy")) {
-                hits.add(mainRoot.relativize(file).toString());
+        List<String> uxHits = new ArrayList<>();
+        List<String> allHits = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(mainRoot)) {
+            for (Path file : walk.filter(p -> Files.isRegularFile(p) && p.toString().endsWith(".java"))
+                    .sorted()
+                    .toList()) {
+                String raw = stripJavaComments(Files.readString(file, StandardCharsets.UTF_8));
+                if (raw.contains("companion_busy")) {
+                    String rel = mainRoot.relativize(file).toString().replace('\\', '/');
+                    allHits.add(rel);
+                    if (rel.equals("AriaClientMod.java") || rel.startsWith("client/dialogue/")) {
+                        uxHits.add(rel);
+                    }
+                }
             }
         }
-        assertTrue(hits.isEmpty(), "companion_busy must not be emitted/referenced by UX client code: " + hits);
+        assertTrue(uxHits.isEmpty(), "companion_busy must not be emitted/referenced by UX client code: " + uxHits);
+        assertEquals(
+                List.of("game/AriaCompanionEntity.java"),
+                allHits,
+                "companion_busy must have only the single emitter game/AriaCompanionEntity.java");
     }
 
     @Test
@@ -1028,6 +1639,68 @@ class W3UxDialogueBehaviorAndIsolationTest {
     }
 
     // --- Helpers ---
+
+    private static MutableCloudConfigPort configuredCloudPort() {
+        MutableCloudConfigPort port = new MutableCloudConfigPort();
+        port.saveConfiguration(CloudProviderConfig.defaults(), SYNTHETIC_SECRET, false);
+        assertTrue(port.hasCredentialForCurrentEndpoint());
+        assertEquals(ConnectionState.CONNECTED_LIVE, port.currentConnectionState());
+        return port;
+    }
+
+    private static void assertDegradationPersistsAcrossResizeReopenAndSettingsBack(
+            String label,
+            DialogueViewState state,
+            FakeActionPort port,
+            MutableCloudConfigPort cloudPort,
+            AriaDialogueScreen screen,
+            Font font)
+            throws Exception {
+        List<String> issues = new ArrayList<>();
+        collectDegradedIssue(issues, label + " initial", state, screen);
+
+        screen.resize(null, 480, 270);
+        collectDegradedIssue(issues, label + " after-resize", state, screen);
+
+        screen.onClose();
+        screen.removed();
+        AriaDialogueScreen reopened = new AriaDialogueScreen(
+                state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
+                () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+        initScreen(reopened, font, 640, 360);
+        collectDegradedIssue(issues, label + " after-reopen", state, reopened);
+
+        findButtonByKey(reopened, "screen.aria.dialogue.settings").onPress();
+        reopened.removed();
+        AriaSettingsScreen settings = new AriaSettingsScreen(reopened, cloudPort);
+        initScreen(settings, font, 320, 240);
+        findButtonByKey(settings, "screen.aria.settings.back").onPress();
+        settings.removed();
+        initScreen(reopened, font, 640, 360);
+        collectDegradedIssue(issues, label + " after-settings-back", state, reopened);
+
+        assertTrue(issues.isEmpty(), String.join("; ", issues));
+    }
+
+    private static void collectDegradedIssue(
+            List<String> issues, String step, DialogueViewState state, AriaDialogueScreen screen) throws Exception {
+        RecordingGuiGraphics gg = RecordingGuiGraphics.create();
+        List<Renderable> saved = new ArrayList<>(screen.renderables);
+        screen.renderables.clear();
+        try {
+            screen.render(gg, 0, 0, 0.0F);
+        } finally {
+            screen.renderables.addAll(saved);
+        }
+        boolean hasBadge = gg.drawnTexts.stream().anyMatch(t -> "云端降级".equals(t.text()));
+        if (state.getConnectionState() != ConnectionState.DEGRADED
+                || screen.getOnboardingState() != OnboardingState.CONFIGURED_DEGRADED
+                || !hasBadge) {
+            issues.add(step + " got state=" + state.getConnectionState()
+                    + " onboarding=" + screen.getOnboardingState()
+                    + " badge(云端降级)=" + hasBadge);
+        }
+    }
 
     private static boolean isAllowedClientClass(String rel) {
         for (String prefix : ALLOWED_TOP_LEVEL_CLIENT_CLASS_PREFIXES) {

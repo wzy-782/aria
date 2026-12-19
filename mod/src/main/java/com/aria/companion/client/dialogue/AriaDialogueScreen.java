@@ -273,14 +273,8 @@ public final class AriaDialogueScreen extends Screen {
         if (cloudPort != null
                 && cloudPort.runtimeMode() == NativeRuntimeMode.JAVA_LIVE
                 && viewState.getCurrentSession().isPresent()) {
-            ConnectionState cloudState = cloudPort.currentConnectionState();
-            if (cloudState != null) {
-                // Avoid reading port status details so opening/onboarding never touches status text or secrets.
-                String preservedDetail = cloudState == viewState.getConnectionState()
-                        ? viewState.getConnectionDetail()
-                        : "";
-                viewState.onConnectionStateChanged(cloudState, preservedDetail);
-            }
+            // Avoid reading port status details so opening/onboarding never touches status text or secrets.
+            viewState.syncFromCloudPort(cloudPort.currentConnectionState());
         }
 
         syncCompanionSnapshot(true);
@@ -358,15 +352,20 @@ public final class AriaDialogueScreen extends Screen {
             this.syncingInputBox = false;
         }
         this.inputBox.setResponder(this::onDraftEdited);
-        this.addRenderableWidget(this.inputBox);
 
         Rect detailRect = this.layout.detailButton();
-        this.detailButton = this.addRenderableWidget(
-                Button.builder(getDetailButtonLabel(), btn -> handleToggleDetail())
-                        .bounds(detailRect.x(), detailRect.y(), detailRect.width(), detailRect.height())
-                        .tooltip(Tooltip.create(Component.translatableWithFallback(
-                                "screen.aria.dialogue.detail_tooltip", "开启后提问会请求更详细的步骤说明。")))
-                        .build());
+        this.detailButton = Button.builder(getDetailButtonLabel(), btn -> handleToggleDetail())
+                .bounds(detailRect.x(), detailRect.y(), detailRect.width(), detailRect.height())
+                .tooltip(Tooltip.create(Component.translatableWithFallback(
+                        "screen.aria.dialogue.detail_tooltip", "开启后提问会请求更详细的步骤说明。")))
+                .build();
+        if (!detailRect.isEmpty() && detailRect.y() < inputRect.y()) {
+            this.addRenderableWidget(this.detailButton);
+            this.addRenderableWidget(this.inputBox);
+        } else {
+            this.addRenderableWidget(this.inputBox);
+            this.addRenderableWidget(this.detailButton);
+        }
 
         Rect cancelRect = this.layout.cancelButton();
         this.cancelButton = this.addRenderableWidget(

@@ -108,6 +108,7 @@ public final class UxClientHooks {
         DialogueActionPort actPort = actionPort;
         CloudConnectionTestResult.CloudConfigPort cloudPort = cloudConfigPort;
         runOnClientThread(() -> {
+            DialogueViewState.recordCloudReconfiguration();
             if (actPort != null) {
                 VIEW_STATE.syncFromActionPort(actPort);
             }
