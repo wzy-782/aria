@@ -1617,6 +1617,79 @@ class PlanningOutputVerifierTest {
         assertAll(checks);
     }
 
+    @Test
+    void rejectedStructuredControlsTriggerFallbackWhileLocalGoalReceiptPasses() {
+        PlanningTurnBundle bundle = sampleProposeBundle("aria");
+        PlanningTurnBundle persistGoal = bundleWithGoalAndBubble(
+                bundle, PlanningGoalAction.PERSIST_SELECTED, false, "已为你记下第一个目标。", "已记下目标");
+        record RejectedCase(String id, PlanningTurnBundle ctx, String dialogue, String actionType, String guardNote) {}
+        List<RejectedCase> cases = List.of(
+                new RejectedCase("action-follow", bundle, "好的，这就来。", "FOLLOW", null),
+                new RejectedCase("note-follow", bundle, "好的，这就来。", "NONE", "model_json_action_ignored:FOLLOW"),
+                new RejectedCase("note-command", bundle, "好的。", "NONE", "model_json_command_ignored"),
+                new RejectedCase("persist-follow", persistGoal, "已为你记下第一个目标。", "NONE",
+                        "model_json_action_ignored:FOLLOW"));
+
+        List<Executable> checks = new ArrayList<>();
+        for (RejectedCase tc : cases) {
+            checks.add(() -> {
+                NativeTurnRequest req = planningRequest("req-ack-ctrl-" + tc.id, tc.ctx);
+                AriaProtocolModels.CompanionReplyResponse reply = baseReply(req, tc.dialogue);
+                reply.overheadBubble = "这就来";
+                reply.action.type = tc.actionType;
+                reply.action.actionId = "act-bad";
+                reply.action.requiresExplicitIntent = false;
+                reply.actionAppliedVerified = true;
+                reply.narration = "Aria 有些开心";
+                reply.mood = "happy";
+                reply.gesture = "wave";
+                reply.moodExplicit = true;
+                reply.addressedObservationId = "obs-plan-ctrl";
+                if (tc.guardNote != null) {
+                    reply.planningResult = tc.ctx.withVerifiedOutcome(
+                            tc.ctx.citedEvidenceIds(), tc.ctx.proposedRoutes(),
+                            reply.dialogue, reply.overheadBubble, null, null, 1, List.of(tc.guardNote));
+                }
+
+                PlanningOutputVerifier.verify(req, reply);
+                assertEquals(tc.ctx.groundedReplyZh(), reply.dialogue, tc.id + ": must fall back to grounded reply");
+                assertEquals(tc.ctx.groundedBubbleZh(), reply.overheadBubble, tc.id + ": must replace bubble");
+                assertEquals("NONE", reply.action.type, tc.id);
+                assertEquals("", reply.action.actionId, tc.id);
+                assertTrue(reply.action.requiresExplicitIntent, tc.id);
+                assertFalse(reply.actionAppliedVerified, tc.id);
+                assertEquals(tc.ctx.proposedRoutes(), reply.planningResult.proposedRoutes(), tc.id);
+                assertEquals(List.of("ev-carried-01", "ev-recipe-01"), reply.planningResult.citedEvidenceIds(), tc.id);
+                assertEquals(tc.ctx.immediateVerifiableStep(), reply.planningResult.immediateVerifiableStep(), tc.id);
+                assertNull(reply.narration, tc.id);
+                assertEquals("calm", reply.mood, tc.id);
+                assertEquals("none", reply.gesture, tc.id);
+                assertFalse(reply.moodExplicit, tc.id);
+                assertNull(reply.addressedObservationId, tc.id);
+                assertTrue(reply.planningResult.guardNotes().stream()
+                                .anyMatch(n -> n.startsWith("dialogue_fallback:")
+                                        && n.contains("rejected_structured_action")),
+                        tc.id + ": missing rejected_structured_action in " + reply.planningResult.guardNotes());
+            });
+        }
+
+        // Legitimate local-only goal receipt still passes without fallback.
+        PlanningTurnBundle localGoal = bundleWithGoalAndBubble(
+                bundle, PlanningGoalAction.PERSIST_SELECTED, true, "已为你记下第一个目标。", "已记下目标");
+        checks.add(() -> {
+            NativeTurnRequest req = planningRequest("req-ack-local-ok", localGoal);
+            AriaProtocolModels.CompanionReplyResponse reply = baseReply(req, "已为你记下第一个目标。");
+            reply.overheadBubble = "已记下目标";
+            PlanningOutputVerifier.verify(req, reply);
+            assertEquals("已为你记下第一个目标。", reply.dialogue);
+            assertEquals("已记下目标", reply.overheadBubble);
+            assertTrue(reply.planningResult.guardNotes().stream()
+                    .noneMatch(n -> n.startsWith("dialogue_fallback:")));
+        });
+
+        assertAll(checks);
+    }
+
     private static TurnGameContextCapture unpinnedTargetContext(
             String targetKind, String targetId, String targetDisplayName) {
         return new TurnGameContextCapture(

@@ -37,6 +37,7 @@ import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RouteAdmissionValidatorPort;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnToolContext;
+import com.aria.companion.providers.CloudReplyParser;
 import com.aria.companion.providers.OfflineTestModelProvider;
 import com.aria.companion.providers.SecretRedactor;
 import com.aria.companion.runtime.ConversationHistoryStore.SessionCompanionKey;
@@ -96,6 +97,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     private static final String PLANNING_BUDGET_FALLBACK_GUARD_NOTE = "planning_loop_budget_reached_fallback";
     private static final String ORDINARY_PROMPT_INJECTION_FALLBACK_NOTE = "ordinary_prompt_injection_fallback";
     private static final String ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE = "ordinary_dialogue_guard_fallback";
+    private static final String ORDINARY_TOOL_CLAMPED_REASON = "ordinary_tool_read_only_clamped";
     private static final String PLANNING_DIALOGUE_FALLBACK_PREFIX = "dialogue_fallback:";
     private static final String PLANNING_ALL_ROUTES_REJECTED_NOTE = "all_ai_routes_rejected_fallback_deterministic";
     public static final String EXTERNAL_ATTRIBUTION_PREFIX = "参考来源（外部资料，未经本地验证）：";
@@ -1170,8 +1172,10 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
 
         boolean hasToolRequests = reply.requestedPlanningTools != null && !reply.requestedPlanningTools.isEmpty();
         boolean toolLoopEligible = isToolLoopEligible(roundRequest, executor);
+        boolean rejectedStructuredAction = hasRejectedStructuredAction(reply);
         boolean canContinueToolLoop = hasToolRequests
                 && toolLoopEligible
+                && !rejectedStructuredAction
                 && roundNumber < loopConfig.maxModelRounds()
                 && toolCallsUsedSoFar < loopConfig.maxToolCalls();
 
@@ -1218,6 +1222,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
 
         // If the model emitted only tool requests after hitting round/tool caps, substitute safe grounded reply.
         if ((reply.dialogue == null || reply.dialogue.isBlank())
+                && !rejectedStructuredAction
                 && (isPlanningActive(roundRequest) || isOrdinaryToolContextActive(roundRequest))) {
             String budgetNote = isPlanningActive(roundRequest)
                     ? PLANNING_BUDGET_FALLBACK_GUARD_NOTE
@@ -2015,6 +2020,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         TurnToolContext toolCtx = request.toolContext();
         boolean toolOrExternalTurn = (toolCtx != null && toolCtx.toolsEnabled())
                 || (retrievedExternalDocs != null && !retrievedExternalDocs.isEmpty());
+        boolean rejectedStructuredAction = hasRejectedStructuredAction(reply);
         boolean promptInjectionFallback = false;
         if (toolOrExternalTurn) {
             // Strict read-only action clamping on ordinary tool/external turns.
@@ -2025,11 +2031,12 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 safeAction.requiresExplicitIntent = true;
                 safeAction.reason = "ordinary_tool_read_only";
                 reply.action = safeAction;
-            } else if (!AllowedActionType.NONE.name().equalsIgnoreCase(reply.action.type)) {
+            } else if (reply.action.type == null
+                    || !AllowedActionType.NONE.name().equalsIgnoreCase(reply.action.type.trim())) {
                 reply.action.actionId = "";
                 reply.action.type = AllowedActionType.NONE.name();
                 reply.action.requiresExplicitIntent = true;
-                reply.action.reason = "ordinary_tool_read_only_clamped";
+                reply.action.reason = ORDINARY_TOOL_CLAMPED_REASON;
             } else {
                 reply.action.type = AllowedActionType.NONE.name();
                 reply.action.requiresExplicitIntent = true;
@@ -2082,8 +2089,9 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             String suppliedObsId = request.pendingObservation() == null
                     ? null
                     : request.pendingObservation().observationId();
-            if (PresentationTextGuard.findDialogueTruthViolation(
-                    reply.dialogue, activeCompanion, suppliedObsId) != null) {
+            if (rejectedStructuredAction
+                    || PresentationTextGuard.findDialogueTruthViolation(
+                            reply.dialogue, activeCompanion, suppliedObsId) != null) {
                 reply.dialogue = buildOrdinaryGroundedFallbackDialogue(request, ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE);
                 reply.overheadBubble = deriveShortBubble(reply.dialogue);
                 reply.narration = null;
@@ -2098,13 +2106,16 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                     safeAction.requiresExplicitIntent = true;
                     safeAction.reason = ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE;
                     reply.action = safeAction;
-                } else if (!AllowedActionType.NONE.name().equalsIgnoreCase(reply.action.type)) {
+                } else if (reply.action.type == null
+                        || !AllowedActionType.NONE.name().equalsIgnoreCase(reply.action.type.trim())) {
                     reply.action.actionId = "";
                     reply.action.type = AllowedActionType.NONE.name();
                     reply.action.requiresExplicitIntent = true;
                     reply.action.reason = ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE;
                 } else {
+                    reply.action.actionId = "";
                     reply.action.type = AllowedActionType.NONE.name();
+                    reply.action.requiresExplicitIntent = true;
                 }
                 reply.actionAppliedVerified = false;
                 if (reply.missingFacts == null) {
@@ -2276,7 +2287,11 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 && !request.mainHandItem().empty()) {
             HeldItemSnapshot held = request.mainHandItem();
             String name = held.displayName().isBlank() ? held.itemId() : held.displayName();
-            String cleanName = truncateSingleLine(name, 64);
+            String cleanName = filterTruth
+                    ? SecretRedactor.redact(truncateSingleLine(
+                            SecretRedactor.redact(PresentationTextGuard.normalizeForCheck(SecretRedactor.redact(name))),
+                            64))
+                    : truncateSingleLine(name, 64);
             String cleanItemId = truncateSingleLine(held.itemId(), 80);
             if (filterTruth) {
                 String candidate = "目前可确认你主手持有 " + cleanName + "（" + cleanItemId
@@ -2301,13 +2316,30 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         return "本轮本地工具查询已达上限，暂未能补充更多细节；你可以换一种更具体的问法继续问我。";
     }
 
+    private static boolean hasRejectedStructuredAction(AriaProtocolModels.CompanionReplyResponse reply) {
+        if (reply == null) {
+            return false;
+        }
+        if (CloudReplyParser.hasRejectedStructuredAction(reply)) {
+            return true;
+        }
+        if (reply.action == null) {
+            return false;
+        }
+        return reply.action.type == null
+                || !AllowedActionType.NONE.name().equalsIgnoreCase(reply.action.type.trim())
+                || ORDINARY_TOOL_CLAMPED_REASON.equals(reply.action.reason);
+    }
+
     private static boolean isSafeFallbackCandidate(
             boolean filterTruth,
             String candidate,
             PlanningCompanionId activeCompanion,
             String suppliedObsId) {
         return !filterTruth
-                || PresentationTextGuard.findDialogueTruthViolation(candidate, activeCompanion, suppliedObsId) == null;
+                || (PresentationTextGuard.findDialogueTruthViolation(candidate, activeCompanion, suppliedObsId) == null
+                        && !PresentationTextGuard.hasPromptInjection(
+                                PresentationTextGuard.normalizeForCheck(candidate)));
     }
 
     private static boolean canCompleteWithDeadlineFallback(TurnProgressSnapshot snapshot) {

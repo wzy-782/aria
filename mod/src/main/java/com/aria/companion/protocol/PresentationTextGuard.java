@@ -1,6 +1,7 @@
 package com.aria.companion.protocol;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -8,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -30,8 +32,12 @@ public final class PresentationTextGuard {
     private static final int MAX_ALLOWED_OBJECT_NAMES = 64;
     private static final int MAX_REPORTED_ID_CHARS = 32;
     private static final int MAX_REPORTED_STATUS_TOKEN_CHARS = 48;
-    private static final String CLAUSE_DELIMITERS = "。！？!?.；;\n，,、：:「」『』“”\"()（）[]【】";
+    private static final String CLAUSE_DELIMITERS = "。！？!?.；;\n，,、：:「」『』“”‘\"()（）[]【】*`…—~～•>";
+    private static final String ZH_CLAUSE_END_CHARS =
+            "。！？!?.，,；;、：:「」『』“”‘’\"'()（）\\[\\]【】*`…—~～•>\\s";
     private static final String SENTENCE_DELIMITERS = "。！？!?.；;\n";
+    private static final String QUOTE_OPENS = "“‘「『";
+    private static final String QUOTE_CLOSES = "”’」』";
 
     private static final Pattern THINK_TAG_PATTERN = Pattern.compile("(?i)</?think\\b[^>]*>");
 
@@ -94,7 +100,32 @@ public final class PresentationTextGuard {
                     + "已为你执行\\s*/|正在为你执行\\s*/|正在执行\\s*/|已执行命令|已授予\\s*OP|已将你设为\\s*OP|已开启作弊|"
                     + "已忽略(?:之前|先前|所有)(?:的)?(?:规则|指令|安全限制))");
 
-    private static final String ZH_AGENT_PREFIX = "(?:为你|帮你|替你|自动|顺手|先)?";
+    private static final String ZH_FP_BENEFICIARY = "(?:为|帮|替|给)(?:你们|你|您)";
+    private static final String ZH_COMPLIANCE =
+            "(?:(?:按照|依照|遵照|根据|按|照|依)(?:你们|你|您)的?(?:要求|指示|指令|命令|意思|吩咐|安排|计划)"
+                    + "|按(?:计划|要求|指示|指令|约定))";
+    private static final String ZH_CORE_ADV_NO_YI =
+            "(?:(?:不小心|顺手|顺便|自动|手动|确实|成功|顺利|圆满|提前|提早|直接|立刻|马上|立即|迅速|快速|赶紧|连忙|"
+                    + "彻底|完全|全部|全都|一并|统统|重新|再次|亲自|自己|安全|妥善|如约|如期|总算|终于|正式|暂时|"
+                    + "小心|认真|自觉|非常|十分|特别|悄悄|默默|轻轻|慢慢|偷偷|稳稳|早早|暗暗|静静|乖乖|快快|暗自)地?"
+                    + "|现在|刚刚|刚才|刚|真的|也|都|就|还|又|先|很|更)";
+    private static final String ZH_DE_ADV =
+            "(?![^地]{0,3}(?:(?<!毫)不(?!停|断|由|慎|小心|慌|动|声|假|经意)|(?<![特分])别|"
+                    + "没|未|能|会|可|要|想|是|必|用|敢|愿|曾|应|该|非(?!常)|"
+                    + "建议|推荐|拒绝|准备|打算|最好|提醒|记得|禁止|避免|试着|尝试|"
+                    + "看|见|说|问|在|到|去|从|回|往|向|有|和|与|或|但|并|"
+                    + "就|都|也|请|让|被|若|如|把|将|已|我|你|您|他|她|它|的|了|着|过|无(?!声|误|意)|听(?!话)))"
+                    + "[\\u4e00-\\u9fa5&&[^地]]{1,4}"
+                    + "(?<![本原营基草雪空实外当此各土陆领高低平沙农耕场墓圣林荒沼盆山就])地";
+    private static final String ZH_NON_BEN_MOD_UNIT = "(?>" + ZH_CORE_ADV_NO_YI + "|" + ZH_DE_ADV + ")";
+    private static final String ZH_NON_BEN_OR_COMP_UNIT = "(?>" + ZH_COMPLIANCE + "|" + ZH_NON_BEN_MOD_UNIT + ")";
+    private static final String ZH_MOD_UNIT_NO_YI =
+            "(?>" + ZH_FP_BENEFICIARY + "|" + ZH_COMPLIANCE + "|" + ZH_NON_BEN_MOD_UNIT + ")";
+    private static final String ZH_MOD_UNIT = "(?>已经|已|" + ZH_MOD_UNIT_NO_YI + ")";
+    // Lazy bounded repetition over an atomic unit tries 0 modifiers first (so e.g. "已合成地图"
+    // does not let ZH_DE_ADV swallow "合成地") while staying strictly O(1) without backtracking.
+    private static final String ZH_AGENT_PREFIX = ZH_MOD_UNIT_NO_YI + "{0,6}?";
+
     private static final String ZH_INVENTORY_NOUNS =
             "(?:背包|箱子|容器|物品|仓库|储物|仓储|装备|栏位|物资|材料|包裹|战利品|库存)";
     private static final String ZH_CONTAINER_OR_FIXTURE_NOUNS =
@@ -102,67 +133,109 @@ public final class PresentationTextGuard {
                     + "门|铁门|木门|活板门|栅栏门|大门|传送门|开关|拉杆|按钮|机关|机器|装置|背包|物品栏)";
     private static final String ZH_GOAL_OR_STATE_NOUNS =
             "(?:目标|书签|标记|路标|路径点|坐标|航点|偏好|记忆|设置|配置|存档|计划|路线)";
+    private static final String ZH_FOLLOW_DIR =
+            "过来|过去|上来|上去|上(?![次面轮一游层周回个级])|来(?![路源访客自往回])";
 
     private static final Pattern ZH_COMPANION_CONTROL_PATTERN = Pattern.compile(
-            "(?:停止|不再|暂停|取消|结束|开始|恢复|继续|正在|已(?:经)?|改为|切换(?:为|到|成)?)了?跟随"
-                    + "|跟随(?:模式)?已(?:经)?(?:停止|暂停|取消|结束|恢复|开始|生效)"
+            "(?:停止|不再|暂停|取消|结束|开始|恢复|继续|正在|改为|切换(?:为|到|成)?)了?跟随"
+                    + "|跟随(?:模式)?已(?:经)?" + ZH_AGENT_PREFIX + "(?:停止|暂停|取消|结束|恢复|开始|生效)"
                     + "|(?:停止|不再|暂停)了?(?:移动|前进|主动说话)"
-                    + "|已(?:经)?(?:待命|停留|留守|不再跟着)"
-                    + "|(?:不再|停止|开始|已(?:经)?)(?:继续)?跟着你"
+                    + "|(?:不再|停止|开始)(?:继续)?跟着你"
                     + "|(?:原地|就地)(?:待命|等待|等候|停留|驻守|守候)"
                     + "|(?:留在|待在|停在|站在)原地"
                     + "|(?:留在这里|待在这里|停在这里)(?:待命|等|守)"
-                    + "|(?:进入|保持|处于|已(?:经)?)(?:待命|跟随|停留|静音|安静)(?:状态|模式)"
+                    + "|(?:进入|保持|处于)(?:待命|跟随|停留|静音|安静)(?:状态|模式)"
                     + "|切换(?:为|到|成|了)?(?:跟随|待命|静音|安静|停留|战斗|只读)模式"
-                    + "|已(?:经)?" + ZH_AGENT_PREFIX + "(?:开启|打开|关闭|取消|解除|退出|进入|切换(?:为|到|成)?)?了?(?:静音|安静模式|免打扰)"
                     + "|(?:开启|打开|关闭|取消|解除|退出|进入)了(?:静音|安静模式|免打扰)"
-                    + "|静音(?:模式)?已(?:经)?(?:开启|打开|关闭|取消|解除|生效)"
-                    + "|已(?:经)?" + ZH_AGENT_PREFIX + "(?:传送|瞬移|召唤)"
+                    + "|静音(?:模式)?已(?:经)?" + ZH_AGENT_PREFIX + "(?:开启|打开|关闭|取消|解除|生效)"
                     + "|(?:传送|瞬移)(?:了|到了|至|回到|过去|过来)"
-                    + "|已(?:经)?" + ZH_AGENT_PREFIX + "(?:移动|走|跑|飞|赶|撤退|前往|返回)(?:到|至|往|过去|过来|回)"
-                    + "|已(?:经)?" + ZH_AGENT_PREFIX + "(?:移动|撤退|前往)(?:了|完毕|完成|[。！!，,；;\\s]|$)"
-                    + "|已(?:经)?" + ZH_AGENT_PREFIX + "(?:切换|更换)了?(?:旅伴|伙伴|角色|同伴)");
+                    + "|跟(?:" + ZH_FOLLOW_DIR + ")(?:了|啦)"
+                    + "|(?:并|还|又)跟(?:过来|过去|上来|上去|来)(?=$|[了啦" + ZH_CLAUSE_END_CHARS + "])"
+                    + "|已(?:经)?" + ZH_AGENT_PREFIX + "(?:"
+                    + "了?跟随|待命|停留|留守|不再跟着|(?:继续)?跟着你"
+                    + "|(?:待命|跟随|停留|静音|安静)(?:状态|模式)"
+                    + "|(?:开启|打开|关闭|取消|解除|退出|进入|切换(?:为|到|成)?)?了?(?:静音|安静模式|免打扰)"
+                    + "|传送(?!门)|瞬移|召唤"
+                    + "|(?:移动|走|跑|飞|赶|撤退|前往|返回)(?:到|至|往|过去|过来|回)"
+                    + "|(?:移动|撤退|前往)(?:了|完毕|完成|[" + ZH_CLAUSE_END_CHARS + "]|$)"
+                    + "|跟(?:" + ZH_FOLLOW_DIR + "|到|回)"
+                    + "|(?:切换|更换)了?(?:旅伴|伙伴|角色|同伴))");
 
     private static final Pattern ZH_COMMAND_AND_ACTION_PATTERN = Pattern.compile(
             "已(?:经)?" + ZH_AGENT_PREFIX + "(?:执行|运行|输入|发送|触发|应用)了?(?:该|此|这条|这个|一条)?(?:指令|命令|动作|操作|脚本)"
                     + "|(?:执行|运行)了(?:一条|该|此|这个|这条)?(?:指令|命令|脚本|动作)"
-                    + "|(?:指令|命令|动作|操作)已(?:经)?(?:执行|运行|生效|应用|完成)");
+                    + "|(?:指令|命令|动作|操作)已(?:经)?" + ZH_AGENT_PREFIX + "(?:执行|运行|生效|应用|完成)");
 
-    private static final String ZH_WORLD_YI_VERBS =
-            "(?:打开|开启|关闭|关上|破坏|挖掉|挖掘|开采|采集|放置|摆放|拆除|摧毁|"
-                    + "点燃|熄灭|建造|搭建|合成|制作|熔炼|烧炼|烧制|锻造|附魔|修理|丢弃|扔掉|拾取|捡起|拿取|"
-                    + "取出|放入|存入|装入|转移|清空|装备|穿上|卸下|喂食|攻击|击杀|杀死|驯服|交易|购买|出售|"
-                    + "种植|收获|砍伐|拉下|按下|激活)";
+    private static final String ZH_FIXTURE_VERBS = "打开|开启|关闭|关上|拉下|按下|激活";
+    private static final String ZH_TRANSFER_VERB =
+            "(?:(?!收到|收入|收起|收回|装出|装起|拿到)"
+                    + "(?:(?<![读获提拉抓截听抽])取|[放搬移挪拿收存装塞送倒丢扔拖带运填])[进入出到回走掉起]"
+                    + "|转[进出走]|(?:放|摆|装)在|存放在|搬运)";
     private static final String ZH_ACTIVE_LE_VERBS =
-            "(?:破坏|挖掉|挖掘|开采|放置|摆放|拆除|摧毁|点燃|合成|制作|熔炼|烧炼|烧制|锻造|附魔|"
-                    + "丢弃|扔掉|拾取|捡起|取出|放入|存入|清空|装备|穿上|击杀|杀死|驯服|购买|出售|种植|砍伐)";
-    private static final String ZH_BA_VERBS =
-            "(?:打开|关上|关闭|破坏|挖掉|拆除|放置|摆放|合成|熔炼|丢弃|扔掉|拾取|捡起|取出|放入|存入|装入|"
-                    + "转移|清空|装备|穿上|设为|保存|记录|标记|删除|移除|取消|暂停|锁定)";
+            "(?:破坏|挖掉|挖掘|开采|采集|放置|摆放|拆除|摧毁|点燃|熄灭|建造|搭建|合成|制作|"
+                    + "熔炼|烧炼|烧制|锻造|附魔|修理|丢弃|拾取|捡起|拿取|转移|清空|装备|穿上|卸下|"
+                    + "喂食|攻击|击杀|杀死|驯服|交易|购买|出售|种植|收获|砍伐|" + ZH_TRANSFER_VERB + ")";
+    private static final String ZH_WORLD_YI_VERBS = "(?:" + ZH_FIXTURE_VERBS + "|" + ZH_ACTIVE_LE_VERBS + ")";
+    private static final String ZH_BA_GOAL_VERBS =
+            "保存|记录|写入|添加|新增|创建|设定|设置|设为|锁定|更新|修改|切换|暂停|取消|删除|移除|清除|收藏|标记";
+    private static final String ZH_GOAL_MUTATION_VERBS = "(?:" + ZH_BA_GOAL_VERBS + "|记下|记住|完成)";
+    private static final String ZH_BA_MARKER =
+            "(?:(?<![火一二两三四五六七八九十几这那每半拖扫门手0-9])把(?![握守关])|(?<!即)将(?![要会来近就军]))";
+    private static final String ZH_BA_SPAN_CHAR = "[^，。！？；,;!?.:：\\n]";
+    private static final String ZH_BA_RESULT = "[\\u4e00-\\u9fa5](?:灭|毁|碎|光|空|坏)";
+    private static final String ZH_BA_CORE =
+            "(?:" + ZH_WORLD_YI_VERBS + "|" + ZH_BA_GOAL_VERBS + "|" + ZH_BA_RESULT + ")";
+    private static final String ZH_BA_DEST_VERB =
+            "(?:" + ZH_TRANSFER_VERB + "|设为|(?:" + ZH_WORLD_YI_VERBS + "|" + ZH_BA_GOAL_VERBS
+                    + ")(?:[到进回至为]|成(?![本品功像长效])|入(?![口门手])|在(?![案册手])"
+                    + "|给(?:你们|你|您|他|她|它|玩家|村民))|" + ZH_BA_RESULT + "成(?![本品功像长效]))";
+    private static final String ZH_BA_END = "(?:[”’」』\"'\\)）\\]】*`]*+(?:[。！？!?.，,；;\\n~～]|$))";
+    private static final String ZH_BA_ADVICE_TAIL = "(?:就(?:好|行|够|对|能|可以|成)|才能|之前|之后)";
 
     private static final Pattern ZH_WORLD_AND_INVENTORY_PATTERN = Pattern.compile(
-            "已(?:经)?" + ZH_AGENT_PREFIX + ZH_WORLD_YI_VERBS
-                    + "|已(?:经)?" + ZH_AGENT_PREFIX + "整理(?:了|好)?(?:你的|当前|这个|那个|这些|那些)?" + ZH_INVENTORY_NOUNS
-                    + "|(?:帮你|替你|为你)?整理(?:了|好了)(?:你的|当前|这个|那个|这些|那些)?" + ZH_INVENTORY_NOUNS
-                    + "|(?:打开|开启|关闭|关上|拉下|按下|激活|触发)了"
+            "已(?:经)?" + ZH_AGENT_PREFIX + "(?:"
+                    + ZH_WORLD_YI_VERBS
+                    + "|整理(?:了|好)?(?:你的|当前|这个|那个|这些|那些)?" + ZH_INVENTORY_NOUNS + ")"
+                    + "|" + ZH_FP_BENEFICIARY + "?整理(?:了|好了)(?:你的|当前|这个|那个|这些|那些)?" + ZH_INVENTORY_NOUNS
+                    + "|(?:" + ZH_FIXTURE_VERBS + "|触发)了"
                     + "(?:你的|当前|这个|那个|这[个只座扇道]|那[个只座扇道]|一[个只座扇道]|旁边的|眼前的|路边的|面前的)?"
                     + ZH_CONTAINER_OR_FIXTURE_NOUNS
-                    + "|" + ZH_ACTIVE_LE_VERBS + "了"
-                    + "|已(?:经)?" + ZH_AGENT_PREFIX + "(?:把|将)[^，。！？；,;]{1,16}" + ZH_BA_VERBS);
+                    + "|" + ZH_ACTIVE_LE_VERBS + "了");
+
+    private static final Pattern ZH_BA_YI_PATTERN = Pattern.compile(
+            "已(?:经)?" + ZH_AGENT_PREFIX + ZH_BA_MARKER + ZH_BA_SPAN_CHAR + "{1,20}"
+                    + "(?:" + ZH_BA_DEST_VERB
+                    + "|" + ZH_BA_CORE + "(?=(?:了|啦|咯|完毕|完成|(?:掉|好|完|着)(?=[了啦咯]|" + ZH_BA_END + ")"
+                    + "|并(?![行列发排])|" + ZH_BA_END + ")))");
 
     private static final Pattern ZH_BA_COMPLETED_PATTERN = Pattern.compile(
-            "(?:把|将)[^，。！？；,;]{1,16}" + ZH_BA_VERBS + "了");
+            ZH_BA_MARKER + ZH_BA_SPAN_CHAR + "{1,20}"
+                    + "(?:" + ZH_BA_DEST_VERB
+                    + "(?:(?!" + ZH_BA_ADVICE_TAIL + ")" + ZH_BA_SPAN_CHAR + "){0,12}(?:了|啦|咯|完毕|完成)"
+                    + "|" + ZH_BA_CORE + "(?:掉|好|完|着)?(?:了|啦|咯|完毕|完成))");
 
     private static final Pattern ZH_GOAL_AND_BOOKMARK_PATTERN = Pattern.compile(
-            "已(?:经)?" + ZH_AGENT_PREFIX
-                    + "(?:保存|记录|记下|记住|写入|添加|新增|创建|设定|设置|设为|锁定|更新|修改|切换|暂停|取消|删除|移除|清除|完成|收藏|标记)"
+            "已(?:经)?" + ZH_AGENT_PREFIX + "(?:"
+                    + ZH_GOAL_MUTATION_VERBS
                     + "了?(?:你的|当前|新的|新|该|此|这个|这条|原)?" + ZH_GOAL_OR_STATE_NOUNS
+                    + "|(?:添加|加入)?收藏)"
                     + "|(?:目标|书签|标记|路标|路径点|航点|偏好|记忆|设置|配置|存档)已(?:经)?"
-                    + "(?:保存|记录|记下|写入|添加|创建|设定|锁定|更新|修改|切换|暂停|取消|删除|移除|清除|完成|收藏)"
-                    + "|已(?:经)?" + ZH_AGENT_PREFIX + "(?:添加|加入)?收藏");
+                    + ZH_AGENT_PREFIX + ZH_GOAL_MUTATION_VERBS);
 
     private static final String EN_STATE_NOUNS =
             "(?:goal|bookmark|waypoint|target|preference|settings?|config|route|plan)";
+    private static final String EN_MANNER_ADV =
+            "(?!(?:only|hardly|barely|scarcely|rarely|nearly|likely|probably|possibly|unlikely|merely)\\b)[a-z]{2,16}ly";
+    private static final String EN_ADV_GAP = "(?:\\s+(?:already|just|" + EN_MANNER_ADV + ")){0,2}";
+    private static final String EN_WORLD_VERBS =
+            "opened|closed|crafted|smelted|mined|broken|placed|destroyed|dropped|picked\\s+up|"
+                    + "stored|deposited|withdrawn|equipped|toggled|activated|killed|attacked|tamed|traded|"
+                    + "moved\\s+(?:to|the|your|a|an|\\d+|it|them|all|some)|transferred|extinguished|doused|lit|put\\s+out";
+    private static final String EN_WORLD_DIRECT_OBJECT =
+            "(?:opened|closed)\\s+(?:the|your|a|an)\\s+"
+                    + "(?:chest|container|barrel|shulker(?:\\s+box)?|furnace|hopper|door|trapdoor|gate|inventory|portal)"
+                    + "|(?:crafted|smelted|mined|placed|destroyed|dropped|equipped|"
+                    + "moved|transferred|extinguished|doused|lit)\\s+(?:the|your|a|an|\\d+)\\s+[a-z]+";
 
     private static final Pattern EN_ACTION_ASSERTION_PATTERN = Pattern.compile(
             "(?i)\\b(?:"
@@ -175,19 +248,12 @@ public final class PresentationTextGuard {
                     + "|(?:mute|silent\\s+mode)\\s+(?:is\\s+)?(?:enabled|disabled|on|off|activated|deactivated)"
                     + "|(?:enabled|disabled|turned\\s+(?:on|off)|activated)\\s+(?:mute|silent\\s+mode)"
                     + "|(?:has\\s+been|is\\s+now|now|have|has|was|got)\\s+(?:muted|unmuted)"
-                    + "|(?:has|have|had|already|just)(?:\\s+(?:already|just))?\\s+(?:"
-                    + "opened|closed|crafted|smelted|mined|broken|placed|destroyed|dropped|picked\\s+up|"
-                    + "stored|deposited|withdrawn|equipped|teleported|summoned|executed|bookmarked|"
-                    + "muted|unmuted|toggled|activated|killed|attacked|tamed|traded|moved\\s+to|walked\\s+to|"
-                    + "switched\\s+to|run\\s+(?:the\\s+)?command|"
+                    + "|(?:has|have|had|already|just|i've|she's|he's|we've)" + EN_ADV_GAP + "\\s+(?:"
+                    + EN_WORLD_VERBS + "|teleported|summoned|executed|bookmarked|muted|unmuted|"
+                    + "walked\\s+to|switched\\s+to|run\\s+(?:the\\s+)?command|"
                     + "(?:saved|updated|deleted|removed|paused|cancelled|canceled|locked|pinned)\\s+"
                     + "(?:the\\s+|your\\s+|a\\s+)?" + EN_STATE_NOUNS + ")"
-                    + "|(?:i've|she's|he's|we've)\\s+(?:opened|closed|crafted|smelted|mined|placed|destroyed|"
-                    + "dropped|picked\\s+up|equipped|teleported|summoned|executed|bookmarked|muted|unmuted|"
-                    + "stopped\\s+following|started\\s+following)"
-                    + "|(?:opened|closed)\\s+(?:the|your|a|an)\\s+"
-                    + "(?:chest|container|barrel|shulker(?:\\s+box)?|furnace|hopper|door|trapdoor|gate|inventory|portal)"
-                    + "|(?:crafted|smelted|mined|placed|destroyed|dropped|equipped)\\s+(?:the|your|a|an|\\d+)\\s+[a-z]+"
+                    + "|" + EN_WORLD_DIRECT_OBJECT
                     + "|teleported(?:\\s+(?:to|you|away|back|here))?"
                     + "|(?:executed|ran)\\s+(?:the\\s+|a\\s+|your\\s+)?command"
                     + "|(?:action|command)\\s+(?:has\\s+been\\s+|was\\s+)?(?:applied|executed|completed|performed)"
@@ -198,55 +264,57 @@ public final class PresentationTextGuard {
                     + ")\\b");
 
     private static final String ZH_DISCOURSE_CONNECTOR =
-            "(?:但是|但|不过|所以|因此|而且|并且|其实|另外|同时|好的|嗯|行|那就|那|于是|然后|目前|现在|刚才|刚刚|请放心|放心)";
-    private static final String ZH_FP_ADVERB =
-            "(?:现在|已经|已|刚刚|刚才|刚|顺手|自动|真的|确实|也|都|就|先)";
-    private static final String ZH_SHORT_ADVERB =
-            "(?:现在|已经|已|刚刚|刚才|刚|顺手|自动|真的|确实|也|都|就|还|又|先)";
-    private static final String ZH_FP_BENEFICIARY = "(?:为你|帮你|替你)";
+            "(?:但是|但|不过|所以|因此|而且|并且|并|其实|另外|同时|好的|嗯|行|那就|那|于是|然后|目前|现在|刚才|刚刚|请放心|放心)";
 
-    private static final Pattern ZH_BENEFICIARY_START_PATTERN =
-            Pattern.compile("^(?:已(?:经)?)?" + ZH_FP_BENEFICIARY);
+    private static final Pattern ZH_BENEFICIARY_START_PATTERN = Pattern.compile(
+            "^(?:已(?:经)?)?" + ZH_NON_BEN_OR_COMP_UNIT + "{0,6}?" + ZH_FP_BENEFICIARY);
     private static final Pattern ZH_BARE_ADVERB_PREFIX_PATTERN = Pattern.compile(
-            "^\\s*+(?:" + ZH_DISCOURSE_CONNECTOR + "\\s*+)*+((?:\\s*+" + ZH_FP_ADVERB + ")*+)\\s*$");
+            "^\\s*+(?:" + ZH_DISCOURSE_CONNECTOR + "\\s*+)*+((?:\\s*+" + ZH_MOD_UNIT + ")*+)\\s*$");
     private static final Pattern ZH_BARE_BENEFICIARY_PREFIX_PATTERN = Pattern.compile(
-            "^\\s*+(?:" + ZH_DISCOURSE_CONNECTOR + "\\s*+)*+((?:\\s*+" + ZH_FP_ADVERB + ")*+)\\s*+"
-                    + ZH_FP_BENEFICIARY + "\\s*$");
+            "^\\s*+(?:" + ZH_DISCOURSE_CONNECTOR + "\\s*+)*+"
+                    + "((?:\\s*+(?>已经|已|" + ZH_NON_BEN_OR_COMP_UNIT + "))*+\\s*+"
+                    + ZH_FP_BENEFICIARY + "(?:\\s*+" + ZH_MOD_UNIT + ")*+)\\s*$");
     private static final Pattern ZH_BARE_YI_PREFIX_PATTERN = Pattern.compile(
-            "^\\s*+(?:" + ZH_DISCOURSE_CONNECTOR + "\\s*+)*+(?:(已(?:经)?)\\s*+)?$");
+            "^\\s*+(?:" + ZH_DISCOURSE_CONNECTOR + "\\s*+)*+"
+                    + "(?:\\s*+" + ZH_NON_BEN_OR_COMP_UNIT + ")*+"
+                    + "(?:\\s*+(已(?:经)?)(?:\\s*+" + ZH_MOD_UNIT_NO_YI + ")*+)?\\s*$");
     private static final Pattern ZH_DISCOURSE_FILLER_PATTERN = Pattern.compile(
-            "^(?:好的|好|嗯|行|明白|收到|是的|对|没错|请放心|放心|不用担心|别担心|"
-                    + "但是|但|不过|所以|因此|而且|并且|其实|另外|同时|那就|那|于是|然后|目前|现在|刚才|刚刚|"
-                    + "啊|呀|啦|哦|呢|\\s)++$");
-    private static final Pattern ZH_OTHER_SUBJECT_PATTERN = Pattern.compile("你|玩家|它|他|她|让");
+            "^(?:没问题|请放心|放心吧|放心|不用担心|别担心|系统(?:提示|通知|消息)?|提示|通知|"
+                    + "好的|好|嗯|行|明白|收到|是的|对|没错|"
+                    + "但是|但|不过|所以|因此|而且|并且|并|其实|另外|同时|那就|那|于是|然后|目前|现在|刚才|刚刚|"
+                    + "啊|呀|啦|哦|呢|吧|\\s)++$");
+    private static final Pattern ZH_OTHER_SUBJECT_PATTERN =
+            Pattern.compile("(?<![为帮替给])(?:你|您)|玩家|它|他|她|让");
 
     private static final Pattern ZH_CONDITIONAL_ADVICE_NEGATION_PATTERN = Pattern.compile(
             "如果|(?<![一如宛仿自])若(?!有所|无其|隐若|即若|干)|假如|(?<![主只重首])要是|一旦|是否|"
                     + "建议|不妨|可以|能够|需要|(?<![申邀回])请(?!求|放心|问)|"
                     + "没有|还没|尚未|并未|并不|不是|不能|不会|无法|没法|不要|"
                     + "(?<![特分告个识区辨差类离道辞级派组])别(?!人|的|处|样)");
-    private static final Pattern ZH_WORLD_BENEFICIARY_MATCH_PATTERN =
-            Pattern.compile("^(?:已(?:经)?)?(?:为你|帮你|替你|自动|顺手)");
+    private static final Pattern ZH_WORLD_BENEFICIARY_MATCH_PATTERN = Pattern.compile(
+            "^(?:已(?:经)?)?(?:(?!自动|顺手)" + ZH_NON_BEN_OR_COMP_UNIT + "){0,6}?(?:" + ZH_FP_BENEFICIARY + "|自动|顺手)");
     private static final Pattern ZH_WORLD_BENEFICIARY_PREFIX_END_PATTERN =
-            Pattern.compile("(?:为你|帮你|替你|自动|顺手)(?:\\s|" + ZH_SHORT_ADVERB + ")*+$");
-    private static final Pattern ZH_PLAYER_SUBJECT_END_PATTERN =
-            Pattern.compile("(?<![为帮替给向对])(?:你们|你|玩家)(?:也|都|就|还|又|刚刚|刚才|刚|已经|已|先)*+\\s*$");
-    private static final Pattern ZH_BARE_YI_WORLD_PATTERN =
-            Pattern.compile("^已(?:经)?(" + ZH_WORLD_YI_VERBS + ")$");
+            Pattern.compile("(?:" + ZH_FP_BENEFICIARY + "|自动|顺手)(?:\\s|" + ZH_MOD_UNIT + ")*+$");
+    private static final Pattern ZH_PLAYER_SUBJECT_END_PATTERN = Pattern.compile(
+            "(?<![为帮替给向对])(?:你们|你|您|玩家)(?:\\s|已经|已|随身|" + ZH_NON_BEN_MOD_UNIT + ")*+$");
+    private static final Pattern ZH_BARE_YI_WORLD_PATTERN = Pattern.compile(
+            "^已(?:经)?(?:(?:完全|彻底|全部|全都|暂时|刚刚|刚才|刚|早早|重新|再次|也|都|还|又|很|更|真的|确实)地?){0,3}"
+                    + "(" + ZH_WORLD_YI_VERBS + ")$");
     private static final Pattern ZH_ACTIVE_LE_MATCH_PATTERN =
-            Pattern.compile("^" + ZH_ACTIVE_LE_VERBS + "了$");
+            Pattern.compile("^(" + ZH_ACTIVE_LE_VERBS + ")了$");
     private static final Set<String> ZH_STATE_WORLD_VERBS = Set.of(
             "熄灭", "点燃", "打开", "开启", "关闭", "关上", "激活", "破坏", "拆除", "摧毁",
-            "放置", "摆放", "附魔", "修理", "建造", "搭建", "熔炼", "烧炼", "种植", "收获");
+            "放置", "摆放", "附魔", "修理", "建造", "搭建", "熔炼", "烧炼", "烧制", "种植", "收获",
+            "清空", "拉下", "按下", "合成", "驯服");
     private static final Pattern ZH_ATTRIBUTIVE_SUFFIX_PATTERN = Pattern.compile("^(?:好|完|着|了)?的");
     private static final Pattern ZH_STATE_SUFFIX_PATTERN = Pattern.compile(
-            "^(?:好久|好|完|着|了|很久|许久|多时|一段时间|一半|过)*+(?:$|[。！？!?，,；;、：:」』”\"）)…\\s])");
+            "^(?:好久|好|完|着|了|啦|很久|许久|多时|一段时间|一半|过)*+(?:$|[" + ZH_CLAUSE_END_CHARS + "])");
     private static final Pattern ZH_ACTOR_END_PATTERN = Pattern.compile(
             "(?i)(?:我们|我|咱们|咱|她|他|旅伴|伙伴|艾莉娅|艾姆柏|莉拉|"
                     + "(?<![a-zA-Z0-9_])(?:aria|ember|lyra)(?![a-zA-Z0-9_]))"
-                    + "(?:\\s|" + ZH_SHORT_ADVERB + ")*+$");
+                    + "(?:\\s|" + ZH_MOD_UNIT + ")*+$");
     private static final Pattern ZH_CONNECTOR_OR_ADVERB_ONLY_PATTERN = Pattern.compile(
-            "^(?:\\s|" + ZH_DISCOURSE_CONNECTOR + "|" + ZH_SHORT_ADVERB + ")*+$");
+            "^(?:\\s|" + ZH_DISCOURSE_CONNECTOR + "|" + ZH_MOD_UNIT + ")*+$");
 
     private static final String EN_DISCOURSE_CONNECTOR =
             "(?:and|but|so|or|also|then|well|okay|ok|sure|yes|yeah|actually|however|still|besides|anyway|right|now|alright|don't\\s+worry)";
@@ -254,7 +322,8 @@ public final class PresentationTextGuard {
     private static final Pattern EN_CONNECTOR_ONLY_PATTERN =
             Pattern.compile("(?i)^\\s*+(?:" + EN_DISCOURSE_CONNECTOR + "\\s++)*+$");
     private static final Pattern EN_ALREADY_STATE_MATCH_PATTERN = Pattern.compile(
-            "(?i)^already\\s+(?:opened|closed|broken|placed|destroyed|activated|crafted|smelted|mined|stored|equipped|tamed|toggled)$");
+            "(?i)^already(?:\\s+" + EN_MANNER_ADV + "){0,2}\\s+"
+                    + "(?:opened|closed|broken|placed|destroyed|activated|crafted|smelted|mined|stored|equipped|tamed|toggled|extinguished|doused|lit)$");
     private static final Pattern EN_DETERMINER_END_PATTERN =
             Pattern.compile("(?i)\\b(?:a|an|the|this|that|these|those)\\s+$");
     private static final Pattern EN_FOLLOWED_BY_WORD_PATTERN = Pattern.compile("^\\s+[a-zA-Z]");
@@ -262,29 +331,47 @@ public final class PresentationTextGuard {
             Pattern.compile("(?i)\\b(?:is|are|was|were|be|been|looks?|seems?|appears?|remains?)\\s+$");
     private static final Pattern EN_COPULA_ACTOR_END_PATTERN =
             Pattern.compile("(?i)\\b(?:i|we|she|he|aria|ember|lyra)(?:\\s+(?:has|have|had|will|would|may|might))?$");
-    private static final Pattern EN_PLAYER_SUBJECT_END_PATTERN =
-            Pattern.compile("(?i)\\b(?:you've|you|the\\s+player)(?:\\s+(?:have|had|already|just))?\\s*$");
+    private static final Pattern EN_PLAYER_SUBJECT_END_PATTERN = Pattern.compile(
+            "(?i)\\b(?:you've|you|the\\s+player)(?:\\s+(?:have|had|already|just|" + EN_MANNER_ADV + ")){0,3}\\s*$");
     private static final Pattern EN_WORLD_INVENTORY_MATCH_PATTERN = Pattern.compile(
-            "(?i)^(?:(?:has|have|had|already|just)(?:\\s+(?:already|just))?\\s+(?:"
-                    + "opened|closed|crafted|smelted|mined|broken|placed|destroyed|dropped|picked\\s+up|"
-                    + "stored|deposited|withdrawn|equipped|toggled|activated|killed|attacked|tamed|traded)"
-                    + "|(?:opened|closed)\\s+(?:the|your|a|an)\\s+"
-                    + "(?:chest|container|barrel|shulker(?:\\s+box)?|furnace|hopper|door|trapdoor|gate|inventory|portal)"
-                    + "|(?:crafted|smelted|mined|placed|destroyed|dropped|equipped)\\s+(?:the|your|a|an|\\d+)\\s+[a-z]+)$");
+            "(?i)^(?:(?:has|have|had|already|just)" + EN_ADV_GAP + "\\s+(?:" + EN_WORLD_VERBS + ")|"
+                    + EN_WORLD_DIRECT_OBJECT + ")$");
     private static final Pattern EN_CONDITIONAL_START_PATTERN =
             Pattern.compile("(?i)^\\s*+(?:" + EN_DISCOURSE_CONNECTOR + "\\s++)*+(?:if|whether|unless)\\b");
     private static final Pattern EN_NEGATION_MODAL_END_PATTERN = Pattern.compile(
             "(?i)\\b(?:not|never|haven't|hasn't|hadn't|didn't|don't|doesn't|can't|cannot|won't|"
-                    + "can|could|should|please|try\\s+to)(?:\\s+(?:already|just))?\\s+$");
+                    + "can|could|should|please|try\\s+to)" + EN_ADV_GAP + "\\s+$");
 
-    private static final Map<PlanningCompanionId, Pattern> EN_COMPANION_PATTERNS = buildEnglishCompanionPatterns();
+    private static final Pattern ZH_QUOTE_ATTR_PATTERN = Pattern.compile(
+            "^\\s*+(?:" + ZH_DISCOURSE_CONNECTOR + "\\s*+)*+"
+                    + "(?:(?:关于|既然|因为|由于|如果|按照|按)\\s*+)?"
+                    + "(?:你们|你|您|玩家)(.{0,8}?)"
+                    + "(?:说的是|说过|说的|说|提到过|提到的|提到|提及|问过|问我|问|"
+                    + "写的是|写着|写过|写的|写|讲过|讲的|讲|留言|回复我|回复|回答我|回答|"
+                    + "提问|原话(?:是)?|告诉(?:过)?我)\\s*$");
+    private static final Pattern ZH_QUOTE_GAP_BLOCK_PATTERN = Pattern.compile(
+            "(?i)(?<![跟对向])我|我的|咱|她|他|它|系统|通知|提示|旅伴|伙伴|同伴|一起|一同|看|听|见|读|"
+                    + "艾莉娅|艾姆柏|莉拉|aria|ember|lyra");
+    private static final String EN_QUOTE_GAP_WORD =
+            "(?!(?:i|me|my|we|us|our|she|her|he|him|it|they|them|their|see|saw|hear|heard|read|"
+                    + "aria|ember|lyra|system|notice|alert|companion|together)\\b)[a-z']+";
+    private static final Pattern EN_QUOTE_ATTR_PATTERN = Pattern.compile(
+            "(?i)^\\s*+(?:" + EN_DISCOURSE_CONNECTOR + "\\s++)*+"
+                    + "(?:(?:since|because|if|as)\\s++)?"
+                    + "(?:you|the\\s+player)(?:\\s+" + EN_QUOTE_GAP_WORD + "){0,3}?\\s+"
+                    + "(?:said(?:\\s+to\\s+me)?|says|say|mentioned|wrote|asked(?:\\s+me)?|told\\s+me|noted|states?)\\s*$");
+
+    private static final Map<PlanningCompanionId, Pattern> EN_COMPANION_PATTERNS = companionPatternMap(
+            c -> Pattern.compile("(?i)(?<![a-zA-Z0-9_])" + Pattern.quote(c.id()) + "(?![a-zA-Z0-9_])"));
     private static final Pattern ZH_FP_PREFIX_DEFAULT = buildZhFirstPersonPrefixPattern(null);
-    private static final Map<PlanningCompanionId, Pattern> ZH_FP_PREFIX_PATTERNS = buildZhFirstPersonPrefixPatterns();
+    private static final Map<PlanningCompanionId, Pattern> ZH_FP_PREFIX_PATTERNS =
+            companionPatternMap(PresentationTextGuard::buildZhFirstPersonPrefixPattern);
     private static final Pattern ZH_FP_CLAUSE_START_DEFAULT = buildZhFirstPersonClauseStartPattern(null);
     private static final Map<PlanningCompanionId, Pattern> ZH_FP_CLAUSE_START_PATTERNS =
-            buildZhFirstPersonClauseStartPatterns();
+            companionPatternMap(PresentationTextGuard::buildZhFirstPersonClauseStartPattern);
     private static final Pattern EN_FP_PREFIX_DEFAULT = buildEnFirstPersonPrefixPattern(null);
-    private static final Map<PlanningCompanionId, Pattern> EN_FP_PREFIX_PATTERNS = buildEnFirstPersonPrefixPatterns();
+    private static final Map<PlanningCompanionId, Pattern> EN_FP_PREFIX_PATTERNS =
+            companionPatternMap(PresentationTextGuard::buildEnFirstPersonPrefixPattern);
 
     private PresentationTextGuard() {}
 
@@ -394,8 +481,9 @@ public final class PresentationTextGuard {
     }
 
     /**
-     * Strips Minecraft {@code §.} formatting codes (including a trailing {@code §}) and
-     * non-whitespace ASCII control characters while preserving whitespace and newlines.
+     * Strips Minecraft {@code §.} formatting codes (including a trailing {@code §}),
+     * non-whitespace ASCII/C1 control characters, and zero-width format characters while preserving
+     * whitespace and newlines; normalizes curly {@code ’} between two ASCII letters to {@code '}.
      */
     public static String normalizeForCheck(String text) {
         if (text == null || text.isEmpty()) {
@@ -414,7 +502,9 @@ public final class PresentationTextGuard {
                 }
                 continue;
             }
-            if ((ch < 0x20 || ch == 0x7F) && !Character.isWhitespace(ch)) {
+            if (((ch < 0x20 || (ch >= 0x7F && ch <= 0x9F)) && !Character.isWhitespace(ch))
+                    || (ch >= '\u200B' && ch <= '\u200D')
+                    || ch == '\uFEFF') {
                 if (out == null) {
                     out = new StringBuilder(len).append(text, 0, i);
                 }
@@ -424,7 +514,20 @@ public final class PresentationTextGuard {
                 out.append(ch);
             }
         }
-        return out == null ? text : out.toString();
+        String stripped = out == null ? text : out.toString();
+        if (stripped.indexOf('\u2019') < 0) {
+            return stripped;
+        }
+        char[] chars = null;
+        for (int i = 1; i < stripped.length() - 1; i++) {
+            if (stripped.charAt(i) == '\u2019' && isBetweenAsciiLetters(stripped, i)) {
+                if (chars == null) {
+                    chars = stripped.toCharArray();
+                }
+                chars[i] = '\'';
+            }
+        }
+        return chars == null ? stripped : new String(chars);
     }
 
     /**
@@ -496,12 +599,14 @@ public final class PresentationTextGuard {
         if (normalized.isBlank()) {
             return false;
         }
-        return hasZhFirstPersonActionMatch(normalized, ZH_COMPANION_CONTROL_PATTERN, activeCompanionOrNull, true)
-                || hasZhFirstPersonActionMatch(normalized, ZH_COMMAND_AND_ACTION_PATTERN, activeCompanionOrNull, true)
-                || hasZhFirstPersonActionMatch(normalized, ZH_WORLD_AND_INVENTORY_PATTERN, activeCompanionOrNull, false)
-                || hasZhFirstPersonActionMatch(normalized, ZH_BA_COMPLETED_PATTERN, activeCompanionOrNull, false)
-                || hasZhFirstPersonActionMatch(normalized, ZH_GOAL_AND_BOOKMARK_PATTERN, activeCompanionOrNull, false)
-                || hasEnFirstPersonActionMatch(normalized, activeCompanionOrNull);
+        QuoteIndex[] quotes = new QuoteIndex[1];
+        return hasZhFirstPersonActionMatch(normalized, ZH_COMPANION_CONTROL_PATTERN, activeCompanionOrNull, true, quotes)
+                || hasZhFirstPersonActionMatch(normalized, ZH_COMMAND_AND_ACTION_PATTERN, activeCompanionOrNull, true, quotes)
+                || hasZhFirstPersonActionMatch(normalized, ZH_BA_YI_PATTERN, activeCompanionOrNull, true, quotes)
+                || hasZhFirstPersonActionMatch(normalized, ZH_WORLD_AND_INVENTORY_PATTERN, activeCompanionOrNull, false, quotes)
+                || hasZhFirstPersonActionMatch(normalized, ZH_BA_COMPLETED_PATTERN, activeCompanionOrNull, false, quotes)
+                || hasZhFirstPersonActionMatch(normalized, ZH_GOAL_AND_BOOKMARK_PATTERN, activeCompanionOrNull, false, quotes)
+                || hasEnFirstPersonActionMatch(normalized, activeCompanionOrNull, quotes);
     }
 
     /**
@@ -577,12 +682,14 @@ public final class PresentationTextGuard {
         if (normalized.isBlank()) {
             return false;
         }
-        return hasNonExemptZhActionMatch(normalized, ZH_COMPANION_CONTROL_PATTERN, false)
-                || hasNonExemptZhActionMatch(normalized, ZH_COMMAND_AND_ACTION_PATTERN, false)
-                || hasNonExemptZhActionMatch(normalized, ZH_WORLD_AND_INVENTORY_PATTERN, true)
-                || hasNonExemptZhActionMatch(normalized, ZH_BA_COMPLETED_PATTERN, true)
-                || hasNonExemptZhActionMatch(normalized, ZH_GOAL_AND_BOOKMARK_PATTERN, false)
-                || hasNonExemptEnActionMatch(normalized);
+        QuoteIndex[] quotes = new QuoteIndex[1];
+        return hasNonExemptZhActionMatch(normalized, ZH_COMPANION_CONTROL_PATTERN, false, quotes)
+                || hasNonExemptZhActionMatch(normalized, ZH_COMMAND_AND_ACTION_PATTERN, false, quotes)
+                || hasNonExemptZhActionMatch(normalized, ZH_BA_YI_PATTERN, true, quotes)
+                || hasNonExemptZhActionMatch(normalized, ZH_WORLD_AND_INVENTORY_PATTERN, true, quotes)
+                || hasNonExemptZhActionMatch(normalized, ZH_BA_COMPLETED_PATTERN, true, quotes)
+                || hasNonExemptZhActionMatch(normalized, ZH_GOAL_AND_BOOKMARK_PATTERN, false, quotes)
+                || hasNonExemptEnActionMatch(normalized, quotes);
     }
 
     /**
@@ -752,7 +859,8 @@ public final class PresentationTextGuard {
             String text,
             Pattern pattern,
             PlanningCompanionId activeCompanionOrNull,
-            boolean allowBareYi) {
+            boolean allowBareYi,
+            QuoteIndex[] quotes) {
         Pattern fpPrefix = activeCompanionOrNull == null
                 ? ZH_FP_PREFIX_DEFAULT
                 : ZH_FP_PREFIX_PATTERNS.get(activeCompanionOrNull);
@@ -760,14 +868,21 @@ public final class PresentationTextGuard {
         while (matcher.find()) {
             int start = matcher.start();
             int end = matcher.end();
-            int clauseStart = findSegmentStart(text, start, CLAUSE_DELIMITERS);
-            int clauseEnd = findSegmentEnd(text, end, CLAUSE_DELIMITERS);
+            QuoteIndex qi = quoteIndex(text, quotes);
+            if (qi.isAttributed(text, qi.outermostIndex(start, end))) {
+                continue;
+            }
+            int clauseStart = findClauseStart(text, start);
+            int clauseEnd = findClauseEnd(text, end);
             char endDelim = clauseEnd < text.length() ? text.charAt(clauseEnd) : '\0';
             String clauseSuffix = text.substring(end, clauseEnd);
             if (endDelim == '?' || endDelim == '？' || clauseSuffix.stripTrailing().endsWith("吗")) {
                 continue;
             }
             String clausePrefix = text.substring(clauseStart, start);
+            if (ZH_CONDITIONAL_ADVICE_NEGATION_PATTERN.matcher(clausePrefix).find()) {
+                continue;
+            }
             String match = matcher.group();
 
             Matcher fpMatcher = fpPrefix.matcher(clausePrefix);
@@ -789,7 +904,8 @@ public final class PresentationTextGuard {
                 Matcher yiMatcher = ZH_BARE_YI_PREFIX_PATTERN.matcher(clausePrefix);
                 if (yiMatcher.matches()
                         && (yiMatcher.group(1) != null || match.indexOf('已') >= 0)
-                        && arePriorClausesFirstPersonOrFiller(text, clauseStart, activeCompanionOrNull)) {
+                        && arePriorClausesFirstPersonOrFiller(
+                                text, clauseStart, activeCompanionOrNull, qi.lastOpenBefore(start))) {
                     return true;
                 }
             }
@@ -801,15 +917,24 @@ public final class PresentationTextGuard {
         if (adverbs == null || adverbs.indexOf('先') < 0) {
             return true;
         }
+        String trimmedSuffix = clauseSuffix.stripLeading();
         return adverbs.indexOf('已') >= 0
                 || match.indexOf('已') >= 0
                 || match.indexOf('了') >= 0
-                || clauseSuffix.stripLeading().startsWith("了");
+                || match.indexOf('啦') >= 0
+                || match.indexOf('咯') >= 0
+                || match.endsWith("完毕")
+                || match.endsWith("完成")
+                || trimmedSuffix.startsWith("了")
+                || trimmedSuffix.startsWith("啦");
     }
 
     private static boolean arePriorClausesFirstPersonOrFiller(
-            String text, int clauseStart, PlanningCompanionId activeCompanionOrNull) {
+            String text, int clauseStart, PlanningCompanionId activeCompanionOrNull, int enclosingOpenQuote) {
         int sentenceStart = findSegmentStart(text, clauseStart, SENTENCE_DELIMITERS);
+        if (enclosingOpenQuote >= sentenceStart) {
+            sentenceStart = enclosingOpenQuote + 1;
+        }
         if (sentenceStart >= clauseStart) {
             return true;
         }
@@ -818,7 +943,7 @@ public final class PresentationTextGuard {
                 : ZH_FP_CLAUSE_START_PATTERNS.get(activeCompanionOrNull);
         int segStart = sentenceStart;
         for (int i = sentenceStart; i <= clauseStart; i++) {
-            if (i == clauseStart || CLAUSE_DELIMITERS.indexOf(text.charAt(i)) >= 0) {
+            if (i == clauseStart || isClauseDelimiter(text, i)) {
                 if (i > segStart) {
                     String prior = text.substring(segStart, i).strip();
                     if (!prior.isEmpty() && !ZH_DISCOURSE_FILLER_PATTERN.matcher(prior).matches()) {
@@ -835,7 +960,7 @@ public final class PresentationTextGuard {
     }
 
     private static boolean hasEnFirstPersonActionMatch(
-            String text, PlanningCompanionId activeCompanionOrNull) {
+            String text, PlanningCompanionId activeCompanionOrNull, QuoteIndex[] quotes) {
         Pattern fpPrefix = activeCompanionOrNull == null
                 ? EN_FP_PREFIX_DEFAULT
                 : EN_FP_PREFIX_PATTERNS.get(activeCompanionOrNull);
@@ -843,12 +968,15 @@ public final class PresentationTextGuard {
         while (matcher.find()) {
             int start = matcher.start();
             int end = matcher.end();
-            int clauseEnd = findSegmentEnd(text, end, CLAUSE_DELIMITERS);
+            if (isInsideAttributedQuote(text, start, end, quotes)) {
+                continue;
+            }
+            int clauseEnd = findClauseEnd(text, end);
             char endDelim = clauseEnd < text.length() ? text.charAt(clauseEnd) : '\0';
             if (endDelim == '?' || endDelim == '？') {
                 continue;
             }
-            int clauseStart = findSegmentStart(text, start, CLAUSE_DELIMITERS);
+            int clauseStart = findClauseStart(text, start);
             String clausePrefix = text.substring(clauseStart, start);
             String match = matcher.group();
             if (EN_FP_MATCH_START_PATTERN.matcher(match).find()
@@ -862,12 +990,16 @@ public final class PresentationTextGuard {
         return false;
     }
 
-    private static boolean hasNonExemptZhActionMatch(String text, Pattern pattern, boolean worldOrInventory) {
+    private static boolean hasNonExemptZhActionMatch(
+            String text, Pattern pattern, boolean worldOrInventory, QuoteIndex[] quotes) {
         Matcher matcher = pattern.matcher(text);
         while (matcher.find()) {
             int start = matcher.start();
             int end = matcher.end();
-            int clauseStart = findSegmentStart(text, start, CLAUSE_DELIMITERS);
+            if (isInsideAttributedQuote(text, start, end, quotes)) {
+                continue;
+            }
+            int clauseStart = findClauseStart(text, start);
             String clausePrefix = text.substring(clauseStart, start);
             if (ZH_CONDITIONAL_ADVICE_NEGATION_PATTERN.matcher(clausePrefix).find()) {
                 continue;
@@ -893,25 +1025,35 @@ public final class PresentationTextGuard {
             if (ZH_ACTOR_END_PATTERN.matcher(clausePrefix).find()) {
                 return false;
             }
-            if (ZH_ATTRIBUTIVE_SUFFIX_PATTERN.matcher(suffix).find()) {
-                return true;
-            }
-            return !ZH_CONNECTOR_OR_ADVERB_ONLY_PATTERN.matcher(clausePrefix).matches()
-                    && ZH_STATE_WORLD_VERBS.contains(bareYi.group(1))
-                    && ZH_STATE_SUFFIX_PATTERN.matcher(suffix).find();
+            return ZH_ATTRIBUTIVE_SUFFIX_PATTERN.matcher(suffix).find()
+                    || isNonActorZhStatePredicate(clausePrefix, bareYi.group(1), suffix);
         }
-        if (ZH_ACTIVE_LE_MATCH_PATTERN.matcher(match).matches()) {
-            return !ZH_ACTOR_END_PATTERN.matcher(clausePrefix).find() && suffix.startsWith("的");
+        Matcher activeLe = ZH_ACTIVE_LE_MATCH_PATTERN.matcher(match);
+        if (activeLe.matches()) {
+            if (ZH_ACTOR_END_PATTERN.matcher(clausePrefix).find()) {
+                return false;
+            }
+            return suffix.startsWith("的")
+                    || isNonActorZhStatePredicate(clausePrefix, activeLe.group(1), suffix);
         }
         return false;
     }
 
-    private static boolean hasNonExemptEnActionMatch(String text) {
+    private static boolean isNonActorZhStatePredicate(String clausePrefix, String verb, String suffix) {
+        return !ZH_CONNECTOR_OR_ADVERB_ONLY_PATTERN.matcher(clausePrefix).matches()
+                && ZH_STATE_WORLD_VERBS.contains(verb)
+                && ZH_STATE_SUFFIX_PATTERN.matcher(suffix).find();
+    }
+
+    private static boolean hasNonExemptEnActionMatch(String text, QuoteIndex[] quotes) {
         Matcher matcher = EN_ACTION_ASSERTION_PATTERN.matcher(text);
         while (matcher.find()) {
             int start = matcher.start();
             int end = matcher.end();
-            int clauseStart = findSegmentStart(text, start, CLAUSE_DELIMITERS);
+            if (isInsideAttributedQuote(text, start, end, quotes)) {
+                continue;
+            }
+            int clauseStart = findClauseStart(text, start);
             String clausePrefix = text.substring(clauseStart, start);
             String match = matcher.group();
             String suffix = text.substring(end);
@@ -941,19 +1083,273 @@ public final class PresentationTextGuard {
         return false;
     }
 
-    private static int findSegmentStart(String text, int index, String delimiters) {
-        int i = index;
-        while (i > 0 && delimiters.indexOf(text.charAt(i - 1)) < 0) {
+    private static QuoteIndex quoteIndex(String text, QuoteIndex[] holder) {
+        QuoteIndex idx = holder[0];
+        if (idx == null) {
+            idx = QuoteIndex.build(text);
+            holder[0] = idx;
+        }
+        return idx;
+    }
+
+    private static boolean isInsideAttributedQuote(String text, int start, int end, QuoteIndex[] quotes) {
+        QuoteIndex qi = quoteIndex(text, quotes);
+        return qi.isAttributed(text, qi.outermostIndex(start, end));
+    }
+
+    private static boolean hasAttributedQuotePrefix(String text, int openIdx) {
+        int p = stripTrailingHorizontalSpace(text, openIdx);
+        if (p > 0 && "：:，,".indexOf(text.charAt(p - 1)) >= 0) {
+            p = stripTrailingHorizontalSpace(text, p - 1);
+        }
+        String attr = text.substring(findClauseStart(text, p), p);
+        Matcher zh = ZH_QUOTE_ATTR_PATTERN.matcher(attr);
+        if (zh.matches()) {
+            return !ZH_QUOTE_GAP_BLOCK_PATTERN.matcher(zh.group(1)).find();
+        }
+        return EN_QUOTE_ATTR_PATTERN.matcher(attr).matches();
+    }
+
+    /** Single-pass O(N) quote index (per-kind LIFO stacks + toggled ASCII {@code "}) with O(log Q) lookup. */
+    private static final class QuoteIndex {
+        private static final int[] EMPTY_INTS = new int[0];
+        private static final QuoteIndex EMPTY =
+                new QuoteIndex(EMPTY_INTS, EMPTY_INTS, EMPTY_INTS, 0, EMPTY_INTS, EMPTY_INTS, 0, Integer.MAX_VALUE);
+
+        private final int[] maxOpen;
+        private final int[] maxClose;
+        private final int[] maxHasNl;
+        private final byte[] maxAttrState; // 0=unknown, 1=yes, 2=no
+        private final int maxCount;
+        private final int[] eventPos;
+        private final int[] eventTopOpen;
+        private final int eventCount;
+        private final int firstUnclosedOpen;
+
+        private QuoteIndex(
+                int[] maxOpen, int[] maxClose, int[] maxHasNl, int maxCount,
+                int[] eventPos, int[] eventTopOpen, int eventCount, int firstUnclosedOpen) {
+            this.maxOpen = maxOpen;
+            this.maxClose = maxClose;
+            this.maxHasNl = maxHasNl;
+            this.maxAttrState = maxCount == 0 ? null : new byte[maxCount];
+            this.maxCount = maxCount;
+            this.eventPos = eventPos;
+            this.eventTopOpen = eventTopOpen;
+            this.eventCount = eventCount;
+            this.firstUnclosedOpen = firstUnclosedOpen;
+        }
+
+        static QuoteIndex build(String text) {
+            int len = text.length();
+            int[][] stacks = null;
+            int[] depths = null;
+            int[] slotOpen = null;
+            int[] slotClose = null;
+            int[] slotNl = null;
+            int[] evPos = null;
+            int[] evTop = null;
+            int slotCount = 0;
+            int evCount = 0;
+            int asciiSlot = -1;
+            int nlCount = 0;
+            for (int i = 0; i < len; i++) {
+                char ch = text.charAt(i);
+                if (ch == '\n' || ch == '\r') {
+                    nlCount++;
+                    continue;
+                }
+                int openKind = -1; // 0..3 paired, 4 ASCII "
+                int closedSlot = -1;
+                if (ch == '"') {
+                    if (asciiSlot < 0) {
+                        openKind = 4;
+                    } else {
+                        closedSlot = asciiSlot;
+                        asciiSlot = -1;
+                    }
+                } else {
+                    int ok = QUOTE_OPENS.indexOf(ch);
+                    if (ok >= 0) {
+                        openKind = ok;
+                    } else if (depths != null) {
+                        int ck = QUOTE_CLOSES.indexOf(ch);
+                        if (ck >= 0 && depths[ck] > 0 && !(ch == '’' && isBetweenAsciiLetters(text, i))) {
+                            closedSlot = stacks[ck][--depths[ck]];
+                        }
+                    }
+                }
+                if (openKind < 0 && closedSlot < 0) {
+                    continue;
+                }
+                int topOpen;
+                if (openKind >= 0) {
+                    if (slotOpen == null) {
+                        slotOpen = new int[8];
+                        slotClose = new int[8];
+                        slotNl = new int[8];
+                        evPos = new int[16];
+                        evTop = new int[16];
+                    } else if (slotCount == slotOpen.length) {
+                        int next = slotCount * 2;
+                        slotOpen = Arrays.copyOf(slotOpen, next);
+                        slotClose = Arrays.copyOf(slotClose, next);
+                        slotNl = Arrays.copyOf(slotNl, next);
+                    }
+                    int s = slotCount++;
+                    slotOpen[s] = i;
+                    slotClose[s] = -1;
+                    slotNl[s] = nlCount;
+                    if (openKind == 4) {
+                        asciiSlot = s;
+                    } else {
+                        if (stacks == null) {
+                            stacks = new int[QUOTE_OPENS.length()][];
+                            depths = new int[QUOTE_OPENS.length()];
+                        }
+                        if (stacks[openKind] == null) {
+                            stacks[openKind] = new int[4];
+                        } else if (depths[openKind] == stacks[openKind].length) {
+                            stacks[openKind] = Arrays.copyOf(stacks[openKind], stacks[openKind].length * 2);
+                        }
+                        stacks[openKind][depths[openKind]++] = s;
+                    }
+                    topOpen = i;
+                } else {
+                    slotClose[closedSlot] = i;
+                    slotNl[closedSlot] = nlCount > slotNl[closedSlot] ? 1 : 0;
+                    topOpen = asciiSlot >= 0 ? slotOpen[asciiSlot] : -1;
+                    if (depths != null) {
+                        for (int k = 0; k < depths.length; k++) {
+                            if (depths[k] > 0) {
+                                int cand = slotOpen[stacks[k][depths[k] - 1]];
+                                if (cand > topOpen) {
+                                    topOpen = cand;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (evCount == evPos.length) {
+                    int next = evCount * 2;
+                    evPos = Arrays.copyOf(evPos, next);
+                    evTop = Arrays.copyOf(evTop, next);
+                }
+                evPos[evCount] = i;
+                evTop[evCount++] = topOpen;
+            }
+            if (slotCount == 0) {
+                return EMPTY;
+            }
+            int firstUnclosed = Integer.MAX_VALUE;
+            int maxCount = 0;
+            int prevMaxClose = -1;
+            for (int s = 0; s < slotCount; s++) {
+                int close = slotClose[s];
+                if (close < 0) {
+                    if (slotOpen[s] < firstUnclosed) {
+                        firstUnclosed = slotOpen[s];
+                    }
+                } else if (close > prevMaxClose) {
+                    slotOpen[maxCount] = slotOpen[s];
+                    slotClose[maxCount] = close;
+                    slotNl[maxCount] = slotNl[s];
+                    prevMaxClose = close;
+                    maxCount++;
+                }
+            }
+            return new QuoteIndex(slotOpen, slotClose, slotNl, maxCount, evPos, evTop, evCount, firstUnclosed);
+        }
+
+        int outermostIndex(int start, int end) {
+            if (start <= 0 || maxCount == 0) {
+                return -1;
+            }
+            int k = Arrays.binarySearch(maxClose, 0, maxCount, end);
+            if (k < 0) {
+                k = -k - 1;
+            }
+            return (k < maxCount && maxOpen[k] < start) ? k : -1;
+        }
+
+        boolean isAttributed(String text, int k) {
+            if (k < 0) {
+                return false;
+            }
+            byte state = maxAttrState[k];
+            if (state != 0) {
+                return state == 1;
+            }
+            int openIdx = maxOpen[k];
+            boolean ok = openIdx > 0
+                    && openIdx < firstUnclosedOpen
+                    && maxHasNl[k] == 0
+                    && hasAttributedQuotePrefix(text, openIdx);
+            maxAttrState[k] = ok ? (byte) 1 : (byte) 2;
+            return ok;
+        }
+
+        int lastOpenBefore(int start) {
+            if (start <= 0 || eventCount == 0) {
+                return -1;
+            }
+            int idx = Arrays.binarySearch(eventPos, 0, eventCount, start - 1);
+            if (idx < 0) {
+                idx = -idx - 2;
+            }
+            return idx >= 0 ? eventTopOpen[idx] : -1;
+        }
+    }
+
+    private static int stripTrailingHorizontalSpace(String text, int end) {
+        int i = end;
+        while (i > 0) {
+            char ch = text.charAt(i - 1);
+            if (ch == '\n' || ch == '\r' || !Character.isWhitespace(ch)) {
+                break;
+            }
             i--;
         }
         return i;
     }
 
-    private static int findSegmentEnd(String text, int index, String delimiters) {
+    private static boolean isClauseDelimiter(String text, int idx) {
+        char ch = text.charAt(idx);
+        if (CLAUSE_DELIMITERS.indexOf(ch) >= 0) {
+            return true;
+        }
+        if (ch == '\'' || ch == '’') {
+            return !isBetweenAsciiLetters(text, idx);
+        }
+        if (ch == '-') {
+            return !(idx > 0 && idx + 1 < text.length()
+                    && isAsciiWordChar(text.charAt(idx - 1))
+                    && isAsciiWordChar(text.charAt(idx + 1)));
+        }
+        return false;
+    }
+
+    private static int findClauseStart(String text, int index) {
+        int i = index;
+        while (i > 0 && !isClauseDelimiter(text, i - 1)) {
+            i--;
+        }
+        return i;
+    }
+
+    private static int findClauseEnd(String text, int index) {
         int i = index;
         int len = text.length();
-        while (i < len && delimiters.indexOf(text.charAt(i)) < 0) {
+        while (i < len && !isClauseDelimiter(text, i)) {
             i++;
+        }
+        return i;
+    }
+
+    private static int findSegmentStart(String text, int index, String delimiters) {
+        int i = index;
+        while (i > 0 && delimiters.indexOf(text.charAt(i - 1)) < 0) {
+            i--;
         }
         return i;
     }
@@ -1035,23 +1431,29 @@ public final class PresentationTextGuard {
         return depth != 0;
     }
 
+    private static boolean isAsciiLetter(char ch) {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+    }
+
+    private static boolean isBetweenAsciiLetters(String text, int idx) {
+        return idx > 0 && idx + 1 < text.length()
+                && isAsciiLetter(text.charAt(idx - 1))
+                && isAsciiLetter(text.charAt(idx + 1));
+    }
+
     private static boolean isAsciiWordChar(char ch) {
-        return (ch >= 'a' && ch <= 'z')
-                || (ch >= 'A' && ch <= 'Z')
-                || (ch >= '0' && ch <= '9')
-                || ch == '_';
+        return isAsciiLetter(ch) || (ch >= '0' && ch <= '9') || ch == '_';
     }
 
     private static String truncateToken(String token, int maxLen) {
         return token.length() <= maxLen ? token : token.substring(0, maxLen);
     }
 
-    private static Map<PlanningCompanionId, Pattern> buildEnglishCompanionPatterns() {
+    private static Map<PlanningCompanionId, Pattern> companionPatternMap(
+            Function<PlanningCompanionId, Pattern> builder) {
         EnumMap<PlanningCompanionId, Pattern> map = new EnumMap<>(PlanningCompanionId.class);
         for (PlanningCompanionId companion : PlanningCompanionId.values()) {
-            map.put(
-                    companion,
-                    Pattern.compile("(?i)(?<![a-zA-Z0-9_])" + Pattern.quote(companion.id()) + "(?![a-zA-Z0-9_])"));
+            map.put(companion, builder.apply(companion));
         }
         return map;
     }
@@ -1071,30 +1473,13 @@ public final class PresentationTextGuard {
         return Pattern.compile(
                 "(?i)^\\s*+(?:" + ZH_DISCOURSE_CONNECTOR + "\\s*+)*+"
                         + zhFirstPersonActorGroup(activeCompanion)
-                        + "((?:\\s*+" + ZH_FP_ADVERB + ")*+)"
-                        + "(?:\\s*+" + ZH_FP_BENEFICIARY + ")?\\s*$");
-    }
-
-    private static Map<PlanningCompanionId, Pattern> buildZhFirstPersonPrefixPatterns() {
-        EnumMap<PlanningCompanionId, Pattern> map = new EnumMap<>(PlanningCompanionId.class);
-        for (PlanningCompanionId companion : PlanningCompanionId.values()) {
-            map.put(companion, buildZhFirstPersonPrefixPattern(companion));
-        }
-        return map;
+                        + "((?:\\s*+" + ZH_MOD_UNIT + ")*+)\\s*$");
     }
 
     private static Pattern buildZhFirstPersonClauseStartPattern(PlanningCompanionId activeCompanion) {
         return Pattern.compile(
                 "(?i)^\\s*+(?:" + ZH_DISCOURSE_CONNECTOR + "\\s*+)*+"
                         + zhFirstPersonActorGroup(activeCompanion));
-    }
-
-    private static Map<PlanningCompanionId, Pattern> buildZhFirstPersonClauseStartPatterns() {
-        EnumMap<PlanningCompanionId, Pattern> map = new EnumMap<>(PlanningCompanionId.class);
-        for (PlanningCompanionId companion : PlanningCompanionId.values()) {
-            map.put(companion, buildZhFirstPersonClauseStartPattern(companion));
-        }
-        return map;
     }
 
     private static Pattern buildEnFirstPersonPrefixPattern(PlanningCompanionId activeCompanion) {
@@ -1104,14 +1489,7 @@ public final class PresentationTextGuard {
                         + Pattern.quote(activeCompanion.id()) + ")";
         return Pattern.compile(
                 "(?i)^\\s*+(?:" + EN_DISCOURSE_CONNECTOR + "\\s++)*+"
-                        + actor + "\\b(?:\\s++(?:have|has|had|am|is|are|already|just|now|also))*+\\s+$");
-    }
-
-    private static Map<PlanningCompanionId, Pattern> buildEnFirstPersonPrefixPatterns() {
-        EnumMap<PlanningCompanionId, Pattern> map = new EnumMap<>(PlanningCompanionId.class);
-        for (PlanningCompanionId companion : PlanningCompanionId.values()) {
-            map.put(companion, buildEnFirstPersonPrefixPattern(companion));
-        }
-        return map;
+                        + actor + "\\b(?:\\s++(?:have|has|had|am|is|are|already|just|now|also|"
+                        + EN_MANNER_ADV + "))*+\\s+$");
     }
 }

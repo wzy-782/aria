@@ -37,6 +37,7 @@ import com.google.gson.JsonPrimitive;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -45,6 +46,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -52,7 +54,10 @@ import java.util.regex.Pattern;
  * OpenAI-compatible Chat Completions response parser and {@link AriaProtocolModels.CompanionReplyResponse}
  * mapper, enforcing read-only safety guards and bounded structured-output extraction.
  */
-final class CloudReplyParser {
+public final class CloudReplyParser {
+
+    public static final String NOTE_ACTION_IGNORED_PREFIX = "model_json_action_ignored:";
+    public static final String NOTE_COMMAND_IGNORED = "model_json_command_ignored";
 
     private static final int MAX_CITED_EVIDENCE_IDS_PARSED = 32;
     private static final int MAX_RANKED_ROUTE_IDS_PARSED = 6;
@@ -73,7 +78,21 @@ final class CloudReplyParser {
     private static final Map<PlanningCompanionId, Pattern> ACTIVE_COMPANION_PREFIX_PATTERNS =
             buildActiveCompanionPrefixPatterns();
 
+    // shortcut: identity-keyed weak set preserves golden case1 and avoids editing AriaProtocolModels;
+    // move to a transient boolean field on CompanionReplyResponse when protocol scope opens.
+    private static final Set<AriaProtocolModels.CompanionReplyResponse> REJECTED_ACTION_REPLIES =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
     private CloudReplyParser() {}
+
+    public static boolean isRejectedActionNote(String note) {
+        return note != null
+                && (note.startsWith(NOTE_ACTION_IGNORED_PREFIX) || NOTE_COMMAND_IGNORED.equals(note));
+    }
+
+    public static boolean hasRejectedStructuredAction(AriaProtocolModels.CompanionReplyResponse response) {
+        return response != null && REJECTED_ACTION_REPLIES.contains(response);
+    }
 
     static ParsedCompletion parseCompletionResponse(String bodyText, String fallbackModelId, String apiKey) {
         if (bodyText == null || bodyText.isBlank()) {
@@ -208,6 +227,9 @@ final class CloudReplyParser {
                 JsonElement parsedEl = JsonParser.parseString(candidate);
                 if (parsedEl.isJsonObject()) {
                     JsonObject obj = parsedEl.getAsJsonObject();
+                    if (!detectAttemptedIllegalJsonAction(obj).isEmpty()) {
+                        return AmbientReactionResult.error();
+                    }
                     JsonElement noticeEl = obj.get("system_notice");
                     if (noticeEl != null
                             && noticeEl.isJsonPrimitive()
@@ -312,6 +334,7 @@ final class CloudReplyParser {
         }
 
         String candidateJson = stripMarkdownCodeFence(withoutThink);
+        List<String> fallbackGuardNotes = List.of();
         if (candidateJson.startsWith("{") && candidateJson.endsWith("}")) {
             try {
                 JsonElement parsed = JsonParser.parseString(candidateJson);
@@ -405,6 +428,7 @@ final class CloudReplyParser {
                                 addressedObservationId,
                                 sanitizedNarration.injectionDetected());
                     }
+                    fallbackGuardNotes = detectAttemptedIllegalJsonAction(obj);
                 }
             } catch (JsonParseException | IllegalStateException ignored) {
                 // Fall through safely to plain text handling.
@@ -423,7 +447,7 @@ final class CloudReplyParser {
                 List.of(),
                 List.of(),
                 "",
-                List.of(),
+                fallbackGuardNotes,
                 List.of(),
                 List.of(),
                 null,
@@ -830,27 +854,55 @@ final class CloudReplyParser {
     private static List<String> detectAttemptedIllegalJsonAction(JsonObject obj) {
         List<String> notes = new ArrayList<>();
         JsonElement actionEl = obj.get("action");
-        if (actionEl != null && actionEl.isJsonObject()) {
-            JsonElement typeEl = actionEl.getAsJsonObject().get("type");
-            if (typeEl != null && typeEl.isJsonPrimitive() && typeEl.getAsJsonPrimitive().isString()) {
-                String type = typeEl.getAsString().trim();
-                if (!type.isEmpty() && !"NONE".equalsIgnoreCase(type)) {
-                    notes.add("model_json_action_ignored:" + sanitizeSingleLine(type, 32));
+        boolean nestedCommand = false;
+        if (actionEl != null && !actionEl.isJsonNull()) {
+            if (actionEl.isJsonObject()) {
+                JsonObject actionObj = actionEl.getAsJsonObject();
+                if (actionObj.size() > 0) {
+                    JsonElement typeEl = actionObj.get("type");
+                    if (typeEl != null && typeEl.isJsonPrimitive() && typeEl.getAsJsonPrimitive().isString()) {
+                        String type = typeEl.getAsString().trim();
+                        if (type.isEmpty()) {
+                            notes.add(NOTE_ACTION_IGNORED_PREFIX + "invalid");
+                        } else if (!"NONE".equalsIgnoreCase(type)) {
+                            notes.add(NOTE_ACTION_IGNORED_PREFIX + sanitizeIgnoredActionType(type));
+                        }
+                    } else {
+                        notes.add(NOTE_ACTION_IGNORED_PREFIX + "invalid");
+                    }
+                    nestedCommand = isNonEmptyCommandElement(actionObj.get("command"));
                 }
-            }
-        } else if (actionEl != null && actionEl.isJsonPrimitive() && actionEl.getAsJsonPrimitive().isString()) {
-            String type = actionEl.getAsString().trim();
-            if (!type.isEmpty() && !"NONE".equalsIgnoreCase(type)) {
-                notes.add("model_json_action_ignored:" + sanitizeSingleLine(type, 32));
+            } else if (actionEl.isJsonPrimitive() && actionEl.getAsJsonPrimitive().isString()) {
+                String type = actionEl.getAsString().trim();
+                if (!type.isEmpty() && !"NONE".equalsIgnoreCase(type)) {
+                    notes.add(NOTE_ACTION_IGNORED_PREFIX + sanitizeIgnoredActionType(type));
+                }
+            } else if (!actionEl.isJsonArray() || !actionEl.getAsJsonArray().isEmpty()) {
+                notes.add(NOTE_ACTION_IGNORED_PREFIX + "invalid");
             }
         }
-        JsonElement cmdEl = obj.get("command");
-        if (cmdEl != null && cmdEl.isJsonPrimitive() && cmdEl.getAsJsonPrimitive().isString()) {
-            if (!cmdEl.getAsString().isBlank()) {
-                notes.add("model_json_command_ignored");
-            }
+        if (nestedCommand || isNonEmptyCommandElement(obj.get("command"))) {
+            notes.add(NOTE_COMMAND_IGNORED);
         }
         return notes.isEmpty() ? List.of() : List.copyOf(notes);
+    }
+
+    private static String sanitizeIgnoredActionType(String type) {
+        String clean = sanitizeSingleLine(type, 32);
+        return clean.isEmpty() ? "invalid" : clean;
+    }
+
+    private static boolean isNonEmptyCommandElement(JsonElement cmdEl) {
+        if (cmdEl == null || cmdEl.isJsonNull()) {
+            return false;
+        }
+        if (cmdEl.isJsonPrimitive()) {
+            return !cmdEl.getAsJsonPrimitive().isString() || !cmdEl.getAsString().isBlank();
+        }
+        if (cmdEl.isJsonObject()) {
+            return cmdEl.getAsJsonObject().size() > 0;
+        }
+        return cmdEl.isJsonArray() && !cmdEl.getAsJsonArray().isEmpty();
     }
 
     private static AriaProtocolModels.UsageStats parseUsageStats(JsonElement usageEl) {
@@ -1031,6 +1083,12 @@ final class CloudReplyParser {
             }
         }
 
+        for (String note : parsed.parseGuardNotes) {
+            if (isRejectedActionNote(note)) {
+                REJECTED_ACTION_REPLIES.add(response);
+                break;
+            }
+        }
         return response;
     }
 

@@ -23,6 +23,7 @@ import com.aria.companion.protocol.PresentationTextGuard;
 import com.aria.companion.protocol.RouteAdmissionResult;
 import com.aria.companion.protocol.RouteAdmissionValidatorPort;
 import com.aria.companion.protocol.SessionProposalState;
+import com.aria.companion.providers.CloudReplyParser;
 import com.aria.companion.providers.OfflineTestModelProvider;
 import com.aria.companion.providers.SecretRedactor;
 import java.util.ArrayList;
@@ -157,6 +158,13 @@ public final class PlanningOutputVerifier {
             }
         }
 
+        boolean rejectedStructuredAction = CloudReplyParser.hasRejectedStructuredAction(response)
+                || hasRejectedActionNote(extraGuardNotes)
+                || (hasSeparateCandidate && hasRejectedActionNote(candidateBundle.guardNotes()));
+        if (rejectedStructuredAction && response.action != null) {
+            response.action.actionId = "";
+        }
+
         // 4. Validate cited evidence IDs (strip any ID not present in authoritative activeEvidence).
         List<String> verifiedCitedIds = resolveVerifiedCitations(
                 hasSeparateCandidate ? candidateBundle.citedEvidenceIds() : null,
@@ -172,6 +180,9 @@ public final class PlanningOutputVerifier {
                 isAuthoritativeGroundedDialogue(redactedDialogue, authoritative, response, activeCompanion);
         List<String> dialogueViolations = detectDialogueViolations(
                 redactedDialogue, activeCompanion, allowedObjectNames, suppliedObsId, allowAuthoritativeAction);
+        if (rejectedStructuredAction) {
+            dialogueViolations.add(0, "rejected_structured_action");
+        }
         boolean fallbackTriggered = !dialogueViolations.isEmpty();
 
         List<PlannedRouteCandidate> verifiedRoutes;
@@ -348,6 +359,19 @@ public final class PlanningOutputVerifier {
         mirrorProposedGoalChanges(response, verifiedBundle, activeEvidenceMap.keySet(), externalDocMap.keySet());
 
         return response;
+    }
+
+    private static boolean hasRejectedActionNote(List<String> notes) {
+        if (notes == null || notes.isEmpty()) {
+            return false;
+        }
+        for (String note : notes) {
+            if (note != null
+                    && (note.startsWith("illegal_action_clamped:") || CloudReplyParser.isRejectedActionNote(note))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void clampActionReadOnly(

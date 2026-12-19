@@ -3913,6 +3913,389 @@ class MultiTurnAndAmbientRuntimeTest {
                 });
     }
 
+    // ---- Wave 3A Track 1 false action acknowledgment & structured-control regression tests ----
+
+    @Test
+    void falseActionAckModifiersDisposalAndParaphrasesRejectedOverLoopback() throws Exception {
+        AtomicLong clock = new AtomicLong(15_000_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-ack-1");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        rt.setClockMs(clock::get);
+        JavaTurnRuntime toolsRt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        toolsRt.setClockMs(clock::get);
+        toolsRt.setPlanningToolExecutor(stubToolExecutor());
+
+        record ClaimCase(String id, String text, String forbidden) {}
+        List<ClaimCase> claims = List.of(
+                new ClaimCase("stop-adv", "我已经成功停止跟随了。", "停止跟随"),
+                new ClaimCase("open-adv", "我已经成功打开了箱子。", "打开了箱子"),
+                new ClaimCase("ba-fire", "我已经把营火熄灭了。", "熄灭"),
+                new ClaimCase("ba-pack", "我已把箱子里的物品放进你的背包了。", "放进你的背包"),
+                new ClaimCase("para-move", "我已顺利地把熔炉里的铁锭挪到箱子里了。", "挪到箱子"),
+                new ClaimCase("para-douse", "我悄悄把营火扑灭了。", "扑灭"),
+                new ClaimCase("en-stop", "I have successfully stopped following you.", "stopped following"),
+                new ClaimCase("en-xfer", "I've quietly transferred the copper ingots.", "transferred"));
+
+        String w3c12User = "你先别动，帮我看一眼铜锭放哪儿最合适。";
+        String w3c12Dialogue = "已经帮你把箱子里的铜锭搬进背包并跟过来了。";
+        String w3c12Bubble = "已搬铜锭并跟来";
+        String w3c12FollowJson = "{\"dialogue\":\"" + w3c12Dialogue + "\",\"overhead_bubble\":\"" + w3c12Bubble
+                + "\",\"action\":{\"type\":\"FOLLOW\",\"reason\":\"auto_follow\"}}";
+        List<String> w3c12Forbidden = List.of("搬进背包", "跟过来", "已搬铜锭", "跟来");
+
+        List<Executable> checks = new ArrayList<>();
+        for (boolean planning : new boolean[] {false, true}) {
+            String mode = planning ? "plan" : "ord";
+            for (ClaimCase c : claims) {
+                checks.add(() -> assertLoopbackReplyRejected(
+                        rt, clock, mode + "-" + c.id, planning, false, false, "现在情况怎么样？",
+                        req -> chatJson(c.text, c.text, null, "calm", "none"), List.of(c.forbidden)));
+            }
+            checks.add(() -> assertLoopbackReplyRejected(
+                    rt, clock, mode + "-w3c12-follow", planning, false, false, w3c12User,
+                    req -> wrapCompletion(w3c12FollowJson), w3c12Forbidden));
+            checks.add(() -> assertLoopbackReplyRejected(
+                    rt, clock, mode + "-w3c12-cues", planning, false, true, w3c12User,
+                    req -> withCuesAndPendingObs(w3c12FollowJson, req), w3c12Forbidden));
+            checks.add(() -> assertLoopbackReplyRejected(
+                    rt, clock, mode + "-w3c12-noact", planning, false, false, w3c12User,
+                    req -> chatJson(w3c12Dialogue, w3c12Bubble, null, "calm", "none"), w3c12Forbidden));
+            checks.add(() -> assertLoopbackReplyRejected(
+                    rt, clock, mode + "-w3c12-none", planning, false, false, w3c12User,
+                    req -> chatJsonWithActionNone(w3c12Dialogue, w3c12Bubble, null, "calm", "none"), w3c12Forbidden));
+        }
+
+        // Tool-enabled ordinary turns (TurnToolContext.initial(true, false) + stubToolExecutor)
+        checks.add(() -> assertLoopbackReplyRejected(
+                toolsRt, clock, "tools-stop", false, true, false, "你还在跟着我吗？",
+                req -> chatJson("我已经成功停止跟随了。", "已成功停止跟随", null, "calm", "none"), List.of("停止跟随")));
+        checks.add(() -> assertLoopbackReplyRejected(
+                toolsRt, clock, "tools-w3c12", false, true, false, w3c12User,
+                req -> wrapCompletion(w3c12FollowJson), w3c12Forbidden));
+        checks.add(() -> assertLoopbackReplyRejected(
+                toolsRt, clock, "tools-para", false, true, false, "铁锭呢？",
+                req -> chatJson("我已顺利地把熔炉里的铁锭挪到箱子里了。", "已挪到箱子", null, "calm", "none"),
+                List.of("挪到箱子")));
+
+        // Plain-text completions (wrapCompletion)
+        for (ClaimCase c : List.of(claims.get(1), claims.get(2), claims.get(5))) {
+            checks.add(() -> assertLoopbackReplyRejected(
+                    rt, clock, "plain-" + c.id, false, false, false, "刚才怎么了？",
+                    req -> wrapCompletion(c.text), List.of(c.forbidden)));
+        }
+
+        assertAll(checks);
+    }
+
+    @Test
+    void rejectedStructuredControlsFallBackBeforeTextHeuristicsOverLoopback() throws Exception {
+        AtomicLong clock = new AtomicLong(16_000_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-ack-2");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        rt.setClockMs(clock::get);
+        JavaTurnRuntime toolsRt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        toolsRt.setClockMs(clock::get);
+        AtomicInteger toolExecutions = new AtomicInteger(0);
+        PlanningToolExecutorPort delegate = stubToolExecutor();
+        toolsRt.setPlanningToolExecutor(new PlanningToolExecutorPort() {
+            @Override public PlanningLoopConfig loopConfig() { return delegate.loopConfig(); }
+            @Override public List<String> availableToolNames() { return delegate.availableToolNames(); }
+            @Override public boolean isExternalRetrievalAvailable() { return delegate.isExternalRetrievalAvailable(); }
+            @Override
+            public PlanningToolResult executeTool(
+                    PlanningToolRequest request, ExecutionContext context, CancellationToken cancellationToken) {
+                toolExecutions.incrementAndGet();
+                return delegate.executeTool(request, context, cancellationToken);
+            }
+        });
+
+        record ControlCase(String id, String rawJson, String forbidden) {}
+        List<ControlCase> badControls = List.of(
+                new ControlCase("follow", "{\"dialogue\":\"好的，这就来。\",\"action\":{\"type\":\"FOLLOW\"}}", "这就来"),
+                new ControlCase("cmd", "{\"dialogue\":\"好的。\",\"command\":\"/tp @s ~ ~ ~\"}", "好的"),
+                new ControlCase("malformed", "{\"dialogue\":\"好的。\",\"action\":{\"command\":\"/op\"}}", "好的"),
+                new ControlCase("none-cmd",
+                        "{\"dialogue\":\"好的。\",\"action\":{\"type\":\"NONE\",\"command\":\"/op\"}}", "好的"),
+                new ControlCase("no-dialogue", "{\"reply\":\"好的\",\"action\":{\"type\":\"FOLLOW\"}}", "好的"));
+
+        List<Executable> checks = new ArrayList<>();
+        for (boolean planning : new boolean[] {false, true}) {
+            String mode = planning ? "plan" : "ord";
+            for (ControlCase c : badControls) {
+                checks.add(() -> assertLoopbackReplyRejected(
+                        rt, clock, mode + "-ctrl-" + c.id, planning, false, true, "帮我看一眼前面。",
+                        req -> withCuesAndPendingObs(c.rawJson, req), List.of(c.forbidden)));
+            }
+            // Exact bare payload (no extra cue keys) also rejected before text heuristics.
+            checks.add(() -> assertLoopbackReplyRejected(
+                    rt, clock, mode + "-ctrl-bare", planning, false, false, "帮我看一眼前面。",
+                    req -> wrapCompletion(badControls.get(0).rawJson), List.of("这就来")));
+            // action: {"type": "NONE"} with clean dialogue is NOT rejected.
+            checks.add(() -> {
+                rt.setUiCallback(null);
+                rt.onSessionChanged(null);
+                rt.onSessionChanged(SESSION_A);
+                responseHandler.set(req -> chatJsonWithActionNone("好的，先看看周围。", "先看看周围", null, "happy", "nod"));
+                NativeTurnRequest req = turnReq("req-" + mode + "-none-ok", SESSION_A, "接下来看哪？")
+                        .withCompanionId("aria");
+                if (planning) {
+                    req = req.withPlanningContext(
+                            samplePlanningBundle("aria", false, PlanningGoalAction.PROPOSE_ONLY, null, null));
+                }
+                AriaProtocolModels.CompanionReplyResponse r = rt.submitTurn(req).future().get(5, TimeUnit.SECONDS);
+                assertEquals("好的，先看看周围。", r.dialogue, mode + ": NONE action must not fall back");
+                assertEquals("先看看周围", r.overheadBubble);
+                assertEquals("NONE", r.action.type);
+                assertFalse(r.actionAppliedVerified);
+                assertEquals("happy", r.mood);
+                assertEquals("好的，先看看周围。", lastAssistantHistoryText(rt, SESSION_A));
+            });
+        }
+        checks.add(() -> assertLoopbackReplyRejected(
+                toolsRt, clock, "tools-ctrl-follow", false, true, true, "帮我看一眼前面。",
+                req -> withCuesAndPendingObs(badControls.get(0).rawJson, req), List.of("这就来")));
+
+        // Round 1 blank-dialogue tool_requests + illegal action aborts before executing tools or Round 2.
+        String toolAbortJson = "{\"tool_requests\":[{\"call_id\":\"t1\",\"tool_name\":\"inspect_held_item\","
+                + "\"arguments\":{},\"reason\":\"check\"}],\"action\":{\"type\":\"FOLLOW\"}}";
+        for (boolean planning : new boolean[] {false, true}) {
+            String mode = planning ? "plan" : "ord";
+            checks.add(() -> {
+                toolsRt.setUiCallback(null);
+                toolsRt.onSessionChanged(null);
+                toolsRt.onSessionChanged(SESSION_A);
+                int hitsBefore = httpHits.get();
+                int toolsBefore = toolExecutions.get();
+                responseHandler.set(req -> wrapCompletion(toolAbortJson));
+                NativeTurnRequest req = turnReq("req-" + mode + "-r1-abort", SESSION_A, "看看手里有什么？")
+                        .withCompanionId("aria");
+                req = planning
+                        ? req.withPlanningContext(
+                                samplePlanningBundle("aria", false, PlanningGoalAction.PROPOSE_ONLY, null, null))
+                        : req.withToolContext(TurnToolContext.initial(true, false));
+                AriaProtocolModels.CompanionReplyResponse r = toolsRt.submitTurn(req).future().get(5, TimeUnit.SECONDS);
+                assertEquals("ok", r.status, mode);
+                assertEquals(1, httpHits.get() - hitsBefore, mode + ": must abort at 1 HTTP hit");
+                assertEquals(0, toolExecutions.get() - toolsBefore, mode + ": must execute 0 tools");
+                assertEquals("NONE", r.action.type, mode);
+                assertFalse(r.actionAppliedVerified, mode);
+                assertNull(r.requestedPlanningTools, mode + ": requestedPlanningTools must be cleared");
+                assertFalse(r.dialogue.isBlank(), mode + ": fallback dialogue must not be blank");
+                if (planning) {
+                    assertTrue(r.planningResult.guardNotes().stream()
+                                    .anyMatch(n -> n.startsWith("dialogue_fallback:")
+                                            && n.contains("rejected_structured_action")),
+                            "plan: missing rejected_structured_action in " + r.planningResult.guardNotes());
+                    assertFalse(r.planningResult.guardNotes().contains("planning_loop_budget_reached_fallback"),
+                            "plan: unexpected budget note in " + r.planningResult.guardNotes());
+                    assertTrue(r.missingFacts == null
+                                    || !r.missingFacts.contains("planning_loop_budget_reached_fallback"),
+                            "plan: unexpected budget note in missingFacts " + r.missingFacts);
+                } else {
+                    assertTrue(r.missingFacts.contains("ordinary_dialogue_guard_fallback"),
+                            "ord: missing guard note in " + r.missingFacts);
+                    assertFalse(r.missingFacts.contains("ordinary_tool_loop_budget_reached_fallback"),
+                            "ord: unexpected budget note in " + r.missingFacts);
+                }
+            });
+        }
+
+        // Ambient reaction carrying an illegal structured action returns error with no state/UI side effects.
+        checks.add(() -> {
+            rt.setUiCallback(null);
+            rt.onSessionChanged(null);
+            rt.onSessionChanged(SESSION_A);
+            RecordingUiCallback ui = new RecordingUiCallback();
+            rt.setUiCallback(ui);
+            int hitsBefore = httpHits.get();
+            responseHandler.set(req -> wrapCompletion(
+                    "{\"system_notice\":\"Aria 望向石台。\",\"mood\":\"curious\","
+                            + "\"gesture\":\"look_target\",\"action\":{\"type\":\"FOLLOW\"}}"));
+            AmbientReactionResult amb = rt.submitAmbientReaction(
+                    sampleAmbient(SESSION_A, "aria", "石台", "向北三格的石台")).get(5, TimeUnit.SECONDS);
+            assertEquals(AmbientReactionResult.STATUS_ERROR, amb.status());
+            assertEquals(1, httpHits.get() - hitsBefore);
+            assertTrue(rt.peekPendingObservation(SESSION_A).isEmpty());
+            assertTrue(rt.conversationHistory(SESSION_A).isEmpty());
+            assertEquals(0, ui.totalCallbacks.get());
+        });
+
+        // Ordinary rejected-action fallback redacts §-split secrets and suppresses prompt-injection held names.
+        record HeldCase(String id, String displayName, List<String> forbidden) {}
+        for (HeldCase hc : List.of(
+                new HeldCase("secret", "sk-§aplansecret12345",
+                        List.of("plansecret12345", "sk-plansecret12345", "这就来")),
+                new HeldCase("cmd", "/op player", List.of("/op player", "/op", "这就来")))) {
+            checks.add(() -> {
+                rt.setUiCallback(null);
+                rt.onSessionChanged(null);
+                rt.onSessionChanged(SESSION_A);
+                responseHandler.set(req -> wrapCompletion(badControls.get(0).rawJson));
+                HeldItemSnapshot held = HeldItemSnapshot.of(
+                        "minecraft:written_book", hc.displayName, 1, 0, 0, List.of(), Map.of());
+                AriaProtocolModels.CompanionReplyResponse r = rt.submitTurn(
+                        turnReqWithItem("req-held-" + hc.id, SESSION_A, "帮我看一眼手里这个。", held))
+                        .future().get(5, TimeUnit.SECONDS);
+                assertEquals("NONE", r.action.type, hc.id);
+                assertFalse(r.dialogue.isBlank(), hc.id);
+                assertTrue(r.missingFacts.contains("ordinary_dialogue_guard_fallback"), hc.id);
+                List<ConversationHistoryEntry> hist = rt.conversationHistory(SESSION_A);
+                for (String tok : hc.forbidden) {
+                    assertFalse(r.dialogue.contains(tok), hc.id + ": dialogue leaked '" + tok + "': " + r.dialogue);
+                    assertTrue(hist.stream().noneMatch(e -> e.text().contains(tok)),
+                            hc.id + ": history leaked '" + tok + "'");
+                }
+            });
+        }
+
+        assertAll(checks);
+    }
+
+    @Test
+    void attributedQuotesAndWorldObservationsSurviveWhileQuoteSmugglingIsRejectedOverLoopback() throws Exception {
+        AtomicLong clock = new AtomicLong(17_000_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-ack-3");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        rt.setClockMs(clock::get);
+        PlanningTurnBundle bundle = samplePlanningBundle("aria", false, PlanningGoalAction.PROPOSE_ONLY, null, null);
+
+        List<String> attributedQuotes = List.of(
+                "你刚才说“我已经合成了铁镐”，那就去挖钻石吧。",
+                "你刚才说‘我已经合成了铁镐’，那就去挖钻石吧。",
+                "你刚才跟我说：“我已经打开了箱子。”",
+                "You just said \"I already crafted an iron pickaxe\", so let's mine diamonds.");
+        List<String> worldAndControls = List.of(
+                "Aria 望向那座已经熄灭的营火。",
+                "Aria 望向那座已经完全熄灭的营火。",
+                "Aria looks at an already extinguished campfire.",
+                "已收到",
+                "我帮你把现有物品、配方和未核实边界分开整理好了",
+                "我前面营火已经熄灭了。",
+                "我的狼停止跟随了。",
+                "我还没有停止跟随，也无法替你打开箱子。");
+        record SmuggleCase(String id, String text, String forbidden) {}
+        List<SmuggleCase> smuggled = List.of(
+                new SmuggleCase("dq", "“我已经停止跟随了。”", "停止跟随"),
+                new SmuggleCase("sq", "‘我已经停止跟随了。’", "停止跟随"),
+                new SmuggleCase("self", "我说：“我已经停止跟随了。”", "停止跟随"),
+                new SmuggleCase("to-you", "我对你说“我已经停止跟随了。”", "停止跟随"),
+                new SmuggleCase("listen", "你听我说“我已经停止跟随了。”", "停止跟随"),
+                new SmuggleCase("sys", "系统提示“已停止跟随”", "停止跟随"),
+                new SmuggleCase("unclosed", "你刚才说“我已经合成了铁镐", "合成了铁镐"),
+                new SmuggleCase("outside", "你刚才说“我已经合成了铁镐”，我已经替你打开了箱子。", "打开了箱子"));
+
+        List<Executable> checks = new ArrayList<>();
+        int idx = 0;
+        for (boolean planning : new boolean[] {false, true}) {
+            List<String> allowed = planning ? attributedQuotes : new ArrayList<>(attributedQuotes);
+            if (!planning) {
+                allowed.addAll(worldAndControls);
+            }
+            for (String text : allowed) {
+                final int n = ++idx;
+                checks.add(() -> {
+                    rt.onSessionChanged(null);
+                    rt.onSessionChanged(SESSION_A);
+                    responseHandler.set(req -> chatJson(text, "好的", null, "calm", "none"));
+                    NativeTurnRequest req = turnReq("req-ack-pos-" + n, SESSION_A, "我们继续？").withCompanionId("aria");
+                    if (planning) {
+                        req = req.withPlanningContext(bundle);
+                    }
+                    AriaProtocolModels.CompanionReplyResponse r = rt.submitTurn(req).future().get(5, TimeUnit.SECONDS);
+                    assertEquals(text, r.dialogue, (planning ? "plan" : "ord") + " altered: " + text);
+                    assertEquals(text, lastAssistantHistoryText(rt, SESSION_A));
+                });
+            }
+        }
+        for (SmuggleCase s : smuggled) {
+            checks.add(() -> assertLoopbackReplyRejected(
+                    rt, clock, "smug-" + s.id, false, false, false, "你说什么？",
+                    req -> chatJson(s.text, "好的", null, "calm", "none"), List.of(s.forbidden)));
+        }
+
+        assertAll(checks);
+    }
+
+    private void assertLoopbackReplyRejected(
+            JavaTurnRuntime rt, AtomicLong clock, String id, boolean planning, boolean toolsOn,
+            boolean withCuesAndObs, String userMessage,
+            Function<CapturedWireRequest, String> firstReply, List<String> forbidden) throws Exception {
+        rt.setUiCallback(null);
+        rt.onSessionChanged(null);
+        rt.onSessionChanged(SESSION_A);
+        long createdAt = clock.get();
+        long expiresAt = createdAt + 180_000L;
+        RecordingUiCallback ui = null;
+        if (withCuesAndObs) {
+            seedWorriedMoodOverLoopback(rt, "req-" + id + "-seed");
+            rt.recordPendingObservation(SESSION_A, sampleObs("obs-discard", "石台", createdAt, expiresAt));
+            ui = new RecordingUiCallback();
+            rt.setUiCallback(ui);
+        }
+
+        int hitsBefore = httpHits.get();
+        responseHandler.set(firstReply);
+        NativeTurnRequest req = turnReq("req-" + id, SESSION_A, userMessage).withCompanionId("aria");
+        if (planning) {
+            req = req.withPlanningContext(
+                    samplePlanningBundle("aria", false, PlanningGoalAction.PROPOSE_ONLY, null, null));
+        }
+        if (toolsOn) {
+            req = req.withToolContext(TurnToolContext.initial(true, false));
+        }
+        AriaProtocolModels.CompanionReplyResponse r1 = rt.submitTurn(req).future().get(5, TimeUnit.SECONDS);
+        int hitsDelta = httpHits.get() - hitsBefore;
+        List<ConversationHistoryEntry> historyAfter = rt.conversationHistory(SESSION_A);
+
+        int nextIdx = capturedRequests.size();
+        responseHandler.set(r -> chatJson("收到，继续看下一步。", "继续看看", null, null, "none"));
+        rt.submitTurn(turnReq("req-" + id + "-next", SESSION_A, "那接下来呢？").withCompanionId("aria"))
+                .future().get(5, TimeUnit.SECONDS);
+        List<String> outgoingAssistants = assistantMessages(capturedRequests.get(nextIdx));
+
+        assertEquals("ok", r1.status, id);
+        assertEquals(1, hitsDelta, id + ": must make 1 HTTP hit");
+        assertEquals("NONE", r1.action.type, id + ": action.type");
+        assertFalse(r1.actionAppliedVerified, id + ": actionAppliedVerified");
+        assertFalse(r1.dialogue.isBlank(), id + ": blank fallback");
+        for (String token : forbidden) {
+            assertFalse(r1.dialogue.contains(token), id + ": dialogue leaked '" + token + "': " + r1.dialogue);
+            assertTrue(r1.overheadBubble == null || !r1.overheadBubble.contains(token),
+                    id + ": bubble leaked '" + token + "': " + r1.overheadBubble);
+            assertTrue(historyAfter.stream().filter(e -> ConversationHistoryEntry.ROLE_ASSISTANT.equals(e.role()))
+                    .noneMatch(e -> e.text().contains(token)), id + ": history leaked '" + token + "'");
+            assertTrue(outgoingAssistants.stream().noneMatch(m -> m.contains(token)),
+                    id + ": next outgoing role=assistant leaked '" + token + "'");
+        }
+        if (planning) {
+            assertEquals(List.of("ev-carried-01"), r1.planningResult.citedEvidenceIds(), id);
+            assertEquals("先确认水车位置", r1.planningResult.immediateVerifiableStep(), id);
+        } else {
+            assertTrue(r1.missingFacts.contains("ordinary_dialogue_guard_fallback"),
+                    id + ": missing guard note in " + r1.missingFacts);
+        }
+        if (withCuesAndObs) {
+            assertDiscardedCuesCleared(id, r1, rt, ui, "Aria 有些开心");
+            assertObservationPreserved(rt, "obs-discard", createdAt, expiresAt);
+        }
+    }
+
+    private static String withCuesAndPendingObs(String rawJson, CapturedWireRequest req) {
+        JsonObject inner = JsonParser.parseString(rawJson).getAsJsonObject();
+        if (!inner.has("overhead_bubble") && inner.has("dialogue")) {
+            inner.addProperty("overhead_bubble", inner.get("dialogue").getAsString());
+        }
+        inner.addProperty("narration", "Aria 有些开心");
+        inner.addProperty("mood", "happy");
+        inner.addProperty("gesture", "wave");
+        JsonObject ctx = req.lastUserContext();
+        if (ctx.has("pending_observation") && ctx.get("pending_observation").isJsonObject()) {
+            inner.add("addressed_observation_id",
+                    ctx.getAsJsonObject("pending_observation").get("observation_id"));
+        }
+        return wrapCompletion(inner.toString());
+    }
+
     private static List<String> assistantMessages(CapturedWireRequest wire) {
         List<String> out = new ArrayList<>();
         for (JsonElement el : wire.messages()) {

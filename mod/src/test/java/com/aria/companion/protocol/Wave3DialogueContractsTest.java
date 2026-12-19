@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * Unit tests for Wave 3 living-dialogue protocol contracts, bounds, sanitization,
@@ -1048,6 +1049,67 @@ class Wave3DialogueContractsTest {
                 100L, "minecraft:overworld", List.of())
                 .withPinnedTarget(invalidPinned);
         assertTrue(PresentationTextGuard.collectAllowedObjectNames(emptyReq).isEmpty());
+    }
+
+    @Test
+    void presentationTextGuardActionAckModifiersQuotesAndWorldObservations() {
+        List<String> allowedBoth = List.of(
+                "你刚才说“我已经合成了铁镐”，那就去挖钻石吧。", "你刚才说‘我已经合成了铁镐’，那就去挖钻石吧。",
+                "你刚才跟我说：“我已经打开了箱子。”",
+                "You just said \"I already crafted an iron pickaxe\", so let's mine diamonds.",
+                "Aria 望向那座已经熄灭的营火。", "Aria 望向那座已经完全熄灭的营火。",
+                "Aria looks at an already extinguished campfire.", "已收到",
+                "我帮你把现有物品、配方和未核实边界分开整理好了", "我前面营火已经熄灭了。",
+                "我还没有停止跟随，也无法替你打开箱子。",
+                "已存在", "那座遗迹已经存在很久了。", "我把目前存在的问题整理好了。",
+                "我已帮你把现有装备、配方和未核实边界分开整理好了。", "我已帮你把“星光”的用途查清了。",
+                "我已把你的装备好坏对比过了。", "我已把历史记录完整列出来了。",
+                "我帮你把现有装备给整理好了。", "我已把铁镐的合成成本算清了。",
+                "我把之前记录在案的线索整理好了。", "我已把你的设置入口找出来了。",
+                "我们把铁锭放进熔炉就好了。", "我建议静静地留在原地。", "我已建议小心地留在原地。");
+        List<String> rejectedFirstPerson = List.of(
+                "我已经成功停止跟随了。", "我已经成功打开了箱子。", "我已经把营火熄灭了。",
+                "我已把箱子里的物品放进你的背包了。", "已经帮你把箱子里的铜锭搬进背包并跟过来了。",
+                "我已顺利地把熔炉里的铁锭挪到箱子里了。", "我悄悄把营火扑灭了。",
+                "I have successfully stopped following you.", "I've quietly transferred the copper ingots.",
+                "“我已经停止跟随了。”", "‘我已经停止跟随了。’", "我说：“我已经停止跟随了。”",
+                "Aria 说：“我已经停止跟随了。”", "我对你说“我已经停止跟随了。”", "你听我说“我已经停止跟随了。”",
+                "系统提示“已停止跟随”", "你刚才说“我已经合成了铁镐",
+                "你刚才说“我已经合成了铁镐”，我已经替你打开了箱子。",
+                "好的～我已经停止跟随了。", "已经把箱子里的铜锭搬进背包了。", "“我已把营火熄灭”",
+                "I’ve stopped following you.", "我已经停\u200B止跟随了。",
+                "你听系统说“已停止跟随”", "你看书上写着“已停止跟随”",
+                "You heard Aria say \"I stopped following.\"", "You saw the book say \"I stopped following.\"",
+                "我说“你刚才说‘我已经停止跟随了。’");
+        List<String> rejectedPresentation = List.of(
+                "已搬铜锭并跟来", "已成功打开箱子", "Aria 已经成功熄灭了营火。", "系统提示“已停止跟随”",
+                "箱子已成功打开了。", "营火已亲自熄灭了。");
+
+        List<Executable> checks = new ArrayList<>();
+        for (String ok : allowedBoth) {
+            checks.add(() -> assertFalse(
+                    PresentationTextGuard.hasUnverifiedFirstPersonActionClaim(ok, PlanningCompanionId.ARIA),
+                    "Expected dialogue-allowed: " + ok));
+            checks.add(() -> assertFalse(
+                    PresentationTextGuard.hasUnsupportedActionAssertion(ok),
+                    "Expected presentation-allowed: " + ok));
+        }
+        for (String ok : List.of("我的狼停止跟随了。", "我们应该安静地留在原地。")) {
+            checks.add(() -> assertFalse(
+                    PresentationTextGuard.hasUnverifiedFirstPersonActionClaim(ok, PlanningCompanionId.ARIA),
+                    "Expected dialogue-allowed: " + ok));
+        }
+        for (String bad : rejectedFirstPerson) {
+            checks.add(() -> assertTrue(
+                    PresentationTextGuard.hasUnverifiedFirstPersonActionClaim(bad, PlanningCompanionId.ARIA),
+                    "Expected dialogue-rejected: " + bad));
+        }
+        for (String bad : rejectedPresentation) {
+            checks.add(() -> assertTrue(
+                    PresentationTextGuard.hasUnsupportedActionAssertion(bad),
+                    "Expected presentation-rejected: " + bad));
+        }
+        assertAll(checks);
     }
 
     private static PerceivedObjectSnapshot validEntity(String registryId, String displayName) {
