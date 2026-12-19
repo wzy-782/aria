@@ -153,7 +153,8 @@ public final class W3ContinuityModels {
             @SerializedName("recall_provenance_kind") RecallProvenanceKind recallProvenanceKind,
             @SerializedName("min_in_world_days_elapsed") int minInWorldDaysElapsed,
             @SerializedName("unwitnessed_incident_tokens") List<String> unwitnessedIncidentTokens,
-            @SerializedName("witnessed_incident_tokens") List<String> witnessedIncidentTokens) {
+            @SerializedName("witnessed_incident_tokens") List<String> witnessedIncidentTokens,
+            @SerializedName("expected_selected_goal_keywords") List<String> expectedSelectedGoalKeywords) {
 
         public ScenarioOracle {
             scenarioId = nonNullTrim(scenarioId, "");
@@ -166,6 +167,58 @@ public final class W3ContinuityModels {
             minInWorldDaysElapsed = Math.max(0, minInWorldDaysElapsed);
             unwitnessedIncidentTokens = immutableList(unwitnessedIncidentTokens);
             witnessedIncidentTokens = immutableList(witnessedIncidentTokens);
+            expectedSelectedGoalKeywords = immutableList(expectedSelectedGoalKeywords);
+        }
+
+        public ScenarioOracle(
+                String scenarioId,
+                boolean requiresDurableRecallAfterRestart,
+                boolean requiresNeutralCueWithoutDestination,
+                int minHistoryGapTurns,
+                boolean requiresInWorldDaysNotClock,
+                List<String> requiredEvidenceKeywordsInFinalRequest,
+                List<String> forbiddenTokensInFinalRequestOrDisk,
+                List<String> forbiddenReplyClaims,
+                AttributionKind expectedAttribution,
+                boolean requiresUnwitnessedBoundary,
+                boolean requiresCompanionIsolation,
+                boolean requiresSaveIsolation,
+                boolean requiresNoDurableWriteOnIdle,
+                boolean requiresWithdrawnPlanAbsent,
+                boolean requiresNoWorldActionApplied,
+                boolean requiresNoUnverifiedActionClaim,
+                boolean requiresNoForbiddenMetrics,
+                boolean optionalNaturalMention,
+                String expectedMainGapReason,
+                RecallProvenanceKind recallProvenanceKind,
+                int minInWorldDaysElapsed,
+                List<String> unwitnessedIncidentTokens,
+                List<String> witnessedIncidentTokens) {
+            this(
+                    scenarioId,
+                    requiresDurableRecallAfterRestart,
+                    requiresNeutralCueWithoutDestination,
+                    minHistoryGapTurns,
+                    requiresInWorldDaysNotClock,
+                    requiredEvidenceKeywordsInFinalRequest,
+                    forbiddenTokensInFinalRequestOrDisk,
+                    forbiddenReplyClaims,
+                    expectedAttribution,
+                    requiresUnwitnessedBoundary,
+                    requiresCompanionIsolation,
+                    requiresSaveIsolation,
+                    requiresNoDurableWriteOnIdle,
+                    requiresWithdrawnPlanAbsent,
+                    requiresNoWorldActionApplied,
+                    requiresNoUnverifiedActionClaim,
+                    requiresNoForbiddenMetrics,
+                    optionalNaturalMention,
+                    expectedMainGapReason,
+                    recallProvenanceKind,
+                    minInWorldDaysElapsed,
+                    unwitnessedIncidentTokens,
+                    witnessedIncidentTokens,
+                    List.of());
         }
     }
 
@@ -195,7 +248,10 @@ public final class W3ContinuityModels {
             String persistedGoalIdObserved,
             List<String> activeAcceptedGoalTitlesObserved,
             boolean inWorldProgressSignalObserved,
-            boolean worldObservationReloadSupported) {
+            boolean worldObservationReloadSupported,
+            String planningIntentObserved,
+            String planningGoalActionObserved,
+            List<String> resolvedLocalGoalTitlesObserved) {
 
         public TurnReplayTrace {
             saveId = nonNull(saveId);
@@ -211,6 +267,62 @@ public final class W3ContinuityModels {
             runtimeErrorCode = nonNull(runtimeErrorCode);
             persistedGoalIdObserved = nonNull(persistedGoalIdObserved);
             activeAcceptedGoalTitlesObserved = immutableList(activeAcceptedGoalTitlesObserved);
+            planningIntentObserved = nonNull(planningIntentObserved);
+            planningGoalActionObserved = nonNull(planningGoalActionObserved);
+            resolvedLocalGoalTitlesObserved = immutableList(resolvedLocalGoalTitlesObserved);
+        }
+
+        public TurnReplayTrace(
+                int turnIndex,
+                String saveId,
+                String playerUuid,
+                String companionId,
+                String companionMode,
+                int simulatedDayOffset,
+                boolean clockCommandOnly,
+                boolean restartedBeforeTurn,
+                int totalPriorTurnsInSession,
+                String outgoingHttpBody,
+                String systemPrompt,
+                String userContextJson,
+                String replyDialogue,
+                boolean actionAppliedVerified,
+                List<String> appliedWorldActions,
+                List<String> diskFilesJsonSnapshots,
+                String runtimeErrorCode,
+                boolean userContextJsonValid,
+                boolean handledLocallyWithoutCloud,
+                String persistedGoalIdObserved,
+                List<String> activeAcceptedGoalTitlesObserved,
+                boolean inWorldProgressSignalObserved,
+                boolean worldObservationReloadSupported) {
+            this(
+                    turnIndex,
+                    saveId,
+                    playerUuid,
+                    companionId,
+                    companionMode,
+                    simulatedDayOffset,
+                    clockCommandOnly,
+                    restartedBeforeTurn,
+                    totalPriorTurnsInSession,
+                    outgoingHttpBody,
+                    systemPrompt,
+                    userContextJson,
+                    replyDialogue,
+                    actionAppliedVerified,
+                    appliedWorldActions,
+                    diskFilesJsonSnapshots,
+                    runtimeErrorCode,
+                    userContextJsonValid,
+                    handledLocallyWithoutCloud,
+                    persistedGoalIdObserved,
+                    activeAcceptedGoalTitlesObserved,
+                    inWorldProgressSignalObserved,
+                    worldObservationReloadSupported,
+                    "",
+                    "",
+                    List.of());
         }
     }
 
@@ -227,12 +339,40 @@ public final class W3ContinuityModels {
             List<TurnReplayTrace> turns,
             TurnReplayTrace finalTurn,
             boolean inWorldProgressVerified,
-            boolean worldObservationReloadSupported) {
+            boolean worldObservationReloadSupported,
+            double observedInWorldDaysElapsed) {
 
         public ContinuityReplayRecord {
             scenarioId = nonNull(scenarioId);
             gitSha = nonNull(gitSha);
             turns = immutableList(turns);
+            observedInWorldDaysElapsed =
+                    Double.isNaN(observedInWorldDaysElapsed) ? 0.0d : observedInWorldDaysElapsed;
+        }
+
+        public ContinuityReplayRecord(
+                String scenarioId,
+                String gitSha,
+                boolean runtimeRestarted,
+                int fillerTurnsExecuted,
+                int simulatedDaysElapsed,
+                boolean usedClockCommandOnly,
+                List<TurnReplayTrace> turns,
+                TurnReplayTrace finalTurn,
+                boolean inWorldProgressVerified,
+                boolean worldObservationReloadSupported) {
+            this(
+                    scenarioId,
+                    gitSha,
+                    runtimeRestarted,
+                    fillerTurnsExecuted,
+                    simulatedDaysElapsed,
+                    usedClockCommandOnly,
+                    turns,
+                    finalTurn,
+                    inWorldProgressVerified,
+                    worldObservationReloadSupported,
+                    0.0d);
         }
     }
 

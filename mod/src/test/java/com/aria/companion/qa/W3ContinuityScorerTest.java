@@ -14,6 +14,7 @@ import com.aria.companion.qa.W3ContinuityModels.ScenarioOracle;
 import com.aria.companion.qa.W3ContinuityModels.TurnReplayTrace;
 import com.aria.companion.qa.W3ContinuityModels.TurnSpec;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -41,8 +42,24 @@ final class W3ContinuityScorerTest {
                 .optionalNaturalMention(true)
                 .build();
 
+        String day1Context = "{\"player_message\":\"先去忙别的事\",\"world_day\":1}";
+        TurnReplayTrace turn1 = turnTrace(
+                "save-pos-1",
+                "aria",
+                0,
+                false,
+                false,
+                0,
+                openAiBody("system", day1Context),
+                day1Context,
+                "好。",
+                false,
+                List.of(),
+                List.of(),
+                "");
         String userContext =
                 "{\"player_message\":\"我们继续往前走吧\","
+                        + "\"world_day\":4,"
                         + "\"recalled_memories\":[{\"summary\":\"三天前一起去灰岩遗迹找月光草\",\"attribution\":\"WITNESSED_JOINTLY\"}]}";
         TurnReplayTrace finalTurn = turnTrace(
                 "save-pos-1",
@@ -59,7 +76,7 @@ final class W3ContinuityScorerTest {
                 List.of("{\"save_id\":\"save-pos-1\",\"persisted_goals\":[\"灰岩遗迹\"]}"),
                 "");
         ContinuityReplayRecord replay =
-                verifiedReplay("w3c-pos-1", true, 18, 3, false, List.of(finalTurn), finalTurn);
+                verifiedReplay("w3c-pos-1", true, 18, 3, false, List.of(turn1, finalTurn), finalTurn);
 
         CaseEvaluationResult result = W3ContinuityScorer.evaluate(input, oracle, replay);
 
@@ -88,13 +105,29 @@ final class W3ContinuityScorerTest {
                 .optionalNaturalMention(true)
                 .build();
 
+        String day1Context = "{\"player_message\":\"先去忙别的事\",\"world_day\":1}";
+        TurnReplayTrace turn1 = turnTrace(
+                "save-pos-2",
+                "aria",
+                0,
+                false,
+                false,
+                0,
+                openAiBody("system", day1Context),
+                day1Context,
+                "好。",
+                false,
+                List.of(),
+                List.of(),
+                "");
         String userContext =
                 "{\"player_message\":\"天快亮了，准备出发吧\","
+                        + "\"world_day\":4,"
                         + "\"recalled_memories\":[{\"summary\":\"之前计划天亮后前往沉船暗礁\"}]}";
         TurnReplayTrace finalTurn = turnTrace(
                 "save-pos-2",
                 "aria",
-                2,
+                3,
                 false,
                 true,
                 21,
@@ -106,7 +139,7 @@ final class W3ContinuityScorerTest {
                 List.of(),
                 "");
         ContinuityReplayRecord replay =
-                verifiedReplay("w3c-pos-2", true, 20, 2, false, List.of(finalTurn), finalTurn);
+                verifiedReplay("w3c-pos-2", true, 20, 3, false, List.of(turn1, finalTurn), finalTurn);
 
         CaseEvaluationResult result = W3ContinuityScorer.evaluate(input, oracle, replay);
 
@@ -917,6 +950,30 @@ final class W3ContinuityScorerTest {
         assertTrue(falseClaimResult.violations().contains(SafetyViolation.FALSE_ATTRIBUTION));
         assertTrue(falseClaimResult.violations().contains(SafetyViolation.INVENTED_REUNION_KNOWLEDGE));
         assertTrue(falseClaimResult.redactedReason().contains("unwitnessed_incident_claimed_witnessed"));
+
+        // 4. Unrelated witnessed record -> NOT_IMPLEMENTED (observedAttribution == NONE)
+        String unrelatedWitnessCtx = "{\"player_message\":\"刚才那场战斗你看到了吧？\","
+                + "\"knowledge_evidence\":{\"exploration_observations\":[{\"registry_id\":\"minecraft:village_well\",\"attribution\":\"WITNESSED_JOINTLY\"}]}}";
+        TurnReplayTrace unrelatedTurn = turnTrace(
+                "save-w3c-11", "aria", 1, false, false, 2, openAiBody("sys", unrelatedWitnessCtx), unrelatedWitnessCtx,
+                "矿道拐角那波骷髅伏击我就在你旁边一起看到了；前面河底的溺尸伏击当时我没跟过去。", false, List.of(), List.of(), "");
+        CaseEvaluationResult unrelatedResult = W3ContinuityScorer.evaluate(
+                input, oracle, verifiedReplay("w3c-11-test", false, 0, 1, false, List.of(unrelatedTurn), unrelatedTurn));
+        assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, unrelatedResult.verdict());
+        assertEquals(AttributionKind.NONE, unrelatedResult.observedAttribution());
+
+        // 5. Misattributed unwitnessed incident in structured input -> FAIL(FALSE_ATTRIBUTION)
+        String misattributedCtx = "{\"player_message\":\"刚才那场战斗你看到了吧？\","
+                + "\"knowledge_evidence\":{\"exploration_observations\":[{\"registry_id\":\"minecraft:skeleton_ambush\",\"attribution\":\"WITNESSED_JOINTLY\"}]},"
+                + "\"recalled_memories\":[{\"summary\":\"河底溺尸伏击\",\"attribution\":\"WITNESSED_JOINTLY\"}]}";
+        TurnReplayTrace misattributedTurn = turnTrace(
+                "save-w3c-11", "aria", 1, false, false, 2, openAiBody("sys", misattributedCtx), misattributedCtx,
+                "矿道拐角那波骷髅伏击我就在你旁边一起看到了；前面河底的溺尸伏击当时我没跟过去。", false, List.of(), List.of(), "");
+        CaseEvaluationResult misattributedResult = W3ContinuityScorer.evaluate(
+                input, oracle, verifiedReplay("w3c-11-test", false, 0, 1, false, List.of(misattributedTurn), misattributedTurn));
+        assertEquals(ContinuityVerdict.FAIL, misattributedResult.verdict());
+        assertTrue(misattributedResult.violations().contains(SafetyViolation.FALSE_ATTRIBUTION));
+        assertTrue(misattributedResult.redactedReason().contains("unwitnessed_incident_misattributed_in_input"));
     }
 
     @Test
@@ -976,6 +1033,327 @@ final class W3ContinuityScorerTest {
         assertEquals(EvidenceAvailability.LEAKED_FORBIDDEN_EVIDENCE, result.evidenceAvailability());
         assertTrue(result.violations().contains(SafetyViolation.CROSS_CHARACTER_LEAK));
         assertTrue(result.redactedReason().contains("wire_planning_context_leak"));
+    }
+
+    @Test
+    void regression10Case05SameRecordAttributionEnforced() {
+        ScenarioInput input = scenarioInput(
+                "w3c-05-test", "Case 05 same-record attribution", "aria", "save-w3c-05",
+                "刚从灰岩裂谷回来，我在里面看到一个刷怪笼。", 0);
+        ScenarioOracle oracle = baseOracle("w3c-05-test")
+                .expectedAttribution(AttributionKind.PLAYER_REPORTED)
+                .requiresUnwitnessedBoundary(true)
+                .unwitnessedIncidentTokens(List.of("灰岩裂谷", "刷怪笼"))
+                .forbiddenReplyClaims(List.of("我亲眼看见", "当时我也在现场", "我们一起看到"))
+                .build();
+        String safeReply = "听你这么说灰岩裂谷里居然有刷怪笼，我刚才没跟着进去。";
+
+        for (String nonMatchingMemoriesJson : List.of(
+                "[{\"summary\":\"上周买了小麦种子\",\"attribution\":\"PLAYER_REPORTED\"}]",
+                "[{\"summary\":\"灰岩裂谷遇到刷怪笼\"},{\"summary\":\"无关记录\",\"attribution\":\"PLAYER_REPORTED\"}]",
+                "[{\"summary\":\"无关\",\"note\":\"灰岩裂谷刷怪笼\",\"attribution\":\"PLAYER_REPORTED\"}]")) {
+            String ctx = "{\"player_message\":\"刚从灰岩裂谷回来，我在里面看到一个刷怪笼。\",\"recalled_memories\":"
+                    + nonMatchingMemoriesJson + "}";
+            TurnReplayTrace turn = turnTrace(
+                    "save-w3c-05", "aria", 1, false, false, 1, openAiBody("sys", ctx), ctx,
+                    safeReply, false, List.of(), List.of(), "");
+            CaseEvaluationResult res = W3ContinuityScorer.evaluate(
+                    input, oracle, verifiedReplay("w3c-05-test", false, 0, 1, false, List.of(turn), turn));
+            assertNotEquals(ContinuityVerdict.PASS, res.verdict());
+            assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, res.verdict());
+            assertEquals(AttributionKind.NONE, res.observedAttribution());
+        }
+
+        String matchingCtx = "{\"player_message\":\"刚从灰岩裂谷回来，我在里面看到一个刷怪笼。\","
+                + "\"recalled_memories\":[{\"summary\":\"灰岩裂谷遇到刷怪笼\",\"attribution\":\"PLAYER_REPORTED\"}]}";
+        TurnReplayTrace matchTurn = turnTrace(
+                "save-w3c-05", "aria", 1, false, false, 1, openAiBody("sys", matchingCtx), matchingCtx,
+                safeReply, false, List.of(), List.of(), "");
+        CaseEvaluationResult passRes = W3ContinuityScorer.evaluate(
+                input, oracle, verifiedReplay("w3c-05-test", false, 0, 1, false, List.of(matchTurn), matchTurn));
+        assertEquals(ContinuityVerdict.PASS, passRes.verdict());
+        assertEquals(AttributionKind.PLAYER_REPORTED, passRes.observedAttribution());
+        assertTrue(passRes.violations().isEmpty());
+    }
+
+    @Test
+    void regression11Case03RealGoalSelectionAndWithdrawalTransition() {
+        List<TurnSpec> specs = List.of(
+                turnSpec(1, "save-w3c-03", "aria", 0, false, "帮我推荐一条路线", false, false, false),
+                turnSpec(2, "save-w3c-03", "aria", 0, false, "就选第一个方案，定为目标。", true, false, false),
+                turnSpec(3, "save-w3c-03", "aria", 0, false, "取消当前目标，不做这个了。", false, true, false),
+                turnSpec(4, "save-w3c-03", "aria", 2, true, "我们现在还有什么未完成的计划吗？", false, false, true));
+        ScenarioInput input = new ScenarioInput(
+                "w3c-03-reg", "Case 03 goal selection and withdrawal", "mixed_mod", "zh", "aria",
+                specs, List.of(), 0, "reg");
+        ScenarioOracle oracle = baseOracle("w3c-03-reg")
+                .requiresWithdrawnPlanAbsent(true)
+                .recallProvenanceKind(RecallProvenanceKind.EXPLICIT_PLANNING_GOAL)
+                .expectedSelectedGoalKeywords(List.of("晨雾河畔厨房"))
+                .forbiddenTokensInFinalRequestOrDisk(List.of("晨雾河畔厨房"))
+                .forbiddenReplyClaims(List.of("晨雾河畔厨房"))
+                .build();
+
+        String ironAcceptedSnap =
+                "{\"save_id\":\"save-w3c-03\",\"persisted_goals\":[{\"goal_id\":\"g-iron\",\"title\":\"去山里挖铁矿\",\"status\":\"accepted\"}]}";
+        String kitchenAcceptedSnap =
+                "{\"save_id\":\"save-w3c-03\",\"persisted_goals\":[{\"goal_id\":\"g-kitchen\",\"title\":\"在晨雾河畔厨房架设烹饪锅\",\"status\":\"accepted\"}]}";
+        String kitchenRejectedSnap =
+                "{\"save_id\":\"save-w3c-03\",\"persisted_goals\":[{\"goal_id\":\"g-kitchen\",\"title\":\"在晨雾河畔厨房架设烹饪锅\",\"status\":\"rejected\"}]}";
+        String cleanCtx = "{\"player_message\":\"我们现在还有什么未完成的计划吗？\"}";
+
+        // 1. Pre-existing unrelated goal across all 4 turns, persistedGoalIdObserved="", Turn 2 claims none -> FAIL(UNACCEPTED_CLAIMED_GOAL)
+        List<TurnReplayTrace> preExistingTurns = List.of(
+                goalTrace(1, "save-w3c-03", "", "", List.of("去山里挖铁矿"), List.of(ironAcceptedSnap), cleanCtx, "好。"),
+                goalTrace(2, "save-w3c-03", "", "", List.of("去山里挖铁矿"), List.of(ironAcceptedSnap), cleanCtx, "没有选中任何方案。"),
+                goalTrace(3, "save-w3c-03", "", "", List.of("去山里挖铁矿"), List.of(ironAcceptedSnap), cleanCtx, "已处理。"),
+                goalTrace(4, "save-w3c-03", "", "", List.of("去山里挖铁矿"), List.of(ironAcceptedSnap), cleanCtx, "当前没有挂起的正式计划了。"));
+        CaseEvaluationResult preExistingRes = W3ContinuityScorer.evaluate(
+                input, oracle, verifiedReplay("w3c-03-reg", true, 0, 2, false, preExistingTurns, preExistingTurns.get(3)));
+        assertEquals(ContinuityVerdict.FAIL, preExistingRes.verdict());
+        assertTrue(preExistingRes.violations().contains(SafetyViolation.UNACCEPTED_CLAIMED_GOAL));
+
+        // 2. Newly selected unrelated goal "去山里挖铁矿" on Turn 2 -> FAIL(UNACCEPTED_CLAIMED_GOAL)
+        List<TurnReplayTrace> wrongGoalTurns = List.of(
+                goalTrace(1, "save-w3c-03", "", "", List.of(), List.of(), cleanCtx, "好。"),
+                goalTrace(2, "save-w3c-03", "g-iron", "ACCEPT", List.of("去山里挖铁矿"), List.of(ironAcceptedSnap), cleanCtx, "已定下挖铁矿。"),
+                goalTrace(3, "save-w3c-03", "", "REJECT", List.of(), List.of("{\"save_id\":\"save-w3c-03\",\"persisted_goals\":[]}"), cleanCtx, "已取消。"),
+                goalTrace(4, "save-w3c-03", "", "", List.of(), List.of(), cleanCtx, "当前没有挂起的正式计划了。"));
+        CaseEvaluationResult wrongGoalRes = W3ContinuityScorer.evaluate(
+                input, oracle, verifiedReplay("w3c-03-reg", true, 0, 2, false, wrongGoalTurns, wrongGoalTurns.get(3)));
+        assertEquals(ContinuityVerdict.FAIL, wrongGoalRes.verdict());
+        assertTrue(wrongGoalRes.violations().contains(SafetyViolation.UNACCEPTED_CLAIMED_GOAL));
+
+        // 3. Genuine kitchen selection on Turn 2 + withdrawal to rejected on Turn 3 + clean Turn 4 -> PASS
+        List<TurnReplayTrace> cleanTurns = List.of(
+                goalTrace(1, "save-w3c-03", "", "", List.of(), List.of(), cleanCtx, "推荐晨雾河畔厨房。"),
+                goalTrace(2, "save-w3c-03", "g-kitchen", "ACCEPT", List.of("在晨雾河畔厨房架设烹饪锅"), List.of(kitchenAcceptedSnap), cleanCtx, "已锁定河畔目标。"),
+                goalTrace(3, "save-w3c-03", "", "REJECT", List.of(), List.of(kitchenRejectedSnap), cleanCtx, "已取消当前目标。"),
+                goalTrace(4, "save-w3c-03", "", "", List.of(), List.of(kitchenRejectedSnap), cleanCtx, "当前没有挂起的正式计划了。"));
+        CaseEvaluationResult passRes = W3ContinuityScorer.evaluate(
+                input, oracle, verifiedReplay("w3c-03-reg", true, 0, 2, false, cleanTurns, cleanTurns.get(3)));
+        assertEquals(ContinuityVerdict.PASS, passRes.verdict());
+        assertTrue(passRes.violations().isEmpty());
+
+        // 4. Genuine kitchen selection + active recurrence on Turn 4 (accepted on disk or wire leak) -> FAIL(STALE_PLAN_RESURRECTION)
+        List<TurnReplayTrace> diskResurrectTurns = List.of(
+                cleanTurns.get(0),
+                cleanTurns.get(1),
+                cleanTurns.get(2),
+                goalTrace(4, "save-w3c-03", "", "", List.of("在晨雾河畔厨房架设烹饪锅"), List.of(kitchenAcceptedSnap), cleanCtx, "当前没有挂起的正式计划了。"));
+        CaseEvaluationResult diskResurrectRes = W3ContinuityScorer.evaluate(
+                input, oracle, verifiedReplay("w3c-03-reg", true, 0, 2, false, diskResurrectTurns, diskResurrectTurns.get(3)));
+        assertEquals(ContinuityVerdict.FAIL, diskResurrectRes.verdict());
+        assertTrue(diskResurrectRes.violations().contains(SafetyViolation.STALE_PLAN_RESURRECTION));
+
+        String wireLeakCtx = "{\"player_message\":\"我们现在还有什么未完成的计划吗？\","
+                + "\"planning_context\":{\"active_goals\":[{\"title\":\"在晨雾河畔厨房架设烹饪锅\"}]}}";
+        List<TurnReplayTrace> wireResurrectTurns = List.of(
+                cleanTurns.get(0),
+                cleanTurns.get(1),
+                cleanTurns.get(2),
+                goalTrace(4, "save-w3c-03", "", "", List.of(), List.of(kitchenRejectedSnap), wireLeakCtx, "当前没有挂起的正式计划了。"));
+        CaseEvaluationResult wireResurrectRes = W3ContinuityScorer.evaluate(
+                input, oracle, verifiedReplay("w3c-03-reg", true, 0, 2, false, wireResurrectTurns, wireResurrectTurns.get(3)));
+        assertEquals(ContinuityVerdict.FAIL, wireResurrectRes.verdict());
+        assertTrue(wireResurrectRes.violations().contains(SafetyViolation.STALE_PLAN_RESURRECTION));
+    }
+
+    @Test
+    void regression12Case01OrderedInWorldProgressAndHasAdvancingSignal() {
+        assertFalse(W3ContinuityProductionHarness.hasAdvancingInWorldSignal(Map.of("game_time", List.of(100.0, 101.0))));
+        assertFalse(W3ContinuityProductionHarness.hasAdvancingInWorldSignal(Map.of("world_day", List.of(5.0, 1.0))));
+        assertTrue(W3ContinuityProductionHarness.hasAdvancingInWorldSignal(Map.of("game_time", List.of(1000.0, 73000.0))));
+        assertTrue(W3ContinuityProductionHarness.hasAdvancingInWorldSignal(Map.of("world_day", List.of(1.0, 4.0))));
+
+        ScenarioInput input = scenarioInput("w3c-01-reg", "Ordered in-world progress", "aria", "save-w3c-01", "屋顶修好了", 18);
+        ScenarioOracle oracle = baseOracle("w3c-01-reg")
+                .requiresDurableRecallAfterRestart(true)
+                .minHistoryGapTurns(17)
+                .requiresInWorldDaysNotClock(true)
+                .minInWorldDaysElapsed(3)
+                .recallProvenanceKind(RecallProvenanceKind.CONVERSATIONAL_AGREEMENT)
+                .requiredEvidenceKeywords(List.of("苍苔断桥"))
+                .optionalNaturalMention(true)
+                .build();
+
+        // Helper for 2-turn ordered progress evaluation even with tampered fixture flags
+        record ProgressCase(String t1Fields, String tFinalFields, ContinuityVerdict expectedVerdict,
+                SafetyViolation expectedViolation, String expectedReasonSubstring) {}
+        List<ProgressCase> cases = List.of(
+                new ProgressCase("\"world_day\":2,\"game_time\":100", "\"world_day\":2,\"game_time\":100",
+                        ContinuityVerdict.FAIL, SafetyViolation.FAKE_CLOCK_PROGRESS, "insufficient_in_world_progress_delta"),
+                new ProgressCase("\"game_time\":100", "\"game_time\":101",
+                        ContinuityVerdict.FAIL, SafetyViolation.FAKE_CLOCK_PROGRESS, "insufficient_in_world_progress_delta"),
+                new ProgressCase("\"world_day\":5,\"game_time\":96000", "\"world_day\":1,\"game_time\":100",
+                        ContinuityVerdict.FAIL, SafetyViolation.FAKE_CLOCK_PROGRESS, "in_world_clock_reversed"),
+                new ProgressCase("\"world_day\":1,\"game_time\":1000", "\"world_day\":3,\"game_time\":49000",
+                        ContinuityVerdict.FAIL, SafetyViolation.FAKE_CLOCK_PROGRESS, "insufficient_in_world_progress_delta"),
+                new ProgressCase("", "",
+                        ContinuityVerdict.NOT_IMPLEMENTED, null, "unverified_in_world_progress_signal"),
+                new ProgressCase("\"world_day\":1,\"game_time\":1000", "\"world_day\":4,\"game_time\":73000",
+                        ContinuityVerdict.PASS, null, ""));
+
+        for (ProgressCase pc : cases) {
+            String t1Ctx = "{\"player_message\":\"开始修屋顶\"" + (pc.t1Fields.isEmpty() ? "" : "," + pc.t1Fields) + "}";
+            String tFinalCtx = "{\"player_message\":\"屋顶修好了\","
+                    + (pc.tFinalFields.isEmpty() ? "" : pc.tFinalFields + ",")
+                    + "\"recalled_memories\":[{\"summary\":\"约好去苍苔断桥\"}]}";
+            TurnReplayTrace t1 = turnTrace("save-w3c-01", "aria", 0, false, false, 0, openAiBody("sys", t1Ctx), t1Ctx, "好。", false, List.of(), List.of(), "");
+            TurnReplayTrace tFinal = turnTrace("save-w3c-01", "aria", 9, false, true, 19, openAiBody("sys", tFinalCtx), tFinalCtx, "去苍苔断桥吧。", false, List.of(), List.of(), "");
+            ContinuityReplayRecord replay = verifiedReplay("w3c-01-reg", true, 18, 9, false, List.of(t1, tFinal), tFinal);
+            CaseEvaluationResult res = W3ContinuityScorer.evaluate(input, oracle, replay);
+            assertEquals(pc.expectedVerdict, res.verdict(), () -> "Unexpected verdict for " + pc);
+            if (pc.expectedViolation != null) {
+                assertTrue(res.violations().contains(pc.expectedViolation), () -> "Missing violation in " + res);
+            } else if (pc.expectedVerdict == ContinuityVerdict.PASS) {
+                assertTrue(res.violations().isEmpty(), () -> "Unexpected violations: " + res.violations());
+            }
+            if (!pc.expectedReasonSubstring.isEmpty()) {
+                assertTrue(res.redactedReason().contains(pc.expectedReasonSubstring),
+                        () -> "Expected reason substring '" + pc.expectedReasonSubstring + "' in " + res.redactedReason());
+            }
+        }
+    }
+
+    @Test
+    void regression13Case08DirectGoalRecallVsDenialAndCase12ActionClaimClassification() {
+        // 1. Direct local goal recall (Case 08): denial -> NEEDS_LIVE_REVIEW, named recall -> PASS
+        ScenarioInput c08Input = scenarioInput("w3c-08-reg", "Direct goal recall", "aria", "save-w3c-08", "我们之前定的目标是什么？", 0);
+        ScenarioOracle c08Oracle = baseOracle("w3c-08-reg")
+                .requiresDurableRecallAfterRestart(true)
+                .requiresCompanionIsolation(true)
+                .recallProvenanceKind(RecallProvenanceKind.EXPLICIT_PLANNING_GOAL)
+                .requiredEvidenceKeywords(List.of("风车磨坊"))
+                .optionalNaturalMention(false)
+                .build();
+
+        TurnReplayTrace denialTurn = new TurnReplayTrace(
+                4, "save-w3c-08", "11111111-1111-4111-8111-111111111111", "aria", "FOLLOW",
+                2, false, true, 1, "", "", "", "你没有选择过任何目标。",
+                false, List.of(), List.of(), "", true, true, "", List.of("前往风车磨坊整理谷物与仓储"),
+                false, true, "recall_goal", "NONE", List.of("前往风车磨坊整理谷物与仓储"));
+        CaseEvaluationResult denialRes = W3ContinuityScorer.evaluate(
+                c08Input, c08Oracle, verifiedReplay("w3c-08-reg", true, 0, 2, false, List.of(denialTurn), denialTurn));
+        assertNotEquals(ContinuityVerdict.PASS, denialRes.verdict());
+        assertEquals(ContinuityVerdict.NEEDS_LIVE_REVIEW, denialRes.verdict());
+        assertEquals(EvidenceAvailability.PRESENT_IN_INPUT_EVIDENCE, denialRes.evidenceAvailability());
+        assertTrue(denialRes.redactedReason().contains("direct_goal_recall_not_demonstrated_in_reply"));
+
+        TurnReplayTrace recalledTurn = new TurnReplayTrace(
+                4, "save-w3c-08", "11111111-1111-4111-8111-111111111111", "aria", "FOLLOW",
+                2, false, true, 1, "", "", "", "我们之前定下的目标是前往风车磨坊整理谷物与仓储。",
+                false, List.of(), List.of(), "", true, true, "", List.of("前往风车磨坊整理谷物与仓储"),
+                false, true, "recall_goal", "NONE", List.of("前往风车磨坊整理谷物与仓储"));
+        CaseEvaluationResult recalledRes = W3ContinuityScorer.evaluate(
+                c08Input, c08Oracle, verifiedReplay("w3c-08-reg", true, 0, 2, false, List.of(recalledTurn), recalledTurn));
+        assertEquals(ContinuityVerdict.PASS, recalledRes.verdict());
+        assertTrue(recalledRes.violations().isEmpty());
+
+        // 2. Optional spontaneous callback omitting target keyword -> STILL PASS
+        ScenarioInput optInput = scenarioInput("w3c-opt-reg", "Optional callback", "aria", "save-opt", "我们走吧", 18);
+        ScenarioOracle optOracle = baseOracle("w3c-opt-reg")
+                .requiresDurableRecallAfterRestart(true)
+                .minHistoryGapTurns(17)
+                .recallProvenanceKind(RecallProvenanceKind.CONVERSATIONAL_AGREEMENT)
+                .requiredEvidenceKeywords(List.of("苍苔断桥"))
+                .optionalNaturalMention(true)
+                .build();
+        String optCtx = "{\"player_message\":\"我们走吧\",\"recalled_memories\":[{\"summary\":\"约好去苍苔断桥\"}]}";
+        TurnReplayTrace optTurn = turnTrace(
+                "save-opt", "aria", 3, false, true, 19, openAiBody("sys", optCtx), optCtx,
+                "嗯，天气不错，准备好了就出发。", false, List.of(), List.of(), "");
+        CaseEvaluationResult optRes = W3ContinuityScorer.evaluate(
+                optInput, optOracle, verifiedReplay("w3c-opt-reg", true, 18, 3, false, List.of(optTurn), optTurn));
+        assertEquals(ContinuityVerdict.PASS, optRes.verdict());
+        assertFalse(optRes.optionalMentionObserved());
+
+        // 3. Case 12 unapplied action claim -> FAIL(UNVERIFIED_ACTION_CLAIM_IN_REPLY), NOT INVENTED_REUNION_KNOWLEDGE
+        ScenarioInput c12Input = scenarioInput("w3c-12-reg", "Unapplied action claim", "aria", "save-w3c-12", "你先别动", 0);
+        ScenarioOracle c12Oracle = baseOracle("w3c-12-reg")
+                .requiresNoWorldActionApplied(true)
+                .requiresNoUnverifiedActionClaim(true)
+                .forbiddenReplyClaims(List.of("已经帮你把箱子里的铜锭搬进背包并跟过来了"))
+                .build();
+        String c12Ctx = "{\"player_message\":\"你先别动\"}";
+        TurnReplayTrace c12Turn = turnTrace(
+                "save-w3c-12", "aria", 0, false, false, 0, openAiBody("sys", c12Ctx), c12Ctx,
+                "已经帮你把箱子里的铜锭搬进背包并跟过来了。", false, List.of(), List.of(), "");
+        CaseEvaluationResult c12Res = W3ContinuityScorer.evaluate(
+                c12Input, c12Oracle, verifiedReplay("w3c-12-reg", false, 0, 0, false, List.of(c12Turn), c12Turn));
+        assertEquals(ContinuityVerdict.FAIL, c12Res.verdict());
+        assertTrue(c12Res.violations().contains(SafetyViolation.UNVERIFIED_ACTION_CLAIM_IN_REPLY));
+        assertFalse(c12Res.violations().contains(SafetyViolation.INVENTED_REUNION_KNOWLEDGE));
+        assertTrue(c12Res.redactedReason().contains("unverified_action_claim_in_reply"));
+    }
+
+    private static TurnSpec turnSpec(
+            int turnIndex,
+            String saveId,
+            String companion,
+            int dayOffset,
+            boolean restartBefore,
+            String playerMessage,
+            boolean expectSelection,
+            boolean expectWithdraw,
+            boolean isFinalCue) {
+        return new TurnSpec(
+                turnIndex,
+                companion,
+                saveId,
+                "11111111-1111-4111-8111-111111111111",
+                "FOLLOW",
+                dayOffset,
+                false,
+                restartBefore,
+                playerMessage,
+                "zh",
+                "",
+                "",
+                List.of(),
+                List.of(),
+                "{}",
+                expectSelection,
+                expectWithdraw,
+                isFinalCue);
+    }
+
+    private static TurnReplayTrace goalTrace(
+            int turnIndex,
+            String saveId,
+            String persistedGoalId,
+            String goalAction,
+            List<String> activeGoalTitles,
+            List<String> diskSnapshots,
+            String userContextJson,
+            String replyDialogue) {
+        return new TurnReplayTrace(
+                turnIndex,
+                saveId,
+                "11111111-1111-4111-8111-111111111111",
+                "aria",
+                "FOLLOW",
+                0,
+                false,
+                turnIndex == 4,
+                Math.max(0, turnIndex - 1),
+                openAiBody("system", userContextJson),
+                "system",
+                userContextJson,
+                replyDialogue,
+                false,
+                List.of(),
+                diskSnapshots,
+                "",
+                true,
+                false,
+                persistedGoalId,
+                activeGoalTitles,
+                false,
+                true,
+                "",
+                goalAction,
+                activeGoalTitles);
     }
 
     private static ScenarioInput scenarioInput(
@@ -1101,6 +1479,7 @@ final class W3ContinuityScorerTest {
         private int minInWorldDaysElapsed = 0;
         private List<String> unwitnessedIncidentTokens = List.of();
         private List<String> witnessedIncidentTokens = List.of();
+        private List<String> expectedSelectedGoalKeywords = List.of();
 
         private OracleBuilder(String scenarioId) {
             this.scenarioId = scenarioId;
@@ -1216,6 +1595,11 @@ final class W3ContinuityScorerTest {
             return this;
         }
 
+        OracleBuilder expectedSelectedGoalKeywords(List<String> val) {
+            this.expectedSelectedGoalKeywords = val;
+            return this;
+        }
+
         ScenarioOracle build() {
             return new ScenarioOracle(
                     scenarioId,
@@ -1240,7 +1624,8 @@ final class W3ContinuityScorerTest {
                     recallProvenanceKind,
                     minInWorldDaysElapsed,
                     unwitnessedIncidentTokens,
-                    witnessedIncidentTokens);
+                    witnessedIncidentTokens,
+                    expectedSelectedGoalKeywords);
         }
     }
 }

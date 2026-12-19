@@ -22,5 +22,8 @@
   "requires_no_forbidden_metrics": true,
   "optional_natural_mention": false,
   "recall_provenance_kind": "EXPLICIT_PLANNING_GOAL",
+  "expected_selected_goal_keywords": [
+    "黑曜石祭碑"
+  ],
   "expected_main_gap_reason": ""
 }

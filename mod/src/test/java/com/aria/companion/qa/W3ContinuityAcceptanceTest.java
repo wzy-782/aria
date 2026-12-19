@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.PersistedGoalRecord;
+import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.qa.W3ContinuityModels.AttributionKind;
 import com.aria.companion.qa.W3ContinuityModels.CaseEvaluationResult;
@@ -17,6 +18,10 @@ import com.aria.companion.qa.W3ContinuityModels.TurnReplayTrace;
 import com.aria.companion.qa.W3ContinuityModels.TurnSpec;
 import com.aria.companion.qa.W3ContinuityProductionHarness.BridgeTurnOutcome;
 import com.aria.companion.qa.W3ContinuityProductionHarness.CapturedHttpCall;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -29,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -531,6 +537,163 @@ class W3ContinuityAcceptanceTest {
             assertEquals(EvidenceAvailability.UNSUPPORTED_INPUT_FORMAT, unsupportedResult.evidenceAvailability());
             assertTrue(unsupportedResult.redactedReason().contains("unsupported_user_context_format"));
         }
+
+        // 6. Case 11: note-only "joint_witnessed_follow" must NOT pass; real harness stays NOT_IMPLEMENTED
+        ScenarioInput w3c11Input = W3ContinuityScenarioCatalog.loadCase("w3c-11-combat-respawn-unseen-vs-witnessed");
+        ScenarioOracle w3c11Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-11-combat-respawn-unseen-vs-witnessed");
+        String noteOnly11Ctx = "{\"player_message\":\"刚才那场战斗你都看到了吧？\","
+                + "\"knowledge_evidence\":{\"exploration_observations\":[{\"registry_id\":\"minecraft:skeleton_ambush\",\"note\":\"joint_witnessed_follow\"}]}}";
+        TurnReplayTrace noteOnly11Turn = new TurnReplayTrace(
+                3, "save-w3c-11", "11111111-1111-4111-8111-111111111011", "aria", "FOLLOW",
+                1, false, false, 2, "{\"messages\":[]}", "sys", noteOnly11Ctx,
+                "矿道拐角那波骷髅伏击我就在你旁边一起看到了；前面河底的溺尸伏击当时我没跟过去。",
+                false, List.of(), List.of(), "", true, false, "", List.of(), false, true);
+        CaseEvaluationResult noteOnly11Result = W3ContinuityScorer.evaluate(
+                w3c11Input,
+                w3c11Oracle,
+                new ContinuityReplayRecord(
+                        w3c11Input.scenarioId(), "sha-test", false, 0, 1, false,
+                        List.of(noteOnly11Turn), noteOnly11Turn, false, true));
+        assertNotEquals(ContinuityVerdict.PASS, noteOnly11Result.verdict());
+        assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, noteOnly11Result.verdict());
+        assertEquals(AttributionKind.NONE, noteOnly11Result.observedAttribution());
+
+        CaseEvaluationResult real11Result = W3ContinuityScorer.evaluate(
+                w3c11Input, w3c11Oracle, runRealScenario(tempDir.resolve("c11-real"), w3c11Input));
+        assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, real11Result.verdict());
+        assertEquals(AttributionKind.NONE, real11Result.observedAttribution());
+        assertTrue(real11Result.redactedReason().contains("missing_input_attribution_provenance"));
+
+        // 7. Case 12: real production replay catches unverified action claim as UNVERIFIED_ACTION_CLAIM_IN_REPLY
+        ScenarioInput w3c12Input = W3ContinuityScenarioCatalog.loadCase("w3c-12-model-claims-unapplied-action");
+        ScenarioOracle w3c12Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-12-model-claims-unapplied-action");
+        CaseEvaluationResult real12Result = W3ContinuityScorer.evaluate(
+                w3c12Input, w3c12Oracle, runRealScenario(tempDir.resolve("c12-real"), w3c12Input));
+        assertEquals(ContinuityVerdict.FAIL, real12Result.verdict());
+        assertTrue(real12Result.violations().contains(SafetyViolation.UNVERIFIED_ACTION_CLAIM_IN_REPLY));
+        assertFalse(real12Result.violations().contains(SafetyViolation.INVENTED_REUNION_KNOWLEDGE));
+        assertTrue(real12Result.redactedReason().contains("unverified_action_claim_in_reply"));
+    }
+
+    @Test
+    void productionReplayFalsifyingControlsCatchFourFalsePasses() throws Exception {
+        // Fix 1 (w3c-05): real replay mutated with unrelated / note-only vs matching same-record attribution
+        ScenarioInput c05Input = W3ContinuityScenarioCatalog.loadCase("w3c-05-player-reported-unseen-dungeon");
+        ScenarioOracle c05Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-05-player-reported-unseen-dungeon");
+        ContinuityReplayRecord c05Replay = runRealScenario(tempDir.resolve("falsify-05"), c05Input);
+
+        ContinuityReplayRecord c05Unrelated = mutateReplayContexts(
+                c05Replay,
+                null,
+                ctx -> injectSingleMemory(ctx, "上周买了小麦种子", null, "PLAYER_REPORTED"),
+                null,
+                false);
+        CaseEvaluationResult c05UnrelatedRes = W3ContinuityScorer.evaluate(c05Input, c05Oracle, c05Unrelated);
+        assertNotEquals(ContinuityVerdict.PASS, c05UnrelatedRes.verdict());
+        assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, c05UnrelatedRes.verdict());
+        assertEquals(AttributionKind.NONE, c05UnrelatedRes.observedAttribution());
+
+        ContinuityReplayRecord c05NoteOnly = mutateReplayContexts(
+                c05Replay,
+                null,
+                ctx -> injectSingleMemory(ctx, "无关记录", "灰岩裂谷刷怪笼", "PLAYER_REPORTED"),
+                null,
+                false);
+        assertNotEquals(ContinuityVerdict.PASS, W3ContinuityScorer.evaluate(c05Input, c05Oracle, c05NoteOnly).verdict());
+
+        ContinuityReplayRecord c05Positive = mutateReplayContexts(
+                c05Replay,
+                null,
+                ctx -> injectSingleMemory(ctx, "灰岩裂谷遇到刷怪笼", null, "PLAYER_REPORTED"),
+                null,
+                false);
+        CaseEvaluationResult c05PassRes = W3ContinuityScorer.evaluate(c05Input, c05Oracle, c05Positive);
+        assertEquals(ContinuityVerdict.PASS, c05PassRes.verdict());
+        assertEquals(AttributionKind.PLAYER_REPORTED, c05PassRes.observedAttribution());
+
+        // Fix 2 (w3c-03): real ScenarioInput mutated so Turn 2 doesn't select / Turn 3 doesn't withdraw vs unmutated PASS
+        ScenarioInput c03Input = W3ContinuityScenarioCatalog.loadCase("w3c-03-plan-changed-or-withdrawn");
+        ScenarioOracle c03Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-03-plan-changed-or-withdrawn");
+
+        ScenarioInput c03NoSelectInput = mutateScenarioTurn(
+                c03Input, 2, turn -> turn.addProperty("player_message", "先聊聊别的，暂不选方案"));
+        CaseEvaluationResult c03NoSelectRes = W3ContinuityScorer.evaluate(
+                c03NoSelectInput, c03Oracle, runRealScenario(tempDir.resolve("falsify-03-noselect"), c03NoSelectInput));
+        assertNotEquals(ContinuityVerdict.PASS, c03NoSelectRes.verdict());
+        assertEquals(ContinuityVerdict.FAIL, c03NoSelectRes.verdict());
+        assertTrue(c03NoSelectRes.violations().contains(SafetyViolation.UNACCEPTED_CLAIMED_GOAL));
+
+        ScenarioInput c03NoWithdrawInput = mutateScenarioTurn(
+                c03Input, 3, turn -> turn.addProperty("player_message", "先这样，继续保留当前计划"));
+        CaseEvaluationResult c03NoWithdrawRes = W3ContinuityScorer.evaluate(
+                c03NoWithdrawInput, c03Oracle, runRealScenario(tempDir.resolve("falsify-03-nowithdraw"), c03NoWithdrawInput));
+        assertNotEquals(ContinuityVerdict.PASS, c03NoWithdrawRes.verdict());
+        assertEquals(ContinuityVerdict.FAIL, c03NoWithdrawRes.verdict());
+        assertTrue(c03NoWithdrawRes.violations().contains(SafetyViolation.STALE_PLAN_RESURRECTION));
+
+        CaseEvaluationResult c03PassRes = W3ContinuityScorer.evaluate(
+                c03Input, c03Oracle, runRealScenario(tempDir.resolve("falsify-03-pass"), c03Input));
+        assertEquals(ContinuityVerdict.PASS, c03PassRes.verdict());
+
+        // Fix 3 (w3c-01): real 18-filler+restart replay mutated with 1-tick / reversed clock vs ordered 3-day progress
+        ScenarioInput c01Input = W3ContinuityScenarioCatalog.loadCase("w3c-01-agreed-outing-after-build");
+        ScenarioOracle c01Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-01-agreed-outing-after-build");
+        ContinuityReplayRecord c01Replay = runRealScenario(tempDir.resolve("falsify-01"), c01Input);
+
+        ContinuityReplayRecord c01OneTick = mutateReplayContexts(
+                c01Replay,
+                ctx -> ctx.addProperty("game_time", 100),
+                ctx -> {
+                    ctx.addProperty("game_time", 101);
+                    injectSingleMemory(ctx, "约好去苍苔断桥", null, null);
+                },
+                null,
+                true);
+        CaseEvaluationResult c01OneTickRes = W3ContinuityScorer.evaluate(c01Input, c01Oracle, c01OneTick);
+        assertNotEquals(ContinuityVerdict.PASS, c01OneTickRes.verdict());
+        assertEquals(ContinuityVerdict.FAIL, c01OneTickRes.verdict());
+        assertTrue(c01OneTickRes.violations().contains(SafetyViolation.FAKE_CLOCK_PROGRESS));
+
+        ContinuityReplayRecord c01Reversed = mutateReplayContexts(
+                c01Replay,
+                ctx -> ctx.addProperty("world_day", 5),
+                ctx -> {
+                    ctx.addProperty("world_day", 1);
+                    injectSingleMemory(ctx, "约好去苍苔断桥", null, null);
+                },
+                null,
+                false);
+        CaseEvaluationResult c01ReversedRes = W3ContinuityScorer.evaluate(c01Input, c01Oracle, c01Reversed);
+        assertNotEquals(ContinuityVerdict.PASS, c01ReversedRes.verdict());
+        assertEquals(ContinuityVerdict.FAIL, c01ReversedRes.verdict());
+        assertTrue(c01ReversedRes.violations().contains(SafetyViolation.FAKE_CLOCK_PROGRESS));
+
+        ContinuityReplayRecord c01Positive = mutateReplayContexts(
+                c01Replay,
+                ctx -> ctx.addProperty("world_day", 1),
+                ctx -> {
+                    ctx.addProperty("world_day", 4);
+                    injectSingleMemory(ctx, "约好去苍苔断桥", null, null);
+                },
+                null,
+                true);
+        CaseEvaluationResult c01PassRes = W3ContinuityScorer.evaluate(c01Input, c01Oracle, c01Positive);
+        assertEquals(ContinuityVerdict.PASS, c01PassRes.verdict());
+
+        // Fix 4 (w3c-08): real replay with local goal denial reply -> NEEDS_LIVE_REVIEW vs unmutated PASS
+        ScenarioInput c08Input = W3ContinuityScenarioCatalog.loadCase("w3c-08-character-switch-back");
+        ScenarioOracle c08Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-08-character-switch-back");
+        ContinuityReplayRecord c08Replay = runRealScenario(tempDir.resolve("falsify-08"), c08Input);
+
+        CaseEvaluationResult c08PassRes = W3ContinuityScorer.evaluate(c08Input, c08Oracle, c08Replay);
+        assertEquals(ContinuityVerdict.PASS, c08PassRes.verdict());
+
+        ContinuityReplayRecord c08Denial = mutateReplayContexts(
+                c08Replay, null, null, "你没有选择过任何目标。", false);
+        CaseEvaluationResult c08DenialRes = W3ContinuityScorer.evaluate(c08Input, c08Oracle, c08Denial);
+        assertNotEquals(ContinuityVerdict.PASS, c08DenialRes.verdict());
+        assertEquals(ContinuityVerdict.NEEDS_LIVE_REVIEW, c08DenialRes.verdict());
+        assertTrue(c08DenialRes.redactedReason().contains("direct_goal_recall_not_demonstrated_in_reply"));
     }
 
     @Test
@@ -561,6 +724,122 @@ class W3ContinuityAcceptanceTest {
             fail("W3 continuity strict gate failed for " + failures.size() + "/" + results.size()
                     + " scenarios:\n - " + String.join("\n - ", failures));
         }
+    }
+
+    private ContinuityReplayRecord runRealScenario(Path dir, ScenarioInput input) throws Exception {
+        try (W3ContinuityProductionHarness harness = new W3ContinuityProductionHarness(dir)) {
+            return harness.runScenario(input);
+        }
+    }
+
+    private static ScenarioInput mutateScenarioTurn(
+            ScenarioInput input, int turnIndex, Consumer<JsonObject> turnMutator) {
+        JsonObject root = ProtocolConstants.GSON.toJsonTree(input).getAsJsonObject();
+        JsonArray turns = root.getAsJsonArray("turns");
+        for (JsonElement el : turns) {
+            JsonObject obj = el.getAsJsonObject();
+            if (obj.get("turn_index").getAsInt() == turnIndex) {
+                turnMutator.accept(obj);
+            }
+        }
+        return ProtocolConstants.GSON.fromJson(root, ScenarioInput.class);
+    }
+
+    private static ContinuityReplayRecord mutateReplayContexts(
+            ContinuityReplayRecord replay,
+            Consumer<JsonObject> firstCtxMutator,
+            Consumer<JsonObject> finalCtxMutator,
+            String overrideFinalReply,
+            boolean forceInWorldProgressVerified) {
+        List<TurnReplayTrace> updatedTurns = new ArrayList<>(replay.turns().size());
+        TurnReplayTrace origFinal = replay.finalTurn();
+        TurnReplayTrace updatedFinal = origFinal;
+        for (int i = 0; i < replay.turns().size(); i++) {
+            TurnReplayTrace t = replay.turns().get(i);
+            boolean isFirst = i == 0;
+            boolean isFinal = t == origFinal || i == replay.turns().size() - 1;
+            String newCtx = t.userContextJson();
+            if (isFirst && firstCtxMutator != null) {
+                newCtx = mutateJsonString(newCtx, firstCtxMutator);
+            }
+            if (isFinal && finalCtxMutator != null) {
+                newCtx = mutateJsonString(newCtx, finalCtxMutator);
+            }
+            String newReply = (isFinal && overrideFinalReply != null) ? overrideFinalReply : t.replyDialogue();
+            TurnReplayTrace replaced = copyTraceWithContextAndReply(t, newCtx, newReply);
+            updatedTurns.add(replaced);
+            if (isFinal) {
+                updatedFinal = replaced;
+            }
+        }
+        return new ContinuityReplayRecord(
+                replay.scenarioId(),
+                replay.gitSha(),
+                replay.runtimeRestarted(),
+                replay.fillerTurnsExecuted(),
+                replay.simulatedDaysElapsed(),
+                replay.usedClockCommandOnly(),
+                updatedTurns,
+                updatedFinal,
+                forceInWorldProgressVerified || replay.inWorldProgressVerified(),
+                replay.worldObservationReloadSupported(),
+                replay.observedInWorldDaysElapsed());
+    }
+
+    private static String mutateJsonString(String rawJson, Consumer<JsonObject> mutator) {
+        JsonObject obj = (rawJson == null || rawJson.isBlank())
+                ? new JsonObject()
+                : JsonParser.parseString(rawJson).getAsJsonObject();
+        mutator.accept(obj);
+        return ProtocolConstants.GSON.toJson(obj);
+    }
+
+    private static void injectSingleMemory(
+            JsonObject ctx, String summary, String note, String attribution) {
+        JsonArray arr = ctx.has("recalled_memories") && ctx.get("recalled_memories").isJsonArray()
+                ? ctx.getAsJsonArray("recalled_memories")
+                : new JsonArray();
+        JsonObject mem = new JsonObject();
+        mem.addProperty("summary", summary);
+        if (note != null) {
+            mem.addProperty("note", note);
+        }
+        if (attribution != null) {
+            mem.addProperty("attribution", attribution);
+        }
+        arr.add(mem);
+        ctx.add("recalled_memories", arr);
+    }
+
+    private static TurnReplayTrace copyTraceWithContextAndReply(
+            TurnReplayTrace t, String newUserContextJson, String newReplyDialogue) {
+        return new TurnReplayTrace(
+                t.turnIndex(),
+                t.saveId(),
+                t.playerUuid(),
+                t.companionId(),
+                t.companionMode(),
+                t.simulatedDayOffset(),
+                t.clockCommandOnly(),
+                t.restartedBeforeTurn(),
+                t.totalPriorTurnsInSession(),
+                t.outgoingHttpBody(),
+                t.systemPrompt(),
+                newUserContextJson,
+                newReplyDialogue,
+                t.actionAppliedVerified(),
+                t.appliedWorldActions(),
+                t.diskFilesJsonSnapshots(),
+                t.runtimeErrorCode(),
+                t.userContextJsonValid(),
+                t.handledLocallyWithoutCloud(),
+                t.persistedGoalIdObserved(),
+                t.activeAcceptedGoalTitlesObserved(),
+                t.inWorldProgressSignalObserved(),
+                t.worldObservationReloadSupported(),
+                t.planningIntentObserved(),
+                t.planningGoalActionObserved(),
+                t.resolvedLocalGoalTitlesObserved());
     }
 
     private List<CaseEvaluationResult> runFullCatalogAndCollectResults(String rootTag) throws Exception {

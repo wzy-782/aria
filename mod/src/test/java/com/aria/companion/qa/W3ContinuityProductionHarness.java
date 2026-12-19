@@ -38,6 +38,7 @@ import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PersistedGoalRecord;
 import com.aria.companion.protocol.PlanningQueryBudget;
 import com.aria.companion.protocol.PlanningToolExecutorPort;
+import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeOutputSpec;
@@ -277,7 +278,6 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
         boolean usedClockCommandOnly = false;
         int priorTurnsInSession = 0;
         boolean fillersExecuted = false;
-        Map<String, List<Double>> inWorldSignalsByKey = new LinkedHashMap<>();
 
         SessionContext currentSession = null;
         TurnSpec lastSetupTurn = specs.isEmpty() ? null : specs.get(0);
@@ -320,6 +320,11 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                                 !restartedAfterJointObs,
                                 snapshotMemoryDir());
                         traces.add(errTrace);
+                        double errComputedDays = computeScopedElapsedInWorldDays(traces, errTrace);
+                        double errObservedDays =
+                                (Double.isFinite(errComputedDays) && errComputedDays >= 0.0d)
+                                        ? errComputedDays
+                                        : -1.0d;
                         return new ContinuityReplayRecord(
                                 input.scenarioId(),
                                 GIT_SHA,
@@ -330,7 +335,8 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                                 traces,
                                 errTrace,
                                 false,
-                                !restartedAfterJointObs);
+                                !restartedAfterJointObs,
+                                errObservedDays);
                     }
                 }
                 fillersExecuted = true;
@@ -386,7 +392,6 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                     !restartedAfterJointObs,
                     snapshotMemoryDir());
             traces.add(trace);
-            recordInWorldNumericSignals(trace.userContextJson(), inWorldSignalsByKey);
             priorTurnsInSession++;
             lastSetupTurn = spec;
 
@@ -410,10 +415,13 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
             }
         }
 
+        TurnReplayTrace finalTrace = traces.isEmpty() ? null : traces.get(traces.size() - 1);
+        double computedDays = computeScopedElapsedInWorldDays(traces, finalTrace);
+        double observedInWorldDaysElapsed =
+                (Double.isFinite(computedDays) && computedDays >= 0.0d) ? computedDays : -1.0d;
         boolean inWorldProgressVerified = maxDayOffset > 0
                 && !usedClockCommandOnly
-                && hasAdvancingInWorldSignal(inWorldSignalsByKey);
-        TurnReplayTrace finalTrace = traces.isEmpty() ? null : traces.get(traces.size() - 1);
+                && computedDays >= 1.0d;
         return new ContinuityReplayRecord(
                 input.scenarioId(),
                 GIT_SHA,
@@ -424,7 +432,8 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                 traces,
                 finalTrace,
                 inWorldProgressVerified,
-                !restartedAfterJointObs);
+                !restartedAfterJointObs,
+                observedInWorldDaysElapsed);
     }
 
     /**
@@ -919,12 +928,19 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                 && outcome.reply() != null
                 && JavaTurnRuntime.LOCAL_PLANNING_MODE_TAG.equals(outcome.reply().mode);
         boolean userContextJsonValid = handledLocallyWithoutCloud || outcome.lastUserContextJsonValid();
+        PlanningTurnBundle pr = outcome.reply() != null ? outcome.reply().planningResult : null;
         String persistedGoalIdObserved = "";
-        if (outcome.reply() != null
-                && outcome.reply().planningResult != null
-                && outcome.reply().planningResult.persistedGoalId() != null) {
-            persistedGoalIdObserved = outcome.reply().planningResult.persistedGoalId().trim();
+        if (pr != null && pr.persistedGoalId() != null) {
+            persistedGoalIdObserved = pr.persistedGoalId().trim();
         }
+        String planningIntentObserved = (pr != null && pr.planningIntent() != null) ? pr.planningIntent() : "";
+        String planningGoalActionObserved = (pr != null && pr.goalAction() != null) ? pr.goalAction().name() : "";
+        List<String> resolvedLocalGoalTitlesObserved = (pr != null && pr.activeGoals() != null)
+                ? pr.activeGoals().stream()
+                        .map(PersistedGoalRecord::title)
+                        .filter(title -> title != null && !title.isBlank())
+                        .toList()
+                : List.of();
         List<String> activeAcceptedGoalTitlesObserved = List.of();
         if (currentSession != null && memoryStore != null) {
             activeAcceptedGoalTitlesObserved = memoryStore.loadSnapshot(currentSession).activeAcceptedGoals().stream()
@@ -956,9 +972,22 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                 persistedGoalIdObserved,
                 activeAcceptedGoalTitlesObserved,
                 inWorldProgressSignalObserved,
-                worldObservationReloadSupported);
+                worldObservationReloadSupported,
+                planningIntentObserved,
+                planningGoalActionObserved,
+                resolvedLocalGoalTitlesObserved);
     }
 
+    static final double TICKS_PER_MINECRAFT_DAY = 24_000.0d;
+    private static final String ELAPSED_IN_WORLD_DAYS_KEY = "in_world_days_elapsed";
+    private static final Set<String> DAY_UNIT_IN_WORLD_KEYS = Set.of(
+            "in_world_day",
+            "world_day",
+            "game_day");
+    private static final Set<String> TICK_UNIT_IN_WORLD_KEYS = Set.of(
+            "world_time_ticks",
+            "game_time",
+            "day_time");
     private static final Set<String> IN_WORLD_DAY_OR_TIME_KEYS = Set.of(
             "in_world_day",
             "world_day",
@@ -967,6 +996,31 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
             "in_world_days_elapsed",
             "day_time",
             "game_time");
+    private static final Set<String> EXCLUDED_IN_WORLD_SIGNAL_KEYS = Set.of(
+            "player_message",
+            "proposed_routes",
+            "note");
+
+    private static double computeScopedElapsedInWorldDays(
+            List<TurnReplayTrace> traces, TurnReplayTrace finalTrace) {
+        if (traces == null || traces.isEmpty() || finalTrace == null) {
+            return 0.0d;
+        }
+        Map<String, List<Double>> scopedSignals = new LinkedHashMap<>();
+        String targetSaveId = finalTrace.saveId();
+        String targetPlayerUuid = finalTrace.playerUuid();
+        for (TurnReplayTrace trace : traces) {
+            if (trace == null) {
+                continue;
+            }
+            if (!Objects.equals(targetSaveId, trace.saveId())
+                    || !Objects.equals(targetPlayerUuid, trace.playerUuid())) {
+                continue;
+            }
+            recordInWorldNumericSignals(trace.userContextJson(), scopedSignals);
+        }
+        return computeOrderedElapsedInWorldDays(scopedSignals);
+    }
 
     private static boolean hasInWorldProgressSignal(String userContextJson) {
         if (userContextJson == null || userContextJson.isBlank()) {
@@ -1000,7 +1054,9 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
         if (element.isJsonObject()) {
             for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
                 String key = entry.getKey();
-                if ("player_message".equals(key)) {
+                if (key == null
+                        || EXCLUDED_IN_WORLD_SIGNAL_KEYS.contains(key)
+                        || key.endsWith("_ms")) {
                     continue;
                 }
                 JsonElement val = entry.getValue();
@@ -1008,8 +1064,11 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                         && val != null
                         && val.isJsonPrimitive()
                         && val.getAsJsonPrimitive().isNumber()) {
-                    outByKey.computeIfAbsent(key, ignored -> new ArrayList<>())
-                            .add(val.getAsDouble());
+                    double numericValue = val.getAsDouble();
+                    if (Double.isFinite(numericValue)) {
+                        outByKey.computeIfAbsent(key, ignored -> new ArrayList<>())
+                                .add(numericValue);
+                    }
                 } else {
                     collectInWorldSignalsRecursive(val, outByKey);
                 }
@@ -1021,30 +1080,50 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
         }
     }
 
-    private static boolean hasAdvancingInWorldSignal(Map<String, List<Double>> signalsByKey) {
+    static double computeOrderedElapsedInWorldDays(Map<String, List<Double>> signalsByKey) {
         if (signalsByKey == null || signalsByKey.isEmpty()) {
-            return false;
+            return 0.0d;
         }
-        List<Double> elapsed = signalsByKey.get("in_world_days_elapsed");
-        if (elapsed != null && elapsed.stream().anyMatch(v -> v > 0.0d)) {
-            return true;
-        }
+        double maxElapsedDays = 0.0d;
         for (Map.Entry<String, List<Double>> entry : signalsByKey.entrySet()) {
+            String key = entry.getKey();
             List<Double> vals = entry.getValue();
-            if (vals == null || vals.size() < 2) {
+            if (key == null || vals == null || vals.isEmpty()) {
                 continue;
             }
-            double min = Double.POSITIVE_INFINITY;
-            double max = Double.NEGATIVE_INFINITY;
-            for (double v : vals) {
-                min = Math.min(min, v);
-                max = Math.max(max, v);
+            boolean isElapsedKey = ELAPSED_IN_WORLD_DAYS_KEY.equals(key);
+            boolean isDayKey = DAY_UNIT_IN_WORLD_KEYS.contains(key);
+            boolean isTickKey = TICK_UNIT_IN_WORLD_KEYS.contains(key);
+            if (!isElapsedKey && !isDayKey && !isTickKey) {
+                continue;
             }
-            if (max > min) {
-                return true;
+            for (int i = 0; i < vals.size(); i++) {
+                Double current = vals.get(i);
+                if (current == null || !Double.isFinite(current)) {
+                    return Double.NEGATIVE_INFINITY;
+                }
+                if (isElapsedKey && current < 0.0d) {
+                    return Double.NEGATIVE_INFINITY;
+                }
+                if (i > 0 && current < vals.get(i - 1)) {
+                    return Double.NEGATIVE_INFINITY;
+                }
+            }
+            if (isElapsedKey) {
+                maxElapsedDays = Math.max(maxElapsedDays, vals.get(vals.size() - 1));
+            } else if (isDayKey && vals.size() >= 2) {
+                double elapsed = vals.get(vals.size() - 1) - vals.get(0);
+                maxElapsedDays = Math.max(maxElapsedDays, elapsed);
+            } else if (isTickKey && vals.size() >= 2) {
+                double elapsed = (vals.get(vals.size() - 1) - vals.get(0)) / TICKS_PER_MINECRAFT_DAY;
+                maxElapsedDays = Math.max(maxElapsedDays, elapsed);
             }
         }
-        return false;
+        return maxElapsedDays;
+    }
+
+    static boolean hasAdvancingInWorldSignal(Map<String, List<Double>> signalsByKey) {
+        return computeOrderedElapsedInWorldDays(signalsByKey) >= 1.0d;
     }
 
     private void handleChatCompletions(HttpExchange exchange) throws IOException {
