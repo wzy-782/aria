@@ -1,8 +1,10 @@
 package com.aria.companion.game;
 
+import com.aria.companion.client.render.AriaHumanoidCompanionModel;
 import com.aria.companion.client.render.AriaModelLayers;
 import com.aria.companion.client.render.CompanionAppearanceId;
 import com.aria.companion.client.render.CompanionAppearanceResolver;
+import com.aria.companion.client.render.CompanionClientPoseState;
 import com.aria.companion.client.render.EmberCompanionModel;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.gui.Font;
@@ -63,7 +65,7 @@ public final class AriaCompanionClientRenderer
     public AriaCompanionClientRenderer(EntityRendererProvider.Context context) {
         this(
                 context,
-                new PlayerModel<>(context.bakeLayer(ModelLayers.PLAYER_SLIM), true),
+                new AriaHumanoidCompanionModel(context.bakeLayer(ModelLayers.PLAYER_SLIM)),
                 new EmberCompanionModel(context.bakeLayer(AriaModelLayers.EMBER_LAYER)));
     }
 
@@ -107,6 +109,14 @@ public final class AriaCompanionClientRenderer
     public static void clearClientOverheadBubble() {
         clientBubbleText = "";
         clientBubbleExpiresAtMs = 0L;
+    }
+
+    public static void setClientThinking(boolean thinking) {
+        CompanionClientPoseState.setClientThinking(thinking);
+    }
+
+    public static boolean isClientThinking() {
+        return CompanionClientPoseState.isClientThinking();
     }
 
     @Override

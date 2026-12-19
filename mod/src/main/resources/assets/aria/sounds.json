@@ -1,0 +1,74 @@
+{
+  "voice.aria.greet": {
+    "sounds": []
+  },
+  "voice.aria.curious": {
+    "sounds": []
+  },
+  "voice.aria.confirm": {
+    "sounds": []
+  },
+  "voice.aria.alert": {
+    "sounds": []
+  },
+  "voice.aria.worried": {
+    "sounds": []
+  },
+  "voice.aria.combat_start": {
+    "sounds": []
+  },
+  "voice.aria.combat_done": {
+    "sounds": []
+  },
+  "voice.aria.hurt": {
+    "sounds": []
+  },
+  "voice.ember.greet": {
+    "sounds": []
+  },
+  "voice.ember.curious": {
+    "sounds": []
+  },
+  "voice.ember.confirm": {
+    "sounds": []
+  },
+  "voice.ember.alert": {
+    "sounds": []
+  },
+  "voice.ember.worried": {
+    "sounds": []
+  },
+  "voice.ember.combat_start": {
+    "sounds": []
+  },
+  "voice.ember.combat_done": {
+    "sounds": []
+  },
+  "voice.ember.hurt": {
+    "sounds": []
+  },
+  "voice.lyra.greet": {
+    "sounds": []
+  },
+  "voice.lyra.curious": {
+    "sounds": []
+  },
+  "voice.lyra.confirm": {
+    "sounds": []
+  },
+  "voice.lyra.alert": {
+    "sounds": []
+  },
+  "voice.lyra.worried": {
+    "sounds": []
+  },
+  "voice.lyra.combat_start": {
+    "sounds": []
+  },
+  "voice.lyra.combat_done": {
+    "sounds": []
+  },
+  "voice.lyra.hurt": {
+    "sounds": []
+  }
+}
