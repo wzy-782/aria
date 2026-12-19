@@ -11,7 +11,8 @@ public record AmbientReactionResult(
         CompanionMood mood,
         CompanionGesture gesture,
         boolean lookAtTarget,
-        AriaProtocolModels.UsageStats usage) {
+        AriaProtocolModels.UsageStats usage,
+        boolean moodExplicit) {
 
     public static final String STATUS_OK = "ok";
     public static final String STATUS_SKIPPED_MUTED = "skipped_muted";
@@ -25,8 +26,20 @@ public record AmbientReactionResult(
     public AmbientReactionResult {
         status = normalizeStatus(status);
         systemNotice = ConversationHistoryEntry.sanitizeSingleLine(systemNotice, MAX_SYSTEM_NOTICE_CHARS);
-        mood = mood == null ? CompanionMood.CALM : mood;
+        boolean hasMood = mood != null;
+        mood = hasMood ? mood : CompanionMood.CALM;
         gesture = gesture == null ? CompanionGesture.NONE : gesture;
+        moodExplicit = hasMood && moodExplicit && STATUS_OK.equals(status) && !systemNotice.isEmpty();
+    }
+
+    public AmbientReactionResult(
+            String status,
+            String systemNotice,
+            CompanionMood mood,
+            CompanionGesture gesture,
+            boolean lookAtTarget,
+            AriaProtocolModels.UsageStats usage) {
+        this(status, systemNotice, mood, gesture, lookAtTarget, usage, mood != null);
     }
 
     public boolean isOk() {
@@ -39,15 +52,25 @@ public record AmbientReactionResult(
             CompanionGesture gesture,
             boolean lookAtTarget,
             AriaProtocolModels.UsageStats usage) {
-        return new AmbientReactionResult(STATUS_OK, systemNotice, mood, gesture, lookAtTarget, usage);
+        return ok(systemNotice, mood, gesture, lookAtTarget, usage, mood != null);
+    }
+
+    public static AmbientReactionResult ok(
+            String systemNotice,
+            CompanionMood mood,
+            CompanionGesture gesture,
+            boolean lookAtTarget,
+            AriaProtocolModels.UsageStats usage,
+            boolean moodExplicit) {
+        return new AmbientReactionResult(STATUS_OK, systemNotice, mood, gesture, lookAtTarget, usage, moodExplicit);
     }
 
     public static AmbientReactionResult skipped(String status) {
-        return new AmbientReactionResult(status, "", CompanionMood.CALM, CompanionGesture.NONE, false, null);
+        return new AmbientReactionResult(status, "", CompanionMood.CALM, CompanionGesture.NONE, false, null, false);
     }
 
     public static AmbientReactionResult error() {
-        return new AmbientReactionResult(STATUS_ERROR, "", CompanionMood.CALM, CompanionGesture.NONE, false, null);
+        return new AmbientReactionResult(STATUS_ERROR, "", CompanionMood.CALM, CompanionGesture.NONE, false, null, false);
     }
 
     private static String normalizeStatus(String raw) {

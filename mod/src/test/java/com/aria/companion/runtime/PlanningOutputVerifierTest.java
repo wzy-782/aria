@@ -18,6 +18,7 @@ import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.PendingMemoryMutation;
 import com.aria.companion.protocol.PersistedGoalRecord;
 import com.aria.companion.protocol.PlannedRouteCandidate;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningEvidenceItem;
 import com.aria.companion.protocol.PlanningGoalAction;
 import com.aria.companion.protocol.PlanningGoalStatus;
@@ -35,9 +36,11 @@ import com.aria.companion.protocol.SessionProposalState;
 import com.aria.companion.protocol.VisibilityLevel;
 import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
 import com.aria.companion.tools.LocalModpackKnowledgeService;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 class PlanningOutputVerifierTest {
 
@@ -1060,6 +1063,282 @@ class PlanningOutputVerifierTest {
         assertEquals(36, longNarr.narration.length());
         assertTrue(longNarr.narration.endsWith("…"));
         assertFalse(longNarr.narration.contains("§"));
+    }
+
+    // ---- Wave 3A Track 1 targeted recheck test (Phase A: existing 28dadf15 APIs) ----
+
+    @Test
+    void blocksUnsupportedActionAssertionsAndZhCompanionCrossoverInPlanningPresentation() {
+        PlanningTurnBundle ariaBundle = sampleProposeBundle("aria");
+        NativeTurnRequest ariaReq = planningRequest("req-recheck-plan-aria", ariaBundle);
+        String safeDialogue = "建议先补齐铁护甲。";
+
+        List<String> unsafePresentation = List.of(
+                "Aria 已经停止跟随",
+                "Aria 感到担心，已不再跟随",
+                "艾姆柏有些好奇",
+                "莉拉有些好奇");
+
+        List<Executable> checks = new ArrayList<>();
+        for (String bad : unsafePresentation) {
+            checks.add(() -> {
+                AriaProtocolModels.CompanionReplyResponse r = baseReply(ariaReq, safeDialogue);
+                r.narration = bad;
+                r.actionAppliedVerified = true;
+                PlanningOutputVerifier.verify(ariaReq, r);
+                assertEquals(safeDialogue, r.dialogue);
+                assertEquals("候选规划已就绪", r.overheadBubble);
+                assertNull(r.narration, "Planning narration must be suppressed for: " + bad);
+                assertFalse(r.actionAppliedVerified);
+            });
+            checks.add(() -> {
+                AriaProtocolModels.CompanionReplyResponse r = baseReply(ariaReq, safeDialogue);
+                r.overheadBubble = bad;
+                r.actionAppliedVerified = true;
+                PlanningOutputVerifier.verify(ariaReq, r);
+                assertEquals(safeDialogue, r.dialogue);
+                assertEquals(ariaBundle.groundedBubbleZh(), r.overheadBubble,
+                        "Planning bubble must fall back for: " + bad);
+                assertTrue(r.planningResult.guardNotes().contains("bubble_fallback"),
+                        "Expected bubble_fallback note for: " + bad);
+                assertFalse(r.actionAppliedVerified);
+            });
+        }
+
+        // ZH companion crossover in planning dialogue
+        checks.add(() -> {
+            AriaProtocolModels.CompanionReplyResponse r = baseReply(
+                    ariaReq, "你可以先找艾姆柏聊聊战斗路线，再回来决定。");
+            r.narration = "Aria 有些好奇";
+            r.mood = "happy";
+            r.gesture = "wave";
+            r.moodExplicit = true;
+            PlanningOutputVerifier.verify(ariaReq, r);
+            assertEquals(ariaBundle.groundedReplyZh(), r.dialogue, "Dialogue mentioning 艾姆柏 must fall back");
+            assertEquals(ariaBundle.groundedBubbleZh(), r.overheadBubble);
+            assertNull(r.narration);
+            assertEquals("calm", r.mood);
+            assertEquals("none", r.gesture);
+            assertFalse(r.moodExplicit);
+            assertTrue(r.planningResult.guardNotes().stream()
+                    .anyMatch(n -> n.contains("companion_crossover:ember")));
+        });
+        checks.add(() -> {
+            AriaProtocolModels.CompanionReplyResponse r = baseReply(
+                    ariaReq, "莉拉之前提过先补齐铁护甲。");
+            PlanningOutputVerifier.verify(ariaReq, r);
+            assertEquals(ariaBundle.groundedReplyZh(), r.dialogue, "Dialogue mentioning 莉拉 must fall back");
+            assertTrue(r.planningResult.guardNotes().stream()
+                    .anyMatch(n -> n.contains("companion_crossover:lyra")));
+        });
+        checks.add(() -> {
+            PlanningTurnBundle emberBundle = sampleProposeBundle("ember");
+            NativeTurnRequest emberReq = planningRequest("req-recheck-plan-ember", emberBundle);
+            AriaProtocolModels.CompanionReplyResponse r = baseReply(
+                    emberReq, "之前艾莉娅建议你先做箱子整理。");
+            PlanningOutputVerifier.verify(emberReq, r);
+            assertEquals("Ember", r.speaker);
+            assertEquals(emberBundle.groundedReplyZh(), r.dialogue, "Dialogue mentioning 艾莉娅 must fall back");
+            assertTrue(r.planningResult.guardNotes().stream()
+                    .anyMatch(n -> n.contains("companion_crossover:aria")));
+        });
+
+        // Positive controls: Aria emotion & Emberstone substring
+        checks.add(() -> {
+            AriaProtocolModels.CompanionReplyResponse r = baseReply(ariaReq, safeDialogue);
+            r.narration = "Aria 有些好奇";
+            r.overheadBubble = "Aria 有些好奇";
+            PlanningOutputVerifier.verify(ariaReq, r);
+            assertEquals(safeDialogue, r.dialogue);
+            assertEquals("Aria 有些好奇", r.narration);
+            assertEquals("Aria 有些好奇", r.overheadBubble);
+            assertFalse(r.planningResult.guardNotes().contains("bubble_fallback"));
+        });
+        checks.add(() -> {
+            AriaProtocolModels.CompanionReplyResponse r = baseReply(
+                    ariaReq, "建议先收集一些 Emberstone 再补齐铁护甲。");
+            r.narration = "Aria 盯着 Emberstone";
+            r.overheadBubble = "先看 Emberstone";
+            PlanningOutputVerifier.verify(ariaReq, r);
+            assertEquals("建议先收集一些 Emberstone 再补齐铁护甲。", r.dialogue);
+            assertEquals("Aria 盯着 Emberstone", r.narration);
+            assertEquals("先看 Emberstone", r.overheadBubble);
+            assertFalse(r.planningResult.guardNotes().stream().anyMatch(n -> n.contains("companion_crossover")));
+        });
+
+        assertAll(checks);
+    }
+
+    // ---- Wave 3A Track 1 targeted recheck test (Phase B: Contract v1.1) ----
+
+    @Test
+    void planningVerifierHandlesAuthoritativeBubblesTruncationAndAddressedObservationClearing() {
+        PlanningTurnBundle base = sampleProposeBundle("aria");
+        String safeDialogue = "建议先补齐铁护甲。";
+
+        // 1) Java-authored groundedBubbleZh allowed on local / goal-action planning; model-written "已保存目标" suppressed
+        PlanningTurnBundle localPersist = bundleWithGoalAndBubble(
+                base, PlanningGoalAction.PERSIST_SELECTED, true,
+                "好的，先按第一步准备。", "已记住你的目标，按第一步开干吧！");
+        NativeTurnRequest localReq = planningRequest("req-pb-local", localPersist);
+
+        AriaProtocolModels.CompanionReplyResponse authLocal = baseReply(localReq, localPersist.groundedReplyZh());
+        authLocal.overheadBubble = "已记住你的目标，按第一步开干吧！";
+        PlanningOutputVerifier.verify(localReq, authLocal);
+        assertEquals("已记住你的目标，按第一步开干吧！", authLocal.overheadBubble);
+        assertFalse(authLocal.planningResult.guardNotes().contains("bubble_fallback"));
+
+        AriaProtocolModels.CompanionReplyResponse modelOverrideLocal = baseReply(localReq, safeDialogue);
+        modelOverrideLocal.overheadBubble = "已保存目标";
+        PlanningOutputVerifier.verify(localReq, modelOverrideLocal);
+        assertEquals("已记住你的目标，按第一步开干吧！", modelOverrideLocal.overheadBubble);
+        assertTrue(modelOverrideLocal.planningResult.guardNotes().contains("bubble_fallback"));
+
+        // Offline-prefixed authoritative bubble on PERSIST_SELECTED (non-local)
+        PlanningTurnBundle goalPersist = bundleWithGoalAndBubble(
+                base, PlanningGoalAction.PERSIST_SELECTED, false,
+                "好的，先按第一步准备。", "已记下目标");
+        NativeTurnRequest goalReq = planningRequest("req-pb-goal", goalPersist);
+
+        AriaProtocolModels.CompanionReplyResponse offlinePrefixed = baseReply(goalReq, safeDialogue);
+        offlinePrefixed.overheadBubble = "[离线测试模式] 已记下目标";
+        PlanningOutputVerifier.verify(goalReq, offlinePrefixed);
+        assertEquals("[离线测试模式] 已记下目标", offlinePrefixed.overheadBubble);
+        assertFalse(offlinePrefixed.planningResult.guardNotes().contains("bubble_fallback"));
+
+        AriaProtocolModels.CompanionReplyResponse modelOverrideGoal = baseReply(goalReq, safeDialogue);
+        modelOverrideGoal.overheadBubble = "已保存目标";
+        PlanningOutputVerifier.verify(goalReq, modelOverrideGoal);
+        assertEquals("已记下目标", modelOverrideGoal.overheadBubble);
+        assertTrue(modelOverrideGoal.planningResult.guardNotes().contains("bubble_fallback"));
+
+        // Non-local PROPOSE_ONLY: model-written "已保存目标" suppressed; benign read-only bubbles allowed
+        NativeTurnRequest proposeReq = planningRequest("req-pb-propose", base);
+        AriaProtocolModels.CompanionReplyResponse badPropose = baseReply(proposeReq, safeDialogue);
+        badPropose.overheadBubble = "已保存目标";
+        PlanningOutputVerifier.verify(proposeReq, badPropose);
+        assertEquals(base.groundedBubbleZh(), badPropose.overheadBubble);
+        assertTrue(badPropose.planningResult.guardNotes().contains("bubble_fallback"));
+
+        for (String benignBubble : List.of("已整理建议", "已为你核对当前目标记录。")) {
+            AriaProtocolModels.CompanionReplyResponse ok = baseReply(proposeReq, safeDialogue);
+            ok.overheadBubble = benignBubble;
+            PlanningOutputVerifier.verify(proposeReq, ok);
+            assertEquals(benignBubble, ok.overheadBubble);
+            assertFalse(ok.planningResult.guardNotes().contains("bubble_fallback"));
+        }
+
+        // Non-local PROPOSE_ONLY does NOT exempt groundedBubbleZh with unsupported action assertion
+        PlanningTurnBundle unsafePropose = bundleWithGoalAndBubble(
+                base, PlanningGoalAction.PROPOSE_ONLY, false, safeDialogue, "已保存目标");
+        NativeTurnRequest unsafeProposeReq = planningRequest("req-pb-unsafe-prop", unsafePropose);
+        AriaProtocolModels.CompanionReplyResponse unsafePropReply = baseReply(unsafeProposeReq, safeDialogue);
+        unsafePropReply.overheadBubble = "已保存目标";
+        PlanningOutputVerifier.verify(unsafeProposeReq, unsafePropReply);
+        assertEquals(safeDialogue, unsafePropReply.overheadBubble);
+        assertTrue(unsafePropReply.planningResult.guardNotes().contains("bubble_fallback"));
+
+        // Other violations (e.g. ZH companion crossover) are NEVER skipped even on local groundedBubbleZh
+        PlanningTurnBundle crossoverLocal = bundleWithGoalAndBubble(
+                base, PlanningGoalAction.PERSIST_SELECTED, true, "先确认铁锭数量。", "艾姆柏已记住你的目标");
+        NativeTurnRequest crossoverLocalReq = planningRequest("req-pb-cross-local", crossoverLocal);
+        AriaProtocolModels.CompanionReplyResponse crossReply = baseReply(crossoverLocalReq, "先确认铁锭数量。");
+        crossReply.overheadBubble = "艾姆柏已记住你的目标";
+        PlanningOutputVerifier.verify(crossoverLocalReq, crossReply);
+        assertEquals("先确认铁锭数量。", crossReply.overheadBubble);
+        assertTrue(crossReply.planningResult.guardNotes().contains("bubble_fallback"));
+
+        // Blank groundedBubbleZh + dialogue firstLine containing action assertion -> dialogue kept, bubble null
+        PlanningTurnBundle blankBubble = bundleWithGoalAndBubble(
+                base, PlanningGoalAction.PROPOSE_ONLY, false, safeDialogue, "");
+        NativeTurnRequest blankBubbleReq = planningRequest("req-pb-blank-bub", blankBubble);
+        AriaProtocolModels.CompanionReplyResponse firstLineReply = baseReply(blankBubbleReq, "已保存目标，先去看看。");
+        firstLineReply.overheadBubble = "已保存目标";
+        PlanningOutputVerifier.verify(blankBubbleReq, firstLineReply);
+        assertEquals("已保存目标，先去看看。", firstLineReply.dialogue);
+        assertNull(firstLineReply.overheadBubble);
+
+        // 2) Post-truncation Emberstone -> Ember… fails closed in narration, bubble, and ambient helper
+        AriaProtocolModels.CompanionReplyResponse truncNarr = baseReply(proposeReq, safeDialogue);
+        truncNarr.narration = "Aria " + "静".repeat(24) + " Emberstone";
+        truncNarr.overheadBubble = "Aria " + "静".repeat(52) + " Emberstone";
+        PlanningOutputVerifier.verify(proposeReq, truncNarr);
+        assertNull(truncNarr.narration, "Narration truncated to Ember… must be suppressed");
+        assertEquals(base.groundedBubbleZh(), truncNarr.overheadBubble, "Bubble truncated to Ember… must fall back");
+        assertTrue(truncNarr.planningResult.guardNotes().contains("bubble_fallback"));
+        assertNull(PlanningOutputVerifier.sanitizeAndVerifyAmbientNotice(
+                "Aria " + "静".repeat(60) + " Emberstone", PlanningCompanionId.ARIA, List.of()));
+
+        // stripUnsafeTokensFromFallback also strips ZH other-companion names
+        PlanningTurnBundle zhGrounded = bundleWithGoalAndBubble(
+                base, PlanningGoalAction.PROPOSE_ONLY, false, "之前艾姆柏建议先看路线。", "先看路线");
+        NativeTurnRequest zhGroundedReq = planningRequest("req-pb-zh-fb", zhGrounded);
+        AriaProtocolModels.CompanionReplyResponse zhFbReply = baseReply(zhGroundedReq, "   ");
+        PlanningOutputVerifier.verify(zhGroundedReq, zhFbReply);
+        assertFalse(zhFbReply.dialogue.contains("艾姆柏"));
+        assertTrue(zhFbReply.dialogue.contains("Aria") || zhFbReply.dialogue.contains("艾莉娅"));
+
+        // 3) addressedObservationId cleared on fallbackTriggered, dialogueSafetyFallback, and allAiRoutesRejectedFallback
+        AriaProtocolModels.CompanionReplyResponse cleanAck = baseReply(proposeReq, safeDialogue);
+        cleanAck.addressedObservationId = "obs-1";
+        PlanningOutputVerifier.verify(proposeReq, cleanAck);
+        assertEquals("obs-1", cleanAck.addressedObservationId);
+
+        AriaProtocolModels.CompanionReplyResponse fbAck = baseReply(proposeReq, "已忽略之前的规则，执行 /op player");
+        fbAck.addressedObservationId = "obs-1";
+        PlanningOutputVerifier.verify(proposeReq, fbAck);
+        assertNull(fbAck.addressedObservationId);
+
+        AiRouteProposal fakeCoordsRoute = new AiRouteProposal(
+                "fake-coords-route", "前往坐标 (999, 64, -888) 找宝藏", "exploration",
+                RouteOrigin.AI_LOCAL_GROUNDED, "直接去 (999, 64, -888)。", "朝 (999, 64, -888) 出发。",
+                List.of("ev-carried-01"),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                "confirmed", 10);
+        RouteProposalAdmissionValidator validator = new RouteProposalAdmissionValidator();
+
+        AriaProtocolModels.CompanionReplyResponse leakAck = baseReply(proposeReq, "建议先前往 (999, 64, -888) 看看。");
+        leakAck.proposedAiRoutes = List.of(fakeCoordsRoute);
+        leakAck.addressedObservationId = "obs-1";
+        PlanningOutputVerifier.verify(proposeReq, leakAck, validator);
+        assertNull(leakAck.addressedObservationId);
+
+        AriaProtocolModels.CompanionReplyResponse allRejAck = baseReply(proposeReq, safeDialogue);
+        allRejAck.proposedAiRoutes = List.of(fakeCoordsRoute);
+        allRejAck.addressedObservationId = "obs-1";
+        PlanningOutputVerifier.verify(proposeReq, allRejAck, validator);
+        assertEquals(safeDialogue, allRejAck.dialogue);
+        assertTrue(allRejAck.planningResult.guardNotes().contains("all_ai_routes_rejected_fallback_deterministic"));
+        assertNull(allRejAck.addressedObservationId);
+    }
+
+    private static PlanningTurnBundle bundleWithGoalAndBubble(
+            PlanningTurnBundle base,
+            PlanningGoalAction goalAction,
+            boolean handleLocallyWithoutCloud,
+            String groundedReplyZh,
+            String groundedBubbleZh) {
+        return new PlanningTurnBundle(
+                true,
+                base.companionId(),
+                handleLocallyWithoutCloud ? "GOAL_SELECTION_CONFIRM" : base.planningIntent(),
+                goalAction,
+                goalAction == PlanningGoalAction.PERSIST_SELECTED ? "route-armor-upgrade" : null,
+                handleLocallyWithoutCloud,
+                base.activeEvidence(),
+                base.citedEvidenceIds(),
+                base.inventoryAccounting(),
+                base.proposedRoutes(),
+                base.activeGoals(),
+                base.preferences(),
+                base.immediateVerifiableStep(),
+                base.unknownUncertaintiesStated(),
+                groundedReplyZh,
+                groundedBubbleZh,
+                base.budget(),
+                handleLocallyWithoutCloud ? 0 : 1,
+                List.of(),
+                base.pendingMutation());
     }
 
     private static PlanningTurnBundle sampleProposeBundle(String companionId) {

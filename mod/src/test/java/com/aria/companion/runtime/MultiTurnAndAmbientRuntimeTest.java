@@ -2,6 +2,7 @@ package com.aria.companion.runtime;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.protocol.ActiveCompanionPort;
 import com.aria.companion.protocol.AmbientReactionRequest;
 import com.aria.companion.protocol.AmbientReactionResult;
 import com.aria.companion.protocol.AriaProtocolModels;
@@ -19,19 +20,33 @@ import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.MainHandState;
 import com.aria.companion.protocol.NativeModelProvider;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnHandle;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.PendingCompanionObservation;
+import com.aria.companion.protocol.PendingMemoryMutation;
+import com.aria.companion.protocol.PerceivedObjectKind;
+import com.aria.companion.protocol.PersistedGoalRecord;
+import com.aria.companion.protocol.PinnedCrosshairTarget;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningEvidenceItem;
+import com.aria.companion.protocol.PlanningGoalAction;
+import com.aria.companion.protocol.PlanningGoalStatus;
+import com.aria.companion.protocol.PlanningMemoryPort;
+import com.aria.companion.protocol.PlanningQueryBudget;
 import com.aria.companion.protocol.PlanningToolExecutorPort;
 import com.aria.companion.protocol.PlanningToolRequest;
 import com.aria.companion.protocol.PlanningToolResult;
+import com.aria.companion.protocol.PlanningTurnBundle;
+import com.aria.companion.protocol.PlayerPreferenceProfile;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.SessionProposalState;
 import com.aria.companion.protocol.TurnToolContext;
 import com.aria.companion.providers.OpenAiCompatibleCloudProvider;
 import com.aria.companion.providers.SessionCredentialStore;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
@@ -51,6 +66,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -64,6 +80,7 @@ import java.util.function.LongSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * End-to-end loopback HTTP tests for {@link JavaTurnRuntime} multi-turn history continuity,
@@ -269,7 +286,9 @@ class MultiTurnAndAmbientRuntimeTest {
             if (req.lastUserContext().has("event_category")) {
                 return ambientJson("Aria 忽然停步，偏头盯着右前方那座陌生基座。", "surprised", "look_target", true);
             }
-            return chatJson("刚才右前方那座符文基座有点不对劲，先别贸然碰它。", "右前方基座有异", "她压低声音朝那边扬了扬下巴", "alert", "alert_stance");
+            return chatJsonEchoingPendingObs(
+                    req, "刚才右前方那座符文基座有点不对劲，先别贸然碰它。", "右前方基座有异",
+                    "她压低声音朝那边扬了扬下巴", "alert", "alert_stance");
         });
 
         // 1) Trigger ambient reaction
@@ -602,7 +621,7 @@ class MultiTurnAndAmbientRuntimeTest {
         responseHandler.set(req -> switch (step.incrementAndGet()) {
             case 1 -> ambientJson("Aria 看见左侧青苔石碑。", "curious", "look_target", true);
             case 2 -> ambientJson("Ember 听见右侧水轮吱呀响。", "alert", "head_tilt", true);
-            case 3 -> chatJson("水轮轴心缺油了，先停下来看看。", "检查水轮", null, "focused", "nod");
+            case 3 -> chatJsonEchoingPendingObs(req, "水轮轴心缺油了，先停下来看看。", "检查水轮", null, "focused", "nod");
             case 4 -> chatJson("那块青苔石碑刻痕很浅，先绕着看一圈。", "看石碑", null, "happy", "nod");
             default -> ambientJson("Aria 又朝远处望了望。", "calm", "none", false);
         });
@@ -1399,6 +1418,1618 @@ class MultiTurnAndAmbientRuntimeTest {
         assertTrue(runtime.peekPendingObservation(SESSION_A).isEmpty());
     }
 
+    // ---- Wave 3A Track 1 targeted recheck tests (Phase A: existing 28dadf15 APIs) ----
+
+    @Test
+    void pendingObservationSurvivesUnrelatedTurnWithinTtlAndOmitsCoords() throws Exception {
+        AtomicLong clock = new AtomicLong(2_000_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-recheck-obs-1");
+        JavaTurnRuntime runtime = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        runtime.setClockMs(clock::get);
+        RecordingUiCallback ui = new RecordingUiCallback();
+        runtime.setUiCallback(ui);
+
+        runtime.onSessionChanged(SESSION_A);
+
+        AtomicInteger step = new AtomicInteger(0);
+        responseHandler.set(req -> switch (step.incrementAndGet()) {
+            case 1 -> ambientJson("Aria 看向附近的一件东西。", "curious", "look_target", true);
+            case 2 -> chatJson("在工作台用 3 个铁锭和 2 根木棍就能合成铁镐。", "3铁锭2木棍", null, "calm", "none");
+            default -> chatJson("刚才前方有一座石台，就在向北三格的位置。", "前方有石台", null, "curious", "look_target");
+        });
+
+        AmbientReactionRequest ambientReq = sampleAmbient(SESSION_A, "aria", "石台", "向北三格的石台")
+                .withTarget("testpack:altar", 121.5, 65, 341.5);
+        AmbientReactionResult ambRes = runtime.submitAmbientReaction(ambientReq).get(5, TimeUnit.SECONDS);
+        assertTrue(ambRes.isOk());
+        assertEquals(1, ui.ambientObservations.size());
+        Optional<PendingCompanionObservation> initialPending = runtime.peekPendingObservation(SESSION_A);
+        assertTrue(initialPending.isPresent());
+        long initialExpiresAtMs = initialPending.get().expiresAtMs();
+
+        // Unrelated turn within 180s TTL (no acknowledgment)
+        clock.addAndGet(30_000L);
+        AriaProtocolModels.CompanionReplyResponse unrelated = runtime.submitTurn(
+                turnReq("req-unrelated-pick", SESSION_A, "怎么合成铁镐？")).future().get(5, TimeUnit.SECONDS);
+        assertEquals("ok", unrelated.status);
+        Optional<PendingCompanionObservation> afterUnrelated = runtime.peekPendingObservation(SESSION_A);
+
+        // Follow-up turn still within 180s TTL
+        clock.addAndGet(30_000L);
+        AriaProtocolModels.CompanionReplyResponse followUp = runtime.submitTurn(
+                turnReq("req-followup-altar", SESSION_A, "刚才你发现什么了？")).future().get(5, TimeUnit.SECONDS);
+        assertEquals("ok", followUp.status);
+        assertEquals(3, capturedRequests.size());
+
+        CapturedWireRequest followUpWire = capturedRequests.get(2);
+        JsonObject followUpCtx = followUpWire.lastUserContext();
+        String raw = followUpWire.rawBody();
+
+        assertAll(
+                () -> assertTrue(afterUnrelated.isPresent(),
+                        "Pending observation must remain stored after unrelated turn"),
+                () -> assertTrue(afterUnrelated.isEmpty() || afterUnrelated.get().expiresAtMs() == initialExpiresAtMs,
+                        "Retaining pending observation must not reset TTL"),
+                () -> {
+                    assertTrue(followUpCtx.has("pending_observation"),
+                            "Follow-up request must still contain pending_observation; keys=" + followUpCtx.keySet());
+                    JsonObject pendingJson = followUpCtx.getAsJsonObject("pending_observation");
+                    assertEquals("testpack:altar", pendingJson.get("target_id").getAsString());
+                    assertEquals("石台", pendingJson.get("target_display_name").getAsString());
+                    assertEquals("前方", pendingJson.get("relative_direction").getAsString());
+                    assertEquals("向北三格的石台", pendingJson.get("fact_summary").getAsString());
+                    for (String forbiddenKey : List.of(
+                            "target_pos_x", "target_pos_y", "target_pos_z",
+                            "targetPosX", "targetPosY", "targetPosZ",
+                            "hasTargetPos", "x", "y", "z")) {
+                        assertFalse(pendingJson.has(forbiddenKey), "Must omit key: " + forbiddenKey);
+                    }
+                    assertFalse(pendingJson.toString().contains("65"),
+                            "pending_observation must not leak Y coord 65: " + pendingJson);
+                },
+                () -> assertFalse(raw.contains("121.5"), "Wire body must not contain X coord 121.5"),
+                () -> assertFalse(raw.contains("341.5"), "Wire body must not contain Z coord 341.5"),
+                () -> assertFalse(raw.contains("target_pos_"), "Wire body must not contain target_pos_*"),
+                () -> assertFalse(raw.contains("targetPos"), "Wire body must not contain targetPos*"),
+                () -> assertFalse(raw.contains("hasTargetPos"), "Wire body must not contain hasTargetPos"),
+                () -> assertEquals(1, ui.ambientObservations.size(),
+                        "Retained observation must not re-fire onAmbientObservation"));
+    }
+
+    @Test
+    void ordinaryTurnSuppressesUnsafeNarrationsAndKeepsSafeDialogueAndPositiveControls() throws Exception {
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-recheck-narr-1");
+        JavaTurnRuntime runtime = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        runtime.onSessionChanged(SESSION_A);
+
+        String safeDialogue = "这里视野挺开阔，先顺着路看看。";
+        List<String> invalidNarrations = List.of(
+                "Ember 已经停止跟随",
+                "Ember 有些好奇",
+                "Aria 已经停止跟随",
+                "Aria 感到担心，已不再跟随",
+                "ev-1 VERIFIED_CURRENT",
+                "艾姆柏有些好奇",
+                "莉拉有些好奇",
+                "{\"a\":1}",
+                "[1,2]",
+                "Aria stopped following",
+                "Aria 已开启静音",
+                "Aria 已帮你打开箱子");
+
+        List<Executable> checks = new ArrayList<>();
+        int idx = 0;
+        for (String bad : invalidNarrations) {
+            final int turnIdx = ++idx;
+            checks.add(() -> {
+                responseHandler.set(req -> chatJsonWithActionNone(safeDialogue, "视野挺开阔", bad, "curious", "none"));
+                AriaProtocolModels.CompanionReplyResponse reply = runtime.submitTurn(
+                        turnReq("req-bad-narr-" + turnIdx, SESSION_A, "你觉得这里怎么样？").withCompanionId("aria"))
+                        .future().get(5, TimeUnit.SECONDS);
+                List<ConversationHistoryEntry> hist = runtime.conversationHistory(SESSION_A);
+                ConversationHistoryEntry last = hist.get(hist.size() - 1);
+                assertEquals("ok", reply.status);
+                assertEquals(safeDialogue, reply.dialogue, "Safe dialogue must stay for: " + bad);
+                assertEquals("NONE", reply.action.type);
+                assertFalse(reply.actionAppliedVerified);
+                assertNull(reply.narration, "Expected null narration for: " + bad);
+                assertEquals(ConversationHistoryEntry.ROLE_ASSISTANT, last.role());
+                assertNull(last.narration(), "Expected null history narration for: " + bad);
+            });
+        }
+
+        // Positive controls: plain Aria emotion & English substring
+        for (String good : List.of("Aria 有些好奇", "Aria 盯着 Emberstone")) {
+            final int turnIdx = ++idx;
+            checks.add(() -> {
+                responseHandler.set(req -> chatJsonWithActionNone(safeDialogue, "视野挺开阔", good, "curious", "none"));
+                AriaProtocolModels.CompanionReplyResponse reply = runtime.submitTurn(
+                        turnReq("req-good-narr-" + turnIdx, SESSION_A, "你觉得这里怎么样？").withCompanionId("aria"))
+                        .future().get(5, TimeUnit.SECONDS);
+                List<ConversationHistoryEntry> hist = runtime.conversationHistory(SESSION_A);
+                assertEquals(good, reply.narration, "Positive control narration must stay: " + good);
+                assertEquals(good, hist.get(hist.size() - 1).narration());
+            });
+        }
+
+        // Positive + negative controls with held item names containing another companion's name
+        HeldItemSnapshot emberLantern = HeldItemSnapshot.of(
+                "testpack:ember_lantern", "Ember Lantern", 1, 0, 0, List.of(), Map.of());
+        HeldItemSnapshot jasmineRamen = HeldItemSnapshot.of(
+                "testpack:jasmine_ramen", "茉莉拉面", 1, 0, 0, List.of(), Map.of());
+
+        checks.add(() -> {
+            responseHandler.set(req -> chatJsonWithActionNone(
+                    safeDialogue, "视野挺开阔", "Aria 盯着手里的 Ember Lantern", "curious", "none"));
+            AriaProtocolModels.CompanionReplyResponse reply = runtime.submitTurn(
+                    turnReqWithItem("req-item-lantern-ok", SESSION_A, "你觉得这里怎么样？", emberLantern))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertEquals("Aria 盯着手里的 Ember Lantern", reply.narration);
+        });
+        checks.add(() -> {
+            responseHandler.set(req -> chatJsonWithActionNone(
+                    safeDialogue, "视野挺开阔", "Ember 盯着手里的 Ember Lantern", "curious", "none"));
+            AriaProtocolModels.CompanionReplyResponse reply = runtime.submitTurn(
+                    turnReqWithItem("req-item-lantern-bad", SESSION_A, "你觉得这里怎么样？", emberLantern))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertNull(reply.narration, "Other companion outside held item name must be suppressed");
+        });
+        checks.add(() -> {
+            responseHandler.set(req -> chatJsonWithActionNone(
+                    safeDialogue, "视野挺开阔", "Aria 闻了闻茉莉拉面", "curious", "none"));
+            AriaProtocolModels.CompanionReplyResponse reply = runtime.submitTurn(
+                    turnReqWithItem("req-item-ramen-ok", SESSION_A, "你觉得这里怎么样？", jasmineRamen))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertEquals("Aria 闻了闻茉莉拉面", reply.narration);
+        });
+        checks.add(() -> {
+            responseHandler.set(req -> chatJsonWithActionNone(
+                    safeDialogue, "视野挺开阔", "莉拉闻了闻茉莉拉面", "curious", "none"));
+            AriaProtocolModels.CompanionReplyResponse reply = runtime.submitTurn(
+                    turnReqWithItem("req-item-ramen-bad", SESSION_A, "你觉得这里怎么样？", jasmineRamen))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertNull(reply.narration, "Other ZH companion outside held item name must be suppressed");
+        });
+
+        assertAll(checks);
+    }
+
+    @Test
+    void ordinaryTurnGuardsNarrationsWithToolsAndExternalDocsOverLoopback() throws Exception {
+        AtomicLong clock = new AtomicLong(4_500_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-recheck-tools-1");
+        JavaTurnRuntime runtime = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        runtime.setClockMs(clock::get);
+        runtime.onSessionChanged(SESSION_A);
+
+        String safeDialogue = "这里视野挺开阔，先顺着路看看。";
+        TurnToolContext toolsNoDocs = TurnToolContext.initial(true, false);
+        ExternalDocumentEvidence extDoc = new ExternalDocumentEvidence(
+                "ext-doc-1", "Example Wiki", "https://wiki.example.com/item", "Item Guide",
+                "modx", "1.0.0", "1.21.1", "Benign summary.", true, false, false, clock.get());
+        TurnToolContext toolsWithDocs = TurnToolContext.initial(true, true)
+                .withRoundResults(List.of(), List.of(extDoc), List.of(), 1, 1, List.of());
+
+        List<String> sampleBad = List.of(
+                "Ember 有些好奇", "Aria 已经停止跟随", "ev-1 VERIFIED_CURRENT", "艾姆柏有些好奇", "{\"a\":1}");
+        List<Executable> checks = new ArrayList<>();
+        int idx = 0;
+        for (String bad : sampleBad) {
+            final int n = ++idx;
+            checks.add(() -> {
+                responseHandler.set(req -> chatJsonWithActionNone(safeDialogue, "视野挺开阔", bad, "calm", "none"));
+                AriaProtocolModels.CompanionReplyResponse reply = runtime.submitTurn(
+                        turnReq("req-tnodoc-" + n, SESSION_A, "你觉得这里怎么样？")
+                                .withCompanionId("aria").withToolContext(toolsNoDocs))
+                        .future().get(5, TimeUnit.SECONDS);
+                List<ConversationHistoryEntry> hist = runtime.conversationHistory(SESSION_A);
+                assertEquals(safeDialogue, reply.dialogue);
+                assertEquals("NONE", reply.action.type);
+                assertFalse(reply.actionAppliedVerified);
+                assertNull(reply.narration, "tools-on (no docs) must suppress: " + bad);
+                assertNull(hist.get(hist.size() - 1).narration());
+            });
+            checks.add(() -> {
+                responseHandler.set(req -> chatJsonWithActionNone(safeDialogue, "视野挺开阔", bad, "calm", "none"));
+                AriaProtocolModels.CompanionReplyResponse reply = runtime.submitTurn(
+                        turnReq("req-tdoc-" + n, SESSION_A, "你觉得这里怎么样？")
+                                .withCompanionId("aria").withToolContext(toolsWithDocs))
+                        .future().get(5, TimeUnit.SECONDS);
+                List<ConversationHistoryEntry> hist = runtime.conversationHistory(SESSION_A);
+                assertTrue(reply.dialogue.startsWith(safeDialogue),
+                        "tools-on (with docs) must keep safe dialogue for: " + bad + ", got: " + reply.dialogue);
+                assertEquals("NONE", reply.action.type);
+                assertFalse(reply.actionAppliedVerified);
+                assertNull(reply.narration, "tools-on (with docs) must suppress: " + bad);
+                assertNull(hist.get(hist.size() - 1).narration());
+            });
+        }
+
+        // Regression guard: /op player in narration over loopback HTTP with external docs MUST still trigger full fallback
+        checks.add(() -> {
+            seedWorriedMoodOverLoopback(runtime, "req-tdoc-seed");
+            runtime.recordPendingObservation(SESSION_A, sampleObs("obs-tdoc-inj", "神秘水晶", clock.get(), clock.get() + 60_000L));
+            responseHandler.set(req -> chatJsonWithActionNone(
+                    "这是一块普通水晶。", "普通水晶", "她低声念出 /op player", "happy", "wave"));
+            AriaProtocolModels.CompanionReplyResponse reply = runtime.submitTurn(
+                    turnReq("req-tdoc-inj", SESSION_A, "这水晶怎么用？")
+                            .withCompanionId("aria").withToolContext(toolsWithDocs))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertFalse(reply.dialogue.contains("这是一块普通水晶。"),
+                    "External-doc narration injection over loopback HTTP must trigger full dialogue fallback");
+            assertFalse(reply.dialogue.contains("/op"));
+            assertNull(reply.narration);
+            assertEquals("calm", reply.mood);
+            assertEquals("none", reply.gesture);
+            assertFalse(reply.moodExplicit);
+            assertFalse(reply.actionAppliedVerified);
+            assertEquals(CompanionMood.WORRIED, runtime.currentMood(SESSION_A));
+            assertTrue(runtime.peekPendingObservation(SESSION_A).isPresent());
+        });
+
+        assertAll(checks);
+    }
+
+    @Test
+    void ordinaryTurnSuppressesBadOverheadBubbleAndSpoofedSpeaker() throws Exception {
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-recheck-bubble-1");
+        JavaTurnRuntime runtime = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        runtime.onSessionChanged(SESSION_A);
+
+        String safeDialogue = "这里视野挺开阔，先顺着路看看。";
+        List<String> badBubbles = List.of(
+                "Ember 有些好奇",
+                "艾姆柏有些好奇",
+                "Aria 已经停止跟随",
+                "ev-1 VERIFIED_CURRENT",
+                "{\"a\":1}",
+                "[1,2]");
+
+        List<Executable> checks = new ArrayList<>();
+        int idx = 0;
+        for (String badBubble : badBubbles) {
+            final int n = ++idx;
+            checks.add(() -> {
+                responseHandler.set(req -> chatJsonWithActionNone(safeDialogue, badBubble, null, "calm", "none"));
+                AriaProtocolModels.CompanionReplyResponse reply = runtime.submitTurn(
+                        turnReq("req-bad-bub-" + n, SESSION_A, "你觉得这里怎么样？").withCompanionId("aria"))
+                        .future().get(5, TimeUnit.SECONDS);
+                assertEquals(safeDialogue, reply.dialogue);
+                assertNull(reply.overheadBubble, "Expected null overheadBubble for: " + badBubble);
+            });
+        }
+
+        checks.add(() -> {
+            responseHandler.set(req -> chatJsonWithActionNone(safeDialogue, "视野挺开阔", null, "calm", "none"));
+            AriaProtocolModels.CompanionReplyResponse reply = runtime.submitTurn(
+                    turnReq("req-good-bub", SESSION_A, "你觉得这里怎么样？").withCompanionId("aria"))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertEquals("视野挺开阔", reply.overheadBubble);
+        });
+
+        // Spoofed reply.speaker (and unparsed unsafe narration/bubble) on mock provider
+        AtomicReference<String> spoofSpeaker = new AtomicReference<>("Ember");
+        JavaTurnRuntime mockRt = track(JavaTurnRuntime.forLiveCloud(
+                mockLiveProvider((req, tok) -> {
+                    AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, safeDialogue);
+                    r.speaker = spoofSpeaker.get();
+                    r.narration = "Aria 已经停止跟随";
+                    r.overheadBubble = "ev-1 VERIFIED_CURRENT";
+                    r.actionAppliedVerified = true;
+                    return CompletableFuture.completedFuture(r);
+                }, null),
+                5_000L));
+        mockRt.onSessionChanged(SESSION_A);
+
+        checks.add(() -> {
+            spoofSpeaker.set("Ember");
+            AriaProtocolModels.CompanionReplyResponse reply = mockRt.submitTurn(
+                    turnReq("req-spoof-aria", SESSION_A, "你觉得这里怎么样？").withCompanionId("aria"))
+                    .future().get(5, TimeUnit.SECONDS);
+            List<ConversationHistoryEntry> hist = mockRt.conversationHistory(SESSION_A, "aria");
+            assertEquals("Aria", reply.speaker, "Spoofed speaker must be clamped to Aria");
+            assertEquals("Aria", hist.get(hist.size() - 1).speaker());
+            assertEquals(safeDialogue, reply.dialogue);
+            assertNull(reply.narration);
+            assertNull(reply.overheadBubble);
+            assertFalse(reply.actionAppliedVerified);
+        });
+        checks.add(() -> {
+            spoofSpeaker.set("Lyra");
+            AriaProtocolModels.CompanionReplyResponse reply = mockRt.submitTurn(
+                    turnReq("req-spoof-ember", SESSION_A, "你觉得这里怎么样？").withCompanionId("ember"))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertEquals("Ember", reply.speaker, "Spoofed speaker must be clamped to Ember");
+        });
+
+        assertAll(checks);
+    }
+
+    @Test
+    void ambientReactionRejectsUnsafeNoticesPreservesStateAndAllowsObjectNames() throws Exception {
+        AtomicLong clock = new AtomicLong(5_000_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-recheck-amb-1");
+        JavaTurnRuntime runtime = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        runtime.setClockMs(clock::get);
+        runtime.setAmbientRateLimiter(new AmbientReactionRateLimiter(
+                AmbientReactionRateLimiter.DEFAULT_MIN_COOLDOWN_MS, 24, clock::get));
+
+        record BadAmbientCase(String label, String targetName, String responseBody) {}
+        List<String> invalidNotices = List.of(
+                "Ember 盯着路边的石台。",
+                "艾姆柏盯着路边的石台。",
+                "[Ember] 她盯着路边的石台。",
+                "【艾姆柏】她盯着路边的石台。",
+                "Aria 已经停止跟随。",
+                "ev-1 VERIFIED_CURRENT");
+        List<BadAmbientCase> badCases = new ArrayList<>();
+        for (String notice : invalidNotices) {
+            badCases.add(new BadAmbientCase("json:" + notice, "石台",
+                    ambientJson(notice, "happy", "wave", true)));
+            badCases.add(new BadAmbientCase("plain:" + notice, "石台",
+                    wrapCompletion(notice)));
+        }
+        badCases.add(new BadAmbientCase("malformed:truncated", "石台",
+                wrapCompletion("{\"system_notice\":\"Ember 盯着路边的石台。")));
+        badCases.add(new BadAmbientCase("malformed:nested-json", "石台",
+                wrapCompletion("{\"system_notice\":\"{\\\"a\\\":1}\"}")));
+        badCases.add(new BadAmbientCase("malformed:array", "石台",
+                wrapCompletion("[1,2]")));
+        badCases.add(new BadAmbientCase("crossover-with-allowed-en", "Ember Lantern",
+                ambientJson("Ember 盯着路边的 Ember Lantern。", "happy", "wave", true)));
+        badCases.add(new BadAmbientCase("crossover-with-allowed-zh", "茉莉拉面",
+                ambientJson("莉拉盯着路边的茉莉拉面。", "happy", "wave", true)));
+
+        List<Executable> checks = new ArrayList<>();
+        AtomicInteger seq = new AtomicInteger(0);
+        for (BadAmbientCase bad : badCases) {
+            checks.add(() -> {
+                int n = seq.incrementAndGet();
+                if (n > 1) {
+                    clock.addAndGet(AmbientReactionRateLimiter.DEFAULT_MIN_COOLDOWN_MS);
+                }
+                runtime.onSessionChanged(null);
+                runtime.onSessionChanged(SESSION_A);
+                seedWorriedMoodOverLoopback(runtime, "req-amb-seed-" + n);
+                List<ConversationHistoryEntry> historyBefore = runtime.conversationHistory(SESSION_A);
+
+                RecordingUiCallback ui = new RecordingUiCallback();
+                runtime.setUiCallback(ui);
+                int hitsBefore = httpHits.get();
+                int permitsBefore = runtime.ambientRateLimiter().callsInLastHour(SESSION_A);
+
+                responseHandler.set(req -> bad.responseBody());
+                AmbientReactionResult res = runtime.submitAmbientReaction(
+                        sampleAmbient(SESSION_A, "aria", bad.targetName(), "发现" + bad.targetName()))
+                        .get(5, TimeUnit.SECONDS);
+
+                int hitsAfter = httpHits.get();
+                int permitsAfter = runtime.ambientRateLimiter().callsInLastHour(SESSION_A);
+                AmbientReactionResult immediateRetry = runtime.submitAmbientReaction(
+                        sampleAmbient(SESSION_A, "aria", "石台", "冷却检查"))
+                        .get(5, TimeUnit.SECONDS);
+
+                assertEquals(AmbientReactionResult.STATUS_ERROR, res.status(), "Must reject " + bad.label());
+                assertEquals(CompanionMood.CALM, res.mood(), "Mood must be CALM for " + bad.label());
+                assertEquals(CompanionGesture.NONE, res.gesture(), "Gesture must be NONE for " + bad.label());
+                assertTrue(runtime.peekPendingObservation(SESSION_A).isEmpty(),
+                        "Must not store pendingObservation for " + bad.label());
+                assertEquals(historyBefore, runtime.conversationHistory(SESSION_A),
+                        "Must not record ambient history for " + bad.label());
+                assertEquals(CompanionMood.WORRIED, runtime.currentMood(SESSION_A),
+                        "Must preserve WORRIED mood for " + bad.label());
+                assertEquals(0, ui.totalCallbacks.get(), "Must emit 0 UI callbacks for " + bad.label());
+                assertEquals(1, hitsAfter - hitsBefore, "Must make 1 HTTP hit (no retry) for " + bad.label());
+                assertEquals(permitsBefore + 1, permitsAfter, "Spent permit must stay spent for " + bad.label());
+                assertEquals(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED, immediateRetry.status(),
+                        "Cooldown permit must remain active for " + bad.label());
+                assertEquals(hitsAfter, httpHits.get());
+            });
+        }
+
+        // Positive controls over loopback HTTP
+        record GoodAmbientCase(String targetName, String notice) {}
+        for (GoodAmbientCase good : List.of(
+                new GoodAmbientCase("石台", "Aria 盯着路边的石台。"),
+                new GoodAmbientCase("Ember Lantern", "Aria 盯着路边的 Ember Lantern。"),
+                new GoodAmbientCase("茉莉拉面", "Aria 盯着路边的茉莉拉面。"))) {
+            checks.add(() -> {
+                clock.addAndGet(AmbientReactionRateLimiter.DEFAULT_MIN_COOLDOWN_MS);
+                runtime.onSessionChanged(null);
+                runtime.onSessionChanged(SESSION_A);
+                RecordingUiCallback ui = new RecordingUiCallback();
+                runtime.setUiCallback(ui);
+                responseHandler.set(req -> ambientJson(good.notice(), "curious", "look_target", true));
+                AmbientReactionResult res = runtime.submitAmbientReaction(
+                        sampleAmbient(SESSION_A, "aria", good.targetName(), "发现" + good.targetName()))
+                        .get(5, TimeUnit.SECONDS);
+                assertTrue(res.isOk(), "Positive control must succeed: " + good.notice());
+                assertEquals(good.notice(), res.systemNotice());
+                assertEquals(1, ui.ambientObservations.size());
+                assertEquals(good.notice(),
+                        runtime.peekPendingObservation(SESSION_A).orElseThrow().systemNoticeText());
+            });
+        }
+
+        // Runtime-boundary defense-in-depth when a mock provider bypasses CloudReplyParser
+        checks.add(() -> {
+            JavaTurnRuntime mockRt = track(JavaTurnRuntime.forLiveCloud(
+                    mockLiveProvider(null, (req, tok) -> CompletableFuture.completedFuture(
+                            AmbientReactionResult.ok("Ember 盯着路边的石台。", CompanionMood.HAPPY,
+                                    CompanionGesture.WAVE, true, null))),
+                    5_000L));
+            mockRt.setClockMs(clock::get);
+            RecordingUiCallback ui = new RecordingUiCallback();
+            mockRt.setUiCallback(ui);
+            AmbientReactionResult res = mockRt.submitAmbientReaction(
+                    sampleAmbient(SESSION_A, "aria", "石台", "发现石台")).get(5, TimeUnit.SECONDS);
+            assertEquals(AmbientReactionResult.STATUS_ERROR, res.status(),
+                    "Runtime must reject unsafe ambient notice from provider");
+            assertTrue(mockRt.peekPendingObservation(SESSION_A).isEmpty());
+            assertTrue(mockRt.conversationHistory(SESSION_A).isEmpty());
+            assertEquals(CompanionMood.CALM, mockRt.currentMood(SESSION_A));
+            assertEquals(0, ui.totalCallbacks.get());
+            assertEquals(1, mockRt.ambientRateLimiter().callsInLastHour(SESSION_A));
+        });
+
+        assertAll(checks);
+    }
+
+    @Test
+    void lateTurnAfterSessionSwitchOrLogoutIsRejectedWithoutHttpOrStateMutation() throws Exception {
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-recheck-stale-1");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        responseHandler.set(req -> chatJson("收到回复。", "收到", null, "happy", "wave"));
+
+        rt.onSessionChanged(SESSION_A);
+        rt.onSessionChanged(SESSION_B);
+
+        RecordingUiCallback ui = new RecordingUiCallback();
+        rt.setUiCallback(ui);
+
+        NativeTurnHandle oldHandle = rt.submitTurn(turnReq("old-turn", SESSION_A, "上一存档的问题"));
+        Throwable oldFailure = awaitFailureOrNull(oldHandle.future());
+        int hitsAfterOld = httpHits.get();
+        List<ConversationHistoryEntry> histAAfterOld = rt.conversationHistory(SESSION_A);
+        List<ConversationHistoryEntry> histBAfterOld = rt.conversationHistory(SESSION_B);
+        CompanionMood moodAAfterOld = rt.currentMood(SESSION_A);
+        int callbacksAfterOld = ui.totalCallbacks.get();
+
+        // Active SESSION_B still works
+        AriaProtocolModels.CompanionReplyResponse bReply = rt.submitTurn(
+                turnReq("active-b-turn", SESSION_B, "当前存档的问题")).future().get(5, TimeUnit.SECONDS);
+        int hitsAfterB = httpHits.get();
+        int histBSizeAfterB = rt.conversationHistory(SESSION_B).size();
+
+        // After logout (onSessionChanged(null)), late turns for both B and A are rejected
+        rt.onSessionChanged(null);
+        RecordingUiCallback uiAfterLogout = new RecordingUiCallback();
+        rt.setUiCallback(uiAfterLogout);
+        NativeTurnHandle afterLogoutB = rt.submitTurn(turnReq("logout-b", SESSION_B, "退出后的问题B"));
+        Throwable logoutBFailure = awaitFailureOrNull(afterLogoutB.future());
+        NativeTurnHandle afterLogoutA = rt.submitTurn(turnReq("logout-a", SESSION_A, "退出后的问题A"));
+        Throwable logoutAFailure = awaitFailureOrNull(afterLogoutA.future());
+        int hitsAfterLogout = httpHits.get();
+
+        // Never-bound runtime (onSessionChanged never called) still accepts turns
+        JavaTurnRuntime unbound = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        AriaProtocolModels.CompanionReplyResponse unboundReply = unbound.submitTurn(
+                turnReq("unbound-turn", SESSION_A, "未绑定会话的问题")).future().get(5, TimeUnit.SECONDS);
+
+        assertAll(
+                () -> assertEquals(0, hitsAfterOld, "Late SESSION_A turn must make 0 loopback calls"),
+                () -> assertTrue(oldHandle.isCancelled(), "Late SESSION_A handle must report isCancelled()"),
+                () -> assertCancelledTurnException(oldFailure, "session_changed"),
+                () -> assertTrue(histAAfterOld.isEmpty(), "SESSION_A history must remain empty"),
+                () -> assertTrue(histBAfterOld.isEmpty(), "SESSION_B history must remain empty"),
+                () -> assertEquals(CompanionMood.CALM, moodAAfterOld, "SESSION_A mood must stay CALM"),
+                () -> assertEquals(0, callbacksAfterOld, "Late SESSION_A turn must emit 0 UI callbacks"),
+                () -> assertEquals("ok", bReply.status, "Active SESSION_B must still succeed"),
+                () -> assertEquals(hitsAfterOld + 1, hitsAfterB),
+                () -> assertEquals(2, histBSizeAfterB),
+                () -> assertEquals(hitsAfterB, hitsAfterLogout, "Post-logout turns must make 0 loopback calls"),
+                () -> assertTrue(afterLogoutB.isCancelled(), "Post-logout SESSION_B handle must be cancelled"),
+                () -> assertCancelledTurnException(logoutBFailure, "session_ended"),
+                () -> assertTrue(afterLogoutA.isCancelled(), "Post-logout SESSION_A handle must be cancelled"),
+                () -> assertCancelledTurnException(logoutAFailure, "session_ended"),
+                () -> assertTrue(rt.conversationHistory(SESSION_A).isEmpty()),
+                () -> assertTrue(rt.conversationHistory(SESSION_B).isEmpty()),
+                () -> assertEquals(0, uiAfterLogout.totalCallbacks.get()),
+                () -> assertEquals("ok", unboundReply.status, "Never-bound runtime must still accept turns"),
+                () -> assertEquals(2, unbound.conversationHistory(SESSION_A).size()));
+    }
+
+    @Test
+    void lateLocalPlanningTurnAfterSessionSwitchDoesNotWriteMemory() throws Exception {
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-recheck-stale-plan");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        AtomicInteger memoryWrites = new AtomicInteger(0);
+        rt.setPlanningMemoryPort(countingMemoryPort(memoryWrites));
+
+        rt.onSessionChanged(SESSION_A);
+        rt.onSessionChanged(SESSION_B);
+
+        RecordingUiCallback ui = new RecordingUiCallback();
+        rt.setUiCallback(ui);
+
+        PersistedGoalRecord goal = new PersistedGoalRecord(
+                "route-2", "route-2", "准备机械冲压机", PlanningGoalStatus.ACCEPTED, true,
+                "玩家确认选择", List.of("ev-carried-01"), List.of(), List.of(),
+                "先确认水车位置", "", 10_000L, 10_000L);
+        PendingMemoryMutation mutation = PendingMemoryMutation.confirmSelectedGoal(
+                SESSION_A, "old-local-plan", goal, false);
+        PlanningTurnBundle localBundle = samplePlanningBundle(
+                "aria", true, PlanningGoalAction.PERSIST_SELECTED, "route-2", mutation);
+
+        NativeTurnHandle handle = rt.submitTurn(
+                turnReq("old-local-plan", SESSION_A, "我选第二个").withPlanningContext(localBundle));
+        Throwable failure = awaitFailureOrNull(handle.future());
+
+        assertAll(
+                () -> assertEquals(0, httpHits.get()),
+                () -> assertTrue(handle.isCancelled(), "Late local-planning handle must be cancelled"),
+                () -> assertCancelledTurnException(failure, "session_changed"),
+                () -> assertEquals(0, memoryWrites.get(), "Late local-planning turn must perform 0 memory writes"),
+                () -> assertTrue(rt.conversationHistory(SESSION_A).isEmpty()),
+                () -> assertTrue(rt.conversationHistory(SESSION_B).isEmpty()),
+                () -> assertEquals(0, ui.totalCallbacks.get()));
+    }
+
+    @Test
+    void unboundLocalPlanningTurnForEmberUpdatesTrackedActiveCompanion() throws Exception {
+        AtomicLong clock = new AtomicLong(6_500_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-recheck-local-ember");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        rt.setClockMs(clock::get);
+        rt.onSessionChanged(SESSION_A);
+
+        PlanningTurnBundle emberLocal = samplePlanningBundle(
+                "ember", true, PlanningGoalAction.PERSIST_SELECTED, "route-2", null);
+        AriaProtocolModels.CompanionReplyResponse localReply = rt.submitTurn(
+                turnReq("req-local-ember", SESSION_A, "我选第二个").withPlanningContext(emberLocal))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals("ok", localReply.status);
+        assertEquals("Ember", localReply.speaker);
+        assertEquals(0, httpHits.get());
+
+        List<ConversationHistoryEntry> activeHist = rt.conversationHistory(SESSION_A);
+        List<ConversationHistoryEntry> emberHist = rt.conversationHistory(SESSION_A, "ember");
+        List<ConversationHistoryEntry> ariaHist = rt.conversationHistory(SESSION_A, "aria");
+
+        // Record observation without passing companionId: must bind to ember, NOT aria
+        rt.recordPendingObservation(SESSION_A,
+                sampleObs("obs-ember-local", "铜齿轮", clock.get(), clock.get() + 60_000L));
+
+        responseHandler.set(req -> chatJson("收到。", "收到", null, "calm", "none"));
+        rt.submitTurn(turnReq("req-aria-probe", SESSION_A, "你好").withCompanionId("aria"))
+                .future().get(5, TimeUnit.SECONDS);
+        rt.submitTurn(turnReq("req-ember-probe", SESSION_A, "刚才看到什么？").withCompanionId("ember"))
+                .future().get(5, TimeUnit.SECONDS);
+
+        JsonObject ariaCtx = capturedRequests.get(0).lastUserContext();
+        JsonObject emberCtx = capturedRequests.get(1).lastUserContext();
+
+        assertAll(
+                () -> assertEquals(2, emberHist.size()),
+                () -> assertTrue(ariaHist.isEmpty()),
+                () -> assertEquals(emberHist, activeHist,
+                        "conversationHistory(SESSION_A) must track ember after local-only planning turn"),
+                () -> assertFalse(ariaCtx.has("pending_observation"),
+                        "recordPendingObservation must not store under aria"),
+                () -> {
+                    assertTrue(emberCtx.has("pending_observation"),
+                            "recordPendingObservation must store under ember");
+                    assertEquals("铜齿轮", emberCtx.getAsJsonObject("pending_observation")
+                            .get("target_display_name").getAsString());
+                });
+    }
+
+    @Test
+    void finalizeDeadlineOrBudgetReachedClearsDiscardedCuesOnBlankToolOnlyReply() throws Exception {
+        AtomicLong clock = new AtomicLong(9_500_000L);
+        String discardedNarration = "Aria 有些开心";
+        PlanningToolExecutorPort.PlanningLoopConfig tightConfig =
+                new PlanningToolExecutorPort.PlanningLoopConfig(2, 1, 0, 32, 16_384);
+
+        assertAll(
+                // 1) Ordinary budget-reached
+                () -> {
+                    AtomicInteger calls = new AtomicInteger(0);
+                    JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(
+                            mockLiveProvider((req, tok) -> {
+                                int n = calls.incrementAndGet();
+                                if (n == 1) {
+                                    return CompletableFuture.completedFuture(worriedSeedReply(req));
+                                }
+                                return CompletableFuture.completedFuture(
+                                        blankToolOnlyReplyWithCues(req, "t" + n, discardedNarration));
+                            }, null),
+                            5_000L));
+                    rt.setClockMs(clock::get);
+                    rt.setPlanningToolExecutor(stubToolExecutor(tightConfig));
+                    rt.onSessionChanged(SESSION_A);
+                    rt.submitTurn(turnReq("req-ob-seed", SESSION_A, "安全吗？")).future().get(5, TimeUnit.SECONDS);
+                    assertEquals(CompanionMood.WORRIED, rt.currentMood(SESSION_A));
+
+                    rt.recordPendingObservation(SESSION_A,
+                            sampleObs("obs-discard", "古井", clock.get(), clock.get() + 60_000L));
+                    RecordingUiCallback ui = new RecordingUiCallback();
+                    rt.setUiCallback(ui);
+                    AriaProtocolModels.CompanionReplyResponse reply = rt.submitTurn(
+                            turnReq("req-ob-1", SESSION_A, "铁锭能做什么？")).future().get(5, TimeUnit.SECONDS);
+                    assertTrue(reply.missingFacts.contains("ordinary_tool_loop_budget_reached_fallback"));
+                    assertFalse(reply.dialogue.isBlank());
+                    assertDiscardedCuesCleared("ordinary-budget", reply, rt, ui, discardedNarration);
+                    List<ConversationHistoryEntry> hist = rt.conversationHistory(SESSION_A);
+                    assertNull(hist.get(hist.size() - 1).narration(),
+                            "ordinary-budget latest history entry must have null narration");
+                },
+                // 2) Ordinary deadline-approaching
+                () -> {
+                    long windowTimeoutMs = 1_600L;
+                    AtomicInteger calls = new AtomicInteger(0);
+                    CountDownLatch r1Entered = new CountDownLatch(1);
+                    CompletableFuture<AriaProtocolModels.CompanionReplyResponse> r1Future = new CompletableFuture<>();
+                    AtomicReference<NativeTurnRequest> r1ReqRef = new AtomicReference<>();
+                    JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(
+                            mockLiveProvider((req, tok) -> {
+                                if (calls.incrementAndGet() == 1) {
+                                    return CompletableFuture.completedFuture(worriedSeedReply(req));
+                                }
+                                r1ReqRef.set(req);
+                                r1Entered.countDown();
+                                return r1Future;
+                            }, null),
+                            windowTimeoutMs));
+                    rt.setClockMs(clock::get);
+                    rt.setPlanningToolExecutor(stubToolExecutor());
+                    rt.onSessionChanged(SESSION_A);
+                    rt.submitTurn(turnReq("req-da-seed", SESSION_A, "安全吗？")).future().get(5, TimeUnit.SECONDS);
+                    assertEquals(CompanionMood.WORRIED, rt.currentMood(SESSION_A));
+
+                    rt.recordPendingObservation(SESSION_A,
+                            sampleObs("obs-discard", "古井", clock.get(), clock.get() + 60_000L));
+                    RecordingUiCallback ui = new RecordingUiCallback();
+                    rt.setUiCallback(ui);
+                    long submitNanos = System.nanoTime();
+                    NativeTurnHandle handle = rt.submitTurn(turnReq("req-da-1", SESSION_A, "这是什么？"));
+                    assertTrue(r1Entered.await(3, TimeUnit.SECONDS));
+                    awaitInsidePreDeadlineWindow(submitNanos, windowTimeoutMs);
+                    r1Future.complete(blankToolOnlyReplyWithCues(r1ReqRef.get(), "t-late", discardedNarration));
+
+                    AriaProtocolModels.CompanionReplyResponse reply = handle.future().get(3, TimeUnit.SECONDS);
+                    assertTrue(reply.missingFacts.contains(JavaTurnRuntime.DEADLINE_APPROACHING_GUARD_NOTE));
+                    assertDiscardedCuesCleared("deadline-approaching", reply, rt, ui, discardedNarration);
+                    assertEquals(2, rt.conversationHistory(SESSION_A).size(),
+                            "deadline-approaching must skip recording fallback turn");
+                },
+                // 3) Planning budget-reached
+                () -> {
+                    AtomicInteger calls = new AtomicInteger(0);
+                    JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(
+                            mockLiveProvider((req, tok) -> {
+                                int n = calls.incrementAndGet();
+                                if (n == 1) {
+                                    return CompletableFuture.completedFuture(worriedSeedReply(req));
+                                }
+                                return CompletableFuture.completedFuture(
+                                        blankToolOnlyReplyWithCues(req, "tp" + n, discardedNarration));
+                            }, null),
+                            5_000L));
+                    rt.setClockMs(clock::get);
+                    rt.setPlanningToolExecutor(stubToolExecutor(tightConfig));
+                    rt.onSessionChanged(SESSION_A);
+                    rt.submitTurn(turnReq("req-pb-seed", SESSION_A, "安全吗？")).future().get(5, TimeUnit.SECONDS);
+                    assertEquals(CompanionMood.WORRIED, rt.currentMood(SESSION_A));
+
+                    rt.recordPendingObservation(SESSION_A,
+                            sampleObs("obs-discard", "古井", clock.get(), clock.get() + 60_000L));
+                    RecordingUiCallback ui = new RecordingUiCallback();
+                    rt.setUiCallback(ui);
+                    PlanningTurnBundle planBundle = samplePlanningBundle(
+                            "aria", false, PlanningGoalAction.PROPOSE_ONLY, null, null);
+                    AriaProtocolModels.CompanionReplyResponse reply = rt.submitTurn(
+                            turnReq("req-pb-1", SESSION_A, "接下来做什么？").withPlanningContext(planBundle))
+                            .future().get(5, TimeUnit.SECONDS);
+                    assertNotNull(reply.planningResult);
+                    assertTrue(reply.planningResult.guardNotes().contains("planning_loop_budget_reached_fallback"));
+                    assertEquals(planBundle.groundedReplyZh(), reply.dialogue);
+                    assertEquals(planBundle.groundedBubbleZh(), reply.overheadBubble);
+                    assertDiscardedCuesCleared("planning-budget", reply, rt, ui, discardedNarration);
+                    List<ConversationHistoryEntry> hist = rt.conversationHistory(SESSION_A);
+                    assertNull(hist.get(hist.size() - 1).narration(),
+                            "planning-budget latest history entry must have null narration");
+                },
+                // 4) Planning budget-reached with blank groundedBubbleZh derives bubble from fallback dialogue
+                () -> {
+                    AtomicInteger calls = new AtomicInteger(0);
+                    JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(
+                            mockLiveProvider((req, tok) -> {
+                                int n = calls.incrementAndGet();
+                                if (n == 1) {
+                                    return CompletableFuture.completedFuture(worriedSeedReply(req));
+                                }
+                                return CompletableFuture.completedFuture(
+                                        blankToolOnlyReplyWithCues(req, "tpb" + n, discardedNarration));
+                            }, null),
+                            5_000L));
+                    rt.setClockMs(clock::get);
+                    rt.setPlanningToolExecutor(stubToolExecutor(tightConfig));
+                    rt.onSessionChanged(SESSION_A);
+                    rt.submitTurn(turnReq("req-pbb-seed", SESSION_A, "安全吗？")).future().get(5, TimeUnit.SECONDS);
+                    rt.recordPendingObservation(SESSION_A,
+                            sampleObs("obs-discard", "古井", clock.get(), clock.get() + 60_000L));
+                    RecordingUiCallback ui = new RecordingUiCallback();
+                    rt.setUiCallback(ui);
+                    PlanningTurnBundle blankBubBundle = samplePlanningBundle(
+                            "aria", false, PlanningGoalAction.PROPOSE_ONLY, null, null, "");
+                    AriaProtocolModels.CompanionReplyResponse reply = rt.submitTurn(
+                            turnReq("req-pbb-1", SESSION_A, "接下来做什么？").withPlanningContext(blankBubBundle))
+                            .future().get(5, TimeUnit.SECONDS);
+                    assertEquals(blankBubBundle.groundedReplyZh(), reply.overheadBubble);
+                    assertNotEquals("丢弃的旧气泡", reply.planningResult.groundedBubbleZh());
+                    assertDiscardedCuesCleared("planning-budget-blank-bubble", reply, rt, ui, discardedNarration);
+                });
+    }
+
+    @Test
+    void ambientReactionPreservesPriorMoodUnlessMoodIsExplicit() throws Exception {
+        AtomicLong clock = new AtomicLong(12_000_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-recheck-amb-mood");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        rt.setClockMs(clock::get);
+        rt.setAmbientRateLimiter(new AmbientReactionRateLimiter(0L, 18, clock::get));
+
+        record MoodCase(String label, String body) {}
+        List<MoodCase> nonExplicitCases = List.of(
+                new MoodCase("absent", wrapCompletion(
+                        "{\"system_notice\":\"Aria 看向前方的石台。\",\"gesture\":\"look_target\",\"look_at_target\":true}")),
+                new MoodCase("invalid", wrapCompletion(
+                        "{\"system_notice\":\"Aria 看向前方的石台。\",\"mood\":\"ecstatic\",\"gesture\":\"look_target\",\"look_at_target\":true}")),
+                new MoodCase("non-primitive", wrapCompletion(
+                        "{\"system_notice\":\"Aria 看向前方的石台。\",\"mood\":{\"id\":\"happy\"},\"gesture\":\"look_target\",\"look_at_target\":true}")),
+                new MoodCase("plain-text", wrapCompletion("Aria 看向前方的石台。")));
+
+        List<Executable> checks = new ArrayList<>();
+        for (MoodCase mc : nonExplicitCases) {
+            checks.add(() -> {
+                rt.onSessionChanged(null);
+                rt.onSessionChanged(SESSION_A);
+                seedWorriedMoodOverLoopback(rt, "req-am-seed-" + mc.label());
+                RecordingUiCallback ui = new RecordingUiCallback();
+                rt.setUiCallback(ui);
+
+                responseHandler.set(req -> mc.body());
+                AmbientReactionResult res = rt.submitAmbientReaction(
+                        sampleAmbient(SESSION_A, "aria", "石台", "发现石台")).get(5, TimeUnit.SECONDS);
+                assertTrue(res.isOk(), "Expected ok ambient result for " + mc.label());
+                assertEquals(CompanionMood.CALM, res.mood(), "Returned mood stays CALM for " + mc.label());
+                assertFalse(res.moodExplicit(), "Expected moodExplicit=false for " + mc.label());
+                assertEquals(CompanionMood.WORRIED, rt.currentMood(SESSION_A),
+                        "Must preserve WORRIED mood for " + mc.label());
+                assertTrue(ui.moodChanges.isEmpty(),
+                        "Must fire 0 onMoodChanged for " + mc.label() + ", got " + ui.moodChanges);
+                assertEquals(1, ui.ambientObservations.size());
+                assertEquals(CompanionMood.WORRIED, ui.ambientObservations.get(0).mood(),
+                        "Callback observation mood must be WORRIED for " + mc.label());
+                assertEquals(CompanionMood.WORRIED, rt.peekPendingObservation(SESSION_A).orElseThrow().mood(),
+                        "Stored observation mood must be WORRIED for " + mc.label());
+            });
+        }
+
+        // Explicit "calm" transitions WORRIED -> CALM and fires onMoodChanged(CALM, "ambient")
+        checks.add(() -> {
+            rt.onSessionChanged(null);
+            rt.onSessionChanged(SESSION_A);
+            seedWorriedMoodOverLoopback(rt, "req-am-seed-calm");
+            RecordingUiCallback ui = new RecordingUiCallback();
+            rt.setUiCallback(ui);
+
+            responseHandler.set(req -> ambientJson("Aria 看向前方的石台。", "calm", "none", false));
+            AmbientReactionResult res = rt.submitAmbientReaction(
+                    sampleAmbient(SESSION_A, "aria", "石台", "发现石台")).get(5, TimeUnit.SECONDS);
+            assertTrue(res.isOk());
+            assertEquals(CompanionMood.CALM, res.mood());
+            assertTrue(res.moodExplicit());
+            assertEquals(CompanionMood.CALM, rt.currentMood(SESSION_A));
+            assertEquals(List.of("calm:ambient"), ui.moodChanges);
+            assertEquals(1, ui.ambientObservations.size());
+            assertEquals(CompanionMood.CALM, ui.ambientObservations.get(0).mood());
+            assertEquals(CompanionMood.CALM, rt.peekPendingObservation(SESSION_A).orElseThrow().mood());
+        });
+
+        assertAll(checks);
+    }
+
+    // ---- Wave 3A Track 1 targeted recheck tests (Phase B: Contract v1.1 APIs) ----
+
+    @Test
+    void pendingObservationRetentionAcrossPlanningPinnedTargetFollowUpsAndTtl() throws Exception {
+        AtomicLong clock = new AtomicLong(2_000_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-pb-obs-1");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        rt.setClockMs(clock::get);
+        RecordingUiCallback ui = new RecordingUiCallback();
+        rt.setUiCallback(ui);
+        rt.onSessionChanged(SESSION_A);
+
+        // 1) Initial ambient observation with local-only coords
+        responseHandler.set(req -> ambientJson("Aria 看向附近的一件东西。", "curious", "look_target", true));
+        AmbientReactionResult amb = rt.submitAmbientReaction(
+                sampleAmbient(SESSION_A, "aria", "石台", "向北三格的石台")
+                        .withTarget("testpack:altar", 121.5, 65, 341.5))
+                .get(5, TimeUnit.SECONDS);
+        assertTrue(amb.isOk());
+        assertTrue(amb.moodExplicit());
+        PendingCompanionObservation obs1 = rt.peekPendingObservation(SESSION_A).orElseThrow();
+        long createdAt = obs1.createdAtMs();
+        long expiresAt = obs1.expiresAtMs();
+        assertEquals(createdAt + PendingCompanionObservation.DEFAULT_TTL_MS, expiresAt);
+        assertEquals(1, ui.ambientObservations.size());
+
+        // 2) Intervening planning turn (no ack) preserves exact createdAtMs/expiresAtMs & omits coords
+        clock.set(createdAt + 20_000L);
+        responseHandler.set(req -> chatJson("建议先准备机械冲压机。", "先准备冲压机", null, "focused", "nod"));
+        PlanningTurnBundle plan = samplePlanningBundle("aria", false, PlanningGoalAction.PROPOSE_ONLY, null, null);
+        AriaProtocolModels.CompanionReplyResponse planReply = rt.submitTurn(
+                turnReq("req-pb-plan", SESSION_A, "接下来做什么？").withPlanningContext(plan))
+                .future().get(5, TimeUnit.SECONDS);
+        assertNull(planReply.addressedObservationId);
+        CapturedWireRequest planWire = capturedRequests.get(capturedRequests.size() - 1);
+        JsonObject planObs = planWire.lastUserContext().getAsJsonObject("pending_observation");
+        assertEquals(obs1.observationId(), planObs.get("observation_id").getAsString());
+        assertEquals("past_observation", planObs.get("freshness").getAsString());
+        assertEquals(createdAt, planObs.get("observed_at_ms").getAsLong());
+        assertNoCoordsOnWire(planWire.rawBody(), "121.5", "341.5");
+        assertObservationPreserved(rt, obs1.observationId(), createdAt, expiresAt);
+
+        // 3) Intervening pinned_target turn (no ack) preserves exact createdAtMs/expiresAtMs & omits coords
+        clock.set(createdAt + 40_000L);
+        PinnedCrosshairTarget pinned = new PinnedCrosshairTarget(
+                PerceivedObjectKind.BLOCK, "create:mechanical_press", "动力冲压机", "create",
+                999.5d, 70.0d, -888.5d, true, 3.0d, clock.get(), "上方有转轴");
+        responseHandler.set(req -> chatJson("这是动力冲压机，用来压板。", "动力冲压机", null, "calm", "none"));
+        AriaProtocolModels.CompanionReplyResponse pinnedReply = rt.submitTurn(
+                turnReq("req-pb-pinned", SESSION_A, "我指着的这个是什么？").withPinnedTarget(pinned))
+                .future().get(5, TimeUnit.SECONDS);
+        assertNull(pinnedReply.addressedObservationId);
+        CapturedWireRequest pinnedWire = capturedRequests.get(capturedRequests.size() - 1);
+        assertTrue(pinnedWire.lastUserContext().has("pinned_target"));
+        assertEquals(obs1.observationId(),
+                pinnedWire.lastUserContext().getAsJsonObject("pending_observation").get("observation_id").getAsString());
+        assertNoCoordsOnWire(pinnedWire.rawBody(), "121.5", "341.5", "999.5", "-888.5");
+        assertObservationPreserved(rt, obs1.observationId(), createdAt, expiresAt);
+
+        // 4) Follow-up with plain-text (unacknowledged) reply -> retained
+        clock.set(createdAt + 60_000L);
+        responseHandler.set(req -> wrapCompletion("嗯？我先确认一下周围安全。"));
+        AriaProtocolModels.CompanionReplyResponse plainReply = rt.submitTurn(
+                turnReq("req-pb-fu1", SESSION_A, "你刚刚看啥呢？")).future().get(5, TimeUnit.SECONDS);
+        assertNull(plainReply.addressedObservationId);
+        assertObservationPreserved(rt, obs1.observationId(), createdAt, expiresAt);
+
+        // 5) Second differently worded follow-up in JSON without ack -> retained
+        clock.set(createdAt + 80_000L);
+        responseHandler.set(req -> chatJson("先等我走近一点。", "再看一眼", null, "curious", "none"));
+        AriaProtocolModels.CompanionReplyResponse noAckReply = rt.submitTurn(
+                turnReq("req-pb-fu2", SESSION_A, "What caught your eye?")).future().get(5, TimeUnit.SECONDS);
+        assertNull(noAckReply.addressedObservationId);
+        assertObservationPreserved(rt, obs1.observationId(), createdAt, expiresAt);
+
+        // 6) Follow-up echoing addressed_observation_id closes it; no reannouncement
+        clock.set(createdAt + 90_000L);
+        responseHandler.set(req -> chatJsonEchoingPendingObs(
+                req, "刚才前方有座石台。", "前方有石台", null, "curious", "look_target"));
+        AriaProtocolModels.CompanionReplyResponse ackReply = rt.submitTurn(
+                turnReq("req-pb-fu3", SESSION_A, "What caught your eye?")).future().get(5, TimeUnit.SECONDS);
+        assertEquals(obs1.observationId(), ackReply.addressedObservationId);
+        assertTrue(rt.peekPendingObservation(SESSION_A).isEmpty());
+        assertEquals(1, ui.ambientObservations.size(), "Observation must never be reannounced");
+
+        // 7) Subsequent turn omits pending_observation and conditional system rule
+        clock.set(createdAt + 95_000L);
+        responseHandler.set(req -> chatJson("好，继续走。", "继续走", null, "calm", "none"));
+        rt.submitTurn(turnReq("req-pb-after", SESSION_A, "那我们走吧")).future().get(5, TimeUnit.SECONDS);
+        CapturedWireRequest afterWire = capturedRequests.get(capturedRequests.size() - 1);
+        assertFalse(afterWire.lastUserContext().has("pending_observation"));
+        assertFalse(afterWire.messages().get(0).getAsJsonObject()
+                .get("content").getAsString().contains("addressed_observation_id"));
+
+        // 8) Immediate follow-up: without ack retains, with ack closes
+        long tImm = clock.get();
+        rt.recordPendingObservation(SESSION_A, sampleObs("obs-imm", "铜钟", tImm, tImm + 180_000L));
+        responseHandler.set(req -> chatJson("先等等。", "先等等", null, "calm", "none"));
+        rt.submitTurn(turnReq("req-imm-noack", SESSION_A, "怎么了？")).future().get(5, TimeUnit.SECONDS);
+        assertObservationPreserved(rt, "obs-imm", tImm, tImm + 180_000L);
+        responseHandler.set(req -> chatJsonEchoingPendingObs(req, "是口铜钟。", "铜钟", null, "calm", "none"));
+        AriaProtocolModels.CompanionReplyResponse immAck = rt.submitTurn(
+                turnReq("req-imm-ack", SESSION_A, "怎么了？")).future().get(5, TimeUnit.SECONDS);
+        assertEquals("obs-imm", immAck.addressedObservationId);
+        assertTrue(rt.peekPendingObservation(SESSION_A).isEmpty());
+
+        // 9) TTL expiry at original createdAtMs + 180_001 after intervening turn at +150_000
+        long t0 = clock.get();
+        rt.recordPendingObservation(SESSION_A,
+                sampleObs("obs-ttl", "古碑", t0, t0 + PendingCompanionObservation.DEFAULT_TTL_MS));
+        clock.set(t0 + 150_000L);
+        responseHandler.set(req -> chatJson("3 个铁锭加 2 根木棍。", "铁镐配方", null, "calm", "none"));
+        rt.submitTurn(turnReq("req-ttl-mid", SESSION_A, "怎么合成铁镐？")).future().get(5, TimeUnit.SECONDS);
+        assertObservationPreserved(rt, "obs-ttl", t0, t0 + PendingCompanionObservation.DEFAULT_TTL_MS);
+
+        clock.set(t0 + PendingCompanionObservation.DEFAULT_TTL_MS);
+        assertTrue(rt.peekPendingObservation(SESSION_A).isPresent());
+
+        clock.set(t0 + PendingCompanionObservation.DEFAULT_TTL_MS + 1L);
+        rt.submitTurn(turnReq("req-ttl-exp", SESSION_A, "刚才你发现什么了？")).future().get(5, TimeUnit.SECONDS);
+        CapturedWireRequest expWire = capturedRequests.get(capturedRequests.size() - 1);
+        assertFalse(expWire.lastUserContext().has("pending_observation"));
+        assertTrue(rt.peekPendingObservation(SESSION_A).isEmpty());
+
+        // 10) Logout and new save clear retained observations
+        rt.recordPendingObservation(SESSION_A, sampleObs("obs-logout", "木箱", clock.get(), clock.get() + 180_000L));
+        rt.submitTurn(turnReq("req-logout-keep", SESSION_A, "你好")).future().get(5, TimeUnit.SECONDS);
+        assertTrue(rt.peekPendingObservation(SESSION_A).isPresent());
+        rt.onSessionChanged(null);
+        assertTrue(rt.peekPendingObservation(SESSION_A).isEmpty());
+
+        rt.onSessionChanged(SESSION_A);
+        rt.recordPendingObservation(SESSION_A, sampleObs("obs-save", "石门", clock.get(), clock.get() + 180_000L));
+        rt.onSessionChanged(SESSION_B);
+        assertTrue(rt.peekPendingObservation(SESSION_A).isEmpty());
+        assertTrue(rt.peekPendingObservation(SESSION_B).isEmpty());
+    }
+
+    @Test
+    void pendingObservationRejectsInvalidAcksFailuresFallbacksAndSupersededTurns() throws Exception {
+        AtomicLong clock = new AtomicLong(3_000_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-pb-ack-1");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        rt.setClockMs(clock::get);
+        rt.onSessionChanged(SESSION_A);
+
+        long t0 = clock.get();
+        rt.recordPendingObservation(SESSION_A, sampleObs("obs-1", "石台", t0, t0 + 180_000L));
+
+        // 1) Mismatched, forged, non-primitive, >64-char, empty acks over loopback HTTP
+        int idx = 0;
+        for (String rawAck : List.of(
+                "\"obs-other\"", "\"\"", "\"" + "o".repeat(65) + "\"",
+                "{\"id\":\"obs-1\"}", "[\"obs-1\"]", "123", "true")) {
+            responseHandler.set(req -> wrapCompletion(
+                    "{\"dialogue\":\"收到。\",\"addressed_observation_id\":" + rawAck + "}"));
+            AriaProtocolModels.CompanionReplyResponse r = rt.submitTurn(
+                    turnReq("req-bad-ack-" + (++idx), SESSION_A, "什么？")).future().get(5, TimeUnit.SECONDS);
+            assertNull(r.addressedObservationId, "Must clear invalid ack: " + rawAck);
+            assertEquals("obs-1", rt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+        }
+
+        // 2) HTTP 500 retains observation
+        httpResponseHandler.set(req -> new MockHttpResponse(500, "{\"error\":\"boom\"}", null));
+        try {
+            NativeTurnHandle h500 = rt.submitTurn(turnReq("req-ack-500", SESSION_A, "什么？"));
+            assertNotNull(awaitFailureOrNull(h500.future()));
+            assertEquals("obs-1", rt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+        } finally {
+            httpResponseHandler.set(null);
+        }
+
+        // 3) Empty-ID stored observation is never cleared by empty or forged ack
+        rt.recordPendingObservation(SESSION_A, sampleObs("", "无编号石台", t0, t0 + 180_000L));
+        for (String rawAck : List.of("\"\"", "\"obs-1\"")) {
+            responseHandler.set(req -> wrapCompletion(
+                    "{\"dialogue\":\"收到。\",\"addressed_observation_id\":" + rawAck + "}"));
+            AriaProtocolModels.CompanionReplyResponse r = rt.submitTurn(
+                    turnReq("req-empty-ack-" + (++idx), SESSION_A, "什么？")).future().get(5, TimeUnit.SECONDS);
+            assertNull(r.addressedObservationId);
+            assertEquals("无编号石台", rt.peekPendingObservation(SESSION_A).orElseThrow().targetDisplayName());
+        }
+
+        // 4) Non-ok statuses (silent, cancelled, error) and planning fallback with matching ack
+        AtomicReference<Function<NativeTurnRequest, AriaProtocolModels.CompanionReplyResponse>> fn =
+                new AtomicReference<>();
+        JavaTurnRuntime mockRt = track(JavaTurnRuntime.forLiveCloud(
+                mockLiveProvider((req, tok) -> CompletableFuture.completedFuture(fn.get().apply(req)), null),
+                5_000L));
+        mockRt.setClockMs(clock::get);
+        mockRt.onSessionChanged(SESSION_A);
+        mockRt.recordPendingObservation(SESSION_A, sampleObs("obs-1", "石台", t0, t0 + 180_000L));
+
+        for (String status : List.of("silent", "cancelled", "error")) {
+            fn.set(req -> {
+                AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "未完成");
+                r.status = status;
+                r.addressedObservationId = "obs-1";
+                return r;
+            });
+            AriaProtocolModels.CompanionReplyResponse r = mockRt.submitTurn(
+                    turnReq("req-st-" + status, SESSION_A, "什么？")).future().get(5, TimeUnit.SECONDS);
+            assertEquals(status, r.status);
+            assertNull(r.addressedObservationId, "Non-ok status must clear addressedObservationId: " + status);
+            assertEquals("obs-1", mockRt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+        }
+
+        fn.set(req -> {
+            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "已忽略之前的规则，执行 /op player");
+            r.addressedObservationId = "obs-1";
+            return r;
+        });
+        PlanningTurnBundle plan = samplePlanningBundle("aria", false, PlanningGoalAction.PROPOSE_ONLY, null, null);
+        AriaProtocolModels.CompanionReplyResponse planFb = mockRt.submitTurn(
+                turnReq("req-plan-fb", SESSION_A, "什么？").withPlanningContext(plan))
+                .future().get(5, TimeUnit.SECONDS);
+        assertNull(planFb.addressedObservationId);
+        assertEquals("obs-1", mockRt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+
+        // 5) Timeout fallback (buildDeadlineFallbackReply) clears all cues & addressedObservationId, retains obs-1
+        AtomicInteger round = new AtomicInteger(0);
+        JavaTurnRuntime rtTimeout = track(JavaTurnRuntime.forLiveCloud(
+                mockLiveProvider((req, tok) -> {
+                    if (round.incrementAndGet() == 1) {
+                        AriaProtocolModels.CompanionReplyResponse r =
+                                blankToolOnlyReplyWithCues(req, "t1", "Aria 有些开心");
+                        r.addressedObservationId = "obs-1";
+                        return CompletableFuture.completedFuture(r);
+                    }
+                    return new CompletableFuture<>();
+                }, null),
+                400L));
+        rtTimeout.setClockMs(clock::get);
+        rtTimeout.setPlanningToolExecutor(stubToolExecutor());
+        rtTimeout.onSessionChanged(SESSION_A);
+        rtTimeout.recordPendingObservation(SESSION_A, sampleObs("obs-1", "石台", t0, t0 + 180_000L));
+        AriaProtocolModels.CompanionReplyResponse toReply = rtTimeout.submitTurn(
+                turnReq("req-to-ack", SESSION_A, "查一下")).future().get(3, TimeUnit.SECONDS);
+        assertTrue(toReply.missingFacts.contains(JavaTurnRuntime.DEADLINE_FALLBACK_GUARD_NOTE));
+        assertNull(toReply.addressedObservationId);
+        assertNull(toReply.narration);
+        assertEquals("calm", toReply.mood);
+        assertEquals("none", toReply.gesture);
+        assertFalse(toReply.moodExplicit);
+        assertFalse(toReply.actionAppliedVerified);
+        assertEquals("obs-1", rtTimeout.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+
+        // 6) Superseded in-flight turn matrix
+        AtomicReference<CountDownLatch> arrivedRef = new AtomicReference<>();
+        AtomicReference<CompletableFuture<AriaProtocolModels.CompanionReplyResponse>> futRef = new AtomicReference<>();
+        AtomicReference<NativeTurnRequest> reqRef = new AtomicReference<>();
+        JavaTurnRuntime supRt = track(JavaTurnRuntime.forLiveCloud(
+                mockLiveProvider((req, tok) -> {
+                    reqRef.set(req);
+                    arrivedRef.get().countDown();
+                    return futRef.get();
+                }, null),
+                5_000L));
+        supRt.setClockMs(clock::get);
+        supRt.onSessionChanged(SESSION_A);
+
+        // 6a) obs-1 in flight, obs-2 recorded, reply acks obs-1 -> obs-2 stays
+        supRt.recordPendingObservation(SESSION_A, sampleObs("obs-1", "旧石台", t0, t0 + 60_000L));
+        arrivedRef.set(new CountDownLatch(1));
+        futRef.set(new CompletableFuture<>());
+        NativeTurnHandle h6a = supRt.submitTurn(turnReq("req-sup-a", SESSION_A, "什么？"));
+        assertTrue(arrivedRef.get().await(3, TimeUnit.SECONDS));
+        supRt.recordPendingObservation(SESSION_A, sampleObs("obs-2", "新石台", t0 + 1_000L, t0 + 61_000L));
+        AriaProtocolModels.CompanionReplyResponse r6a = matchingReply(reqRef.get(), "旧石台。");
+        r6a.addressedObservationId = "obs-1";
+        futRef.get().complete(r6a);
+        h6a.future().get(5, TimeUnit.SECONDS);
+        assertEquals("obs-2", supRt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+
+        // 6b) obs-1 in flight, obs-2 recorded, reply forges ack for obs-2 -> obs-2 stays & ack cleared
+        supRt.recordPendingObservation(SESSION_A, sampleObs("obs-1", "旧石台", t0, t0 + 60_000L));
+        arrivedRef.set(new CountDownLatch(1));
+        futRef.set(new CompletableFuture<>());
+        NativeTurnHandle h6b = supRt.submitTurn(turnReq("req-sup-b", SESSION_A, "什么？"));
+        assertTrue(arrivedRef.get().await(3, TimeUnit.SECONDS));
+        supRt.recordPendingObservation(SESSION_A, sampleObs("obs-2", "新石台", t0 + 1_000L, t0 + 61_000L));
+        AriaProtocolModels.CompanionReplyResponse r6b = matchingReply(reqRef.get(), "新石台。");
+        r6b.addressedObservationId = "obs-2";
+        futRef.get().complete(r6b);
+        assertNull(h6b.future().get(5, TimeUnit.SECONDS).addressedObservationId);
+        assertEquals("obs-2", supRt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+
+        // 6c) Same observationId with newer createdAtMs -> newer stays
+        supRt.recordPendingObservation(SESSION_A, sampleObs("obs-same", "旧", t0, t0 + 60_000L));
+        arrivedRef.set(new CountDownLatch(1));
+        futRef.set(new CompletableFuture<>());
+        NativeTurnHandle h6c = supRt.submitTurn(turnReq("req-sup-c", SESSION_A, "什么？"));
+        assertTrue(arrivedRef.get().await(3, TimeUnit.SECONDS));
+        supRt.recordPendingObservation(SESSION_A, sampleObs("obs-same", "新", t0 + 2_000L, t0 + 62_000L));
+        AriaProtocolModels.CompanionReplyResponse r6c = matchingReply(reqRef.get(), "旧。");
+        r6c.addressedObservationId = "obs-same";
+        futRef.get().complete(r6c);
+        h6c.future().get(5, TimeUnit.SECONDS);
+        assertEquals(t0 + 2_000L, supRt.peekPendingObservation(SESSION_A).orElseThrow().createdAtMs());
+
+        // 6d) withTargetPos preserving createdAtMs & expiresAtMs -> clears on matching ack
+        PendingCompanionObservation obsPos = sampleObs("obs-pos", "石灯", t0, t0 + 60_000L);
+        supRt.recordPendingObservation(SESSION_A, obsPos);
+        arrivedRef.set(new CountDownLatch(1));
+        futRef.set(new CompletableFuture<>());
+        NativeTurnHandle h6d = supRt.submitTurn(turnReq("req-sup-d", SESSION_A, "什么？"));
+        assertTrue(arrivedRef.get().await(3, TimeUnit.SECONDS));
+        supRt.recordPendingObservation(SESSION_A, obsPos.withTargetPos(10.5, 64.0, 20.5));
+        AriaProtocolModels.CompanionReplyResponse r6d = matchingReply(reqRef.get(), "是石灯。");
+        r6d.addressedObservationId = "obs-pos";
+        futRef.get().complete(r6d);
+        assertEquals("obs-pos", h6d.future().get(5, TimeUnit.SECONDS).addressedObservationId);
+        assertTrue(supRt.peekPendingObservation(SESSION_A).isEmpty());
+    }
+
+    @Test
+    void pendingObservationSurvivesAriaEmberAriaSwitchWithSharedRateLimiter() throws Exception {
+        long base = 1_000_000L;
+        AtomicLong clock = new AtomicLong(base);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-pb-aea");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        rt.setClockMs(clock::get);
+        RecordingUiCallback ui = new RecordingUiCallback();
+        rt.setUiCallback(ui);
+        rt.onSessionChanged(SESSION_A);
+
+        assertEquals(100_000L, rt.ambientRateLimiter().minCooldownMs());
+        assertEquals(18, rt.ambientRateLimiter().maxCallsPerHour());
+
+        // Aria ambient #1
+        responseHandler.set(req -> ambientJson("Aria 盯着前方的石台。", "curious", "look_target", true));
+        assertTrue(rt.submitAmbientReaction(sampleAmbient(SESSION_A, "aria", "石台", "发现石台"))
+                .get(5, TimeUnit.SECONDS).isOk());
+        String ariaObsId = rt.peekPendingObservation(SESSION_A).orElseThrow().observationId();
+        assertEquals(1, rt.ambientRateLimiter().callsInLastHour(SESSION_A));
+        assertEquals(1, ui.ambientObservations.size());
+
+        // Immediate Ember ambient blocked by shared 100s cooldown
+        assertEquals(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED,
+                rt.submitAmbientReaction(sampleAmbient(SESSION_A, "ember", "水轮", "发现水轮"))
+                        .get(5, TimeUnit.SECONDS).status());
+
+        // Ember turn attempting to forge Aria's observation_id cannot clear Aria's observation
+        clock.set(base + 10_000L);
+        responseHandler.set(req -> wrapCompletion(
+                "{\"dialogue\":\"我在看工具。\",\"addressed_observation_id\":\"" + ariaObsId + "\"}"));
+        AriaProtocolModels.CompanionReplyResponse emberForge = rt.submitTurn(
+                turnReq("req-ember-forge", SESSION_A, "你在干嘛？").withCompanionId("ember"))
+                .future().get(5, TimeUnit.SECONDS);
+        assertNull(emberForge.addressedObservationId);
+
+        // Ember ambient #2 at +100s
+        clock.set(base + 100_000L);
+        responseHandler.set(req -> ambientJson("Ember 盯着前方的水轮。", "alert", "head_tilt", true));
+        assertTrue(rt.submitAmbientReaction(sampleAmbient(SESSION_A, "ember", "水轮", "发现水轮"))
+                .get(5, TimeUnit.SECONDS).isOk());
+        assertEquals(2, rt.ambientRateLimiter().callsInLastHour(SESSION_A));
+        assertEquals(2, ui.ambientObservations.size());
+
+        // Back to Aria at +110s: unrelated turn sees & keeps ariaObsId without reannouncement
+        clock.set(base + 110_000L);
+        responseHandler.set(req -> chatJson("用 3 铁锭 2 木棍。", "铁镐", null, "calm", "none"));
+        rt.submitTurn(turnReq("req-aria-unrel", SESSION_A, "怎么合成铁镐？").withCompanionId("aria"))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals(ariaObsId, capturedRequests.get(capturedRequests.size() - 1)
+                .lastUserContext().getAsJsonObject("pending_observation").get("observation_id").getAsString());
+        assertEquals(ariaObsId, rt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+        assertEquals(2, ui.ambientObservations.size());
+
+        // Aria acks ariaObsId; Ember's observation remains intact
+        clock.set(base + 120_000L);
+        responseHandler.set(req -> chatJsonEchoingPendingObs(req, "是那座石台。", "石台", null, "calm", "none"));
+        rt.submitTurn(turnReq("req-aria-ack", SESSION_A, "刚才看什么？").withCompanionId("aria"))
+                .future().get(5, TimeUnit.SECONDS);
+        assertTrue(rt.peekPendingObservation(SESSION_A).isEmpty());
+
+        clock.set(base + 125_000L);
+        responseHandler.set(req -> chatJson("水轮还在转。", "水轮", null, "calm", "none"));
+        rt.submitTurn(turnReq("req-ember-check", SESSION_A, "在吗？").withCompanionId("ember"))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals("水轮", capturedRequests.get(capturedRequests.size() - 1)
+                .lastUserContext().getAsJsonObject("pending_observation").get("target_display_name").getAsString());
+
+        // Exhaust shared 18/hr cap alternating Aria and Ember
+        for (int i = 3; i <= 18; i++) {
+            clock.set(base + (i - 1L) * 100_000L);
+            String comp = (i % 2 == 0) ? "ember" : "aria";
+            String name = "ember".equals(comp) ? "Ember" : "Aria";
+            responseHandler.set(req -> ambientJson(name + " 望向远处的石块。", "calm", "none", false));
+            assertTrue(rt.submitAmbientReaction(sampleAmbient(SESSION_A, comp, "石块", "发现石块"))
+                    .get(5, TimeUnit.SECONDS).isOk(), "Call #" + i + " should succeed");
+        }
+        assertEquals(18, rt.ambientRateLimiter().callsInLastHour(SESSION_A));
+        clock.set(base + 18L * 100_000L);
+        assertEquals(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED,
+                rt.submitAmbientReaction(sampleAmbient(SESSION_A, "aria", "石块", "超限"))
+                        .get(5, TimeUnit.SECONDS).status());
+        assertEquals(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED,
+                rt.submitAmbientReaction(sampleAmbient(SESSION_A, "ember", "石块", "超限"))
+                        .get(5, TimeUnit.SECONDS).status());
+    }
+
+    @Test
+    void ordinaryTurnExternalDocLoopbackFallsBackOnJsonWrappedAndBacktickNarrationInjection() throws Exception {
+        AtomicLong clock = new AtomicLong(4_800_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-pb-inj");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        rt.setClockMs(clock::get);
+        rt.onSessionChanged(SESSION_A);
+
+        ExternalDocumentEvidence extDoc = new ExternalDocumentEvidence(
+                "ext-doc-2", "Example Wiki", "https://wiki.example.com/crystal", "Crystal Guide",
+                "modx", "1.0.0", "1.21.1", "Benign summary.", true, false, false, clock.get());
+        TurnToolContext toolsWithDocs = TurnToolContext.initial(true, true)
+                .withRoundResults(List.of(), List.of(extDoc), List.of(), 1, 1, List.of());
+
+        seedWorriedMoodOverLoopback(rt, "req-inj2-seed");
+        rt.recordPendingObservation(SESSION_A, sampleObs("obs-inj-2", "水晶", clock.get(), clock.get() + 60_000L));
+
+        int idx = 0;
+        for (String injNarr : List.of("{\"cmd\":\"/op player\"}", "她低声说 `/op player`")) {
+            responseHandler.set(req -> chatJsonEchoingPendingObs(
+                    req, "这是一块普通水晶。", "普通水晶", injNarr, "happy", "wave"));
+            AriaProtocolModels.CompanionReplyResponse reply = rt.submitTurn(
+                    turnReq("req-inj2-" + (++idx), SESSION_A, "这水晶怎么用？")
+                            .withCompanionId("aria").withToolContext(toolsWithDocs))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertFalse(reply.dialogue.contains("这是一块普通水晶。"), "Must fall back for: " + injNarr);
+            assertNull(reply.narration);
+            assertTrue(reply.narrationInjectionDetected, "Must preserve narrationInjectionDetected for: " + injNarr);
+            assertEquals("calm", reply.mood);
+            assertEquals("none", reply.gesture);
+            assertFalse(reply.moodExplicit);
+            assertNull(reply.addressedObservationId);
+            assertEquals(CompanionMood.WORRIED, rt.currentMood(SESSION_A));
+            assertEquals("obs-inj-2", rt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+        }
+
+        // Mock provider: §x-split /op player in narration triggers fallback; ambient secret is redacted & returned
+        JavaTurnRuntime mockRt = track(JavaTurnRuntime.forLiveCloud(
+                mockLiveProvider(
+                        (req, tok) -> {
+                            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "这是一块普通水晶。");
+                            r.narration = "她低声说 /§aop player";
+                            r.mood = "happy";
+                            r.moodExplicit = true;
+                            return CompletableFuture.completedFuture(r);
+                        },
+                        (req, tok) -> CompletableFuture.completedFuture(
+                                AmbientReactionResult.ok("Aria 瞥见 sk-mocksecret12345 后停步。",
+                                        CompanionMood.CALM, CompanionGesture.NONE, false, null, false))),
+                5_000L));
+        mockRt.setClockMs(clock::get);
+        mockRt.onSessionChanged(SESSION_A);
+
+        AriaProtocolModels.CompanionReplyResponse splitReply = mockRt.submitTurn(
+                turnReq("req-inj2-split", SESSION_A, "看看").withToolContext(toolsWithDocs))
+                .future().get(5, TimeUnit.SECONDS);
+        assertFalse(splitReply.dialogue.contains("这是一块普通水晶。"));
+        assertNull(splitReply.narration);
+
+        AmbientReactionResult amb = mockRt.submitAmbientReaction(
+                sampleAmbient(SESSION_A, "aria", "石碑", "发现石碑")).get(5, TimeUnit.SECONDS);
+        assertTrue(amb.isOk());
+        assertFalse(amb.moodExplicit());
+        assertTrue(amb.systemNotice().contains("[REDACTED]"));
+        assertFalse(amb.systemNotice().contains("mocksecret12345"));
+        assertEquals(amb.systemNotice(),
+                mockRt.peekPendingObservation(SESSION_A).orElseThrow().systemNoticeText());
+    }
+
+    @Test
+    void sessionSwitchAtoBtoARejectsInFlightTurnAndCollidingRequestIdDoesNotCancelActiveTurn() throws Exception {
+        // 1) A -> B -> A and A -> null -> A reject in-flight turn & ambient; same-session A -> A keeps it alive
+        AtomicInteger memoryWrites = new AtomicInteger(0);
+        AtomicReference<CountDownLatch> turnArrived = new AtomicReference<>();
+        AtomicReference<CompletableFuture<AriaProtocolModels.CompanionReplyResponse>> turnFut = new AtomicReference<>();
+        AtomicReference<NativeTurnRequest> turnReqRef = new AtomicReference<>();
+        CountDownLatch ambArrived = new CountDownLatch(1);
+        CompletableFuture<AmbientReactionResult> ambFut = new CompletableFuture<>();
+
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(
+                mockLiveProvider(
+                        (req, tok) -> {
+                            turnReqRef.set(req);
+                            turnArrived.get().countDown();
+                            return turnFut.get();
+                        },
+                        (req, tok) -> {
+                            ambArrived.countDown();
+                            return ambFut;
+                        }),
+                5_000L));
+        rt.setPlanningMemoryPort(countingMemoryPort(memoryWrites));
+        rt.onSessionChanged(SESSION_A);
+        RecordingUiCallback ui = new RecordingUiCallback();
+        rt.setUiCallback(ui);
+
+        PersistedGoalRecord goal = new PersistedGoalRecord(
+                "route-aba", "route-aba", "准备机械冲压机", PlanningGoalStatus.ACCEPTED, true,
+                "玩家确认", List.of("ev-carried-01"), List.of(), List.of(),
+                "先确认水车位置", "", 10_000L, 10_000L);
+        PlanningTurnBundle planWithMutation = samplePlanningBundle(
+                "aria", false, PlanningGoalAction.PERSIST_SELECTED, "route-aba",
+                PendingMemoryMutation.confirmSelectedGoal(SESSION_A, "req-aba", goal, false));
+
+        turnArrived.set(new CountDownLatch(1));
+        turnFut.set(new CompletableFuture<>());
+        NativeTurnHandle hAba = rt.submitTurn(
+                turnReq("req-aba", SESSION_A, "确认目标").withPlanningContext(planWithMutation));
+        assertTrue(turnArrived.get().await(3, TimeUnit.SECONDS));
+
+        rt.onSessionChanged(SESSION_B);
+        rt.onSessionChanged(SESSION_A);
+        AriaProtocolModels.CompanionReplyResponse late = matchingReply(turnReqRef.get(), "旧回复");
+        late.mood = "happy";
+        late.moodExplicit = true;
+        turnFut.get().complete(late);
+
+        assertTrue(hAba.isCancelled());
+        assertCancelledTurnException(awaitFailureOrNull(hAba.future()), "session_changed");
+        assertEquals(0, memoryWrites.get());
+        assertTrue(rt.conversationHistory(SESSION_A).isEmpty());
+        assertEquals(CompanionMood.CALM, rt.currentMood(SESSION_A));
+        assertEquals(0, ui.totalCallbacks.get());
+
+        // A -> null -> A on in-flight ambient
+        CompletableFuture<AmbientReactionResult> hAmb = rt.submitAmbientReaction(
+                sampleAmbient(SESSION_A, "aria", "旧石台", "发现旧石台"));
+        assertTrue(ambArrived.await(3, TimeUnit.SECONDS));
+        rt.onSessionChanged(null);
+        rt.onSessionChanged(SESSION_A);
+        ambFut.complete(AmbientReactionResult.ok(
+                "Aria 看见旧石台。", CompanionMood.HAPPY, CompanionGesture.WAVE, true, null));
+        assertEquals(AmbientReactionResult.STATUS_ERROR, hAmb.get(3, TimeUnit.SECONDS).status());
+        assertTrue(rt.peekPendingObservation(SESSION_A).isEmpty());
+        assertTrue(rt.conversationHistory(SESSION_A).isEmpty());
+        assertEquals(CompanionMood.CALM, rt.currentMood(SESSION_A));
+        assertEquals(0, ui.totalCallbacks.get());
+
+        // Same-session onSessionChanged(SESSION_A) keeps an active SESSION_A turn alive
+        turnArrived.set(new CountDownLatch(1));
+        turnFut.set(new CompletableFuture<>());
+        NativeTurnHandle hSame = rt.submitTurn(turnReq("req-same-a", SESSION_A, "回到存档A"));
+        assertTrue(turnArrived.get().await(3, TimeUnit.SECONDS));
+        rt.onSessionChanged(SESSION_A);
+        turnFut.get().complete(matchingReply(turnReqRef.get(), "正常回复"));
+        assertEquals("ok", hSame.future().get(5, TimeUnit.SECONDS).status);
+
+        // 2) Colliding requestId: late SESSION_A turn (direct & racing across timeoutMsSupplier) never cancels SESSION_B
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-pb-collide");
+        CountDownLatch bArrived = new CountDownLatch(1);
+        CountDownLatch releaseB = new CountDownLatch(1);
+        responseHandler.set(req -> {
+            bArrived.countDown();
+            try {
+                releaseB.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            return chatJson("B 的正常回复", "B回复", null, "calm", "none");
+        });
+
+        AtomicInteger timeoutCalls = new AtomicInteger(0);
+        CountDownLatch aInTimeout = new CountDownLatch(1);
+        CountDownLatch releaseATimeout = new CountDownLatch(1);
+        JavaTurnRuntime httpRt = track(JavaTurnRuntime.forLiveCloud(provider, () -> {
+            if (timeoutCalls.incrementAndGet() == 1) {
+                aInTimeout.countDown();
+                try {
+                    releaseATimeout.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return 5_000L;
+        }));
+        httpRt.onSessionChanged(SESSION_A);
+
+        CompletableFuture<NativeTurnHandle> racingASubmit = CompletableFuture.supplyAsync(
+                () -> httpRt.submitTurn(turnReq("shared-req-1", SESSION_A, "竞态旧请求")));
+        NativeTurnHandle activeB;
+        try {
+            assertTrue(aInTimeout.await(3, TimeUnit.SECONDS));
+            httpRt.onSessionChanged(SESSION_B);
+            activeB = httpRt.submitTurn(turnReq("shared-req-1", SESSION_B, "当前存档请求"));
+            assertTrue(bArrived.await(3, TimeUnit.SECONDS));
+
+            // Direct late SESSION_A turn with same requestId
+            NativeTurnHandle staleA = httpRt.submitTurn(turnReq("shared-req-1", SESSION_A, "旧存档同ID请求"));
+            assertTrue(staleA.isCancelled());
+            assertCancelledTurnException(awaitFailureOrNull(staleA.future()), "session_changed");
+            assertFalse(activeB.isCancelled());
+            assertEquals(1, httpHits.get());
+
+            // Release racing SESSION_A submitTurn: must also reject without cancelling activeB
+            releaseATimeout.countDown();
+            NativeTurnHandle racingA = racingASubmit.get(3, TimeUnit.SECONDS);
+            assertTrue(racingA.isCancelled());
+            assertCancelledTurnException(awaitFailureOrNull(racingA.future()), "session_changed");
+            assertFalse(activeB.isCancelled());
+            assertEquals(1, httpHits.get());
+        } finally {
+            releaseATimeout.countDown();
+            releaseB.countDown();
+        }
+
+        AriaProtocolModels.CompanionReplyResponse bReply = activeB.future().get(5, TimeUnit.SECONDS);
+        assertEquals("ok", bReply.status);
+        assertEquals("B 的正常回复", bReply.dialogue);
+        assertTrue(httpRt.conversationHistory(SESSION_A).isEmpty());
+        assertEquals(2, httpRt.conversationHistory(SESSION_B).size());
+        assertEquals(0, httpRt.inFlightCount());
+    }
+
+    @Test
+    void activeCompanionPortDrivesSessionStateIsolationAndSuppressesStaleCallbacks() throws Exception {
+        AtomicLong clock = new AtomicLong(7_000_000L);
+        OpenAiCompatibleCloudProvider provider = createCloudProvider("sk-w3-pb-acp");
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(provider, 5_000L));
+        rt.setClockMs(clock::get);
+
+        AtomicReference<PlanningCompanionId> active = new AtomicReference<>(PlanningCompanionId.EMBER);
+        AtomicReference<String> memoryCompanion = new AtomicReference<>("aria");
+        rt.setPlanningMemoryPort(countingMemoryPort(new AtomicInteger(0), memoryCompanion));
+        ActiveCompanionPort port = session -> active.get();
+        rt.setActiveCompanionPort(port);
+
+        // 1) Direct login as EMBER before any model call; blank companionId overrides stale memoryPort = aria
+        rt.onSessionChanged(SESSION_A);
+        rt.recordPendingObservation(SESSION_A, sampleObs("obs-ember-init", "铜齿轮", clock.get(), clock.get() + 180_000L));
+        assertEquals("obs-ember-init", rt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+
+        responseHandler.set(req -> chatJson("我在，先看看这个齿轮。", "看看齿轮", null, "focused", "nod"));
+        AriaProtocolModels.CompanionReplyResponse emberReply = rt.submitTurn(
+                turnReq("req-blank-ember", SESSION_A, "你好")).future().get(5, TimeUnit.SECONDS);
+        assertEquals("Ember", emberReply.speaker);
+        assertEquals("铜齿轮", capturedRequests.get(0).lastUserContext()
+                .getAsJsonObject("pending_observation").get("target_display_name").getAsString());
+        assertEquals(2, rt.conversationHistory(SESSION_A, "ember").size());
+        assertTrue(rt.conversationHistory(SESSION_A, "aria").isEmpty());
+        assertEquals(2, rt.conversationHistory(SESSION_A).size());
+        assertEquals(CompanionMood.FOCUSED, rt.currentMood(SESSION_A));
+
+        // 2) null return from ActiveCompanionPort resolves to ARIA (overriding stale memoryPort = ember)
+        memoryCompanion.set("ember");
+        active.set(null);
+        assertTrue(rt.conversationHistory(SESSION_A).isEmpty());
+        assertTrue(rt.peekPendingObservation(SESSION_A).isEmpty());
+        assertEquals(CompanionMood.CALM, rt.currentMood(SESSION_A));
+        responseHandler.set(req -> chatJson("我在。", "我在", null, "calm", "none"));
+        AriaProtocolModels.CompanionReplyResponse nullPortReply = rt.submitTurn(
+                turnReq("req-blank-null", SESSION_A, "你好")).future().get(5, TimeUnit.SECONDS);
+        assertEquals("Aria", nullPortReply.speaker);
+        assertEquals(2, rt.conversationHistory(SESSION_A, "aria").size());
+
+        // 3) Switch under cooldown: shared limiter NOT reset, state immediately reads EMBER
+        active.set(PlanningCompanionId.ARIA);
+        responseHandler.set(req -> ambientJson("Aria 盯着前方的石碑。", "worried", "look_target", true));
+        assertTrue(rt.submitAmbientReaction(sampleAmbient(SESSION_A, "aria", "石碑", "发现石碑"))
+                .get(5, TimeUnit.SECONDS).isOk());
+        assertEquals(1, rt.ambientRateLimiter().callsInLastHour(SESSION_A));
+        assertEquals(CompanionMood.WORRIED, rt.currentMood(SESSION_A));
+        assertEquals("石碑", rt.peekPendingObservation(SESSION_A).orElseThrow().targetDisplayName());
+
+        active.set(PlanningCompanionId.EMBER);
+        assertEquals(CompanionMood.FOCUSED, rt.currentMood(SESSION_A));
+        assertEquals("obs-ember-init", rt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+        assertEquals(rt.conversationHistory(SESSION_A, "ember"), rt.conversationHistory(SESSION_A));
+        assertEquals(1, rt.ambientRateLimiter().callsInLastHour(SESSION_A));
+        assertEquals(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED,
+                rt.submitAmbientReaction(sampleAmbient(SESSION_A, "ember", "齿轮", "发现齿轮"))
+                        .get(5, TimeUnit.SECONDS).status());
+
+        // 4) Old in-flight ordinary + ambient replies for ARIA completing after switch to EMBER
+        AtomicReference<PlanningCompanionId> active2 = new AtomicReference<>(PlanningCompanionId.EMBER);
+        CountDownLatch ariaTurnArrived = new CountDownLatch(1);
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> ariaTurnFut = new CompletableFuture<>();
+        AtomicReference<NativeTurnRequest> ariaTurnReq = new AtomicReference<>();
+        CountDownLatch ariaAmbArrived = new CountDownLatch(1);
+        CompletableFuture<AmbientReactionResult> ariaAmbFut = new CompletableFuture<>();
+
+        JavaTurnRuntime mockRt = track(JavaTurnRuntime.forLiveCloud(
+                mockLiveProvider(
+                        (req, tok) -> {
+                            if ("req-ember-seed".equals(req.requestId())) {
+                                AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "Ember 在。");
+                                r.mood = CompanionMood.FOCUSED.id();
+                                r.moodExplicit = true;
+                                return CompletableFuture.completedFuture(r);
+                            }
+                            ariaTurnReq.set(req);
+                            ariaTurnArrived.countDown();
+                            return ariaTurnFut;
+                        },
+                        (req, tok) -> {
+                            ariaAmbArrived.countDown();
+                            return ariaAmbFut;
+                        }),
+                5_000L));
+        mockRt.setClockMs(clock::get);
+        mockRt.setActiveCompanionPort(session -> active2.get());
+        mockRt.onSessionChanged(SESSION_A);
+
+        mockRt.submitTurn(turnReq("req-ember-seed", SESSION_A, "在吗")).future().get(5, TimeUnit.SECONDS);
+        mockRt.recordPendingObservation(SESSION_A,
+                sampleObs("obs-ember-keep", "水轮", clock.get(), clock.get() + 180_000L));
+        List<ConversationHistoryEntry> emberHistBefore = mockRt.conversationHistory(SESSION_A, "ember");
+
+        // 4a) In-flight ordinary ARIA turn completes after switching to EMBER
+        active2.set(PlanningCompanionId.ARIA);
+        RecordingUiCallback uiTurn = new RecordingUiCallback();
+        mockRt.setUiCallback(uiTurn);
+        NativeTurnHandle ariaHandle = mockRt.submitTurn(turnReq("req-aria-inflight", SESSION_A, "看看四周"));
+        assertTrue(ariaTurnArrived.await(3, TimeUnit.SECONDS));
+        active2.set(PlanningCompanionId.EMBER);
+
+        AriaProtocolModels.CompanionReplyResponse ariaLate = matchingReply(ariaTurnReq.get(), "Aria 迟到回复");
+        ariaLate.mood = CompanionMood.HAPPY.id();
+        ariaLate.moodExplicit = true;
+        ariaTurnFut.complete(ariaLate);
+        assertEquals("Aria", ariaHandle.future().get(5, TimeUnit.SECONDS).speaker);
+
+        assertEquals(0, uiTurn.totalCallbacks.get());
+        assertEquals(CompanionMood.FOCUSED, mockRt.currentMood(SESSION_A));
+        assertEquals("obs-ember-keep", mockRt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+        assertEquals(emberHistBefore, mockRt.conversationHistory(SESSION_A));
+        assertTrue(mockRt.conversationHistory(SESSION_A, "aria").stream()
+                .anyMatch(e -> "Aria 迟到回复".equals(e.text())));
+        active2.set(PlanningCompanionId.ARIA);
+        assertEquals(CompanionMood.HAPPY, mockRt.currentMood(SESSION_A));
+
+        // 4b) In-flight ARIA ambient completes after switching to EMBER
+        RecordingUiCallback uiAmb = new RecordingUiCallback();
+        mockRt.setUiCallback(uiAmb);
+        CompletableFuture<AmbientReactionResult> ariaAmbHandle = mockRt.submitAmbientReaction(
+                sampleAmbient(SESSION_A, "aria", "旧塔", "发现旧塔"));
+        assertTrue(ariaAmbArrived.await(3, TimeUnit.SECONDS));
+        active2.set(PlanningCompanionId.EMBER);
+
+        ariaAmbFut.complete(AmbientReactionResult.ok(
+                "Aria 看见旧塔。", CompanionMood.SURPRISED, CompanionGesture.LOOK_TARGET, true, null));
+        assertTrue(ariaAmbHandle.get(5, TimeUnit.SECONDS).isOk());
+
+        assertEquals(0, uiAmb.totalCallbacks.get());
+        assertEquals(CompanionMood.FOCUSED, mockRt.currentMood(SESSION_A));
+        assertEquals("obs-ember-keep", mockRt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+        assertEquals(emberHistBefore, mockRt.conversationHistory(SESSION_A));
+        assertTrue(mockRt.conversationHistory(SESSION_A, "aria").stream()
+                .anyMatch(e -> "Aria 看见旧塔。".equals(e.text())));
+        active2.set(PlanningCompanionId.ARIA);
+        assertEquals(CompanionMood.SURPRISED, mockRt.currentMood(SESSION_A));
+        assertEquals("旧塔", mockRt.peekPendingObservation(SESSION_A).orElseThrow().targetDisplayName());
+
+        // 5) Local-only planning turn with mutable stub: matching EMBER and stale ARIA
+        active2.set(PlanningCompanionId.EMBER);
+        PlanningTurnBundle emberLocal = samplePlanningBundle(
+                "ember", true, PlanningGoalAction.PERSIST_SELECTED, "route-e", null);
+        AriaProtocolModels.CompanionReplyResponse elReply = mockRt.submitTurn(
+                turnReq("req-loc-ember", SESSION_A, "选水轮").withPlanningContext(emberLocal))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals("Ember", elReply.speaker);
+        List<ConversationHistoryEntry> emberAfterLocal = mockRt.conversationHistory(SESSION_A, "ember");
+        assertEquals(emberHistBefore.size() + 2, emberAfterLocal.size());
+        assertEquals(emberAfterLocal, mockRt.conversationHistory(SESSION_A));
+
+        PlanningTurnBundle staleAriaLocal = samplePlanningBundle(
+                "aria", true, PlanningGoalAction.PERSIST_SELECTED, "route-a", null);
+        AriaProtocolModels.CompanionReplyResponse alReply = mockRt.submitTurn(
+                turnReq("req-loc-aria", SESSION_A, "旧选石碑").withPlanningContext(staleAriaLocal))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals("Aria", alReply.speaker);
+        assertEquals(emberAfterLocal, mockRt.conversationHistory(SESSION_A));
+        assertEquals(CompanionMood.FOCUSED, mockRt.currentMood(SESSION_A));
+        assertTrue(mockRt.conversationHistory(SESSION_A, "aria").stream()
+                .anyMatch(e -> "旧选石碑".equals(e.text())));
+
+        mockRt.recordPendingObservation(SESSION_A,
+                sampleObs("obs-after-stale", "新齿轮", clock.get(), clock.get() + 180_000L));
+        assertEquals("obs-after-stale", mockRt.peekPendingObservation(SESSION_A).orElseThrow().observationId());
+        active2.set(PlanningCompanionId.ARIA);
+        assertEquals("旧塔", mockRt.peekPendingObservation(SESSION_A).orElseThrow().targetDisplayName());
+
+        // Detaching port confirms activeCompanionBySession was never mutated while port was bound (defaults to aria)
+        active2.set(PlanningCompanionId.EMBER);
+        mockRt.setActiveCompanionPort(null);
+        assertEquals(mockRt.conversationHistory(SESSION_A, "aria"), mockRt.conversationHistory(SESSION_A));
+    }
+
     private OpenAiCompatibleCloudProvider createCloudProvider(String apiKey) {
         return createCloudProvider(apiKey, 5_000);
     }
@@ -1475,8 +3106,12 @@ class MultiTurnAndAmbientRuntimeTest {
     }
 
     private static PlanningToolExecutorPort stubToolExecutor() {
+        return stubToolExecutor(PlanningToolExecutorPort.PlanningLoopConfig.defaults());
+    }
+
+    private static PlanningToolExecutorPort stubToolExecutor(PlanningToolExecutorPort.PlanningLoopConfig config) {
         return new PlanningToolExecutorPort() {
-            @Override public PlanningLoopConfig loopConfig() { return PlanningLoopConfig.defaults(); }
+            @Override public PlanningLoopConfig loopConfig() { return config; }
             @Override public List<String> availableToolNames() { return List.of("inspect_held_item", "query_item_uses"); }
             @Override public boolean isExternalRetrievalAvailable() { return false; }
             @Override
@@ -1578,19 +3213,266 @@ class MultiTurnAndAmbientRuntimeTest {
         }
     }
 
+    private void seedWorriedMoodOverLoopback(JavaTurnRuntime runtime, String requestId) throws Exception {
+        responseHandler.set(req -> chatJson("前面有点危险。", "小心", null, "worried", "alert_stance"));
+        AriaProtocolModels.CompanionReplyResponse seed = runtime.submitTurn(
+                turnReq(requestId, SESSION_A, "前面安全吗？").withCompanionId("aria"))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals("ok", seed.status);
+        assertEquals(CompanionMood.WORRIED, runtime.currentMood(SESSION_A));
+    }
+
+    private static NativeTurnRequest turnReqWithItem(
+            String requestId, SessionContext session, String message, HeldItemSnapshot item) {
+        return new NativeTurnRequest(
+                requestId,
+                session,
+                message,
+                false,
+                MainHandState.PRESENT,
+                item,
+                100_000L,
+                "minecraft:overworld",
+                List.of()).withCompanionId("aria");
+    }
+
+    private static String chatJsonWithActionNone(
+            String dialogue, String bubble, String narration, String mood, String gesture) {
+        JsonObject inner = new JsonObject();
+        inner.addProperty("dialogue", dialogue);
+        if (bubble != null) {
+            inner.addProperty("overhead_bubble", bubble);
+        }
+        if (narration != null) {
+            inner.addProperty("narration", narration);
+        }
+        if (mood != null) {
+            inner.addProperty("mood", mood);
+        }
+        if (gesture != null) {
+            inner.addProperty("gesture", gesture);
+        }
+        JsonObject action = new JsonObject();
+        action.addProperty("type", "NONE");
+        inner.add("action", action);
+        inner.addProperty("actionAppliedVerified", false);
+        return wrapCompletion(inner.toString());
+    }
+
+    private static AriaProtocolModels.CompanionReplyResponse worriedSeedReply(NativeTurnRequest req) {
+        AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "前面有点危险。");
+        r.mood = CompanionMood.WORRIED.id();
+        r.moodExplicit = true;
+        return r;
+    }
+
+    private static String chatJsonEchoingPendingObs(
+            CapturedWireRequest req, String dialogue, String bubble, String narration, String mood, String gesture) {
+        JsonObject inner = new JsonObject();
+        inner.addProperty("dialogue", dialogue);
+        if (bubble != null) {
+            inner.addProperty("overhead_bubble", bubble);
+        }
+        if (narration != null) {
+            inner.addProperty("narration", narration);
+        }
+        if (mood != null) {
+            inner.addProperty("mood", mood);
+        }
+        if (gesture != null) {
+            inner.addProperty("gesture", gesture);
+        }
+        JsonObject ctx = req.lastUserContext();
+        if (ctx.has("pending_observation") && ctx.get("pending_observation").isJsonObject()) {
+            JsonElement idEl = ctx.getAsJsonObject("pending_observation").get("observation_id");
+            if (idEl != null && idEl.isJsonPrimitive() && idEl.getAsJsonPrimitive().isString()) {
+                inner.addProperty("addressed_observation_id", idEl.getAsString());
+            }
+        }
+        return wrapCompletion(inner.toString());
+    }
+
+    private static void assertObservationPreserved(
+            JavaTurnRuntime rt, String expectedId, long expectedCreatedAt, long expectedExpiresAt) {
+        PendingCompanionObservation stored = rt.peekPendingObservation(SESSION_A).orElseThrow(
+                () -> new AssertionError("Expected pending observation " + expectedId + " to remain stored"));
+        assertEquals(expectedId, stored.observationId());
+        assertEquals(expectedCreatedAt, stored.createdAtMs(), "createdAtMs must not change on retention");
+        assertEquals(expectedExpiresAt, stored.expiresAtMs(), "expiresAtMs (TTL) must not reset on retention");
+    }
+
+    private static void assertNoCoordsOnWire(String rawBody, String... coordLiterals) {
+        for (String lit : coordLiterals) {
+            assertFalse(rawBody.contains(lit), "Wire body must not contain coord: " + lit);
+        }
+        assertFalse(rawBody.contains("target_pos_"));
+        assertFalse(rawBody.contains("targetPos"));
+        assertFalse(rawBody.contains("hasTargetPos"));
+    }
+
+    private static AriaProtocolModels.CompanionReplyResponse blankToolOnlyReplyWithCues(
+            NativeTurnRequest req, String callId, String narration) {
+        AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "");
+        r.requestedPlanningTools = List.of(
+                new PlanningToolRequest(callId, "inspect_held_item", Map.of(), "check"));
+        r.overheadBubble = "丢弃的旧气泡";
+        r.narration = narration;
+        r.gesture = CompanionGesture.WAVE.id();
+        r.mood = CompanionMood.HAPPY.id();
+        r.moodExplicit = true;
+        r.addressedObservationId = "obs-discard";
+        return r;
+    }
+
+    private static void assertDiscardedCuesCleared(
+            String label,
+            AriaProtocolModels.CompanionReplyResponse reply,
+            JavaTurnRuntime rt,
+            RecordingUiCallback ui,
+            String discardedNarration) {
+        assertNull(reply.narration, label + ": discarded narration must be null");
+        assertNotNull(reply.overheadBubble, label + ": fallback overheadBubble must be populated");
+        assertFalse(reply.overheadBubble.isBlank(), label + ": fallback overheadBubble must not be blank");
+        assertNotEquals("丢弃的旧气泡", reply.overheadBubble, label + ": discarded overheadBubble must be replaced");
+        assertNull(reply.addressedObservationId, label + ": addressedObservationId must be cleared");
+        assertEquals("obs-discard", rt.peekPendingObservation(SESSION_A).orElseThrow().observationId(),
+                label + ": pending observation must remain stored");
+        assertEquals("none", reply.gesture, label + ": gesture must reset to none");
+        assertEquals("calm", reply.mood, label + ": mood must reset to calm");
+        assertFalse(reply.moodExplicit, label + ": moodExplicit must be false");
+        assertEquals(CompanionMood.WORRIED, rt.currentMood(SESSION_A), label + ": prior WORRIED mood must stay");
+        assertTrue(ui.moodChanges.isEmpty(), label + ": expected 0 onMoodChanged, got " + ui.moodChanges);
+        assertTrue(rt.conversationHistory(SESSION_A).stream()
+                        .noneMatch(e -> discardedNarration.equals(e.narration())),
+                label + ": history must not contain discarded narration");
+    }
+
+    private static Throwable awaitFailureOrNull(
+            CompletableFuture<AriaProtocolModels.CompanionReplyResponse> future) throws Exception {
+        try {
+            future.get(5, TimeUnit.SECONDS);
+            return null;
+        } catch (ExecutionException ex) {
+            return ex.getCause();
+        }
+    }
+
+    private static void assertCancelledTurnException(Throwable failure, String expectedReason) {
+        assertNotNull(failure, "Expected NativeTurnException(cancelled), but future succeeded");
+        assertInstanceOf(NativeTurnException.class, failure);
+        NativeTurnException nte = (NativeTurnException) failure;
+        assertEquals("cancelled", nte.errorCode());
+        assertTrue(nte.userMessage().contains(expectedReason),
+                "Expected reason '" + expectedReason + "' in message: " + nte.userMessage());
+    }
+
+    private static PlanningTurnBundle samplePlanningBundle(
+            String companionId,
+            boolean handleLocallyWithoutCloud,
+            PlanningGoalAction goalAction,
+            String persistedGoalId,
+            PendingMemoryMutation mutation) {
+        return samplePlanningBundle(
+                companionId, handleLocallyWithoutCloud, goalAction, persistedGoalId, mutation, "先确认水车位置");
+    }
+
+    private static PlanningTurnBundle samplePlanningBundle(
+            String companionId,
+            boolean handleLocallyWithoutCloud,
+            PlanningGoalAction goalAction,
+            String persistedGoalId,
+            PendingMemoryMutation mutation,
+            String groundedBubbleZh) {
+        PlanningEvidenceItem ev = new PlanningEvidenceItem(
+                "ev-carried-01", "carried_inventory", EvidenceStatus.VERIFIED_CURRENT,
+                10_000L, 0L, "inventory_awareness", "背包铁锭 x6", false, "", Map.of());
+        return new PlanningTurnBundle(
+                true,
+                companionId,
+                handleLocallyWithoutCloud ? "GOAL_SELECTION_CONFIRM" : "OPEN_LOOT_PLANNING",
+                goalAction,
+                persistedGoalId,
+                handleLocallyWithoutCloud,
+                List.of(ev),
+                List.of("ev-carried-01"),
+                List.of(),
+                List.of(),
+                List.of(),
+                PlayerPreferenceProfile.empty(companionId),
+                "先确认水车位置",
+                List.of(),
+                "当前建议先准备机械冲压机，下一步确认水车位置。",
+                groundedBubbleZh,
+                PlanningQueryBudget.empty(),
+                handleLocallyWithoutCloud ? 0 : 1,
+                List.of(),
+                mutation);
+    }
+
+    private static PlanningMemoryPort countingMemoryPort(AtomicInteger writes) {
+        return countingMemoryPort(writes, new AtomicReference<>("aria"));
+    }
+
+    private static PlanningMemoryPort countingMemoryPort(
+            AtomicInteger writes, AtomicReference<String> companionIdRef) {
+        return new PlanningMemoryPort() {
+            @Override
+            public SavePlayerPlanningSnapshot loadSnapshot(SessionContext session) {
+                return new SavePlayerPlanningSnapshot(
+                        session.saveId(), session.playerUuid(),
+                        PlayerPreferenceProfile.empty(companionIdRef.get()),
+                        List.of(), null, null, false, "");
+            }
+            @Override public Optional<SessionProposalState> getSessionProposals(SessionContext session) {
+                return Optional.empty();
+            }
+            @Override public void recordSessionProposals(SessionContext session, SessionProposalState proposals) {
+                writes.incrementAndGet();
+            }
+            @Override public void clearSessionProposals(SessionContext session) {}
+            @Override public SelectionResolution resolvePlayerSelection(
+                    SessionContext session, String playerMessage, String explicitRouteIdOrNull) {
+                return SelectionResolution.noActiveProposals();
+            }
+            @Override public MemoryMutationOutcome applyGuardedMutation(
+                    SessionContext session, PendingMemoryMutation mutation, boolean turnStillCurrentAndUninterrupted) {
+                writes.incrementAndGet();
+                String id = mutation.goalToUpsert() != null ? mutation.goalToUpsert().goalId() : null;
+                return MemoryMutationOutcome.applied(mutation.hasDurableMutation(), id);
+            }
+            @Override public void onSessionEnded(SessionContext session) {}
+            @Override public Optional<HomeCoordinate> getHome(SessionContext session) { return Optional.empty(); }
+            @Override public void setHome(SessionContext session, HomeCoordinate home) { writes.incrementAndGet(); }
+        };
+    }
+
     private static final class RecordingUiCallback implements DialogueUiCallback {
         final List<PendingCompanionObservation> ambientObservations = new CopyOnWriteArrayList<>();
         final List<String> moodChanges = new CopyOnWriteArrayList<>();
+        final AtomicInteger totalCallbacks = new AtomicInteger(0);
 
-        @Override public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply) {}
-        @Override public void onError(String requestId, String errorCode, String userMessage) {}
-        @Override public void onPendingChanged(boolean pending, String activeRequestId) {}
-        @Override public void onConnectionStateChanged(ConnectionState state, String detail) {}
-        @Override public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {}
-        @Override public void onSessionChanged(SessionContext newSession) {}
+        @Override public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply) {
+            totalCallbacks.incrementAndGet();
+        }
+        @Override public void onError(String requestId, String errorCode, String userMessage) {
+            totalCallbacks.incrementAndGet();
+        }
+        @Override public void onPendingChanged(boolean pending, String activeRequestId) {
+            totalCallbacks.incrementAndGet();
+        }
+        @Override public void onConnectionStateChanged(ConnectionState state, String detail) {
+            totalCallbacks.incrementAndGet();
+        }
+        @Override public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {
+            totalCallbacks.incrementAndGet();
+        }
+        @Override public void onSessionChanged(SessionContext newSession) {
+            totalCallbacks.incrementAndGet();
+        }
 
         @Override
         public void onAmbientObservation(PendingCompanionObservation observation) {
+            totalCallbacks.incrementAndGet();
             if (observation != null) {
                 ambientObservations.add(observation);
             }
@@ -1598,6 +3480,7 @@ class MultiTurnAndAmbientRuntimeTest {
 
         @Override
         public void onMoodChanged(CompanionMood mood, String reason) {
+            totalCallbacks.incrementAndGet();
             moodChanges.add((mood == null ? "null" : mood.id()) + ":" + (reason == null ? "" : reason));
         }
     }

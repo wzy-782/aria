@@ -302,7 +302,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 apiKey,
                 requestBytes,
                 token,
-                bodyText -> CloudReplyParser.parseAmbientReactionResponse(bodyText, request.companionId(), apiKey));
+                bodyText -> CloudReplyParser.parseAmbientReactionResponse(bodyText, request.companionId(), apiKey, java.util.List.of(request.targetDisplayName())));
 
         CompletableFuture<AmbientReactionResult> ambientFuture = new CompletableFuture<>();
         ambientFuture.whenComplete((ignored, err) -> {

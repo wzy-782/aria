@@ -73,4 +73,11 @@ public interface NativeTurnRuntimePort {
      * must marshal UI work onto the client thread.
      */
     default void setUiCallback(DialogueUiCallback callback) {}
+
+    /**
+     * Registers an optional authoritative source for the active companion per session.
+     * When set, overrides the runtime's local last-seen companion tracking and is consulted
+     * before persisted planning memory for blank-companion ordinary turns.
+     */
+    default void setActiveCompanionPort(ActiveCompanionPort port) {}
 }

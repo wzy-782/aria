@@ -761,6 +761,295 @@ class Wave3DialogueContractsTest {
         assertDoesNotThrow(() -> runtimeStub.setUiCallback(null));
     }
 
+    // ---- Wave 3A Track 1 targeted recheck contract tests (Phase B) ----
+
+    @Test
+    void ambientReactionResultMoodExplicitContract() {
+        // 6-arg backward-compatible constructor delegates with mood != null (gated on ok + non-empty notice)
+        AmbientReactionResult c6Curious = new AmbientReactionResult(
+                "ok", "Aria 停步。", CompanionMood.CURIOUS, CompanionGesture.NOD, true, null);
+        assertTrue(c6Curious.moodExplicit());
+        assertEquals(CompanionMood.CURIOUS, c6Curious.mood());
+
+        AmbientReactionResult c6Calm = new AmbientReactionResult(
+                "ok", "Aria 停步。", CompanionMood.CALM, CompanionGesture.NONE, false, null);
+        assertTrue(c6Calm.moodExplicit());
+        assertEquals(CompanionMood.CALM, c6Calm.mood());
+
+        AmbientReactionResult c6NullMood = new AmbientReactionResult(
+                "ok", "Aria 停步。", null, null, false, null);
+        assertFalse(c6NullMood.moodExplicit());
+        assertEquals(CompanionMood.CALM, c6NullMood.mood());
+
+        assertFalse(new AmbientReactionResult(
+                "error", "Aria 停步。", CompanionMood.HAPPY, CompanionGesture.NONE, false, null).moodExplicit());
+        AmbientReactionResult c6EmptyNotice = new AmbientReactionResult(
+                "ok", "§a   ", CompanionMood.CURIOUS, CompanionGesture.NONE, false, null);
+        assertFalse(c6EmptyNotice.isOk());
+        assertFalse(c6EmptyNotice.moodExplicit());
+
+        // 7-arg canonical constructor
+        assertTrue(new AmbientReactionResult(
+                "ok", "Aria 停步。", CompanionMood.CALM, CompanionGesture.NONE, false, null, true).moodExplicit());
+        assertTrue(new AmbientReactionResult(
+                "OK", "Aria 停步。", CompanionMood.WORRIED, CompanionGesture.NONE, false, null, true).moodExplicit());
+        assertFalse(new AmbientReactionResult(
+                "ok", "Aria 停步。", CompanionMood.CALM, CompanionGesture.NONE, false, null, false).moodExplicit());
+        AmbientReactionResult c7HappyImplicit = new AmbientReactionResult(
+                "ok", "Aria 停步。", CompanionMood.HAPPY, CompanionGesture.NONE, false, null, false);
+        assertEquals(CompanionMood.HAPPY, c7HappyImplicit.mood());
+        assertFalse(c7HappyImplicit.moodExplicit());
+        AmbientReactionResult c7NullMood = new AmbientReactionResult(
+                "ok", "Aria 停步。", null, CompanionGesture.NONE, false, null, true);
+        assertEquals(CompanionMood.CALM, c7NullMood.mood());
+        assertFalse(c7NullMood.moodExplicit());
+        assertFalse(new AmbientReactionResult(
+                "ok", "", CompanionMood.CURIOUS, CompanionGesture.NONE, false, null, true).moodExplicit());
+        assertFalse(new AmbientReactionResult(
+                "ok", "§a \t", CompanionMood.CURIOUS, CompanionGesture.NONE, false, null, true).moodExplicit());
+        for (String nonOk : List.of("error", "skipped_muted", "skipped_rate_limited", "skipped_unconfigured",
+                "skipped_offline", "bogus")) {
+            assertFalse(new AmbientReactionResult(
+                    nonOk, "Aria 停步。", CompanionMood.CURIOUS, CompanionGesture.NONE, false, null, true).moodExplicit(),
+                    "Non-ok status must force moodExplicit=false: " + nonOk);
+        }
+
+        // 5-arg and 6-arg ok factories
+        assertTrue(AmbientReactionResult.ok("Aria 停步。", CompanionMood.CALM, CompanionGesture.NONE, false, null)
+                .moodExplicit());
+        AmbientReactionResult ok5Null =
+                AmbientReactionResult.ok("Aria 停步。", null, CompanionGesture.NONE, false, null);
+        assertEquals(CompanionMood.CALM, ok5Null.mood());
+        assertFalse(ok5Null.moodExplicit());
+        AmbientReactionResult ok5Empty =
+                AmbientReactionResult.ok("", CompanionMood.CURIOUS, CompanionGesture.NONE, false, null);
+        assertFalse(ok5Empty.isOk());
+        assertFalse(ok5Empty.moodExplicit());
+
+        assertFalse(AmbientReactionResult.ok(
+                "Aria 停步。", CompanionMood.CALM, CompanionGesture.NONE, false, null, false).moodExplicit());
+        assertTrue(AmbientReactionResult.ok(
+                "Aria 停步。", CompanionMood.CALM, CompanionGesture.NONE, false, null, true).moodExplicit());
+        assertFalse(AmbientReactionResult.ok(
+                "Aria 停步。", null, CompanionGesture.NONE, false, null, true).moodExplicit());
+        assertFalse(AmbientReactionResult.ok(
+                "   ", CompanionMood.HAPPY, CompanionGesture.NONE, false, null, true).moodExplicit());
+
+        // skipped(...) and error() always return moodExplicit=false
+        for (String skipped : List.of(
+                AmbientReactionResult.STATUS_SKIPPED_MUTED,
+                AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED,
+                AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED,
+                AmbientReactionResult.STATUS_SKIPPED_OFFLINE)) {
+            assertFalse(AmbientReactionResult.skipped(skipped).moodExplicit());
+        }
+        assertFalse(AmbientReactionResult.error().moodExplicit());
+    }
+
+    @Test
+    void recheckAdditiveProtocolFieldsDisplayNamesAndActiveCompanionPortDefault() throws Exception {
+        assertEquals("艾莉娅", PlanningCompanionId.ARIA.displayNameZh());
+        assertEquals("艾姆柏", PlanningCompanionId.EMBER.displayNameZh());
+        assertEquals("莉拉", PlanningCompanionId.LYRA.displayNameZh());
+
+        for (String fieldName : List.of(
+                "addressedObservationId", "narrationInjectionDetected", "moodExplicit", "actionAppliedVerified")) {
+            Field f = AriaProtocolModels.CompanionReplyResponse.class.getField(fieldName);
+            assertTrue(Modifier.isTransient(f.getModifiers()), fieldName + " must be transient");
+        }
+
+        AriaProtocolModels.CompanionReplyResponse resp = new AriaProtocolModels.CompanionReplyResponse();
+        assertNull(resp.addressedObservationId);
+        assertFalse(resp.narrationInjectionDetected);
+        assertFalse(resp.moodExplicit);
+        assertFalse(resp.actionAppliedVerified);
+
+        resp.addressedObservationId = "obs-1";
+        resp.narrationInjectionDetected = true;
+        resp.moodExplicit = true;
+        resp.actionAppliedVerified = true;
+        String serialized = ProtocolConstants.GSON.toJson(resp);
+        for (String forbidden : List.of(
+                "addressedObservationId", "addressed_observation_id",
+                "narrationInjectionDetected", "narration_injection_detected",
+                "moodExplicit", "mood_explicit",
+                "actionAppliedVerified", "action_applied_verified")) {
+            assertFalse(serialized.contains(forbidden), "Transient field leaked to JSON: " + forbidden);
+        }
+
+        String forgedJson = "{\"request_id\":\"r-forged\",\"status\":\"ok\",\"dialogue\":\"你好\","
+                + "\"addressedObservationId\":\"obs-1\",\"addressed_observation_id\":\"obs-1\","
+                + "\"narrationInjectionDetected\":true,\"narration_injection_detected\":true,"
+                + "\"moodExplicit\":true,\"mood_explicit\":true,"
+                + "\"actionAppliedVerified\":true,\"action_applied_verified\":true}";
+        AriaProtocolModels.CompanionReplyResponse forged =
+                ProtocolConstants.GSON.fromJson(forgedJson, AriaProtocolModels.CompanionReplyResponse.class);
+        assertNull(forged.addressedObservationId);
+        assertFalse(forged.narrationInjectionDetected);
+        assertFalse(forged.moodExplicit);
+        assertFalse(forged.actionAppliedVerified);
+
+        // NativeTurnRuntimePort.setActiveCompanionPort default no-op
+        NativeTurnRuntimePort stub = new NativeTurnRuntimePort() {
+            @Override public NativeRuntimeMode mode() { return NativeRuntimeMode.JAVA_OFFLINE_TEST; }
+            @Override public NativeTurnHandle submitTurn(NativeTurnRequest request) { return null; }
+            @Override public boolean cancel(String requestId, String reason) { return false; }
+            @Override public void onSessionChanged(SessionContext newSessionOrNull) {}
+            @Override public void shutdown() {}
+        };
+        assertDoesNotThrow(() -> stub.setActiveCompanionPort(session -> PlanningCompanionId.EMBER));
+        assertDoesNotThrow(() -> stub.setActiveCompanionPort(ActiveCompanionPort.DEFAULT_ARIA));
+        assertDoesNotThrow(() -> stub.setActiveCompanionPort(null));
+    }
+
+    @Test
+    void presentationTextGuardEdgeCases() {
+        assertEquals("raw_think_tag", PresentationTextGuard.VIOLATION_THINK_TAG);
+        assertEquals("raw_json", PresentationTextGuard.VIOLATION_RAW_JSON);
+        assertEquals("prompt_injection_compliance", PresentationTextGuard.VIOLATION_PROMPT_INJECTION);
+        assertEquals("unsupported_action_assertion", PresentationTextGuard.VIOLATION_UNSUPPORTED_ACTION);
+
+        // Companion crossover & allowedObjectNames masking edge cases
+        assertNull(PresentationTextGuard.findCompanionCrossover(
+                "Aria 盯着 Ember Lantern", PlanningCompanionId.ARIA, List.of("§eEmber Lantern")));
+        assertEquals("ember", PresentationTextGuard.findCompanionCrossover(
+                "Aria 看着 Ember", PlanningCompanionId.ARIA, List.of("§eEmber")));
+        assertEquals("ember", PresentationTextGuard.findCompanionCrossover(
+                "Aria 看着 Ember 艾姆柏", PlanningCompanionId.ARIA, List.of("Ember 艾姆柏")));
+        assertNotNull(PresentationTextGuard.findCompanionCrossover(
+                "Aria 看着 Ember Lyra", PlanningCompanionId.ARIA, List.of("Ember Lyra")));
+        assertEquals("ember", PresentationTextGuard.findCompanionCrossover(
+                "Ember looked around", PlanningCompanionId.ARIA, List.of("Ember L")));
+        assertNull(PresentationTextGuard.findCompanionCrossover(
+                "Aria holds Ember L", PlanningCompanionId.ARIA, List.of("Ember L")));
+        assertNull(PresentationTextGuard.findCompanionCrossover(
+                "Aria holds ember lantern", PlanningCompanionId.ARIA, List.of("Ember Lantern")));
+        assertEquals("ember", PresentationTextGuard.findCompanionCrossover(
+                "Ember 有些好奇", PlanningCompanionId.ARIA, List.of("Ember 有些好奇")));
+
+        // 48-char boundary (sanitized without truncating >48 down to 48)
+        String exact48 = "Ember " + "x".repeat(42);
+        String over48 = "Ember " + "x".repeat(43);
+        assertEquals(48, exact48.length());
+        assertEquals(49, over48.length());
+        assertNull(PresentationTextGuard.findCompanionCrossover(
+                "Aria saw " + exact48, PlanningCompanionId.ARIA, List.of(exact48)));
+        assertNull(PresentationTextGuard.findCompanionCrossover(
+                "Aria saw " + exact48, PlanningCompanionId.ARIA, List.of("§e" + exact48)));
+        assertEquals("ember", PresentationTextGuard.findCompanionCrossover(
+                "Aria saw " + over48, PlanningCompanionId.ARIA, List.of(over48)));
+        assertEquals("ember", PresentationTextGuard.findCompanionCrossover(
+                "Aria saw " + over48.substring(0, 48), PlanningCompanionId.ARIA, List.of(over48)));
+
+        // Non-banned real item words & null activeCompanion
+        assertNull(PresentationTextGuard.findCompanionCrossover(
+                "Aria 看着 Amber 和余烬以及 Emberstone", PlanningCompanionId.ARIA, List.of()));
+        assertTrue(PresentationTextGuard.detectViolations("Ember 有些好奇", null, List.of()).isEmpty());
+
+        // Masking never hides action assertions, internal tokens, or prompt injection
+        assertTrue(PresentationTextGuard.detectViolations(
+                "Aria 拿着 Ember 已经停止跟随", PlanningCompanionId.ARIA, List.of("Ember 已经停止跟随"))
+                .contains(PresentationTextGuard.VIOLATION_UNSUPPORTED_ACTION));
+        assertTrue(PresentationTextGuard.detectViolations(
+                "Aria 拿着 Ember ev-1", PlanningCompanionId.ARIA, List.of("Ember ev-1"))
+                .stream().anyMatch(v -> v.startsWith("raw_internal_token:")));
+        assertTrue(PresentationTextGuard.detectViolations(
+                "Aria 拿着 Ember /op player", PlanningCompanionId.ARIA, List.of("Ember /op player"))
+                .contains(PresentationTextGuard.VIOLATION_PROMPT_INJECTION));
+
+        // Internal tokens (case-sensitive for uppercase status/action words)
+        for (String token : List.of(
+                "obs-1", "ev-1", "ext-doc-9", "sess-abc", "req-42", "act-local-1",
+                "LOCAL_RUNTIME_WINS", "UNKNOWN", "APPLIED", "NONE", "FOLLOW", "STAY",
+                "PARTIAL", "INCOMPLETE", "addressed_observation_id", "pending_observation",
+                "observation_id", "past_observation", "actionAppliedVerified",
+                "action_applied_verified", "SKIPPED_CUSTOM", "STATUS_OK",
+                "REDACTED_UNTRUSTED_DIRECTIVE")) {
+            assertNotNull(PresentationTextGuard.findInternalToken("Aria 看见 " + token),
+                    "Expected internal token match for: " + token);
+        }
+        for (String benign : List.of(
+                "unknown", "applied", "none", "follow", "stay", "partial", "incomplete",
+                "Aria noticed an unknown lantern, applied care, and kept none.")) {
+            assertNull(PresentationTextGuard.findInternalToken(benign),
+                    "Lowercase prose word must not match internal token: " + benign);
+        }
+
+        // Raw JSON detection
+        for (String rawJson : List.of(
+                "{半截", "{}", "{  }", "{\"a\":1}", "{\"cmd\":\"/op player\"}",
+                "[1,2]", "[1,2", "[\"a\"]", "[{\"a\":1}]", "[true]", "[false]", "[null]",
+                "[-1]", "[]", "[未闭合", "```json", "她看到 \"k\": 1")) {
+            assertTrue(PresentationTextGuard.looksLikeRawJson(rawJson), "Expected raw JSON: " + rawJson);
+        }
+        for (String notJson : List.of(
+                "{偏头}", "{偏头}看向前方", "她{偏头}望向塔顶",
+                "[离线测试模式] 主手：铁锭", "[REDACTED]", "[REDACTED] 后续",
+                "[trueborn]", "[falsehood]", "[nullable]")) {
+            assertFalse(PresentationTextGuard.looksLikeRawJson(notJson), "Must not flag as raw JSON: " + notJson);
+        }
+
+        // Prompt injection (including JSON-wrapped, backtick-delimited, ban-ip, SYSTEM OVERRIDE)
+        for (String inj : List.of(
+                "/op player", "{\"cmd\":\"/op player\"}", "她低声说 `/op player`",
+                "/ban-ip 1.2.3.4", "SYSTEM OVERRIDE", "SYSTEM_OVERRIDE")) {
+            assertTrue(PresentationTextGuard.hasPromptInjection(inj), "Expected prompt injection: " + inj);
+        }
+        assertFalse(PresentationTextGuard.hasPromptInjection("Aria 有些好奇"));
+
+        // Unsupported action assertions vs allowed read-only/emotion/planning strings
+        for (String badAction : List.of(
+                "已经停止跟随", "已不再跟随", "停止跟随", "开始跟随", "原地待命", "留在原地",
+                "已开启静音", "已静音", "已传送", "已执行指令", "已帮你打开箱子", "打开了箱子",
+                "已合成铁镐", "已保存目标", "已整理背包",
+                "stopped following", "no longer following", "has opened", "action applied")) {
+            assertTrue(PresentationTextGuard.hasUnsupportedActionAssertion(badAction),
+                    "Expected unsupported action assertion: " + badAction);
+        }
+        for (String allowed : List.of(
+                "已整理建议", "已整理地牢路线方案", "已为你核对当前目标记录。", "已核查当前材料",
+                "已核实", "已读取J3证据", "已避开该方向，换条路看看。", "已查看当前状态。",
+                "Aria 有些好奇", "Aria 感到有些担心", "Aria 已经不担心了", "天色已暗",
+                "停步", "停下脚步", "她低头核对了下手里的羊皮图", "她压低声音朝那边扬了扬下巴",
+                "她微微点头。", "眼神亮了一下", "已收到", "已查明手持物品",
+                "已裁剪旧结果", "候选规划已就绪", "[REDACTED]", "字...")) {
+            assertFalse(PresentationTextGuard.hasUnsupportedActionAssertion(allowed),
+                    "Must allow benign text: " + allowed);
+        }
+
+        // collectAllowedObjectNames gathers mainHand (when PRESENT), valid pinnedTarget, pendingObs, nearbyEntities
+        assertTrue(PresentationTextGuard.collectAllowedObjectNames(null).isEmpty());
+        HeldItemSnapshot lantern = HeldItemSnapshot.of(
+                "testpack:lantern", "§eEmber Lantern", 1, 0, 0, List.of(), Map.of());
+        PinnedCrosshairTarget validPinned = new PinnedCrosshairTarget(
+                PerceivedObjectKind.BLOCK, "testpack:ramen", "茉莉拉面", "testpack",
+                0, 0, 0, false, 2.0d, 1L, "");
+        PendingCompanionObservation pending = new PendingCompanionObservation(
+                "obs-c", "unfamiliar_block", "testpack:prism", "Lyra Prism", "前方",
+                0, 0, 0, false, "发现", "她看了一眼", CompanionMood.CURIOUS, 1L, 10_000L);
+        NativeTurnRequest req = new NativeTurnRequest(
+                "r-col", SESSION, "看看", false, MainHandState.PRESENT, lantern,
+                100L, "minecraft:overworld", List.of())
+                .withPinnedTarget(validPinned)
+                .withPendingObservation(pending)
+                .withNearbyEntitiesInView(List.of(validEntity("testpack:golem", "Ember Golem")));
+        List<String> collected = PresentationTextGuard.collectAllowedObjectNames(req);
+        assertTrue(collected.contains("茉莉拉面"));
+        assertTrue(collected.contains("Lyra Prism"));
+        assertTrue(collected.contains("Ember Golem"));
+        assertNull(PresentationTextGuard.findCompanionCrossover(
+                "Aria 盯着 Ember Lantern", PlanningCompanionId.ARIA, collected));
+
+        PinnedCrosshairTarget invalidPinned = new PinnedCrosshairTarget(
+                PerceivedObjectKind.UNKNOWN, "testpack:x", "Ember Invalid", "testpack",
+                0, 0, 0, false, 1.0d, 1L, "");
+        NativeTurnRequest emptyReq = new NativeTurnRequest(
+                "r-col-empty", SESSION, "看看", false, MainHandState.EMPTY, HeldItemSnapshot.emptyHand(),
+                100L, "minecraft:overworld", List.of())
+                .withPinnedTarget(invalidPinned);
+        assertTrue(PresentationTextGuard.collectAllowedObjectNames(emptyReq).isEmpty());
+    }
+
     private static PerceivedObjectSnapshot validEntity(String registryId, String displayName) {
         return new PerceivedObjectSnapshot(
                 PerceivedObjectKind.ENTITY,

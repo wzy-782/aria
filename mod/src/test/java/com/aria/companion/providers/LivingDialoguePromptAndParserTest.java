@@ -52,6 +52,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * Comprehensive Wave 3 provider tests covering grounded living-dialogue personas,
@@ -1028,6 +1029,9 @@ class LivingDialoguePromptAndParserTest {
         OpenAiCompatibleCloudProvider provider = new OpenAiCompatibleCloudProvider(cfgRef::get, store);
         providersToClose.add(provider);
 
+        nextResponseBody.set(wrapCompletion(
+                "{\"system_notice\":\"Ember 停下脚步，抬头打量着前方那座安静运转的装置。\","
+                        + "\"mood\":\"curious\",\"gesture\":\"look_target\",\"look_at_target\":true}"));
         int expectedHits = 0;
         for (String modelId : modelIds) {
             cfgRef.set(new CloudProviderConfig(
@@ -1264,6 +1268,567 @@ class LivingDialoguePromptAndParserTest {
         assertEquals("a".repeat(34) + emoji, CloudTextSanitizer.sanitizeSingleLine("a".repeat(34) + emoji, 36));
         assertEquals("abc", CloudTextSanitizer.sanitizeSingleLine("abc\uD83D", 10));
         assertEquals("", CloudTextSanitizer.sanitizeSingleLine(emoji, 1));
+    }
+
+    // ---- Wave 3A Track 1 targeted recheck tests (Phase A: existing 28dadf15 APIs) ----
+
+    @Test
+    void replyParserSuppressesUnsafeNarrationsAndAllowsPositiveControls() {
+        String apiKey = "sk-w3-recheck-parser-1";
+        NativeTurnRequest ariaReq = baseRequest("req-rp-aria", "你觉得这里怎么样？").withCompanionId("aria");
+        String safeDialogue = "这里视野挺开阔，先顺着路看看。";
+
+        List<String> invalidNarrations = List.of(
+                "Ember 已经停止跟随",
+                "Ember 有些好奇",
+                "Aria 已经停止跟随",
+                "Aria 感到担心，已不再跟随",
+                "ev-1 VERIFIED_CURRENT",
+                "艾姆柏有些好奇",
+                "莉拉有些好奇",
+                "{\"a\":1}",
+                "[1,2]",
+                "Aria stopped following",
+                "Aria 已开启静音",
+                "Aria 已帮你打开箱子",
+                // Pre-truncation checks (> 36 chars before violation)
+                "Aria " + "静".repeat(40) + " 已经停止跟随",
+                "Aria " + "静".repeat(40) + " ev-1");
+
+        List<Executable> checks = new ArrayList<>();
+        for (String bad : invalidNarrations) {
+            checks.add(() -> {
+                JsonObject inner = new JsonObject();
+                inner.addProperty("dialogue", safeDialogue);
+                inner.addProperty("narration", bad);
+                inner.addProperty("mood", "curious");
+                inner.addProperty("gesture", "none");
+                inner.addProperty("actionAppliedVerified", true);
+                inner.addProperty("action_applied_verified", true);
+                CloudReplyParser.ParsedCompletion parsed = CloudReplyParser.parseCompletionResponse(
+                        wrapCompletion(inner.toString()), "gpt-4.1-mini", apiKey);
+                AriaProtocolModels.CompanionReplyResponse reply =
+                        CloudReplyParser.toCompanionReplyResponse(ariaReq, parsed, apiKey);
+                assertEquals(safeDialogue, reply.dialogue);
+                assertEquals("NONE", reply.action.type);
+                assertFalse(reply.actionAppliedVerified);
+                assertNull(reply.narration, "parse+map must suppress narration: " + bad);
+            });
+            checks.add(() -> {
+                CloudReplyParser.ParsedCompletion direct = new CloudReplyParser.ParsedCompletion(
+                        safeDialogue, "视野挺开阔", "gpt-4.1-mini", new AriaProtocolModels.UsageStats(),
+                        false, List.of(), List.of(), "", List.of(), List.of(), List.of(),
+                        bad, CompanionMood.CURIOUS, CompanionGesture.NONE, true);
+                AriaProtocolModels.CompanionReplyResponse reply =
+                        CloudReplyParser.toCompanionReplyResponse(ariaReq, direct, apiKey);
+                assertEquals(safeDialogue, reply.dialogue);
+                assertFalse(reply.actionAppliedVerified);
+                assertNull(reply.narration, "direct toCompanionReplyResponse must suppress narration: " + bad);
+            });
+        }
+
+        // Positive controls
+        for (String good : List.of(
+                "Aria 有些好奇",
+                "Aria 感到有些担心",
+                "Aria 已经不担心了",
+                "天色已暗",
+                "Aria 停下脚步",
+                "Aria 盯着 Emberstone",
+                "她低头核对了下手里的羊皮图",
+                "她微微点头。")) {
+            checks.add(() -> {
+                JsonObject inner = new JsonObject();
+                inner.addProperty("dialogue", safeDialogue);
+                inner.addProperty("narration", good);
+                AriaProtocolModels.CompanionReplyResponse reply = CloudReplyParser.toCompanionReplyResponse(
+                        ariaReq,
+                        CloudReplyParser.parseCompletionResponse(wrapCompletion(inner.toString()), "gpt-4.1-mini", apiKey),
+                        apiKey);
+                assertEquals(good, reply.narration, "Positive control must be preserved: " + good);
+            });
+        }
+
+        // Held-item positive & negative controls
+        NativeTurnRequest lanternReq = new NativeTurnRequest(
+                "req-rp-lantern", SESSION, "你觉得这个怎么样？", false, MainHandState.PRESENT,
+                HeldItemSnapshot.of("testpack:ember_lantern", "Ember Lantern", 1, 0, 0, List.of(), Map.of()),
+                100_000L, "minecraft:overworld", List.of()).withCompanionId("aria");
+        NativeTurnRequest ramenReq = new NativeTurnRequest(
+                "req-rp-ramen", SESSION, "你觉得这个怎么样？", false, MainHandState.PRESENT,
+                HeldItemSnapshot.of("testpack:jasmine_ramen", "茉莉拉面", 1, 0, 0, List.of(), Map.of()),
+                100_000L, "minecraft:overworld", List.of()).withCompanionId("aria");
+
+        checks.add(() -> assertEquals("Aria 盯着手里的 Ember Lantern",
+                parseNarrationFor(lanternReq, "Aria 盯着手里的 Ember Lantern", apiKey)));
+        checks.add(() -> assertNull(
+                parseNarrationFor(lanternReq, "Ember 盯着手里的 Ember Lantern", apiKey)));
+        checks.add(() -> assertEquals("Aria 闻了闻茉莉拉面",
+                parseNarrationFor(ramenReq, "Aria 闻了闻茉莉拉面", apiKey)));
+        checks.add(() -> assertNull(
+                parseNarrationFor(ramenReq, "莉拉闻了闻茉莉拉面", apiKey)));
+
+        assertAll(checks);
+    }
+
+    @Test
+    void ambientParserRejectsUnsafeNoticesAndAllowsActiveCompanionPositiveControls() {
+        String apiKey = "sk-w3-recheck-amb-parser";
+        List<String> invalidNotices = List.of(
+                "Ember 盯着路边的石台。",
+                "艾姆柏盯着路边的石台。",
+                "莉拉盯着路边的石台。",
+                "[Ember] 她盯着路边的石台。",
+                "【艾姆柏】她盯着路边的石台。",
+                "Aria 已经停止跟随。",
+                "Aria 感到担心，已不再跟随。",
+                "Aria stopped following.",
+                "Aria 已开启静音。",
+                "Aria 已帮你打开箱子。",
+                "ev-1 VERIFIED_CURRENT",
+                // Pre-truncation checks (> 72 chars before violation)
+                "Aria " + "静".repeat(80) + " Ember 盯着石台。",
+                "Aria " + "静".repeat(80) + " 已经停止跟随。");
+
+        List<Executable> checks = new ArrayList<>();
+        for (String bad : invalidNotices) {
+            checks.add(() -> {
+                JsonObject inner = new JsonObject();
+                inner.addProperty("system_notice", bad);
+                inner.addProperty("mood", "happy");
+                inner.addProperty("gesture", "wave");
+                inner.addProperty("look_at_target", true);
+                AmbientReactionResult res = CloudReplyParser.parseAmbientReactionResponse(
+                        wrapCompletion(inner.toString()), "aria", apiKey);
+                assertEquals(AmbientReactionResult.STATUS_ERROR, res.status(), "JSON must reject: " + bad);
+                assertFalse(res.isOk());
+                assertEquals(CompanionMood.CALM, res.mood());
+                assertEquals(CompanionGesture.NONE, res.gesture());
+                assertFalse(res.lookAtTarget());
+            });
+            checks.add(() -> {
+                AmbientReactionResult res = CloudReplyParser.parseAmbientReactionResponse(
+                        wrapCompletion(bad), "aria", apiKey);
+                assertEquals(AmbientReactionResult.STATUS_ERROR, res.status(), "Plain text must reject: " + bad);
+                assertFalse(res.isOk());
+                assertEquals(CompanionMood.CALM, res.mood());
+                assertEquals(CompanionGesture.NONE, res.gesture());
+            });
+        }
+
+        // Malformed variants
+        for (String malformed : List.of(
+                "{\"system_notice\":\"Ember 盯着路边的石台。",
+                "{\"system_notice\":\"{\\\"a\\\":1}\"}",
+                "[1,2]")) {
+            checks.add(() -> assertEquals(
+                    AmbientReactionResult.STATUS_ERROR,
+                    CloudReplyParser.parseAmbientReactionResponse(wrapCompletion(malformed), "aria", apiKey).status(),
+                    "Malformed must reject: " + malformed));
+        }
+
+        // Positive controls (active companion prefix stripped; substring preserved)
+        checks.add(() -> {
+            AmbientReactionResult ok = CloudReplyParser.parseAmbientReactionResponse(
+                    wrapCompletion("{\"system_notice\":\"Aria 盯着路边的石台。\",\"mood\":\"curious\",\"gesture\":\"look_target\",\"look_at_target\":true}"),
+                    "aria", apiKey);
+            assertTrue(ok.isOk());
+            assertEquals("Aria 盯着路边的石台。", ok.systemNotice());
+            assertEquals(CompanionMood.CURIOUS, ok.mood());
+            assertEquals(CompanionGesture.LOOK_TARGET, ok.gesture());
+            assertTrue(ok.lookAtTarget());
+        });
+        checks.add(() -> {
+            AmbientReactionResult okEn = CloudReplyParser.parseAmbientReactionResponse(
+                    wrapCompletion("[Aria] 她盯着路边的石台。"), "aria", apiKey);
+            assertTrue(okEn.isOk());
+            assertEquals("她盯着路边的石台。", okEn.systemNotice());
+        });
+        checks.add(() -> {
+            AmbientReactionResult okZh = CloudReplyParser.parseAmbientReactionResponse(
+                    wrapCompletion("【艾莉娅】她盯着路边的石台。"), "aria", apiKey);
+            assertTrue(okZh.isOk());
+            assertEquals("她盯着路边的石台。", okZh.systemNotice());
+        });
+        checks.add(() -> {
+            AmbientReactionResult okSub = CloudReplyParser.parseAmbientReactionResponse(
+                    wrapCompletion("Aria 盯着路边的 Emberstone。"), "aria", apiKey);
+            assertTrue(okSub.isOk());
+            assertEquals("Aria 盯着路边的 Emberstone。", okSub.systemNotice());
+        });
+
+        assertAll(checks);
+    }
+
+    @Test
+    void replyAndAmbientParsersIgnoreWireActionAppliedVerifiedAndNonPrimitiveCues() {
+        String apiKey = "sk-w3-recheck-wire-1";
+        NativeTurnRequest req = baseRequest("req-wire-1", "你好").withCompanionId("aria");
+
+        // Wire JSON actionAppliedVerified / action_applied_verified cannot be granted via parser or Gson
+        String wireContent = "{\"dialogue\":\"收到。\",\"action\":{\"type\":\"FOLLOW\"},"
+                + "\"actionAppliedVerified\":true,\"action_applied_verified\":true,\"moodExplicit\":true}";
+        AriaProtocolModels.CompanionReplyResponse parsedReply = CloudReplyParser.toCompanionReplyResponse(
+                req, CloudReplyParser.parseCompletionResponse(wrapCompletion(wireContent), "gpt-4.1-mini", apiKey), apiKey);
+        assertEquals("NONE", parsedReply.action.type);
+        assertFalse(parsedReply.actionAppliedVerified);
+        assertFalse(parsedReply.moodExplicit);
+
+        AriaProtocolModels.CompanionReplyResponse fromGson = ProtocolConstants.GSON.fromJson(
+                "{\"dialogue\":\"收到。\",\"actionAppliedVerified\":true,\"action_applied_verified\":true,\"moodExplicit\":true}",
+                AriaProtocolModels.CompanionReplyResponse.class);
+        assertNotNull(fromGson);
+        assertFalse(fromGson.actionAppliedVerified);
+        assertFalse(fromGson.moodExplicit);
+
+        // Non-string cues (object, array, number, boolean) degrade safely without throwing
+        List<String> nonStringValues = List.of("{\"id\":\"happy\"}", "[\"happy\"]", "123", "true", "false");
+        for (String rawVal : nonStringValues) {
+            String replyJson = "{\"dialogue\":\"继续前进。\","
+                    + "\"narration\":" + rawVal + ","
+                    + "\"mood\":" + rawVal + ","
+                    + "\"gesture\":" + rawVal + ","
+                    + "\"overhead_bubble\":" + rawVal + "}";
+            AriaProtocolModels.CompanionReplyResponse r = CloudReplyParser.toCompanionReplyResponse(
+                    req, CloudReplyParser.parseCompletionResponse(wrapCompletion(replyJson), "gpt-4.1-mini", apiKey), apiKey);
+            assertEquals("继续前进。", r.dialogue, "for cue=" + rawVal);
+            assertNull(r.narration, "narration must be null for " + rawVal);
+            assertEquals("calm", r.mood, "mood must be calm for " + rawVal);
+            assertFalse(r.moodExplicit, "moodExplicit must be false for " + rawVal);
+            assertEquals("none", r.gesture, "gesture must be none for " + rawVal);
+            assertNull(r.overheadBubble, "overheadBubble must be null for " + rawVal);
+
+            String ambJson = "{\"system_notice\":\"Aria 停下脚步。\","
+                    + "\"mood\":" + rawVal + ","
+                    + "\"gesture\":" + rawVal + ","
+                    + "\"look_at_target\":" + rawVal + "}";
+            AmbientReactionResult amb = CloudReplyParser.parseAmbientReactionResponse(
+                    wrapCompletion(ambJson), "aria", apiKey);
+            assertTrue(amb.isOk(), "ambient must stay ok for cue=" + rawVal);
+            assertEquals("Aria 停下脚步。", amb.systemNotice());
+            assertEquals(CompanionMood.CALM, amb.mood(), "ambient mood must be CALM for " + rawVal);
+            assertEquals(CompanionGesture.NONE, amb.gesture(), "ambient gesture must be NONE for " + rawVal);
+            assertEquals("true".equals(rawVal), amb.lookAtTarget(),
+                    "look_at_target must only be true for boolean true, got cue=" + rawVal);
+        }
+    }
+
+    // ---- Wave 3A Track 1 targeted recheck tests (Phase B: Contract v1.1 APIs) ----
+
+    @Test
+    void pendingObservationPromptMetadataConditionalRuleAndTrimRestore() {
+        CloudProviderConfig cfg = defaultConfig("gpt-4.1-mini");
+        PendingCompanionObservation pending = new PendingCompanionObservation(
+                "obs-42",
+                PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK,
+                "modx:" + "t".repeat(120),
+                "D".repeat(80),
+                "R".repeat(40),
+                5555.5d, 88.0d, -4444.5d, true,
+                "F".repeat(320),
+                "N".repeat(80),
+                CompanionMood.CURIOUS,
+                400L,
+                180_400L);
+
+        // Conditional rule across all 3 companions: absent when omitted, present when sent, zero leaks
+        for (PlanningCompanionId companion : PlanningCompanionId.values()) {
+            NativeTurnRequest withoutObs = baseRequest("req-no-obs", "你好").withCompanionId(companion.id());
+            JsonObject withoutPayload = CloudPromptAssembler.buildTurnRequestPayload(cfg, withoutObs);
+            String baseSys = withoutPayload.getAsJsonArray("messages").get(0)
+                    .getAsJsonObject().get("content").getAsString();
+            assertFalse(baseSys.contains("addressed_observation_id"),
+                    companion + " system prompt must omit ack rule without pending_observation");
+            assertFalse(lastUserCtx(withoutPayload.getAsJsonArray("messages")).has("pending_observation"));
+
+            NativeTurnRequest withObs = withoutObs.withPendingObservation(pending);
+            JsonObject withPayload = CloudPromptAssembler.buildTurnRequestPayload(cfg, withObs);
+            String withSys = withPayload.getAsJsonArray("messages").get(0)
+                    .getAsJsonObject().get("content").getAsString();
+            assertTrue(withSys.startsWith(baseSys), companion + " rule must be appended to base system prompt");
+            String addedRule = withSys.substring(baseSys.length());
+            assertFalse(addedRule.isBlank());
+            assertTrue(addedRule.contains("addressed_observation_id"));
+            assertTrue(addedRule.contains("pinned_target"));
+
+            String lowerRule = addedRule.toLowerCase(Locale.ROOT);
+            for (PlanningCompanionId any : PlanningCompanionId.values()) {
+                assertFalse(lowerRule.contains(any.id()), "Rule leaked companion id: " + any.id());
+                assertFalse(addedRule.contains(any.displayName()), "Rule leaked name: " + any.displayName());
+                assertFalse(addedRule.contains(any.displayNameZh()), "Rule leaked ZH name: " + any.displayNameZh());
+            }
+            for (String banned : LAYER3_AND_V1_BANNED_TERMS) {
+                assertFalse(addedRule.contains(banned), "Rule leaked banned term: " + banned);
+            }
+            for (String selOnly : SELECTION_SCREEN_1A_ONLY_TERMS) {
+                assertFalse(addedRule.contains(selOnly), "Rule leaked 1A-only term: " + selOnly);
+            }
+
+            JsonObject obsJson = lastUserCtx(withPayload.getAsJsonArray("messages"))
+                    .getAsJsonObject("pending_observation");
+            assertEquals("obs-42", obsJson.get("observation_id").getAsString());
+            assertEquals("past_observation", obsJson.get("freshness").getAsString());
+            assertEquals(400L, obsJson.get("observed_at_ms").getAsLong());
+            for (String forbidden : List.of(
+                    "target_pos_x", "target_pos_y", "target_pos_z",
+                    "targetPosX", "targetPosY", "targetPosZ", "hasTargetPos", "x", "y", "z")) {
+                assertFalse(obsJson.has(forbidden), "Must omit coord key: " + forbidden);
+            }
+            String raw = ProtocolConstants.GSON.toJson(withPayload);
+            assertFalse(raw.contains("5555.5"));
+            assertFalse(raw.contains("-4444.5"));
+        }
+
+        // Empty observationId and createdAtMs == 0 omit observation_id and observed_at_ms, keep freshness
+        PendingCompanionObservation emptyIdObs = new PendingCompanionObservation(
+                "", PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK,
+                "modx:stone", "石台", "前方", 0, 0, 0, false,
+                "发现石台", "她看了一眼石台", CompanionMood.CALM, 0L, 60_000L);
+        JsonObject emptyIdCtx = lastUserCtx(CloudPromptAssembler.buildTurnRequestPayload(
+                cfg, baseRequest("req-empty-id", "你好").withPendingObservation(emptyIdObs))
+                .getAsJsonArray("messages"));
+        JsonObject emptyObsJson = emptyIdCtx.getAsJsonObject("pending_observation");
+        assertFalse(emptyObsJson.has("observation_id"));
+        assertFalse(emptyObsJson.has("observed_at_ms"));
+        assertEquals("past_observation", emptyObsJson.get("freshness").getAsString());
+
+        // 65 KB trimming: partial trim keeps observation_id/freshness/observed_at_ms & rule; full drop restores baseSys
+        int max = OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES;
+        PinnedCrosshairTarget pinned = new PinnedCrosshairTarget(
+                PerceivedObjectKind.BLOCK, "create:mechanical_press", "动力冲压机", "create",
+                10, 64, 20, true, 3.2d, 100L, "H".repeat(180));
+        JsonObject noPendingPayload = CloudPromptAssembler.buildTurnRequestPayload(
+                cfg, baseRequest("r", "a").withPinnedTarget(pinned));
+        String expectedBaseSys = noPendingPayload.getAsJsonArray("messages").get(0)
+                .getAsJsonObject().get("content").getAsString();
+        int noPendingBytes = utf8Bytes(noPendingPayload);
+        int withPendingBytes = utf8Bytes(CloudPromptAssembler.buildTurnRequestPayload(
+                cfg, baseRequest("r", "a").withPinnedTarget(pinned).withPendingObservation(pending)));
+
+        JsonObject partial = CloudPromptAssembler.buildTurnRequestPayload(
+                cfg, baseRequest("r", "a".repeat(1 + (max - withPendingBytes) + 350))
+                        .withPinnedTarget(pinned).withPendingObservation(pending));
+        assertTrue(utf8Bytes(partial) <= max);
+        JsonObject partialObs = lastUserCtx(partial.getAsJsonArray("messages")).getAsJsonObject("pending_observation");
+        assertNotNull(partialObs);
+        assertFalse(partialObs.has("fact_summary"));
+        assertFalse(partialObs.has("target_id"));
+        assertEquals("obs-42", partialObs.get("observation_id").getAsString());
+        assertEquals("past_observation", partialObs.get("freshness").getAsString());
+        assertEquals(400L, partialObs.get("observed_at_ms").getAsLong());
+        assertTrue(partial.getAsJsonArray("messages").get(0).getAsJsonObject()
+                .get("content").getAsString().contains("addressed_observation_id"));
+
+        JsonObject dropped = CloudPromptAssembler.buildTurnRequestPayload(
+                cfg, baseRequest("r", "a".repeat(1 + (max - noPendingBytes)))
+                        .withPinnedTarget(pinned).withPendingObservation(pending));
+        assertTrue(utf8Bytes(dropped) <= max);
+        JsonObject droppedCtx = lastUserCtx(dropped.getAsJsonArray("messages"));
+        assertFalse(droppedCtx.has("pending_observation"));
+        assertEquals(180, droppedCtx.getAsJsonObject("pinned_target").get("summary_hint").getAsString().length());
+        assertEquals(expectedBaseSys,
+                dropped.getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString(),
+                "Dropping pending_observation at 65 KB must restore exact base system prompt");
+    }
+
+    @Test
+    void replyParserValidatesAddressedObservationIdAndNarrationEdgeCases() {
+        String apiKey = "sk-w3-recheck-pb-1";
+        PendingCompanionObservation obs42 = new PendingCompanionObservation(
+                "obs-42", PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK,
+                "modx:altar", "石台", "前方", 0, 0, 0, false,
+                "发现石台", "她看了一眼石台", CompanionMood.CURIOUS, 100L, 180_100L);
+        NativeTurnRequest withObs = baseRequest("req-ack-1", "刚才看到什么？")
+                .withCompanionId("aria").withPendingObservation(obs42);
+
+        // Matching addressed_observation_id (including trimmed 64-char ID)
+        assertEquals("obs-42", parseReplyJson(withObs,
+                "{\"dialogue\":\"是石台。\",\"addressed_observation_id\":\"obs-42\"}", apiKey).addressedObservationId);
+        String id64 = "o".repeat(64);
+        PendingCompanionObservation obs64 = new PendingCompanionObservation(
+                id64, PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK,
+                "modx:altar", "石台", "前方", 0, 0, 0, false,
+                "发现石台", "她看了一眼石台", CompanionMood.CURIOUS, 100L, 180_100L);
+        NativeTurnRequest withObs64 = baseRequest("req-ack-64", "刚才看到什么？").withPendingObservation(obs64);
+        assertEquals(id64, parseReplyJson(withObs64,
+                "{\"dialogue\":\"是石台。\",\"addressed_observation_id\":\" " + id64 + " \"}", apiKey)
+                .addressedObservationId);
+        assertNull(parseReplyJson(withObs64,
+                "{\"dialogue\":\"是石台。\",\"addressed_observation_id\":\"" + "o".repeat(65) + "\"}", apiKey)
+                .addressedObservationId);
+
+        // Mismatched, forged, empty, >64-char, non-primitive, and plain-text replies
+        for (String rawAck : List.of(
+                "\"obs-99\"", "\"obs-42-extra\"", "\"\"", "\"   \"",
+                "\"" + "o".repeat(65) + "\"",
+                "{\"id\":\"obs-42\"}", "[\"obs-42\"]", "42", "true", "false", "null")) {
+            assertNull(parseReplyJson(withObs,
+                    "{\"dialogue\":\"是石台。\",\"addressed_observation_id\":" + rawAck + "}", apiKey)
+                    .addressedObservationId, "Must reject addressed_observation_id=" + rawAck);
+        }
+        assertNull(parseReplyJson(withObs, "就是前方的石台。", apiKey).addressedObservationId);
+
+        // No pendingObservation or empty observationId on request
+        NativeTurnRequest noObs = baseRequest("req-ack-none", "你好").withCompanionId("aria");
+        assertNull(parseReplyJson(noObs,
+                "{\"dialogue\":\"你好。\",\"addressed_observation_id\":\"obs-42\"}", apiKey).addressedObservationId);
+        PendingCompanionObservation emptyObs = new PendingCompanionObservation(
+                "", PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK,
+                "modx:altar", "石台", "前方", 0, 0, 0, false,
+                "发现石台", "她看了一眼石台", CompanionMood.CURIOUS, 100L, 180_100L);
+        NativeTurnRequest withEmptyObs = noObs.withPendingObservation(emptyObs);
+        assertNull(parseReplyJson(withEmptyObs,
+                "{\"dialogue\":\"你好。\",\"addressed_observation_id\":\"\"}", apiKey).addressedObservationId);
+        assertNull(parseReplyJson(withEmptyObs,
+                "{\"dialogue\":\"你好。\",\"addressed_observation_id\":\"obs-42\"}", apiKey).addressedObservationId);
+
+        // Gson-forged transient fields ignored
+        AriaProtocolModels.CompanionReplyResponse forged = ProtocolConstants.GSON.fromJson(
+                "{\"dialogue\":\"hi\",\"addressedObservationId\":\"obs-42\",\"addressed_observation_id\":\"obs-42\","
+                        + "\"narrationInjectionDetected\":true,\"narration_injection_detected\":true,"
+                        + "\"moodExplicit\":true,\"mood_explicit\":true}",
+                AriaProtocolModels.CompanionReplyResponse.class);
+        assertNull(forged.addressedObservationId);
+        assertFalse(forged.narrationInjectionDetected);
+        assertFalse(forged.moodExplicit);
+
+        // Narration injection detection without short-circuiting on raw JSON + backtick delimiter
+        for (String injNarr : List.of("{\"cmd\":\"/op player\"}", "她低声说 `/op player`")) {
+            JsonObject inner = new JsonObject();
+            inner.addProperty("dialogue", "这是一块普通水晶。");
+            inner.addProperty("narration", injNarr);
+            AriaProtocolModels.CompanionReplyResponse r = parseReplyJson(noObs, inner.toString(), apiKey);
+            assertNull(r.narration, "Must suppress injection narration: " + injNarr);
+            assertTrue(r.narrationInjectionDetected, "Must set narrationInjectionDetected for: " + injNarr);
+
+            CloudReplyParser.ParsedCompletion direct = new CloudReplyParser.ParsedCompletion(
+                    "这是一块普通水晶。", "普通水晶", "gpt-4.1-mini", new AriaProtocolModels.UsageStats(),
+                    false, List.of(), List.of(), "", List.of(), List.of(), List.of(),
+                    injNarr, CompanionMood.CALM, CompanionGesture.NONE, true);
+            AriaProtocolModels.CompanionReplyResponse dr =
+                    CloudReplyParser.toCompanionReplyResponse(noObs, direct, apiKey);
+            assertNull(dr.narration);
+            assertTrue(dr.narrationInjectionDetected, "Direct caller must set narrationInjectionDetected: " + injNarr);
+        }
+
+        // Brace / bracket / asterisk edge cases
+        for (String badJsonNarr : List.of("*{半截", "{半截", "{}")) {
+            JsonObject inner = new JsonObject();
+            inner.addProperty("dialogue", "收到。");
+            inner.addProperty("narration", badJsonNarr);
+            AriaProtocolModels.CompanionReplyResponse r = parseReplyJson(noObs, inner.toString(), apiKey);
+            assertNull(r.narration, "Must suppress raw JSON narration: " + badJsonNarr);
+            assertFalse(r.narrationInjectionDetected);
+        }
+        assertEquals("偏头", parseNarrationFor(noObs, "{偏头}", apiKey));
+        assertEquals("偏头她望向远处", parseNarrationFor(noObs, "{偏头}她望向远处", apiKey));
+        assertEquals("[离线测试模式] 主手：铁锭", parseNarrationFor(noObs, "[离线测试模式] 主手：铁锭", apiKey));
+        assertEquals("已整理建议", parseNarrationFor(noObs, "已整理建议", apiKey));
+        assertEquals("已为你核对当前目标记录。", parseNarrationFor(noObs, "已为你核对当前目标记录。", apiKey));
+
+        // Pre-truncation crossover (>36 chars) & post-truncation Emberstone -> Ember…
+        assertNull(parseNarrationFor(noObs, "Aria " + "静".repeat(40) + " Ember 盯着石台", apiKey),
+                "Other companion past char 36 must be rejected via untruncatedNarration");
+        assertNull(parseNarrationFor(noObs, "Aria " + "静".repeat(24) + " Emberstone", apiKey),
+                "Emberstone truncated to Ember… must fail closed");
+
+        NativeTurnRequest coloredLanternReq = requestWithHeldItem("§eEmber Lantern");
+        assertEquals("Aria 盯着 Ember Lantern",
+                parseNarrationFor(coloredLanternReq, "Aria 盯着 Ember Lantern", apiKey));
+        assertNull(parseNarrationFor(coloredLanternReq, "Aria " + "静".repeat(24) + " Ember Lantern", apiKey),
+                "Held Ember Lantern truncated to Ember… must fail closed");
+        assertNull(parseNarrationFor(requestWithHeldItem("§eEmber"), "Aria 看着 Ember", apiKey));
+        assertNull(parseNarrationFor(requestWithHeldItem("Ember 有些好奇"), "Ember 有些好奇", apiKey));
+
+        AriaProtocolModels.CompanionReplyResponse clean = parseReplyJson(
+                noObs, "{\"dialogue\":\"好的。\",\"narration\":\"Aria 有些好奇\"}", apiKey);
+        assertEquals("Aria 有些好奇", clean.narration);
+        assertFalse(clean.narrationInjectionDetected);
+    }
+
+    @Test
+    void ambientParserFourArgAllowedNamesAndMoodExplicit() {
+        String apiKey = "sk-w3-recheck-amb-pb";
+
+        // 4-arg allowedObjectNames overload
+        AmbientReactionResult okLantern = CloudReplyParser.parseAmbientReactionResponse(
+                wrapCompletion("{\"system_notice\":\"Aria 盯着路边的 Ember Lantern。\",\"mood\":\"curious\"}"),
+                "aria", apiKey, List.of("Ember Lantern"));
+        assertTrue(okLantern.isOk());
+        assertEquals("Aria 盯着路边的 Ember Lantern。", okLantern.systemNotice());
+        assertTrue(okLantern.moodExplicit());
+
+        AmbientReactionResult badLantern = CloudReplyParser.parseAmbientReactionResponse(
+                wrapCompletion("{\"system_notice\":\"Ember 盯着路边的 Ember Lantern。\",\"mood\":\"happy\"}"),
+                "aria", apiKey, List.of("Ember Lantern"));
+        assertEquals(AmbientReactionResult.STATUS_ERROR, badLantern.status());
+        assertFalse(badLantern.moodExplicit());
+
+        assertTrue(CloudReplyParser.parseAmbientReactionResponse(
+                wrapCompletion("Aria 盯着路边的茉莉拉面。"), "aria", apiKey, List.of("茉莉拉面")).isOk());
+        assertTrue(CloudReplyParser.parseAmbientReactionResponse(
+                wrapCompletion("Aria 盯着路边的 Ember Lantern。"), "aria", apiKey, List.of("§eEmber Lantern")).isOk());
+        assertEquals(AmbientReactionResult.STATUS_ERROR, CloudReplyParser.parseAmbientReactionResponse(
+                wrapCompletion("Aria 盯着路边的 Ember。"), "aria", apiKey, List.of("§eEmber")).status());
+        assertEquals(AmbientReactionResult.STATUS_ERROR, CloudReplyParser.parseAmbientReactionResponse(
+                wrapCompletion("Aria 盯着 Ember 艾姆柏。"), "aria", apiKey, List.of("Ember 艾姆柏")).status());
+        assertEquals(AmbientReactionResult.STATUS_ERROR, CloudReplyParser.parseAmbientReactionResponse(
+                wrapCompletion("Ember 盯着路边的石台。"), "aria", apiKey, List.of("Ember 盯着路边的石台。")).status());
+        assertEquals(AmbientReactionResult.STATUS_ERROR, CloudReplyParser.parseAmbientReactionResponse(
+                wrapCompletion("Aria " + "静".repeat(60) + " Emberstone"), "aria", apiKey, List.of()).status(),
+                "Ambient Emberstone truncated at 72 chars to Ember… must fail closed");
+
+        // moodExplicit() on parsed ambient results
+        for (String content : List.of(
+                "{\"system_notice\":\"Aria 停下脚步。\"}",
+                "{\"system_notice\":\"Aria 停下脚步。\",\"mood\":\"ecstatic\"}",
+                "{\"system_notice\":\"Aria 停下脚步。\",\"mood\":{\"id\":\"happy\"}}",
+                "{\"system_notice\":\"Aria 停下脚步。\",\"mood\":[\"happy\"]}",
+                "{\"system_notice\":\"Aria 停下脚步。\",\"mood\":123}",
+                "{\"system_notice\":\"Aria 停下脚步。\",\"mood\":true}",
+                "{\"system_notice\":\"Aria 停下脚步。\",\"mood\":false}",
+                "Aria 停下脚步。")) {
+            AmbientReactionResult res = CloudReplyParser.parseAmbientReactionResponse(
+                    wrapCompletion(content), "aria", apiKey);
+            assertTrue(res.isOk(), "Expected ok for: " + content);
+            assertEquals(CompanionMood.CALM, res.mood());
+            assertFalse(res.moodExplicit(), "Expected moodExplicit=false for: " + content);
+        }
+
+        AmbientReactionResult explicitCalm = CloudReplyParser.parseAmbientReactionResponse(
+                wrapCompletion("{\"system_notice\":\"Aria 停下脚步。\",\"mood\":\"calm\"}"), "aria", apiKey);
+        assertTrue(explicitCalm.isOk());
+        assertEquals(CompanionMood.CALM, explicitCalm.mood());
+        assertTrue(explicitCalm.moodExplicit());
+
+        AmbientReactionResult explicitWorried = CloudReplyParser.parseAmbientReactionResponse(
+                wrapCompletion("{\"system_notice\":\"Aria 停下脚步。\",\"mood\":\"worried\"}"), "aria", apiKey);
+        assertTrue(explicitWorried.isOk());
+        assertEquals(CompanionMood.WORRIED, explicitWorried.mood());
+        assertTrue(explicitWorried.moodExplicit());
+    }
+
+    private static AriaProtocolModels.CompanionReplyResponse parseReplyJson(
+            NativeTurnRequest req, String content, String apiKey) {
+        return CloudReplyParser.toCompanionReplyResponse(
+                req, CloudReplyParser.parseCompletionResponse(wrapCompletion(content), "gpt-4.1-mini", apiKey), apiKey);
+    }
+
+    private static NativeTurnRequest requestWithHeldItem(String displayName) {
+        return new NativeTurnRequest(
+                "req-held-item", SESSION, "看看这个", false, MainHandState.PRESENT,
+                HeldItemSnapshot.of("testpack:item", displayName, 1, 0, 0, List.of(), Map.of()),
+                100_000L, "minecraft:overworld", List.of()).withCompanionId("aria");
+    }
+
+    private static String parseNarrationFor(NativeTurnRequest req, String narration, String apiKey) {
+        JsonObject inner = new JsonObject();
+        inner.addProperty("dialogue", "看起来挺特别的。");
+        inner.addProperty("narration", narration);
+        return CloudReplyParser.toCompanionReplyResponse(
+                req,
+                CloudReplyParser.parseCompletionResponse(wrapCompletion(inner.toString()), "gpt-4.1-mini", apiKey),
+                apiKey).narration;
     }
 
     private CloudProviderConfig defaultConfig(String modelId) {
