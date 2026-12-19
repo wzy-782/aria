@@ -14,6 +14,7 @@ import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.VisibilityLevel;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -157,13 +158,60 @@ public final class ExplorationObservationRecorder {
     }
 
     public void hydratePlayerFromSavedData(MinecraftServer server, SessionContext session) {
-        if (!persistToSavedData || server == null || session == null) {
+        if (!persistToSavedData || server == null || session == null || !isValidSession(session)) {
             return;
         }
         try {
-            AriaExplorationSavedData.get(server).hydratePort(explorationPort, session);
+            AriaExplorationSavedData savedData = AriaExplorationSavedData.get(server);
+            List<ExplorationObservation> persisted = loadPersistedObservationsForSession(savedData, session);
+            hydrateFilteredObservations(persisted, session);
         } catch (Throwable ex) {
             LOGGER.debug("Exploration SavedData hydration skipped: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * Non-destructively hydrates {@link #explorationPort} from persisted observations while
+     * filtering excluded companion/player entries (including obsolete {@code aria:aria_companion}).
+     */
+    void hydrateFilteredObservations(
+            List<ExplorationObservation> persistedObservations, SessionContext session) {
+        if (session == null
+                || !isValidSession(session)
+                || persistedObservations == null
+                || persistedObservations.isEmpty()) {
+            return;
+        }
+        List<ExplorationObservation> filtered = new ArrayList<>(persistedObservations.size());
+        for (ExplorationObservation obs : persistedObservations) {
+            if (obs != null
+                    && obs.isPublic()
+                    && !TargetEntityExclusion.isExcludedObservation(obs, true)) {
+                filtered.add(obs);
+            }
+        }
+        if (filtered.isEmpty()) {
+            return;
+        }
+        if (explorationPort instanceof SaveScopedExplorationService service) {
+            service.restoreScopeObservations(session, filtered);
+            return;
+        }
+        if (explorationPort.sizeForPlayer(session) == 0) {
+            for (ExplorationObservation obs : filtered) {
+                explorationPort.recordObservation(session, obs);
+            }
+        }
+    }
+
+    private static List<ExplorationObservation> loadPersistedObservationsForSession(
+            AriaExplorationSavedData savedData, SessionContext session) {
+        try {
+            UUID playerUuid = UUID.fromString(session.playerUuid().trim());
+            return savedData.getObservationsForScope(session.saveId(), playerUuid);
+        } catch (IllegalArgumentException ex) {
+            return savedData.getVisibleObservations(
+                    session, null, SaveScopedExplorationService.DEFAULT_MAX_TOTAL_PER_SCOPE);
         }
     }
 
@@ -342,12 +390,15 @@ public final class ExplorationObservationRecorder {
             throw new IllegalStateException(
                     "ExplorationObservationRecorder.recordEntityEncounter must run on the server thread");
         }
+        if (TargetEntityExclusion.isExcludedEntity(entity)) {
+            return;
+        }
         ResourceLocation entityKey = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
         if (entityKey == null) {
             return;
         }
         String entityId = entityKey.toString().toLowerCase(Locale.ROOT);
-        if ("aria:aria_companion".equals(entityId) || "minecraft:player".equals(entityId)) {
+        if (TargetEntityExclusion.isExcludedEntityId(entityId, true)) {
             return;
         }
         long nowMs = Math.max(1L, clockMillis.getAsLong());
@@ -442,7 +493,7 @@ public final class ExplorationObservationRecorder {
         } else if ("entity".equals(capture.targetKind())
                 && !capture.targetId().isBlank()
                 && !"unknown".equalsIgnoreCase(capture.targetId())
-                && !"aria:aria_companion".equalsIgnoreCase(capture.targetId())) {
+                && !TargetEntityExclusion.isExcludedEntityId(capture.targetId(), true)) {
             String ns = namespaceOf(capture.targetId());
             emitObservation(
                     server,
@@ -635,7 +686,7 @@ public final class ExplorationObservationRecorder {
             String biomeId,
             long nowMs) {
         String id = perceived.registryId().toLowerCase(Locale.ROOT);
-        if (id.isEmpty() || "minecraft:air".equals(id) || "aria:aria_companion".equals(id)) {
+        if (id.isEmpty() || "minecraft:air".equals(id)) {
             return;
         }
         ObservationKind kind = switch (perceived.objectKind()) {
@@ -646,6 +697,10 @@ public final class ExplorationObservationRecorder {
             default -> null;
         };
         if (kind == null) {
+            return;
+        }
+        if (kind == ObservationKind.ENTITY_ENCOUNTERED
+                && TargetEntityExclusion.isExcludedEntityId(id, true)) {
             return;
         }
         if (kind == ObservationKind.ITEM_OBSERVED && isRoutineLowImportanceItem(id)) {
@@ -690,7 +745,9 @@ public final class ExplorationObservationRecorder {
 
     private void emitObservation(
             MinecraftServer server, SessionContext session, ExplorationObservation observation) {
-        if (observation == null || !observation.isPublic()) {
+        if (observation == null
+                || !observation.isPublic()
+                || TargetEntityExclusion.isExcludedObservation(observation, true)) {
             return;
         }
         if (explorationPort instanceof SaveScopedExplorationService service) {

@@ -46,7 +46,6 @@ import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -71,7 +70,6 @@ import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -418,6 +416,10 @@ public final class GenericObjectPerceptionCapture {
         if (entity == null) {
             return PerceivedObjectSnapshot.unknown("entity_null");
         }
+        TargetEntityExclusion.ExclusionKind excluded = TargetEntityExclusion.classifyExcludedEntity(entity);
+        if (excluded != TargetEntityExclusion.ExclusionKind.NONE) {
+            return PerceivedObjectSnapshot.unknown(TargetEntityExclusion.exclusionReason(excluded));
+        }
 
         ResourceLocation key = safeEntityKey(entity);
         String registryId = key == null ? "" : key.toString().toLowerCase(Locale.ROOT);
@@ -605,21 +607,28 @@ public final class GenericObjectPerceptionCapture {
 
             boolean[] hitUnloaded = new boolean[] {false};
             BlockHitResult blockHit = clipLoadedBlocksOnly(level, viewer, eyePos, endPos, hitUnloaded);
-            double maxEntityDistSqr = (blockHit.getType() != HitResult.Type.MISS || hitUnloaded[0])
+            boolean blockedByTerrainOrBoundary = blockHit.getType() != HitResult.Type.MISS || hitUnloaded[0];
+            double maxEntityDistSqr = blockedByTerrainOrBoundary
                     ? blockHit.getLocation().distanceToSqr(eyePos)
                     : TARGET_REACH_BLOCKS * TARGET_REACH_BLOCKS;
 
             AABB searchBox = viewer.getBoundingBox().expandTowards(lookVec.scale(TARGET_REACH_BLOCKS)).inflate(1.0D);
-            EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
+            TargetEntityExclusion.RayResolution entityResolution = TargetEntityExclusion.resolveEntityAlongRay(
+                    level,
                     viewer,
                     eyePos,
                     endPos,
                     searchBox,
-                    candidate -> !candidate.isSpectator() && candidate.isPickable(),
-                    maxEntityDistSqr);
+                    maxEntityDistSqr,
+                    blockedByTerrainOrBoundary);
 
-            if (entityHit != null) {
-                return captureTargetedEntity(entityHit.getEntity(), ownershipLookup);
+            if (entityResolution.status() == TargetEntityExclusion.RayStatus.HIT) {
+                return captureTargetedEntity(entityResolution.entity(), ownershipLookup);
+            }
+            if (entityResolution.status() == TargetEntityExclusion.RayStatus.EXCLUDED_COMPANION
+                    || entityResolution.status() == TargetEntityExclusion.RayStatus.EXCLUDED_PLAYER
+                    || entityResolution.status() == TargetEntityExclusion.RayStatus.AMBIGUOUS) {
+                return PerceivedObjectSnapshot.unknown(entityResolution.reason());
             }
             if (hitUnloaded[0]) {
                 return PerceivedObjectSnapshot.unknown("chunk_unloaded");
@@ -650,7 +659,7 @@ public final class GenericObjectPerceptionCapture {
                         if (hitUnloadedOut != null && hitUnloadedOut.length > 0) {
                             hitUnloadedOut[0] = true;
                         }
-                        Vec3 stopLoc = Vec3.atCenterOf(pos);
+                        Vec3 stopLoc = TargetEntityExclusion.clipUnloadedBoundaryStopLocation(pos, eyePos, endPos);
                         return BlockHitResult.miss(stopLoc, Direction.UP, pos.immutable());
                     }
                     BlockState blockState = level.getBlockState(pos);
