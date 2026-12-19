@@ -3,9 +3,12 @@ package com.aria.companion.client.dialogue;
 import com.aria.companion.protocol.ActionAllowlist;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.CloudConnectionTestResult;
+import com.aria.companion.protocol.CloudProviderConfig;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
+import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.SessionContext;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -27,6 +30,7 @@ public final class DialogueViewState implements DialogueUiCallback {
     public static final int MAX_DRAFT_LENGTH = 500;
     private static final int MAX_SEEN_REPLY_IDS = 128;
     private static final int MAX_CANCELLED_REQUEST_IDS = 64;
+    private static final String DEFAULT_SPEAKER_NAME = "Aria";
     private static final String LINE_START_FORBIDDEN_PUNCT = "，。！？、；：）】》」』”’.,!?;:)";
 
     public enum EntryRole {
@@ -44,6 +48,13 @@ public final class DialogueViewState implements DialogueUiCallback {
         LOCAL_CONTROL_UNAVAILABLE,
         OFFLINE_DRAFT_PRESERVED,
         SEND_FAILED_DRAFT_PRESERVED
+    }
+
+    public enum OnboardingState {
+        NONE,
+        UNCONFIGURED_SESSION_KEY,
+        CONFIGURED_DEGRADED,
+        LEGACY_OFFLINE
     }
 
     public record DialogueEntry(
@@ -68,16 +79,24 @@ public final class DialogueViewState implements DialogueUiCallback {
     private String lastSentRequestId = null;
     private boolean pending = false;
     private String activeRequestId = null;
+    private String explicitRequestId = null;
     private boolean lastRequestCancelled = false;
     private ConnectionState connectionState = ConnectionState.OFFLINE;
     private String connectionDetail = "";
     private String statusNotice = "";
     private boolean silentMode = false;
+    private String activeSpeakerName = DEFAULT_SPEAKER_NAME;
+    private boolean detailRequested = false;
     private SessionContext currentSession = null;
     private String lastActiveSaveId = null;
     private boolean sessionEnded = false;
     private long entrySequence = 0L;
+    private long terminalEventSeq = 0L;
     private Runnable changeListener;
+    private Runnable pendingStateListener;
+    private boolean lastNotifiedPending = false;
+    private boolean lastNotifiedExplicitPending = false;
+    private String lastNotifiedActiveRequestId = null;
 
     public DialogueViewState() {
         this(new OverheadBubbleState(), DEFAULT_MAX_HISTORY, System::currentTimeMillis);
@@ -93,8 +112,61 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.clockMs = Objects.requireNonNull(clockMs, "clockMs");
     }
 
+    /**
+     * Resolves the non-intrusive onboarding strip state using only non-secret, non-mutating
+     * configuration checks. Never triggers a connection test, mutates configuration, or reads
+     * credential previews or status details.
+     */
+    public static OnboardingState resolveOnboardingState(
+            CloudConnectionTestResult.CloudConfigPort cloudPort, ConnectionState connectionState) {
+        if (connectionState == ConnectionState.CONNECTED_FAKE) {
+            return OnboardingState.NONE;
+        }
+        if (cloudPort == null) {
+            return connectionState == ConnectionState.CONNECTED_LIVE
+                    ? OnboardingState.NONE
+                    : OnboardingState.UNCONFIGURED_SESSION_KEY;
+        }
+        NativeRuntimeMode mode = cloudPort.runtimeMode();
+        if (mode == NativeRuntimeMode.JAVA_OFFLINE_TEST) {
+            return OnboardingState.NONE;
+        }
+        if (mode == NativeRuntimeMode.LEGACY_PYTHON_HTTP) {
+            return (connectionState == ConnectionState.OFFLINE
+                            || connectionState == ConnectionState.DISCONNECTED
+                            || connectionState == ConnectionState.DEGRADED)
+                    ? OnboardingState.LEGACY_OFFLINE
+                    : OnboardingState.NONE;
+        }
+        if (mode == null) {
+            return connectionState == ConnectionState.CONNECTED_LIVE
+                    ? OnboardingState.NONE
+                    : OnboardingState.UNCONFIGURED_SESSION_KEY;
+        }
+        CloudProviderConfig cfg = cloudPort.currentConfig();
+        boolean valid = cfg != null && cfg.validateForLiveCall().isEmpty();
+        boolean hasCred = valid && cloudPort.hasCredentialForCurrentEndpoint();
+        if (!valid || !hasCred) {
+            return OnboardingState.UNCONFIGURED_SESSION_KEY;
+        }
+        if (connectionState == ConnectionState.DEGRADED || connectionState == ConnectionState.OFFLINE) {
+            return OnboardingState.CONFIGURED_DEGRADED;
+        }
+        return OnboardingState.NONE;
+    }
+
     public void setChangeListener(Runnable changeListener) {
         this.changeListener = changeListener;
+    }
+
+    public void clearChangeListener(Runnable expected) {
+        if (expected != null && this.changeListener == expected) {
+            this.changeListener = null;
+        }
+    }
+
+    public void setPendingStateListener(Runnable listener) {
+        this.pendingStateListener = listener;
     }
 
     public OverheadBubbleState getOverheadBubbleState() {
@@ -125,6 +197,13 @@ public final class DialogueViewState implements DialogueUiCallback {
 
     public boolean isPending() {
         return pending;
+    }
+
+    public boolean isExplicitQuestionPending() {
+        return pending
+                && explicitRequestId != null
+                && !explicitRequestId.isBlank()
+                && explicitRequestId.equals(activeRequestId);
     }
 
     public String getActiveRequestId() {
@@ -175,6 +254,38 @@ public final class DialogueViewState implements DialogueUiCallback {
         return silentMode;
     }
 
+    public String getActiveSpeakerName() {
+        return activeSpeakerName;
+    }
+
+    public void setActiveSpeakerName(String name) {
+        String sanitized = OverheadBubbleState.sanitizeSingleLine(name);
+        String next = sanitized.isEmpty() ? DEFAULT_SPEAKER_NAME : sanitized;
+        if (Objects.equals(this.activeSpeakerName, next)) {
+            return;
+        }
+        this.activeSpeakerName = next;
+        notifyChanged();
+    }
+
+    public boolean isDetailRequested() {
+        return detailRequested;
+    }
+
+    public void setDetailRequested(boolean detailRequested) {
+        if (this.detailRequested == detailRequested) {
+            return;
+        }
+        this.detailRequested = detailRequested;
+        notifyChanged();
+    }
+
+    public boolean toggleDetailRequested() {
+        this.detailRequested = !this.detailRequested;
+        notifyChanged();
+        return this.detailRequested;
+    }
+
     public Optional<SessionContext> getCurrentSession() {
         return Optional.ofNullable(currentSession);
     }
@@ -221,13 +332,14 @@ public final class DialogueViewState implements DialogueUiCallback {
             return SubmitOutcome.ALREADY_PENDING;
         }
 
-        if (port == null || isOffline()) {
-            // Preserve draftInput across temporary backend outages.
-            this.statusNotice = "本地后端未连接：跟随/停留等本地控制仍可正常使用。";
+        if (port == null || isOffline() || sessionEnded) {
+            // Preserve draftInput across temporary inference outages or ended sessions.
+            this.statusNotice = "当前未连接推理服务：跟随/停留等本地控制仍可正常使用。";
             notifyChanged();
             return SubmitOutcome.OFFLINE_DRAFT_PRESERVED;
         }
 
+        long terminalSeqBefore = this.terminalEventSeq;
         String requestId;
         try {
             requestId = port.sendMessage(trimmed, detailRequested);
@@ -238,9 +350,27 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
 
         if (requestId == null || requestId.isBlank()) {
-            this.statusNotice = "本地后端暂不可用，你的输入已保留。";
+            this.statusNotice = "当前无法发送提问，你的输入已保留。";
             notifyChanged();
             return SubmitOutcome.SEND_FAILED_DRAFT_PRESERVED;
+        }
+        requestId = requestId.trim();
+
+        boolean terminatedSynchronously = this.sessionEnded
+                || (this.terminalEventSeq != terminalSeqBefore && !this.pending)
+                || seenReplyIds.contains(requestId)
+                || cancelledRequestIds.contains(requestId);
+        if (terminatedSynchronously) {
+            this.pending = false;
+            this.activeRequestId = null;
+            this.explicitRequestId = null;
+            if (seenReplyIds.contains(requestId)) {
+                this.draftInput = "";
+                this.lastSentText = null;
+                this.lastSentRequestId = null;
+            }
+            notifyChanged();
+            return SubmitOutcome.SENT;
         }
 
         this.draftInput = "";
@@ -248,6 +378,7 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.lastSentRequestId = requestId;
         this.pending = true;
         this.activeRequestId = requestId;
+        this.explicitRequestId = requestId;
         this.lastRequestCancelled = false;
         this.statusNotice = "";
         appendEntry(EntryRole.PLAYER, "你", trimmed, requestId, "");
@@ -262,8 +393,10 @@ public final class DialogueViewState implements DialogueUiCallback {
         if (activeRequestId != null && !activeRequestId.isBlank()) {
             recordCancelledRequestId(activeRequestId);
         }
+        this.terminalEventSeq++;
         this.pending = false;
         this.activeRequestId = null;
+        this.explicitRequestId = null;
         this.lastRequestCancelled = true;
         this.lastSentText = null;
         this.statusNotice = "已取消本次提问。";
@@ -294,7 +427,9 @@ public final class DialogueViewState implements DialogueUiCallback {
                 // Keep UI state consistent even if backend sync is temporarily unavailable.
             }
         }
-        this.statusNotice = next ? "已开启免打扰：Aria 不会主动插话。" : "已恢复适度提醒。";
+        this.statusNotice = next
+                ? "已开启免打扰：" + this.activeSpeakerName + " 仅在你主动提问时回复。"
+                : "已关闭免打扰（当前仅在你主动提问时回复，无自动环境对话）。";
         appendEntry(EntryRole.SYSTEM, "系统", this.statusNotice, "", "");
         notifyChanged();
         return next;
@@ -347,13 +482,18 @@ public final class DialogueViewState implements DialogueUiCallback {
         recordSeenReplyId(dedupKey);
 
         if (!localControlReply) {
+            this.terminalEventSeq++;
             if (Objects.equals(activeRequestId, reqId) || (!reqId.isEmpty() && reqId.equals(activeRequestId))) {
                 this.pending = false;
                 this.activeRequestId = null;
+                this.explicitRequestId = null;
                 this.lastSentText = null;
                 this.lastSentRequestId = null;
                 this.lastRequestCancelled = false;
             } else if (!reqId.isEmpty() && reqId.equals(this.lastSentRequestId)) {
+                if (reqId.equals(this.explicitRequestId)) {
+                    this.explicitRequestId = null;
+                }
                 this.lastSentText = null;
                 this.lastSentRequestId = null;
             }
@@ -370,7 +510,7 @@ public final class DialogueViewState implements DialogueUiCallback {
             String errText = sanitizeMultilineText(
                     (reply.errorMessage != null && !reply.errorMessage.isBlank()) ? reply.errorMessage : reply.dialogue);
             if (errText.isEmpty()) {
-                errText = "Aria 暂时没能整理好回复。";
+                errText = this.activeSpeakerName + " 暂时没能整理好回复。";
             }
             this.statusNotice = errText;
             appendEntry(EntryRole.ERROR, "提示", errText, reqId, Objects.toString(reply.mode, ""));
@@ -378,18 +518,15 @@ public final class DialogueViewState implements DialogueUiCallback {
             return;
         }
 
-        String speaker = (reply.speaker == null || reply.speaker.isBlank())
-                ? "Aria"
-                : OverheadBubbleState.sanitizeSingleLine(reply.speaker);
+        String sanitizedSpeaker = OverheadBubbleState.sanitizeSingleLine(reply.speaker);
+        String speaker = sanitizedSpeaker.isEmpty() ? this.activeSpeakerName : sanitizedSpeaker;
         String dialogue = sanitizeMultilineText(reply.dialogue);
         if (!dialogue.isEmpty()) {
             appendEntry(EntryRole.ARIA, speaker, dialogue, reqId, Objects.toString(reply.mode, ""));
         }
 
-        if (reply.overheadBubble != null && !reply.overheadBubble.isBlank()) {
+        if (!OverheadBubbleState.normalizeBubbleText(reply.overheadBubble).isEmpty()) {
             overheadBubbleState.show(speaker, reply.overheadBubble, OverheadBubbleState.DEFAULT_DURATION_MS);
-        } else if (!dialogue.isEmpty()) {
-            overheadBubbleState.show(speaker, dialogue, OverheadBubbleState.DEFAULT_DURATION_MS);
         }
 
         this.statusNotice = "";
@@ -414,12 +551,16 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
 
         if (!localControlError) {
+            this.terminalEventSeq++;
             boolean matchesActive = reqId.isEmpty() || Objects.equals(activeRequestId, reqId);
             boolean matchesLastSent = !reqId.isEmpty() && Objects.equals(lastSentRequestId, reqId);
             if ((pending && matchesActive) || matchesLastSent) {
                 if (pending && matchesActive) {
                     this.pending = false;
                     this.activeRequestId = null;
+                    this.explicitRequestId = null;
+                } else if (!reqId.isEmpty() && reqId.equals(this.explicitRequestId)) {
+                    this.explicitRequestId = null;
                 }
                 if (isTransientOutageError(errorCode)
                         && this.draftInput.isEmpty()
@@ -445,8 +586,14 @@ public final class DialogueViewState implements DialogueUiCallback {
     public void onPendingChanged(boolean pending, String activeRequestId) {
         String reqId = activeRequestId == null ? "" : activeRequestId.trim();
         if (pending) {
+            if (sessionEnded) {
+                return;
+            }
             if (!reqId.isEmpty() && cancelledRequestIds.contains(reqId)) {
                 return;
+            }
+            if (!reqId.isEmpty() && !reqId.equals(this.explicitRequestId)) {
+                this.explicitRequestId = null;
             }
             if (this.activeRequestId != null
                     && !this.activeRequestId.isBlank()
@@ -459,8 +606,10 @@ public final class DialogueViewState implements DialogueUiCallback {
             this.lastRequestCancelled = false;
         } else {
             if (reqId.isEmpty() || Objects.equals(this.activeRequestId, reqId)) {
+                this.terminalEventSeq++;
                 this.pending = false;
                 this.activeRequestId = null;
+                this.explicitRequestId = null;
             }
         }
         notifyChanged();
@@ -499,11 +648,15 @@ public final class DialogueViewState implements DialogueUiCallback {
         SessionContext previous = this.currentSession;
         this.currentSession = newSession;
         this.sessionEnded = (newSession == null);
+        this.terminalEventSeq++;
         this.pending = false;
         this.activeRequestId = null;
+        this.explicitRequestId = null;
         this.lastRequestCancelled = false;
         this.lastSentText = null;
         this.lastSentRequestId = null;
+        this.activeSpeakerName = DEFAULT_SPEAKER_NAME;
+        this.detailRequested = false;
         this.entries.clear();
         this.seenReplyIds.clear();
         this.overheadBubbleState.clear();
@@ -620,6 +773,22 @@ public final class DialogueViewState implements DialogueUiCallback {
     }
 
     private void notifyChanged() {
+        boolean currentPending = this.pending;
+        boolean currentExplicit = isExplicitQuestionPending();
+        String currentRequestId = this.activeRequestId;
+        boolean pendingChanged = currentPending != this.lastNotifiedPending
+                || currentExplicit != this.lastNotifiedExplicitPending
+                || !Objects.equals(currentRequestId, this.lastNotifiedActiveRequestId);
+        this.lastNotifiedPending = currentPending;
+        this.lastNotifiedExplicitPending = currentExplicit;
+        this.lastNotifiedActiveRequestId = currentRequestId;
+
+        if (pendingChanged) {
+            Runnable pendingListener = this.pendingStateListener;
+            if (pendingListener != null) {
+                pendingListener.run();
+            }
+        }
         Runnable listener = this.changeListener;
         if (listener != null) {
             listener.run();

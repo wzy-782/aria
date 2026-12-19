@@ -1,8 +1,11 @@
 package com.aria.companion.client.dialogue;
 
+import com.aria.companion.game.AriaCompanionEntity;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
@@ -11,6 +14,7 @@ import net.neoforged.neoforge.client.settings.KeyConflictContext;
  * Client-only keybind registration and tick handling for Aria's private dialogue UI
  * and local companion summon/call control.
  */
+@OnlyIn(Dist.CLIENT)
 public final class AriaClientKeybinds {
     public static final String KEY_CATEGORY = "key.categories.aria";
     public static final String KEY_OPEN_DIALOGUE_NAME = "key.aria.open_dialogue";
@@ -47,7 +51,7 @@ public final class AriaClientKeybinds {
             return;
         }
         while (OPEN_DIALOGUE_KEY.consumeClick()) {
-            openDialogueScreenOnClientThread(mc);
+            openDialogueScreenOnClientThread(mc, DialogueOpenOrigin.KEYBOARD);
         }
         while (SUMMON_OR_CALL_KEY.consumeClick()) {
             UxClientHooks.summonOrCallCompanion();
@@ -55,31 +59,65 @@ public final class AriaClientKeybinds {
     }
 
     /**
-     * Opens Aria's private dialogue overlay safely on the Minecraft client thread.
-     * Callable by MC's right-click NPC interaction hook as well as the configurable keybind.
+     * Opens Aria's private dialogue overlay safely on the Minecraft client thread with
+     * {@link DialogueOpenOrigin#KEYBOARD} (never composes a camera shot).
      */
     public static void openDialogueScreen() {
+        openDialogueScreen(DialogueOpenOrigin.KEYBOARD);
+    }
+
+    static void openDialogueScreen(DialogueOpenOrigin origin) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) {
             return;
         }
+        DialogueOpenOrigin safeOrigin = origin != null ? origin : DialogueOpenOrigin.KEYBOARD;
         if (mc.isSameThread()) {
-            openDialogueScreenOnClientThread(mc);
+            openDialogueScreenOnClientThread(mc, safeOrigin);
         } else {
-            mc.execute(() -> openDialogueScreenOnClientThread(mc));
+            mc.execute(() -> openDialogueScreenOnClientThread(mc, DialogueOpenOrigin.KEYBOARD));
         }
     }
 
-    private static void openDialogueScreenOnClientThread(Minecraft mc) {
-        if (mc.player == null || mc.level == null) {
+    /**
+     * Opens Aria's private dialogue overlay from the client-side companion interaction hook.
+     * Off-thread callers degrade to {@link DialogueOpenOrigin#KEYBOARD} so a stale hit result is
+     * never used to frame the camera.
+     */
+    static void openDialogueScreenFromInteraction() {
+        openDialogueScreen(DialogueOpenOrigin.IN_PERSON);
+    }
+
+    static boolean shouldComposeShot(
+            DialogueOpenOrigin origin,
+            boolean sameThread,
+            boolean hasEligibleTarget,
+            boolean screenOpened) {
+        return origin == DialogueOpenOrigin.IN_PERSON && sameThread && hasEligibleTarget && screenOpened;
+    }
+
+    static void openDialogueScreenOnClientThread(Minecraft mc, DialogueOpenOrigin origin) {
+        if (mc == null || mc.player == null || mc.level == null) {
             return;
         }
         if (mc.screen instanceof AriaDialogueScreen) {
             return;
         }
+        DialogueOpenOrigin effectiveOrigin = origin != null ? origin : DialogueOpenOrigin.KEYBOARD;
+        boolean sameThread = mc.isSameThread();
+        DialogueCameraController cameraController = UxClientHooks.getCameraController();
+        cameraController.clear();
+        AriaCompanionEntity interacted = (effectiveOrigin == DialogueOpenOrigin.IN_PERSON && sameThread)
+                ? CompanionClientSync.resolveInteractedOwnedCompanion(mc)
+                : null;
         DialogueViewState viewState = UxClientHooks.getViewState();
         viewState.syncFromActionPort(UxClientHooks.getActionPort());
-        mc.setScreen(new AriaDialogueScreen(viewState, UxClientHooks.getActionPort()));
+        UxClientHooks.refreshCompanionSnapshot();
+        AriaDialogueScreen screen = new AriaDialogueScreen(viewState, UxClientHooks.getActionPort(), effectiveOrigin);
+        mc.setScreen(screen);
+        if (shouldComposeShot(effectiveOrigin, sameThread, interacted != null, mc.screen == screen)) {
+            cameraController.beginInPersonIfEligible(mc, screen, interacted);
+        }
     }
 
     private static void drainStaleClicks() {
