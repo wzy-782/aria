@@ -517,6 +517,11 @@ public final class McRegistrationHooks {
         }
 
         @Override
+        public void markReloadPending(long nextGeneration) {
+            delegate.markReloadPending(nextGeneration);
+        }
+
+        @Override
         public void invalidate(String reason) {
             delegate.invalidate(reason);
         }

@@ -343,6 +343,7 @@ public final class GameEventCapture {
         cancelActiveCaptureSession("superseded_by_" + cause);
         long nextGen = knowledgeGeneration.incrementAndGet();
         this.activeCaptureGeneration = nextGen;
+        markKnowledgeReloadPending(nextGen);
         RuntimeKnowledgeCapture capture;
         try {
             capture = RuntimeRegistryAndRecipeCapture.captureOnServerThread(server, nextGen);
@@ -380,6 +381,7 @@ public final class GameEventCapture {
         cancelActiveCaptureSession("superseded_by_" + cause);
         long nextGen = knowledgeGeneration.incrementAndGet();
         this.activeCaptureGeneration = nextGen;
+        markKnowledgeReloadPending(nextGen);
         CompletableFuture<RuntimeKnowledgeCapture> future = new CompletableFuture<>();
         com.aria.companion.game.RuntimeRegistryAndRecipeCapture.IncrementalCaptureSession session;
         try {
@@ -484,6 +486,17 @@ public final class GameEventCapture {
         Consumer<RuntimeKnowledgeCapture> listener = this.knowledgeCaptureListener;
         if (listener != null) {
             safeNotifyKnowledgeListener(listener, capture);
+        }
+    }
+
+    private void markKnowledgeReloadPending(long nextGeneration) {
+        ModpackKnowledgePort knowledgePort = this.modpackKnowledgePort;
+        if (knowledgePort != null) {
+            try {
+                knowledgePort.markReloadPending(nextGeneration);
+            } catch (Throwable ex) {
+                LOGGER.warn("ModpackKnowledgePort.markReloadPending failed: {}", ex.getMessage());
+            }
         }
     }
 

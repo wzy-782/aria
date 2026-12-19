@@ -11,6 +11,15 @@ import java.util.Set;
 public interface ModpackKnowledgePort {
     void updateFromCapture(RuntimeKnowledgeCapture capture);
 
+    /**
+     * Monotonically marks a newer capture generation as pending before capture begins and before
+     * {@link #updateFromCapture(RuntimeKnowledgeCapture)} is dispatched. Implementations must be
+     * non-blocking, retain any currently published snapshot as non-current rather than publishing
+     * empty data, and ignore non-positive, stale, or post-shutdown generations.
+     */
+    default void markReloadPending(long nextGeneration) {
+    }
+
     void invalidate(String reason);
 
     long currentGeneration();
