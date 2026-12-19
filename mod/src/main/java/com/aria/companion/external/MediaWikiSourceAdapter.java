@@ -462,6 +462,10 @@ public final class MediaWikiSourceAdapter {
         String failureDetail = "";
         boolean anyNetworkCall = false;
         int attempts = 0;
+        ExternalDocumentEvidence bestWeak = null;
+        PageProvenance bestWeakProv = null;
+        boolean bestWeakFromCache = false;
+        int bestWeakRank = Integer.MAX_VALUE;
 
         for (String candidateUrl : candidateUrls) {
             if (attempts >= MAX_CANDIDATES_PER_SITE) {
@@ -471,7 +475,11 @@ public final class MediaWikiSourceAdapter {
                 return new AdapterOutcome(List.of(), FetchOutcome.Status.CANCELLED, "cancelled", false, false);
             }
             if (isTimedOut(deadlineEpochMs)) {
-                return new AdapterOutcome(List.of(), FetchOutcome.Status.TIMEOUT, "timeout", false, false);
+                if (failureStatus == null || failureStatus == FetchOutcome.Status.NOT_FOUND) {
+                    failureStatus = FetchOutcome.Status.TIMEOUT;
+                    failureDetail = "timeout";
+                }
+                break;
             }
             attempts++;
 
@@ -543,7 +551,7 @@ public final class MediaWikiSourceAdapter {
                 continue;
             }
 
-            // B3 strict relevance gate: stop at the first relevant page!
+            // B3 strict relevance gate: stop at the first satisfactory page; keep best weak fallback.
             if (!PassageSelector.isDocumentRelevant(
                     page.title(), excerpt, request.sanitizedQuery(), descriptor)) {
                 continue;
@@ -565,17 +573,50 @@ public final class MediaWikiSourceAdapter {
                     mismatch,
                     page.fetchedAtMs());
             PageProvenance prov = new PageProvenance(CACHE_SOURCE, candidateUrl, page.fetchedAtMs());
-            FetchOutcome.Status recordedFailure = (failureStatus != null && failureStatus != FetchOutcome.Status.NOT_FOUND)
-                    ? failureStatus
-                    : null;
+            int rank = SourceDiscoveryOrchestrator.documentQualityRank(doc, request);
+            if (!doc.excerpt().isBlank()
+                    && SourceDiscoveryOrchestrator.isSatisfactoryRank(rank)
+                    && rank < bestWeakRank) {
+                FetchOutcome.Status recordedFailure =
+                        (failureStatus != null && failureStatus != FetchOutcome.Status.NOT_FOUND)
+                                ? failureStatus
+                                : null;
+                String recordedDetail = recordedFailure != null ? failureDetail : "";
+                return new AdapterOutcome(
+                        List.of(doc),
+                        recordedFailure,
+                        recordedDetail,
+                        false,
+                        fromCache && !anyNetworkCall && recordedFailure == null,
+                        List.of(prov));
+            }
+            if (rank < bestWeakRank) {
+                bestWeak = doc;
+                bestWeakProv = prov;
+                bestWeakFromCache = fromCache;
+                bestWeakRank = rank;
+            }
+        }
+
+        if (isCancelled(cancellationToken) || failureStatus == FetchOutcome.Status.CANCELLED) {
+            String detail = (failureStatus == FetchOutcome.Status.CANCELLED && !failureDetail.isBlank())
+                    ? failureDetail
+                    : "cancelled";
+            return new AdapterOutcome(List.of(), FetchOutcome.Status.CANCELLED, detail, false, false, List.of());
+        }
+        if (bestWeak != null) {
+            FetchOutcome.Status recordedFailure =
+                    (failureStatus != null && failureStatus != FetchOutcome.Status.NOT_FOUND)
+                            ? failureStatus
+                            : null;
             String recordedDetail = recordedFailure != null ? failureDetail : "";
             return new AdapterOutcome(
-                    List.of(doc),
+                    List.of(bestWeak),
                     recordedFailure,
                     recordedDetail,
                     false,
-                    fromCache && !anyNetworkCall && recordedFailure == null,
-                    List.of(prov));
+                    bestWeakFromCache && !anyNetworkCall && recordedFailure == null,
+                    List.of(bestWeakProv));
         }
 
         return new AdapterOutcome(List.of(), failureStatus, failureDetail, false, false, List.of());

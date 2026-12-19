@@ -187,8 +187,24 @@ public final class GenericHtmlDocAdapter {
             }
         }
 
-        // 2. Score same-site links (B5 whole-word, no query strings, no non-article namespaces)
-        //    and follow AT MOST 1 link (works identically for fresh AND cached landing pages — C1!)
+        // 2. Evaluate landing page once, then score same-site links (B5 whole-word, no query
+        //    strings, no non-article namespaces) and follow AT MOST 1 link (works identically for
+        //    fresh AND cached landing pages — C1!)
+        String landingExcerpt = landingPage == null ? "" : selectExcerpt(landingPage, request);
+        boolean landingRelevant = landingPage != null
+                && !landingExcerpt.isBlank()
+                && PassageSelector.isDocumentRelevant(
+                        landingPage.title(), landingExcerpt, request.sanitizedQuery(), descriptor);
+        int landingRank = landingRelevant
+                ? SourceDiscoveryOrchestrator.documentQualityRank(
+                        landingPage.canonicalUrl(),
+                        landingPage.title(),
+                        landingPage.pageModVersion(),
+                        landingPage.pageMcVersion(),
+                        false,
+                        request)
+                : Integer.MAX_VALUE;
+
         CachedPage followedPage = null;
         String followedCacheUrl = "";
         boolean followedFromCache = false;
@@ -201,7 +217,8 @@ public final class GenericHtmlDocAdapter {
                 && !isCancelled(cancellationToken)) {
             ScoredLink bestLink = selectBestSameSiteLink(
                     landingLinks, effectiveLandingUri, request, descriptor);
-            if (bestLink != null && shouldFollowLink(bestLink, effectiveLandingUri, landingPage, request, descriptor)) {
+            if (bestLink != null && shouldFollowLink(
+                    bestLink, landingPage, landingExcerpt, landingRelevant, landingRank, cap, request, descriptor)) {
                 followedLink = bestLink;
                 LinkHopResult hop = fetchSingleSameSiteLink(
                         bestLink.link().url(), effectiveLandingUri, modId, modName, modVer, mcVer,
@@ -224,22 +241,16 @@ public final class GenericHtmlDocAdapter {
         List<PageProvenance> provenances = new ArrayList<>();
         Set<String> seenUrls = new LinkedHashSet<>();
 
-        String landingExcerpt = landingPage == null ? "" : selectExcerpt(landingPage, request);
         String followedExcerpt = followedPage == null ? "" : selectExcerpt(followedPage, request);
-
-        boolean landingRelevant = landingPage != null
-                && !landingExcerpt.isBlank()
-                && PassageSelector.isDocumentRelevant(
-                        landingPage.title(), landingExcerpt, request.sanitizedQuery(), descriptor);
         boolean followedRelevant = followedPage != null
                 && !followedExcerpt.isBlank()
                 && PassageSelector.isDocumentRelevant(
                         followedPage.title(), followedExcerpt, request.sanitizedQuery(), descriptor);
 
         boolean landingIsIndex = landingPage != null
-                && PassageSelector.isLandingOrIndexUrl(landingPage.canonicalUrl(), landingPage.title());
+                && PassageSelector.isLandingOrIndexUrl(landingPage.canonicalUrl(), landingPage.title(), descriptor);
         boolean followedIsDedicated = followedRelevant
-                && !PassageSelector.isLandingOrIndexUrl(followedPage.canonicalUrl(), followedPage.title());
+                && !PassageSelector.isLandingOrIndexUrl(followedPage.canonicalUrl(), followedPage.title(), descriptor);
 
         if (followedRelevant) {
             double landingScore = landingRelevant
@@ -248,14 +259,25 @@ public final class GenericHtmlDocAdapter {
                     : -1.0;
             double followedScore = PassageSelector.scoreTextRelevance(
                     followedPage.title() + "\n" + followedExcerpt, request.sanitizedQuery(), descriptor);
-            if (isRootOrIndexPath(effectiveLandingUri.getPath())) {
+            if (landingIsIndex) {
                 followedScore += 3.0;
             }
             if (followedLink != null && followedLink.exactItemMatch()) {
                 followedScore += 2.0;
             }
 
-            if (followedIsDedicated || !landingRelevant || followedScore >= landingScore - 0.5) {
+            int followedRank = SourceDiscoveryOrchestrator.documentQualityRank(
+                    followedPage.canonicalUrl(),
+                    followedPage.title(),
+                    followedPage.pageModVersion(),
+                    followedPage.pageMcVersion(),
+                    false,
+                    request);
+
+            boolean preferFollowed = !landingRelevant
+                    || followedRank < landingRank
+                    || (followedRank == landingRank && followedScore >= landingScore - 0.5);
+            if (preferFollowed) {
                 addPreparedEvidence(
                         followedPage, followedCacheUrl, followedExcerpt, request, results, provenances, seenUrls);
                 // B3: Never return a landing/index page alongside a page dedicated to the subject!
@@ -266,7 +288,7 @@ public final class GenericHtmlDocAdapter {
             } else {
                 addPreparedEvidence(
                         landingPage, normalizedUrl, landingExcerpt, request, results, provenances, seenUrls);
-                if (results.size() < cap) {
+                if (results.size() < cap && !(!landingIsIndex && !followedIsDedicated)) {
                     addPreparedEvidence(
                             followedPage, followedCacheUrl, followedExcerpt, request, results, provenances, seenUrls);
                 }
@@ -377,7 +399,15 @@ public final class GenericHtmlDocAdapter {
             }
         }
 
+        String targetMc = SourceDiscoveryOrchestrator.normalizeVersionToken(firstNonBlank(
+                descriptor == null ? "" : descriptor.minecraftVersion(),
+                request.minecraftVersionHint()));
+        String targetMod = SourceDiscoveryOrchestrator.normalizeVersionToken(firstNonBlank(
+                descriptor == null ? "" : descriptor.modVersion(),
+                request.installedModVersionHint()));
+
         ScoredLink best = null;
+        int bestVersionTieBreak = 0;
         for (ExtractedLink link : links) {
             URI candidateUri = tryParseUri(link.url());
             if (candidateUri == null || candidateUri.getUserInfo() != null
@@ -432,6 +462,8 @@ public final class GenericHtmlDocAdapter {
                 score += matchedTokens * 1.5;
             }
 
+            boolean matchedMc = false;
+            boolean matchedMod = false;
             String[] segments = decodedPath.toLowerCase(Locale.ROOT).split("/");
             for (String seg : segments) {
                 if (seg.isEmpty()) {
@@ -442,13 +474,30 @@ public final class GenericHtmlDocAdapter {
                 } else if (DOC_PATH_BONUS_SEGMENTS.contains(seg)) {
                     score += 0.75;
                 }
+                if ((!targetMc.isEmpty() && !matchedMc) || (!targetMod.isEmpty() && !matchedMod)) {
+                    String normSeg = SourceDiscoveryOrchestrator.normalizeVersionToken(seg);
+                    if (!normSeg.isEmpty()) {
+                        if (!matchedMc && !targetMc.isEmpty() && normSeg.equals(targetMc)) {
+                            matchedMc = true;
+                        }
+                        if (!matchedMod && !targetMod.isEmpty() && normSeg.equals(targetMod)) {
+                            matchedMod = true;
+                        }
+                    }
+                }
             }
+            int versionTieBreak = (matchedMc ? 2 : 0) + (matchedMod ? 1 : 0);
             if (pathDepth(decodedPath) > pathDepth(landingUri.getPath())) {
                 score += 0.5;
             }
 
-            if (score >= MIN_LINK_FOLLOW_SCORE && (best == null || score > best.score())) {
+            if (score >= MIN_LINK_FOLLOW_SCORE
+                    && (best == null
+                            || score > best.score()
+                            || (Double.compare(score, best.score()) == 0
+                                    && versionTieBreak > bestVersionTieBreak))) {
                 best = new ScoredLink(link, score, exactMatch);
+                bestVersionTieBreak = versionTieBreak;
             }
         }
         return best;
@@ -456,30 +505,33 @@ public final class GenericHtmlDocAdapter {
 
     private static boolean shouldFollowLink(
             ScoredLink bestLink,
-            URI landingUri,
             CachedPage landingPage,
+            String landingExcerpt,
+            boolean landingRelevant,
+            int landingRank,
+            int cap,
             RetrievalRequest request,
             ExternalKnowledgeLookupDescriptor descriptor) {
         if (bestLink == null) {
             return false;
         }
-        if (landingPage == null || landingPage.extractedText().isBlank()) {
+        if (landingPage == null
+                || !landingRelevant
+                || !SourceDiscoveryOrchestrator.isSatisfactoryRank(landingRank)) {
             return true;
         }
-        if (isRootOrIndexPath(landingUri.getPath())) {
-            return true;
-        }
-        if (bestLink.exactItemMatch()) {
-            double landingScore = PassageSelector.scoreTextRelevance(
-                    landingPage.title() + "\n" + selectExcerpt(landingPage, request),
-                    request.sanitizedQuery(),
-                    descriptor);
-            return bestLink.score() > landingScore * 0.75 || landingScore < 10.0;
+        if (cap == 1
+                && PassageSelector.hasSpecificObject(descriptor)
+                && PassageSelector.titleMatchesSubject(landingPage.title(), request.sanitizedQuery(), descriptor)) {
+            return false;
         }
         double landingScore = PassageSelector.scoreTextRelevance(
-                landingPage.title() + "\n" + selectExcerpt(landingPage, request),
+                landingPage.title() + "\n" + landingExcerpt,
                 request.sanitizedQuery(),
                 descriptor);
+        if (bestLink.exactItemMatch()) {
+            return bestLink.score() > landingScore * 0.75 || landingScore < 10.0;
+        }
         return bestLink.score() > landingScore + 2.0;
     }
 
@@ -552,17 +604,6 @@ public final class GenericHtmlDocAdapter {
             cacheStore.putPage(
                     CACHE_SOURCE, urlKey, modVer, mcVer, page, ExternalCacheStore.DEFAULT_PAGE_TTL_SECONDS);
         }
-    }
-
-    private static boolean isRootOrIndexPath(String rawPath) {
-        String p = decodePathSafe(rawPath).toLowerCase(Locale.ROOT);
-        return pathDepth(p) <= 1
-                || p.endsWith("/index.html")
-                || p.endsWith("/index.htm")
-                || p.endsWith("/home")
-                || p.endsWith("/main_page")
-                || p.endsWith("/docs")
-                || p.endsWith("/docs/");
     }
 
     private static int pathDepth(String path) {
