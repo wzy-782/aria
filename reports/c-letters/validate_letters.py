@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Dual-root validator for merged Aria v2 narrative materials (11 base + 6 additions).
 
-Resolves reports/c-narrative/v2-index.json against --narrative-root and
-reports/c-letters/v2-index.additions.json against --additions-root without
-mutating existing relative paths in either index.
+Both indexes live in narrative/. The two root overrides remain available
+for checking separate exports. Material paths are relative to each index.
 
 NOTE: Mechanical script validation does NOT prove in-game delivery or cabinet
 runtime behavior is implemented.
@@ -420,17 +419,17 @@ def per_save_deliverables(entries: list[LoadedEntry]) -> dict[str, dict[str, Any
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse CLI arguments."""
-    script_dir = Path(__file__).resolve().parent
+    default_root = Path(__file__).resolve().parents[2] / "narrative"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--narrative-root",
-        default=str((script_dir.parent / "c-narrative").resolve()),
-        help="Root directory holding c-narrative/v2-index.json and its relative files",
+        default=str(default_root),
+        help="Directory holding v2-index.json and its relative files",
     )
     parser.add_argument(
         "--additions-root",
-        default=str(script_dir),
-        help="Root directory holding c-letters/v2-index.additions.json and its relative files",
+        default=str(default_root),
+        help="Directory holding v2-index.additions.json and its relative files",
     )
     parser.add_argument(
         "--input-dir",
@@ -455,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     narrative_root = Path(args.narrative_root).resolve()
     additions_root = Path(args.additions_root).resolve()
-    repo_root = additions_root.parent.parent
+    repo_root = Path(__file__).resolve().parents[2]
     input_dir = resolve_input_dir(args.input_dir, repo_root)
 
     errors: list[str] = []

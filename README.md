@@ -60,7 +60,7 @@
 | 记录地点书签 | `/aria bookmark <名称>` | 将当前坐标与维度写入当前存档记忆 |
 | 查看状态 | `/aria status` | 仅向玩家本人展示当前存档 ID、同伴模式、书签与连接状态 |
 
-角色人设与情景提示词资产位于 [character/](character/) 与 [skills/](skills/)，独立于存档事实记忆。
+三位旅伴的[现行设定、对白与书信样稿](narrative/README.md)供创作参考，不是存档记忆。游戏使用 [Java 人格提示词](mod/src/main/java/com/aria/companion/providers/CompanionPersonaPrompt.java)，不会自动加载仓库里的文稿。
 
 ---
 
