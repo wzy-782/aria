@@ -659,7 +659,7 @@ public final class GenericObjectPerceptionCapture {
                         if (hitUnloadedOut != null && hitUnloadedOut.length > 0) {
                             hitUnloadedOut[0] = true;
                         }
-                        Vec3 stopLoc = new AABB(pos).clip(eyePos, endPos).orElseGet(() -> Vec3.atCenterOf(pos));
+                        Vec3 stopLoc = TargetEntityExclusion.clipUnloadedBoundaryStopLocation(pos, eyePos, endPos);
                         return BlockHitResult.miss(stopLoc, Direction.UP, pos.immutable());
                     }
                     BlockState blockState = level.getBlockState(pos);

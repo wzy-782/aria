@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
@@ -179,7 +180,9 @@ final class TargetEntityExclusion {
             if (candidate == null || candidate == viewer) {
                 continue;
             }
-            if (candidate.getRootVehicle() == viewer.getRootVehicle()
+            ExclusionKind exclusion = classifyExcludedEntity(candidate);
+            if (exclusion == ExclusionKind.NONE
+                    && candidate.getRootVehicle() == viewer.getRootVehicle()
                     && !candidate.canRiderInteract()) {
                 continue;
             }
@@ -207,7 +210,6 @@ final class TargetEntityExclusion {
             if (!Double.isFinite(dist)) {
                 continue;
             }
-            ExclusionKind exclusion = classifyExcludedEntity(candidate);
             hits.add(new RayCandidateHit(candidate, exclusion, hitLoc, dist));
             if (dist < minDist) {
                 minDist = dist;
@@ -248,6 +250,32 @@ final class TargetEntityExclusion {
         }
         RayCandidateHit only = nearestDistinct.values().iterator().next();
         return RayResolution.hit(only.entity(), only.hitLocation());
+    }
+
+    static Vec3 clipUnloadedBoundaryStopLocation(BlockPos pos, Vec3 eyePos, Vec3 endPos) {
+        if (eyePos == null) {
+            return pos != null ? Vec3.atCenterOf(pos) : (endPos != null ? endPos : Vec3.ZERO);
+        }
+        if (pos == null || endPos == null) {
+            return eyePos;
+        }
+        Optional<Vec3> clip = new AABB(pos).clip(eyePos, endPos);
+        if (clip.isPresent()) {
+            return clip.get();
+        }
+        double eyeDistSqr = distSqrToBlockBox(pos, eyePos);
+        double endDistSqr = distSqrToBlockBox(pos, endPos);
+        if (!Double.isFinite(endDistSqr)) {
+            return eyePos;
+        }
+        return eyeDistSqr <= endDistSqr ? eyePos : endPos;
+    }
+
+    private static double distSqrToBlockBox(BlockPos pos, Vec3 point) {
+        double dx = Math.max(0.0D, Math.max(pos.getX() - point.x, point.x - (pos.getX() + 1.0D)));
+        double dy = Math.max(0.0D, Math.max(pos.getY() - point.y, point.y - (pos.getY() + 1.0D)));
+        double dz = Math.max(0.0D, Math.max(pos.getZ() - point.z, point.z - (pos.getZ() + 1.0D)));
+        return dx * dx + dy * dy + dz * dz;
     }
 
     private static String resolveEntityTypeId(Entity entity) {

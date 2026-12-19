@@ -5,8 +5,8 @@
 - **Team**: Team B (Coordinator + `perception-worker` + `target-qa`)
 - **Repository**: `https://github.com/wzy-782/aria`
 - **Isolated Workspace**: `/home/wangziyi_google_com/B-TargetEvidence/repo` (`/home/wangziyi_google_com/aria` and other teams' workspaces untouched)
-- **Approved Base (`origin/main`)**: `9ab52bcc3a4366ea6175269cf7a400a836480fb5` (PR #26)
-- **Branch**: `b-perception/clean-target-evidence`
+- **Approved Base (`origin/main`)**: `9ab52bcc3a4366ea6175269cf7a400a836480fb5` (PR #26); also verified `0` conflicts and `0` file overlap via `git merge-tree` against current `origin/main` `b88acf89a5cbf8e250822ac801b5e27bb3161ead` (PR #29, past reviewed `cae3de6` #27) without rewriting history or merging other teams' branches
+- **Branch**: `b-perception/clean-target-evidence` (follow-up continuation from `e05b73c640ceedf56d193ec9e8c87510b1944da1`)
 - **Target Minecraft / Loader / JDK**: Minecraft `1.21.1` / NeoForge `21.1.268` / Java `21` (`21.0.13.1+2-LTS`)
 
 ### Strictly Allowlisted Files Modified / Added
@@ -18,8 +18,8 @@ Production (`mod/src/main/java/com/aria/companion/game/`):
 - `ExplorationObservationRecorder.java`
 
 Tests & Reports:
-- `mod/src/test/java/com/aria/companion/game/W3TargetExclusionTest.java` *(new JUnit 5 suite, 4 tests)*
-- `mod/src/gametest/java/com/aria/companion/gametest/W3TargetExclusionGameTests.java` *(new 22-mod headless NeoForge GameTest suite, 4 tests)*
+- `mod/src/test/java/com/aria/companion/game/W3TargetExclusionTest.java` *(JUnit 5 suite, 5 tests)*
+- `mod/src/gametest/java/com/aria/companion/gametest/W3TargetExclusionGameTests.java` *(22-mod headless NeoForge GameTest suite, 5 tests)*
 - `reports/w3-target-evidence/HANDOFF.md` *(this report)*
 
 Untouched per ownership boundary: `protocol/**`, `tools/**`, `inventory/**`, `providers/**`, `planning/**`, `runtime/**`, `bridge/**`, `client/**`, `AriaCompanionEntity.java`, `GameEventCapture.java`, `McRegistrationHooks.java`, `AriaExplorationSavedData.java`, existing test suites, `build.gradle`, root `STATUS.md`, and tracked generated `reports/gametest/` / `reports/a-planning/run/`.
@@ -65,20 +65,20 @@ All commands executed inside `/home/wangziyi_google_com/B-TargetEvidence/repo/mo
 
 1. **Full JUnit + Mod JAR Build**:
    ```bash
-   unset ARIA_LIVE_EVAL ARIA_LLM_API_KEY ARIA_EXTERNAL_LIVE_SMOKE ARIA_UPDATE_GOLDENS OPENAI_API_KEY DEEPSEEK_API_KEY
-   cd mod && JAVA_HOME=/home/wangziyi_google_com/aria/.tools/jdk-21 ./gradlew verifyJavaToolchain test build --no-daemon --no-build-cache --offline --console=plain
+   unset ARIA_W3_CONTINUITY_STRICT ARIA_LIVE_EVAL ARIA_LLM_API_KEY ARIA_UPDATE_GOLDENS ARIA_EXTERNAL_LIVE_SMOKE OPENAI_API_KEY DEEPSEEK_API_KEY
+   cd mod && JAVA_HOME=/home/wangziyi_google_com/aria/.tools/jdk-21 ./gradlew verifyJavaToolchain test build --offline --no-daemon --no-build-cache --console=plain
    ```
-   - **Result**: `BUILD SUCCESSFUL` (`82` test classes, `775` total tests: **`773` passed**, `0` failed, `0` errors, `2` opt-in skipped: `ExternalKnowledgeLiveSmokeTest.liveAcceptanceSuite4aThrough4f(Path)`, `DPlanningLiveModelEvalExportTest.exportLiveModelDPlanningRunIfOptedIn()`).
-   - `W3TargetExclusionTest`: **`4/4` passed** (`0` failures, `0` errors, `0` skipped).
+   - **Result**: `BUILD SUCCESSFUL` (`82` test classes, `776` total tests: **`774` passed**, `0` failed, `0` errors, `2` opt-in skipped: `ExternalKnowledgeLiveSmokeTest.liveAcceptanceSuite4aThrough4f(Path)`, `DPlanningLiveModelEvalExportTest.exportLiveModelDPlanningRunIfOptedIn()`).
+   - `W3TargetExclusionTest`: **`5/5` passed** (`0` failures, `0` errors, `0` skipped).
 
 2. **Full 22-Mod Headless NeoForge GameTest Server**:
    ```bash
-   cd mod && JAVA_HOME=/home/wangziyi_google_com/aria/.tools/jdk-21 ./gradlew runGameTestServer --no-daemon --no-build-cache --offline --console=plain
+   cd mod && JAVA_HOME=/home/wangziyi_google_com/aria/.tools/jdk-21 ./gradlew runGameTestServer --offline --no-daemon --no-build-cache --console=plain
    ```
-   - **Result**: `BUILD SUCCESSFUL` (`50 GAME TESTS COMPLETE IN 13.72 s` -> **`50/50` passed**, including new `w3_01CompanionAppearancesAndPlayerExcludedAcrossCaptureAndNearby`, `w3_02OcclusionAmbiguityAndUnloadedChunkBoundary`, `w3_03TurnEvidenceWireSerializationAndHeldItemFallback` with `farmersdelight:iron_knife`, `w3_04ExplorationRecorderDedupNegativeControlsAndLegacySavedDataHydration`).
+   - **Result**: `BUILD SUCCESSFUL` (`51 GAME TESTS COMPLETE IN 14.19 s` -> **`51/51` passed**, including `w3_01`–`w3_05`: live Boat co-passenger, `farmersdelight:iron_knife` fallback, `t=0` boundary, and legacy `SavedData` hydration).
 
 3. **Built JAR Audit (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`)**:
-   - Size: `1,957,528` bytes; SHA-256: `a0559bae4735eb466b33c13828db9be3e34f4686b8b2495d5ad7bd73578771bb`; `575` entries / `542` `.class` files.
+   - Size: `1,957,834` bytes; SHA-256: `c7fa5009f79c8f317078d768db27f11d8afde0833da7f338a3ac34c82eea3563`; `575` entries / `542` `.class` files / `7` allowlisted resource/asset files only.
    - Bytecode versions (`javap -v`): `['major version: 65']` (100% Java 21).
    - Test/GameTest leaks: `0`; nested third-party JARs: `0`; secret/token patterns: `0`; `net.minecraft.client.` references in non-client classes: `0`.
 
@@ -91,7 +91,7 @@ All commands executed inside `/home/wangziyi_google_com/B-TargetEvidence/repo/mo
   - Synthetic custom `Player` subclass (`fake_mod:custom_player`), synthetic item `w3_test:ember_lantern`, custom-named `Zombie("Aria")` (still `minecraft:zombie`), eye-inside-companion (`dist == 0.0`), tie ambiguity (`0.02` offset in both iteration orders), unloaded chunk boundary (`chunkCallsBefore == chunkCallsAfter`), legacy `aria:aria_companion` hydration, and held-item fallback (`ObjectTargetingResolver` + `DefaultTurnEvidenceProvider`).
 - **Simulated Loopback HTTP (`W3TargetExclusionGameTests.w3_03`)**:
   - `OpenAiCompatibleCloudProvider` against `127.0.0.1` mock server verified outbound JSON stays within byte caps, emits zero `perceived_objects` when empty-handed & companion-occluded, leaks zero `aria:companion` or hidden `minecraft:zombie`, and cleanly falls back to real held modded item `farmersdelight:iron_knife` for EN + ZH queries.
-- **Headless 22-Mod NeoForge Server (`W3TargetExclusionGameTests.w3_01`–`w3_04`)**:
+- **Headless 22-Mod NeoForge Server (`W3TargetExclusionGameTests.w3_01`–`w3_05`)**:
   - Verified live `AriaCompanionEntity` across `ARIA`/`EMBER`/`LYRA`, live second `ServerPlayer`, live companion blocking `Zombie` & unopened `SimpleDungeon` loot chest, `Zombie` before stone wall vs wall before `Zombie`, overlapping `Zombie` + `Skeleton` tie, real unloaded chunk boundary (`getChunkNow == null` before & after), real modded `artifacts:umbrella` / `farmersdelight:iron_knife` observation capture, dedup, and non-destructive `AriaExplorationSavedData` hydration of legacy `aria:aria_companion`.
 - **Explicitly Unverified by This Batch**:
   - Interactive graphical Minecraft client rendering, real player crosshair HUD / frame pacing, and live remote cloud model inference.
@@ -114,3 +114,15 @@ All commands executed inside `/home/wangziyi_google_com/B-TargetEvidence/repo/mo
    - `ObjectTargetingResolver` and `DefaultTurnEvidenceProvider` were not modified per strict allowlist; existing deictic resolution (`"What is this?"`, `"这是什么？"`, `"What am I looking at?"`) and held-item fallback work cleanly on Team B's updated `TurnGameContextCapture`. Any separate query-analyzer extensions (such as standalone `"这个生物危险吗？"`) remain downstream outside Team B's allowlist.
 3. **Ray Entity Pickability Semantics**:
    - `TargetEntityExclusion.resolveEntityAlongRay` evaluates non-spectator `isPickable()` entities identically to vanilla entity picking boundaries (`TARGET_REACH_BLOCKS = 6.0D`, `TIE_TOLERANCE_BLOCKS = 0.05D`), rather than scanning non-pickable/spectator entities.
+
+---
+
+## 6. Follow-Up Fixes (`e05b73c` -> Current Head): Co-Passengers & `t = 0` Unloaded Boundaries
+
+- **Pre-fix Reproduction (on `e05b73c`)**:
+  - Same-Boat co-passenger (`viewer (8.5,64,8.5)` `+X`, `companion (9.25,64,8.5)` sharing `Boat` root vehicle, `canRiderInteract() == false`, `Zombie (11.5,64,8.5)`): previously leaked `ENTITY / minecraft:zombie` because `TargetEntityExclusion:182` skipped same-vehicle entities before classifying exclusions.
+  - Zero-`t` unloaded boundary (`viewer (16,64,15.9)` yaw `45°` `-X,+Z`, only chunk `(0,0)` unloaded, `Zombie (15.8,64,16.4)`): previously leaked `ENTITY / minecraft:zombie` because `AABB.clip` can return `Optional.empty()` at `t = 0`, falling back to `Vec3.atCenterOf(pos)`.
+- **Fixes Applied**:
+  1. `TargetEntityExclusion.resolveEntityAlongRay`: classifies `ExclusionKind` before the common-vehicle skip and skips same-root-vehicle + `!canRiderInteract()` only when `exclusion == ExclusionKind.NONE` (preserving vanilla rules for `Boat` and ordinary entities while never bypassing companion or player co-passengers).
+  2. `TargetEntityExclusion.clipUnloadedBoundaryStopLocation` (shared by `SnapshotCapture:1257` and `GenericObjectPerceptionCapture:662`): when `AABB.clip(eyePos, endPos)` returns empty, compares `distSqrToBlockBox(pos, eyePos)` vs `distSqrToBlockBox(pos, endPos)` — returning `eyePos` at `t <= 0` (stopping conservatively before the unloaded chunk) while returning `endPos` on `t >= 1.0` `traverseBlocks` overshoot misses caught by independent falsification review so legitimate loaded foreground hits before the boundary succeed.
+- **Verification**: Both regressions (including `Player` co-passenger, non-occluding Boat-on-ray controls, `t >= 1.0` foreground `Zombie` control, `StubLevel` + live `ServerLevel` `w3_05`, and turn/legacy snapshot/recorder non-leak checks) now pass in `W3TargetExclusionTest` (`5/5`) and `runGameTestServer` (`51/51`). Note: live graphical client, real user play, and live remote LLM calls remain outside headless/loopback verification.

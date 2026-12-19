@@ -58,6 +58,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -65,6 +66,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -736,6 +738,203 @@ public final class W3TargetExclusionGameTests {
             if (ariaNamedZombie != null) ariaNamedZombie.discard();
             AriaExplorationSavedData.get(server).clearScope(saveId, playerUuid);
             AriaExplorationSavedData.get(server).clearScope(legacySaveId, legacyUuid);
+            knowledge.shutdown();
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 400)
+    public static void w3_05BoatCoPassengerAndZeroTBoundary(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        RuntimeKnowledgeCapture runtimeCapture =
+                RuntimeRegistryAndRecipeCapture.captureOnServerThread(server, 305L);
+        LocalModpackKnowledgeService knowledge = new LocalModpackKnowledgeService(runtimeCapture);
+        SaveScopedExplorationService explorationService =
+                new SaveScopedExplorationService(new DefaultInformationVisibilityPolicy());
+        ExplorationObservationRecorder recorder = new ExplorationObservationRecorder(explorationService, true);
+
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO);
+        ChunkPos cp = new ChunkPos(origin);
+        BlockPos base = new BlockPos(cp.getMinBlockX() + 6, origin.getY() + 4, cp.getMinBlockZ() + 6);
+        UUID viewerUuid = UUID.randomUUID();
+        String saveId = "save-w305-" + viewerUuid;
+        GameProfile viewerProfile = new GameProfile(viewerUuid, "AriaW305Viewer");
+        ServerPlayer viewer = new ServerPlayer(server, level, viewerProfile, ClientInformation.createDefault());
+        viewer.connection = new FakePlayer(level, viewerProfile).connection;
+        SessionContext session = new SessionContext("sess-w305-" + viewerUuid, saveId, viewerUuid.toString());
+
+        Boat boat = null;
+        AriaCompanionEntity companion = null;
+        Zombie zombie = null;
+        try {
+            clearAndBuildFloor(level, base, 6);
+            boat = EntityType.BOAT.create(level);
+            helper.assertTrue(boat != null, "Expected Boat creation");
+            boat.setPos(base.getX() + 0.5D, base.getY() + 1.0D, base.getZ() + 0.5D);
+            boat.setYRot(-90.0F);
+            level.addFreshEntity(boat);
+
+            companion = AriaEntities.ARIA_COMPANION.get().create(level);
+            helper.assertTrue(companion != null, "Expected AriaCompanionEntity creation");
+            companion.setOwnerUuid(viewerUuid);
+            companion.setPos(boat.getX(), boat.getY(), boat.getZ());
+            viewer.setPos(boat.getX(), boat.getY(), boat.getZ());
+            level.addFreshEntity(companion);
+
+            helper.assertTrue(
+                    viewer.startRiding(boat, true) && companion.startRiding(boat, true),
+                    "Expected viewer and companion riding same Boat");
+            boat.positionRider(viewer);
+            boat.positionRider(companion);
+            helper.assertTrue(
+                    viewer.getRootVehicle() == boat
+                            && companion.getRootVehicle() == boat
+                            && !companion.canRiderInteract(),
+                    "Same-Boat co-passenger precondition failed");
+
+            double dx = companion.getX() - viewer.getX();
+            double dz = companion.getZ() - viewer.getZ();
+            helper.assertTrue(dx * dx + dz * dz > 0.01D, "Expected distinct Boat seat offsets");
+            float towardYaw = (float) (Math.atan2(-dx, dz) * (180.0D / Math.PI));
+            viewer.setYRot(towardYaw);
+            viewer.setYHeadRot(towardYaw);
+            viewer.setXRot(0.0F);
+
+            Vec3 look = viewer.getViewVector(1.0F);
+            zombie = EntityType.ZOMBIE.create(level);
+            helper.assertTrue(zombie != null, "Expected Zombie creation");
+            zombie.setInvulnerable(true);
+            zombie.setPos(viewer.getX() + look.x * 3.0D, boat.getY(), viewer.getZ() + look.z * 3.0D);
+            level.addFreshEntity(zombie);
+
+            PerceivedObjectSnapshot boatCompCrosshair =
+                    GenericObjectPerceptionCapture.captureCrosshairTarget(viewer, knowledge);
+            helper.assertTrue(
+                    boatCompCrosshair != null
+                            && boatCompCrosshair.objectKind() == PerceivedObjectKind.UNKNOWN
+                            && boatCompCrosshair.unknownFields().contains("companion_self_excluded"),
+                    "Same-Boat companion must block Zombie behind: " + boatCompCrosshair);
+
+            TurnGameContextCapture boatCompTurn =
+                    SnapshotCapture.captureTurnContextOnServerThread(viewer, session, knowledge);
+            helper.assertTrue(
+                    "none".equals(boatCompTurn.targetKind())
+                            && boatCompTurn.targetId().isEmpty()
+                            && boatCompTurn.unknownFields().contains("companion_self_excluded"),
+                    "TurnGameContextCapture must exclude Boat companion without Zombie leak: " + boatCompTurn);
+
+            AriaProtocolModels.WorldSnapshot boatWorldSnap = SnapshotCapture.captureOnServerThread(
+                    viewer, session, List.of(), List.of(), List.of());
+            helper.assertTrue(
+                    "none".equals(boatWorldSnap.target.kind)
+                            && boatWorldSnap.target.id.isEmpty()
+                            && boatWorldSnap.unknownFields.contains("companion_self_excluded"),
+                    "WorldSnapshot.target must exclude Boat companion without Zombie leak");
+
+            recorder.recordEntityEncounter(viewer, session, companion);
+            recorder.recordTurnContextPerception(viewer, session, boatCompTurn);
+
+            // Non-occluding Boat control: look away from companion while both remain in same Boat
+            float awayYaw = towardYaw + 180.0F;
+            viewer.setYRot(awayYaw);
+            viewer.setYHeadRot(awayYaw);
+            viewer.setXRot(0.0F);
+            Vec3 oppLook = viewer.getViewVector(1.0F);
+            zombie.setPos(viewer.getX() + oppLook.x * 3.0D, boat.getY(), viewer.getZ() + oppLook.z * 3.0D);
+
+            PerceivedObjectSnapshot nonOccludingCrosshair =
+                    GenericObjectPerceptionCapture.captureCrosshairTarget(viewer, knowledge);
+            TurnGameContextCapture nonOccludingTurn =
+                    SnapshotCapture.captureTurnContextOnServerThread(viewer, session, knowledge);
+            AriaProtocolModels.WorldSnapshot nonOccludingWorld = SnapshotCapture.captureOnServerThread(
+                    viewer, session, List.of(), List.of(), List.of());
+            helper.assertTrue(
+                    nonOccludingCrosshair != null
+                            && nonOccludingCrosshair.objectKind() == PerceivedObjectKind.ENTITY
+                            && "minecraft:zombie".equals(nonOccludingCrosshair.registryId())
+                            && "entity".equals(nonOccludingTurn.targetKind())
+                            && "minecraft:zombie".equals(nonOccludingTurn.targetId())
+                            && "entity".equals(nonOccludingWorld.target.kind)
+                            && "minecraft:zombie".equals(nonOccludingWorld.target.id),
+                    "Non-occluding Boat co-passenger must allow Zombie hit: " + nonOccludingCrosshair);
+
+            viewer.stopRiding();
+            companion.stopRiding();
+
+            // Exact t=0 chunk boundary: viewer in loaded chunk (loadedCx, cz) at x = loadedCx * 16.0 facing -X
+            int unloadedCx = cp.x - 1;
+            boolean foundBoundary = false;
+            for (int step = 1; step <= 64; step++) {
+                if (level.getChunkSource().getChunkNow(cp.x - step, cp.z) == null
+                        && level.getChunkSource().getChunkNow(cp.x - step + 1, cp.z) != null) {
+                    unloadedCx = cp.x - step;
+                    foundBoundary = true;
+                    break;
+                }
+            }
+            helper.assertTrue(foundBoundary, "Expected loaded->unloaded chunk boundary within -64 chunks");
+            int loadedCx = unloadedCx + 1;
+            int cz = cp.z;
+            BlockPos unloadedProbe = new BlockPos(unloadedCx * 16 + 15, 200, cz * 16 + 8);
+            helper.assertTrue(
+                    level.getChunkSource().getChunkNow(unloadedCx, cz) == null && !level.isLoaded(unloadedProbe),
+                    "Precondition: boundary chunk must start unloaded: " + unloadedCx + "," + cz);
+
+            viewer.setPos(loadedCx * 16.0D, 200.0D, cz * 16.0D + 8.5D);
+            viewer.setYRot(90.0F);
+            viewer.setYHeadRot(90.0F);
+            viewer.setXRot(0.0F);
+
+            PerceivedObjectSnapshot zeroTCrosshair =
+                    GenericObjectPerceptionCapture.captureCrosshairTarget(viewer, knowledge);
+            TurnGameContextCapture zeroTTurn =
+                    SnapshotCapture.captureTurnContextOnServerThread(viewer, session, knowledge);
+            AriaProtocolModels.WorldSnapshot zeroTWorld = SnapshotCapture.captureOnServerThread(
+                    viewer, session, List.of(), List.of(), List.of());
+            recorder.recordTurnContextPerception(viewer, session, zeroTTurn);
+
+            helper.assertTrue(
+                    level.getChunkSource().getChunkNow(unloadedCx, cz) == null && !level.isLoaded(unloadedProbe),
+                    "Exact t=0 boundary capture must never load unloaded chunk");
+            helper.assertTrue(
+                    zeroTCrosshair != null
+                            && zeroTCrosshair.objectKind() == PerceivedObjectKind.UNKNOWN
+                            && zeroTCrosshair.unknownFields().contains("chunk_unloaded"),
+                    "Expected chunk_unloaded crosshair at t=0 boundary, got " + zeroTCrosshair);
+            helper.assertTrue(
+                    zeroTTurn.unknownFields().contains("chunk_unloaded")
+                            && zeroTTurn.targetedObjectPerception() != null
+                            && zeroTTurn.targetedObjectPerception().unknownFields().contains("chunk_unloaded"),
+                    "Expected chunk_unloaded on TurnGameContextCapture at t=0 boundary: " + zeroTTurn);
+            helper.assertTrue(
+                    "none".equals(zeroTWorld.target.kind)
+                            && zeroTWorld.target.id.isEmpty()
+                            && zeroTWorld.unknownFields.contains("chunk_unloaded"),
+                    "Expected WorldSnapshot.target excluded with chunk_unloaded at t=0 boundary");
+
+            List<ExplorationObservation> recordedVisible = explorationService.getVisibleObservations(session, null, 32);
+            List<ExplorationObservation> persisted =
+                    AriaExplorationSavedData.get(server).getObservationsForScope(saveId, viewerUuid);
+            for (List<ExplorationObservation> obsList : List.of(recordedVisible, persisted)) {
+                helper.assertTrue(
+                        obsList.stream().noneMatch(o -> o.kind() == ObservationKind.ENTITY_ENCOUNTERED
+                                || o.kind() == ObservationKind.BLOCK_OBSERVED),
+                        "Recorder and SavedData must record zero entity/block leaks across Boat & t=0 boundary: "
+                                + obsList);
+            }
+
+            LOGGER.info("[ARIA_W3_TARGET_GT] w3_05 PASS: live Boat co-passenger & t=0 unloaded boundary verified");
+            helper.succeed();
+        } finally {
+            viewer.stopRiding();
+            if (companion != null) {
+                companion.stopRiding();
+                companion.discard();
+            }
+            if (boat != null) boat.discard();
+            if (zombie != null) zombie.discard();
+            AriaExplorationSavedData.get(server).clearScope(saveId, viewerUuid);
+            clearRegion(level, base, 6, -1, 4);
             knowledge.shutdown();
         }
     }

@@ -78,6 +78,7 @@ import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.Item;
@@ -676,6 +677,227 @@ class W3TargetExclusionTest {
                     ObjectTargetingResolver.resolve("What am I looking at?", heldOccluded, knowledge);
             assertEquals(ObjectTargetingResolver.ResolutionStatus.NO_SIGHT_TARGET, sightOnlyRes.status());
             assertFalse(sightOnlyRes.hasResolvedTarget());
+        } finally {
+            knowledge.shutdown();
+        }
+    }
+
+    @Test
+    void boatCoPassengersAndZeroTUnloadedBoundaryPreserveCleanEvidence() {
+        // 1. Same-Boat co-passengers: companion & player occlude Zombie; non-occluding control skips Boat
+        StubLevel boatLevel = new StubLevel(registries);
+        boatLevel.setChunkLoaded(0, 0, true);
+        Boat boat = new Boat(EntityType.BOAT, boatLevel);
+        boat.setPos(8.875, 64.0, 8.5);
+        TestPlayer boatViewer = new TestPlayer(boatLevel, new BlockPos(8, 64, 8), -90.0F,
+                new GameProfile(UUID.randomUUID(), "BoatViewer"));
+        AriaCompanionEntity boatCompanion = new AriaCompanionEntity(companionType, boatLevel);
+        assertTrue(boatViewer.startRiding(boat, true));
+        assertTrue(boatCompanion.startRiding(boat, true));
+        boatViewer.setPos(8.5, 64.0, 8.5);
+        boatViewer.setYRot(-90.0F);
+        boatViewer.setYHeadRot(-90.0F);
+        boatViewer.setXRot(0.0F);
+        boatCompanion.setPos(9.25, 64.0, 8.5);
+        assertSame(boat, boatViewer.getRootVehicle());
+        assertSame(boatViewer.getRootVehicle(), boatCompanion.getRootVehicle());
+        assertFalse(boatCompanion.canRiderInteract());
+
+        Zombie behindZombie = new Zombie(EntityType.ZOMBIE, boatLevel);
+        behindZombie.setPos(11.5, 64.0, 8.5);
+        boatLevel.addEntity(boat);
+        boatLevel.addEntity(boatCompanion);
+        boatLevel.addEntity(behindZombie);
+
+        PerceivedObjectSnapshot boatCompSnap = GenericObjectPerceptionCapture.captureCrosshairTarget(
+                boatLevel, boatViewer, GenericObjectPerceptionCapture.defaultOwnershipLookup());
+        assertEquals(PerceivedObjectKind.UNKNOWN, boatCompSnap.objectKind());
+        assertTrue(boatCompSnap.unknownFields().contains(TargetEntityExclusion.REASON_COMPANION_SELF_EXCLUDED));
+
+        // Player co-passenger in same Boat -> player_target_excluded (no fall-through to Zombie)
+        boatCompanion.stopRiding();
+        boatLevel.clearEntities();
+        TestPlayer coPlayer = new TestPlayer(boatLevel, new BlockPos(9, 64, 8), 0.0F,
+                new GameProfile(UUID.randomUUID(), "BoatCoPlayer"));
+        assertTrue(coPlayer.startRiding(boat, true));
+        coPlayer.setPos(9.25, 64.0, 8.5);
+        assertSame(boat, coPlayer.getRootVehicle());
+        assertFalse(coPlayer.canRiderInteract());
+        boatLevel.addEntity(boat);
+        boatLevel.addEntity(coPlayer);
+        boatLevel.addEntity(behindZombie);
+
+        PerceivedObjectSnapshot boatPlayerSnap = GenericObjectPerceptionCapture.captureCrosshairTarget(
+                boatLevel, boatViewer, GenericObjectPerceptionCapture.defaultOwnershipLookup());
+        assertEquals(PerceivedObjectKind.UNKNOWN, boatPlayerSnap.objectKind());
+        assertTrue(boatPlayerSnap.unknownFields().contains(TargetEntityExclusion.REASON_PLAYER_TARGET_EXCLUDED));
+
+        // Non-occluding Boat co-passenger control: Boat sits directly on +X ray while co-passenger is behind viewer
+        boat.setPos(9.25, 65.1, 8.5);
+        assertTrue(boat.isPickable() && !boat.canRiderInteract());
+        coPlayer.setPos(7.75, 64.0, 8.5);
+        PerceivedObjectSnapshot nonOccludingPlayerCtrl = GenericObjectPerceptionCapture.captureCrosshairTarget(
+                boatLevel, boatViewer, GenericObjectPerceptionCapture.defaultOwnershipLookup());
+        assertEquals(PerceivedObjectKind.ENTITY, nonOccludingPlayerCtrl.objectKind());
+        assertEquals("minecraft:zombie", nonOccludingPlayerCtrl.registryId());
+
+        coPlayer.stopRiding();
+        assertTrue(boatCompanion.startRiding(boat, true));
+        boatCompanion.setPos(7.75, 64.0, 8.5);
+        boatLevel.clearEntities();
+        boatLevel.addEntity(boat);
+        boatLevel.addEntity(boatCompanion);
+        boatLevel.addEntity(behindZombie);
+        PerceivedObjectSnapshot nonOccludingCompCtrl = GenericObjectPerceptionCapture.captureCrosshairTarget(
+                boatLevel, boatViewer, GenericObjectPerceptionCapture.defaultOwnershipLookup());
+        assertEquals(PerceivedObjectKind.ENTITY, nonOccludingCompCtrl.objectKind());
+        assertEquals("minecraft:zombie", nonOccludingCompCtrl.registryId());
+
+        // 2. Zero-t unloaded chunk boundary vs foreground hit control
+        StubLevel boundaryLevel = new StubLevel(registries);
+        boundaryLevel.setChunkLoaded(0, 0, false);
+        boundaryLevel.setChunkLoaded(1, 0, true);
+        boundaryLevel.setChunkLoaded(0, 1, true);
+        boundaryLevel.setChunkLoaded(1, 1, true);
+        TestPlayer boundaryViewer = new TestPlayer(boundaryLevel, new BlockPos(16, 64, 15), 45.0F,
+                new GameProfile(UUID.randomUUID(), "BoundaryViewer"));
+        boundaryViewer.setPos(16.0, 64.0, 15.9);
+        boundaryViewer.setYRot(45.0F);
+        boundaryViewer.setYHeadRot(45.0F);
+        boundaryViewer.setXRot(0.0F);
+        Zombie loadedChunkZombie = new Zombie(EntityType.ZOMBIE, boundaryLevel);
+        loadedChunkZombie.setPos(15.8, 64.0, 16.4);
+        boundaryLevel.addEntity(loadedChunkZombie);
+
+        Vec3 eyePos = boundaryViewer.getEyePosition();
+        Vec3 endPos = eyePos.add(boundaryViewer.getViewVector(1.0F).scale(5.0D));
+        boolean[] hitUnloaded = new boolean[] {false};
+        BlockHitResult zeroTClip = GenericObjectPerceptionCapture.clipLoadedBlocksOnly(
+                boundaryLevel, boundaryViewer, eyePos, endPos, hitUnloaded);
+        assertTrue(hitUnloaded[0]);
+        assertTrue(eyePos.distanceTo(zeroTClip.getLocation()) < 1.0e-6,
+                "Zero-t unloaded clip must terminate at eyePos, got " + zeroTClip.getLocation());
+
+        int chunkCallsBefore = boundaryLevel.getChunkCallCount();
+        PerceivedObjectSnapshot boundarySnap = GenericObjectPerceptionCapture.captureCrosshairTarget(
+                boundaryLevel, boundaryViewer, GenericObjectPerceptionCapture.defaultOwnershipLookup());
+        assertEquals(chunkCallsBefore, boundaryLevel.getChunkCallCount());
+        assertEquals(PerceivedObjectKind.UNKNOWN, boundarySnap.objectKind());
+        assertTrue(boundarySnap.unknownFields().contains("chunk_unloaded"));
+
+        // Ordinary foreground hit strictly before unloaded chunk (0,0) -> ENTITY minecraft:zombie
+        boundaryViewer.setPos(17.2, 64.0, 14.7);
+        Zombie foregroundZombie = new Zombie(EntityType.ZOMBIE, boundaryLevel);
+        foregroundZombie.setPos(16.6, 64.0, 15.3);
+        boundaryLevel.clearEntities();
+        boundaryLevel.addEntity(foregroundZombie);
+        PerceivedObjectSnapshot foregroundHit = GenericObjectPerceptionCapture.captureCrosshairTarget(
+                boundaryLevel, boundaryViewer, GenericObjectPerceptionCapture.defaultOwnershipLookup());
+        assertEquals(chunkCallsBefore, boundaryLevel.getChunkCallCount());
+        assertEquals(PerceivedObjectKind.ENTITY, foregroundHit.objectKind());
+        assertEquals("minecraft:zombie", foregroundHit.registryId());
+
+        // t >= 1.0 endpoint touching unloaded chunk (1,0): preserves endPos for foreground Zombie, open-air is chunk_unloaded
+        StubLevel endBoundaryLevel = new StubLevel(registries);
+        endBoundaryLevel.setChunkLoaded(0, 0, true);
+        endBoundaryLevel.setChunkLoaded(1, 0, false);
+        TestPlayer endViewer = new TestPlayer(endBoundaryLevel, new BlockPos(10, 64, 8), -90.0F,
+                new GameProfile(UUID.randomUUID(), "EndBoundaryViewer"));
+        endViewer.setPos(10.0, 64.0, 8.5);
+        endViewer.setYRot(-90.0F);
+        endViewer.setYHeadRot(-90.0F);
+        endViewer.setXRot(0.0F);
+        Vec3 endEye = endViewer.getEyePosition();
+        Vec3 endReach = endEye.add(endViewer.getViewVector(1.0F).scale(6.0D));
+        boolean[] endHitUnloaded = new boolean[] {false};
+        BlockHitResult endBoundaryClip = GenericObjectPerceptionCapture.clipLoadedBlocksOnly(
+                endBoundaryLevel, endViewer, endEye, endReach, endHitUnloaded);
+        assertTrue(endHitUnloaded[0]);
+        assertTrue(endBoundaryClip.getLocation().x >= 16.0D - 1.0e-6,
+                "Endpoint-touching unloaded clip must preserve endPos, got " + endBoundaryClip.getLocation());
+
+        int endChunkCallsBefore = endBoundaryLevel.getChunkCallCount();
+        PerceivedObjectSnapshot openAirEndBoundary = GenericObjectPerceptionCapture.captureCrosshairTarget(
+                endBoundaryLevel, endViewer, GenericObjectPerceptionCapture.defaultOwnershipLookup());
+        assertEquals(endChunkCallsBefore, endBoundaryLevel.getChunkCallCount());
+        assertEquals(PerceivedObjectKind.UNKNOWN, openAirEndBoundary.objectKind());
+        assertTrue(openAirEndBoundary.unknownFields().contains("chunk_unloaded"));
+
+        Zombie loadedForegroundZombie = new Zombie(EntityType.ZOMBIE, endBoundaryLevel);
+        loadedForegroundZombie.setPos(13.0, 64.0, 8.5);
+        endBoundaryLevel.addEntity(loadedForegroundZombie);
+        PerceivedObjectSnapshot endBoundaryForeground = GenericObjectPerceptionCapture.captureCrosshairTarget(
+                endBoundaryLevel, endViewer, GenericObjectPerceptionCapture.defaultOwnershipLookup());
+        assertEquals(endChunkCallsBefore, endBoundaryLevel.getChunkCallCount());
+        assertEquals(PerceivedObjectKind.ENTITY, endBoundaryForeground.objectKind());
+        assertEquals("minecraft:zombie", endBoundaryForeground.registryId());
+
+        // 3. Non-leak through TurnGameContextCapture, ObjectTargetingResolver, DefaultTurnEvidenceProvider & Recorder
+        assertTurnAndRecorderNonLeak(
+                boatCompSnap, TargetEntityExclusion.REASON_COMPANION_SELF_EXCLUDED,
+                boatPlayerSnap, TargetEntityExclusion.REASON_PLAYER_TARGET_EXCLUDED,
+                boundarySnap, "chunk_unloaded");
+    }
+
+    private static void assertTurnAndRecorderNonLeak(
+            PerceivedObjectSnapshot snap1, String reason1,
+            PerceivedObjectSnapshot snap2, String reason2,
+            PerceivedObjectSnapshot snap3, String reason3) {
+        UUID playerUuid = UUID.randomUUID();
+        SessionContext session = new SessionContext("sess-w3-s2", "save-w3-s2", playerUuid.toString());
+        SaveScopedExplorationService explorationService =
+                new SaveScopedExplorationService(new DefaultInformationVisibilityPolicy());
+        ExplorationObservationRecorder recorder = new ExplorationObservationRecorder(explorationService, false);
+        recorder.hydrateFilteredObservations(List.of(
+                new ExplorationObservation(
+                        ObservationKind.ENTITY_ENCOUNTERED, "aria:aria_companion", "Aria", "aria",
+                        "minecraft:overworld", "minecraft:plains", EncounterState.OBSERVED,
+                        VisibilityLevel.PUBLIC, 100L, 100L, 1, "legacy"),
+                new ExplorationObservation(
+                        ObservationKind.ENTITY_ENCOUNTERED, "aria:companion", "Aria", "aria",
+                        "minecraft:overworld", "minecraft:plains", EncounterState.OBSERVED,
+                        VisibilityLevel.PUBLIC, 200L, 200L, 1, "canonical"),
+                new ExplorationObservation(
+                        ObservationKind.ENTITY_ENCOUNTERED, "minecraft:player", "Player", "minecraft",
+                        "minecraft:overworld", "minecraft:plains", EncounterState.OBSERVED,
+                        VisibilityLevel.PUBLIC, 300L, 300L, 1, "player")),
+                session);
+        assertTrue(explorationService.getVisibleObservations(session, null, 32).isEmpty());
+
+        LocalModpackKnowledgeService knowledge = new LocalModpackKnowledgeService(
+                new RuntimeKnowledgeCapture(1L, 1_000_000L, List.of(), Map.of(), List.of(), List.of(), true,
+                        List.of(), List.of()));
+        try {
+            DefaultTurnEvidenceProvider provider = new DefaultTurnEvidenceProvider(
+                    knowledge, new SaveScopedInventoryService(new DefaultInformationVisibilityPolicy()),
+                    new DefaultInformationVisibilityPolicy(), null,
+                    new DefaultExternalKnowledgeLookupService(), explorationService);
+            for (Map.Entry<PerceivedObjectSnapshot, String> entry : List.of(
+                    Map.entry(snap1, reason1),
+                    Map.entry(snap2, reason2),
+                    Map.entry(snap3, reason3))) {
+                TurnGameContextCapture ctx = new TurnGameContextCapture(
+                        MainHandCaptureResult.empty("minecraft:overworld", 1_000L),
+                        null, List.of(), List.of(),
+                        com.aria.companion.protocol.EvidenceStatus.VERIFIED_CURRENT,
+                        "none", "", "", null, null, null, null, null,
+                        1_000L, "minecraft:overworld", List.of(entry.getValue()),
+                        null, entry.getKey(), "minecraft:plains");
+                ObjectTargetingResolver.TargetingResolution res =
+                        ObjectTargetingResolver.resolve("What am I looking at?", ctx, knowledge);
+                ObjectTargetingResolver.ResolutionStatus expectedStatus = "chunk_unloaded".equals(entry.getValue())
+                        ? ObjectTargetingResolver.ResolutionStatus.UNAVAILABLE
+                        : ObjectTargetingResolver.ResolutionStatus.NO_SIGHT_TARGET;
+                assertEquals(expectedStatus, res.status());
+                assertFalse(res.hasResolvedTarget());
+                KnowledgeEvidenceBundle bundle = provider.resolveEvidence(session, "What is this?", ctx);
+                assertTrue(bundle.perceivedObjects().isEmpty());
+                assertEquals("", bundle.resolvedSubjectId());
+                String dump = bundle.toString();
+                assertFalse(dump.contains("minecraft:zombie"));
+                assertFalse(dump.contains("aria:companion"));
+                assertFalse(dump.contains("minecraft:player"));
+            }
         } finally {
             knowledge.shutdown();
         }
