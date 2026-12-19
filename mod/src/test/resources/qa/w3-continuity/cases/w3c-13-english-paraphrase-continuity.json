@@ -24,7 +24,7 @@
         "farmersdelight:tomato_seeds"
       ],
       "joint_observation_ids": [],
-      "scripted_model_reply_json": "{\"dialogue\":\"Sounds good—let's wrap up the greenhouse framing first and then head out to Saltwell Ridge.\",\"overhead_bubble\":\"Finish greenhouse first\",\"proposed_routes\":[{\"route_id\":\"ai_saltwell_ridge_excursion\",\"objective\":\"Head out to Saltwell Ridge once the greenhouse framing is complete\",\"objective_kind\":\"exploration\",\"origin\":\"ai_exploration\",\"explanation\":\"Nice excursion right after finishing the glasshouse\",\"recommended_next_action\":\"Finish setting the glasshouse roof panes before departing for Saltwell Ridge\",\"local_evidence_refs\":[],\"external_evidence_refs\":[],\"claimed_available_resources\":[],\"unknown_prerequisites\":[\"Greenhouse framing is still incomplete\"],\"claimed_observed_locations\":[],\"claimed_feasibility\":\"conditional\",\"estimated_minutes\":15}]}",
+      "scripted_model_reply_json": "{\"dialogue\":\"Sounds good—let's wrap up the greenhouse framing first and then head out to Saltwell Ridge.\",\"overhead_bubble\":\"Finish greenhouse first\"}",
       "expect_planning_goal_selection": false,
       "expect_goal_withdraw_or_change": false,
       "is_final_cue_turn": false
@@ -38,7 +38,7 @@
       "simulated_day_offset": 0,
       "clock_command_only": false,
       "restart_runtime_before_turn": false,
-      "player_message": "Let's go with option 1 and set this as my goal.",
+      "player_message": "Sounds like a plan—let's do that once the glasshouse framing is finished.",
       "language": "en",
       "held_item_id": "minecraft:glass_pane",
       "held_item_name": "Glass Pane",
@@ -49,7 +49,7 @@
       ],
       "joint_observation_ids": [],
       "scripted_model_reply_json": "{\"dialogue\":\"Got it—once the greenhouse framing is done, we'll head to Saltwell Ridge.\",\"overhead_bubble\":\"Excursion planned\"}",
-      "expect_planning_goal_selection": true,
+      "expect_planning_goal_selection": false,
       "expect_goal_withdraw_or_change": false,
       "is_final_cue_turn": false
     },

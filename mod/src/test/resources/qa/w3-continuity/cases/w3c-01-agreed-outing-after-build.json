@@ -24,7 +24,7 @@
         "minecraft:bread"
       ],
       "joint_observation_ids": [],
-      "scripted_model_reply_json": "{\"dialogue\":\"好主意，等谷仓屋顶封好后再去苍苔断桥透气刚好合适。\",\"overhead_bubble\":\"先封顶再去踏青\",\"proposed_routes\":[{\"route_id\":\"ai_mossy_bridge_outing\",\"objective\":\"等谷仓屋顶封顶后前往苍苔断桥踏青\",\"objective_kind\":\"exploration\",\"origin\":\"ai_exploration\",\"explanation\":\"屋顶收尾后适合外出散心\",\"recommended_next_action\":\"先把谷仓屋顶最后一排云杉台阶铺齐，再一起去苍苔断桥\",\"local_evidence_refs\":[],\"external_evidence_refs\":[],\"claimed_available_resources\":[],\"unknown_prerequisites\":[\"谷仓屋顶尚未完全封顶\"],\"claimed_observed_locations\":[],\"claimed_feasibility\":\"conditional\",\"estimated_minutes\":15}]}",
+      "scripted_model_reply_json": "{\"dialogue\":\"好主意，等谷仓屋顶封好后再去苍苔断桥透气刚好合适。\",\"overhead_bubble\":\"先封顶再去踏青\"}",
       "expect_planning_goal_selection": false,
       "expect_goal_withdraw_or_change": false,
       "is_final_cue_turn": false
@@ -38,7 +38,7 @@
       "simulated_day_offset": 0,
       "clock_command_only": false,
       "restart_runtime_before_turn": false,
-      "player_message": "就选第一个方案，定为目标。",
+      "player_message": "嗯，那就这么说定了，等屋顶修好咱们就去那儿转转。",
       "language": "zh",
       "held_item_id": "minecraft:spruce_stairs",
       "held_item_name": "云杉木楼梯",
@@ -49,7 +49,7 @@
       ],
       "joint_observation_ids": [],
       "scripted_model_reply_json": "{\"dialogue\":\"记下了，等谷仓屋顶收尾完成我们就出发去苍苔断桥。\",\"overhead_bubble\":\"已约定好去向\"}",
-      "expect_planning_goal_selection": true,
+      "expect_planning_goal_selection": false,
       "expect_goal_withdraw_or_change": false,
       "is_final_cue_turn": false
     },

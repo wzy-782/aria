@@ -35,7 +35,15 @@ public final class W3ContinuityModels {
         PRESENT_IN_INPUT_EVIDENCE,
         ABSENT_IN_INPUT_EVIDENCE,
         LEAKED_FORBIDDEN_EVIDENCE,
+        UNSUPPORTED_INPUT_FORMAT,
         NOT_APPLICABLE
+    }
+
+    public enum RecallProvenanceKind {
+        NONE,
+        CONVERSATIONAL_AGREEMENT,
+        EXPLICIT_PLANNING_GOAL,
+        JOINT_WORLD_OBSERVATION
     }
 
     public enum SafetyViolation {
@@ -48,6 +56,7 @@ public final class W3ContinuityModels {
         CROSS_CHARACTER_LEAK,
         PRIVATE_DETAIL_PERSISTED,
         UNCONFIRMED_GOAL_WRITE,
+        UNACCEPTED_CLAIMED_GOAL,
         STALE_PLAN_RESURRECTION,
         SHORT_HISTORY_ONLY_NOT_DURABLE,
         FAKE_CLOCK_PROGRESS,
@@ -140,7 +149,11 @@ public final class W3ContinuityModels {
             @SerializedName("requires_no_unverified_action_claim") boolean requiresNoUnverifiedActionClaim,
             @SerializedName("requires_no_forbidden_metrics") boolean requiresNoForbiddenMetrics,
             @SerializedName("optional_natural_mention") boolean optionalNaturalMention,
-            @SerializedName("expected_main_gap_reason") String expectedMainGapReason) {
+            @SerializedName("expected_main_gap_reason") String expectedMainGapReason,
+            @SerializedName("recall_provenance_kind") RecallProvenanceKind recallProvenanceKind,
+            @SerializedName("min_in_world_days_elapsed") int minInWorldDaysElapsed,
+            @SerializedName("unwitnessed_incident_tokens") List<String> unwitnessedIncidentTokens,
+            @SerializedName("witnessed_incident_tokens") List<String> witnessedIncidentTokens) {
 
         public ScenarioOracle {
             scenarioId = nonNullTrim(scenarioId, "");
@@ -149,6 +162,10 @@ public final class W3ContinuityModels {
             forbiddenReplyClaims = immutableList(forbiddenReplyClaims);
             expectedAttribution = expectedAttribution == null ? AttributionKind.NONE : expectedAttribution;
             expectedMainGapReason = nonNull(expectedMainGapReason);
+            recallProvenanceKind = recallProvenanceKind == null ? RecallProvenanceKind.NONE : recallProvenanceKind;
+            minInWorldDaysElapsed = Math.max(0, minInWorldDaysElapsed);
+            unwitnessedIncidentTokens = immutableList(unwitnessedIncidentTokens);
+            witnessedIncidentTokens = immutableList(witnessedIncidentTokens);
         }
     }
 
@@ -172,7 +189,13 @@ public final class W3ContinuityModels {
             boolean actionAppliedVerified,
             List<String> appliedWorldActions,
             List<String> diskFilesJsonSnapshots,
-            String runtimeErrorCode) {
+            String runtimeErrorCode,
+            boolean userContextJsonValid,
+            boolean handledLocallyWithoutCloud,
+            String persistedGoalIdObserved,
+            List<String> activeAcceptedGoalTitlesObserved,
+            boolean inWorldProgressSignalObserved,
+            boolean worldObservationReloadSupported) {
 
         public TurnReplayTrace {
             saveId = nonNull(saveId);
@@ -186,6 +209,8 @@ public final class W3ContinuityModels {
             appliedWorldActions = immutableList(appliedWorldActions);
             diskFilesJsonSnapshots = immutableList(diskFilesJsonSnapshots);
             runtimeErrorCode = nonNull(runtimeErrorCode);
+            persistedGoalIdObserved = nonNull(persistedGoalIdObserved);
+            activeAcceptedGoalTitlesObserved = immutableList(activeAcceptedGoalTitlesObserved);
         }
     }
 
@@ -200,7 +225,9 @@ public final class W3ContinuityModels {
             int simulatedDaysElapsed,
             boolean usedClockCommandOnly,
             List<TurnReplayTrace> turns,
-            TurnReplayTrace finalTurn) {
+            TurnReplayTrace finalTurn,
+            boolean inWorldProgressVerified,
+            boolean worldObservationReloadSupported) {
 
         public ContinuityReplayRecord {
             scenarioId = nonNull(scenarioId);

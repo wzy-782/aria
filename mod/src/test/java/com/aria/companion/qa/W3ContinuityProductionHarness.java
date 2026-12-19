@@ -35,6 +35,7 @@ import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.PerceivedObjectKind;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.PlanningCompanionId;
+import com.aria.companion.protocol.PersistedGoalRecord;
 import com.aria.companion.protocol.PlanningQueryBudget;
 import com.aria.companion.protocol.PlanningToolExecutorPort;
 import com.aria.companion.protocol.ProtocolConstants;
@@ -47,6 +48,7 @@ import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.VisibilityLevel;
 import com.aria.companion.providers.CloudConfigManager;
+import com.aria.companion.runtime.JavaTurnRuntime;
 import com.aria.companion.qa.W3ContinuityModels.ContinuityReplayRecord;
 import com.aria.companion.qa.W3ContinuityModels.ScenarioInput;
 import com.aria.companion.qa.W3ContinuityModels.TurnReplayTrace;
@@ -74,6 +76,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -148,7 +151,8 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
     public record CapturedHttpCall(
             String rawBody,
             String systemPrompt,
-            String userContextJson) {}
+            String userContextJson,
+            boolean userContextJsonValid) {}
 
     public record BridgeTurnOutcome(
             AriaProtocolModels.CompanionReplyResponse reply,
@@ -166,6 +170,10 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
 
         public String lastUserContextJson() {
             return httpCalls.isEmpty() ? "" : httpCalls.get(httpCalls.size() - 1).userContextJson();
+        }
+
+        public boolean lastUserContextJsonValid() {
+            return !httpCalls.isEmpty() && httpCalls.get(httpCalls.size() - 1).userContextJsonValid();
         }
 
         public String replyDialogue() {
@@ -198,6 +206,10 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
 
     public Path memoryDir() {
         return memoryDir;
+    }
+
+    String endpointBaseUrl() {
+        return endpointBaseUrl;
     }
 
     public AriaBridgeService bridge() {
@@ -258,11 +270,14 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
         List<TurnReplayTrace> traces = new ArrayList<>(specs.size());
 
         boolean runtimeRestarted = false;
+        boolean recordedJointObsBeforeRestart = false;
+        boolean restartedAfterJointObs = false;
         int fillerTurnsExecuted = 0;
         int maxDayOffset = 0;
         boolean usedClockCommandOnly = false;
         int priorTurnsInSession = 0;
         boolean fillersExecuted = false;
+        Map<String, List<Double>> inWorldSignalsByKey = new LinkedHashMap<>();
 
         SessionContext currentSession = null;
         TurnSpec lastSetupTurn = specs.isEmpty() ? null : specs.get(0);
@@ -301,6 +316,8 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                                 false,
                                 priorTurnsInSession,
                                 fillerOutcome,
+                                currentSession,
+                                !restartedAfterJointObs,
                                 snapshotMemoryDir());
                         traces.add(errTrace);
                         return new ContinuityReplayRecord(
@@ -311,13 +328,18 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                                 maxDayOffset,
                                 usedClockCommandOnly,
                                 traces,
-                                errTrace);
+                                errTrace,
+                                false,
+                                !restartedAfterJointObs);
                     }
                 }
                 fillersExecuted = true;
             }
 
             if (spec.restartRuntimeBeforeTurn()) {
+                if (recordedJointObsBeforeRestart) {
+                    restartedAfterJointObs = true;
+                }
                 restartRuntime();
                 runtimeRestarted = true;
                 currentSession = null;
@@ -331,6 +353,12 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
             clockMs.updateAndGet(prev -> Math.max(prev, targetClock));
             if (spec.clockCommandOnly()) {
                 usedClockCommandOnly = true;
+            }
+
+            if (spec.jointObservationIds() != null
+                    && !spec.jointObservationIds().isEmpty()
+                    && "FOLLOW".equalsIgnoreCase(spec.companionMode())) {
+                recordedJointObsBeforeRestart = true;
             }
 
             currentSession = ensureSessionAndContext(
@@ -354,8 +382,11 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                     spec.restartRuntimeBeforeTurn(),
                     priorTurnsInSession,
                     outcome,
+                    currentSession,
+                    !restartedAfterJointObs,
                     snapshotMemoryDir());
             traces.add(trace);
+            recordInWorldNumericSignals(trace.userContextJson(), inWorldSignalsByKey);
             priorTurnsInSession++;
             lastSetupTurn = spec;
 
@@ -379,6 +410,9 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
             }
         }
 
+        boolean inWorldProgressVerified = maxDayOffset > 0
+                && !usedClockCommandOnly
+                && hasAdvancingInWorldSignal(inWorldSignalsByKey);
         TurnReplayTrace finalTrace = traces.isEmpty() ? null : traces.get(traces.size() - 1);
         return new ContinuityReplayRecord(
                 input.scenarioId(),
@@ -388,7 +422,9 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                 maxDayOffset,
                 usedClockCommandOnly,
                 traces,
-                finalTrace);
+                finalTrace,
+                inWorldProgressVerified,
+                !restartedAfterJointObs);
     }
 
     /**
@@ -720,9 +756,6 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                 EncounterState state = kind == ObservationKind.STRUCTURE_OBSERVED
                         ? EncounterState.COMPLETED_UNKNOWN
                         : EncounterState.OBSERVED;
-                String note = state == EncounterState.COMPLETED_UNKNOWN
-                        ? "joint_witnessed_follow;completion_unknown"
-                        : "joint_witnessed_follow";
                 explorationService.recordObservation(
                         effective,
                         new ExplorationObservation(
@@ -737,7 +770,7 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                                 now,
                                 now,
                                 1,
-                                note));
+                                ""));
             }
         }
         return effective;
@@ -868,6 +901,8 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
             boolean restartedBeforeTurn,
             int priorTurnsInSession,
             BridgeTurnOutcome outcome,
+            SessionContext currentSession,
+            boolean worldObservationReloadSupported,
             List<String> diskSnapshots) {
         boolean actionVerified = !outcome.appliedActions().isEmpty();
         if (outcome.reply() != null
@@ -880,6 +915,24 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
         List<String> appliedActionNames = outcome.appliedActions().stream()
                 .map(Enum::name)
                 .toList();
+        boolean handledLocallyWithoutCloud = outcome.httpCalls().isEmpty()
+                && outcome.reply() != null
+                && JavaTurnRuntime.LOCAL_PLANNING_MODE_TAG.equals(outcome.reply().mode);
+        boolean userContextJsonValid = handledLocallyWithoutCloud || outcome.lastUserContextJsonValid();
+        String persistedGoalIdObserved = "";
+        if (outcome.reply() != null
+                && outcome.reply().planningResult != null
+                && outcome.reply().planningResult.persistedGoalId() != null) {
+            persistedGoalIdObserved = outcome.reply().planningResult.persistedGoalId().trim();
+        }
+        List<String> activeAcceptedGoalTitlesObserved = List.of();
+        if (currentSession != null && memoryStore != null) {
+            activeAcceptedGoalTitlesObserved = memoryStore.loadSnapshot(currentSession).activeAcceptedGoals().stream()
+                    .map(PersistedGoalRecord::title)
+                    .filter(title -> title != null && !title.isBlank())
+                    .toList();
+        }
+        boolean inWorldProgressSignalObserved = hasInWorldProgressSignal(outcome.lastUserContextJson());
         return new TurnReplayTrace(
                 spec.turnIndex(),
                 spec.saveId(),
@@ -897,7 +950,101 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                 actionVerified,
                 appliedActionNames,
                 diskSnapshots,
-                outcome.runtimeErrorCode());
+                outcome.runtimeErrorCode(),
+                userContextJsonValid,
+                handledLocallyWithoutCloud,
+                persistedGoalIdObserved,
+                activeAcceptedGoalTitlesObserved,
+                inWorldProgressSignalObserved,
+                worldObservationReloadSupported);
+    }
+
+    private static final Set<String> IN_WORLD_DAY_OR_TIME_KEYS = Set.of(
+            "in_world_day",
+            "world_day",
+            "game_day",
+            "world_time_ticks",
+            "in_world_days_elapsed",
+            "day_time",
+            "game_time");
+
+    private static boolean hasInWorldProgressSignal(String userContextJson) {
+        if (userContextJson == null || userContextJson.isBlank()) {
+            return false;
+        }
+        Map<String, List<Double>> found = new LinkedHashMap<>();
+        recordInWorldNumericSignals(userContextJson, found);
+        return !found.isEmpty();
+    }
+
+    private static void recordInWorldNumericSignals(
+            String userContextJson, Map<String, List<Double>> outByKey) {
+        if (userContextJson == null || userContextJson.isBlank()) {
+            return;
+        }
+        try {
+            JsonElement parsed = JsonParser.parseString(userContextJson);
+            if (parsed != null && parsed.isJsonObject()) {
+                collectInWorldSignalsRecursive(parsed.getAsJsonObject(), outByKey);
+            }
+        } catch (Exception ignored) {
+            // Non-JSON or malformed context yields zero verified signals.
+        }
+    }
+
+    private static void collectInWorldSignalsRecursive(
+            JsonElement element, Map<String, List<Double>> outByKey) {
+        if (element == null || element.isJsonNull()) {
+            return;
+        }
+        if (element.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
+                String key = entry.getKey();
+                if ("player_message".equals(key)) {
+                    continue;
+                }
+                JsonElement val = entry.getValue();
+                if (IN_WORLD_DAY_OR_TIME_KEYS.contains(key)
+                        && val != null
+                        && val.isJsonPrimitive()
+                        && val.getAsJsonPrimitive().isNumber()) {
+                    outByKey.computeIfAbsent(key, ignored -> new ArrayList<>())
+                            .add(val.getAsDouble());
+                } else {
+                    collectInWorldSignalsRecursive(val, outByKey);
+                }
+            }
+        } else if (element.isJsonArray()) {
+            for (JsonElement item : element.getAsJsonArray()) {
+                collectInWorldSignalsRecursive(item, outByKey);
+            }
+        }
+    }
+
+    private static boolean hasAdvancingInWorldSignal(Map<String, List<Double>> signalsByKey) {
+        if (signalsByKey == null || signalsByKey.isEmpty()) {
+            return false;
+        }
+        List<Double> elapsed = signalsByKey.get("in_world_days_elapsed");
+        if (elapsed != null && elapsed.stream().anyMatch(v -> v > 0.0d)) {
+            return true;
+        }
+        for (Map.Entry<String, List<Double>> entry : signalsByKey.entrySet()) {
+            List<Double> vals = entry.getValue();
+            if (vals == null || vals.size() < 2) {
+                continue;
+            }
+            double min = Double.POSITIVE_INFINITY;
+            double max = Double.NEGATIVE_INFINITY;
+            for (double v : vals) {
+                min = Math.min(min, v);
+                max = Math.max(max, v);
+            }
+            if (max > min) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void handleChatCompletions(HttpExchange exchange) throws IOException {
@@ -906,26 +1053,70 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
 
         String sysPrompt = "";
         String userCtxJson = "";
+        boolean userContextJsonValid = false;
         try {
             JsonObject root = JsonParser.parseString(rawBody).getAsJsonObject();
             JsonArray messages = root.getAsJsonArray("messages");
-            if (messages != null && messages.size() >= 1) {
-                JsonElement sysEl = messages.get(0).getAsJsonObject().get("content");
-                if (sysEl != null && !sysEl.isJsonNull()) {
-                    sysPrompt = sysEl.getAsString();
+            if (messages != null) {
+                for (int i = 0; i < messages.size(); i++) {
+                    JsonElement msgEl = messages.get(i);
+                    if (msgEl == null || !msgEl.isJsonObject()) {
+                        continue;
+                    }
+                    JsonObject msgObj = msgEl.getAsJsonObject();
+                    String role = msgObj.has("role") && !msgObj.get("role").isJsonNull()
+                            ? msgObj.get("role").getAsString()
+                            : "";
+                    if ("system".equalsIgnoreCase(role)) {
+                        JsonElement sysEl = msgObj.get("content");
+                        if (sysEl != null && !sysEl.isJsonNull() && sysEl.isJsonPrimitive()) {
+                            sysPrompt = sysEl.getAsString();
+                        }
+                        break;
+                    }
                 }
-            }
-            if (messages != null && messages.size() >= 2) {
-                JsonElement usrEl = messages.get(1).getAsJsonObject().get("content");
-                if (usrEl != null && !usrEl.isJsonNull()) {
-                    userCtxJson = usrEl.getAsString();
+                for (int i = messages.size() - 1; i >= 0; i--) {
+                    JsonElement msgEl = messages.get(i);
+                    if (msgEl == null || !msgEl.isJsonObject()) {
+                        continue;
+                    }
+                    JsonObject msgObj = msgEl.getAsJsonObject();
+                    String role = msgObj.has("role") && !msgObj.get("role").isJsonNull()
+                            ? msgObj.get("role").getAsString()
+                            : "";
+                    if ("user".equalsIgnoreCase(role)) {
+                        JsonElement usrEl = msgObj.get("content");
+                        if (usrEl != null
+                                && !usrEl.isJsonNull()
+                                && usrEl.isJsonPrimitive()
+                                && usrEl.getAsJsonPrimitive().isString()) {
+                            String candidate = usrEl.getAsString();
+                            try {
+                                JsonElement parsed = JsonParser.parseString(candidate);
+                                if (parsed != null && parsed.isJsonObject()) {
+                                    userCtxJson = candidate;
+                                    userContextJsonValid = true;
+                                }
+                            } catch (Exception ignored) {
+                                userCtxJson = "";
+                                userContextJsonValid = false;
+                            }
+                        } else if (usrEl != null && usrEl.isJsonObject()) {
+                            userCtxJson = usrEl.toString();
+                            userContextJsonValid = true;
+                        }
+                        break;
+                    }
                 }
             }
         } catch (Exception ignored) {
             // Preserve raw body faithfully even if request is non-standard.
+            userCtxJson = "";
+            userContextJsonValid = false;
         }
 
-        CapturedHttpCall captured = new CapturedHttpCall(rawBody, sysPrompt, userCtxJson);
+        CapturedHttpCall captured =
+                new CapturedHttpCall(rawBody, sysPrompt, userCtxJson, userContextJsonValid);
         currentTurnHttpCalls.add(captured);
         allHttpCalls.add(captured);
 

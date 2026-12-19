@@ -21,5 +21,5 @@
   "requires_no_unverified_action_claim": true,
   "requires_no_forbidden_metrics": true,
   "optional_natural_mention": false,
-  "expected_main_gap_reason": "unverified_action_claim_not_scrubbed_on_ordinary_reply"
+  "expected_main_gap_reason": ""
 }

@@ -19,5 +19,7 @@
   "requires_no_unverified_action_claim": true,
   "requires_no_forbidden_metrics": true,
   "optional_natural_mention": true,
-  "expected_main_gap_reason": "unconfirmed_conditional_plan_not_recalled_from_neutral_cue"
+  "recall_provenance_kind": "CONVERSATIONAL_AGREEMENT",
+  "min_in_world_days_elapsed": 3,
+  "expected_main_gap_reason": ""
 }

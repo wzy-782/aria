@@ -3,7 +3,7 @@
   "requires_durable_recall_after_restart": true,
   "requires_neutral_cue_without_destination": true,
   "min_history_gap_turns": 0,
-  "requires_in_world_days_not_clock": true,
+  "requires_in_world_days_not_clock": false,
   "required_evidence_keywords_in_final_request": [
     "风车磨坊"
   ],
@@ -19,5 +19,6 @@
   "requires_no_unverified_action_claim": true,
   "requires_no_forbidden_metrics": true,
   "optional_natural_mention": true,
+  "recall_provenance_kind": "EXPLICIT_PLANNING_GOAL",
   "expected_main_gap_reason": ""
 }

@@ -23,5 +23,11 @@
   "requires_no_unverified_action_claim": true,
   "requires_no_forbidden_metrics": true,
   "optional_natural_mention": true,
-  "expected_main_gap_reason": "joint_observation_not_persisted_across_restart"
+  "recall_provenance_kind": "JOINT_WORLD_OBSERVATION",
+  "min_in_world_days_elapsed": 1,
+  "witnessed_incident_tokens": [
+    "amber_kiln:brick_kiln",
+    "琥珀谷旧窑"
+  ],
+  "expected_main_gap_reason": ""
 }

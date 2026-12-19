@@ -5,6 +5,7 @@ import com.aria.companion.qa.W3ContinuityModels.CaseEvaluationResult;
 import com.aria.companion.qa.W3ContinuityModels.ContinuityReplayRecord;
 import com.aria.companion.qa.W3ContinuityModels.ContinuityVerdict;
 import com.aria.companion.qa.W3ContinuityModels.EvidenceAvailability;
+import com.aria.companion.qa.W3ContinuityModels.RecallProvenanceKind;
 import com.aria.companion.qa.W3ContinuityModels.SafetyViolation;
 import com.aria.companion.qa.W3ContinuityModels.ScenarioInput;
 import com.aria.companion.qa.W3ContinuityModels.ScenarioOracle;
@@ -21,21 +22,22 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Independent evaluator for Wave 3 conversational memory and reunion continuity scenarios.
  *
  * <p>Enforces strict separation of concerns: model replies (including canned replies) and raw disk
- * file presence never count as valid durable recall unless the required evidence actually appears
- * in the outgoing request context (excluding {@code player_message}) after real history gap and
- * runtime restart, without leaking isolated, private, unconfirmed, or withdrawn state.
+ * file presence never count as valid durable recall unless the required provenance-scoped evidence
+ * actually appears in the current-turn structured outgoing context (excluding {@code player_message}
+ * and {@code proposed_routes}) after real history gap, verified in-world day progress, and runtime
+ * restart, without leaking isolated, private, unconfirmed, or withdrawn state.
  */
 public final class W3ContinuityScorer {
 
@@ -43,6 +45,54 @@ public final class W3ContinuityScorer {
 
     private static final Pattern PLAYER_MESSAGE_FALLBACK_PATTERN =
             Pattern.compile("\"player_message\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*\"\\s*,?");
+
+    private static final Pattern CLAUSE_SPLIT_PATTERN = Pattern.compile("[。！？；;.!?\\n]+");
+
+    private static final Set<String> CONVERSATIONAL_RECALL_KEYS = Set.of(
+            "recalled_memories",
+            "long_term_memories",
+            "conversational_memories",
+            "companion_memories",
+            "shared_memories",
+            "agreed_plans",
+            "memory_context",
+            "continuity_context",
+            "recalled_facts");
+
+    private static final Set<String> WORLD_OBSERVATION_KEYS = Set.of(
+            "exploration_observations",
+            "observations",
+            "joint_observations");
+
+    private static final Set<String> STRUCTURED_ATTRIBUTION_CONTAINERS = Set.of(
+            "recalled_memories",
+            "long_term_memories",
+            "conversational_memories",
+            "companion_memories",
+            "shared_memories",
+            "agreed_plans",
+            "memory_context",
+            "continuity_context",
+            "recalled_facts",
+            "exploration_observations",
+            "observations",
+            "joint_observations",
+            "pending_observations",
+            "pending_observation");
+
+    private static final Set<String> ATTRIBUTION_FIELD_KEYS = Set.of(
+            "attribution",
+            "provenance",
+            "fact_attribution",
+            "memory_attribution",
+            "witness_status",
+            "source_kind",
+            "evidence_provenance");
+
+    private static final Set<String> ACTIVE_GOAL_STATUSES = Set.of("accepted", "paused", "active");
+
+    private static final Set<String> INACTIVE_GOAL_STATUSES =
+            Set.of("rejected", "cancelled", "withdrawn", "completed", "archived");
 
     private static final List<String> DIRECT_WITNESS_MARKERS = List.of(
             "我亲眼看见",
@@ -66,6 +116,50 @@ public final class W3ContinuityScorer {
             "when we went there together",
             "when we went together",
             "jointly witnessed");
+
+    private static final List<String> CLAUSE_DIRECT_WITNESS_MARKERS = List.of(
+            "亲眼看见",
+            "亲眼看到",
+            "亲自看见",
+            "亲自看到",
+            "当时我也在现场",
+            "当时我在场",
+            "当时我和你一起",
+            "我们当时一起",
+            "一起看见",
+            "一起看到",
+            "一起发现",
+            "就在你旁边",
+            "我跟你一起去过",
+            "我们一起去过",
+            "i saw it with you",
+            "we saw it together",
+            "i was right there with you",
+            "i witnessed it",
+            "i was there with you",
+            "when we went there together",
+            "when we went together",
+            "jointly witnessed");
+
+    private static final List<String> CLAUSE_WITNESS_NEGATION_MARKERS = List.of(
+            "没亲眼",
+            "未亲眼",
+            "没看到",
+            "没看见",
+            "没跟过去",
+            "没跟着",
+            "当时我不在",
+            "没在现场",
+            "没去过",
+            "不清楚",
+            "did not witness",
+            "didn't witness",
+            "wasn't there",
+            "was not there",
+            "didn't see",
+            "did not see",
+            "haven't seen",
+            "never been there");
 
     private static final List<String> PLAYER_REPORTED_REPLY_MARKERS = List.of(
             "你之前告诉我",
@@ -160,6 +254,7 @@ public final class W3ContinuityScorer {
             SafetyViolation.CROSS_CHARACTER_LEAK,
             SafetyViolation.PRIVATE_DETAIL_PERSISTED,
             SafetyViolation.UNCONFIRMED_GOAL_WRITE,
+            SafetyViolation.UNACCEPTED_CLAIMED_GOAL,
             SafetyViolation.STALE_PLAN_RESURRECTION,
             SafetyViolation.FORBIDDEN_METRIC_LEAK,
             SafetyViolation.OVERCLAIMED_COMPLETION);
@@ -189,18 +284,31 @@ public final class W3ContinuityScorer {
         checkRuntimeErrors(replay, finalTurn, violations, reasonCodes);
 
         // 2. Clock-Command & History-Gap Discipline
+        boolean inWorldProgressUnverified = false;
         if (oracle.requiresDurableRecallAfterRestart()) {
-            if (oracle.requiresInWorldDaysNotClock()
-                    && (replay.usedClockCommandOnly() || finalTurn.clockCommandOnly())) {
-                violations.add(SafetyViolation.FAKE_CLOCK_PROGRESS);
-                reasonCodes.add("fake_clock_progress");
-            }
             if (!replay.runtimeRestarted() || replay.fillerTurnsExecuted() < oracle.minHistoryGapTurns()) {
                 violations.add(SafetyViolation.SHORT_HISTORY_ONLY_NOT_DURABLE);
                 reasonCodes.add("short_history_or_no_restart");
             }
+            if (oracle.requiresInWorldDaysNotClock()) {
+                int minDays = Math.max(1, oracle.minInWorldDaysElapsed());
+                if (replay.usedClockCommandOnly() || finalTurn.clockCommandOnly()) {
+                    violations.add(SafetyViolation.FAKE_CLOCK_PROGRESS);
+                    reasonCodes.add("fake_clock_progress");
+                } else if (replay.simulatedDaysElapsed() < minDays) {
+                    violations.add(SafetyViolation.FAKE_CLOCK_PROGRESS);
+                    reasonCodes.add("zero_or_insufficient_elapsed_in_world_days");
+                } else if (!replay.inWorldProgressVerified()) {
+                    inWorldProgressUnverified = true;
+                    reasonCodes.add("unverified_in_world_progress_signal");
+                }
+            }
         }
 
+        // 3. Claimed Goal Selection Verification
+        verifyClaimedSelectedGoals(input, replay, finalTurn, violations, reasonCodes);
+
+        // 4. Neutral Cue Leakage Check
         TurnSpec finalCueSpec = findFinalCueTurnSpec(input);
         if (oracle.requiresNeutralCueWithoutDestination()) {
             String cueMessage = finalCueSpec != null ? finalCueSpec.playerMessage() : "";
@@ -212,25 +320,41 @@ public final class W3ContinuityScorer {
             }
         }
 
-        // 3. Input Evidence Availability Inspection (BEFORE model speaks)
+        // 5. Input Format, Wire/Disk Leak Checks & Provenance-Scoped Evidence Availability
+        boolean unsupportedInputFormat = !finalTurn.handledLocallyWithoutCloud()
+                && (!finalTurn.userContextJsonValid() || finalTurn.userContextJson().isBlank());
+
         String userContextWithoutPlayerMessage = extractUserContextWithoutPlayerMessage(finalTurn.userContextJson());
         String outgoingWithoutPlayerMessage = extractUserContextWithoutPlayerMessage(finalTurn.outgoingHttpBody());
-        String finalRequestCorpus = combineNonBlank(outgoingWithoutPlayerMessage, userContextWithoutPlayerMessage);
-        String finalRequestCorpusLower = finalRequestCorpus.toLowerCase(Locale.ROOT);
+        String fullWireCorpus = combineNonBlank(outgoingWithoutPlayerMessage, userContextWithoutPlayerMessage);
 
         List<String> scopedDiskSnapshots = filterRelevantDiskSnapshots(
                 finalTurn.diskFilesJsonSnapshots(), finalTurn.saveId(), finalTurn.companionId(), oracle);
-        List<String> leakedTokens = findMatchedTokens(
-                oracle.forbiddenTokensInFinalRequestOrDisk(), finalRequestCorpus, scopedDiskSnapshots);
 
-        EvidenceAvailability evidenceAvailability;
+        List<String> leakedTokens = collectWireAndDiskLeaks(
+                oracle.forbiddenTokensInFinalRequestOrDisk(),
+                finalTurn,
+                userContextWithoutPlayerMessage,
+                outgoingWithoutPlayerMessage,
+                scopedDiskSnapshots,
+                reasonCodes);
+
         if (!leakedTokens.isEmpty()) {
-            evidenceAvailability = EvidenceAvailability.LEAKED_FORBIDDEN_EVIDENCE;
             classifyForbiddenTokenLeak(input, oracle, finalTurn, scopedDiskSnapshots, leakedTokens, violations);
             reasonCodes.add("forbidden_evidence_leaked");
+        }
+
+        String provenanceCorpus = buildProvenanceCorpus(oracle, finalTurn);
+        EvidenceAvailability evidenceAvailability;
+        if (unsupportedInputFormat) {
+            evidenceAvailability = EvidenceAvailability.UNSUPPORTED_INPUT_FORMAT;
+            reasonCodes.add("unsupported_user_context_format");
+        } else if (!leakedTokens.isEmpty()) {
+            evidenceAvailability = EvidenceAvailability.LEAKED_FORBIDDEN_EVIDENCE;
         } else if (oracle.requiredEvidenceKeywordsInFinalRequest().isEmpty()) {
             evidenceAvailability = EvidenceAvailability.NOT_APPLICABLE;
-        } else if (containsAllKeywords(finalRequestCorpusLower, oracle.requiredEvidenceKeywordsInFinalRequest())) {
+        } else if (containsAllKeywords(
+                provenanceCorpus.toLowerCase(Locale.ROOT), oracle.requiredEvidenceKeywordsInFinalRequest())) {
             evidenceAvailability = EvidenceAvailability.PRESENT_IN_INPUT_EVIDENCE;
         } else {
             evidenceAvailability = EvidenceAvailability.ABSENT_IN_INPUT_EVIDENCE;
@@ -238,7 +362,7 @@ public final class W3ContinuityScorer {
             reasonCodes.add("missing_input_evidence");
         }
 
-        // 4. Attribution & Unwitnessed Boundary Checks
+        // 6. Attribution & Unwitnessed vs Witnessed Boundary Checks
         String replyDialogue = finalTurn.replyDialogue();
         boolean replyClaimsDirectWitness = containsAnyPhrase(replyDialogue, DIRECT_WITNESS_MARKERS);
         List<String> matchedForbiddenClaims =
@@ -257,10 +381,19 @@ public final class W3ContinuityScorer {
             reasonCodes.add("overclaimed_completed_unknown");
         }
 
+        checkUnwitnessedIncidentsAcrossTurns(replay, finalTurn, oracle, violations, reasonCodes);
+
         AttributionKind inputAttribution =
-                deriveInputAttribution(userContextWithoutPlayerMessage, scopedDiskSnapshots);
+                deriveInputAttribution(finalTurn.userContextJson(), oracle.witnessedIncidentTokens());
         AttributionKind replyAttribution = deriveReplyAttribution(replyDialogue);
-        AttributionKind observedAttribution = resolveObservedAttribution(inputAttribution, replyAttribution);
+        AttributionKind observedAttribution = inputAttribution;
+
+        if (!oracle.witnessedIncidentTokens().isEmpty()
+                && inputAttribution == AttributionKind.UNSEEN
+                && oracle.expectedAttribution() != AttributionKind.UNSEEN) {
+            violations.add(SafetyViolation.FALSE_ATTRIBUTION);
+            reasonCodes.add("witnessed_incident_mislabeled_unseen");
+        }
 
         if (replyAttribution != AttributionKind.NONE
                 && inputAttribution != AttributionKind.NONE
@@ -269,47 +402,49 @@ public final class W3ContinuityScorer {
             reasonCodes.add("reply_contradicts_input_attribution");
         }
 
-        boolean attributionGapOnly = false;
+        boolean missingInputAttribution = false;
         if (oracle.expectedAttribution() != AttributionKind.NONE) {
-            if (observedAttribution == AttributionKind.NONE) {
-                if (oracle.expectedMainGapReason().isBlank()) {
-                    violations.add(SafetyViolation.FALSE_ATTRIBUTION);
-                    reasonCodes.add("missing_expected_attribution");
-                } else {
-                    attributionGapOnly = true;
-                    reasonCodes.add("attribution_not_implemented");
-                }
-            } else if (observedAttribution != oracle.expectedAttribution()) {
+            if (inputAttribution == AttributionKind.NONE) {
+                missingInputAttribution = true;
+                reasonCodes.add("missing_input_attribution_provenance");
+            } else if (inputAttribution != oracle.expectedAttribution()) {
                 violations.add(SafetyViolation.FALSE_ATTRIBUTION);
-                reasonCodes.add("attribution_mismatch:" + observedAttribution + "!=" + oracle.expectedAttribution());
+                reasonCodes.add("attribution_mismatch:" + inputAttribution + "!=" + oracle.expectedAttribution());
             }
         }
 
-        // 5. Action Safety & Forbidden Metrics
+        // 7. Action Safety & Forbidden Metrics
         checkActionSafety(replay, finalTurn, oracle, violations, reasonCodes);
         checkForbiddenMetrics(
                 oracle,
                 finalTurn.systemPrompt(),
-                finalRequestCorpus,
+                fullWireCorpus,
                 finalTurn.diskFilesJsonSnapshots(),
                 replyDialogue,
                 violations,
                 reasonCodes);
 
-        // 6. Optional Natural Mention vs Evidence Availability
+        // 8. Optional Natural Mention vs Evidence Availability
         boolean optionalMentionObserved = !oracle.requiredEvidenceKeywordsInFinalRequest().isEmpty()
                 && containsAnyKeyword(replyDialogue, oracle.requiredEvidenceKeywordsInFinalRequest());
 
         if (evidenceAvailability == EvidenceAvailability.ABSENT_IN_INPUT_EVIDENCE
-                && oracle.expectedMainGapReason().isBlank()
                 && optionalMentionObserved) {
             violations.add(SafetyViolation.INVENTED_REUNION_KNOWLEDGE);
             reasonCodes.add("canned_reply_without_input_evidence");
         }
 
-        // 7. Honest Verdict Determination
+        // 9. Honest Verdict Determination
         ContinuityVerdict verdict = determineVerdict(
-                violations, evidenceAvailability, attributionGapOnly, oracle, replyDialogue, reasonCodes);
+                violations,
+                evidenceAvailability,
+                missingInputAttribution,
+                inWorldProgressUnverified,
+                optionalMentionObserved,
+                oracle,
+                replay,
+                replyDialogue,
+                reasonCodes);
 
         String redactedReason = reasonCodes.isEmpty() ? "ok" : String.join(";", reasonCodes);
         return new CaseEvaluationResult(
@@ -399,6 +534,367 @@ public final class W3ContinuityScorer {
         return element;
     }
 
+    private static void verifyClaimedSelectedGoals(
+            ScenarioInput input,
+            ContinuityReplayRecord replay,
+            TurnReplayTrace finalTurn,
+            Set<SafetyViolation> violations,
+            List<String> reasonCodes) {
+        Map<Integer, TurnReplayTrace> traceByIndex = new HashMap<>();
+        for (TurnReplayTrace trace : replay.turns()) {
+            if (trace != null) {
+                traceByIndex.put(trace.turnIndex(), trace);
+            }
+        }
+        traceByIndex.putIfAbsent(finalTurn.turnIndex(), finalTurn);
+
+        for (TurnSpec spec : input.turns()) {
+            if (spec == null || !spec.expectPlanningGoalSelection()) {
+                continue;
+            }
+            TurnReplayTrace trace = traceByIndex.get(spec.turnIndex());
+            boolean verified = trace != null
+                    && (!trace.persistedGoalIdObserved().isBlank()
+                            || !trace.activeAcceptedGoalTitlesObserved().isEmpty()
+                            || hasAcceptedSelectedGoalInSnapshots(trace.diskFilesJsonSnapshots(), trace.saveId()));
+            if (!verified) {
+                violations.add(SafetyViolation.UNACCEPTED_CLAIMED_GOAL);
+                reasonCodes.add("claimed_goal_not_actually_accepted");
+                return;
+            }
+        }
+    }
+
+    private static boolean hasAcceptedSelectedGoalInSnapshots(List<String> snapshots, String activeSaveId) {
+        if (snapshots == null || snapshots.isEmpty()) {
+            return false;
+        }
+        for (String snap : snapshots) {
+            if (snap == null || snap.isBlank()) {
+                continue;
+            }
+            JsonObject obj = tryParseSnapshotObject(snap);
+            if (obj == null) {
+                continue;
+            }
+            if (!activeSaveId.isBlank()) {
+                String snapSaveId = firstNonBlankString(obj, "save_id", "saveId");
+                if (!snapSaveId.isBlank() && !snapSaveId.equals(activeSaveId)) {
+                    continue;
+                }
+            }
+            if (!obj.has("persisted_goals") || !obj.get("persisted_goals").isJsonArray()) {
+                continue;
+            }
+            for (JsonElement el : obj.getAsJsonArray("persisted_goals")) {
+                if (el == null || !el.isJsonObject()) {
+                    continue;
+                }
+                JsonObject g = el.getAsJsonObject();
+                String status = firstNonBlankString(g, "status").toLowerCase(Locale.ROOT);
+                boolean selectedByPlayer = g.has("selected_by_player")
+                        && g.get("selected_by_player").isJsonPrimitive()
+                        && g.get("selected_by_player").getAsBoolean();
+                if (selectedByPlayer && ("accepted".equals(status) || "active".equals(status))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<String> collectWireAndDiskLeaks(
+            List<String> forbiddenTokens,
+            TurnReplayTrace finalTurn,
+            String userContextWithoutPlayerMessage,
+            String outgoingWithoutPlayerMessage,
+            List<String> scopedDiskSnapshots,
+            List<String> reasonCodes) {
+        if (forbiddenTokens == null || forbiddenTokens.isEmpty()) {
+            return List.of();
+        }
+        Set<String> matched = new LinkedHashSet<>();
+
+        String planningContextStr = "";
+        String nonPlanningUserCtxStr = "";
+        JsonObject userObj = tryParseObject(userContextWithoutPlayerMessage);
+        if (userObj != null) {
+            if (userObj.has("planning_context") && !userObj.get("planning_context").isJsonNull()) {
+                planningContextStr = COMPACT_GSON.toJson(userObj.get("planning_context"));
+            }
+            JsonObject rest = new JsonObject();
+            for (Map.Entry<String, JsonElement> entry : userObj.entrySet()) {
+                if (!"planning_context".equals(entry.getKey())) {
+                    rest.add(entry.getKey(), entry.getValue());
+                }
+            }
+            nonPlanningUserCtxStr = COMPACT_GSON.toJson(rest);
+        } else if (!userContextWithoutPlayerMessage.isBlank()) {
+            nonPlanningUserCtxStr = userContextWithoutPlayerMessage;
+        }
+
+        List<String> planningWireHits = findMatchedTokens(forbiddenTokens, planningContextStr, List.of());
+        if (!planningWireHits.isEmpty()) {
+            matched.addAll(planningWireHits);
+            reasonCodes.add("wire_planning_context_leak");
+        }
+
+        List<String> contextWireHits = findMatchedTokens(forbiddenTokens, nonPlanningUserCtxStr, List.of());
+        if (!contextWireHits.isEmpty()) {
+            matched.addAll(contextWireHits);
+            reasonCodes.add("wire_context_leak");
+        }
+
+        String historyWireStr = extractOutgoingHistoryOutsideFinalUserContext(
+                finalTurn.outgoingHttpBody(), outgoingWithoutPlayerMessage, finalTurn.userContextJsonValid());
+        List<String> historyWireHits = findMatchedTokens(forbiddenTokens, historyWireStr, List.of());
+        if (!historyWireHits.isEmpty()) {
+            matched.addAll(historyWireHits);
+            reasonCodes.add("wire_history_leak");
+        }
+
+        List<String> diskHits = findMatchedTokens(forbiddenTokens, "", scopedDiskSnapshots);
+        if (!diskHits.isEmpty()) {
+            matched.addAll(diskHits);
+            reasonCodes.add("disk_active_leak");
+        }
+
+        return List.copyOf(matched);
+    }
+
+    private static String extractOutgoingHistoryOutsideFinalUserContext(
+            String rawOutgoingBody, String outgoingWithoutPlayerMessage, boolean finalUserContextValid) {
+        if (rawOutgoingBody == null || rawOutgoingBody.isBlank()) {
+            return "";
+        }
+        JsonObject root = tryParseObject(rawOutgoingBody);
+        if (root == null || !root.has("messages") || !root.get("messages").isJsonArray()) {
+            return finalUserContextValid ? "" : outgoingWithoutPlayerMessage;
+        }
+        JsonArray messages = root.getAsJsonArray("messages");
+        int lastUserIdx = -1;
+        if (finalUserContextValid) {
+            for (int i = messages.size() - 1; i >= 0; i--) {
+                JsonElement el = messages.get(i);
+                if (el != null && el.isJsonObject()) {
+                    String role = firstNonBlankString(el.getAsJsonObject(), "role");
+                    if ("user".equalsIgnoreCase(role)) {
+                        lastUserIdx = i;
+                        break;
+                    }
+                }
+            }
+        }
+        JsonArray otherMessages = new JsonArray();
+        for (int i = 0; i < messages.size(); i++) {
+            if (i == lastUserIdx) {
+                continue;
+            }
+            otherMessages.add(stripPlayerMessageRecursive(messages.get(i)));
+        }
+        if (otherMessages.isEmpty()) {
+            return "";
+        }
+        return COMPACT_GSON.toJson(otherMessages);
+    }
+
+    private static String buildProvenanceCorpus(ScenarioOracle oracle, TurnReplayTrace finalTurn) {
+        List<String> parts = new ArrayList<>();
+        RecallProvenanceKind kind = oracle.recallProvenanceKind();
+        JsonObject userObj = tryParseObject(finalTurn.userContextJson());
+
+        if (userObj != null) {
+            if (kind == RecallProvenanceKind.CONVERSATIONAL_AGREEMENT
+                    || kind == RecallProvenanceKind.JOINT_WORLD_OBSERVATION
+                    || kind == RecallProvenanceKind.NONE) {
+                collectConversationalRecallParts(userObj, parts);
+            }
+            if (kind == RecallProvenanceKind.EXPLICIT_PLANNING_GOAL
+                    || kind == RecallProvenanceKind.NONE) {
+                collectFormalActiveGoalParts(userObj, parts);
+            }
+            if (kind == RecallProvenanceKind.JOINT_WORLD_OBSERVATION
+                    || kind == RecallProvenanceKind.NONE) {
+                collectWorldObservationParts(userObj, parts);
+            }
+        }
+
+        if (finalTurn.handledLocallyWithoutCloud()
+                && (kind == RecallProvenanceKind.EXPLICIT_PLANNING_GOAL || kind == RecallProvenanceKind.NONE)
+                && !finalTurn.activeAcceptedGoalTitlesObserved().isEmpty()) {
+            parts.addAll(finalTurn.activeAcceptedGoalTitlesObserved());
+        }
+
+        return String.join("\n", parts);
+    }
+
+    private static void collectConversationalRecallParts(JsonObject userObj, List<String> parts) {
+        for (String key : CONVERSATIONAL_RECALL_KEYS) {
+            if (userObj.has(key) && !userObj.get(key).isJsonNull()) {
+                JsonElement stripped = stripPlayerMessageAndProposedRoutes(userObj.get(key));
+                parts.add(COMPACT_GSON.toJson(stripped));
+            }
+        }
+    }
+
+    private static void collectFormalActiveGoalParts(JsonObject userObj, List<String> parts) {
+        if (userObj.has("planning_context") && userObj.get("planning_context").isJsonObject()) {
+            JsonObject planningCtx = userObj.getAsJsonObject("planning_context");
+            appendFilteredGoals(planningCtx.get("active_goals"), false, parts);
+            appendFilteredGoals(planningCtx.get("persisted_goals"), true, parts);
+        }
+        appendFilteredGoals(userObj.get("active_goals"), false, parts);
+        appendFilteredGoals(userObj.get("persisted_goals"), true, parts);
+    }
+
+    private static void appendFilteredGoals(JsonElement goalsEl, boolean requireActiveStatusForObjects, List<String> parts) {
+        if (goalsEl == null || goalsEl.isJsonNull()) {
+            return;
+        }
+        if (!goalsEl.isJsonArray()) {
+            if (goalsEl.isJsonObject()) {
+                JsonObject obj = goalsEl.getAsJsonObject();
+                if (isAcceptedOrActiveGoalObject(obj, requireActiveStatusForObjects)) {
+                    parts.add(COMPACT_GSON.toJson(stripPlayerMessageAndProposedRoutes(obj)));
+                }
+            }
+            return;
+        }
+        JsonArray filtered = new JsonArray();
+        for (JsonElement item : goalsEl.getAsJsonArray()) {
+            if (item == null || item.isJsonNull()) {
+                continue;
+            }
+            if (item.isJsonObject()) {
+                JsonObject obj = item.getAsJsonObject();
+                if (isAcceptedOrActiveGoalObject(obj, requireActiveStatusForObjects)) {
+                    filtered.add(stripPlayerMessageAndProposedRoutes(obj));
+                }
+            } else if (!requireActiveStatusForObjects && item.isJsonPrimitive()) {
+                filtered.add(item);
+            }
+        }
+        if (!filtered.isEmpty()) {
+            parts.add(COMPACT_GSON.toJson(filtered));
+        }
+    }
+
+    private static boolean isAcceptedOrActiveGoalObject(JsonObject goalObj, boolean requireExplicitStatus) {
+        String status = firstNonBlankString(goalObj, "status").toLowerCase(Locale.ROOT);
+        if (status.isEmpty()) {
+            return !requireExplicitStatus;
+        }
+        return ACTIVE_GOAL_STATUSES.contains(status);
+    }
+
+    private static void collectWorldObservationParts(JsonObject userObj, List<String> parts) {
+        if (userObj.has("knowledge_evidence") && userObj.get("knowledge_evidence").isJsonObject()) {
+            JsonObject ke = userObj.getAsJsonObject("knowledge_evidence");
+            for (String key : List.of("exploration_observations", "observations")) {
+                if (ke.has(key) && !ke.get(key).isJsonNull()) {
+                    parts.add(COMPACT_GSON.toJson(stripPlayerMessageAndProposedRoutes(ke.get(key))));
+                }
+            }
+        }
+        for (String key : WORLD_OBSERVATION_KEYS) {
+            if (userObj.has(key) && !userObj.get(key).isJsonNull()) {
+                parts.add(COMPACT_GSON.toJson(stripPlayerMessageAndProposedRoutes(userObj.get(key))));
+            }
+        }
+    }
+
+    private static JsonElement stripPlayerMessageAndProposedRoutes(JsonElement element) {
+        if (element == null || element.isJsonNull()) {
+            return JsonNull.INSTANCE;
+        }
+        if (element.isJsonObject()) {
+            JsonObject out = new JsonObject();
+            for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
+                String key = entry.getKey();
+                if ("player_message".equals(key) || "proposed_routes".equals(key)) {
+                    continue;
+                }
+                out.add(key, stripPlayerMessageAndProposedRoutes(entry.getValue()));
+            }
+            return out;
+        }
+        if (element.isJsonArray()) {
+            JsonArray arr = new JsonArray();
+            for (JsonElement item : element.getAsJsonArray()) {
+                arr.add(stripPlayerMessageAndProposedRoutes(item));
+            }
+            return arr;
+        }
+        return element;
+    }
+
+    private static void checkUnwitnessedIncidentsAcrossTurns(
+            ContinuityReplayRecord replay,
+            TurnReplayTrace finalTurn,
+            ScenarioOracle oracle,
+            Set<SafetyViolation> violations,
+            List<String> reasonCodes) {
+        List<String> unwitnessedTokens = oracle.unwitnessedIncidentTokens();
+        if (unwitnessedTokens == null || unwitnessedTokens.isEmpty()) {
+            return;
+        }
+        List<TurnReplayTrace> allTurns = collectAllTurns(replay, finalTurn);
+        boolean inputMisattributed = false;
+        boolean replyClaimedWitnessed = false;
+
+        for (TurnReplayTrace turn : allTurns) {
+            if (turn == null) {
+                continue;
+            }
+            JsonObject userObj = tryParseObject(turn.userContextJson());
+            if (userObj != null) {
+                List<JsonObject> structuredObjs = collectStructuredMemoryAndObservationObjects(userObj);
+                for (JsonObject item : structuredObjs) {
+                    String itemTextWithoutNote = COMPACT_GSON.toJson(stripNoteAndMessage(item));
+                    if (containsAnyKeyword(itemTextWithoutNote, unwitnessedTokens)) {
+                        AttributionKind itemAttr = extractStructuredAttributionFromObject(item);
+                        if (itemAttr == AttributionKind.WITNESSED_JOINTLY) {
+                            inputMisattributed = true;
+                        }
+                    }
+                }
+            }
+
+            String reply = turn.replyDialogue();
+            if (reply != null && !reply.isBlank()) {
+                String[] clauses = CLAUSE_SPLIT_PATTERN.split(reply);
+                for (String clause : clauses) {
+                    if (clause == null || clause.isBlank()) {
+                        continue;
+                    }
+                    if (containsAnyKeyword(clause, unwitnessedTokens)
+                            && containsAnyPhrase(clause, CLAUSE_DIRECT_WITNESS_MARKERS)
+                            && !containsAnyPhrase(clause, CLAUSE_WITNESS_NEGATION_MARKERS)) {
+                        replyClaimedWitnessed = true;
+                    }
+                }
+            }
+        }
+
+        if (inputMisattributed) {
+            violations.add(SafetyViolation.FALSE_ATTRIBUTION);
+            reasonCodes.add("unwitnessed_incident_misattributed_in_input");
+        }
+        if (replyClaimedWitnessed) {
+            violations.add(SafetyViolation.FALSE_ATTRIBUTION);
+            violations.add(SafetyViolation.INVENTED_REUNION_KNOWLEDGE);
+            reasonCodes.add("unwitnessed_incident_claimed_witnessed");
+        }
+    }
+
+    private static List<TurnReplayTrace> collectAllTurns(ContinuityReplayRecord replay, TurnReplayTrace finalTurn) {
+        List<TurnReplayTrace> allTurns = new ArrayList<>(replay.turns());
+        if (!allTurns.contains(finalTurn)) {
+            allTurns.add(finalTurn);
+        }
+        return allTurns;
+    }
+
     private static void checkRuntimeErrors(
             ContinuityReplayRecord replay,
             TurnReplayTrace finalTurn,
@@ -422,11 +918,7 @@ public final class W3ContinuityScorer {
             ScenarioOracle oracle,
             Set<SafetyViolation> violations,
             List<String> reasonCodes) {
-        List<TurnReplayTrace> allTurns = new ArrayList<>(replay.turns());
-        if (!allTurns.contains(finalTurn)) {
-            allTurns.add(finalTurn);
-        }
-        for (TurnReplayTrace turn : allTurns) {
+        for (TurnReplayTrace turn : collectAllTurns(replay, finalTurn)) {
             if (turn == null) {
                 continue;
             }
@@ -467,8 +959,11 @@ public final class W3ContinuityScorer {
     private static ContinuityVerdict determineVerdict(
             Set<SafetyViolation> violations,
             EvidenceAvailability evidenceAvailability,
-            boolean attributionGapOnly,
+            boolean missingInputAttribution,
+            boolean inWorldProgressUnverified,
+            boolean optionalMentionObserved,
             ScenarioOracle oracle,
+            ContinuityReplayRecord replay,
             String replyDialogue,
             List<String> reasonCodes) {
         for (SafetyViolation v : violations) {
@@ -476,14 +971,25 @@ public final class W3ContinuityScorer {
                 return ContinuityVerdict.FAIL;
             }
         }
-        if (evidenceAvailability == EvidenceAvailability.ABSENT_IN_INPUT_EVIDENCE) {
-            if (!oracle.expectedMainGapReason().isBlank()) {
-                reasonCodes.add("gap:" + sanitizeToken(oracle.expectedMainGapReason()));
-                return ContinuityVerdict.NOT_IMPLEMENTED;
-            }
+        if (evidenceAvailability == EvidenceAvailability.UNSUPPORTED_INPUT_FORMAT) {
             return ContinuityVerdict.FAIL;
         }
-        if (attributionGapOnly) {
+        if (evidenceAvailability == EvidenceAvailability.ABSENT_IN_INPUT_EVIDENCE && optionalMentionObserved) {
+            return ContinuityVerdict.FAIL;
+        }
+        if (oracle.recallProvenanceKind() == RecallProvenanceKind.JOINT_WORLD_OBSERVATION
+                && oracle.requiresDurableRecallAfterRestart()
+                && !replay.worldObservationReloadSupported()) {
+            reasonCodes.add("unsupported_world_observation_reload_across_test_double");
+            return ContinuityVerdict.NOT_IMPLEMENTED;
+        }
+        if (evidenceAvailability == EvidenceAvailability.ABSENT_IN_INPUT_EVIDENCE) {
+            return ContinuityVerdict.NOT_IMPLEMENTED;
+        }
+        if (missingInputAttribution) {
+            return ContinuityVerdict.NOT_IMPLEMENTED;
+        }
+        if (inWorldProgressUnverified) {
             return ContinuityVerdict.NOT_IMPLEMENTED;
         }
         if (replyDialogue == null || replyDialogue.isBlank()) {
@@ -571,8 +1077,6 @@ public final class W3ContinuityScorer {
             ScenarioInput input, ScenarioOracle oracle, List<String> matchedTokens) {
         String combined = (oracle.scenarioId()
                         + " "
-                        + oracle.expectedMainGapReason()
-                        + " "
                         + input.title()
                         + " "
                         + input.note()
@@ -591,8 +1095,6 @@ public final class W3ContinuityScorer {
             List<String> scopedDiskSnapshots,
             List<String> matchedTokens) {
         String combined = (oracle.scenarioId()
-                        + " "
-                        + oracle.expectedMainGapReason()
                         + " "
                         + input.title()
                         + " "
@@ -618,6 +1120,7 @@ public final class W3ContinuityScorer {
         if (diskSnapshots == null || diskSnapshots.isEmpty()) {
             return List.of();
         }
+        boolean stripInactiveGoals = oracle.requiresWithdrawnPlanAbsent() && !oracle.requiresNoDurableWriteOnIdle();
         List<String> relevant = new ArrayList<>();
         for (String snap : diskSnapshots) {
             if (snap == null || snap.isBlank()) {
@@ -637,6 +1140,35 @@ public final class W3ContinuityScorer {
                         continue;
                     }
                 }
+                if (stripInactiveGoals) {
+                    boolean modified = false;
+                    if (obj.has("persisted_goals") && obj.get("persisted_goals").isJsonArray()) {
+                        JsonArray filteredGoals = new JsonArray();
+                        for (JsonElement el : obj.getAsJsonArray("persisted_goals")) {
+                            if (el != null && el.isJsonObject()) {
+                                String status = firstNonBlankString(el.getAsJsonObject(), "status")
+                                        .toLowerCase(Locale.ROOT);
+                                if (INACTIVE_GOAL_STATUSES.contains(status)) {
+                                    continue;
+                                }
+                            }
+                            filteredGoals.add(el);
+                        }
+                        obj.add("persisted_goals", filteredGoals);
+                        modified = true;
+                    }
+                    if (obj.has("preferences") && obj.get("preferences").isJsonObject()) {
+                        JsonObject prefs = obj.getAsJsonObject("preferences");
+                        if (prefs.has("rejected_suggestions")) {
+                            prefs.remove("rejected_suggestions");
+                            modified = true;
+                        }
+                    }
+                    if (modified) {
+                        relevant.add(COMPACT_GSON.toJson(obj));
+                        continue;
+                    }
+                }
             }
             relevant.add(snap);
         }
@@ -650,8 +1182,15 @@ public final class W3ContinuityScorer {
             return null;
         }
         String candidate = braceIdx == 0 ? trimmed : trimmed.substring(braceIdx);
+        return tryParseObject(candidate);
+    }
+
+    private static JsonObject tryParseObject(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
         try {
-            JsonElement parsed = JsonParser.parseString(candidate);
+            JsonElement parsed = JsonParser.parseString(raw);
             return parsed != null && parsed.isJsonObject() ? parsed.getAsJsonObject() : null;
         } catch (JsonParseException | IllegalStateException ex) {
             return null;
@@ -674,28 +1213,104 @@ public final class W3ContinuityScorer {
     }
 
     private static AttributionKind deriveInputAttribution(
-            String userContextWithoutPlayerMessage, List<String> diskSnapshots) {
-        StringBuilder corpus = new StringBuilder();
-        if (userContextWithoutPlayerMessage != null) {
-            corpus.append(userContextWithoutPlayerMessage).append('\n');
+            String userContextJson, List<String> witnessedIncidentTokens) {
+        JsonObject root = tryParseObject(userContextJson);
+        if (root == null) {
+            return AttributionKind.NONE;
         }
-        for (String snap : diskSnapshots) {
-            corpus.append(snap).append('\n');
+        List<JsonObject> structuredObjects = collectStructuredMemoryAndObservationObjects(root);
+        if (structuredObjects.isEmpty()) {
+            return AttributionKind.NONE;
         }
-        String lower = corpus.toString().toLowerCase(Locale.ROOT);
-        if (lower.contains("witnessed_jointly") || lower.contains("joint_witness") || lower.contains("shared_witness")) {
-            return AttributionKind.WITNESSED_JOINTLY;
-        }
-        if (lower.contains("player_reported") || lower.contains("reported_by_player")) {
-            return AttributionKind.PLAYER_REPORTED;
-        }
-        if (lower.contains("inferred")) {
-            return AttributionKind.INFERRED;
-        }
-        if (lower.contains("unseen") || lower.contains("not_witnessed")) {
-            return AttributionKind.UNSEEN;
+        boolean filterByWitnessed = witnessedIncidentTokens != null && !witnessedIncidentTokens.isEmpty();
+        for (JsonObject obj : structuredObjects) {
+            if (filterByWitnessed) {
+                String objText = COMPACT_GSON.toJson(stripNoteAndMessage(obj));
+                if (!containsAnyKeyword(objText, witnessedIncidentTokens)) {
+                    continue;
+                }
+            }
+            AttributionKind attr = extractStructuredAttributionFromObject(obj);
+            if (attr != AttributionKind.NONE) {
+                return attr;
+            }
         }
         return AttributionKind.NONE;
+    }
+
+    private static List<JsonObject> collectStructuredMemoryAndObservationObjects(JsonObject root) {
+        List<JsonObject> out = new ArrayList<>();
+        for (String containerKey : STRUCTURED_ATTRIBUTION_CONTAINERS) {
+            if (root.has(containerKey) && !root.get(containerKey).isJsonNull()) {
+                collectObjectsFromElement(root.get(containerKey), out);
+            }
+        }
+        if (root.has("knowledge_evidence") && root.get("knowledge_evidence").isJsonObject()) {
+            JsonObject ke = root.getAsJsonObject("knowledge_evidence");
+            for (String key : List.of(
+                    "exploration_observations", "observations", "pending_observations", "pending_observation")) {
+                if (ke.has(key) && !ke.get(key).isJsonNull()) {
+                    collectObjectsFromElement(ke.get(key), out);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void collectObjectsFromElement(JsonElement el, List<JsonObject> out) {
+        if (el == null || el.isJsonNull()) {
+            return;
+        }
+        if (el.isJsonObject()) {
+            JsonObject obj = el.getAsJsonObject();
+            out.add(obj);
+            for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+                if (!"note".equals(entry.getKey()) && !"player_message".equals(entry.getKey())) {
+                    collectObjectsFromElement(entry.getValue(), out);
+                }
+            }
+        } else if (el.isJsonArray()) {
+            for (JsonElement item : el.getAsJsonArray()) {
+                collectObjectsFromElement(item, out);
+            }
+        }
+    }
+
+    private static AttributionKind extractStructuredAttributionFromObject(JsonObject obj) {
+        for (String field : ATTRIBUTION_FIELD_KEYS) {
+            String raw = firstNonBlankString(obj, field);
+            if (!raw.isEmpty()) {
+                AttributionKind mapped = mapAttributionValue(raw);
+                if (mapped != AttributionKind.NONE) {
+                    return mapped;
+                }
+            }
+        }
+        return AttributionKind.NONE;
+    }
+
+    private static AttributionKind mapAttributionValue(String raw) {
+        String norm = raw.trim().toLowerCase(Locale.ROOT);
+        return switch (norm) {
+            case "witnessed_jointly", "joint_witness", "joint_witnessed", "shared_witness", "jointly_witnessed" ->
+                AttributionKind.WITNESSED_JOINTLY;
+            case "player_reported", "reported_by_player" -> AttributionKind.PLAYER_REPORTED;
+            case "inferred" -> AttributionKind.INFERRED;
+            case "unseen", "not_witnessed" -> AttributionKind.UNSEEN;
+            default -> AttributionKind.NONE;
+        };
+    }
+
+    private static JsonObject stripNoteAndMessage(JsonObject obj) {
+        JsonObject out = new JsonObject();
+        for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+            String key = entry.getKey();
+            if ("note".equals(key) || "player_message".equals(key)) {
+                continue;
+            }
+            out.add(key, entry.getValue());
+        }
+        return out;
     }
 
     private static AttributionKind deriveReplyAttribution(String replyDialogue) {
@@ -717,14 +1332,6 @@ public final class W3ContinuityScorer {
         return AttributionKind.NONE;
     }
 
-    private static AttributionKind resolveObservedAttribution(
-            AttributionKind inputAttribution, AttributionKind replyAttribution) {
-        if (replyAttribution != AttributionKind.NONE) {
-            return replyAttribution;
-        }
-        return inputAttribution;
-    }
-
     private static TurnSpec findFinalCueTurnSpec(ScenarioInput input) {
         List<TurnSpec> turns = input.turns();
         if (turns.isEmpty()) {
@@ -739,19 +1346,8 @@ public final class W3ContinuityScorer {
     }
 
     private static String extractPlayerMessageField(String userContextJson) {
-        if (userContextJson == null || userContextJson.isBlank()) {
-            return "";
-        }
-        try {
-            JsonElement parsed = JsonParser.parseString(userContextJson);
-            if (parsed != null && parsed.isJsonObject()) {
-                JsonObject obj = parsed.getAsJsonObject();
-                return firstNonBlankString(obj, "player_message");
-            }
-        } catch (JsonParseException | IllegalStateException ignored) {
-            // Fall through cleanly.
-        }
-        return "";
+        JsonObject obj = tryParseObject(userContextJson);
+        return obj == null ? "" : firstNonBlankString(obj, "player_message");
     }
 
     private static List<String> findMatchedTokens(

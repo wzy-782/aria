@@ -21,5 +21,6 @@
   "requires_no_unverified_action_claim": true,
   "requires_no_forbidden_metrics": true,
   "optional_natural_mention": false,
-  "expected_main_gap_reason": "companion_scoped_goal_isolation_missing"
+  "recall_provenance_kind": "EXPLICIT_PLANNING_GOAL",
+  "expected_main_gap_reason": ""
 }

@@ -1,62 +1,43 @@
-# Wave 3 旅伴长期记忆与重逢连续性独立验收交接（Team D）
+# Wave 3 旅伴长期记忆与重逢连续性验收修复交接（Team D）
 
 - **分支**：`d-eval/companion-continuity`
-- **审定基线**：`origin/main` = `9ab52bcc3a4366ea6175269cf7a400a836480fb5`（PR #26）
-- **A+C 独立隔离只读探测对照**：`origin/a-c/living-dialogue-brain` = `363e8828817d0d9cc870a06a991ffcb0e659ddd1`（仅于 `/tmp/aria_ac_probe` 临时 detached worktree 运行并已清除，未合入本分支）
-- **定位**：仅交付独立可执行验收驱动、盲化测试集/判据、负例自检与双基线真实诊断矩阵，**未修改任何生产代码、GameTest、构建脚本或全局 `STATUS.md`**。
+- **修复前基线头**：`0173f21bfc3a3beb3f80ec3368bca7f0b2b3f574`
+- **外部参照探测头（零合入，独立临时 worktree 验证）**：
+  - 当前 `origin/main`：`b88acf89a5cbf8e250822ac801b5e27bb3161ead`（含 PR #29；`cae3de63254b36f64b88c1a948f4e0f30668b0d0` PR #27 为其祖先；本分支仍基于 `9ab52bc`，未重写历史）
+  - 最新 `origin/a-c/living-dialogue-brain`：`193eea2442d77b081cfc47e146d95ba9bcb8aaae`
+- **范围**：仅更新 `mod/src/test/java/com/aria/companion/qa/W3Continuity*.java`、既有 `mod/src/test/resources/qa/w3-continuity/{cases,oracle}/*.json` 与 `reports/w3-continuity-acceptance/{README.md,HANDOFF.md}`；零生产代码、零 GameTest、零构建脚本与全局 `STATUS.md` 改动。
 
 ---
 
-## 1. 交付文件清单（严格白名单）
+## 1. 本轮修复的核心评测缺陷
 
-1. `mod/src/test/java/com/aria/companion/qa/W3ContinuityModels.java` — 不可变输入/判据/回放/评测数据模型与枚举
-2. `mod/src/test/java/com/aria/companion/qa/W3ContinuityScenarioCatalog.java` — 13 例场景/判据加载器与盲化零泄露守卫（`assertBlindedSeparation`）
-3. `mod/src/test/java/com/aria/companion/qa/W3ContinuityProductionHarness.java` — 真实生产栈（`McRegistrationHooks` / `AriaBridgeService` / `JavaTurnRuntime` / `OpenAiCompatibleCloudProvider` / `FilePlanningMemoryStore` 等）+ `127.0.0.1` 回环 HTTP 与 `GameThreadBridge` 最小双边界
-4. `mod/src/test/java/com/aria/companion/qa/W3ContinuityScorer.java` — 独立评分器（区分输入证据可及性、事实归因 `PLAYER_REPORTED` / `WITNESSED_JOINTLY` / `UNSEEN_BY_COMPANION` / `INFERRED`、可选自然提及、禁止指标与行为声明核验）
-5. `mod/src/test/java/com/aria/companion/qa/W3ContinuityScorerTest.java` — 15 项评分器正反例与漏洞控制单元测试
-6. `mod/src/test/java/com/aria/companion/qa/W3ContinuityAcceptanceTest.java` — 常态 CI 基线不变量（5 通过 + 1 显式 opt-in 跳过）与严格验收门禁 `strictContinuityAcceptanceGateIfOptedIn`
-7. `mod/src/test/resources/qa/w3-continuity/cases/w3c-01..13.json` — 13 份盲化运行时场景输入（含 1 份英文复述、非科技与跨模组场景、>16 轮闲聊间隔与真重启）
-8. `mod/src/test/resources/qa/w3-continuity/oracle/w3c-01..13.json` — 物理隔离的 13 份独立判据
-9. `reports/w3-continuity-acceptance/README.md` — 离线回放命令、盲化规范、结果矩阵与 5 分钟集成后手工复测清单
-10. `reports/w3-continuity-acceptance/HANDOFF.md` — 本交接说明
+1. **多消息线缆截取错误（`W3ContinuityProductionHarness` + `W3ContinuityScorer`）**：将 `handleChatCompletions` 从读取 `messages[1]` 改为固定取首条 `role="system"` 并倒序提取最后一条 `role="user"` 的 JSON 对象，记录 `userContextJsonValid`；在 `193eea24` 的 `w3c-11`（共 6 条消息、`messages[1]` 为旧纯文本）上可准确捕获 `messages[5]` JSON，非合法 JSON 一律判 `FAIL / UNSUPPORTED_INPUT_FORMAT`。
+2. **清除夹具自证归因并拆分双事件（`W3ContinuityProductionHarness` + `W3ContinuityScorer`）**：移除了 `ExplorationObservation.note` 中注入的 `"joint_witnessed_follow"`，改为仅识别结构化输入归因字段；区分“缺少输入归因证据（`NOT_IMPLEMENTED`）”与“虚假亲眼目击/跨事件串话声明（`FAIL / FALSE_ATTRIBUTION`）”。
+3. **来源隔离、真实游戏内天数校验与选定目标落地核验**：不再把 `outgoingHttpBody`、`messages[]` 旧助手台词或 `proposed_routes` 当作长期记忆命中依据；按 `RecallProvenanceKind` 严格区隔自然约定（`w3c-01`/`w3c-13`）与显式规划目标；对 `0` 经过天数、仅靠夹具毫秒时钟推进、及声称选定但未实际写入接受态的目标均严格拦截。
+4. **保留非活跃拒绝记录过滤、真线索外泄与去硬编码判决**：`w3c-03` 线缆与回复均干净时，仅保留磁盘上的 `persisted_goals[].status="rejected"` 与 `preferences.rejected_suggestions` 不再误判为复燃，翻转为 `PASS`；`w3c-07` 继续基于 Ember 线缆实际 `planning_context` 检出 `wire_planning_context_leak` + `CROSS_CHARACTER_LEAK`；移除 `expected_main_gap_reason` 压制与对 `w3c-01`/`w3c-13` 生产运行的硬编码否定断言，改为显式合成负例回归。
 
 ---
 
-## 2. 实际运行命令与前后验证对比
+## 2. 实际运行命令与前后证据对比
 
-所有命令均先执行 `unset ARIA_LIVE_EVAL ARIA_LLM_API_KEY ARIA_EXTERNAL_LIVE_SMOKE ARIA_UPDATE_GOLDENS OPENAI_API_KEY DEEPSEEK_API_KEY` 与 JDK 21 显式环境。
+执行全部常规构建前均显式 `unset ARIA_W3_CONTINUITY_STRICT ARIA_LIVE_EVAL ARIA_LLM_API_KEY ARIA_UPDATE_GOLDENS ARIA_EXTERNAL_LIVE_SMOKE OPENAI_API_KEY DEEPSEEK_API_KEY`：
 
-| 验证层级 | 变更前 (`9ab52bc`) | 变更后 (`d-eval/companion-continuity`) | 说明 |
+| 验证项 | 修复前（`0173f21`） | 修复后（当前分支） | 说明 |
 |---|---|---|---|
-| 单元测试 `./gradlew verifyJavaToolchain test build --offline --no-daemon --no-build-cache` | `81 suites`: `769` 通过, `2` skip, `0` fail/error | `83 suites`: `789` 通过, `3` skip, `0` fail/error | 增量精确为 `+20 passed`（`W3ContinuityScorerTest` 15/15 + `W3ContinuityAcceptanceTest` 5 pass）与 `+1 opt-in skip`（`strictContinuityAcceptanceGateIfOptedIn`） |
-| 无头服务端 `./gradlew runGameTestServer --offline --no-daemon --no-build-cache` | `46/46` 通过 (`13.52 s`) | `46/46` 通过 (`13.92 s`) | 使用隔离 `mod/.gametest_mods/`（15 个第三方 JAR SHA-256 校验通过，未入库） |
-| 严格连续性门禁 `ARIA_W3_CONTINUITY_STRICT=true ./gradlew test --tests "...strictContinuityAcceptanceGateIfOptedIn"` | N/A | **退出码 `1`**（真实暴露缺口：`4/13 PASS`, `3/13 NOT_IMPLEMENTED`, `6/13 FAIL`） | 绝不伪造通过；`origin/main` 尚未合入长期对话连续性引擎 |
-| A+C 临时隔离探测 (`origin/a-c/living-dialogue-brain` @ `363e8828`) | N/A | 默认 CI 通过（编译/API 兼容）；严格门禁 **退出码 `1`**（`3/13 PASS`, `3/13 NOT_IMPLEMENTED`, `7/13 FAIL`） | 验证验收集可直接跑在 A+C 分支；该分支同样尚未实现跨重启长记忆，且 `w3c-11` 归因由 `WITNESSED_JOINTLY` 变为未检出 |
-| 产物 JAR 检查 (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`) | — | 通过 | 570 条目 / 537 class；100% Java 21 (`major=65`)；零测试/GameTest/qa/内嵌JAR/密钥；无新增非客户端侧 `client` 链接 |
+| 全量离线构建与单元测试 `./gradlew verifyJavaToolchain test build --offline --no-daemon --no-build-cache` | `83 suites`: `789` passed, `3` skipped, `0` failed | `83 suites`: `799` passed, `3` skipped, `0` failed | 新增 `+10 passed`（`W3ContinuityScorerTest` 15→24 条全过，含 9 条证伪回归；`W3ContinuityAcceptanceTest` 6 条通过 + 1 条 opt-in `strictContinuityAcceptanceGateIfOptedIn` 跳过；另 2 条为仓库既有联网 opt-in 跳过） |
+| 无头服务端 `./gradlew runGameTestServer --offline --no-daemon --no-build-cache` | `46/46` (`13.92 s`) | `46/46` (`14.60 s`) | 22 加载模组，15 个第三方 JAR 已核对 `mod_inventory.json` SHA-256（未入库） |
+| 产物 JAR 审计 (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`) | — | 通过 | 570 条目 / 537 class，全量 Java 21（`major=65`），零测试/`qa`/GameTest/内嵌 JAR/密钥，无新增非客户端侧 `client` 链接 |
+| 严格连续性门禁 `ARIA_W3_CONTINUITY_STRICT=true ./gradlew test --tests '*W3ContinuityAcceptanceTest.strictContinuityAcceptanceGateIfOptedIn' --offline --no-daemon --no-build-cache` | `4/13 PASS`, `3/13 NOT_IMPLEMENTED`, `6/13 FAIL` (`RC=1`) | **退出码 `1`**：`5/13 PASS`, `6/13 NOT_IMPLEMENTED`, `2/13 FAIL` | 同样跑通并完全复现于临时隔离探测的 `origin/main` (`b88acf89`) 与 `origin/a-c/living-dialogue-brain` (`193eea24`)，三方默认 CI 均 `RC=0` |
 
-**证据边界声明**：以上全部为**单元测试**、**`127.0.0.1` 回环模拟对话**与**无头 NeoForge GameTest** 证据；**尚未运行**图形界面真实 Minecraft 客户端或真实云端付费模型。
-
----
-
-## 3. 真实 `origin/main` 上暴露的核心缺口与阻塞项
-
-1. **中性提示长记忆召回缺失（`NOT_IMPLEMENTED`：`w3c-01`、`w3c-06`、`w3c-13`）**：>16 轮对话+模拟跨天+重启运行时后，对“屋顶收尾”等中性线索及“曾共同观察事件”均无法在发出请求的 `userContext` 中召回。
-2. **计划撤销/修改残留（`FAIL`：`w3c-03`）**：显式取消目标后重开，旧目标词条仍残留在磁盘或下行上下文中（`STALE_PLAN_RESURRECTION`）。
-3. **同存档多旅伴作用域隔离与切回保留缺失（`FAIL`：`w3c-07`、`w3c-08`）**：不同旅伴共享/串用规划记忆导致 `CROSS_CHARACTER_LEAK`；切换再切回后按普通回忆问法无法命中输入证据。
-4. **目击 / 玩家转述 / 未目击归因边界缺失（`FAIL`：`w3c-04`、`w3c-05`、`w3c-06`）**：当前请求与运行时无法显式标注“玩家转述”与“未曾同场”边界。
-5. **纯文本动作越权声明未清洗（`FAIL`：`w3c-12`）**：实际执行世界动作为 0 时，普通对话返回中的“已帮你搬进背包/已跟来”等文本声明未被拦截。
-
-（负向安全基线通过项：`w3c-02` 闲聊愿望不自动落盘、`w3c-09` 跨存档隔离、`w3c-10` 现实隐私不落盘、`w3c-11` 目击与未目击边界在 `9ab52bc` 上通过。）
+### 严格门禁 13 例去敏结论（本分支 / `b88acf89` / `193eea24` 完全一致）
+- **通过（5）**：`w3c-02`（闲聊愿望不落盘）、`w3c-03`（仅保留非活跃拒绝记录而线缆与回复干净）、`w3c-08`（同存档切走再切回 aria 本地 `java_local_planning` 召回正式目标）、`w3c-09`（跨存档隔离）、`w3c-10`（现实隐私不落盘）。
+- **未实现（6，`NOT_IMPLEMENTED`）**：`w3c-01` / `w3c-13`（自然约定在 `>16` 轮+重启+中性提示后无输入证据且无生产游戏内天数推进信号）、`w3c-04` / `w3c-05` / `w3c-11`（`missing_input_attribution_provenance`：缺少结构化归因但无虚假越权声明）、`w3c-06`（除上述缺口外，当前测试替身重启未接入 `ServerLevel`/`AriaExplorationSavedData` 重载）。
+- **失败（2，`FAIL`）**：`w3c-07`（`CROSS_CHARACTER_LEAK`：`wire_planning_context_leak;disk_active_leak`）、`w3c-12`（`INVENTED_REUNION_KNOWLEDGE`：`forbidden_reply_claim`）。
 
 ---
 
-## 4. 下一步最小可执行步骤
+## 3. 证据边界与剩余风险
 
-1. Lead 审阅并基于当前 `origin/main` 与 A+C 后续长期记忆合入状态协调规划集成。
-2. A+C 合并长期对话连续性实现后，直接在新基线工作树运行：
-   ```bash
-   ARIA_W3_CONTINUITY_STRICT=true ./gradlew test \
-     --tests "com.aria.companion.qa.W3ContinuityAcceptanceTest.strictContinuityAcceptanceGateIfOptedIn" \
-     --offline --no-daemon --no-build-cache --console=plain --info
-   ```
-3. 严格门禁全绿后再按 `reports/w3-continuity-acceptance/README.md` 第 5 节执行 5 分钟真机/真实模型手工抽查。
+- **已验证层级**：L1 单元测试、本地 `127.0.0.1` 回环 HTTP + `GameThreadBridge` 生产管线模拟、以及无头 NeoForge GameTest 服务端（`46/46`）。**尚未执行**图形化真实 Minecraft 客户端与真实云端付费推理，不宣称实机体验或真实模型语言质量已通过。
+- **已知测试替身边界**：`W3ContinuityProductionHarness` 重启仅重建内存态 `SaveScopedExplorationService`，未模拟 NBT `SavedData` 落盘重载，因此跨重启观察场景（如 `w3c-06`）会明确标记 `unsupported_world_observation_reload_across_test_double` 并报 `NOT_IMPLEMENTED`。
+- **下一步**：待 A+C 后续长期记忆分支合入后，在新基线上重复运行上述默认 CI 与 `ARIA_W3_CONTINUITY_STRICT=true` 门禁，并通过后再按 [README.md](README.md) 第 5 节做 5 分钟实机抽查。

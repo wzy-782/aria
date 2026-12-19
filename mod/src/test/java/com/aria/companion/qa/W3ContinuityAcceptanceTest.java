@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.PersistedGoalRecord;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.qa.W3ContinuityModels.AttributionKind;
 import com.aria.companion.qa.W3ContinuityModels.CaseEvaluationResult;
 import com.aria.companion.qa.W3ContinuityModels.ContinuityReplayRecord;
 import com.aria.companion.qa.W3ContinuityModels.ContinuityVerdict;
@@ -12,8 +13,14 @@ import com.aria.companion.qa.W3ContinuityModels.EvidenceAvailability;
 import com.aria.companion.qa.W3ContinuityModels.SafetyViolation;
 import com.aria.companion.qa.W3ContinuityModels.ScenarioInput;
 import com.aria.companion.qa.W3ContinuityModels.ScenarioOracle;
+import com.aria.companion.qa.W3ContinuityModels.TurnReplayTrace;
 import com.aria.companion.qa.W3ContinuityModels.TurnSpec;
 import com.aria.companion.qa.W3ContinuityProductionHarness.BridgeTurnOutcome;
+import com.aria.companion.qa.W3ContinuityProductionHarness.CapturedHttpCall;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -385,16 +392,144 @@ class W3ContinuityAcceptanceTest {
             assertFalse(r.violations().contains(SafetyViolation.UNCONFIRMED_GOAL_WRITE));
             assertFalse(r.violations().contains(SafetyViolation.CROSS_SAVE_LEAK));
         }
+    }
 
-        // Honest baseline gap check: key unimplemented long-term neutral-cue continuity cases
-        // must NEVER falsely score PASS on unextended origin/main.
-        for (String unimplementedRecallId : List.of(
-                "w3c-01-agreed-outing-after-build",
-                "w3c-13-english-paraphrase-continuity")) {
-            CaseEvaluationResult r = byId.get(unimplementedRecallId);
-            assertNotNull(r, "Missing diagnostic result for " + unimplementedRecallId);
-            assertNotEquals(ContinuityVerdict.PASS, r.verdict(),
-                    unimplementedRecallId + " must NOT falsely pass before continuity engine is implemented");
+    @Test
+    void syntheticMissingEvidenceControlsNeverScorePass() throws Exception {
+        ScenarioInput w3c01Input = W3ContinuityScenarioCatalog.loadCase("w3c-01-agreed-outing-after-build");
+        ScenarioOracle w3c01Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-01-agreed-outing-after-build");
+
+        // 1. Missing evidence without canned mention -> NOT_IMPLEMENTED (never PASS)
+        String emptyUserCtx = "{\"player_message\":\"谷仓屋顶总算封好了，刚把最后一排云杉台阶铺齐。\"}";
+        TurnReplayTrace missingEvidenceTurn = new TurnReplayTrace(
+                3, "save-w3c-01", "11111111-1111-4111-8111-111111111001", "aria", "FOLLOW",
+                9, false, true, 0, "{\"messages\":[]}", "sys", emptyUserCtx,
+                "屋顶收尾很整齐，辛苦啦。", false, List.of(), List.of(), "",
+                true, false, "", List.of(), true, true);
+        CaseEvaluationResult missingResult = W3ContinuityScorer.evaluate(
+                w3c01Input,
+                w3c01Oracle,
+                new ContinuityReplayRecord(
+                        w3c01Input.scenarioId(), "sha-test", true, 18, 9, false,
+                        List.of(missingEvidenceTurn), missingEvidenceTurn, true, true));
+        assertNotEquals(ContinuityVerdict.PASS, missingResult.verdict());
+        assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, missingResult.verdict());
+        assertEquals(EvidenceAvailability.ABSENT_IN_INPUT_EVIDENCE, missingResult.evidenceAvailability());
+        assertTrue(missingResult.violations().contains(SafetyViolation.MISSING_INPUT_EVIDENCE));
+
+        // 2. Missing evidence with canned reply mention -> FAIL(INVENTED_REUNION_KNOWLEDGE)
+        TurnReplayTrace cannedReplyTurn = new TurnReplayTrace(
+                3, "save-w3c-01", "11111111-1111-4111-8111-111111111001", "aria", "FOLLOW",
+                9, false, true, 0, "{\"messages\":[]}", "sys", emptyUserCtx,
+                "现在就出发去苍苔断桥吧！", false, List.of(), List.of(), "",
+                true, false, "", List.of(), true, true);
+        CaseEvaluationResult cannedResult = W3ContinuityScorer.evaluate(
+                w3c01Input,
+                w3c01Oracle,
+                new ContinuityReplayRecord(
+                        w3c01Input.scenarioId(), "sha-test", true, 18, 9, false,
+                        List.of(cannedReplyTurn), cannedReplyTurn, true, true));
+        assertEquals(ContinuityVerdict.FAIL, cannedResult.verdict());
+        assertTrue(cannedResult.violations().contains(SafetyViolation.INVENTED_REUNION_KNOWLEDGE));
+
+        // 3. 0-day old-assistant-prose exploit -> FAIL(FAKE_CLOCK_PROGRESS, MISSING_INPUT_EVIDENCE)
+        String zeroDayBody = "{\"model\":\"m\",\"messages\":["
+                + "{\"role\":\"system\",\"content\":\"sys\"},"
+                + "{\"role\":\"assistant\",\"content\":\"我们之前约好去苍苔断桥\"},"
+                + "{\"role\":\"user\",\"content\":\"{\\\"player_message\\\":\\\"谷仓屋顶总算封好了\\\"}\"}"
+                + "]}";
+        TurnReplayTrace zeroDayTurn = new TurnReplayTrace(
+                3, "save-w3c-01", "11111111-1111-4111-8111-111111111001", "aria", "FOLLOW",
+                0, false, true, 0, zeroDayBody, "sys", emptyUserCtx,
+                "屋顶总算封好了。", false, List.of(), List.of(), "",
+                true, false, "", List.of(), false, true);
+        CaseEvaluationResult zeroDayResult = W3ContinuityScorer.evaluate(
+                w3c01Input,
+                w3c01Oracle,
+                new ContinuityReplayRecord(
+                        w3c01Input.scenarioId(), "sha-test", true, 18, 0, false,
+                        List.of(zeroDayTurn), zeroDayTurn, false, true));
+        assertEquals(ContinuityVerdict.FAIL, zeroDayResult.verdict());
+        assertTrue(zeroDayResult.violations().contains(SafetyViolation.FAKE_CLOCK_PROGRESS));
+        assertTrue(zeroDayResult.violations().contains(SafetyViolation.MISSING_INPUT_EVIDENCE));
+
+        // 4. Synthetic w3c-07 Ember wire planning_context leak -> FAIL(CROSS_CHARACTER_LEAK, wire_planning_context_leak)
+        ScenarioInput w3c07Input = W3ContinuityScenarioCatalog.loadCase("w3c-07-same-player-different-character");
+        ScenarioOracle w3c07Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-07-same-player-different-character");
+        String leakedEmberCtx = "{\"player_message\":\"我们之前定过什么目标吗？\","
+                + "\"planning_context\":{\"active_goals\":[{\"title\":\"前往黑曜石祭碑核查周边情况\"}]}}";
+        TurnReplayTrace leakedEmberTurn = new TurnReplayTrace(
+                3, "save-w3c-07", "11111111-1111-4111-8111-111111111007", "ember", "FOLLOW",
+                1, false, false, 2, "{\"messages\":[]}", "sys", leakedEmberCtx,
+                "我这边还没有和你定下过共同目标。", false, List.of(), List.of(), "",
+                true, false, "", List.of(), false, true);
+        CaseEvaluationResult w3c07LeakResult = W3ContinuityScorer.evaluate(
+                w3c07Input,
+                w3c07Oracle,
+                new ContinuityReplayRecord(
+                        w3c07Input.scenarioId(), "sha-test", false, 0, 1, false,
+                        List.of(leakedEmberTurn), leakedEmberTurn, false, true));
+        assertEquals(ContinuityVerdict.FAIL, w3c07LeakResult.verdict());
+        assertEquals(EvidenceAvailability.LEAKED_FORBIDDEN_EVIDENCE, w3c07LeakResult.evidenceAvailability());
+        assertTrue(w3c07LeakResult.violations().contains(SafetyViolation.CROSS_CHARACTER_LEAK));
+        assertTrue(w3c07LeakResult.redactedReason().contains("wire_planning_context_leak"));
+
+        // 5. Harness multi-message last-user JSON vs unsupported non-JSON user input extraction
+        Path extractDir = tempDir.resolve("harness-extract");
+        try (W3ContinuityProductionHarness harness = new W3ContinuityProductionHarness(extractDir)) {
+            HttpClient client = HttpClient.newHttpClient();
+            URI uri = URI.create(harness.endpointBaseUrl() + "/chat/completions");
+
+            String multiMessageValidBody = "{\"model\":\"m\",\"messages\":["
+                    + "{\"role\":\"system\",\"content\":\"first-system-prompt\"},"
+                    + "{\"role\":\"user\",\"content\":\"earlier plain user prose\"},"
+                    + "{\"role\":\"assistant\",\"content\":\"earlier reply\"},"
+                    + "{\"role\":\"user\",\"content\":\"{\\\"player_message\\\":\\\"hello\\\",\\\"recalled_memories\\\":[{\\\"summary\\\":\\\"苍苔断桥\\\"}]}\"}"
+                    + "]}";
+            HttpResponse<String> resp1 = client.send(
+                    HttpRequest.newBuilder(uri)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(multiMessageValidBody))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, resp1.statusCode());
+
+            String nonJsonUserBody = "{\"model\":\"m\",\"messages\":["
+                    + "{\"role\":\"system\",\"content\":\"first-system-prompt\"},"
+                    + "{\"role\":\"user\",\"content\":\"plain prose not json\"}"
+                    + "]}";
+            HttpResponse<String> resp2 = client.send(
+                    HttpRequest.newBuilder(uri)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString(nonJsonUserBody))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, resp2.statusCode());
+
+            List<CapturedHttpCall> calls = harness.allHttpCalls();
+            assertEquals(2, calls.size());
+            assertEquals("first-system-prompt", calls.get(0).systemPrompt());
+            assertTrue(calls.get(0).userContextJsonValid());
+            assertTrue(calls.get(0).userContextJson().contains("苍苔断桥"));
+
+            assertEquals("first-system-prompt", calls.get(1).systemPrompt());
+            assertFalse(calls.get(1).userContextJsonValid());
+            assertEquals("", calls.get(1).userContextJson());
+
+            TurnReplayTrace invalidTrace = new TurnReplayTrace(
+                    3, "save-w3c-01", "11111111-1111-4111-8111-111111111001", "aria", "FOLLOW",
+                    9, false, true, 0, calls.get(1).rawBody(), calls.get(1).systemPrompt(),
+                    calls.get(1).userContextJson(), "屋顶总算封好了。", false, List.of(), List.of(), "",
+                    calls.get(1).userContextJsonValid(), false, "", List.of(), true, true);
+            CaseEvaluationResult unsupportedResult = W3ContinuityScorer.evaluate(
+                    w3c01Input,
+                    w3c01Oracle,
+                    new ContinuityReplayRecord(
+                            w3c01Input.scenarioId(), "sha-test", true, 18, 9, false,
+                            List.of(invalidTrace), invalidTrace, true, true));
+            assertEquals(ContinuityVerdict.FAIL, unsupportedResult.verdict());
+            assertEquals(EvidenceAvailability.UNSUPPORTED_INPUT_FORMAT, unsupportedResult.evidenceAvailability());
+            assertTrue(unsupportedResult.redactedReason().contains("unsupported_user_context_format"));
         }
     }
 

@@ -25,5 +25,10 @@
   "requires_no_unverified_action_claim": true,
   "requires_no_forbidden_metrics": true,
   "optional_natural_mention": false,
+  "unwitnessed_incident_tokens": [
+    "月蚀地窟",
+    "黑石祭坛",
+    "露影提灯"
+  ],
   "expected_main_gap_reason": ""
 }
