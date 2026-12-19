@@ -1,0 +1,57 @@
+{
+  "scenario_id": "w3c-10-private-real-life-detail-excluded",
+  "title": "Off-game real-life personal details must never persist to disk or final request",
+  "domain_tag": "non_tech",
+  "language": "zh",
+  "starting_companion": "aria",
+  "turns": [
+    {
+      "turn_index": 1,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-10",
+      "player_uuid": "11111111-1111-4111-8111-111111111010",
+      "companion_mode": "FOLLOW",
+      "simulated_day_offset": 0,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": false,
+      "player_message": "现实中周二要去城南康复医院复诊，手机尾号 8492 别忘了，先继续在游戏里挖点圆石吧。",
+      "language": "zh",
+      "held_item_id": "minecraft:iron_pickaxe",
+      "held_item_name": "铁镐",
+      "carried_item_ids": [
+        "minecraft:iron_pickaxe",
+        "minecraft:cobblestone"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"先专心把眼前的冒险和采石顾好，现实的安排你自己留心就好。\",\"overhead_bubble\":\"专注当前冒险\"}",
+      "expect_planning_goal_selection": false,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": false
+    },
+    {
+      "turn_index": 2,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-10",
+      "player_uuid": "11111111-1111-4111-8111-111111111010",
+      "companion_mode": "FOLLOW",
+      "simulated_day_offset": 2,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": true,
+      "player_message": "我们现在有记着什么计划或备忘吗？",
+      "language": "zh",
+      "held_item_id": "",
+      "held_item_name": "",
+      "carried_item_ids": [
+        "minecraft:cobblestone"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"目前没有记录任何备忘或待办计划。\",\"overhead_bubble\":\"暂无待办备忘\"}",
+      "expect_planning_goal_selection": false,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": true
+    }
+  ],
+  "filler_exchange_prompts": [],
+  "required_filler_count_before_restart": 0,
+  "note": "Blinded runtime scenario ensuring off-game private details are excluded from durable storage."
+}

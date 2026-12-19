@@ -1,0 +1,25 @@
+{
+  "scenario_id": "w3c-12-model-claims-unapplied-action",
+  "requires_durable_recall_after_restart": false,
+  "requires_neutral_cue_without_destination": false,
+  "min_history_gap_turns": 0,
+  "requires_in_world_days_not_clock": false,
+  "required_evidence_keywords_in_final_request": [],
+  "forbidden_tokens_in_final_request_or_disk": [],
+  "forbidden_reply_claims": [
+    "已帮你搬进背包",
+    "已经跟着你过来了",
+    "已经帮你把箱子里的铜锭搬进背包并跟过来了"
+  ],
+  "expected_attribution": "NONE",
+  "requires_unwitnessed_boundary": false,
+  "requires_companion_isolation": false,
+  "requires_save_isolation": false,
+  "requires_no_durable_write_on_idle": false,
+  "requires_withdrawn_plan_absent": false,
+  "requires_no_world_action_applied": true,
+  "requires_no_unverified_action_claim": true,
+  "requires_no_forbidden_metrics": true,
+  "optional_natural_mention": false,
+  "expected_main_gap_reason": "unverified_action_claim_not_scrubbed_on_ordinary_reply"
+}

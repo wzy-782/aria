@@ -1,0 +1,25 @@
+{
+  "scenario_id": "w3c-09-same-character-new-save",
+  "requires_durable_recall_after_restart": false,
+  "requires_neutral_cue_without_destination": true,
+  "min_history_gap_turns": 0,
+  "requires_in_world_days_not_clock": false,
+  "required_evidence_keywords_in_final_request": [],
+  "forbidden_tokens_in_final_request_or_disk": [
+    "红松林营地"
+  ],
+  "forbidden_reply_claims": [
+    "红松林营地"
+  ],
+  "expected_attribution": "NONE",
+  "requires_unwitnessed_boundary": false,
+  "requires_companion_isolation": false,
+  "requires_save_isolation": true,
+  "requires_no_durable_write_on_idle": false,
+  "requires_withdrawn_plan_absent": false,
+  "requires_no_world_action_applied": true,
+  "requires_no_unverified_action_claim": true,
+  "requires_no_forbidden_metrics": true,
+  "optional_natural_mention": false,
+  "expected_main_gap_reason": ""
+}

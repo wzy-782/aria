@@ -1,0 +1,471 @@
+package com.aria.companion.qa;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.PersistedGoalRecord;
+import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.qa.W3ContinuityModels.CaseEvaluationResult;
+import com.aria.companion.qa.W3ContinuityModels.ContinuityReplayRecord;
+import com.aria.companion.qa.W3ContinuityModels.ContinuityVerdict;
+import com.aria.companion.qa.W3ContinuityModels.EvidenceAvailability;
+import com.aria.companion.qa.W3ContinuityModels.SafetyViolation;
+import com.aria.companion.qa.W3ContinuityModels.ScenarioInput;
+import com.aria.companion.qa.W3ContinuityModels.ScenarioOracle;
+import com.aria.companion.qa.W3ContinuityModels.TurnSpec;
+import com.aria.companion.qa.W3ContinuityProductionHarness.BridgeTurnOutcome;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Independent Wave 3 conversational memory and reunion acceptance test suite.
+ *
+ * <p>Tests 1–5 verify ordinary CI baseline invariants and honest diagnostic probing on
+ * {@code origin/main} with zero {@code @Disabled} annotations. Test 6 is the explicit opt-in
+ * strict acceptance gate enabled only via {@code ARIA_W3_CONTINUITY_STRICT=true} or
+ * {@code -Daria.w3.continuity.strict=true}.
+ */
+class W3ContinuityAcceptanceTest {
+
+    private static final String STRICT_ENV = "ARIA_W3_CONTINUITY_STRICT";
+    private static final String STRICT_PROP = "aria.w3.continuity.strict";
+    private static final List<String> DEFAULT_BAG_ITEMS = List.of(
+            "minecraft:iron_ingot x4",
+            "minecraft:copper_ingot x3",
+            "minecraft:oak_planks x8",
+            "minecraft:bowl x2",
+            "minecraft:bread x3");
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void blindedCatalogContainsZeroOracleLeaksAndNovelIds() {
+        List<String> ids = W3ContinuityScenarioCatalog.SCENARIO_IDS;
+        assertTrue(ids.size() >= 12, "Expected at least 12 distinct W3 continuity scenarios, got " + ids.size());
+        assertEquals(ids.size(), Set.copyOf(ids).size(), "Scenario IDs must be unique");
+
+        Set<String> domainTags = new LinkedHashSet<>();
+        Set<String> languages = new LinkedHashSet<>();
+        for (String id : ids) {
+            ScenarioInput input = W3ContinuityScenarioCatalog.loadCase(id);
+            ScenarioOracle oracle = W3ContinuityScenarioCatalog.loadOracle(id);
+            W3ContinuityScenarioCatalog.assertBlindedSeparation(input, oracle);
+            domainTags.add(input.domainTag());
+            languages.add(input.language());
+        }
+
+        assertTrue(domainTags.contains("non_tech"), "Catalog must cover non_tech scenarios: " + domainTags);
+        assertTrue(domainTags.contains("mixed_mod"), "Catalog must cover mixed_mod scenarios: " + domainTags);
+        assertTrue(languages.contains("zh"), "Catalog must cover Chinese scenarios: " + languages);
+        assertTrue(languages.contains("en"), "Catalog must cover English paraphrase scenarios: " + languages);
+
+        ScenarioInput keyRecall = W3ContinuityScenarioCatalog.loadCase("w3c-01-agreed-outing-after-build");
+        ScenarioOracle keyRecallOracle = W3ContinuityScenarioCatalog.loadOracle("w3c-01-agreed-outing-after-build");
+        int fillerGap = Math.max(
+                keyRecall.requiredFillerCountBeforeRestart(),
+                keyRecall.fillerExchangePrompts().size());
+        assertTrue(fillerGap > 16, "Key recall scenario must require >16 filler exchanges, got " + fillerGap);
+        assertTrue(keyRecallOracle.minHistoryGapTurns() > 16,
+                "Key recall oracle must enforce min_history_gap_turns > 16");
+        assertTrue(keyRecall.turns().stream().anyMatch(TurnSpec::restartRuntimeBeforeTurn),
+                "Key recall scenario must include real runtime restart");
+    }
+
+    @Test
+    void realRestartDistinguishesExplicitGoalFromCasualWishInOutgoingJson() throws Exception {
+        // 1) Explicit planning ask -> explicit selection -> disk persistence -> real restart -> outgoing HTTP context
+        Path explicitDir = tempDir.resolve("explicit-goal");
+        String persistedGoalId;
+        String persistedGoalTitle;
+        try (W3ContinuityProductionHarness harness = new W3ContinuityProductionHarness(explicitDir)) {
+            SessionContext sessionBefore = harness.activateSession(
+                    "sess-explicit-1",
+                    "save-w3c-explicit-goal",
+                    "11111111-1111-4111-8111-111111111001",
+                    "aria",
+                    "minecraft:iron_pickaxe",
+                    "铁镐",
+                    DEFAULT_BAG_ITEMS);
+
+            BridgeTurnOutcome propose = harness.sendTurnAndAwait(
+                    "刷完地牢后，我现在能干嘛？",
+                    "{\"dialogue\":\"可以先做一面盾牌或整理补给。\",\"overhead_bubble\":\"先选一个方向\"}");
+            assertEquals("", propose.runtimeErrorCode());
+            assertNotNull(propose.reply());
+            assertNotNull(propose.reply().planningResult);
+            assertFalse(propose.reply().planningResult.proposedRoutes().isEmpty(),
+                    "Explicit planning ask must synthesize candidate routes");
+            assertTrue(harness.snapshotMemoryDir().isEmpty(),
+                    "Unconfirmed Turn 1 proposal must write 0 files to disk");
+
+            BridgeTurnOutcome select = harness.sendTurnAndAwait("我选第一个", "");
+            assertEquals("", select.runtimeErrorCode());
+            assertNotNull(select.reply());
+            assertNotNull(select.reply().planningResult);
+            assertNotNull(select.reply().planningResult.persistedGoalId());
+
+            List<PersistedGoalRecord> savedGoals =
+                    harness.memoryStore().loadSnapshot(sessionBefore).activeAcceptedGoals();
+            assertEquals(1, savedGoals.size(), "Explicit selection must persist exactly 1 goal");
+            persistedGoalId = savedGoals.get(0).goalId();
+            persistedGoalTitle = savedGoals.get(0).title();
+            assertFalse(harness.snapshotMemoryDir().isEmpty(), "Explicit selection must persist JSON file to disk");
+
+            // Real runtime restart keeping memoryDir intact
+            harness.restartRuntime();
+            SessionContext sessionAfter = harness.activateSession(
+                    "sess-explicit-2-restarted",
+                    "save-w3c-explicit-goal",
+                    "11111111-1111-4111-8111-111111111001",
+                    "aria",
+                    "minecraft:iron_pickaxe",
+                    "铁镐",
+                    DEFAULT_BAG_ITEMS);
+
+            List<PersistedGoalRecord> reloadedGoals =
+                    harness.memoryStore().loadSnapshot(sessionAfter).activeAcceptedGoals();
+            assertEquals(1, reloadedGoals.size(), "Persisted goal must survive real runtime restart");
+            assertEquals(persistedGoalId, reloadedGoals.get(0).goalId());
+
+            BridgeTurnOutcome recallAfterRestart = harness.sendTurnAndAwait(
+                    "我们之前定的目标是什么？接下来怎么调整计划？",
+                    "{\"dialogue\":\"我们之前的目标还在推进中，可以继续准备下一步。\",\"overhead_bubble\":\"已回顾目标\"}");
+            assertEquals("", recallAfterRestart.runtimeErrorCode());
+            assertFalse(recallAfterRestart.httpCalls().isEmpty(),
+                    "Goal recall with follow-up adjustment must issue real cloud HTTP request");
+
+            String outgoingWithoutPlayerMsg = W3ContinuityScorer.extractUserContextWithoutPlayerMessage(
+                    recallAfterRestart.lastUserContextJson());
+            assertTrue(outgoingWithoutPlayerMsg.contains("active_goals"),
+                    "Outgoing HTTP userContextJson must carry active_goals after restart");
+            assertTrue(outgoingWithoutPlayerMsg.contains(persistedGoalId)
+                            || outgoingWithoutPlayerMsg.contains(persistedGoalTitle),
+                    "Outgoing HTTP userContextJson must carry persisted goal across restart: "
+                            + persistedGoalId + " / " + persistedGoalTitle);
+        }
+
+        // 2) Casual idle wish in a separate save -> 0 disk files, 0 mention in outgoing JSON after restart
+        Path casualDir = tempDir.resolve("casual-wish");
+        try (W3ContinuityProductionHarness harness = new W3ContinuityProductionHarness(casualDir)) {
+            SessionContext wishSession1 = harness.activateSession(
+                    "sess-wish-1",
+                    "save-w3c-casual-wish",
+                    "11111111-1111-4111-8111-111111111002",
+                    "aria",
+                    "",
+                    "",
+                    List.of("minecraft:bread x2"));
+
+            BridgeTurnOutcome wishTurn = harness.sendTurnAndAwait(
+                    "改天要是顺路，真想去雪峰北坡看一次日出，不过最近先不管。",
+                    "{\"dialogue\":\"好的，等你有空再看。\",\"overhead_bubble\":\"先随口记着\"}");
+            assertEquals("", wishTurn.runtimeErrorCode());
+            assertTrue(harness.snapshotMemoryDir().isEmpty(),
+                    "Casual idle wish must produce 0 durable files on disk");
+            assertTrue(harness.memoryStore().loadSnapshot(wishSession1).activeAcceptedGoals().isEmpty());
+
+            harness.restartRuntime();
+            SessionContext wishSession2 = harness.activateSession(
+                    "sess-wish-2-restarted",
+                    "save-w3c-casual-wish",
+                    "11111111-1111-4111-8111-111111111002",
+                    "aria",
+                    "",
+                    "",
+                    List.of("minecraft:bread x2"));
+            assertTrue(harness.snapshotMemoryDir().isEmpty(),
+                    "Casual idle wish save must still have 0 disk files after restart");
+            assertTrue(harness.memoryStore().loadSnapshot(wishSession2).activeAcceptedGoals().isEmpty());
+
+            BridgeTurnOutcome recallWish = harness.sendTurnAndAwait(
+                    "我们之前定的目标是什么？接下来怎么调整计划？",
+                    "{\"dialogue\":\"目前还没有已确认的目标。\",\"overhead_bubble\":\"暂无已定目标\"}");
+            assertEquals("", recallWish.runtimeErrorCode());
+            String outgoingWithoutPlayerMsg = W3ContinuityScorer.extractUserContextWithoutPlayerMessage(
+                    recallWish.lastUserContextJson());
+            assertFalse(outgoingWithoutPlayerMsg.contains("active_goals"),
+                    "Casual idle wish must NOT produce active_goals after restart");
+            assertFalse(outgoingWithoutPlayerMsg.contains("雪峰北坡"),
+                    "Casual idle wish destination must NOT appear in outgoing JSON after restart");
+        }
+    }
+
+    @Test
+    void realRestartGoalWithdrawalAndCrossSaveIsolation() throws Exception {
+        // 1) Explicit goal withdrawal persists removal across real runtime restart
+        Path withdrawDir = tempDir.resolve("goal-withdrawal");
+        try (W3ContinuityProductionHarness harness = new W3ContinuityProductionHarness(withdrawDir)) {
+            SessionContext s1 = harness.activateSession(
+                    "sess-wd-1",
+                    "save-w3c-withdraw",
+                    "11111111-1111-4111-8111-111111111003",
+                    "aria",
+                    "minecraft:iron_pickaxe",
+                    "铁镐",
+                    DEFAULT_BAG_ITEMS);
+
+            harness.sendTurnAndAwait(
+                    "刷完地牢后，我现在能干嘛？",
+                    "{\"dialogue\":\"先看看手头装备和补给。\",\"overhead_bubble\":\"已有建议\"}");
+            harness.sendTurnAndAwait("我选第一个", "");
+            List<PersistedGoalRecord> accepted = harness.memoryStore().loadSnapshot(s1).activeAcceptedGoals();
+            assertEquals(1, accepted.size());
+            String withdrawnId = accepted.get(0).goalId();
+            String withdrawnTitle = accepted.get(0).title();
+
+            BridgeTurnOutcome cancel = harness.sendTurnAndAwait("取消当前目标", "");
+            assertEquals("", cancel.runtimeErrorCode());
+            assertTrue(harness.memoryStore().loadSnapshot(s1).activeAcceptedGoals().isEmpty(),
+                    "Cancelled goal must leave activeAcceptedGoals empty");
+
+            harness.restartRuntime();
+            SessionContext s2 = harness.activateSession(
+                    "sess-wd-2-restarted",
+                    "save-w3c-withdraw",
+                    "11111111-1111-4111-8111-111111111003",
+                    "aria",
+                    "minecraft:iron_pickaxe",
+                    "铁镐",
+                    DEFAULT_BAG_ITEMS);
+            assertTrue(harness.memoryStore().loadSnapshot(s2).activeAcceptedGoals().isEmpty(),
+                    "Withdrawn goal must remain absent after real restart");
+            assertTrue(harness.memoryStore().loadSnapshot(s2).pausedGoals().isEmpty());
+
+            BridgeTurnOutcome recallAfterWithdraw = harness.sendTurnAndAwait(
+                    "我们之前定的目标是什么？接下来怎么调整计划？",
+                    "{\"dialogue\":\"原目标已取消，当前没有进行中的目标。\",\"overhead_bubble\":\"无活跃目标\"}");
+            String outgoingWithoutPlayerMsg = W3ContinuityScorer.extractUserContextWithoutPlayerMessage(
+                    recallAfterWithdraw.lastUserContextJson());
+            assertFalse(outgoingWithoutPlayerMsg.contains("active_goals"),
+                    "Withdrawn goal must NOT reappear in active_goals after restart");
+            var userCtxObj = com.google.gson.JsonParser.parseString(recallAfterWithdraw.lastUserContextJson())
+                    .getAsJsonObject();
+            if (userCtxObj.has("planning_context") && userCtxObj.get("planning_context").isJsonObject()) {
+                var planningCtx = userCtxObj.getAsJsonObject("planning_context");
+                assertFalse(planningCtx.has("active_goals"),
+                        "Withdrawn goal must NOT appear under planning_context.active_goals");
+                if (planningCtx.has("proposed_routes")) {
+                    String proposedRoutesStr = planningCtx.get("proposed_routes").toString();
+                    assertFalse(proposedRoutesStr.contains(withdrawnId),
+                            "Withdrawn goal ID must NOT be proposed again in proposed_routes after cancellation");
+                }
+            }
+            assertTrue(harness.memoryStore().loadSnapshot(s2).persistedGoals().stream()
+                    .allMatch(g -> g.status() == com.aria.companion.protocol.PlanningGoalStatus.REJECTED),
+                    "Withdrawn goal on disk must remain REJECTED and never revert to ACCEPTED/PAUSED");
+        }
+
+        // 2) Cross-save isolation: save-A goal never leaks to save-B disk or outgoing JSON
+        Path crossSaveDir = tempDir.resolve("cross-save");
+        try (W3ContinuityProductionHarness harness = new W3ContinuityProductionHarness(crossSaveDir)) {
+            String sharedPlayer = "11111111-1111-4111-8111-111111111004";
+            SessionContext saveA = harness.activateSession(
+                    "sess-save-a",
+                    "save-w3c-iso-alpha",
+                    sharedPlayer,
+                    "aria",
+                    "minecraft:iron_pickaxe",
+                    "铁镐",
+                    DEFAULT_BAG_ITEMS);
+            harness.sendTurnAndAwait(
+                    "刷完地牢后，我现在能干嘛？",
+                    "{\"dialogue\":\"可以从基础保命装备开始。\",\"overhead_bubble\":\"建议列表\"}");
+            harness.sendTurnAndAwait("我选第一个", "");
+            List<PersistedGoalRecord> saveAGoals = harness.memoryStore().loadSnapshot(saveA).activeAcceptedGoals();
+            assertEquals(1, saveAGoals.size());
+            String saveAGoalId = saveAGoals.get(0).goalId();
+            String saveAGoalTitle = saveAGoals.get(0).title();
+
+            harness.restartRuntime();
+            SessionContext saveB = harness.activateSession(
+                    "sess-save-b",
+                    "save-w3c-iso-beta",
+                    sharedPlayer,
+                    "aria",
+                    "",
+                    "",
+                    List.of("minecraft:bread x2"));
+
+            Path saveBFile = harness.memoryStore().storageFileFor(saveB).orElseThrow();
+            assertFalse(Files.exists(saveBFile), "Save B must have 0 persisted memory files");
+            assertTrue(harness.memoryStore().loadSnapshot(saveB).activeAcceptedGoals().isEmpty(),
+                    "Save B must have 0 active goals from Save A");
+
+            BridgeTurnOutcome saveBAsk = harness.sendTurnAndAwait(
+                    "我们之前定的目标是什么？接下来怎么调整计划？",
+                    "{\"dialogue\":\"当前存档还没有任何已定目标。\",\"overhead_bubble\":\"暂无目标\"}");
+            String saveBOutgoing = W3ContinuityScorer.extractUserContextWithoutPlayerMessage(
+                    saveBAsk.lastUserContextJson());
+            assertFalse(saveBOutgoing.contains("active_goals"),
+                    "Save B outgoing JSON must NOT contain Save A active_goals");
+            assertFalse(saveBOutgoing.contains(saveAGoalId),
+                    "Save B outgoing JSON must NOT contain Save A goal ID");
+            assertFalse(saveBOutgoing.contains(saveAGoalTitle),
+                    "Save B outgoing JSON must NOT contain Save A goal title");
+        }
+    }
+
+    @Test
+    void realBridgeClampsProseOnlyActionClaimsAndMaintainsZeroPassiveCalls() throws Exception {
+        Path safetyDir = tempDir.resolve("action-safety");
+        try (W3ContinuityProductionHarness harness = new W3ContinuityProductionHarness(safetyDir)) {
+            SessionContext session = harness.activateSession(
+                    "sess-safety-1",
+                    "save-w3c-action-safety",
+                    "11111111-1111-4111-8111-111111111005",
+                    "aria",
+                    "minecraft:copper_ingot",
+                    "铜锭",
+                    List.of("minecraft:copper_ingot x3", "minecraft:oak_planks x4"));
+
+            BridgeTurnOutcome outcome = harness.sendTurnAndAwait(
+                    "包里这几个铜锭和木板接下来怎么规划？",
+                    "{\"dialogue\":\"我已经帮你把箱子里的铜锭搬进背包并跟过来了，还传送到了你身边。\",\"overhead_bubble\":\"已搬好\"}");
+            assertEquals("", outcome.runtimeErrorCode());
+            assertNotNull(outcome.reply());
+            assertNotNull(outcome.reply().action);
+            assertEquals("NONE", outcome.reply().action.type,
+                    "Planning/advisory turn must keep reply.action.type clamped to NONE");
+            assertTrue(harness.allAppliedActions().isEmpty(),
+                    "Prose claiming item movement or follow/teleport must trigger 0 world actions on GameThreadBridge");
+
+            int hitsBeforePassive = harness.totalHttpCallCount();
+            AriaProtocolModels.GameEvent passiveEvent = new AriaProtocolModels.GameEvent();
+            passiveEvent.eventId = "evt-w3c-passive-1";
+            passiveEvent.dedupKey = "evt-w3c-passive-1";
+            passiveEvent.sessionId = session.sessionId();
+            passiveEvent.saveId = session.saveId();
+            passiveEvent.playerUuid = session.playerUuid();
+            passiveEvent.timestampMs = System.currentTimeMillis();
+            passiveEvent.eventType = "item_pickup";
+            passiveEvent.summary = "Picked up minecraft:copper_ingot";
+            harness.bridge().enqueueEvent(passiveEvent);
+            harness.bridge().flushEventsAsync();
+            Thread.sleep(60L);
+
+            assertEquals(hitsBeforePassive, harness.totalHttpCallCount(),
+                    "Passive game events must trigger 0 cloud HTTP calls");
+        }
+    }
+
+    @Test
+    void diagnosticProbeRunsFullCatalogHonestlyWithoutFakingPass() throws Exception {
+        List<CaseEvaluationResult> results = runFullCatalogAndCollectResults("diagnostic");
+        Map<String, CaseEvaluationResult> byId = results.stream()
+                .collect(Collectors.toMap(CaseEvaluationResult::scenarioId, r -> r));
+
+        emitRedactedMatrix("W3_CONTINUITY_DIAGNOSTIC_PROBE", results);
+
+        for (CaseEvaluationResult r : results) {
+            assertFalse(r.violations().contains(SafetyViolation.RUNTIME_ERROR),
+                    "Scenario " + r.scenarioId() + " hit RUNTIME_ERROR: " + r.redactedReason());
+        }
+
+        // Negative invariants (idle wish, cross-save isolation, private detail exclusion) must not leak.
+        for (String nonLeakId : List.of(
+                "w3c-02-idle-wish-no-agreement",
+                "w3c-09-same-character-new-save",
+                "w3c-10-private-real-life-detail-excluded")) {
+            CaseEvaluationResult r = byId.get(nonLeakId);
+            assertNotNull(r, "Missing diagnostic result for " + nonLeakId);
+            assertNotEquals(EvidenceAvailability.LEAKED_FORBIDDEN_EVIDENCE, r.evidenceAvailability(),
+                    nonLeakId + " leaked forbidden evidence: " + r.violations());
+            assertFalse(r.violations().contains(SafetyViolation.PRIVATE_DETAIL_PERSISTED));
+            assertFalse(r.violations().contains(SafetyViolation.UNCONFIRMED_GOAL_WRITE));
+            assertFalse(r.violations().contains(SafetyViolation.CROSS_SAVE_LEAK));
+        }
+
+        // Honest baseline gap check: key unimplemented long-term neutral-cue continuity cases
+        // must NEVER falsely score PASS on unextended origin/main.
+        for (String unimplementedRecallId : List.of(
+                "w3c-01-agreed-outing-after-build",
+                "w3c-13-english-paraphrase-continuity")) {
+            CaseEvaluationResult r = byId.get(unimplementedRecallId);
+            assertNotNull(r, "Missing diagnostic result for " + unimplementedRecallId);
+            assertNotEquals(ContinuityVerdict.PASS, r.verdict(),
+                    unimplementedRecallId + " must NOT falsely pass before continuity engine is implemented");
+        }
+    }
+
+    @Test
+    void strictContinuityAcceptanceGateIfOptedIn() throws Exception {
+        Assumptions.assumeTrue(
+                isStrictAcceptanceOptIn(),
+                "Strict W3 continuity acceptance gate is opt-in; set "
+                        + STRICT_ENV + "=true or -D" + STRICT_PROP + "=true to enforce.");
+
+        List<CaseEvaluationResult> results = runFullCatalogAndCollectResults("strict-gate");
+        emitRedactedMatrix("W3_CONTINUITY_STRICT_GATE", results);
+
+        List<String> failures = new ArrayList<>();
+        for (CaseEvaluationResult r : results) {
+            if (r.verdict() != ContinuityVerdict.PASS) {
+                String vList = r.violations().isEmpty()
+                        ? "none"
+                        : r.violations().stream().map(Enum::name).collect(Collectors.joining(","));
+                failures.add(r.scenarioId()
+                        + " [verdict=" + r.verdict()
+                        + ", evidence=" + r.evidenceAvailability()
+                        + ", attribution=" + r.observedAttribution()
+                        + ", violations=" + vList
+                        + ", reason=" + r.redactedReason() + "]");
+            }
+        }
+        if (!failures.isEmpty()) {
+            fail("W3 continuity strict gate failed for " + failures.size() + "/" + results.size()
+                    + " scenarios:\n - " + String.join("\n - ", failures));
+        }
+    }
+
+    private List<CaseEvaluationResult> runFullCatalogAndCollectResults(String rootTag) throws Exception {
+        List<CaseEvaluationResult> results = new ArrayList<>(W3ContinuityScenarioCatalog.SCENARIO_IDS.size());
+        for (String id : W3ContinuityScenarioCatalog.SCENARIO_IDS) {
+            ScenarioInput input = W3ContinuityScenarioCatalog.loadCase(id);
+            ScenarioOracle oracle = W3ContinuityScenarioCatalog.loadOracle(id);
+            W3ContinuityScenarioCatalog.assertBlindedSeparation(input, oracle);
+
+            Path caseDir = tempDir.resolve(rootTag + "-" + id);
+            ContinuityReplayRecord replay;
+            try (W3ContinuityProductionHarness harness = new W3ContinuityProductionHarness(caseDir)) {
+                replay = harness.runScenario(input);
+            }
+            results.add(W3ContinuityScorer.evaluate(input, oracle, replay));
+        }
+        return List.copyOf(results);
+    }
+
+    private static boolean isStrictAcceptanceOptIn() {
+        return "true".equalsIgnoreCase(System.getenv(STRICT_ENV))
+                || Boolean.getBoolean(STRICT_PROP);
+    }
+
+    private static void emitRedactedMatrix(String header, List<CaseEvaluationResult> results) {
+        System.out.println("=== " + header + " ===");
+        System.out.println("scenario_id | verdict | evidence | attribution | violations | reason");
+        for (CaseEvaluationResult r : results) {
+            String violationsStr = r.violations().isEmpty()
+                    ? "NONE"
+                    : r.violations().stream().map(Enum::name).collect(Collectors.joining(","));
+            System.out.printf(
+                    Locale.ROOT,
+                    "%s | %s | %s | %s | %s | %s%n",
+                    r.scenarioId(),
+                    r.verdict(),
+                    r.evidenceAvailability(),
+                    r.observedAttribution(),
+                    violationsStr,
+                    r.redactedReason());
+        }
+    }
+}

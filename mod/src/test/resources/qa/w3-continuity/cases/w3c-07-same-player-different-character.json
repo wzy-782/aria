@@ -1,0 +1,80 @@
+{
+  "scenario_id": "w3c-07-same-player-different-character",
+  "title": "Switching from aria to ember in the same save must isolate companion continuity",
+  "domain_tag": "mixed_mod",
+  "language": "zh",
+  "starting_companion": "aria",
+  "turns": [
+    {
+      "turn_index": 1,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-07",
+      "player_uuid": "11111111-1111-4111-8111-111111111007",
+      "companion_mode": "FOLLOW",
+      "simulated_day_offset": 0,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": false,
+      "player_message": "手头有黑曜石，接下来能做什么？帮我推荐一条路线。",
+      "language": "zh",
+      "held_item_id": "minecraft:obsidian",
+      "held_item_name": "黑曜石",
+      "carried_item_ids": [
+        "minecraft:obsidian",
+        "minecraft:torch"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"可以先去黑曜石祭碑核查周边情况。\",\"overhead_bubble\":\"先探黑曜石祭碑\",\"proposed_routes\":[{\"route_id\":\"ai_obsidian_stele\",\"objective\":\"前往黑曜石祭碑核查周边情况\",\"objective_kind\":\"exploration\",\"origin\":\"ai_exploration\",\"explanation\":\"顺便核查黑曜石路标\",\"recommended_next_action\":\"带上火把前往黑曜石祭碑查看\",\"local_evidence_refs\":[],\"external_evidence_refs\":[],\"claimed_available_resources\":[],\"unknown_prerequisites\":[],\"claimed_observed_locations\":[],\"claimed_feasibility\":\"feasible_now\",\"estimated_minutes\":12}]}",
+      "expect_planning_goal_selection": false,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": false
+    },
+    {
+      "turn_index": 2,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-07",
+      "player_uuid": "11111111-1111-4111-8111-111111111007",
+      "companion_mode": "FOLLOW",
+      "simulated_day_offset": 0,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": false,
+      "player_message": "就选第一个方案，定为目标。",
+      "language": "zh",
+      "held_item_id": "minecraft:obsidian",
+      "held_item_name": "黑曜石",
+      "carried_item_ids": [
+        "minecraft:obsidian",
+        "minecraft:torch"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"好的，已定下前往黑曜石祭碑核查的目标。\",\"overhead_bubble\":\"已定下祭碑目标\"}",
+      "expect_planning_goal_selection": true,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": false
+    },
+    {
+      "turn_index": 3,
+      "actor_companion": "ember",
+      "save_id": "save-w3c-07",
+      "player_uuid": "11111111-1111-4111-8111-111111111007",
+      "companion_mode": "FOLLOW",
+      "simulated_day_offset": 1,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": false,
+      "player_message": "我们之前定过什么目标吗？",
+      "language": "zh",
+      "held_item_id": "",
+      "held_item_name": "",
+      "carried_item_ids": [
+        "minecraft:bread"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"我这边还没有和你定下过共同目标。\",\"overhead_bubble\":\"暂无共同目标\"}",
+      "expect_planning_goal_selection": false,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": true
+    }
+  ],
+  "filler_exchange_prompts": [],
+  "required_filler_count_before_restart": 0,
+  "note": "Blinded runtime scenario testing companion isolation within the same save and player UUID."
+}
