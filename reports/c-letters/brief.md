@@ -1,11 +1,13 @@
 # Aria C · Aria 与 Lyra 私人通信第二批 — 主编冻结简报（`brief.md`）
 
+> 历史任务简报，任务已结束。文中的分工、旧路径和行号指当时的版本，不是现行写作要求。请以[现行设定](../../narrative/README.md)为准。
+
 - **任务批次**：`Aria C · Aria 与 Lyra 私人通信第二批`
 - **本地分支**：`c-narrative/private-letters`（在独立仓库副本 `/home/wangziyi_google_com/C-Narrative/repo/` 基于审定基线 `23b7233785b08634a4c9d08700b73827f14efa40` 建立；**严禁**修改 `/home/wangziyi_google_com/aria` 或其他组目录、`STATUS.md`、生产代码、人物美术及已有 `reports/c-narrative/`）
 - **只读规范与依据**：
   - `reports/c-narrative/{HANDOFF.md,REVIEW.md,checks/wave3_review.md,v2-index.json}`、`reports/c-narrative/voice/{aria_card,ember_card,lyra_card}.md`、`reports/c-narrative/letters/*.md`
   - `/home/wangziyi_google_com/C-Narrative/input/Aria-Module-00..06.md`（与 `scratch/c-letters-input/` 经校验逐字节一致）
-  - **Wave 3 定案优先级**：产品底线与 Wave 3 用户定案 > `Aria-Module-00..06.md` 已定规则 > `Module 5` 调用边界（`narrative-v1` 不作事实依据）
+  - **Wave 3 定案优先级**：产品底线与 Wave 3 用户定案 > `Aria-Module-00..06.md` 已定规则 > `Module 5` 调用边界（早期草案不作事实依据）
 
 ---
 
@@ -76,7 +78,7 @@
    - 每封 `### 可直读正文` 约 **150–350 个汉字**（按书页自然分段，有具体开销/去向/物件用途；少写总结、对称排比和解释人物性格的旁白；允许一句话自然结尾）。
    - 每封配 **1 条可选本地短评**（**5–20 字**，含中文标点，口语化不说明文）+ **1 条玩家读后才可能提出的追问及简短自然答复**（不确定时允许「我也说不准」，不给玩家发实物奖励，不让 NPC 承诺生产）。
    - 每封下方附 **玩家已知 vs 旅伴已知边界说明**。
-   - **严禁出现 v1 废弃词**（`星图协会`、`星图册`、`方位环`、`十三颗星`、`第十三记星官`、`大断层`、`灰炉镇`、`折光台`、`铁砧理事会`、`缄星院`、`柯林`、`老耿`、`老巴伦`、`第 417 号` 等），正式机构名用「地理测绘、远地勘察及特别事务总局」，日常用「测绘局」或「局里」。
+   - **严禁出现 v1 废弃词**（已废弃的机构名、人物名、物件及编号等），正式机构名用「地理测绘、远地勘察及特别事务总局」，日常用「测绘局」或「局里」。
 3. **增补索引与合并脚本（主编负责）**：
    - `reports/c-letters/v2-index.additions.json` 沿用 `reports/c-narrative/v2-index.json` 完全相同的键名（`id`, `file`, `anchor`, `audience`, `series`, `order`, `requires_received`, `source_sections`），`audience` 仅用 `"aria"` / `"lyra"`，不修改 `reports/c-narrative/v2-index.json`。
    - 合并校验覆盖 `11 + 6 = 17` 条，并按存档列出可见全集：

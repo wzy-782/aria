@@ -95,6 +95,8 @@ public final class AriaCompanionEntity extends PathfinderMob {
     private static final double MAX_LOOK_TARGET_HORIZONTAL = 30_000_000.0D;
     private static final double MAX_LOOK_TARGET_VERTICAL = 20_000_000.0D;
     private static final double DIALOGUE_FOCUS_MAX_DIST_SQR = 16.0D * 16.0D;
+    private static final String BUSY_MESSAGE_KEY = "message.aria.companion_busy";
+    private static final String BUSY_MESSAGE_FALLBACK = "%s 正在战斗，顾不上说话。";
 
     private static final EntityDataAccessor<Optional<UUID>> DATA_OWNER_UUID =
             SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.OPTIONAL_UUID);
@@ -268,6 +270,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
             }
             this.getNavigation().stop();
         }
+        refreshBusyInCombatData();
     }
 
     public PlanningCompanionId getActiveCharacter() {
@@ -468,6 +471,9 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 && !isProtectedFromAttack(target, resolveOnlineOwner())) {
             return true;
         }
+        if (hasActivePendingHandoff() && isTargetEngageable(this.pendingHandoffTargetRef.get())) {
+            return true;
+        }
         return this.lastHostileCombatTick >= 0
                 && (this.tickCount - this.lastHostileCombatTick) >= 0
                 && (this.tickCount - this.lastHostileCombatTick) < COMBAT_BUSY_LINGER_TICKS;
@@ -607,6 +613,28 @@ public final class AriaCompanionEntity extends PathfinderMob {
 
     @Override
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+        if (player == null || hand == null || player.isSpectator()) {
+            return InteractionResult.PASS;
+        }
+        Optional<UUID> ownerUuid = getOwnerUuid();
+        if (ownerUuid.isPresent() && !ownerUuid.get().equals(player.getUUID())) {
+            return InteractionResult.PASS;
+        }
+        if (!this.level().isClientSide && player instanceof ServerPlayer serverPlayer) {
+            bindFakeOwnerIfApplicable(serverPlayer);
+        }
+        if (isBusyInCombat()) {
+            // Emit only on the logical client so the hint matches modal suppression 1:1 without duplicating.
+            if (this.level().isClientSide && hand == InteractionHand.MAIN_HAND) {
+                player.displayClientMessage(
+                        Component.translatableWithFallback(
+                                BUSY_MESSAGE_KEY,
+                                BUSY_MESSAGE_FALLBACK,
+                                getActiveCharacter().displayName()),
+                        true);
+            }
+            return InteractionResult.CONSUME_PARTIAL;
+        }
         if (hand != InteractionHand.MAIN_HAND) {
             return InteractionResult.PASS;
         }
@@ -615,14 +643,14 @@ public final class AriaCompanionEntity extends PathfinderMob {
             return InteractionResult.SUCCESS;
         }
         if (player instanceof ServerPlayer serverPlayer) {
-            if (getOwnerUuid().isEmpty()) {
+            if (ownerUuid.isEmpty()) {
                 setOwnerUuid(serverPlayer.getUUID());
                 AriaWorldData worldData = AriaWorldData.get(serverPlayer.serverLevel().getServer());
                 if (worldData.getCompanionUuid(serverPlayer.getUUID()).isEmpty()) {
                     worldData.setCompanionUuid(serverPlayer.getUUID(), this.getUUID());
                 }
+                bindFakeOwnerIfApplicable(serverPlayer);
             }
-            bindFakeOwnerIfApplicable(serverPlayer);
             clearLookTarget();
             triggerLookAtPlayer(80);
             this.getLookControl().setLookAt(serverPlayer, 30.0F, 30.0F);

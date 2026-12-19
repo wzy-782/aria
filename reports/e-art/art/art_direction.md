@@ -2,7 +2,7 @@
 
 - **版本**: Wave 2（2026-12-16，已对齐 `palette_tokens.json` BT.709 明度口径与 Wave 2 模型定稿）
 - **合同基线**: `scratch/shared/ember_contract.json` (`1.0.0-frozen`，Minecraft 1.21.1 / NeoForge 21.1.268)
-- **输入依据**: `input/Aria-Module-01-Characters.md`、`input/Aria-Module-02-First-Meeting.md`、`input/Aria-Module-06-Art-and-Interaction.md`，以及只读历史概念比对基线 `scratch/repo/narrative-swarm/Aria-Trio.png`
+- **输入依据**: `input/Aria-Module-01-Characters.md`、`input/Aria-Module-02-First-Meeting.md`、`input/Aria-Module-06-Art-and-Interaction.md`，以及只读历史概念比对基线 [Aria-Trio.png](../../../narrative/art/Aria-Trio.png)
 - **视觉产物**: `output/art/palette_tokens.json`、`output/art/trio_palette_swatches.png`、`output/art/trio_back_silhouette_sheet.png`
 
 ---
@@ -21,7 +21,7 @@
 
 ## 2. 历史概念图比对表（对比 `Aria-Trio.png`）
 
-> **素材合规声明**：`scratch/repo/narrative-swarm/Aria-Trio.png` 仅作为 narrative-v1 历史概念基线用于只读视觉比对；本批次所有贴图、色板与规划网格均为 100% 原创生成，**严禁**从 `Aria-Trio.png`、原版 Steve/Alex 或第三方皮肤复制任何像素或模型结构。
+> **素材合规声明**：[Aria-Trio.png](../../../narrative/art/Aria-Trio.png) 仅作为历史概念基线用于只读视觉比对；本批次所有贴图、色板与规划网格均为 100% 原创生成，**严禁**从 `Aria-Trio.png`、原版 Steve/Alex 或第三方皮肤复制任何像素或模型结构。
 
 | 比对维度 | `Aria-Trio.png`（历史概念图 A / B / C）观察事实 | 本轮处理策略 | 依据与设计理由 |
 |---|---|---|---|
