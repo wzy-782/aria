@@ -8,6 +8,7 @@ Performs independent, evidence-based checks on actual deliverables under:
   - output/texture/ (ember_field.png)
 and baseline independence reference:
   - scratch/repo/mod/src/main/resources/assets/aria/textures/entity/aria_companion.png
+  - scratch/repo/narrative/art/Aria-Trio.png
 
 Outputs (in output/checks/):
   - pose_clipping_sheet.png
@@ -428,7 +429,7 @@ def check_texture_integrity(root: str) -> Dict[str, Any]:
     aria_ref_path = os.path.join(
         root, "scratch", "repo", "mod", "src", "main", "resources", "assets", "aria", "textures", "entity", "aria_companion.png"
     )
-    trio_ref_path = os.path.join(root, "scratch", "repo", "narrative-swarm", "Aria-Trio.png")
+    trio_ref_path = os.path.join(root, "scratch", "repo", "narrative", "art", "Aria-Trio.png")
 
     tex = bt.read_png(tex_path)
     with open(uv_spec_path, "r", encoding="utf-8") as f:
