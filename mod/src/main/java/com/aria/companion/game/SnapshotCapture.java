@@ -57,7 +57,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.CartographyTableMenu;
@@ -99,7 +98,6 @@ import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -470,28 +468,51 @@ public final class SnapshotCapture {
 
             boolean[] hitUnloaded = new boolean[] {false};
             BlockHitResult blockHit = clipLoadedBlocksOnly(level, player, eyePos, endPos, hitUnloaded);
-            double maxEntityDistSqr = blockHit.getType() != HitResult.Type.MISS
+            boolean blockedByTerrainOrBoundary = blockHit.getType() != HitResult.Type.MISS || hitUnloaded[0];
+            double maxEntityDistSqr = blockedByTerrainOrBoundary
                     ? blockHit.getLocation().distanceToSqr(eyePos)
                     : TARGET_REACH_BLOCKS * TARGET_REACH_BLOCKS;
 
             AABB searchBox = player.getBoundingBox().expandTowards(lookVec.scale(TARGET_REACH_BLOCKS)).inflate(1.0D);
-            EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
+            TargetEntityExclusion.RayResolution entityResolution = TargetEntityExclusion.resolveEntityAlongRay(
+                    level,
                     player,
                     eyePos,
                     endPos,
                     searchBox,
-                    candidate -> !candidate.isSpectator() && candidate.isPickable(),
-                    maxEntityDistSqr);
+                    maxEntityDistSqr,
+                    blockedByTerrainOrBoundary);
 
-            if (entityHit != null) {
-                Entity entity = entityHit.getEntity();
-                ResourceLocation typeKey = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
-                targetKind = "entity";
-                targetId = typeKey == null ? "unknown" : truncate(typeKey.toString(), 160);
-                targetDisplayName = sanitizeUntrustedInline(
-                        entity.getType().getDescription().getString(), 200);
-                targetedObjectPerception = GenericObjectPerceptionCapture.captureTargetedEntity(
+            if (entityResolution.status() == TargetEntityExclusion.RayStatus.HIT) {
+                Entity entity = entityResolution.entity();
+                PerceivedObjectSnapshot perceived = GenericObjectPerceptionCapture.captureTargetedEntity(
                         entity, ownershipLookup);
+                if (perceived != null && perceived.isValidTarget()) {
+                    ResourceLocation typeKey = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+                    targetKind = "entity";
+                    targetId = typeKey == null ? "unknown" : truncate(typeKey.toString(), 160);
+                    targetDisplayName = sanitizeUntrustedInline(
+                            entity.getType().getDescription().getString(), 200);
+                    targetedObjectPerception = perceived;
+                } else {
+                    targetKind = "none";
+                    targetId = "";
+                    targetDisplayName = "";
+                    targetedObjectPerception = perceived != null
+                            ? perceived
+                            : PerceivedObjectSnapshot.unknown("target_excluded");
+                    if (perceived != null && !perceived.unknownFields().isEmpty()) {
+                        addUnknownField(unknownFields, perceived.unknownFields().get(0));
+                    }
+                }
+            } else if (entityResolution.status() == TargetEntityExclusion.RayStatus.EXCLUDED_COMPANION
+                    || entityResolution.status() == TargetEntityExclusion.RayStatus.EXCLUDED_PLAYER
+                    || entityResolution.status() == TargetEntityExclusion.RayStatus.AMBIGUOUS) {
+                targetKind = "none";
+                targetId = "";
+                targetDisplayName = "";
+                targetedObjectPerception = PerceivedObjectSnapshot.unknown(entityResolution.reason());
+                addUnknownField(unknownFields, entityResolution.reason());
             } else if (hitUnloaded[0]) {
                 BlockPos unloadedPos = blockHit.getBlockPos();
                 targetKind = "block";
@@ -1233,7 +1254,8 @@ public final class SnapshotCapture {
                         if (hitUnloadedOut != null && hitUnloadedOut.length > 0) {
                             hitUnloadedOut[0] = true;
                         }
-                        return BlockHitResult.miss(endPos, Direction.UP, pos.immutable());
+                        Vec3 stopLoc = new AABB(pos).clip(eyePos, endPos).orElseGet(() -> Vec3.atCenterOf(pos));
+                        return BlockHitResult.miss(stopLoc, Direction.UP, pos.immutable());
                     }
                     BlockState blockState = level.getBlockState(pos);
                     FluidState fluidState = level.getFluidState(pos);
@@ -2046,27 +2068,38 @@ public final class SnapshotCapture {
 
             boolean[] hitUnloaded = new boolean[] {false};
             BlockHitResult blockHit = clipLoadedBlocksOnly(level, player, eyePos, endPos, hitUnloaded);
-            double maxEntityDistSqr = blockHit.getType() != HitResult.Type.MISS
+            boolean blockedByTerrainOrBoundary = blockHit.getType() != HitResult.Type.MISS || hitUnloaded[0];
+            double maxEntityDistSqr = blockedByTerrainOrBoundary
                     ? blockHit.getLocation().distanceToSqr(eyePos)
                     : TARGET_REACH_BLOCKS * TARGET_REACH_BLOCKS;
 
             AABB searchBox = player.getBoundingBox().expandTowards(lookVec.scale(TARGET_REACH_BLOCKS)).inflate(1.0D);
-            EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
+            TargetEntityExclusion.RayResolution entityResolution = TargetEntityExclusion.resolveEntityAlongRay(
+                    level,
                     player,
                     eyePos,
                     endPos,
                     searchBox,
-                    candidate -> !candidate.isSpectator() && candidate.isPickable(),
-                    maxEntityDistSqr);
+                    maxEntityDistSqr,
+                    blockedByTerrainOrBoundary);
 
-            if (entityHit != null) {
-                Entity entity = entityHit.getEntity();
+            if (entityResolution.status() == TargetEntityExclusion.RayStatus.HIT) {
+                Entity entity = entityResolution.entity();
                 ResourceLocation typeKey = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
                 snap.target.kind = "entity";
                 snap.target.id = typeKey == null ? "unknown" : truncate(typeKey.toString(), 160);
-                snap.target.displayName = sanitizeUntrustedInline(entity.getDisplayName().getString(), 200);
+                snap.target.displayName = sanitizeUntrustedInline(
+                        entity.getType().getDescription().getString(), 200);
                 snap.target.position = new AriaProtocolModels.Position3D(
                         round2(entity.getX()), round2(entity.getY()), round2(entity.getZ()));
+            } else if (entityResolution.status() == TargetEntityExclusion.RayStatus.EXCLUDED_COMPANION
+                    || entityResolution.status() == TargetEntityExclusion.RayStatus.EXCLUDED_PLAYER
+                    || entityResolution.status() == TargetEntityExclusion.RayStatus.AMBIGUOUS) {
+                snap.target.kind = "none";
+                snap.target.id = "";
+                snap.target.displayName = "";
+                snap.target.position = null;
+                addUnknownField(snap, entityResolution.reason());
             } else if (hitUnloaded[0]) {
                 snap.target.kind = "none";
                 snap.target.id = "";
@@ -2105,7 +2138,12 @@ public final class SnapshotCapture {
             MinecraftServer server,
             AriaProtocolModels.NearbySummary nearby) {
         AABB box = player.getBoundingBox().inflate(NEARBY_ENTITY_RADIUS);
-        List<Entity> entities = level.getEntities(player, box, e -> e.isAlive() && !e.isSpectator());
+        List<Entity> entities = level.getEntities(
+                player,
+                box,
+                e -> e.isAlive()
+                        && !e.isSpectator()
+                        && !TargetEntityExclusion.isExcludedEntity(e));
         Set<String> entityIds = new LinkedHashSet<>();
         boolean hostiles = false;
         for (Entity entity : entities) {
