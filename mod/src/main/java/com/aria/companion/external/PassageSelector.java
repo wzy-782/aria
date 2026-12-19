@@ -446,6 +446,7 @@ public final class PassageSelector {
                     || "/index.html".equals(path) || "/index.htm".equals(path)
                     || "/wiki".equals(path) || "/w".equals(path)
                     || "/docs".equals(path) || "/doc".equals(path)
+                    || "/overview".equals(path) || "/docs/overview".equals(path) || "/wiki/overview".equals(path)
                     || "/home".equals(path) || "/readme".equals(path) || "/readme.md".equals(path)) {
                 return true;
             }
@@ -467,6 +468,11 @@ public final class PassageSelector {
             // Fall through to title check
         }
         String lowTitle = title == null ? "" : title.trim().toLowerCase(Locale.ROOT);
+        String lowBaseTitle = stripSiteTitleSuffix(title).toLowerCase(Locale.ROOT);
+        return isLandingTitle(lowTitle) || isLandingTitle(lowBaseTitle);
+    }
+
+    private static boolean isLandingTitle(String lowTitle) {
         return lowTitle.equals("main page") || lowTitle.equals("home") || lowTitle.endsWith(" readme");
     }
 

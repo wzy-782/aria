@@ -245,7 +245,7 @@ public final class GitHubSourceAdapter {
                         rawUrl, htmlUrl, repoRef, request, modId, modName, modVer, mcVer,
                         deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
                 if (!collected.isEmpty() || failure.isHardAbort()) {
-                    return buildOutcome(collected, provenances, failure, cacheTracker);
+                    return buildOutcome(collected, provenances, request, cap, cancellationToken, failure, cacheTracker);
                 }
             }
             // Fall through cleanly to README / docs if direct blob failed or had invalid/missing path
@@ -257,8 +257,8 @@ public final class GitHubSourceAdapter {
             fetchGitHubWiki(
                     repoRef, request, modId, modName, modVer, mcVer, cap,
                     deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker, false);
-            if (collected.size() >= cap || failure.isHardAbort()) {
-                return buildOutcome(collected, provenances, failure, cacheTracker);
+            if (countSatisfactory(collected, request) >= cap || failure.isHardAbort()) {
+                return buildOutcome(collected, provenances, request, cap, cancellationToken, failure, cacheTracker);
             }
         }
 
@@ -267,7 +267,7 @@ public final class GitHubSourceAdapter {
                 || (!repoRef.subPath().isEmpty() && !repoRef.isBlob() && !repoRef.isWiki());
 
         // Case 3a: Check docs/ directory (only fetches files whose name/path matches subject/query as whole word!)
-        if (prioritizeDocs && collected.size() < cap && !isTimedOut(deadlineEpochMs)
+        if (prioritizeDocs && countSatisfactory(collected, request) < cap && !isTimedOut(deadlineEpochMs)
                 && !isCancelled(cancellationToken)) {
             String docsPath = (!repoRef.subPath().isEmpty() && !repoRef.isBlob() && !repoRef.isWiki())
                     ? repoRef.subPath()
@@ -276,10 +276,10 @@ public final class GitHubSourceAdapter {
                     repoRef, docsPath, request, modId, modName, modVer, mcVer, cap,
                     deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker);
             if (isCancelled(cancellationToken) || failure.status == FetchOutcome.Status.CANCELLED) {
-                return buildOutcome(collected, provenances, failure, cacheTracker);
+                return buildOutcome(collected, provenances, request, cap, cancellationToken, failure, cacheTracker);
             }
-            if (collected.size() >= cap) {
-                return buildOutcome(collected, provenances, failure, cacheTracker);
+            if (countSatisfactory(collected, request) >= cap) {
+                return buildOutcome(collected, provenances, request, cap, cancellationToken, failure, cacheTracker);
             }
             if (failure.isHardAbort()) {
                 // B6: When docs/ timed out or exhausted request budget (NOT cancelled), still serve
@@ -290,7 +290,7 @@ public final class GitHubSourceAdapter {
                     tryServeCachedReadme(
                             repoRef, request, modVer, mcVer, collected, provenances, seenUrls, cacheTracker);
                 }
-                return buildOutcome(collected, provenances, failure, cacheTracker);
+                return buildOutcome(collected, provenances, request, cap, cancellationToken, failure, cacheTracker);
             }
         }
 
@@ -311,7 +311,7 @@ public final class GitHubSourceAdapter {
         }
 
         // Case 3c: If README wasn't prioritized after docs and we still have no dedicated doc, check docs/
-        if (!prioritizeDocs && collected.size() < cap && !failure.isTerminalStop()
+        if (!prioritizeDocs && countSatisfactory(collected, request) < cap && !failure.isTerminalStop()
                 && !isTimedOut(deadlineEpochMs) && !isCancelled(cancellationToken)) {
             fetchDocsDirectory(
                     repoRef, "docs", request, modId, modName, modVer, mcVer, cap,
@@ -328,9 +328,7 @@ public final class GitHubSourceAdapter {
                     deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker, true);
         }
 
-        // B3: Never return a landing/README page alongside a dedicated subject page
-        pruneLandingIfDedicatedExists(collected, provenances);
-        return buildOutcome(collected, provenances, failure, cacheTracker);
+        return buildOutcome(collected, provenances, request, cap, cancellationToken, failure, cacheTracker);
     }
 
     private void tryServeCachedReadme(
@@ -509,7 +507,7 @@ public final class GitHubSourceAdapter {
         List<DocsFileCandidate> candidates = parseAndRankMatchingDocsFiles(listingJson, repoRef, request);
         int fetchedCount = 0;
         for (DocsFileCandidate cand : candidates) {
-            if (collected.size() >= cap || fetchedCount >= 2 || isTimedOut(deadlineEpochMs)
+            if (countSatisfactory(collected, request) >= cap || fetchedCount >= 2 || isTimedOut(deadlineEpochMs)
                     || isCancelled(cancellationToken) || failure.isTerminalStop()) {
                 break;
             }
@@ -1084,13 +1082,59 @@ public final class GitHubSourceAdapter {
         }
     }
 
+    private static int countSatisfactory(List<ExternalDocumentEvidence> docs, RetrievalRequest request) {
+        int count = 0;
+        for (ExternalDocumentEvidence doc : docs) {
+            if (SourceDiscoveryOrchestrator.isSatisfactoryDocument(doc, request)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private record DocWithProvenance(ExternalDocumentEvidence doc, PageProvenance provenance) {}
+
     private AdapterOutcome buildOutcome(
             List<ExternalDocumentEvidence> collected,
             List<PageProvenance> provenances,
+            RetrievalRequest request,
+            int cap,
+            CancellationToken cancellationToken,
             FailureTracker failure,
             CacheTracker cacheTracker) {
-        boolean allFromCache = !collected.isEmpty() && cacheTracker.allFromCache();
-        return new AdapterOutcome(collected, failure.status, failure.detail, allFromCache, provenances);
+        if (isCancelled(cancellationToken) || failure.status == FetchOutcome.Status.CANCELLED) {
+            String detail = (failure.status == FetchOutcome.Status.CANCELLED && !failure.detail.isBlank())
+                    ? failure.detail
+                    : "cancelled";
+            return new AdapterOutcome(List.of(), FetchOutcome.Status.CANCELLED, detail, false, List.of());
+        }
+        // B3: Never return a landing/README page alongside a dedicated subject page
+        pruneLandingIfDedicatedExists(collected, provenances);
+        int limit = Math.max(1, cap);
+        List<ExternalDocumentEvidence> outDocs = collected;
+        List<PageProvenance> outProvs = provenances;
+        if (collected.size() > 1) {
+            List<DocWithProvenance> paired = new ArrayList<>(collected.size());
+            for (int i = 0; i < collected.size(); i++) {
+                ExternalDocumentEvidence doc = collected.get(i);
+                PageProvenance prov = i < provenances.size()
+                        ? provenances.get(i)
+                        : new PageProvenance("", doc.sourceUrl(), doc.retrievedAtMs());
+                paired.add(new DocWithProvenance(doc, prov));
+            }
+            paired.sort(Comparator.comparingInt(
+                    item -> SourceDiscoveryOrchestrator.documentQualityRank(item.doc(), request)));
+            int finalSize = Math.min(limit, paired.size());
+            outDocs = new ArrayList<>(finalSize);
+            outProvs = new ArrayList<>(finalSize);
+            for (int i = 0; i < finalSize; i++) {
+                DocWithProvenance item = paired.get(i);
+                outDocs.add(item.doc());
+                outProvs.add(item.provenance());
+            }
+        }
+        boolean allFromCache = !outDocs.isEmpty() && cacheTracker.allFromCache();
+        return new AdapterOutcome(outDocs, failure.status, failure.detail, allFromCache, outProvs);
     }
 
     private static String sanitizeAndEncodeDownloadUrl(

@@ -248,14 +248,34 @@ public final class GenericHtmlDocAdapter {
                     : -1.0;
             double followedScore = PassageSelector.scoreTextRelevance(
                     followedPage.title() + "\n" + followedExcerpt, request.sanitizedQuery(), descriptor);
-            if (isRootOrIndexPath(effectiveLandingUri.getPath())) {
+            if (landingIsIndex) {
                 followedScore += 3.0;
             }
             if (followedLink != null && followedLink.exactItemMatch()) {
                 followedScore += 2.0;
             }
 
-            if (followedIsDedicated || !landingRelevant || followedScore >= landingScore - 0.5) {
+            int landingRank = landingRelevant
+                    ? SourceDiscoveryOrchestrator.documentQualityRank(
+                            landingPage.canonicalUrl(),
+                            landingPage.title(),
+                            landingPage.pageModVersion(),
+                            landingPage.pageMcVersion(),
+                            false,
+                            request)
+                    : Integer.MAX_VALUE;
+            int followedRank = SourceDiscoveryOrchestrator.documentQualityRank(
+                    followedPage.canonicalUrl(),
+                    followedPage.title(),
+                    followedPage.pageModVersion(),
+                    followedPage.pageMcVersion(),
+                    false,
+                    request);
+
+            boolean preferFollowed = !landingRelevant
+                    || followedRank < landingRank
+                    || (followedRank == landingRank && followedScore >= landingScore - 0.5);
+            if (preferFollowed) {
                 addPreparedEvidence(
                         followedPage, followedCacheUrl, followedExcerpt, request, results, provenances, seenUrls);
                 // B3: Never return a landing/index page alongside a page dedicated to the subject!
@@ -266,7 +286,7 @@ public final class GenericHtmlDocAdapter {
             } else {
                 addPreparedEvidence(
                         landingPage, normalizedUrl, landingExcerpt, request, results, provenances, seenUrls);
-                if (results.size() < cap) {
+                if (results.size() < cap && !(!landingIsIndex && !followedIsDedicated)) {
                     addPreparedEvidence(
                             followedPage, followedCacheUrl, followedExcerpt, request, results, provenances, seenUrls);
                 }
@@ -377,7 +397,15 @@ public final class GenericHtmlDocAdapter {
             }
         }
 
+        String targetMc = SourceDiscoveryOrchestrator.normalizeVersionToken(firstNonBlank(
+                descriptor == null ? "" : descriptor.minecraftVersion(),
+                request.minecraftVersionHint()));
+        String targetMod = SourceDiscoveryOrchestrator.normalizeVersionToken(firstNonBlank(
+                descriptor == null ? "" : descriptor.modVersion(),
+                request.installedModVersionHint()));
+
         ScoredLink best = null;
+        int bestVersionTieBreak = 0;
         for (ExtractedLink link : links) {
             URI candidateUri = tryParseUri(link.url());
             if (candidateUri == null || candidateUri.getUserInfo() != null
@@ -432,6 +460,8 @@ public final class GenericHtmlDocAdapter {
                 score += matchedTokens * 1.5;
             }
 
+            boolean matchedMc = false;
+            boolean matchedMod = false;
             String[] segments = decodedPath.toLowerCase(Locale.ROOT).split("/");
             for (String seg : segments) {
                 if (seg.isEmpty()) {
@@ -442,13 +472,30 @@ public final class GenericHtmlDocAdapter {
                 } else if (DOC_PATH_BONUS_SEGMENTS.contains(seg)) {
                     score += 0.75;
                 }
+                if ((!targetMc.isEmpty() && !matchedMc) || (!targetMod.isEmpty() && !matchedMod)) {
+                    String normSeg = SourceDiscoveryOrchestrator.normalizeVersionToken(seg);
+                    if (!normSeg.isEmpty()) {
+                        if (!matchedMc && !targetMc.isEmpty() && normSeg.equals(targetMc)) {
+                            matchedMc = true;
+                        }
+                        if (!matchedMod && !targetMod.isEmpty() && normSeg.equals(targetMod)) {
+                            matchedMod = true;
+                        }
+                    }
+                }
             }
+            int versionTieBreak = (matchedMc ? 2 : 0) + (matchedMod ? 1 : 0);
             if (pathDepth(decodedPath) > pathDepth(landingUri.getPath())) {
                 score += 0.5;
             }
 
-            if (score >= MIN_LINK_FOLLOW_SCORE && (best == null || score > best.score())) {
+            if (score >= MIN_LINK_FOLLOW_SCORE
+                    && (best == null
+                            || score > best.score()
+                            || (Double.compare(score, best.score()) == 0
+                                    && versionTieBreak > bestVersionTieBreak))) {
                 best = new ScoredLink(link, score, exactMatch);
+                bestVersionTieBreak = versionTieBreak;
             }
         }
         return best;
@@ -466,7 +513,9 @@ public final class GenericHtmlDocAdapter {
         if (landingPage == null || landingPage.extractedText().isBlank()) {
             return true;
         }
-        if (isRootOrIndexPath(landingUri.getPath())) {
+        if (PassageSelector.isLandingOrIndexUrl(landingPage.canonicalUrl(), landingPage.title())
+                || SourceDiscoveryOrchestrator.isExplicitVersionMismatch(
+                        landingPage.pageModVersion(), landingPage.pageMcVersion(), request)) {
             return true;
         }
         if (bestLink.exactItemMatch()) {
@@ -552,17 +601,6 @@ public final class GenericHtmlDocAdapter {
             cacheStore.putPage(
                     CACHE_SOURCE, urlKey, modVer, mcVer, page, ExternalCacheStore.DEFAULT_PAGE_TTL_SECONDS);
         }
-    }
-
-    private static boolean isRootOrIndexPath(String rawPath) {
-        String p = decodePathSafe(rawPath).toLowerCase(Locale.ROOT);
-        return pathDepth(p) <= 1
-                || p.endsWith("/index.html")
-                || p.endsWith("/index.htm")
-                || p.endsWith("/home")
-                || p.endsWith("/main_page")
-                || p.endsWith("/docs")
-                || p.endsWith("/docs/");
     }
 
     private static int pathDepth(String path) {
