@@ -1,8 +1,10 @@
 # Aria C · Aria 与 Lyra 私人通信第二批（`C-Letters`）交接报告（`HANDOFF.md`）
 
+> 历史评审记录。文中的分工、旧路径和行号指当时的版本，不是现行写作要求。请以[现行设定](../../narrative/README.md)为准。
+
 - **任务批次**：`Aria C · Aria 与 Lyra 私人通信第二批`
 - **仓库与本地分支**：`/home/wangziyi_google_com/C-Narrative/repo`（独立基线副本），分支 `c-narrative/private-letters`
-- **审定基线 Commit**：`23b7233785b08634a4c9d08700b73827f14efa40`（`git rev-parse HEAD` 实测一致；未推送、未提 PR、未合并、未改动 `/home/wangziyi_google_com/aria`、[`../../STATUS.md`](../../STATUS.md)、生产 Java 代码、人物美术或 [`../c-narrative/v2-index.json`](../c-narrative/v2-index.json)）
+- **审定基线 Commit**：`23b7233785b08634a4c9d08700b73827f14efa40`（`git rev-parse HEAD` 实测一致；未推送、未提 PR、未合并、未改动主工作区、[`../../STATUS.md`](../../STATUS.md)、生产 Java 代码、人物美术或 [`v2-index.json`](../../narrative/v2-index.json)）
 
 ---
 
@@ -10,9 +12,9 @@
 
 | Swarm 成员 | 实际承担职责 | 独占可写范围 | 说明 |
 |---|---|---|---|
-| **`coordinator`（主编）** | 冻结 [`brief.md`](brief.md)、汇总 [`blind_comments_sheet.md`](blind_comments_sheet.md)、编写 [`v2-index.additions.json`](v2-index.additions.json) 与 [`validate_letters.py`](validate_letters.py)、组织两轮审稿修订与收口 [`REVIEW.md`](REVIEW.md)/[`HANDOFF.md`](HANDOFF.md) | 协调产物与汇总报告（不私改作者台词） | 离线对抗测试脚本放于工作区外 `scratch/test_validate_letters.py`，不污染仓库交付目录 |
-| **`aria`** | 撰写 `v2.aria.01`–`03` 三封私人来信、短评、追问问答与已知边界表，并只读互审 `v2.lyra.01` | [`aria/aria_letters.md`](aria/aria_letters.md) | Wave 1 与 Wave 2 审稿意见全部自改收口 |
-| **`lyra`** | 撰写 `v2.lyra.01`–`03` 三封私人来信、短评、追问问答与已知边界表，并只读互审 `v2.aria.01` | [`lyra/lyra_letters.md`](lyra/lyra_letters.md) | Wave 1 与 Wave 2 审稿意见全部自改收口 |
+| **`coordinator`（主编）** | 冻结 [`brief.md`](brief.md)、汇总 [`blind_comments_sheet.md`](blind_comments_sheet.md)、编写 [`v2-index.additions.json`](../../narrative/v2-index.additions.json) 与 [`validate_letters.py`](validate_letters.py)、组织两轮审稿修订与收口 [`REVIEW.md`](REVIEW.md)/[`HANDOFF.md`](HANDOFF.md) | 协调产物与汇总报告（不私改作者台词） | 离线对抗测试脚本放于工作区外 `scratch/test_validate_letters.py`，不污染仓库交付目录 |
+| **`aria`** | 撰写 `v2.aria.01`–`03` 三封私人来信、短评、追问问答与已知边界表，并只读互审 `v2.lyra.01` | [`aria/aria_letters.md`](../../narrative/correspondence/aria_letters.md) | Wave 1 与 Wave 2 审稿意见全部自改收口 |
+| **`lyra`** | 撰写 `v2.lyra.01`–`03` 三封私人来信、短评、追问问答与已知边界表，并只读互审 `v2.aria.01` | [`lyra/lyra_letters.md`](../../narrative/correspondence/lyra_letters.md) | Wave 1 与 Wave 2 审稿意见全部自改收口 |
 | **`editor`** | 制定审稿标准、执行 Wave 1/2 只读实审、`#C01`–`#C06` 先盲读落盘后开卡对照、6 封独立性核查与可删解释定位 | [`checks/wave1_peer_review.md`](checks/wave1_peer_review.md)、[`checks/wave2_editor_review.md`](checks/wave2_editor_review.md) | 首轮批留存成员 `canon`/`voice`/`letters`/`reviewer` 全程休眠未唤醒 |
 
 ---
@@ -22,10 +24,10 @@
 全部新增交付均位于 `reports/c-letters/`（不涉及旧稿覆盖与缓存提交）：
 
 - [`brief.md`](brief.md) — 第二批冻结规范（两条线寄件人动机、时间顺序、已知边界与禁止剧透清单）
-- [`aria/aria_letters.md`](aria/aria_letters.md) — Aria 私人来信 `v2.aria.01`–`03` 完整可直读正文、短评、追问问答、已知分离与作者设定候选标注
-- [`lyra/lyra_letters.md`](lyra/lyra_letters.md) — Lyra 私人来信 `v2.lyra.01`–`03` 完整可直读正文、短评、追问问答、已知分离与作者设定候选标注
+- [`aria/aria_letters.md`](../../narrative/correspondence/aria_letters.md) — Aria 私人来信 `v2.aria.01`–`03` 完整可直读正文、短评、追问问答、已知分离与作者设定候选标注
+- [`lyra/lyra_letters.md`](../../narrative/correspondence/lyra_letters.md) — Lyra 私人来信 `v2.lyra.01`–`03` 完整可直读正文、短评、追问问答、已知分离与作者设定候选标注
 - [`blind_comments_sheet.md`](blind_comments_sheet.md) — 乱序匿名化 6 条短评盲读表（`#C01`–`#C06`）
-- [`v2-index.additions.json`](v2-index.additions.json) — 沿用 [`../c-narrative/v2-index.json`](../c-narrative/v2-index.json) 字段、受众拼写与策略的 6 条增补索引
+- [`v2-index.additions.json`](../../narrative/v2-index.additions.json) — 沿用 [`v2-index.json`](../../narrative/v2-index.json) 字段、受众拼写与策略的 6 条增补索引
 - [`validate_letters.py`](validate_letters.py) — 双根（`c-narrative` + `c-letters`）17 条合并索引与汉字/短评/禁词/出处可复跑校验脚本
 - [`checks/wave1_peer_review.md`](checks/wave1_peer_review.md) — Wave 1 初审、互审与修订闭环记录（`CL-W1-*` 全部 `CLOSED`）
 - [`checks/wave2_editor_review.md`](checks/wave2_editor_review.md) — Wave 2 先盲读落盘、开卡 6/6 命中、7 大边界检查、4 处可删解释精简闭环与复验记录（`CL-W2-*` 全部 `CLOSED`）
@@ -70,5 +72,5 @@
   - **云端模型联调与模拟运行（未执行）**：本批全程离线完成，零云端调用、零真实 Key、零付费服务。
 
 ### 创作者 / 下游工程最小后续步骤
-1. 若采纳本批文稿，请人工审阅 [`aria/aria_letters.md`](aria/aria_letters.md) 与 [`lyra/lyra_letters.md`](lyra/lyra_letters.md) 全文（重点确认各新增配角/书名/铜片道具候选定名是否按原样沿用），确认无误后再由统一集成流程将 `c-narrative/private-letters` 本地改动提交、推送或开 PR 合入主线。
-2. 后续 Java 工程侧若落地文书柜投递逻辑，应按 [`v2-index.additions.json`](v2-index.additions.json) 与 [`../c-narrative/v2-index.json`](../c-narrative/v2-index.json) 合并后的 17 条契约实现「仅依 `audience` 与 `requires_received` 投递、绝不绑定 `read/reply` 前置」并在隔离测试存档中验证实机投递。
+1. 若采纳本批文稿，请人工审阅 [`aria/aria_letters.md`](../../narrative/correspondence/aria_letters.md) 与 [`lyra/lyra_letters.md`](../../narrative/correspondence/lyra_letters.md) 全文（重点确认各新增配角/书名/铜片道具候选定名是否按原样沿用），确认无误后再由统一集成流程将 `c-narrative/private-letters` 本地改动提交、推送或开 PR 合入主线。
+2. 后续 Java 工程侧若落地文书柜投递逻辑，应按 [`v2-index.additions.json`](../../narrative/v2-index.additions.json) 与 [`v2-index.json`](../../narrative/v2-index.json) 合并后的 17 条契约实现「仅依 `audience` 与 `requires_received` 投递、绝不绑定 `read/reply` 前置」并在隔离测试存档中验证实机投递。
