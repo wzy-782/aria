@@ -220,12 +220,19 @@ public final class AriaHumanoidCompanionModel extends PlayerModel<AriaCompanionE
                     safeDelta.leftArmPitchDeltaRad(),
                     safeDelta.leftArmYawDeltaRad(),
                     safeDelta.leftArmRollDeltaRad());
+            if (safeDelta.waveRightArmActive() && !safeDelta.waveLeftArmActive()) {
+                this.leftArm.xRot = CompanionProceduralAnimator.dampWaveOffArmPitch(
+                        this.leftArm.xRot, 1.0F - waveKeep);
+            } else if (safeDelta.waveLeftArmActive() && !safeDelta.waveRightArmActive()) {
+                this.rightArm.xRot = CompanionProceduralAnimator.dampWaveOffArmPitch(
+                        this.rightArm.xRot, 1.0F - waveKeep);
+            }
         }
 
         syncOuterLayers();
     }
 
-    private static void applyArmDelta(
+    private void applyArmDelta(
             ModelPart arm,
             boolean waving,
             float waveKeep,
@@ -237,11 +244,21 @@ public final class AriaHumanoidCompanionModel extends PlayerModel<AriaCompanionE
         float finalX = Mth.clamp(baseX + pitchDelta, -deg(165.0F), deg(80.0F));
         arm.xRot = finalX;
         if (waving) {
-            float gatedYaw = CompanionProceduralAnimator.gateWaveArmYaw(finalX, arm.yRot * waveKeep + yawDelta);
+            float gestureWeight = 1.0F - waveKeep;
+            float maxRoll = deg(75.0F);
+            float gatedYaw = CompanionProceduralAnimator.gateWaveArmYaw(
+                    finalX, arm.yRot * waveKeep + yawDelta, sideSign, this.head.yRot, this.head.xRot, gestureWeight);
             float gatedRoll = CompanionProceduralAnimator.blendWaveArmRoll(
-                    finalX, arm.zRot * waveKeep, rollDelta, sideSign);
-            arm.yRot = Mth.clamp(gatedYaw, -deg(45.0F), deg(45.0F));
-            arm.zRot = Mth.clamp(gatedRoll, -deg(75.0F), deg(75.0F));
+                    finalX,
+                    arm.zRot * waveKeep,
+                    rollDelta,
+                    sideSign,
+                    this.head.yRot,
+                    this.head.xRot,
+                    gestureWeight,
+                    maxRoll);
+            arm.yRot = Mth.clamp(gatedYaw, -deg(50.0F), deg(50.0F));
+            arm.zRot = Mth.clamp(gatedRoll, -maxRoll, maxRoll);
         } else {
             arm.yRot = Mth.clamp(arm.yRot + yawDelta, -deg(45.0F), deg(45.0F));
             float minZ = sideSign > 0.0F ? -deg(15.0F) : -deg(75.0F);

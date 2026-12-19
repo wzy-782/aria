@@ -139,6 +139,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
     private static final double IDLE_DEFENSE_RANGE = 8.0D;
     private static final double IDLE_DEFENSE_RANGE_SQR = IDLE_DEFENSE_RANGE * IDLE_DEFENSE_RANGE;
     private static final int RECENT_COMBAT_TICKS = 100;
+    private static final int PENDING_HANDOFF_TICKS = 10;
     private static final int MAX_ATTRIBUTION_DEPTH = 4;
 
     private long bubbleClearAtGameTime = 0L;
@@ -150,6 +151,9 @@ public final class AriaCompanionEntity extends PathfinderMob {
     private WeakReference<Entity> lookTargetEntityRef = null;
     private int lastHostileCombatTick = -1;
     private WeakReference<LivingEntity> trackedCombatTargetRef = null;
+    private boolean combatOwnedAlert = false;
+    private WeakReference<LivingEntity> pendingHandoffTargetRef = null;
+    private int pendingHandoffUntilTick = 0;
 
     public record SummonResult(AriaCompanionEntity companion, boolean newlySpawned, boolean safeSpotFound) {
         public SummonResult(AriaCompanionEntity companion, boolean newlySpawned) {
@@ -259,6 +263,9 @@ public final class AriaCompanionEntity extends PathfinderMob {
         this.entityData.set(DATA_MODE, safe.wireName());
         if (safe != AriaCompanionMode.FOLLOW) {
             this.setTarget(null);
+            if (!this.level().isClientSide && this.getTarget() == null) {
+                abortPendingHandoff();
+            }
             this.getNavigation().stop();
         }
     }
@@ -326,6 +333,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         if (this.level().isClientSide) {
             return;
         }
+        this.combatOwnedAlert = false;
         this.entityData.set(DATA_MOOD_ID, normalizeMoodId(moodId));
     }
 
@@ -670,6 +678,8 @@ public final class AriaCompanionEntity extends PathfinderMob {
         if (this.getTarget() != null && !isCurrentTargetEngageable()) {
             this.setTarget(null);
             this.getNavigation().stop();
+        } else if (this.getTarget() == null && this.pendingHandoffTargetRef != null) {
+            reconcilePendingHandoff();
         }
         refreshBusyInCombatData();
         if (this.tickCount % 40 == 0) {
@@ -705,6 +715,57 @@ public final class AriaCompanionEntity extends PathfinderMob {
         }
     }
 
+    private void enterCombatAlert() {
+        if (!MOOD_ALERT.equals(getActiveMoodId())) {
+            this.entityData.set(DATA_MOOD_ID, MOOD_ALERT);
+            this.combatOwnedAlert = true;
+        }
+    }
+
+    private void clearCombatOwnedAlert() {
+        if (this.combatOwnedAlert) {
+            this.combatOwnedAlert = false;
+            if (MOOD_ALERT.equals(getActiveMoodId())) {
+                this.entityData.set(DATA_MOOD_ID, MOOD_CALM);
+            }
+        }
+    }
+
+    private void clearPendingHandoff() {
+        this.pendingHandoffTargetRef = null;
+        this.pendingHandoffUntilTick = 0;
+    }
+
+    private void abortPendingHandoff() {
+        clearPendingHandoff();
+        clearCombatOwnedAlert();
+    }
+
+    private boolean hasActivePendingHandoff() {
+        return this.pendingHandoffTargetRef != null && this.tickCount < this.pendingHandoffUntilTick;
+    }
+
+    private void reconcilePendingHandoff() {
+        if (this.pendingHandoffTargetRef == null) {
+            return;
+        }
+        if (this.tickCount >= this.pendingHandoffUntilTick || getCompanionMode() == AriaCompanionMode.STAY) {
+            abortPendingHandoff();
+            return;
+        }
+        LivingEntity pending = this.pendingHandoffTargetRef.get();
+        if (isTargetEngageable(pending)) {
+            return;
+        }
+        // One-shot fallback when the queued candidate drops before the deadline; never extends the window.
+        LivingEntity replacement = selectCombatTarget();
+        if (replacement != null && replacement != pending) {
+            this.pendingHandoffTargetRef = new WeakReference<>(replacement);
+        } else {
+            abortPendingHandoff();
+        }
+    }
+
     @Override
     public void setTarget(LivingEntity target) {
         LivingEntity previousTarget = this.getTarget();
@@ -719,33 +780,43 @@ public final class AriaCompanionEntity extends PathfinderMob {
             return;
         }
         LivingEntity currentTarget = this.getTarget();
+        LivingEntity tracked = this.trackedCombatTargetRef != null ? this.trackedCombatTargetRef.get() : null;
         if (currentTarget != null) {
             boolean isValidHostile = currentTarget.isAlive()
                     && !currentTarget.isRemoved()
                     && !isProtectedFromAttack(currentTarget, resolveOnlineOwner());
             if (isValidHostile) {
+                boolean wasInCombat = (previousTarget != null && previousTarget == tracked)
+                        || hasActivePendingHandoff();
+                clearPendingHandoff();
                 this.trackedCombatTargetRef = new WeakReference<>(currentTarget);
-                if (previousTarget == null) {
-                    setMoodState(MOOD_ALERT);
+                if (!wasInCombat) {
+                    enterCombatAlert();
                     CompanionVoiceDispatcher.playCue(this, CompanionVoiceCue.COMBAT_START);
                 }
+            } else if (currentTarget != previousTarget) {
+                this.trackedCombatTargetRef = null;
+                abortPendingHandoff();
             }
         } else {
-            LivingEntity tracked = this.trackedCombatTargetRef != null ? this.trackedCombatTargetRef.get() : null;
             this.trackedCombatTargetRef = null;
             if (previousTarget != null && previousTarget == tracked) {
                 LivingEntity next = selectCombatTarget();
-                boolean hasNext = next != null && next != previousTarget;
-                if (!hasNext) {
-                    if (MOOD_ALERT.equals(getActiveMoodId())) {
-                        setMoodState(MOOD_CALM);
-                    }
+                if (next != null && next != previousTarget) {
+                    this.pendingHandoffTargetRef = new WeakReference<>(next);
+                    this.pendingHandoffUntilTick = this.tickCount + PENDING_HANDOFF_TICKS;
+                } else {
+                    abortPendingHandoff();
                     if (previousTarget.isDeadOrDying()
                             || previousTarget.getRemovalReason() == RemovalReason.KILLED) {
                         triggerGesture(GESTURE_NOD, 18);
                         CompanionVoiceDispatcher.playCue(this, CompanionVoiceCue.COMBAT_DONE);
                     }
                 }
+            } else if (this.pendingHandoffTargetRef != null) {
+                reconcilePendingHandoff();
+            } else {
+                clearCombatOwnedAlert();
             }
         }
         refreshBusyInCombatData();
@@ -960,12 +1031,12 @@ public final class AriaCompanionEntity extends PathfinderMob {
     }
 
     boolean isCurrentTargetEngageable() {
+        return isTargetEngageable(this.getTarget());
+    }
+
+    private boolean isTargetEngageable(LivingEntity target) {
         AriaCompanionMode mode = getCompanionMode();
-        if (mode == AriaCompanionMode.STAY) {
-            return false;
-        }
-        LivingEntity target = this.getTarget();
-        if (target == null) {
+        if (mode == AriaCompanionMode.STAY || target == null) {
             return false;
         }
         ServerPlayer owner = resolveOnlineOwner();

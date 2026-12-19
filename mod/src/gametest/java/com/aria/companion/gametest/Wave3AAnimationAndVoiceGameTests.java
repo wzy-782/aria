@@ -45,6 +45,7 @@ import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
@@ -571,6 +572,8 @@ public final class Wave3AAnimationAndVoiceGameTests {
 
         List<Entity> spawnedMobs = new ArrayList<>();
         List<ResourceLocation> heardSounds = new CopyOnWriteArrayList<>();
+        ResourceLocation combatStartLoc =
+                AriaSounds.soundLocation(PlanningCompanionId.ARIA, CompanionVoiceCue.COMBAT_START);
         ResourceLocation combatDoneLoc =
                 AriaSounds.soundLocation(PlanningCompanionId.ARIA, CompanionVoiceCue.COMBAT_DONE);
         ResourceLocation confirmLoc =
@@ -763,18 +766,20 @@ public final class Wave3AAnimationAndVoiceGameTests {
             }
         });
 
-        // Tick 9: verify companion stays alert (no COMBAT_DONE), engage zombie2, then kill zombie2.
-        helper.runAfterDelay(9, () -> {
+        // Tick 11 (6 ticks after zombie1 kill): verify natural acquisition of zombie2 without double COMBAT_START.
+        helper.runAfterDelay(11, () -> {
             try {
                 Zombie zombie2 = multiZombies.get(1);
                 helper.assertTrue(zombie2.isAlive(), "zombie2 should still be alive");
-                helper.assertTrue(!heardSounds.contains(combatDoneLoc), "No mid-fight COMBAT_DONE before zombie2 dies");
+                helper.assertTrue(!heardSounds.contains(combatDoneLoc),
+                        "No mid-fight COMBAT_DONE before zombie2 dies, heard=" + heardSounds);
                 helper.assertTrue(AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()),
-                        "MOOD_ALERT must persist into zombie2 engagement");
-                if (companion.getTarget() != zombie2) {
-                    companion.setTarget(zombie2);
-                }
-                helper.assertTrue(companion.getTarget() == zombie2, "Companion must engage zombie2");
+                        "MOOD_ALERT must persist into zombie2 engagement, got " + companion.getActiveMoodId());
+                helper.assertTrue(companion.getTarget() == zombie2,
+                        "Companion must naturally acquire zombie2 within 6 ticks without forced setTarget, got "
+                                + companion.getTarget());
+                helper.assertTrue(!heardSounds.contains(combatStartLoc),
+                        "Handoff from zombie1 to zombie2 must not double-play COMBAT_START, heard=" + heardSounds);
                 companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
                 dispatcher.resetCooldowns(companion.getUUID());
                 heardSounds.clear();
@@ -785,8 +790,8 @@ public final class Wave3AAnimationAndVoiceGameTests {
             }
         });
 
-        // Tick 12: killing final zombie2 DOES trigger GESTURE_NOD, restore MOOD_CALM, and fire COMBAT_DONE.
-        helper.runAfterDelay(12, () -> {
+        // Tick 14: killing final zombie2 DOES trigger GESTURE_NOD, restore MOOD_CALM, and fire COMBAT_DONE.
+        helper.runAfterDelay(14, () -> {
             try {
                 helper.assertTrue(companion.getTarget() == null, "Final dead zombie2 target must clear");
                 helper.assertTrue(AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
@@ -1093,7 +1098,279 @@ public final class Wave3AAnimationAndVoiceGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "wave3a_07", timeoutTicks = 200)
+    public static void w3a07CombatHandoffGapStayLossAndExternalMood(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        BlockPos base = chunkCenterBase(helper, 12);
+        UUID ownerUuid = UUID.randomUUID();
+        ServerPlayer owner = FakePlayerFactory.get(level, new GameProfile(ownerUuid, "AriaW3A07Owner"));
+        owner.setGameMode(GameType.SURVIVAL);
+
+        CompanionVoiceDispatcher dispatcher = CompanionVoiceDispatcher.getDefault();
+        AriaBridgeService bridge = McRegistrationHooks.getOrCreateBridgeService();
+        boolean prevEnabled = dispatcher.isVoiceCuesEnabled();
+        boolean prevMuted = dispatcher.isMuted();
+        boolean prevOwnerMuted = dispatcher.isOwnerMuted(ownerUuid);
+        boolean prevSilentMode = bridge.isSilentMode();
+
+        buildEnclosedRoofedArena(level, base, 5, 5);
+        positionPlayer(owner, base.getX() + 0.5D, base.getY() + 1.0D, base.getZ() + 0.5D, -90.0F, 0.0F);
+        AriaWorldData.get(server).setCompanionMode(ownerUuid, AriaCompanionMode.FOLLOW);
+
+        List<Entity> spawnedMobs = new ArrayList<>();
+        List<ResourceLocation> heardSounds = new CopyOnWriteArrayList<>();
+        List<String> failures = new ArrayList<>();
+        ResourceLocation combatDoneLoc =
+                AriaSounds.soundLocation(PlanningCompanionId.ARIA, CompanionVoiceCue.COMBAT_DONE);
+
+        Consumer<PlayLevelSoundEvent.AtPosition> soundListener = event -> {
+            if (event.getLevel() == level && event.getSound() != null
+                    && event.getPosition().distanceToSqr(base.getX() + 0.5D, base.getY() + 1.0D, base.getZ() + 0.5D) < 100.0D) {
+                heardSounds.add(event.getSound().value().getLocation());
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(PlayLevelSoundEvent.AtPosition.class, soundListener);
+
+        Runnable cleanup = () -> {
+            NeoForge.EVENT_BUS.unregister(soundListener);
+            dispatcher.setVoiceCuesEnabled(prevEnabled);
+            dispatcher.setMuted(prevMuted);
+            dispatcher.setOwnerMuted(ownerUuid, prevOwnerMuted);
+            dispatcher.resetCooldowns();
+            bridge.setSilentMode(prevSilentMode);
+            for (Entity mob : spawnedMobs) {
+                if (!mob.isRemoved()) {
+                    mob.discard();
+                }
+            }
+            AriaCompanionEntity.clearFakeOwnerBinding(server, ownerUuid);
+            discardCompanionsFor(server, ownerUuid);
+            clearRegion(level, base, 6, -1, 6);
+        };
+
+        AriaCompanionEntity companion;
+        int nonceAfterStay;
+        int startTick;
+        Vec3 stayPos;
+        String moodRightAfterStay;
+        try {
+            dispatcher.setVoiceCuesEnabled(true);
+            dispatcher.setMuted(false);
+            dispatcher.setOwnerMuted(ownerUuid, false);
+            bridge.setSilentMode(false);
+
+            AriaCompanionEntity.SummonResult summon = AriaCompanionEntity.summonOrRecall(owner);
+            helper.assertTrue(summon.safeSpotFound() && summon.companion() != null, "w3a07 summon failed");
+            companion = summon.companion();
+            companion.moveTo(base.getX() - 2.5D, base.getY() + 1.0D, base.getZ() + 0.5D, 0.0F, 0.0F);
+            companion.setDeltaMovement(Vec3.ZERO);
+            companion.setActiveCharacter(PlanningCompanionId.ARIA);
+            companion.setMoodState(AriaCompanionEntity.MOOD_CALM);
+
+            // 1. Lead's exact repro: /aria stay during handoff gap + discard zombie2 + >= 70 ticks.
+            Zombie z1 = spawnStationaryZombie(level, base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() - 1.5D);
+            Zombie z2 = spawnStationaryZombie(level, base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() + 2.5D);
+            helper.assertTrue(z1 != null && z2 != null, "w3a07 failed to spawn sub1 zombies");
+            spawnedMobs.add(z1);
+            spawnedMobs.add(z2);
+            z1.setTarget(owner);
+            z2.setTarget(owner);
+
+            companion.setTarget(z1);
+            recordCheck(failures, AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()),
+                    "sub1 pre: expected alert on z1, got " + companion.getActiveMoodId());
+            companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
+            dispatcher.resetCooldowns(companion.getUUID());
+            heardSounds.clear();
+
+            z1.kill();
+            companion.setTarget(null);
+            recordCheck(failures, AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()),
+                    "sub1 gap: expected alert, got " + companion.getActiveMoodId());
+            recordCheck(failures, AriaCompanionEntity.GESTURE_NONE.equals(companion.getActiveGestureId()),
+                    "sub1 gap: expected gesture none, got " + companion.getActiveGestureId());
+            recordCheck(failures, !heardSounds.contains(combatDoneLoc),
+                    "sub1 gap: unexpected COMBAT_DONE");
+
+            // Same tick, before reacquiring z2: issue /aria stay (16-tick ack nod + CONFIRM, not 18-tick victory nod).
+            int stayRc = server.getCommands().getDispatcher().execute("aria stay", owner.createCommandSourceStack());
+            recordCheck(failures, stayRc >= 1, "sub1 /aria stay rc=" + stayRc);
+            recordCheck(failures, companion.getGestureDurationTicks() != 18,
+                    "sub1 /aria stay produced 18-tick victory nod duration");
+            recordCheck(failures, !heardSounds.contains(combatDoneLoc),
+                    "sub1 /aria stay fired COMBAT_DONE");
+            nonceAfterStay = companion.getGestureTriggerNonce();
+            moodRightAfterStay = companion.getActiveMoodId();
+            stayPos = companion.position();
+            startTick = companion.tickCount;
+            // Clear CONFIRM's global cooldown so any delayed COMBAT_DONE over the next 74 ticks is observable.
+            dispatcher.resetCooldowns(companion.getUUID());
+            z2.discard();
+        } catch (CommandSyntaxException | RuntimeException ex) {
+            cleanup.run();
+            throw ex instanceof RuntimeException re ? re : new RuntimeException(ex);
+        }
+
+        // Tick 74: verify sub1 (>= 70 ticks), run sub1b (setCompanionMode(STAY) in gap), and start sub2 (FOLLOW gap loss).
+        helper.runAfterDelay(74, () -> {
+            try {
+                int elapsed = companion.tickCount - startTick;
+                double moveDistSqr = companion.position().distanceToSqr(stayPos);
+                boolean heardDone = heardSounds.contains(combatDoneLoc);
+                LOGGER.info(
+                        "[ARIA_WAVE3A_GT] w3a07 sub1(elapsed={}): target={} busy={} mode={} moodAfterStay={} moodNow={} "
+                                + "gesture={} nonce={}->{} combatDone={} moveDistSqr={}",
+                        elapsed, companion.getTarget(), companion.isBusyInCombat(), companion.getCompanionMode(),
+                        moodRightAfterStay, companion.getActiveMoodId(), companion.getActiveGestureId(),
+                        nonceAfterStay, companion.getGestureTriggerNonce(), heardDone, moveDistSqr);
+                recordCheck(failures, elapsed >= 70, "sub1 elapsed < 70: " + elapsed);
+                recordCheck(failures, companion.getTarget() == null, "sub1 target=" + companion.getTarget());
+                recordCheck(failures, !companion.isBusyInCombat(), "sub1 still busyInCombat");
+                recordCheck(failures, companion.getCompanionMode() == AriaCompanionMode.STAY,
+                        "sub1 mode=" + companion.getCompanionMode());
+                recordCheck(failures, AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                        "sub1 mood after " + elapsed + " ticks expected calm, got " + companion.getActiveMoodId());
+                recordCheck(failures, !heardDone, "sub1 fired COMBAT_DONE");
+                recordCheck(failures, companion.getGestureTriggerNonce() == nonceAfterStay,
+                        "sub1 extra gesture after /aria stay: nonce " + nonceAfterStay + " -> "
+                                + companion.getGestureTriggerNonce());
+                recordCheck(failures, moveDistSqr < 0.01D, "sub1 companion moved: distSqr=" + moveDistSqr);
+
+                // 1b. Direct setCompanionMode(STAY) during handoff gap: zero NOD, zero COMBAT_DONE, mood -> calm.
+                companion.setCompanionMode(AriaCompanionMode.FOLLOW);
+                companion.setMoodState(AriaCompanionEntity.MOOD_CALM);
+                companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
+                Zombie z1b = spawnStationaryZombie(level, base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() - 1.5D);
+                Zombie z2b = spawnStationaryZombie(level, base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() + 2.5D);
+                helper.assertTrue(z1b != null && z2b != null, "w3a07 failed to spawn sub1b zombies");
+                spawnedMobs.add(z1b);
+                spawnedMobs.add(z2b);
+                z1b.setTarget(owner);
+                z2b.setTarget(owner);
+                companion.setTarget(z1b);
+                dispatcher.resetCooldowns(companion.getUUID());
+                heardSounds.clear();
+                z1b.kill();
+                companion.setTarget(null);
+                companion.setCompanionMode(AriaCompanionMode.STAY);
+                LOGGER.info("[ARIA_WAVE3A_GT] w3a07 sub1b(setCompanionMode STAY): mood={} gesture={} combatDone={}",
+                        companion.getActiveMoodId(), companion.getActiveGestureId(), heardSounds.contains(combatDoneLoc));
+                recordCheck(failures, AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                        "sub1b expected calm, got " + companion.getActiveMoodId());
+                recordCheck(failures, AriaCompanionEntity.GESTURE_NONE.equals(companion.getActiveGestureId()),
+                        "sub1b expected gesture none, got " + companion.getActiveGestureId());
+                recordCheck(failures, !heardSounds.contains(combatDoneLoc), "sub1b fired COMBAT_DONE");
+                z1b.discard();
+                z2b.discard();
+
+                // 2. Candidate loss during gap in FOLLOW (no STAY): discard z2c in the same tick.
+                companion.setCompanionMode(AriaCompanionMode.FOLLOW);
+                companion.setMoodState(AriaCompanionEntity.MOOD_CALM);
+                companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
+                Zombie z1c = spawnStationaryZombie(level, base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() - 1.5D);
+                Zombie z2c = spawnStationaryZombie(level, base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() + 2.5D);
+                helper.assertTrue(z1c != null && z2c != null, "w3a07 failed to spawn sub2 zombies");
+                spawnedMobs.add(z1c);
+                spawnedMobs.add(z2c);
+                z1c.setTarget(owner);
+                z2c.setTarget(owner);
+                companion.setTarget(z1c);
+                dispatcher.resetCooldowns(companion.getUUID());
+                heardSounds.clear();
+                z1c.kill();
+                companion.setTarget(null);
+                recordCheck(failures, AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()),
+                        "sub2 gap: expected alert, got " + companion.getActiveMoodId());
+                recordCheck(failures, AriaCompanionEntity.GESTURE_NONE.equals(companion.getActiveGestureId()),
+                        "sub2 gap: expected gesture none, got " + companion.getActiveGestureId());
+                recordCheck(failures, !heardSounds.contains(combatDoneLoc), "sub2 gap: unexpected COMBAT_DONE");
+                z2c.discard();
+            } catch (RuntimeException ex) {
+                cleanup.run();
+                throw ex;
+            }
+        });
+
+        List<Zombie> extHolder = new ArrayList<>();
+        // Tick 79 (5 ticks after sub2 gap loss): verify sub2, then start sub3a (external MOOD_ALERT set while idle).
+        helper.runAfterDelay(79, () -> {
+            try {
+                boolean heardDone = heardSounds.contains(combatDoneLoc);
+                LOGGER.info("[ARIA_WAVE3A_GT] w3a07 sub2(FOLLOW loss +5t): target={} mood={} gesture={} combatDone={}",
+                        companion.getTarget(), companion.getActiveMoodId(), companion.getActiveGestureId(), heardDone);
+                recordCheck(failures, companion.getTarget() == null, "sub2 target=" + companion.getTarget());
+                recordCheck(failures, AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                        "sub2 expected calm, got " + companion.getActiveMoodId());
+                recordCheck(failures, AriaCompanionEntity.GESTURE_NONE.equals(companion.getActiveGestureId()),
+                        "sub2 expected gesture none, got " + companion.getActiveGestureId());
+                recordCheck(failures, !heardDone, "sub2 fired COMBAT_DONE");
+
+                // 3a. External MOOD_ALERT set while idle survives engage -> disengage and subsequent idle ticks.
+                Zombie zExt = spawnStationaryZombie(level, base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() + 0.5D);
+                helper.assertTrue(zExt != null, "w3a07 failed to spawn zExt");
+                spawnedMobs.add(zExt);
+                extHolder.add(zExt);
+                companion.setCompanionMode(AriaCompanionMode.FOLLOW);
+                companion.setMoodState(AriaCompanionEntity.MOOD_ALERT);
+                companion.setTarget(zExt);
+                companion.setTarget(null);
+                recordCheck(failures, AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()),
+                        "sub3a immediate: external alert overwritten to " + companion.getActiveMoodId());
+            } catch (RuntimeException ex) {
+                cleanup.run();
+                throw ex;
+            }
+        });
+
+        // Tick 85 (6 idle ticks later): verify sub3a persisted, then test sub3b (alert set in combat) and sub3c (curious).
+        helper.runAfterDelay(85, () -> {
+            try {
+                Zombie zExt = extHolder.get(0);
+                String mood3a = companion.getActiveMoodId();
+                recordCheck(failures, companion.getTarget() == null, "sub3a unexpected target=" + companion.getTarget());
+                recordCheck(failures, AriaCompanionEntity.MOOD_ALERT.equals(mood3a),
+                        "sub3a +6t: external alert overwritten to " + mood3a);
+
+                // 3b. setMoodState(MOOD_ALERT) called during combat stays MOOD_ALERT after disengage.
+                companion.setMoodState(AriaCompanionEntity.MOOD_CALM);
+                companion.setTarget(zExt);
+                companion.setMoodState(AriaCompanionEntity.MOOD_ALERT);
+                companion.setTarget(null);
+                String mood3b = companion.getActiveMoodId();
+                recordCheck(failures, AriaCompanionEntity.MOOD_ALERT.equals(mood3b),
+                        "sub3b: in-combat external alert overwritten to " + mood3b);
+
+                // 3c. setMoodState(MOOD_CURIOUS) called during combat stays MOOD_CURIOUS after disengage.
+                companion.setMoodState(AriaCompanionEntity.MOOD_CALM);
+                companion.setTarget(zExt);
+                companion.setMoodState(AriaCompanionEntity.MOOD_CURIOUS);
+                companion.setTarget(null);
+                String mood3c = companion.getActiveMoodId();
+                recordCheck(failures, AriaCompanionEntity.MOOD_CURIOUS.equals(mood3c),
+                        "sub3c: in-combat curious overwritten to " + mood3c);
+
+                LOGGER.info("[ARIA_WAVE3A_GT] w3a07 sub3(external mood): 3a(+6t)={} 3b(in-combat alert)={} 3c(curious)={}",
+                        mood3a, mood3b, mood3c);
+                if (!failures.isEmpty()) {
+                    helper.fail("w3a07 failed (" + failures.size() + "): " + String.join("; ", failures));
+                    return;
+                }
+                LOGGER.info("[ARIA_WAVE3A_GT] w3a07 PASS: handoff gap STAY/loss cleared cleanly, external moods preserved");
+                helper.succeed();
+            } finally {
+                cleanup.run();
+            }
+        });
+    }
+
     // --- Shared Arena & Cleanup Helpers ---
+
+    private static void recordCheck(List<String> failures, boolean condition, String message) {
+        if (!condition) {
+            failures.add(message);
+        }
+    }
 
     private static Zombie spawnStationaryZombie(ServerLevel level, double x, double y, double z) {
         Zombie zombie = EntityType.ZOMBIE.create(level);

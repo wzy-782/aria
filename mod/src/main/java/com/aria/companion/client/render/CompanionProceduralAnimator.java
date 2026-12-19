@@ -54,11 +54,12 @@ public final class CompanionProceduralAnimator {
     private static final float WAVE_ROLL_WAG_RAD = 0.22F;
     private static final float WAVE_YAW_BASE_RAD = 0.14F;
     private static final float WAVE_YAW_WAG_RAD = 0.06F;
-    private static final float WAVE_BELOW_GATE_START_RAD = Mth.HALF_PI - 0.33F;
-    private static final float WAVE_BELOW_GATE_END_RAD = Mth.HALF_PI - 0.08F;
+    private static final float WAVE_BELOW_GATE_START_RAD = Mth.HALF_PI - 0.42F;
+    private static final float WAVE_BELOW_GATE_END_RAD = Mth.HALF_PI - 0.20F;
     private static final float WAVE_ANIM_RAISE_END_RAD = Mth.HALF_PI + 0.45F;
     private static final float WAVE_RAISE_GATE_START_RAD = Mth.HALF_PI + 0.18F;
     private static final float WAVE_RAISE_GATE_END_RAD = Mth.HALF_PI + 0.48F;
+    private static final float WAVE_CLEARANCE_YAW_CAP_RAD = 0.95F;
 
     private static final float MAX_HEAD_YAW_DELTA_RAD = deg(25.0F);
     private static final float MAX_HEAD_PITCH_DELTA_RAD = deg(25.0F);
@@ -526,8 +527,8 @@ public final class CompanionProceduralAnimator {
                                     WAVE_BELOW_GATE_START_RAD, WAVE_BELOW_GATE_END_RAD, waveLift);
                             float waveRoll = -side * (WAVE_ROLL_BASE_RAD + WAVE_ROLL_WAG_RAD * waveWag) * waveRaiseGate;
                             float waveYaw = side * (WAVE_YAW_BASE_RAD + WAVE_YAW_WAG_RAD * waveWag) * waveRaiseGate;
-                            // Tilt head gently away from the raised waving arm and mirror torso yaw.
-                            headRollDelta += side * deg(6.0F) * gestureWeight;
+                            // Tilt head gently away once the arm has cleared horizontal and mirror torso yaw.
+                            headRollDelta += side * deg(6.0F) * smoothstep(0.85F, 1.0F, gestureWeight);
                             bodyYawDelta += -side * deg(3.5F) * waveRaiseGate;
                             if (useRight) {
                                 waveRightArmActive = true;
@@ -584,6 +585,11 @@ public final class CompanionProceduralAnimator {
             }
         }
 
+        // Fade non-wave head roll while an arm waves so the head stays inside x in [-4, 4] at
+        // yaw == 0 as the arm crosses horizontal (head yaw and pitch stay untouched).
+        boolean wavingArm = waveRightArmActive || waveLeftArmActive;
+        float nonWaveHeadRollBlend = wavingArm ? (1.0F - smoothstep(0.0F, 0.20F, gestureWeight)) : 1.0F;
+
         // 6. Gentle non-robotic idle look-around scan when standing still in IDLE/STAY.
         // Feed velocity fade, idleWeight, and (1 - gestureWeight) into the smoother so toggling
         // suppression flags, jumping speed, or starting a gesture never pops the head.
@@ -613,7 +619,7 @@ public final class CompanionProceduralAnimator {
 
             headYawDelta += deg(14.0F) * shapedYaw * scanWeight;
             headPitchDelta += deg(5.5F) * shapedPitch * scanWeight;
-            headRollDelta += deg(2.2F) * shapedYaw * scanWeight;
+            headRollDelta += deg(2.2F) * shapedYaw * scanWeight * nonWaveHeadRollBlend;
         }
 
         // 7. Subtle mood nuance across all 7 canonical moods.
@@ -627,13 +633,13 @@ public final class CompanionProceduralAnimator {
         float leftMoodRollBlend = waveLeftArmActive ? (1.0F - gestureWeight) * waveBelowGate : 1.0F;
         switch (normalizedMood) {
             case AriaCompanionEntity.MOOD_CURIOUS -> {
-                headRollDelta += deg(6.5F);
+                headRollDelta += deg(6.5F) * nonWaveHeadRollBlend;
                 headPitchDelta += deg(-2.5F);
                 bodyPitchDelta += deg(1.5F);
             }
             case AriaCompanionEntity.MOOD_HAPPY -> {
                 headPitchDelta += deg(-3.0F);
-                headRollDelta += deg(3.0F) * Mth.sin(safeAge * 0.11F);
+                headRollDelta += deg(3.0F) * Mth.sin(safeAge * 0.11F) * nonWaveHeadRollBlend;
                 headBobY += -0.05F * (0.5F + 0.5F * Mth.sin(safeAge * 0.11F)) * idleWeight;
                 if (!attacking) {
                     rightArmRollDelta += 0.03F * idleWeight * rightMoodRollBlend;
@@ -642,7 +648,7 @@ public final class CompanionProceduralAnimator {
             }
             case AriaCompanionEntity.MOOD_WORRIED -> {
                 headPitchDelta += deg(5.5F) * alertBlend;
-                headRollDelta += deg(-4.0F);
+                headRollDelta += deg(-4.0F) * nonWaveHeadRollBlend;
                 bodyPitchDelta += deg(3.0F) * alertBlend;
                 if (!attacking) {
                     rightArmPitchDelta += -0.08F * rightArmItemScale * alertBlend * rightMoodPitchBlend;
@@ -694,7 +700,7 @@ public final class CompanionProceduralAnimator {
 
         // 8. Client-thinking gentle listening/head-tilt cue (suppressed in active combat).
         if (input.clientThinking() && !busyInCombat) {
-            headRollDelta += deg(9.5F) + deg(2.0F) * Mth.sin(safeAge * 0.08F);
+            headRollDelta += (deg(9.5F) + deg(2.0F) * Mth.sin(safeAge * 0.08F)) * nonWaveHeadRollBlend;
             headPitchDelta += deg(-2.5F);
         }
 
@@ -830,20 +836,42 @@ public final class CompanionProceduralAnimator {
 
     /**
      * Gates a waving arm's outward yaw by its actual final pitch (after blending damped walk swing)
-     * so backward or low-arc transition frames never rotate the arm inward into the torso/backpack.
+     * and adds smooth head-aware outward clearance when the head is turned or pitched down.
      */
-    static float gateWaveArmYaw(float finalPitchRad, float yawRad) {
-        return sanitizeFinite(yawRad)
-                * smoothstep(WAVE_RAISE_GATE_START_RAD, WAVE_RAISE_GATE_END_RAD, -sanitizeFinite(finalPitchRad));
+    static float gateWaveArmYaw(
+            float finalPitchRad,
+            float yawRad,
+            float sideSign,
+            float headYawRad,
+            float headPitchRad,
+            float gestureWeight) {
+        float lift = -sanitizeFinite(finalPitchRad);
+        float gated = sanitizeFinite(yawRad)
+                * smoothstep(WAVE_RAISE_GATE_START_RAD, WAVE_RAISE_GATE_END_RAD, lift);
+        float extraYaw = computeWaveClearanceYaw(lift, sideSign, headYawRad, headPitchRad, gestureWeight);
+        if (extraYaw <= 0.0F) {
+            return gated;
+        }
+        float outward = sideSign * gated;
+        float headroom = Mth.clamp(1.0F - Math.max(0.0F, outward) / WAVE_CLEARANCE_YAW_CAP_RAD, 0.0F, 1.0F);
+        return sideSign * (outward + extraYaw * headroom);
     }
 
     /**
      * Blends a waving arm's damped resting roll and procedural wave roll using the actual final
-     * pitch so resting-sign abduction applies only below horizontal and raised-sign abduction
-     * applies only once the arm has cleared horizontal (preventing inward clipping in either half).
+     * pitch, adding smooth head-aware outward clearance when the head is turned or pitched down.
+     * Strictly matches the front-facing curve when {@code headYawRad == 0} and
+     * {@code headPitchRad <= 7 deg}.
      */
     static float blendWaveArmRoll(
-            float finalPitchRad, float dampedBaseRollRad, float deltaRollRad, float sideSign) {
+            float finalPitchRad,
+            float dampedBaseRollRad,
+            float deltaRollRad,
+            float sideSign,
+            float headYawRad,
+            float headPitchRad,
+            float gestureWeight,
+            float maxRollRad) {
         float lift = -sanitizeFinite(finalPitchRad);
         float safeBase = sanitizeFinite(dampedBaseRollRad);
         float safeDelta = sanitizeFinite(deltaRollRad);
@@ -851,7 +879,75 @@ public final class CompanionProceduralAnimator {
         float aboveGate = smoothstep(WAVE_RAISE_GATE_START_RAD, WAVE_RAISE_GATE_END_RAD, lift);
         float gatedBase = (sideSign * safeBase > 0.0F) ? safeBase * belowGate : safeBase * aboveGate;
         float gatedDelta = (sideSign * safeDelta > 0.0F) ? safeDelta * belowGate : safeDelta * aboveGate;
-        return gatedBase + gatedDelta;
+        float blended = gatedBase + gatedDelta;
+
+        float extraYaw = computeWaveClearanceYaw(lift, sideSign, headYawRad, headPitchRad, gestureWeight);
+        float extraRoll = computeWaveClearanceRoll(lift, sideSign, headYawRad, headPitchRad, gestureWeight);
+        if (extraYaw <= 0.0F && extraRoll <= 0.0F) {
+            return blended;
+        }
+        // Low-arc resting-sign roll keeps the back-inner shaft corner clear of the torso while yaw
+        // opens and dips the front-inner corner below a steeply pitched chin.
+        float lowRoll = extraYaw * 0.55F * (1.0F - smoothstep(1.00F, 1.25F, lift));
+        float safeCap = Math.max(0.01F, sanitizeFinite(maxRollRad));
+        float raisedOutward = Math.max(0.0F, -sideSign * blended);
+        float headroom = Mth.clamp(1.0F - raisedOutward / safeCap, 0.0F, 1.0F);
+        return blended + sideSign * (lowRoll - extraRoll * headroom);
+    }
+
+    private static float computeWaveClearanceYaw(
+            float lift, float sideSign, float headYawRad, float headPitchRad, float gestureWeight) {
+        float wGate = Mth.clamp(sanitizeFinite(gestureWeight) / 0.04F, 0.0F, 1.0F);
+        if (wGate <= 0.0F) {
+            return 0.0F;
+        }
+        float syDeg = (sideSign * sanitizeFinite(headYawRad)) / Mth.DEG_TO_RAD;
+        float hxDeg = sanitizeFinite(headPitchRad) / Mth.DEG_TO_RAD;
+        float frontTurn = Mth.clamp(syDeg / 12.0F, 0.0F, 1.0F);
+        float backTurn = smoothstep(10.0F, 50.0F, -syDeg);
+        float down = Mth.clamp(hxDeg / 30.0F, 0.0F, 1.0F);
+        float up = Mth.clamp(-hxDeg / 30.0F, 0.0F, 1.0F);
+        float pitchOnly = smoothstep(7.0F, 20.0F, hxDeg) * 0.25F;
+        float frontYaw = frontTurn * (0.48F + 0.30F * down);
+        float backYaw = backTurn * (0.20F + 0.30F * up);
+        float peak = Math.max(pitchOnly, Math.max(frontYaw, backYaw));
+        if (peak <= 0.0F) {
+            return 0.0F;
+        }
+        float yawGate = smoothstep(0.55F, 0.95F, lift);
+        float holdTaper = 1.0F - 0.35F * smoothstep(1.75F, 2.25F, lift);
+        return peak * yawGate * holdTaper * wGate;
+    }
+
+    private static float computeWaveClearanceRoll(
+            float lift, float sideSign, float headYawRad, float headPitchRad, float gestureWeight) {
+        float wGate = Mth.clamp(sanitizeFinite(gestureWeight) / 0.04F, 0.0F, 1.0F);
+        if (wGate <= 0.0F) {
+            return 0.0F;
+        }
+        float syDeg = (sideSign * sanitizeFinite(headYawRad)) / Mth.DEG_TO_RAD;
+        float hxDeg = sanitizeFinite(headPitchRad) / Mth.DEG_TO_RAD;
+        float frontTurn = Mth.clamp(syDeg / 20.0F, 0.0F, 1.0F);
+        float backTurn = smoothstep(10.0F, 50.0F, -syDeg);
+        float down = Mth.clamp(hxDeg / 30.0F, 0.0F, 1.0F);
+        float up = Mth.clamp(-hxDeg / 30.0F, 0.0F, 1.0F);
+        float frontRoll = frontTurn * (0.45F + 0.40F * down) * smoothstep(1.42F, 1.80F, lift);
+        float backRoll = backTurn * (0.62F + 0.32F * up) * smoothstep(Mth.HALF_PI, 1.85F, lift);
+        return Math.max(frontRoll, backRoll) * wGate;
+    }
+
+    /**
+     * Smoothly restrains the non-waving arm's sprint swing to {@code ±25 deg} while the opposite
+     * arm waves and shifts head roll toward it, leaving resting and held-item poses untouched.
+     */
+    static float dampWaveOffArmPitch(float pitchRad, float gestureWeight) {
+        float safePitch = sanitizeFinite(pitchRad);
+        float damp = smoothstep(0.0F, 0.12F, sanitizeFinite(gestureWeight));
+        if (damp <= 0.0F) {
+            return safePitch;
+        }
+        float limit = deg(25.0F);
+        return Mth.lerp(damp, safePitch, Mth.clamp(safePitch, -limit, limit));
     }
 
     public static float sanitizeFinite(float value) {

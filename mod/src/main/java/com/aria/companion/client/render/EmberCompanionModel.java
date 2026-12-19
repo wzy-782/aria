@@ -693,6 +693,13 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
                     safeDelta.leftArmPitchDeltaRad(),
                     safeDelta.leftArmYawDeltaRad(),
                     safeDelta.leftArmRollDeltaRad());
+            if (safeDelta.waveRightArmActive() && !safeDelta.waveLeftArmActive()) {
+                this.leftArm.xRot = CompanionProceduralAnimator.dampWaveOffArmPitch(
+                        this.leftArm.xRot, 1.0F - waveKeep);
+            } else if (safeDelta.waveLeftArmActive() && !safeDelta.waveRightArmActive()) {
+                this.rightArm.xRot = CompanionProceduralAnimator.dampWaveOffArmPitch(
+                        this.rightArm.xRot, 1.0F - waveKeep);
+            }
         }
 
         // Keep rigid hair and backpack parent shells strictly at rest (0, 0, 0) so they never clip
@@ -716,7 +723,7 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
         this.hat.copyFrom(this.head);
     }
 
-    private static void applyArmDelta(
+    private void applyArmDelta(
             ModelPart arm,
             boolean waving,
             float waveKeep,
@@ -724,8 +731,9 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
             float pitchDelta,
             float yawDelta,
             float rollDelta) {
+        float gestureWeight = 1.0F - waveKeep;
         float minX = waving
-                ? -Mth.lerp(1.0F - waveKeep, MAX_ARM_SWING_RAD, MAX_WAVE_ARM_LIFT_RAD)
+                ? -Mth.lerp(gestureWeight, MAX_ARM_SWING_RAD, MAX_WAVE_ARM_LIFT_RAD)
                 : -MAX_ARM_SWING_RAD;
         float baseX = waving ? arm.xRot * waveKeep : arm.xRot;
         float finalX = Mth.clamp(baseX + pitchDelta, minX, MAX_ARM_SWING_RAD);
@@ -734,10 +742,18 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
             float effBaseZ = sideSign > 0.0F
                     ? Math.max(arm.zRot, MIN_ARM_ABDUCTION_RAD)
                     : Math.min(arm.zRot, -MIN_ARM_ABDUCTION_RAD);
-            float gatedYaw = CompanionProceduralAnimator.gateWaveArmYaw(finalX, arm.yRot * waveKeep + yawDelta);
+            float gatedYaw = CompanionProceduralAnimator.gateWaveArmYaw(
+                    finalX, arm.yRot * waveKeep + yawDelta, sideSign, this.head.yRot, this.head.xRot, gestureWeight);
             float gatedRoll = CompanionProceduralAnimator.blendWaveArmRoll(
-                    finalX, effBaseZ * waveKeep, rollDelta, sideSign);
-            arm.yRot = Mth.clamp(gatedYaw, -deg(25.0F), deg(25.0F));
+                    finalX,
+                    effBaseZ * waveKeep,
+                    rollDelta,
+                    sideSign,
+                    this.head.yRot,
+                    this.head.xRot,
+                    gestureWeight,
+                    MAX_ARM_ABDUCTION_RAD);
+            arm.yRot = Mth.clamp(gatedYaw, -deg(50.0F), deg(50.0F));
             arm.zRot = Mth.clamp(gatedRoll, -MAX_ARM_ABDUCTION_RAD, MAX_ARM_ABDUCTION_RAD);
         } else {
             arm.yRot = Mth.clamp(arm.yRot + yawDelta, -deg(25.0F), deg(25.0F));

@@ -29,6 +29,8 @@ import org.junit.jupiter.api.Test;
 class CompanionProceduralAnimatorTest {
 
     private static final float EPS = 1e-4F;
+    /** Allowed wave-vs-NONE excess penetration (model units) for tiny near-socket (y >= 2) / numerical contact. */
+    private static final float MAX_EXCESS_PENETRATION_OVER_BASELINE = 0.05F;
 
     @Test
     void idleBreathingIsSinusoidalAndAttenuatesWhileWalkingOrSprinting() {
@@ -1129,8 +1131,7 @@ class CompanionProceduralAnimatorTest {
                                     }
                                 }
 
-                                // Pure wave head-roll space check (excludes mood-added head roll only for reporting).
-                                boolean checkHeadRot = !AriaCompanionEntity.MOOD_HAPPY.equals(mood);
+                                // Rotated head-space check across all swept moods (including MOOD_HAPPY).
                                 for (Vector3f pt : shaftPts) {
                                     armQ.transform(pt, world).add(arm.x, arm.y, arm.z);
                                     float dHead = signedDistanceToBox(world, headBox);
@@ -1150,14 +1151,21 @@ class CompanionProceduralAnimatorTest {
                                     if (raised) {
                                         minRaisedHead = Math.min(minRaisedHead, dHead);
                                     }
-                                    if (checkHeadRot) {
-                                        local.set(world).sub(model.head.x, model.head.y, model.head.z);
-                                        headQInv.transform(local);
-                                        float dHeadRot = signedDistanceToBox(local, headBox);
-                                        minShaftHeadRot = Math.min(minShaftHeadRot, dHeadRot);
-                                        if (raised) {
-                                            minRaisedHeadRot = Math.min(minRaisedHeadRot, dHeadRot);
+                                    local.set(world).sub(model.head.x, model.head.y, model.head.z);
+                                    headQInv.transform(local);
+                                    float dHeadRot = signedDistanceToBox(local, headBox);
+                                    if (dHeadRot < minShaftHeadRot) {
+                                        minShaftHeadRot = dHeadRot;
+                                        if (dHeadRot < tolerance) {
+                                            worstDetail = modelName + " shaft->headRot d=" + dHeadRot
+                                                    + " right=" + rightSide + " mood=" + mood + " p=" + progress
+                                                    + " amt=" + limbAmt + " pt=" + pt
+                                                    + " xRot=" + arm.xRot + " zRot=" + arm.zRot
+                                                    + " headZ=" + model.head.zRot;
                                         }
+                                    }
+                                    if (raised) {
+                                        minRaisedHeadRot = Math.min(minRaisedHeadRot, dHeadRot);
                                     }
                                     float dBody = signedDistanceToBox(world, bodyBox);
                                     if (dBody < minShaftBody) {
@@ -1193,17 +1201,16 @@ class CompanionProceduralAnimatorTest {
                                                         + " xRot=" + arm.xRot + " yRot=" + arm.yRot + " zRot=" + arm.zRot;
                                             }
                                         }
-                                        if (checkHeadRot) {
-                                            local.set(world).sub(model.head.x, model.head.y, model.head.z);
-                                            headQInv.transform(local);
-                                            float dHeadRot = signedDistanceToBox(local, headBox);
-                                            if (dHeadRot < minRaisedHeadRot) {
-                                                minRaisedHeadRot = dHeadRot;
-                                                if (dHeadRot < tolerance) {
-                                                    worstDetail = modelName + " cap->headRot d=" + dHeadRot
-                                                            + " right=" + rightSide + " mood=" + mood + " p=" + progress
-                                                            + " xRot=" + arm.xRot + " zRot=" + arm.zRot;
-                                                }
+                                        local.set(world).sub(model.head.x, model.head.y, model.head.z);
+                                        headQInv.transform(local);
+                                        float dHeadRot = signedDistanceToBox(local, headBox);
+                                        if (dHeadRot < minRaisedHeadRot) {
+                                            minRaisedHeadRot = dHeadRot;
+                                            if (dHeadRot < tolerance) {
+                                                worstDetail = modelName + " cap->headRot d=" + dHeadRot
+                                                        + " right=" + rightSide + " mood=" + mood + " p=" + progress
+                                                        + " xRot=" + arm.xRot + " zRot=" + arm.zRot
+                                                        + " headZ=" + model.head.zRot;
                                             }
                                         }
                                     }
@@ -1226,14 +1233,27 @@ class CompanionProceduralAnimatorTest {
                                     if (raised) {
                                         minRaisedHead = Math.min(minRaisedHead, signedDistanceToBox(local, fullArmBox));
                                     }
-                                    if (checkHeadRot) {
-                                        headQ.transform(hp, world).add(model.head.x, model.head.y, model.head.z);
-                                        local.set(world).sub(arm.x, arm.y, arm.z);
-                                        armQInv.transform(local);
-                                        minShaftHeadRot = Math.min(minShaftHeadRot, signedDistanceToBox(local, shaftBox));
-                                        if (raised) {
-                                            minRaisedHeadRot = Math.min(
-                                                    minRaisedHeadRot, signedDistanceToBox(local, fullArmBox));
+                                    headQ.transform(hp, world).add(model.head.x, model.head.y, model.head.z);
+                                    local.set(world).sub(arm.x, arm.y, arm.z);
+                                    armQInv.transform(local);
+                                    float revShaftRot = signedDistanceToBox(local, shaftBox);
+                                    if (revShaftRot < minShaftHeadRot) {
+                                        minShaftHeadRot = revShaftRot;
+                                        if (revShaftRot < tolerance) {
+                                            worstDetail = modelName + " headRot->shaft d=" + revShaftRot
+                                                    + " right=" + rightSide + " mood=" + mood + " p=" + progress
+                                                    + " amt=" + limbAmt + " headZ=" + model.head.zRot;
+                                        }
+                                    }
+                                    if (raised) {
+                                        float revFullRot = signedDistanceToBox(local, fullArmBox);
+                                        if (revFullRot < minRaisedHeadRot) {
+                                            minRaisedHeadRot = revFullRot;
+                                            if (revFullRot < tolerance) {
+                                                worstDetail = modelName + " headRot->arm d=" + revFullRot
+                                                        + " right=" + rightSide + " mood=" + mood + " p=" + progress
+                                                        + " amt=" + limbAmt + " headZ=" + model.head.zRot;
+                                            }
                                         }
                                     }
                                 }
@@ -1290,6 +1310,403 @@ class CompanionProceduralAnimatorTest {
             }
         }
         assertTrue(failures.isEmpty(), String.join("; ", failures));
+    }
+
+    @Test
+    void waveGestureTurnedHeadClearsRotatedHeadAcrossMoodsAndMotion() {
+        AriaHumanoidCompanionModel aria =
+                new AriaHumanoidCompanionModel(AriaHumanoidCompanionModel.createSlimBodyLayer().bakeRoot());
+        EmberCompanionModel ember = new EmberCompanionModel(EmberCompanionModel.createBodyLayer().bakeRoot());
+        Box3 headBox = new Box3("head_base", -4.0F, -8.0F, -4.0F, 4.0F, 0.0F, 4.0F);
+        // Inner arm surfaces (x = +1 right, x = -1 left), y = 2..10, z = -2..2 in 0.5-unit steps (excludes y < 2).
+        List<Vector3f> rightInner = sampleBoxGrid(new Box3("r_in", 1.0F, 2.0F, -2.0F, 1.0F, 10.0F, 2.0F), 1, 17, 9);
+        List<Vector3f> leftInner = sampleBoxGrid(new Box3("l_in", -1.0F, 2.0F, -2.0F, -1.0F, 10.0F, 2.0F), 1, 17, 9);
+        Vector3f[] rightCorners = {
+            new Vector3f(1.0F, 2.0F, -2.0F), new Vector3f(1.0F, 2.0F, 2.0F),
+            new Vector3f(1.0F, 10.0F, -2.0F), new Vector3f(1.0F, 10.0F, 2.0F)
+        };
+        Vector3f[] leftCorners = {
+            new Vector3f(-1.0F, 2.0F, -2.0F), new Vector3f(-1.0F, 2.0F, 2.0F),
+            new Vector3f(-1.0F, 10.0F, -2.0F), new Vector3f(-1.0F, 10.0F, 2.0F)
+        };
+
+        float[] yaws = {-45.0F, -30.0F, -15.0F, 0.0F, 15.0F, 30.0F, 45.0F};
+        float[] pitches = {-20.0F, 0.0F, 15.0F, 25.0F};
+        float[] walkPhases = {0.0F, (float) (Math.PI / (2.0D * 0.6662D)), (float) (Math.PI / 0.6662D)};
+        String[] allMoods = {
+            AriaCompanionEntity.MOOD_CALM,
+            AriaCompanionEntity.MOOD_CURIOUS,
+            AriaCompanionEntity.MOOD_HAPPY,
+            AriaCompanionEntity.MOOD_WORRIED,
+            AriaCompanionEntity.MOOD_ALERT,
+            AriaCompanionEntity.MOOD_SURPRISED,
+            AriaCompanionEntity.MOOD_FOCUSED
+        };
+        boolean[][] handCombos = {{false, false}, {true, false}, {false, true}};
+        List<String> failures = new ArrayList<>();
+
+        for (boolean isEmber : new boolean[] {false, true}) {
+            String name = isEmber ? "Ember" : "Aria";
+            HumanoidModel<AriaCompanionEntity> model = isEmber ? ember : aria;
+
+            // 1 & 2. Lead's exact minimal 0.1-tick cases (221 samples, age 100.0..122.0, UUID(0, 1200), IDLE, CALM).
+            TurnedWaveResult minRight = measureTurnedWave(
+                    model, isEmber, 30.0F, 0.0F, 0.0F, 0.0F, AriaCompanionEntity.MOOD_CALM,
+                    false, false, 220, 0.1F, headBox, rightInner, rightCorners, leftInner, leftCorners);
+            reportTurnedCase(name, "min_yaw+30_bothFree", minRight, true, failures);
+
+            TurnedWaveResult minLeftMirror = measureTurnedWave(
+                    model, isEmber, -30.0F, 0.0F, 0.0F, 0.0F, AriaCompanionEntity.MOOD_CALM,
+                    true, false, 220, 0.1F, headBox, rightInner, rightCorners, leftInner, leftCorners);
+            reportTurnedCase(name, "min_yaw-30_leftOnly", minLeftMirror, false, failures);
+
+            TurnedWaveResult minRightOnly = measureTurnedWave(
+                    model, isEmber, 30.0F, 0.0F, 0.0F, 0.0F, AriaCompanionEntity.MOOD_CALM,
+                    false, true, 220, 0.1F, headBox, rightInner, rightCorners, leftInner, leftCorners);
+            reportTurnedCase(name, "min_yaw+30_rightOnly", minRightOnly, false, failures);
+
+            // Explicit walking +30 yaw / +15 pitch check at 0.1-tick resolution (both-free and right-only).
+            for (boolean offHeld : new boolean[] {false, true}) {
+                TurnedWaveResult worstWalk = null;
+                for (float phase : walkPhases) {
+                    TurnedWaveResult r = measureTurnedWave(
+                            model, isEmber, 30.0F, 15.0F, 1.0F, phase, AriaCompanionEntity.MOOD_CALM,
+                            false, offHeld, 220, 0.1F, headBox, rightInner, rightCorners, leftInner, leftCorners);
+                    if (worstWalk == null || r.maxExcess() > worstWalk.maxExcess()) {
+                        worstWalk = r;
+                    }
+                }
+                reportTurnedCase(name, offHeld ? "walk_+30/+15_rightOnly" : "walk_+30/+15_bothFree",
+                        worstWalk, false, failures);
+            }
+
+            // 3. Focused realistic matrix (step 0.5 tick across 100..122, all 7 moods, 3 hand combos).
+            int total = 0;
+            int exceeding = 0;
+            int waving = 0;
+            int fallbackNod = 0;
+            int deadZero = 0;
+            int missingRequiredWave = 0;
+            int headFrozen = 0;
+            float worstExcess = 0.0F;
+            float worstWave = 0.0F;
+            float worstBase = 0.0F;
+            String worstDesc = "none";
+            float[] worstByMood = new float[allMoods.length];
+            float[] worstByHands = new float[handCombos.length];
+
+            for (int mi = 0; mi < allMoods.length; mi++) {
+                String mood = allMoods[mi];
+                for (int hi = 0; hi < handCombos.length; hi++) {
+                    boolean mainHeld = handCombos[hi][0];
+                    boolean offHeld = handCombos[hi][1];
+                    for (float yaw : yaws) {
+                        for (float pitch : pitches) {
+                            for (int motion = 0; motion <= walkPhases.length; motion++) {
+                                float limbAmt = motion == 0 ? 0.0F : 1.0F;
+                                float phase = motion == 0 ? 0.0F : walkPhases[motion - 1];
+                                TurnedWaveResult r = measureTurnedWave(
+                                        model, isEmber, yaw, pitch, limbAmt, phase, mood,
+                                        mainHeld, offHeld, 44, 0.5F,
+                                        headBox, rightInner, rightCorners, leftInner, leftCorners);
+                                total++;
+                                float ex = r.maxExcess();
+                                worstBase = Math.max(worstBase, r.maxBase());
+                                worstWave = Math.max(worstWave, r.maxWave());
+                                worstByMood[mi] = Math.max(worstByMood[mi], ex);
+                                worstByHands[hi] = Math.max(worstByHands[hi], ex);
+                                if (ex > worstExcess) {
+                                    worstExcess = ex;
+                                    worstDesc = String.format(
+                                            java.util.Locale.ROOT,
+                                            "yaw=%.0f pitch=%.0f amt=%.1f ph=%d mood=%s hands=(%s,%s) "
+                                                    + "waveR=%.4f@%.1f(base=%.4f) waveL=%.4f@%.1f(base=%.4f) act=%s",
+                                            yaw, pitch, limbAmt, motion, mood, mainHeld, offHeld,
+                                            r.waveRightPen, r.waveRightTick, r.baseRightPen,
+                                            r.waveLeftPen, r.waveLeftTick, r.baseLeftPen, r.actionTag());
+                                }
+                                if (ex > MAX_EXCESS_PENETRATION_OVER_BASELINE) {
+                                    exceeding++;
+                                }
+                                if (r.waved()) {
+                                    waving++;
+                                } else if (r.holdNodPitchDeg >= 3.0F) {
+                                    fallbackNod++;
+                                } else {
+                                    deadZero++;
+                                }
+                                boolean safeWaveExpected = (yaw == 0.0F && pitch == 0.0F)
+                                        || (pitch == 0.0F && !mainHeld && !offHeld)
+                                        || (pitch == 0.0F && yaw < 0.0F && !mainHeld && offHeld)
+                                        || (pitch == 0.0F && yaw > 0.0F && mainHeld && !offHeld);
+                                if (safeWaveExpected && !r.waved()) {
+                                    missingRequiredWave++;
+                                }
+                                if (!r.headTracksTarget) {
+                                    headFrozen++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            StringBuilder moodSummary = new StringBuilder();
+            for (int mi = 0; mi < allMoods.length; mi++) {
+                if (mi > 0) {
+                    moodSummary.append(' ');
+                }
+                moodSummary.append(String.format(java.util.Locale.ROOT, "%s=%.3f", allMoods[mi], worstByMood[mi]));
+            }
+            System.out.printf(
+                    java.util.Locale.ROOT,
+                    "[WAVE_TURNED] %s matrix total=%d exceeding=%d (tol=%.2f) worstWave=%.4f worstBase=%.4f "
+                            + "worstExcess=%.4f waving=%d nod=%d dead=%d missingSafeWave=%d headFrozen=%d "
+                            + "hands=[FF:%.3f TF:%.3f FT:%.3f] moods=[%s] worst={%s}%n",
+                    name, total, exceeding, MAX_EXCESS_PENETRATION_OVER_BASELINE,
+                    worstWave, worstBase, worstExcess, waving, fallbackNod, deadZero, missingRequiredWave, headFrozen,
+                    worstByHands[0], worstByHands[1], worstByHands[2], moodSummary, worstDesc);
+
+            if (exceeding > 0) {
+                failures.add(String.format(java.util.Locale.ROOT,
+                        "%s matrix %d/%d exceeded tol %.2f (worstExcess=%.4f: %s)",
+                        name, exceeding, total, MAX_EXCESS_PENETRATION_OVER_BASELINE, worstExcess, worstDesc));
+            }
+            if (deadZero > 0) {
+                failures.add(name + " matrix had " + deadZero + " dead-zero wave fallbacks (neither wave nor >=3 deg nod)");
+            }
+            if (missingRequiredWave > 0) {
+                failures.add(name + " matrix suppressed wave on " + missingRequiredWave + " front-facing/safe-angle cases");
+            }
+            if (headFrozen > 0) {
+                failures.add(name + " matrix had " + headFrozen + " cases where head failed to track target yaw/pitch");
+            }
+        }
+
+        assertTrue(failures.isEmpty(), String.join("; ", failures));
+    }
+
+    private record TurnedWaveResult(
+            float waveRightPen, float waveRightTick, float baseRightPen,
+            float waveLeftPen, float waveLeftTick, float baseLeftPen,
+            boolean wavedRight, boolean wavedLeft,
+            float holdHeadYawDeg, float holdHeadPitchDeg, float holdNodPitchDeg,
+            boolean headTracksTarget) {
+
+        float maxExcess() {
+            return Math.max(waveRightPen - baseRightPen, waveLeftPen - baseLeftPen);
+        }
+
+        float maxWave() {
+            return Math.max(waveRightPen, waveLeftPen);
+        }
+
+        float maxBase() {
+            return Math.max(baseRightPen, baseLeftPen);
+        }
+
+        boolean waved() {
+            return wavedRight || wavedLeft;
+        }
+
+        String actionTag() {
+            if (wavedRight && wavedLeft) {
+                return "RL";
+            }
+            if (wavedRight) {
+                return "R";
+            }
+            if (wavedLeft) {
+                return "L";
+            }
+            return holdNodPitchDeg >= 3.0F ? "NOD" : "NONE";
+        }
+    }
+
+    private static void reportTurnedCase(
+            String modelName, String label, TurnedWaveResult r, boolean requireWave, List<String> failures) {
+        System.out.printf(
+                java.util.Locale.ROOT,
+                "[WAVE_TURNED] %s %s act=%s waveR=%.4f@%.1f (baseR=%.4f) waveL=%.4f@%.1f (baseL=%.4f) "
+                        + "excess=%.4f holdYaw=%.1f holdPitch=%.1f nodDelta=%.1f headOk=%s%n",
+                modelName, label, r.actionTag(),
+                r.waveRightPen, r.waveRightTick, r.baseRightPen,
+                r.waveLeftPen, r.waveLeftTick, r.baseLeftPen,
+                r.maxExcess(), r.holdHeadYawDeg, r.holdHeadPitchDeg, r.holdNodPitchDeg, r.headTracksTarget);
+        if (r.maxExcess() > MAX_EXCESS_PENETRATION_OVER_BASELINE) {
+            failures.add(String.format(java.util.Locale.ROOT,
+                    "%s %s excess=%.4f > %.2f (waveR=%.4f@%.1f/base=%.4f, waveL=%.4f@%.1f/base=%.4f)",
+                    modelName, label, r.maxExcess(), MAX_EXCESS_PENETRATION_OVER_BASELINE,
+                    r.waveRightPen, r.waveRightTick, r.baseRightPen,
+                    r.waveLeftPen, r.waveLeftTick, r.baseLeftPen));
+        }
+        if (requireWave && !r.waved()) {
+            failures.add(modelName + " " + label + " expected an active waving arm, got " + r.actionTag());
+        } else if (!r.waved() && r.holdNodPitchDeg < 3.0F) {
+            failures.add(modelName + " " + label + " neither waved nor produced a visible nod (nodDelta="
+                    + r.holdNodPitchDeg + " deg)");
+        }
+        if (!r.headTracksTarget) {
+            failures.add(modelName + " " + label + " head did not track target (holdYaw=" + r.holdHeadYawDeg
+                    + ", holdPitch=" + r.holdHeadPitchDeg + ")");
+        }
+    }
+
+    private static TurnedWaveResult measureTurnedWave(
+            HumanoidModel<AriaCompanionEntity> model,
+            boolean isEmber,
+            float yawDeg,
+            float pitchDeg,
+            float limbAmt,
+            float limbSwing,
+            String mood,
+            boolean mainHeld,
+            boolean offHeld,
+            int steps,
+            float stepTicks,
+            Box3 headBox,
+            List<Vector3f> rightInner,
+            Vector3f[] rightCorners,
+            List<Vector3f> leftInner,
+            Vector3f[] leftCorners) {
+        UUID uuid = new UUID(0L, 1200L);
+        AriaCompanionMode mode = limbAmt > 0.0F ? AriaCompanionMode.FOLLOW : AriaCompanionMode.IDLE;
+        float speed = limbAmt > 0.0F ? limbAmt * 0.25F : 0.0F;
+        CompanionClientPoseState.EntityPoseMemory waveMem = new CompanionClientPoseState.EntityPoseMemory(uuid);
+        CompanionClientPoseState.EntityPoseMemory baseMem = new CompanionClientPoseState.EntityPoseMemory(uuid);
+
+        float waveR = 0.0F, waveRTick = 0.0F, baseR = 0.0F;
+        float waveL = 0.0F, waveLTick = 0.0F, baseL = 0.0F;
+        boolean sawR = false, sawL = false;
+        float holdYawDeg = 0.0F, holdPitchDeg = 0.0F, holdNodDeg = 0.0F;
+        boolean headOk = true;
+        int holdSampleStep = Math.round(16.0F / stepTicks); // elapsed 16.0 in hold [3.96, 16.72], idle scan decayed
+
+        Quaternionf headQInv = new Quaternionf();
+        Quaternionf armQ = new Quaternionf();
+        Vector3f relT = new Vector3f();
+        Vector3f tmp = new Vector3f();
+
+        for (int i = 0; i <= steps; i++) {
+            float elapsed = i * stepTicks;
+            float age = 100.0F + elapsed;
+
+            CompanionProceduralAnimator.AnimationInput waveIn = CompanionProceduralAnimator.AnimationInput.builder()
+                    .entityUuid(uuid).ageInTicks(age).limbSwing(limbSwing).limbSwingAmount(limbAmt)
+                    .horizontalSpeed(speed).targetHeadYawDeg(yawDeg).targetHeadPitchDeg(pitchDeg)
+                    .mode(mode).moodId(mood).dialogueFocused(false).busyInCombat(false)
+                    .hasMainHandItem(mainHeld).hasOffhandItem(offHeld)
+                    .gesture(AriaCompanionEntity.GESTURE_WAVE, 1, 22)
+                    .build();
+            CompanionProceduralAnimator.PoseDelta wd = applyPoseToModel(model, isEmber, waveIn, waveMem);
+            headQInv.rotationZYX(model.head.zRot, model.head.yRot, model.head.xRot).conjugate();
+            float wr = maxSurfacePenetration(model.rightArm, model.head, headQInv, armQ, relT, tmp, headBox, rightInner, rightCorners);
+            float wl = maxSurfacePenetration(model.leftArm, model.head, headQInv, armQ, relT, tmp, headBox, leftInner, leftCorners);
+            if (wr > waveR) {
+                waveR = wr;
+                waveRTick = elapsed;
+            }
+            if (wl > waveL) {
+                waveL = wl;
+                waveLTick = elapsed;
+            }
+            if (wd.gestureWeight() >= 0.999F) {
+                sawR |= wd.waveRightArmActive();
+                sawL |= wd.waveLeftArmActive();
+            }
+            if (i == holdSampleStep) {
+                holdYawDeg = model.head.yRot * Mth.RAD_TO_DEG;
+                holdPitchDeg = model.head.xRot * Mth.RAD_TO_DEG;
+                float smoothYawDeg = wd.smoothedHeadYawRad() * Mth.RAD_TO_DEG;
+                float smoothPitchDeg = wd.smoothedHeadPitchRad() * Mth.RAD_TO_DEG;
+                headOk = Math.abs(smoothYawDeg - yawDeg) <= 1.0F
+                        && Math.abs(smoothPitchDeg - pitchDeg) <= 1.0F
+                        && Math.abs(holdYawDeg - yawDeg) <= 5.0F
+                        && Math.abs(holdPitchDeg - pitchDeg) <= 14.0F;
+                if (!wd.isWavingArm()) {
+                    CompanionProceduralAnimator.PoseDelta noScan = CompanionProceduralAnimator.evaluate(
+                            CompanionProceduralAnimator.AnimationInput.builder()
+                                    .entityUuid(uuid).ageInTicks(age).limbSwing(limbSwing).limbSwingAmount(limbAmt)
+                                    .horizontalSpeed(speed).mode(mode).moodId(mood).dialogueFocused(true)
+                                    .build(),
+                            null);
+                    holdNodDeg = (wd.headPitchDeltaRad() - noScan.headPitchDeltaRad()) * Mth.RAD_TO_DEG;
+                }
+            }
+
+            CompanionProceduralAnimator.AnimationInput baseIn = CompanionProceduralAnimator.AnimationInput.builder()
+                    .entityUuid(uuid).ageInTicks(age).limbSwing(limbSwing).limbSwingAmount(limbAmt)
+                    .horizontalSpeed(speed).targetHeadYawDeg(yawDeg).targetHeadPitchDeg(pitchDeg)
+                    .mode(mode).moodId(mood).dialogueFocused(false).busyInCombat(false)
+                    .hasMainHandItem(mainHeld).hasOffhandItem(offHeld)
+                    .gesture(AriaCompanionEntity.GESTURE_NONE, 0, 0)
+                    .build();
+            applyPoseToModel(model, isEmber, baseIn, baseMem);
+            headQInv.rotationZYX(model.head.zRot, model.head.yRot, model.head.xRot).conjugate();
+            baseR = Math.max(baseR, maxSurfacePenetration(
+                    model.rightArm, model.head, headQInv, armQ, relT, tmp, headBox, rightInner, rightCorners));
+            baseL = Math.max(baseL, maxSurfacePenetration(
+                    model.leftArm, model.head, headQInv, armQ, relT, tmp, headBox, leftInner, leftCorners));
+        }
+
+        return new TurnedWaveResult(
+                waveR, waveRTick, baseR, waveL, waveLTick, baseL,
+                sawR, sawL, holdYawDeg, holdPitchDeg, holdNodDeg, headOk);
+    }
+
+    private static CompanionProceduralAnimator.PoseDelta applyPoseToModel(
+            HumanoidModel<AriaCompanionEntity> model,
+            boolean isEmber,
+            CompanionProceduralAnimator.AnimationInput input,
+            CompanionClientPoseState.EntityPoseMemory mem) {
+        return isEmber
+                ? ((EmberCompanionModel) model).applyProceduralPose(input, mem)
+                : ((AriaHumanoidCompanionModel) model).applyProceduralPose(input, mem);
+    }
+
+    private static float maxSurfacePenetration(
+            ModelPart arm,
+            ModelPart head,
+            Quaternionf headQInv,
+            Quaternionf relQ,
+            Vector3f relT,
+            Vector3f tmp,
+            Box3 headBox,
+            List<Vector3f> points,
+            Vector3f[] corners) {
+        relQ.rotationZYX(arm.zRot, arm.yRot, arm.xRot);
+        headQInv.mul(relQ, relQ);
+        relT.set(arm.x - head.x, arm.y - head.y, arm.z - head.z);
+        headQInv.transform(relT);
+
+        // Exact convex separating-plane reject on the 4 corners of the flat inner-surface rectangle.
+        float minX = Float.POSITIVE_INFINITY, maxX = Float.NEGATIVE_INFINITY;
+        float minY = Float.POSITIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
+        float minZ = Float.POSITIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+        for (Vector3f c : corners) {
+            relQ.transform(c, tmp).add(relT);
+            minX = Math.min(minX, tmp.x);
+            maxX = Math.max(maxX, tmp.x);
+            minY = Math.min(minY, tmp.y);
+            maxY = Math.max(maxY, tmp.y);
+            minZ = Math.min(minZ, tmp.z);
+            maxZ = Math.max(maxZ, tmp.z);
+        }
+        if (maxX <= headBox.minX || minX >= headBox.maxX
+                || maxY <= headBox.minY || minY >= headBox.maxY
+                || maxZ <= headBox.minZ || minZ >= headBox.maxZ) {
+            return 0.0F;
+        }
+
+        float maxPen = 0.0F;
+        for (Vector3f pt : points) {
+            relQ.transform(pt, tmp).add(relT);
+            float d = signedDistanceToBox(tmp, headBox);
+            if (d < -maxPen) {
+                maxPen = -d;
+            }
+        }
+        return maxPen;
     }
 
     @Test
