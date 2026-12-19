@@ -469,10 +469,14 @@ public final class W3CombatInteractionGameTests {
         TestHarness h = new TestHarness(helper, "AriaW3C03", true);
         List<String> failures = new ArrayList<>();
         AtomicBoolean finished = new AtomicBoolean();
+        AtomicInteger stage = new AtomicInteger();
         AtomicInteger tickBeforeDiscard = new AtomicInteger(-1);
         AtomicInteger nonceBeforeDiscard = new AtomicInteger();
+        List<Entity> stageMobs = new ArrayList<>();
         ResourceLocation combatDoneLoc =
                 AriaSounds.soundLocation(PlanningCompanionId.ARIA, CompanionVoiceCue.COMBAT_DONE);
+        ResourceLocation confirmLoc =
+                AriaSounds.soundLocation(PlanningCompanionId.ARIA, CompanionVoiceCue.CONFIRM);
 
         positionPlayer(h.owner, h.base.getX() + 0.5D, h.base.getY() + 1.0D, h.base.getZ() + 0.5D);
         AriaCompanionEntity companion;
@@ -614,6 +618,7 @@ public final class W3CombatInteractionGameTests {
                 nonceBeforeDiscard.set(companion.getGestureTriggerNonce());
                 tickBeforeDiscard.set(companion.tickCount);
                 pairF[1].discard();
+                stageMobs.add(pairF[0]);
                 recordCheck(failures, !companion.isBusyInCombat(),
                         "subF: server busy must be false immediately after z2.discard()");
                 recordCheck(failures, h.isSyncedBusy(companion),
@@ -625,30 +630,130 @@ public final class W3CombatInteractionGameTests {
             }
         });
 
-        for (int delay = 3; delay <= 6; delay++) {
+        for (int delay = 3; delay <= 20; delay++) {
             final int currentDelay = delay;
             helper.runAfterDelay(currentDelay, () -> {
                 if (finished.get()) {
                     return;
                 }
                 try {
-                    if (companion.tickCount <= tickBeforeDiscard.get() && currentDelay < 6) {
-                        return;
+                    int currentStage = stage.get();
+                    if (currentStage == 0) {
+                        if (companion.tickCount <= tickBeforeDiscard.get() && currentDelay < 6) {
+                            return;
+                        }
+                        recordCheck(failures, companion.tickCount > tickBeforeDiscard.get(),
+                                "subF: companion did not tick after discard");
+                        recordCheck(failures, !companion.isBusyInCombat(), "subF +1t: server busy must be false");
+                        recordCheck(failures, !h.isSyncedBusy(companion), "subF +1t: synced busy must be false");
+                        recordCheck(failures, AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                                "subF +1t: expected MOOD_CALM, got " + companion.getActiveMoodId());
+                        recordCheck(failures, companion.getGestureTriggerNonce() == nonceBeforeDiscard.get(),
+                                "subF +1t: unexpected victory gesture");
+                        recordCheck(failures, !h.heardSounds.contains(combatDoneLoc),
+                                "subF +1t: unexpected COMBAT_DONE");
+                        discardAndClear(stageMobs);
+
+                        // G-K. Pre-clear mode cancellation, solo defeats, and pending aggro-loss matrix.
+                        runPreClearAndAggroLossChecks(failures, h, companion, combatDoneLoc, confirmLoc);
+
+                        // L. Tick reconciliation of z2.setTarget(null) (no z3, z2 kept alive & nearby).
+                        Zombie[] pairL = enterGap(h, companion, AriaCompanionMode.FOLLOW, h.owner, 3.5D, 2.5D);
+                        recordCheck(failures, companion.isBusyInCombat() && h.isSyncedBusy(companion),
+                                "subL gap: expected server & synced busy=true");
+                        nonceBeforeDiscard.set(companion.getGestureTriggerNonce());
+                        tickBeforeDiscard.set(companion.tickCount);
+                        pairL[1].setTarget(null);
+                        recordCheck(failures, pairL[1].isAlive() && !companion.isBusyInCombat()
+                                        && h.isSyncedBusy(companion),
+                                "subL: expected live z2, server=false, synced=true before tick");
+                        stageMobs.add(pairL[0]);
+                        stageMobs.add(pairL[1]);
+                        stage.set(1);
+                    } else if (currentStage == 1) {
+                        if (companion.tickCount <= tickBeforeDiscard.get() && currentDelay < 20) {
+                            return;
+                        }
+                        recordCheck(failures, companion.tickCount > tickBeforeDiscard.get(),
+                                "subL: companion did not tick after aggro loss");
+                        recordCheck(failures, stageMobs.get(1).isAlive(), "subL +1t: z2 must stay alive");
+                        recordCheck(failures, !companion.isBusyInCombat(), "subL +1t: server busy must be false");
+                        recordCheck(failures, !h.isSyncedBusy(companion), "subL +1t: synced busy must be false");
+                        recordCheck(failures, AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                                "subL +1t: expected MOOD_CALM, got " + companion.getActiveMoodId());
+                        recordCheck(failures, companion.getGestureTriggerNonce() == nonceBeforeDiscard.get(),
+                                "subL +1t: unexpected gesture");
+                        recordCheck(failures, !h.heardSounds.contains(combatDoneLoc),
+                                "subL +1t: unexpected COMBAT_DONE");
+                        discardAndClear(stageMobs);
+                        companion.setCompanionMode(AriaCompanionMode.STAY);
+
+                        // M. Active combat is NOT weakened when the active target has no target or recent hit.
+                        companion.setCompanionMode(AriaCompanionMode.FOLLOW);
+                        companion.setMoodState(AriaCompanionEntity.MOOD_CALM);
+                        Zombie zActive = h.spawnStationaryZombie(
+                                h.base.getX() + 3.5D, h.base.getY() + 1.0D, h.base.getZ() + 0.5D);
+                        companion.setTarget(zActive);
+                        recordCheck(failures, zActive.getTarget() == null && companion.getTarget() == zActive
+                                        && companion.isBusyInCombat() && h.isSyncedBusy(companion),
+                                "subM: active unaggroed zombie must stay busy");
+                        stageMobs.add(zActive);
+                        tickBeforeDiscard.set(companion.tickCount);
+                        stage.set(2);
+                    } else if (currentStage == 2) {
+                        if (companion.tickCount <= tickBeforeDiscard.get() && currentDelay < 20) {
+                            return;
+                        }
+                        recordCheck(failures, companion.tickCount > tickBeforeDiscard.get(),
+                                "subM: companion did not tick");
+                        recordCheck(failures, companion.getTarget() == stageMobs.get(0),
+                                "subM +1t: active target must remain zActive");
+                        recordCheck(failures, companion.isBusyInCombat() && h.isSyncedBusy(companion),
+                                "subM +1t: active unaggroed zombie must stay busy");
+                        companion.setTarget(null);
+                        discardAndClear(stageMobs);
+
+                        // N. Natural-tick solo final defeat (AriaCompanionEntity.tick clears dead target under NoAI).
+                        Zombie[] soloN = killFirstBeforeClear(
+                                h, companion, AriaCompanionMode.FOLLOW, h.owner, 0.0D, 0.0D,
+                                AriaCompanionEntity.MOOD_CALM, null, false);
+                        recordCheck(failures, companion.getTarget() == soloN[0] && !soloN[0].isAlive(),
+                                "subN: expected dead solo z1 still targeted");
+                        stageMobs.add(soloN[0]);
+                        nonceBeforeDiscard.set(companion.getGestureTriggerNonce());
+                        tickBeforeDiscard.set(companion.tickCount);
+                        stage.set(3);
+                    } else {
+                        if (companion.tickCount <= tickBeforeDiscard.get() && currentDelay < 20) {
+                            return;
+                        }
+                        recordCheck(failures, companion.tickCount > tickBeforeDiscard.get(),
+                                "subN: companion did not tick");
+                        recordCheck(failures, companion.getTarget() == null, "subN +1t: target must clear");
+                        recordCheck(failures, companion.getGestureTriggerNonce() == nonceBeforeDiscard.get() + 1,
+                                "subN +1t: expected nonce +1");
+                        recordCheck(failures, AriaCompanionEntity.GESTURE_NOD.equals(companion.getActiveGestureId())
+                                        && companion.getGestureDurationTicks() == 18,
+                                "subN +1t: expected 18-tick GESTURE_NOD, got " + companion.getActiveGestureId()
+                                        + "/" + companion.getGestureDurationTicks());
+                        recordCheck(failures, h.heardSounds.contains(combatDoneLoc),
+                                "subN +1t: expected COMBAT_DONE");
+                        recordCheck(failures, AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                                "subN +1t: expected MOOD_CALM, got " + companion.getActiveMoodId());
+                        recordCheck(failures, !companion.isBusyInCombat() && !h.isSyncedBusy(companion),
+                                "subN +1t: expected busy=false");
+                        discardAndClear(stageMobs);
+                        finishTest(helper, h, finished, failures, "w3c03");
                     }
-                    recordCheck(failures, companion.tickCount > tickBeforeDiscard.get(),
-                            "subF: companion did not tick after discard");
-                    recordCheck(failures, !companion.isBusyInCombat(), "subF +1t: server busy must be false");
-                    recordCheck(failures, !h.isSyncedBusy(companion), "subF +1t: synced busy must be false");
-                    recordCheck(failures, AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
-                            "subF +1t: expected MOOD_CALM, got " + companion.getActiveMoodId());
-                    recordCheck(failures, companion.getGestureTriggerNonce() == nonceBeforeDiscard.get(),
-                            "subF +1t: unexpected victory gesture");
-                    recordCheck(failures, !h.heardSounds.contains(combatDoneLoc), "subF +1t: unexpected COMBAT_DONE");
-                    finishTest(helper, h, finished, failures, "w3c03");
-                } catch (RuntimeException ex) {
+
+                    if (currentDelay == 20 && !finished.get()) {
+                        recordCheck(failures, false, "w3c03 did not finish all stages (stage=" + stage.get() + ")");
+                        finishTest(helper, h, finished, failures, "w3c03");
+                    }
+                } catch (CommandSyntaxException | RuntimeException ex) {
                     finished.set(true);
                     h.cleanup();
-                    throw ex;
+                    throw ex instanceof RuntimeException re ? re : new RuntimeException(ex);
                 }
             });
         }
@@ -665,6 +770,7 @@ public final class W3CombatInteractionGameTests {
         AtomicInteger maxElapsed = new AtomicInteger();
         Set<Integer> seenElapsed = new LinkedHashSet<>();
         List<Zombie> z2Holder = new ArrayList<>();
+        List<Entity> phase1Mobs = new ArrayList<>();
 
         ResourceLocation combatStartLoc =
                 AriaSounds.soundLocation(PlanningCompanionId.ARIA, CompanionVoiceCue.COMBAT_START);
@@ -697,6 +803,7 @@ public final class W3CombatInteractionGameTests {
                 z2.setTarget(h.owner);
                 z3.setTarget(h.owner);
                 z2Holder.add(z2);
+                phase1Mobs.addAll(List.of(z1, z2, z3));
 
                 companion.setTarget(z1);
                 companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
@@ -770,6 +877,120 @@ public final class W3CombatInteractionGameTests {
                                 "expected to observe ticks 4, 5, 9, 10, saw " + seenElapsed);
                         recordCheck(failures, maxElapsed.get() >= 12,
                                 "expected maxElapsed >= 12, got " + maxElapsed.get());
+                        discardAndClear(phase1Mobs);
+                    }
+                } catch (RuntimeException ex) {
+                    finished.set(true);
+                    h.cleanup();
+                    throw ex;
+                }
+            });
+        }
+
+        // Phase 2: z2 loses aggro (setTarget(null), stays alive) instead of being discarded; replaced by z3.
+        AtomicBoolean p2Cleared = new AtomicBoolean();
+        AtomicInteger p2StartTick = new AtomicInteger(-1);
+        AtomicInteger p2Nonce = new AtomicInteger();
+        AtomicInteger p2Max = new AtomicInteger();
+        Set<Integer> p2Seen = new LinkedHashSet<>();
+        List<Zombie> p2Mobs = new ArrayList<>();
+
+        helper.runAfterDelay(18, () -> {
+            if (finished.get()) {
+                return;
+            }
+            try {
+                companion.setCompanionMode(AriaCompanionMode.STAY);
+                companion.setCompanionMode(AriaCompanionMode.FOLLOW);
+                companion.setMoodState(AriaCompanionEntity.MOOD_CALM);
+                Zombie z1 = h.spawnStationaryZombie(h.base.getX() + 1.5D, h.base.getY() + 1.0D, h.base.getZ() - 2.5D);
+                Zombie z2 = h.spawnStationaryZombie(h.base.getX() + 1.5D, h.base.getY() + 1.0D, h.base.getZ() + 0.5D);
+                Zombie z3 = h.spawnStationaryZombie(h.base.getX() + 4.5D, h.base.getY() + 1.0D, h.base.getZ() + 3.5D);
+                z1.setTarget(h.owner);
+                z2.setTarget(h.owner);
+                z3.setTarget(h.owner);
+                p2Mobs.addAll(List.of(z1, z2, z3));
+
+                companion.setTarget(z1);
+                companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
+                p2Nonce.set(companion.getGestureTriggerNonce());
+                h.dispatcher.resetCooldowns(companion.getUUID());
+                h.heardSounds.clear();
+
+                z1.kill();
+                companion.setTarget(null);
+                p2StartTick.set(companion.tickCount);
+
+                recordCheck(failures, AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()),
+                        "p2 elapsed=0: expected MOOD_ALERT");
+                recordCheck(failures, companion.isBusyInCombat() && h.isSyncedBusy(companion),
+                        "p2 elapsed=0: expected server & synced busy=true");
+            } catch (RuntimeException ex) {
+                finished.set(true);
+                h.cleanup();
+                throw ex;
+            }
+        });
+
+        for (int delay = 19; delay <= 32; delay++) {
+            final int currentDelay = delay;
+            helper.runAfterDelay(currentDelay, () -> {
+                if (finished.get()) {
+                    return;
+                }
+                try {
+                    Zombie z2 = p2Mobs.get(1);
+                    int elapsed = companion.tickCount - p2StartTick.get();
+                    p2Seen.add(elapsed);
+                    p2Max.accumulateAndGet(elapsed, Math::max);
+                    recordCheck(failures, companion.getGestureTriggerNonce() == p2Nonce.get(),
+                            "p2 elapsed=" + elapsed + ": unexpected gesture");
+                    recordCheck(failures, !h.heardSounds.contains(combatDoneLoc),
+                            "p2 elapsed=" + elapsed + ": unexpected COMBAT_DONE");
+                    recordCheck(failures, !h.heardSounds.contains(combatStartLoc),
+                            "p2 elapsed=" + elapsed + ": duplicate COMBAT_START");
+
+                    if (elapsed == 4 && !p2Cleared.get()) {
+                        recordCheck(failures, companion.isBusyInCombat() && h.isSyncedBusy(companion),
+                                "p2 elapsed=4 pre-clear: expected server & synced busy=true");
+                        z2.setTarget(null);
+                        p2Cleared.set(true);
+                        recordCheck(failures, z2.isAlive(), "p2 elapsed=4: z2 must stay alive");
+                        recordCheck(failures, !companion.isBusyInCombat(),
+                                "p2 elapsed=4 post-clear: server busy must be false immediately");
+                        recordCheck(failures, h.isSyncedBusy(companion),
+                                "p2 elapsed=4 post-clear: synced busy must stay true before next tick()");
+                    } else if (elapsed < 10) {
+                        if (!p2Cleared.get() || elapsed > 4) {
+                            if (p2Cleared.get()) {
+                                recordCheck(failures, z2.isAlive() && z2.getTarget() == null,
+                                        "p2 elapsed=" + elapsed + ": z2 must stay alive and unaggroed");
+                            }
+                            recordCheck(failures, companion.isBusyInCombat(),
+                                    "p2 elapsed=" + elapsed + ": server busy must be true (z2/z3 handoff)");
+                            recordCheck(failures, h.isSyncedBusy(companion),
+                                    "p2 elapsed=" + elapsed + ": synced busy must be true (z2/z3 handoff)");
+                            recordCheck(failures, AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()),
+                                    "p2 elapsed=" + elapsed + ": expected MOOD_ALERT, got "
+                                            + companion.getActiveMoodId());
+                        }
+                    } else {
+                        recordCheck(failures, !companion.isBusyInCombat(),
+                                "p2 elapsed=" + elapsed + ": server busy must expire at original +10 (not +14)");
+                        recordCheck(failures, !h.isSyncedBusy(companion),
+                                "p2 elapsed=" + elapsed + ": synced busy must expire at original +10 (not +14)");
+                        recordCheck(failures, AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                                "p2 elapsed=" + elapsed + ": expected MOOD_CALM, got " + companion.getActiveMoodId());
+                    }
+
+                    if (currentDelay == 32) {
+                        recordCheck(failures, p2Cleared.get(), "p2: z2 aggro was never cleared at elapsed=4");
+                        recordCheck(failures, p2Seen.contains(4) && p2Seen.contains(5)
+                                        && p2Seen.contains(9) && p2Seen.contains(10),
+                                "p2: expected ticks 4, 5, 9, 10, saw " + p2Seen);
+                        recordCheck(failures, p2Max.get() >= 12,
+                                "p2: expected maxElapsed >= 12, got " + p2Max.get());
+                        discardAndClear(p2Mobs);
                         finishTest(helper, h, finished, failures, "w3c04");
                     }
                 } catch (RuntimeException ex) {
@@ -825,6 +1046,14 @@ public final class W3CombatInteractionGameTests {
                         "after hit: expected server & synced busy=true");
 
                 attacker.discard();
+                // Pending candidate losing aggro must not clear an active 60-tick damage linger.
+                Zombie[] lingerPair = enterGap(h, companion, AriaCompanionMode.FOLLOW, h.owner, 3.5D, 2.5D);
+                lingerPair[1].setTarget(null);
+                recordCheck(failures, lingerPair[1].isAlive() && companion.getTarget() == null,
+                        "linger aggro loss: expected live z2 and null target");
+                recordCheck(failures, companion.isBusyInCombat() && h.isSyncedBusy(companion),
+                        "linger aggro loss: 60-tick linger must keep server & synced busy=true");
+                discardAll(lingerPair);
                 companion.setCompanionMode(AriaCompanionMode.STAY);
                 recordCheck(failures, companion.isBusyInCombat() && h.isSyncedBusy(companion),
                         "after STAY: 60-tick linger must keep server & synced busy=true");
@@ -1342,6 +1571,247 @@ public final class W3CombatInteractionGameTests {
 
     // --- Shared Helpers ---
 
+    private static void runPreClearAndAggroLossChecks(
+            List<String> failures,
+            TestHarness h,
+            AriaCompanionEntity companion,
+            ResourceLocation combatDoneLoc,
+            ResourceLocation confirmLoc) throws CommandSyntaxException {
+        // G. Pre-clear /aria stay (two zombies, no prior setTarget(null)) and external mood preservation.
+        Zombie[] pairG = killFirstBeforeClear(
+                h, companion, AriaCompanionMode.FOLLOW, h.owner, 3.5D, 2.5D,
+                AriaCompanionEntity.MOOD_CALM, null, true);
+        recordCheck(failures, pairG[1].getTarget() == h.owner, "subG: z2 must target owner");
+        checkPreClearAriaStay(failures, "subG", h, companion, pairG[0],
+                AriaCompanionEntity.MOOD_CALM, combatDoneLoc, confirmLoc);
+        discardAll(pairG);
+
+        Zombie[] pairG2 = killFirstBeforeClear(
+                h, companion, AriaCompanionMode.FOLLOW, h.owner, 3.5D, 2.5D,
+                AriaCompanionEntity.MOOD_ALERT, null, true);
+        checkPreClearAriaStay(failures, "subG2(ext alert)", h, companion, pairG2[0],
+                AriaCompanionEntity.MOOD_ALERT, combatDoneLoc, confirmLoc);
+        discardAll(pairG2);
+
+        Zombie[] pairG3 = killFirstBeforeClear(
+                h, companion, AriaCompanionMode.FOLLOW, h.owner, 3.5D, 2.5D,
+                AriaCompanionEntity.MOOD_CALM, AriaCompanionEntity.MOOD_CURIOUS, true);
+        checkPreClearAriaStay(failures, "subG3(ext curious)", h, companion, pairG3[0],
+                AriaCompanionEntity.MOOD_CURIOUS, combatDoneLoc, confirmLoc);
+        discardAll(pairG3);
+        companion.setMoodState(AriaCompanionEntity.MOOD_CALM);
+
+        // H. Pre-clear setCompanionMode(IDLE) (two zombies, z1 dead, z2 targeting owner).
+        Zombie[] pairH = killFirstBeforeClear(
+                h, companion, AriaCompanionMode.FOLLOW, h.owner, 3.5D, 2.5D,
+                AriaCompanionEntity.MOOD_CALM, null, true);
+        recordCheck(failures, companion.getTarget() == pairH[0] && !pairH[0].isAlive()
+                        && pairH[1].getTarget() == h.owner,
+                "subH: expected dead z1 targeted and z2 targeting owner");
+        AriaCompanionEntity repH = h.freshClientReplica(companion);
+        syncDirty(companion, repH);
+        recordCheck(failures, repH.isBusyInCombat(), "subH: expected synced busy=true before IDLE");
+        int nonceH = companion.getGestureTriggerNonce();
+        companion.setCompanionMode(AriaCompanionMode.IDLE);
+        syncDirty(companion, repH);
+        recordCheck(failures, companion.getCompanionMode() == AriaCompanionMode.IDLE, "subH: expected IDLE");
+        recordCheck(failures, companion.getTarget() == null, "subH: target must be null");
+        recordCheck(failures, companion.getGestureTriggerNonce() == nonceH,
+                "subH: expected nonce delta 0, got " + (companion.getGestureTriggerNonce() - nonceH));
+        recordCheck(failures, !h.heardSounds.contains(combatDoneLoc), "subH: unexpected COMBAT_DONE");
+        recordCheck(failures, AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                "subH: expected MOOD_CALM, got " + companion.getActiveMoodId());
+        recordCheck(failures, !companion.isBusyInCombat(), "subH: server busy must be false");
+        recordCheck(failures, !repH.isBusyInCombat() && !h.isSyncedBusy(companion),
+                "subH: synced busy must be false");
+        discardAll(pairH);
+
+        // I. Pre-clear solo z1 /aria stay vs real solo final defeat (calm and external MOOD_ALERT).
+        Zombie[] soloA = killFirstBeforeClear(
+                h, companion, AriaCompanionMode.FOLLOW, h.owner, 0.0D, 0.0D,
+                AriaCompanionEntity.MOOD_CALM, null, false);
+        checkPreClearAriaStay(failures, "subIa(solo stay)", h, companion, soloA[0],
+                AriaCompanionEntity.MOOD_CALM, combatDoneLoc, confirmLoc);
+        discardAll(soloA);
+
+        for (String expectedMood : List.of(AriaCompanionEntity.MOOD_CALM, AriaCompanionEntity.MOOD_ALERT)) {
+            String tag = "subIb(solo defeat/" + expectedMood + ")";
+            Zombie[] solo = killFirstBeforeClear(
+                    h, companion, AriaCompanionMode.FOLLOW, h.owner, 0.0D, 0.0D,
+                    expectedMood, null, false);
+            int nonceBefore = companion.getGestureTriggerNonce();
+            companion.setTarget(null);
+            recordCheck(failures, companion.getGestureTriggerNonce() == nonceBefore + 1,
+                    tag + ": expected nonce +1");
+            recordCheck(failures, AriaCompanionEntity.GESTURE_NOD.equals(companion.getActiveGestureId())
+                            && companion.getGestureDurationTicks() == 18,
+                    tag + ": expected 18-tick GESTURE_NOD");
+            recordCheck(failures, h.heardSounds.contains(combatDoneLoc), tag + ": expected COMBAT_DONE");
+            recordCheck(failures, expectedMood.equals(companion.getActiveMoodId()),
+                    tag + ": expected mood " + expectedMood + ", got " + companion.getActiveMoodId());
+            recordCheck(failures, !companion.isBusyInCombat() && !h.isSyncedBusy(companion),
+                    tag + ": expected busy=false");
+            discardAll(solo);
+        }
+        companion.setMoodState(AriaCompanionEntity.MOOD_CALM);
+
+        // J. Pending z2 aggro loss in FOLLOW: immediate drop, retarget, recent-hit/assist, STAY & IDLE sync.
+        Zombie[] pairJ = enterGap(h, companion, AriaCompanionMode.FOLLOW, h.owner, 3.5D, 2.5D);
+        Zombie z2 = pairJ[1];
+        AriaCompanionEntity repJ = h.freshClientReplica(companion);
+        syncDirty(companion, repJ);
+        recordCheck(failures, companion.isBusyInCombat() && repJ.isBusyInCombat(),
+                "subJ gap: expected server & synced busy=true");
+
+        z2.setTarget(null);
+        recordCheck(failures, z2.isAlive() && companion.getTarget() == null,
+                "subJ: expected live z2 and null target");
+        recordCheck(failures, !companion.isBusyInCombat(),
+                "subJ: server busy must be false immediately after z2.setTarget(null)");
+        recordCheck(failures, h.isSyncedBusy(companion),
+                "subJ: synced busy must stay true before tick (no getter write)");
+
+        z2.setTarget(h.owner);
+        recordCheck(failures, companion.isBusyInCombat(), "subJ: retarget owner must be busy");
+        z2.setTarget(companion);
+        recordCheck(failures, companion.isBusyInCombat(), "subJ: retarget companion must be busy");
+        z2.setTarget(null);
+        recordCheck(failures, !companion.isBusyInCombat(), "subJ: cleared retarget must not be busy");
+
+        int savedOwnerTick = h.owner.tickCount;
+        try {
+            h.owner.setLastHurtByMob(z2);
+            recordCheck(failures, companion.isBusyInCombat(), "subJ: recent owner.lastHurtByMob must be busy");
+            h.owner.tickCount = savedOwnerTick + 101;
+            recordCheck(failures, !companion.isBusyInCombat(), "subJ: stale owner.lastHurtByMob must not be busy");
+            h.owner.tickCount = savedOwnerTick;
+            h.owner.setLastHurtByMob(null);
+
+            h.owner.setLastHurtMob(z2);
+            recordCheck(failures, companion.isBusyInCombat(), "subJ: recent owner.lastHurtMob (Enemy) must be busy");
+            h.owner.tickCount = savedOwnerTick + 101;
+            recordCheck(failures, !companion.isBusyInCombat(), "subJ: stale owner.lastHurtMob must not be busy");
+            h.owner.tickCount = savedOwnerTick;
+            h.owner.setLastHurtMob(null);
+
+            companion.setLastHurtByMob(z2);
+            recordCheck(failures, companion.isBusyInCombat(), "subJ: recent companion.lastHurtByMob must be busy");
+            companion.setLastHurtByMob(null);
+            recordCheck(failures, !companion.isBusyInCombat(), "subJ: cleared companion.lastHurtByMob must not be busy");
+        } finally {
+            h.owner.tickCount = savedOwnerTick;
+            h.owner.setLastHurtByMob(null);
+            h.owner.setLastHurtMob(null);
+            companion.setLastHurtByMob(null);
+        }
+
+        int nonceJ = companion.getGestureTriggerNonce();
+        companion.setCompanionMode(AriaCompanionMode.STAY);
+        syncDirty(companion, repJ);
+        recordCheck(failures, !companion.isBusyInCombat() && !repJ.isBusyInCombat() && !h.isSyncedBusy(companion),
+                "subJ STAY: expected immediate server & synced busy=false");
+        recordCheck(failures, AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId())
+                        && companion.getGestureTriggerNonce() == nonceJ
+                        && !h.heardSounds.contains(combatDoneLoc),
+                "subJ STAY: expected MOOD_CALM, nonce delta 0, no COMBAT_DONE");
+        discardAll(pairJ);
+
+        Zombie[] pairJ2 = enterGap(h, companion, AriaCompanionMode.FOLLOW, h.owner, 3.5D, 2.5D);
+        AriaCompanionEntity repJ2 = h.freshClientReplica(companion);
+        syncDirty(companion, repJ2);
+        pairJ2[1].setTarget(null);
+        recordCheck(failures, !companion.isBusyInCombat() && repJ2.isBusyInCombat(),
+                "subJ2: expected server=false, synced=true before IDLE");
+        int nonceJ2 = companion.getGestureTriggerNonce();
+        companion.setCompanionMode(AriaCompanionMode.IDLE);
+        syncDirty(companion, repJ2);
+        recordCheck(failures, !companion.isBusyInCombat() && !repJ2.isBusyInCombat() && !h.isSyncedBusy(companion),
+                "subJ2 IDLE: expected immediate server & synced busy=false");
+        recordCheck(failures, AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId())
+                        && companion.getGestureTriggerNonce() == nonceJ2
+                        && !h.heardSounds.contains(combatDoneLoc),
+                "subJ2 IDLE: expected MOOD_CALM, nonce delta 0, no COMBAT_DONE");
+        discardAll(pairJ2);
+
+        // K. IDLE pending aggro loss: server false immediately, synced true until mode change/tick.
+        Zombie[] pairK = enterGap(h, companion, AriaCompanionMode.IDLE, companion, 2.5D, 0.5D);
+        recordCheck(failures, companion.isBusyInCombat() && h.isSyncedBusy(companion),
+                "subK gap: expected server & synced busy=true");
+        pairK[1].setTarget(null);
+        recordCheck(failures, !companion.isBusyInCombat(),
+                "subK: IDLE server busy must be false immediately after z2.setTarget(null)");
+        recordCheck(failures, h.isSyncedBusy(companion),
+                "subK: IDLE synced busy must stay true before mode change/tick");
+        discardAll(pairK);
+        companion.setCompanionMode(AriaCompanionMode.STAY);
+    }
+
+    private static void checkPreClearAriaStay(
+            List<String> failures,
+            String label,
+            TestHarness h,
+            AriaCompanionEntity companion,
+            Zombie z1,
+            String expectedMood,
+            ResourceLocation combatDoneLoc,
+            ResourceLocation confirmLoc) throws CommandSyntaxException {
+        recordCheck(failures, companion.getTarget() == z1 && !z1.isAlive(),
+                label + ": expected dead z1 still targeted");
+        AriaCompanionEntity rep = h.freshClientReplica(companion);
+        syncDirty(companion, rep);
+        recordCheck(failures, rep.isBusyInCombat(), label + ": expected synced busy=true before /aria stay");
+        int nonceBefore = companion.getGestureTriggerNonce();
+        int rc = h.server.getCommands().getDispatcher()
+                .execute("aria stay", h.owner.createCommandSourceStack());
+        syncDirty(companion, rep);
+        recordCheck(failures, rc >= 1, label + ": /aria stay rc=" + rc);
+        recordCheck(failures, companion.getCompanionMode() == AriaCompanionMode.STAY, label + ": expected STAY");
+        recordCheck(failures, companion.getTarget() == null, label + ": target must be null");
+        recordCheck(failures, companion.getGestureTriggerNonce() == nonceBefore + 1,
+                label + ": expected nonce " + (nonceBefore + 1) + ", got " + companion.getGestureTriggerNonce());
+        recordCheck(failures, AriaCompanionEntity.GESTURE_NOD.equals(companion.getActiveGestureId()),
+                label + ": expected GESTURE_NOD, got " + companion.getActiveGestureId());
+        recordCheck(failures, companion.getGestureDurationTicks() == 16,
+                label + ": expected duration 16, got " + companion.getGestureDurationTicks());
+        recordCheck(failures, !h.heardSounds.contains(combatDoneLoc), label + ": unexpected COMBAT_DONE");
+        recordCheck(failures, h.heardSounds.contains(confirmLoc), label + ": expected CONFIRM");
+        recordCheck(failures, expectedMood.equals(companion.getActiveMoodId()),
+                label + ": expected mood " + expectedMood + ", got " + companion.getActiveMoodId());
+        recordCheck(failures, !companion.isBusyInCombat(), label + ": server busy must be false");
+        recordCheck(failures, !rep.isBusyInCombat() && !h.isSyncedBusy(companion),
+                label + ": synced busy must be false");
+    }
+
+    private static Zombie[] killFirstBeforeClear(
+            TestHarness h,
+            AriaCompanionEntity companion,
+            AriaCompanionMode mode,
+            LivingEntity victim,
+            double z2Dx,
+            double z2Dz,
+            String preTargetMood,
+            String inCombatMood,
+            boolean spawnSecond) {
+        companion.setCompanionMode(mode);
+        companion.setMoodState(preTargetMood);
+        companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
+        Zombie z1 = h.spawnStationaryZombie(h.base.getX() + 2.5D, h.base.getY() + 1.0D, h.base.getZ() - 1.5D);
+        z1.setTarget(victim);
+        Zombie z2 = null;
+        if (spawnSecond) {
+            z2 = h.spawnStationaryZombie(h.base.getX() + z2Dx, h.base.getY() + 1.0D, h.base.getZ() + z2Dz);
+            z2.setTarget(victim);
+        }
+        companion.setTarget(z1);
+        if (inCombatMood != null) {
+            companion.setMoodState(inCombatMood);
+        }
+        h.dispatcher.resetCooldowns(companion.getUUID());
+        h.heardSounds.clear();
+        z1.kill();
+        return new Zombie[] {z1, z2};
+    }
+
     private static Zombie[] enterGap(
             TestHarness h,
             AriaCompanionEntity companion,
@@ -1349,19 +1819,19 @@ public final class W3CombatInteractionGameTests {
             LivingEntity victim,
             double z2Dx,
             double z2Dz) {
-        companion.setCompanionMode(mode);
-        companion.setMoodState(AriaCompanionEntity.MOOD_CALM);
-        companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
-        Zombie z1 = h.spawnStationaryZombie(h.base.getX() + 2.5D, h.base.getY() + 1.0D, h.base.getZ() - 1.5D);
-        Zombie z2 = h.spawnStationaryZombie(h.base.getX() + z2Dx, h.base.getY() + 1.0D, h.base.getZ() + z2Dz);
-        z1.setTarget(victim);
-        z2.setTarget(victim);
-        companion.setTarget(z1);
-        h.dispatcher.resetCooldowns(companion.getUUID());
-        h.heardSounds.clear();
-        z1.kill();
+        Zombie[] pair = killFirstBeforeClear(
+                h, companion, mode, victim, z2Dx, z2Dz, AriaCompanionEntity.MOOD_CALM, null, true);
         companion.setTarget(null);
-        return new Zombie[] {z1, z2};
+        return pair;
+    }
+
+    private static void discardAndClear(List<? extends Entity> entities) {
+        for (Entity entity : entities) {
+            if (entity != null && !entity.isRemoved()) {
+                entity.discard();
+            }
+        }
+        entities.clear();
     }
 
     private static void discardAll(Entity... entities) {
