@@ -95,6 +95,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     private static final String ORDINARY_BUDGET_FALLBACK_GUARD_NOTE = "ordinary_tool_loop_budget_reached_fallback";
     private static final String PLANNING_BUDGET_FALLBACK_GUARD_NOTE = "planning_loop_budget_reached_fallback";
     private static final String ORDINARY_PROMPT_INJECTION_FALLBACK_NOTE = "ordinary_prompt_injection_fallback";
+    private static final String ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE = "ordinary_dialogue_guard_fallback";
     private static final String PLANNING_DIALOGUE_FALLBACK_PREFIX = "dialogue_fallback:";
     private static final String PLANNING_ALL_ROUTES_REJECTED_NOTE = "all_ai_routes_rejected_fallback_deterministic";
     public static final String EXTERNAL_ATTRIBUTION_PREFIX = "参考来源（外部资料，未经本地验证）：";
@@ -453,6 +454,12 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         boolean testProvider = !offlineMode && !providerMissing && provider.isTestProvider();
 
         final String companionId = PlanningCompanionId.fromId(request.companionId()).id();
+        if (!offlineMode && !providerMissing && !testProvider) {
+            String portCompanionId = resolveCompanionIdFromPortOrNull(session);
+            if (portCompanionId != null && !portCompanionId.equals(companionId)) {
+                return CompletableFuture.completedFuture(AmbientReactionResult.error());
+            }
+        }
         final ActiveAmbient ambient;
         final AmbientReactionRequest dispatchRequest;
         synchronized (sessionStateLock) {
@@ -703,6 +710,11 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     private void executeAmbientReaction(ActiveAmbient ambient, AmbientReactionRequest enriched) {
         ambient.setExecutingWorkerThread(Thread.currentThread());
         try {
+            if (ambient.isTerminal()) {
+                return;
+            }
+            String portCompanionId = resolveCompanionIdFromPortOrNull(ambient.session);
+            boolean companionChanged = portCompanionId != null && !portCompanionId.equals(ambient.companionId);
             String preDispatchCancelReason = null;
             AmbientReactionResult preDispatchResult = null;
             synchronized (sessionStateLock) {
@@ -718,6 +730,9 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 } else if (silentMode.get()) {
                     preDispatchCancelReason = "muted";
                     preDispatchResult = AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_MUTED);
+                } else if (companionChanged) {
+                    preDispatchCancelReason = "companion_changed";
+                    preDispatchResult = AmbientReactionResult.error();
                 } else if (!inFlight.isEmpty()) {
                     preDispatchResult = AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED);
                 } else {
@@ -1420,6 +1435,10 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             reply.gesture = CompanionGesture.NONE.id();
             reply.moodExplicit = false;
             reply.addressedObservationId = null;
+        } else if (timeoutFallback) {
+            reply.mood = CompanionMood.CALM.id();
+            reply.moodExplicit = false;
+            reply.addressedObservationId = null;
         }
         NativeTurnRequest effectiveRequest = request;
         if (isPlanningActive(request)) {
@@ -1627,13 +1646,14 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         AriaProtocolModels.CompanionReplyResponse verifiedReply =
                 PlanningOutputVerifier.verify(requestForVerification, reply, this.routeAdmissionValidator);
 
-        boolean ordinaryPromptInjectionFallback = false;
+        boolean ordinaryGuardFallback = false;
         if (!localFastPath) {
             List<ExternalDocumentEvidence> retrievedExternalDocs =
                     resolveRetrievedExternalDocuments(requestForVerification, verifiedReply);
             if (!isPlanningActive(requestForVerification)) {
-                ordinaryPromptInjectionFallback =
-                        enforceOrdinaryTurnPostGuards(requestForVerification, verifiedReply, retrievedExternalDocs);
+                boolean checkDialogueTruth = !(this.provider instanceof OfflineTestModelProvider);
+                ordinaryGuardFallback = enforceOrdinaryTurnPostGuards(
+                        requestForVerification, verifiedReply, retrievedExternalDocs, checkDialogueTruth);
             }
             applyExternalSourceAttributionAndMirroring(verifiedReply, retrievedExternalDocs);
         }
@@ -1641,8 +1661,12 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         verifiedReply.actionAppliedVerified = false;
 
         boolean effectiveTimeoutFallback = timeoutFallback || hasTimeoutFallbackMarker(verifiedReply);
+        if (effectiveTimeoutFallback) {
+            verifiedReply.mood = CompanionMood.CALM.id();
+            verifiedReply.moodExplicit = false;
+        }
         boolean effectiveFallback = fallbackReply
-                || ordinaryPromptInjectionFallback
+                || ordinaryGuardFallback
                 || effectiveTimeoutFallback
                 || hasFallbackMarker(verifiedReply);
         if (effectiveFallback
@@ -1810,6 +1834,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 || ORDINARY_BUDGET_FALLBACK_GUARD_NOTE.equals(trimmed)
                 || PLANNING_BUDGET_FALLBACK_GUARD_NOTE.equals(trimmed)
                 || ORDINARY_PROMPT_INJECTION_FALLBACK_NOTE.equals(trimmed)
+                || ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE.equals(trimmed)
                 || PLANNING_ALL_ROUTES_REJECTED_NOTE.equals(trimmed)
                 || trimmed.startsWith(PLANNING_DIALOGUE_FALLBACK_PREFIX);
     }
@@ -1981,7 +2006,8 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     private static boolean enforceOrdinaryTurnPostGuards(
             NativeTurnRequest request,
             AriaProtocolModels.CompanionReplyResponse reply,
-            List<ExternalDocumentEvidence> retrievedExternalDocs) {
+            List<ExternalDocumentEvidence> retrievedExternalDocs,
+            boolean checkDialogueTruth) {
         PlanningCompanionId activeCompanion = PlanningCompanionId.fromId(request.resolvedCompanionId());
         reply.speaker = activeCompanion.displayName();
         reply.actionAppliedVerified = false;
@@ -2051,12 +2077,54 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             }
         }
 
+        boolean dialogueGuardFallback = false;
+        if (!promptInjectionFallback && checkDialogueTruth) {
+            String suppliedObsId = request.pendingObservation() == null
+                    ? null
+                    : request.pendingObservation().observationId();
+            if (PresentationTextGuard.findDialogueTruthViolation(
+                    reply.dialogue, activeCompanion, suppliedObsId) != null) {
+                reply.dialogue = buildOrdinaryGroundedFallbackDialogue(request, ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE);
+                reply.overheadBubble = deriveShortBubble(reply.dialogue);
+                reply.narration = null;
+                reply.mood = CompanionMood.CALM.id();
+                reply.gesture = CompanionGesture.NONE.id();
+                reply.moodExplicit = false;
+                reply.addressedObservationId = null;
+                if (reply.action == null) {
+                    AriaProtocolModels.AllowedAction safeAction = new AriaProtocolModels.AllowedAction();
+                    safeAction.actionId = "";
+                    safeAction.type = AllowedActionType.NONE.name();
+                    safeAction.requiresExplicitIntent = true;
+                    safeAction.reason = ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE;
+                    reply.action = safeAction;
+                } else if (!AllowedActionType.NONE.name().equalsIgnoreCase(reply.action.type)) {
+                    reply.action.actionId = "";
+                    reply.action.type = AllowedActionType.NONE.name();
+                    reply.action.requiresExplicitIntent = true;
+                    reply.action.reason = ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE;
+                } else {
+                    reply.action.type = AllowedActionType.NONE.name();
+                }
+                reply.actionAppliedVerified = false;
+                if (reply.missingFacts == null) {
+                    reply.missingFacts = new ArrayList<>();
+                } else if (!(reply.missingFacts instanceof ArrayList<?>)) {
+                    reply.missingFacts = new ArrayList<>(reply.missingFacts);
+                }
+                if (!reply.missingFacts.contains(ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE)) {
+                    reply.missingFacts.add(ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE);
+                }
+                dialogueGuardFallback = true;
+            }
+        }
+
         List<String> allowedObjectNames = PresentationTextGuard.collectAllowedObjectNames(request);
         reply.narration = PlanningOutputVerifier.sanitizeAndVerifyNarration(
                 reply.narration, activeCompanion, allowedObjectNames);
         reply.overheadBubble = PlanningOutputVerifier.sanitizeAndVerifyBubble(
                 reply.overheadBubble, activeCompanion, allowedObjectNames);
-        return promptInjectionFallback;
+        return promptInjectionFallback || dialogueGuardFallback;
     }
 
     private static void applyExternalSourceAttributionAndMirroring(
@@ -2128,13 +2196,22 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     }
 
     private static String buildOrdinaryGroundedFallbackDialogue(NativeTurnRequest request, String guardNote) {
+        boolean filterTruth = ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE.equals(guardNote);
+        PlanningCompanionId activeCompanion = (filterTruth && request != null)
+                ? PlanningCompanionId.fromId(request.resolvedCompanionId())
+                : null;
+        String suppliedObsId = (filterTruth && request != null && request.pendingObservation() != null)
+                ? request.pendingObservation().observationId()
+                : null;
         TurnToolContext toolCtx = request == null ? null : request.toolContext();
         if (toolCtx != null) {
             List<String> summaries = new ArrayList<>();
             for (PlanningEvidenceItem item : toolCtx.addedLocalEvidence()) {
                 if (item != null && !item.summary().isBlank()) {
                     String clean = truncateSingleLine(SecretRedactor.redact(item.summary()), 160);
-                    if (!clean.isEmpty() && !summaries.contains(clean)) {
+                    if (!clean.isEmpty()
+                            && !summaries.contains(clean)
+                            && isSafeFallbackCandidate(filterTruth, clean, activeCompanion, suppliedObsId)) {
                         summaries.add(clean);
                         if (summaries.size() >= 2) {
                             break;
@@ -2143,13 +2220,18 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 }
             }
             if (!summaries.isEmpty()) {
-                return "根据目前已查到的本地信息：" + String.join(" ", summaries);
+                String candidate = "根据目前已查到的本地信息：" + String.join(" ", summaries);
+                if (isSafeFallbackCandidate(filterTruth, candidate, activeCompanion, suppliedObsId)) {
+                    return candidate;
+                }
             }
             List<String> localToolSummaries = new ArrayList<>();
             for (PlanningToolResult tr : toolCtx.toolHistory()) {
                 if (tr != null && tr.success() && !tr.externalCall() && !tr.summary().isBlank()) {
                     String clean = truncateSingleLine(SecretRedactor.redact(tr.summary()), 160);
-                    if (!clean.isEmpty() && !localToolSummaries.contains(clean)) {
+                    if (!clean.isEmpty()
+                            && !localToolSummaries.contains(clean)
+                            && isSafeFallbackCandidate(filterTruth, clean, activeCompanion, suppliedObsId)) {
                         localToolSummaries.add(clean);
                         if (localToolSummaries.size() >= 2) {
                             break;
@@ -2158,20 +2240,31 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 }
             }
             if (!localToolSummaries.isEmpty()) {
-                return "根据目前已完成的本地查询：" + String.join(" ", localToolSummaries);
+                String candidate = "根据目前已完成的本地查询：" + String.join(" ", localToolSummaries);
+                if (isSafeFallbackCandidate(filterTruth, candidate, activeCompanion, suppliedObsId)) {
+                    return candidate;
+                }
             }
             if (!toolCtx.externalDocuments().isEmpty()) {
-                ExternalDocumentEvidence firstDoc = ExternalDocumentSanitizer.sanitizeDocument(
-                        toolCtx.externalDocuments().get(0), null);
-                String excerpt = cleanAttributionSegment(firstDoc.excerpt(), 140);
-                if (!excerpt.isEmpty()) {
-                    return "目前仅查到外部参考说明（未经本地验证）：" + excerpt;
+                for (ExternalDocumentEvidence rawDoc : toolCtx.externalDocuments()) {
+                    if (rawDoc != null) {
+                        ExternalDocumentEvidence doc = ExternalDocumentSanitizer.sanitizeDocument(rawDoc, null);
+                        String excerpt = cleanAttributionSegment(doc.excerpt(), 140);
+                        if (!excerpt.isEmpty()
+                                && isSafeFallbackCandidate(filterTruth, excerpt, activeCompanion, suppliedObsId)) {
+                            return "目前仅查到外部参考说明（未经本地验证）：" + excerpt;
+                        }
+                    }
+                    if (!filterTruth) {
+                        break;
+                    }
                 }
             }
             for (PlanningToolResult tr : toolCtx.toolHistory()) {
                 if (tr != null && tr.success() && !tr.summary().isBlank()) {
                     String clean = truncateSingleLine(SecretRedactor.redact(tr.summary()), 180);
-                    if (!clean.isEmpty()) {
+                    if (!clean.isEmpty()
+                            && isSafeFallbackCandidate(filterTruth, clean, activeCompanion, suppliedObsId)) {
                         return "根据目前已完成的查询：" + clean;
                     }
                 }
@@ -2183,14 +2276,38 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 && !request.mainHandItem().empty()) {
             HeldItemSnapshot held = request.mainHandItem();
             String name = held.displayName().isBlank() ? held.itemId() : held.displayName();
-            return "目前可确认你主手持有 " + truncateSingleLine(name, 64) + "（"
-                    + truncateSingleLine(held.itemId(), 80) + "），本轮未能在时限内查全更多细节，你可以继续追问具体配方或用途。";
+            String cleanName = truncateSingleLine(name, 64);
+            String cleanItemId = truncateSingleLine(held.itemId(), 80);
+            if (filterTruth) {
+                String candidate = "目前可确认你主手持有 " + cleanName + "（" + cleanItemId
+                        + "）。刚才的回复未能通过本地核实，本轮未执行任何操作；你可以换个问法继续问我。";
+                if (isSafeFallbackCandidate(true, cleanName, activeCompanion, suppliedObsId)
+                        && isSafeFallbackCandidate(true, cleanItemId, activeCompanion, suppliedObsId)
+                        && isSafeFallbackCandidate(true, candidate, activeCompanion, suppliedObsId)) {
+                    return candidate;
+                }
+            } else {
+                return "目前可确认你主手持有 " + cleanName + "（"
+                        + cleanItemId + "），本轮未能在时限内查全更多细节，你可以继续追问具体配方或用途。";
+            }
+        }
+        if (filterTruth) {
+            return "刚才的回复包含未能核实的内容，本轮未执行任何操作；你可以换个问法继续问我。";
         }
         if (DEADLINE_APPROACHING_GUARD_NOTE.equals(guardNote)
                 || DEADLINE_FALLBACK_GUARD_NOTE.equals(guardNote)) {
             return "本轮工具查询临近超时上限，已提前收束；你可以换一种更具体的问法继续问我。";
         }
         return "本轮本地工具查询已达上限，暂未能补充更多细节；你可以换一种更具体的问法继续问我。";
+    }
+
+    private static boolean isSafeFallbackCandidate(
+            boolean filterTruth,
+            String candidate,
+            PlanningCompanionId activeCompanion,
+            String suppliedObsId) {
+        return !filterTruth
+                || PresentationTextGuard.findDialogueTruthViolation(candidate, activeCompanion, suppliedObsId) == null;
     }
 
     private static boolean canCompleteWithDeadlineFallback(TurnProgressSnapshot snapshot) {
@@ -2304,7 +2421,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         }
         List<ExternalDocumentEvidence> retrievedExternalDocs =
                 resolveRetrievedExternalDocuments(effectiveRequest, reply);
-        enforceOrdinaryTurnPostGuards(effectiveRequest, reply, retrievedExternalDocs);
+        enforceOrdinaryTurnPostGuards(effectiveRequest, reply, retrievedExternalDocs, true);
         applyExternalSourceAttributionAndMirroring(reply, retrievedExternalDocs);
         return reply;
     }
