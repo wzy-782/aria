@@ -2,9 +2,8 @@ package com.aria.companion.game;
 
 import com.aria.companion.protocol.PlanningCompanionId;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -31,14 +30,19 @@ public final class CompanionVoiceDispatcher {
     public static final float MAX_VOICE_PITCH = 1.03F;
 
     private static final int MAX_TRACKED_COMPANIONS = 256;
-    private static final long STALE_ENTRY_PRUNE_MS = 60_000L;
 
     private static final CompanionVoiceDispatcher DEFAULT_INSTANCE = new CompanionVoiceDispatcher();
 
     private final LongSupplier clockMs;
     private final DoubleSupplier random01;
     private final Object lock = new Object();
-    private final Map<UUID, CooldownState> cooldownsByCompanion = new HashMap<>();
+    private final Map<UUID, CooldownState> cooldownsByCompanion =
+            new LinkedHashMap<>(MAX_TRACKED_COMPANIONS + 1, 0.75F, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<UUID, CooldownState> eldest) {
+                    return size() > MAX_TRACKED_COMPANIONS;
+                }
+            };
     private final Set<UUID> mutedOwners = new HashSet<>();
     private boolean voiceCuesEnabled = true;
     private boolean muted = false;
@@ -57,7 +61,7 @@ public final class CompanionVoiceDispatcher {
     }
 
     public CompanionVoiceDispatcher() {
-        this(System::currentTimeMillis, () -> ThreadLocalRandom.current().nextDouble());
+        this(() -> System.nanoTime() / 1_000_000L, () -> ThreadLocalRandom.current().nextDouble());
     }
 
     public CompanionVoiceDispatcher(LongSupplier clockMs, DoubleSupplier random01) {
@@ -187,7 +191,6 @@ public final class CompanionVoiceDispatcher {
                     return new DispatchResult(false, "per_cue_cooldown", location, 0.0F, 1.0F);
                 }
             } else {
-                pruneStaleEntriesIfNeeded(now);
                 state = new CooldownState();
                 this.cooldownsByCompanion.put(companionId, state);
             }
@@ -265,27 +268,5 @@ public final class CompanionVoiceDispatcher {
         }
         long elapsed = nowMs - lastPlayMs;
         return elapsed >= 0L && elapsed < cooldownMs;
-    }
-
-    private void pruneStaleEntriesIfNeeded(long nowMs) {
-        if (this.cooldownsByCompanion.size() < MAX_TRACKED_COMPANIONS) {
-            return;
-        }
-        Iterator<Map.Entry<UUID, CooldownState>> it = this.cooldownsByCompanion.entrySet().iterator();
-        while (it.hasNext()) {
-            CooldownState entry = it.next().getValue();
-            if (entry.lastGlobalPlayMs == Long.MIN_VALUE
-                    || (nowMs - entry.lastGlobalPlayMs) >= STALE_ENTRY_PRUNE_MS
-                    || (nowMs - entry.lastGlobalPlayMs) < 0L) {
-                it.remove();
-            }
-        }
-        if (this.cooldownsByCompanion.size() >= MAX_TRACKED_COMPANIONS) {
-            Iterator<UUID> evict = this.cooldownsByCompanion.keySet().iterator();
-            if (evict.hasNext()) {
-                evict.next();
-                evict.remove();
-            }
-        }
     }
 }

@@ -39,7 +39,7 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
     private static final float MAX_HEAD_ROLL_RAD = deg(20.0F);
     private static final float MAX_LEG_SWING_RAD = deg(MAX_LEG_SWING_DEG);
     private static final float MAX_ARM_SWING_RAD = deg(MAX_ARM_SWING_DEG);
-    private static final float MAX_WAVE_ARM_LIFT_RAD = deg(130.0F);
+    private static final float MAX_WAVE_ARM_LIFT_RAD = deg(150.0F);
     private static final float MIN_ARM_ABDUCTION_RAD = 0.015F;
     private static final float MAX_ARM_ABDUCTION_RAD = deg(65.0F);
     private static final float MAX_HAIR_SWAY_RAD = deg(6.0F);
@@ -47,8 +47,13 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
     private static final float ITEM_HOLD_PITCH_RAD = (float) (Math.PI / 10.0D);
 
     private final ModelPart hair;
+    private final ModelPart hairTuftCrownR;
+    private final ModelPart hairTuftCrownL;
+    private final ModelPart hairNapeTuftR;
+    private final ModelPart hairNapeTuftL;
     private final ModelPart vestDetails;
     private final ModelPart backpack;
+    private final ModelPart bpRodUpper;
     private final ModelPart hipGear;
     private final ModelPart rightSleeveCuff;
     private final ModelPart propWrench;
@@ -63,8 +68,13 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
     public EmberCompanionModel(ModelPart root) {
         super(root);
         this.hair = this.head.getChild("hair");
+        this.hairTuftCrownR = this.hair.getChild("hair_tuft_crown_r");
+        this.hairTuftCrownL = this.hair.getChild("hair_tuft_crown_l");
+        this.hairNapeTuftR = this.hair.getChild("hair_nape_tuft_r");
+        this.hairNapeTuftL = this.hair.getChild("hair_nape_tuft_l");
         this.vestDetails = this.body.getChild("vest_details");
         this.backpack = this.body.getChild("backpack");
+        this.bpRodUpper = this.backpack.getChild("bp_rod_upper");
         this.hipGear = this.body.getChild("hip_gear");
         this.rightSleeveCuff = this.rightArm.getChild("right_sleeve_cuff");
         this.propWrench = this.rightArm.getChild("prop_wrench");
@@ -476,7 +486,7 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
                     headPitch,
                     safeAttackTime,
                     CompanionClientPoseState.isClientThinking());
-            CompanionClientPoseState.EntityPoseMemory memory = CompanionClientPoseState.getOrCreate(entity.getId());
+            CompanionClientPoseState.EntityPoseMemory memory = CompanionClientPoseState.getOrCreate(entity.getUUID());
             CompanionProceduralAnimator.PoseDelta delta = CompanionProceduralAnimator.evaluate(input, memory);
             applyProceduralDeltas(delta, safeAttackTime);
         } else {
@@ -515,9 +525,14 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
         this.head.setPos(0.0F, 0.0F, 0.0F);
         this.head.setRotation(0.0F, 0.0F, 0.0F);
         this.hair.setRotation(0.0F, 0.0F, 0.0F);
+        this.hairTuftCrownR.resetPose();
+        this.hairTuftCrownL.resetPose();
+        this.hairNapeTuftR.resetPose();
+        this.hairNapeTuftL.resetPose();
         this.body.setPos(0.0F, 0.0F, 0.0F);
         this.body.setRotation(0.0F, 0.0F, 0.0F);
         this.backpack.setRotation(0.0F, 0.0F, 0.0F);
+        this.bpRodUpper.resetPose();
         this.rightArm.setPos(-5.0F, 2.0F, 0.0F);
         this.rightArm.setRotation(0.0F, 0.0F, 0.0F);
         this.leftArm.setPos(5.0F, 2.0F, 0.0F);
@@ -661,37 +676,80 @@ public final class EmberCompanionModel extends HumanoidModel<AriaCompanionEntity
             this.rightArm.y = sanitizeFinite(this.rightArm.y + safeDelta.armBobY());
             this.leftArm.y = sanitizeFinite(this.leftArm.y + safeDelta.armBobY());
 
-            float rightMinX = safeDelta.waveRightArmActive() ? -MAX_WAVE_ARM_LIFT_RAD : -MAX_ARM_SWING_RAD;
-            float leftMinX = safeDelta.waveLeftArmActive() ? -MAX_WAVE_ARM_LIFT_RAD : -MAX_ARM_SWING_RAD;
-
-            this.rightArm.xRot = Mth.clamp(
-                    this.rightArm.xRot + safeDelta.rightArmPitchDeltaRad(), rightMinX, MAX_ARM_SWING_RAD);
-            this.leftArm.xRot = Mth.clamp(
-                    this.leftArm.xRot + safeDelta.leftArmPitchDeltaRad(), leftMinX, MAX_ARM_SWING_RAD);
-
-            this.rightArm.yRot = Mth.clamp(
-                    this.rightArm.yRot + safeDelta.rightArmYawDeltaRad(), -deg(25.0F), deg(25.0F));
-            this.leftArm.yRot = Mth.clamp(
-                    this.leftArm.yRot + safeDelta.leftArmYawDeltaRad(), -deg(25.0F), deg(25.0F));
-
-            this.rightArm.zRot = Mth.clamp(
-                    this.rightArm.zRot + safeDelta.rightArmRollDeltaRad(),
-                    MIN_ARM_ABDUCTION_RAD,
-                    MAX_ARM_ABDUCTION_RAD);
-            this.leftArm.zRot = Mth.clamp(
-                    this.leftArm.zRot + safeDelta.leftArmRollDeltaRad(),
-                    -MAX_ARM_ABDUCTION_RAD,
-                    -MIN_ARM_ABDUCTION_RAD);
+            float waveKeep = 1.0F - Mth.clamp(sanitizeFinite(safeDelta.gestureWeight()), 0.0F, 1.0F);
+            applyArmDelta(
+                    this.rightArm,
+                    safeDelta.waveRightArmActive(),
+                    waveKeep,
+                    1.0F,
+                    safeDelta.rightArmPitchDeltaRad(),
+                    safeDelta.rightArmYawDeltaRad(),
+                    safeDelta.rightArmRollDeltaRad());
+            applyArmDelta(
+                    this.leftArm,
+                    safeDelta.waveLeftArmActive(),
+                    waveKeep,
+                    -1.0F,
+                    safeDelta.leftArmPitchDeltaRad(),
+                    safeDelta.leftArmYawDeltaRad(),
+                    safeDelta.leftArmRollDeltaRad());
         }
 
-        this.hair.xRot = Mth.clamp(safeDelta.hairPitchDeltaRad(), -MAX_HAIR_SWAY_RAD, MAX_HAIR_SWAY_RAD);
-        this.hair.zRot = Mth.clamp(safeDelta.hairRollDeltaRad(), -MAX_HAIR_SWAY_RAD, MAX_HAIR_SWAY_RAD);
-        this.backpack.xRot = Mth.clamp(
-                safeDelta.backpackPitchDeltaRad(), -MAX_BACKPACK_SWAY_RAD, MAX_BACKPACK_SWAY_RAD);
-        this.backpack.zRot = Mth.clamp(
-                safeDelta.backpackRollDeltaRad(), -MAX_BACKPACK_SWAY_RAD, MAX_BACKPACK_SWAY_RAD);
+        // Keep rigid hair and backpack parent shells strictly at rest (0, 0, 0) so they never clip
+        // into the head or torso; animate only the 5 loose child parts around their initial poses.
+        this.hair.setRotation(0.0F, 0.0F, 0.0F);
+        this.backpack.setRotation(0.0F, 0.0F, 0.0F);
+        float hairPitch = Mth.clamp(sanitizeFinite(safeDelta.hairPitchDeltaRad()), -MAX_HAIR_SWAY_RAD, MAX_HAIR_SWAY_RAD);
+        float hairRoll = Mth.clamp(sanitizeFinite(safeDelta.hairRollDeltaRad()), -MAX_HAIR_SWAY_RAD, MAX_HAIR_SWAY_RAD);
+        float packPitch = Mth.clamp(
+                sanitizeFinite(safeDelta.backpackPitchDeltaRad()), -MAX_BACKPACK_SWAY_RAD, MAX_BACKPACK_SWAY_RAD);
+        float packRoll = Mth.clamp(
+                sanitizeFinite(safeDelta.backpackRollDeltaRad()), -MAX_BACKPACK_SWAY_RAD, MAX_BACKPACK_SWAY_RAD);
+        // Crown tufts extend upward (y < 0) while nape tufts hang downward (y > 0); invert crown sign
+        // so both sway in the same world direction.
+        applySecondarySway(this.hairTuftCrownR, -hairPitch, -hairRoll);
+        applySecondarySway(this.hairTuftCrownL, -hairPitch, -hairRoll);
+        applySecondarySway(this.hairNapeTuftR, hairPitch, hairRoll);
+        applySecondarySway(this.hairNapeTuftL, hairPitch, hairRoll);
+        applySecondarySway(this.bpRodUpper, packPitch, packRoll);
 
         this.hat.copyFrom(this.head);
+    }
+
+    private static void applyArmDelta(
+            ModelPart arm,
+            boolean waving,
+            float waveKeep,
+            float sideSign,
+            float pitchDelta,
+            float yawDelta,
+            float rollDelta) {
+        float minX = waving
+                ? -Mth.lerp(1.0F - waveKeep, MAX_ARM_SWING_RAD, MAX_WAVE_ARM_LIFT_RAD)
+                : -MAX_ARM_SWING_RAD;
+        float baseX = waving ? arm.xRot * waveKeep : arm.xRot;
+        float finalX = Mth.clamp(baseX + pitchDelta, minX, MAX_ARM_SWING_RAD);
+        arm.xRot = finalX;
+        if (waving) {
+            float effBaseZ = sideSign > 0.0F
+                    ? Math.max(arm.zRot, MIN_ARM_ABDUCTION_RAD)
+                    : Math.min(arm.zRot, -MIN_ARM_ABDUCTION_RAD);
+            float gatedYaw = CompanionProceduralAnimator.gateWaveArmYaw(finalX, arm.yRot * waveKeep + yawDelta);
+            float gatedRoll = CompanionProceduralAnimator.blendWaveArmRoll(
+                    finalX, effBaseZ * waveKeep, rollDelta, sideSign);
+            arm.yRot = Mth.clamp(gatedYaw, -deg(25.0F), deg(25.0F));
+            arm.zRot = Mth.clamp(gatedRoll, -MAX_ARM_ABDUCTION_RAD, MAX_ARM_ABDUCTION_RAD);
+        } else {
+            arm.yRot = Mth.clamp(arm.yRot + yawDelta, -deg(25.0F), deg(25.0F));
+            float minZ = sideSign > 0.0F ? MIN_ARM_ABDUCTION_RAD : -MAX_ARM_ABDUCTION_RAD;
+            float maxZ = sideSign > 0.0F ? MAX_ARM_ABDUCTION_RAD : -MIN_ARM_ABDUCTION_RAD;
+            arm.zRot = Mth.clamp(arm.zRot + rollDelta, minZ, maxZ);
+        }
+    }
+
+    private static void applySecondarySway(ModelPart part, float pitchDelta, float rollDelta) {
+        PartPose init = part.getInitialPose();
+        part.setRotation(init.xRot + pitchDelta, init.yRot, init.zRot + rollDelta);
     }
 
     /**

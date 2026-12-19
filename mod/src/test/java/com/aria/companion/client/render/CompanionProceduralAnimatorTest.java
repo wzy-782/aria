@@ -5,8 +5,20 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.aria.companion.game.AriaCompanionClientRenderer;
 import com.aria.companion.game.AriaCompanionEntity;
 import com.aria.companion.game.AriaCompanionMode;
+import com.mojang.blaze3d.vertex.PoseStack;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.util.Mth;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -20,9 +32,9 @@ class CompanionProceduralAnimatorTest {
 
     @Test
     void idleBreathingIsSinusoidalAndAttenuatesWhileWalkingOrSprinting() {
-        CompanionClientPoseState.EntityPoseMemory idleMem = new CompanionClientPoseState.EntityPoseMemory(101);
-        CompanionClientPoseState.EntityPoseMemory walkMem = new CompanionClientPoseState.EntityPoseMemory(102);
-        CompanionClientPoseState.EntityPoseMemory stayMem = new CompanionClientPoseState.EntityPoseMemory(103);
+        CompanionClientPoseState.EntityPoseMemory idleMem = new CompanionClientPoseState.EntityPoseMemory(id(101));
+        CompanionClientPoseState.EntityPoseMemory walkMem = new CompanionClientPoseState.EntityPoseMemory(id(102));
+        CompanionClientPoseState.EntityPoseMemory stayMem = new CompanionClientPoseState.EntityPoseMemory(id(103));
 
         float idleMinHeadBob = Float.POSITIVE_INFINITY;
         float idleMaxHeadBob = Float.NEGATIVE_INFINITY;
@@ -35,7 +47,7 @@ class CompanionProceduralAnimatorTest {
         for (int tick = 0; tick <= 100; tick++) {
             CompanionProceduralAnimator.PoseDelta idleDelta = CompanionProceduralAnimator.evaluate(
                     CompanionProceduralAnimator.AnimationInput.builder()
-                            .entityId(101)
+                            .entityUuid(id(101))
                             .ageInTicks(tick)
                             .mode(AriaCompanionMode.IDLE)
                             .dialogueFocused(true)
@@ -43,7 +55,7 @@ class CompanionProceduralAnimatorTest {
                     idleMem);
             CompanionProceduralAnimator.PoseDelta walkDelta = CompanionProceduralAnimator.evaluate(
                     CompanionProceduralAnimator.AnimationInput.builder()
-                            .entityId(102)
+                            .entityUuid(id(102))
                             .ageInTicks(tick)
                             .limbSwing(tick * 0.7F)
                             .limbSwingAmount(0.95F)
@@ -54,7 +66,7 @@ class CompanionProceduralAnimatorTest {
                     walkMem);
             CompanionProceduralAnimator.PoseDelta stayDelta = CompanionProceduralAnimator.evaluate(
                     CompanionProceduralAnimator.AnimationInput.builder()
-                            .entityId(103)
+                            .entityUuid(id(103))
                             .ageInTicks(tick)
                             .mode(AriaCompanionMode.STAY)
                             .dialogueFocused(true)
@@ -63,6 +75,16 @@ class CompanionProceduralAnimatorTest {
 
             assertEquals(1.0F, idleDelta.idleWeight(), EPS);
             assertEquals(0.0F, walkDelta.idleWeight(), EPS);
+
+            // Duplicate arm pitch/roll breathing is omitted; base models own arm breathing.
+            assertEquals(0.0F, idleDelta.rightArmPitchDeltaRad(), 1e-6F);
+            assertEquals(0.0F, idleDelta.leftArmPitchDeltaRad(), 1e-6F);
+            assertEquals(0.0F, idleDelta.rightArmRollDeltaRad(), 1e-6F);
+            assertEquals(0.0F, idleDelta.leftArmRollDeltaRad(), 1e-6F);
+            assertEquals(0.0F, stayDelta.rightArmPitchDeltaRad(), 1e-6F);
+            assertEquals(0.0F, stayDelta.leftArmPitchDeltaRad(), 1e-6F);
+            assertEquals(0.0F, stayDelta.rightArmRollDeltaRad(), 1e-6F);
+            assertEquals(0.0F, stayDelta.leftArmRollDeltaRad(), 1e-6F);
 
             idleMinHeadBob = Math.min(idleMinHeadBob, idleDelta.headBobY());
             idleMaxHeadBob = Math.max(idleMaxHeadBob, idleDelta.headBobY());
@@ -76,7 +98,8 @@ class CompanionProceduralAnimatorTest {
         // Sinusoidal oscillation crosses both negative and positive values cleanly.
         assertTrue(idleMinHeadBob < -0.06F, "Expected negative headBobY trough, got " + idleMinHeadBob);
         assertTrue(idleMaxHeadBob > 0.06F, "Expected positive headBobY peak, got " + idleMaxHeadBob);
-        assertTrue(idleMaxBodyPitch > 0.015F, "Expected audible/visible torso breath pitch in idle");
+        assertTrue(idleMaxBodyPitch > 0.015F, "Expected visible torso breath pitch in idle");
+        assertTrue(idleMaxArmBob > 0.08F, "Expected vertical arm-Y breathing bob in idle");
         assertTrue(
                 walkMaxBodyPitch < idleMaxBodyPitch * 0.40F,
                 "Walking/sprinting must strongly attenuate breathing torso pitch: walk="
@@ -120,10 +143,10 @@ class CompanionProceduralAnimatorTest {
         assertTrue(wrappedNeg < -170.0F, "Shortest arc from -170 to +170 must decrease past -170, got " + wrappedNeg);
 
         // 5. EntityPoseMemory duplicate-frame idempotence and time-rewind re-anchoring.
-        CompanionClientPoseState.EntityPoseMemory memory = new CompanionClientPoseState.EntityPoseMemory(202);
+        CompanionClientPoseState.EntityPoseMemory memory = new CompanionClientPoseState.EntityPoseMemory(id(202));
         CompanionProceduralAnimator.PoseDelta first = CompanionProceduralAnimator.evaluate(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(202)
+                        .entityUuid(id(202))
                         .ageInTicks(50.0F)
                         .targetHeadYawDeg(10.0F)
                         .targetHeadPitchDeg(-5.0F)
@@ -134,7 +157,7 @@ class CompanionProceduralAnimatorTest {
         // Same ageInTicks (dt == 0) keeps smoothed head identical even if target jumps.
         CompanionProceduralAnimator.PoseDelta dupFrame = CompanionProceduralAnimator.evaluate(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(202)
+                        .entityUuid(id(202))
                         .ageInTicks(50.0F)
                         .targetHeadYawDeg(45.0F)
                         .targetHeadPitchDeg(20.0F)
@@ -146,7 +169,7 @@ class CompanionProceduralAnimatorTest {
         // Advance forward by 1 tick -> moves partway toward 45°.
         CompanionProceduralAnimator.PoseDelta stepped = CompanionProceduralAnimator.evaluate(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(202)
+                        .entityUuid(id(202))
                         .ageInTicks(51.0F)
                         .targetHeadYawDeg(45.0F)
                         .targetHeadPitchDeg(20.0F)
@@ -155,10 +178,10 @@ class CompanionProceduralAnimatorTest {
         assertTrue(stepped.smoothedHeadYawRad() > first.smoothedHeadYawRad());
         assertTrue(stepped.smoothedHeadYawRad() < 45.0F * Mth.DEG_TO_RAD);
 
-        // Rewind by > 0.5 ticks (world reload / test reset) re-anchors smoothly to target without NaN.
+        // Rewind by > 2.0 ticks (world reload / test reset) re-anchors smoothly to target without NaN.
         CompanionProceduralAnimator.PoseDelta rewound = CompanionProceduralAnimator.evaluate(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(202)
+                        .entityUuid(id(202))
                         .ageInTicks(5.0F)
                         .targetHeadYawDeg(-20.0F)
                         .targetHeadPitchDeg(12.0F)
@@ -191,13 +214,13 @@ class CompanionProceduralAnimatorTest {
 
         for (int g = 0; g < gestures.length; g++) {
             String gesture = gestures[g];
-            CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(300 + g);
-            CompanionClientPoseState.EntityPoseMemory baseMem = new CompanionClientPoseState.EntityPoseMemory(400 + g);
+            CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(id(300 + g));
+            CompanionClientPoseState.EntityPoseMemory baseMem = new CompanionClientPoseState.EntityPoseMemory(id(400 + g));
 
             // Start frame (progress = 0 -> gestureWeight == 0).
             CompanionProceduralAnimator.PoseDelta atStart = CompanionProceduralAnimator.evaluate(
                     CompanionProceduralAnimator.AnimationInput.builder()
-                            .entityId(300 + g)
+                            .entityUuid(id(300 + g))
                             .ageInTicks(100.0F)
                             .dialogueFocused(true)
                             .gesture(gesture, 1, 20)
@@ -208,7 +231,7 @@ class CompanionProceduralAnimatorTest {
             // Mid-gesture peak (progress = 0.5 -> gestureWeight == 1.0).
             CompanionProceduralAnimator.PoseDelta atMid = CompanionProceduralAnimator.evaluate(
                     CompanionProceduralAnimator.AnimationInput.builder()
-                            .entityId(300 + g)
+                            .entityUuid(id(300 + g))
                             .ageInTicks(110.0F)
                             .dialogueFocused(true)
                             .gesture(gesture, 1, 20)
@@ -216,7 +239,7 @@ class CompanionProceduralAnimatorTest {
                     mem);
             CompanionProceduralAnimator.PoseDelta baselineMid = CompanionProceduralAnimator.evaluate(
                     CompanionProceduralAnimator.AnimationInput.builder()
-                            .entityId(400 + g)
+                            .entityUuid(id(400 + g))
                             .ageInTicks(110.0F)
                             .dialogueFocused(true)
                             .build(),
@@ -244,9 +267,17 @@ class CompanionProceduralAnimatorTest {
                 case AriaCompanionEntity.GESTURE_WAVE -> {
                     assertTrue(atMid.waveRightArmActive(), "Empty-handed wave must activate right arm");
                     assertTrue(
-                            atMid.rightArmPitchDeltaRad() < -1.5F,
+                            atMid.rightArmPitchDeltaRad() < -2.0F,
                             "wave must lift right arm high, got " + atMid.rightArmPitchDeltaRad());
-                    assertTrue(atMid.headRollDeltaRad() < baselineMid.headRollDeltaRad() - 0.05F);
+                    assertTrue(
+                            atMid.rightArmRollDeltaRad() < 0.0F,
+                            "Raised right-arm wave must use negative zRot to abduct outward under R_z*R_y*R_x");
+                    assertTrue(
+                            atMid.rightArmYawDeltaRad() > 0.0F,
+                            "Raised right-arm wave must use positive yRot to turn outward under R_z*R_y*R_x");
+                    assertTrue(
+                            atMid.headRollDeltaRad() > baselineMid.headRollDeltaRad() + 0.05F,
+                            "Right-arm wave must tilt head gently away (+zRot)");
                 }
                 case AriaCompanionEntity.GESTURE_LOOK_TARGET -> {
                     assertTrue(atMid.headRollDeltaRad() > baselineMid.headRollDeltaRad() + 0.05F);
@@ -263,7 +294,7 @@ class CompanionProceduralAnimatorTest {
             // Expired frame (elapsed == duration -> strictly 0 weight and identical to baseline).
             CompanionProceduralAnimator.PoseDelta atEnd = CompanionProceduralAnimator.evaluate(
                     CompanionProceduralAnimator.AnimationInput.builder()
-                            .entityId(300 + g)
+                            .entityUuid(id(300 + g))
                             .ageInTicks(120.0F)
                             .dialogueFocused(true)
                             .gesture(gesture, 1, 20)
@@ -271,7 +302,7 @@ class CompanionProceduralAnimatorTest {
                     mem);
             CompanionProceduralAnimator.PoseDelta baselineEnd = CompanionProceduralAnimator.evaluate(
                     CompanionProceduralAnimator.AnimationInput.builder()
-                            .entityId(400 + g)
+                            .entityUuid(id(400 + g))
                             .ageInTicks(120.0F)
                             .dialogueFocused(true)
                             .build(),
@@ -283,10 +314,10 @@ class CompanionProceduralAnimatorTest {
         }
 
         // Repeated identical gesture ("nod" twice in a row with incremented nonce) cleanly retriggers.
-        CompanionClientPoseState.EntityPoseMemory repeatMem = new CompanionClientPoseState.EntityPoseMemory(399);
+        CompanionClientPoseState.EntityPoseMemory repeatMem = new CompanionClientPoseState.EntityPoseMemory(id(399));
         CompanionProceduralAnimator.evaluate(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(399).ageInTicks(10.0F).dialogueFocused(true)
+                        .entityUuid(id(399)).ageInTicks(10.0F).dialogueFocused(true)
                         .gesture(AriaCompanionEntity.GESTURE_NOD, 1, 16)
                         .build(),
                 repeatMem);
@@ -294,7 +325,7 @@ class CompanionProceduralAnimatorTest {
                 1.0F,
                 CompanionProceduralAnimator.evaluate(
                                 CompanionProceduralAnimator.AnimationInput.builder()
-                                        .entityId(399).ageInTicks(18.0F).dialogueFocused(true)
+                                        .entityUuid(id(399)).ageInTicks(18.0F).dialogueFocused(true)
                                         .gesture(AriaCompanionEntity.GESTURE_NOD, 1, 16)
                                         .build(),
                                 repeatMem)
@@ -304,7 +335,7 @@ class CompanionProceduralAnimatorTest {
                 0.0F,
                 CompanionProceduralAnimator.evaluate(
                                 CompanionProceduralAnimator.AnimationInput.builder()
-                                        .entityId(399).ageInTicks(27.0F).dialogueFocused(true)
+                                        .entityUuid(id(399)).ageInTicks(27.0F).dialogueFocused(true)
                                         .gesture(AriaCompanionEntity.GESTURE_NOD, 1, 16)
                                         .build(),
                                 repeatMem)
@@ -314,14 +345,14 @@ class CompanionProceduralAnimatorTest {
         // Retrigger same "nod" with nonce = 2 at age 30.
         CompanionProceduralAnimator.PoseDelta retriggerStart = CompanionProceduralAnimator.evaluate(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(399).ageInTicks(30.0F).dialogueFocused(true)
+                        .entityUuid(id(399)).ageInTicks(30.0F).dialogueFocused(true)
                         .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 16)
                         .build(),
                 repeatMem);
         assertEquals(0.0F, retriggerStart.gestureWeight(), 1e-6F);
         CompanionProceduralAnimator.PoseDelta retriggerPeak = CompanionProceduralAnimator.evaluate(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(399).ageInTicks(38.0F).dialogueFocused(true)
+                        .entityUuid(id(399)).ageInTicks(38.0F).dialogueFocused(true)
                         .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 16)
                         .build(),
                 repeatMem);
@@ -329,7 +360,7 @@ class CompanionProceduralAnimatorTest {
         assertEquals(2, repeatMem.lastGestureNonce());
         CompanionProceduralAnimator.PoseDelta retriggerEnd = CompanionProceduralAnimator.evaluate(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(399).ageInTicks(46.0F).dialogueFocused(true)
+                        .entityUuid(id(399)).ageInTicks(46.0F).dialogueFocused(true)
                         .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 16)
                         .build(),
                 repeatMem);
@@ -342,31 +373,38 @@ class CompanionProceduralAnimatorTest {
         CompanionProceduralAnimator.PoseDelta emptyHands = sampleMidGesture(
                 501,
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(501).dialogueFocused(true)
+                        .entityUuid(id(501)).dialogueFocused(true)
                         .hasMainHandItem(false).hasOffhandItem(false));
         assertTrue(emptyHands.waveRightArmActive());
         assertFalse(emptyHands.waveLeftArmActive());
         assertTrue(emptyHands.isWavingArm());
-        assertTrue(emptyHands.rightArmPitchDeltaRad() < -1.5F);
+        assertTrue(emptyHands.rightArmPitchDeltaRad() < -2.0F);
+        assertTrue(emptyHands.rightArmRollDeltaRad() < 0.0F);
+        assertTrue(emptyHands.rightArmYawDeltaRad() > 0.0F);
         assertTrue(Math.abs(emptyHands.leftArmPitchDeltaRad()) < 0.2F);
 
         // 2. Main-hand item held, offhand empty -> falls back to left arm wave.
         CompanionProceduralAnimator.PoseDelta mainHandHeld = sampleMidGesture(
                 502,
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(502).dialogueFocused(true)
+                        .entityUuid(id(502)).dialogueFocused(true)
                         .hasMainHandItem(true).hasOffhandItem(false));
         assertFalse(mainHandHeld.waveRightArmActive());
         assertTrue(mainHandHeld.waveLeftArmActive());
         assertTrue(mainHandHeld.isWavingArm());
-        assertTrue(mainHandHeld.leftArmPitchDeltaRad() < -1.5F);
+        assertTrue(mainHandHeld.leftArmPitchDeltaRad() < -2.0F);
+        assertTrue(mainHandHeld.leftArmRollDeltaRad() > 0.0F);
+        assertTrue(mainHandHeld.leftArmYawDeltaRad() < 0.0F);
         assertTrue(Math.abs(mainHandHeld.rightArmPitchDeltaRad()) < 0.2F);
+        assertTrue(Math.abs(emptyHands.bodyYawDeltaRad()) > 0.03F);
+        assertEquals(-emptyHands.bodyYawDeltaRad(), mainHandHeld.bodyYawDeltaRad(), EPS, "Wave bodyYawDelta must mirror");
+        assertEquals(-emptyHands.headRollDeltaRad(), mainHandHeld.headRollDeltaRad(), EPS, "Wave headRollDelta must mirror");
 
         // 3. Both hands full -> restrained greeting lift + friendly nod, no full arm wave.
         CompanionProceduralAnimator.PoseDelta bothHeld = sampleMidGesture(
                 503,
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(503).dialogueFocused(true)
+                        .entityUuid(id(503)).dialogueFocused(true)
                         .hasMainHandItem(true).hasOffhandItem(true));
         assertFalse(bothHeld.waveRightArmActive());
         assertFalse(bothHeld.waveLeftArmActive());
@@ -380,7 +418,7 @@ class CompanionProceduralAnimatorTest {
         CompanionProceduralAnimator.PoseDelta attackingWave = sampleMidGesture(
                 504,
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(504).dialogueFocused(true)
+                        .entityUuid(id(504)).dialogueFocused(true)
                         .attackTime(0.45F));
         assertFalse(attackingWave.isWavingArm());
         assertEquals(0.0F, attackingWave.rightArmPitchDeltaRad(), EPS);
@@ -390,7 +428,7 @@ class CompanionProceduralAnimatorTest {
         CompanionProceduralAnimator.PoseDelta combatWave = sampleMidGesture(
                 505,
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(505).dialogueFocused(true)
+                        .entityUuid(id(505)).dialogueFocused(true)
                         .busyInCombat(true));
         assertFalse(combatWave.isWavingArm());
         assertTrue(combatWave.rightArmPitchDeltaRad() > -0.5F, "Busy-in-combat wave must not fling arm overhead");
@@ -558,9 +596,9 @@ class CompanionProceduralAnimatorTest {
         assertEquals(0.0F, CompanionProceduralAnimator.evaluateBlinkAmount(Float.NaN, 1));
         assertEquals(0.0F, CompanionProceduralAnimator.evaluateBlinkAmount(Float.POSITIVE_INFINITY, 1));
 
-        CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(999);
+        CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(id(999));
         CompanionProceduralAnimator.AnimationInput toxic = new CompanionProceduralAnimator.AnimationInput(
-                999,
+                null,
                 Float.NaN,
                 Float.POSITIVE_INFINITY,
                 Float.NEGATIVE_INFINITY,
@@ -581,12 +619,16 @@ class CompanionProceduralAnimatorTest {
                 Float.NaN,
                 false,
                 false);
+        assertEquals(CompanionProceduralAnimator.AnimationInput.DEFAULT_ENTITY_UUID, toxic.entityUuid());
+        assertEquals(
+                CompanionProceduralAnimator.AnimationInput.DEFAULT_ENTITY_UUID,
+                CompanionProceduralAnimator.AnimationInput.builder().entityUuid(null).build().entityUuid());
         CompanionProceduralAnimator.PoseDelta delta = CompanionProceduralAnimator.evaluate(toxic, mem);
         assertFinitePoseDelta(delta);
 
         // Follow up with huge finite values + active wave gesture.
         CompanionProceduralAnimator.AnimationInput huge = CompanionProceduralAnimator.AnimationInput.builder()
-                .entityId(999)
+                .entityUuid(id(999))
                 .ageInTicks(1_000_000.0F)
                 .limbSwing(1e6F)
                 .limbSwingAmount(999.0F)
@@ -608,30 +650,62 @@ class CompanionProceduralAnimatorTest {
             assertEquals(64, CompanionClientPoseState.MAX_TRACKED_ENTITIES);
             assertEquals(0, CompanionClientPoseState.trackedCount());
 
-            for (int id = 1; id <= 64; id++) {
-                assertNotNull(CompanionClientPoseState.getOrCreate(id));
+            // UUID null handling and deterministic MSB+LSB blink seed mixing.
+            assertThrows(NullPointerException.class, () -> CompanionClientPoseState.getOrCreate(null));
+            assertThrows(NullPointerException.class, () -> new CompanionClientPoseState.EntityPoseMemory(null));
+            assertNull(CompanionClientPoseState.getIfPresent(null));
+            assertDoesNotThrow(() -> CompanionClientPoseState.remove(null));
+            assertEquals(0, CompanionClientPoseState.trackedCount());
+            assertEquals(
+                    CompanionClientPoseState.deriveBlinkSeed(null),
+                    CompanionClientPoseState.deriveBlinkSeed(new UUID(0L, 0L)));
+            assertNotEquals(
+                    CompanionClientPoseState.deriveBlinkSeed(new UUID(1L, 0L)),
+                    CompanionClientPoseState.deriveBlinkSeed(new UUID(2L, 0L)),
+                    "deriveBlinkSeed must mix MSB");
+            assertNotEquals(
+                    CompanionClientPoseState.deriveBlinkSeed(new UUID(0L, 1L)),
+                    CompanionClientPoseState.deriveBlinkSeed(new UUID(0L, 2L)),
+                    "deriveBlinkSeed must mix LSB");
+            assertNotEquals(
+                    CompanionClientPoseState.deriveBlinkSeed(new UUID(1L, 2L)),
+                    CompanionClientPoseState.deriveBlinkSeed(new UUID(2L, 1L)),
+                    "deriveBlinkSeed must distinguish swapped MSB and LSB");
+
+            for (int i = 1; i <= 64; i++) {
+                CompanionClientPoseState.EntityPoseMemory created = CompanionClientPoseState.getOrCreate(id(i));
+                assertNotNull(created);
+                assertEquals(id(i), created.entityUuid());
             }
             assertEquals(64, CompanionClientPoseState.trackedCount());
 
             // Touch entity 1 so entity 2 becomes the LRU eldest entry.
-            assertNotNull(CompanionClientPoseState.getIfPresent(1));
-            CompanionClientPoseState.getOrCreate(65);
+            assertNotNull(CompanionClientPoseState.getIfPresent(id(1)));
+            CompanionClientPoseState.getOrCreate(id(65));
             assertEquals(64, CompanionClientPoseState.trackedCount());
-            assertNotNull(CompanionClientPoseState.getIfPresent(1), "Recently accessed entry 1 must survive LRU eviction");
-            assertNull(CompanionClientPoseState.getIfPresent(2), "Eldest unused entry 2 must be evicted at cap 64");
-            assertNotNull(CompanionClientPoseState.getIfPresent(65));
+            assertNotNull(CompanionClientPoseState.getIfPresent(id(1)), "Recently accessed entry 1 must survive LRU eviction");
+            assertNull(CompanionClientPoseState.getIfPresent(id(2)), "Eldest unused entry 2 must be evicted at cap 64");
+            assertNotNull(CompanionClientPoseState.getIfPresent(id(65)));
 
-            for (int id = 66; id <= 140; id++) {
-                CompanionClientPoseState.getOrCreate(id);
+            // Touching via getOrCreate also refreshes LRU recency (entry 3 survives, entry 4 evicted).
+            assertNotNull(CompanionClientPoseState.getOrCreate(id(3)));
+            CompanionClientPoseState.getOrCreate(id(66));
+            assertNotNull(CompanionClientPoseState.getIfPresent(id(3)));
+            assertNull(CompanionClientPoseState.getIfPresent(id(4)));
+
+            for (int i = 67; i <= 140; i++) {
+                CompanionClientPoseState.getOrCreate(id(i));
                 assertTrue(CompanionClientPoseState.trackedCount() <= 64);
             }
             assertEquals(64, CompanionClientPoseState.trackedCount());
 
-            CompanionClientPoseState.remove(140);
-            assertNull(CompanionClientPoseState.getIfPresent(140));
+            CompanionClientPoseState.remove(null);
+            assertEquals(64, CompanionClientPoseState.trackedCount());
+            CompanionClientPoseState.remove(id(140));
+            assertNull(CompanionClientPoseState.getIfPresent(id(140)));
             assertEquals(63, CompanionClientPoseState.trackedCount());
 
-            // Client thinking flag + AriaCompanionClientRenderer forwarding.
+            // Client thinking flag + AriaCompanionClientRenderer forwarding + clear() reset.
             assertFalse(CompanionClientPoseState.isClientThinking());
             assertFalse(AriaCompanionClientRenderer.isClientThinking());
             AriaCompanionClientRenderer.setClientThinking(true);
@@ -639,6 +713,12 @@ class CompanionProceduralAnimatorTest {
             assertTrue(AriaCompanionClientRenderer.isClientThinking());
             CompanionClientPoseState.setClientThinking(false);
             assertFalse(AriaCompanionClientRenderer.isClientThinking());
+
+            AriaCompanionClientRenderer.setClientThinking(true);
+            CompanionClientPoseState.clear();
+            assertFalse(CompanionClientPoseState.isClientThinking(), "clear() must reset clientThinking to false");
+            assertFalse(AriaCompanionClientRenderer.isClientThinking());
+            assertEquals(0, CompanionClientPoseState.trackedCount(), "clear() must drop all tracked memories");
         } finally {
             AriaCompanionClientRenderer.setClientThinking(false);
             CompanionClientPoseState.clear();
@@ -649,12 +729,12 @@ class CompanionProceduralAnimatorTest {
     void ariaHumanoidCompanionModelAppliesProceduralPoseAndSyncsAllSixOuterLayers() {
         AriaHumanoidCompanionModel model =
                 new AriaHumanoidCompanionModel(AriaHumanoidCompanionModel.createSlimBodyLayer().bakeRoot());
-        CompanionClientPoseState.EntityPoseMemory memory = new CompanionClientPoseState.EntityPoseMemory(701);
+        CompanionClientPoseState.EntityPoseMemory memory = new CompanionClientPoseState.EntityPoseMemory(id(701));
 
         // Start a wave gesture at age 10, sample mid-wave at age 20.
         model.applyProceduralPose(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(701).ageInTicks(10.0F).dialogueFocused(true)
+                        .entityUuid(id(701)).ageInTicks(10.0F).dialogueFocused(true)
                         .targetHeadYawDeg(20.0F).targetHeadPitchDeg(-8.0F)
                         .gesture(AriaCompanionEntity.GESTURE_WAVE, 1, 20)
                         .moodId(AriaCompanionEntity.MOOD_HAPPY)
@@ -662,7 +742,7 @@ class CompanionProceduralAnimatorTest {
                 memory);
         CompanionProceduralAnimator.PoseDelta waveDelta = model.applyProceduralPose(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(701).ageInTicks(20.0F).dialogueFocused(true)
+                        .entityUuid(id(701)).ageInTicks(20.0F).dialogueFocused(true)
                         .targetHeadYawDeg(20.0F).targetHeadPitchDeg(-8.0F)
                         .gesture(AriaCompanionEntity.GESTURE_WAVE, 1, 20)
                         .moodId(AriaCompanionEntity.MOOD_HAPPY)
@@ -671,26 +751,27 @@ class CompanionProceduralAnimatorTest {
 
         assertEquals(1.0F, waveDelta.gestureWeight(), EPS);
         assertSame(waveDelta, model.getLastPoseDelta());
-        assertTrue(model.rightArm.xRot < -1.5F, "Wave gesture should lift Aria's right arm");
+        assertTrue(model.rightArm.xRot < -2.0F, "Wave gesture should lift Aria's right arm");
+        assertTrue(model.rightArm.zRot < 0.0F, "Raised waving right arm must roll outward (negative zRot)");
         assertAllSixOuterLayersSynced(model);
         assertFiniteAriaParts(model);
 
         // Walking + held items + crouching + riding + combat swing + adversarial inputs all stay finite & synced.
         CompanionProceduralAnimator.AnimationInput[] scenarios = {
             CompanionProceduralAnimator.AnimationInput.builder()
-                    .entityId(701).ageInTicks(35.0F).limbSwing(4.2F).limbSwingAmount(0.85F)
+                    .entityUuid(id(701)).ageInTicks(35.0F).limbSwing(4.2F).limbSwingAmount(0.85F)
                     .mode(AriaCompanionMode.FOLLOW).hasMainHandItem(true).hasOffhandItem(true)
                     .moodId(AriaCompanionEntity.MOOD_FOCUSED).build(),
             CompanionProceduralAnimator.AnimationInput.builder()
-                    .entityId(701).ageInTicks(45.0F).limbSwing(1.5F).limbSwingAmount(0.4F)
+                    .entityUuid(id(701)).ageInTicks(45.0F).limbSwing(1.5F).limbSwingAmount(0.4F)
                     .crouching(true).moodId(AriaCompanionEntity.MOOD_WORRIED).build(),
             CompanionProceduralAnimator.AnimationInput.builder()
-                    .entityId(701).ageInTicks(55.0F).riding(true).clientThinking(true).build(),
+                    .entityUuid(id(701)).ageInTicks(55.0F).riding(true).clientThinking(true).build(),
             CompanionProceduralAnimator.AnimationInput.builder()
-                    .entityId(701).ageInTicks(65.0F).attackTime(0.5F).busyInCombat(true)
+                    .entityUuid(id(701)).ageInTicks(65.0F).attackTime(0.5F).busyInCombat(true)
                     .gesture(AriaCompanionEntity.GESTURE_WAVE, 2, 20).build(),
             new CompanionProceduralAnimator.AnimationInput(
-                    701, Float.NaN, Float.POSITIVE_INFINITY, Float.NaN, Float.NEGATIVE_INFINITY,
+                    id(701), Float.NaN, Float.POSITIVE_INFINITY, Float.NaN, Float.NEGATIVE_INFINITY,
                     999.0F, -999.0F, null, "bad", 3, -5, "bad",
                     false, false, false, false, false, false, Float.NaN, false, false)
         };
@@ -709,7 +790,7 @@ class CompanionProceduralAnimatorTest {
     @Test
     void emberCompanionModelAppliesProceduralPosePreservingAntiClippingAndSecondarySway() {
         EmberCompanionModel model = new EmberCompanionModel(EmberCompanionModel.createBodyLayer().bakeRoot());
-        CompanionClientPoseState.EntityPoseMemory memory = new CompanionClientPoseState.EntityPoseMemory(801);
+        CompanionClientPoseState.EntityPoseMemory memory = new CompanionClientPoseState.EntityPoseMemory(id(801));
 
         float maxHeadYawRad = EmberCompanionModel.MAX_HEAD_YAW_DEG * Mth.DEG_TO_RAD;
         float minHeadPitchRad = EmberCompanionModel.MIN_HEAD_PITCH_DEG * Mth.DEG_TO_RAD;
@@ -717,21 +798,30 @@ class CompanionProceduralAnimatorTest {
         float maxHairSwayRad = 6.0F * Mth.DEG_TO_RAD;
         float maxBackpackSwayRad = 5.0F * Mth.DEG_TO_RAD;
 
-        boolean sawHairSway = false;
-        boolean sawBackpackSway = false;
+        ModelPart crownR = model.getHairPart().getChild("hair_tuft_crown_r");
+        ModelPart crownL = model.getHairPart().getChild("hair_tuft_crown_l");
+        ModelPart napeR = model.getHairPart().getChild("hair_nape_tuft_r");
+        ModelPart napeL = model.getHairPart().getChild("hair_nape_tuft_l");
+        ModelPart bpRod = model.getBackpackPart().getChild("bp_rod_upper");
+        ModelPart[] hairTufts = {crownR, crownL, napeR, napeL};
+        ModelPart[] allLooseParts = {crownR, crownL, napeR, napeL, bpRod};
+        boolean[] sawTuftSway = new boolean[hairTufts.length];
+        boolean sawRodSway = false;
 
-        // Sweep walking frames to verify secondary hair & backpack sway + strict anti-clipping bounds.
-        for (int tick = 1; tick <= 30; tick++) {
+        // Sweep both idle (ticks 1..15) and walking (ticks 16..45) frames:
+        // rigid hair & backpack parent shells stay strictly at (0, 0, 0); only the 5 loose child parts sway.
+        for (int tick = 1; tick <= 45; tick++) {
+            boolean walking = tick > 15;
             model.applyProceduralPose(
                     CompanionProceduralAnimator.AnimationInput.builder()
-                            .entityId(801)
+                            .entityUuid(id(801))
                             .ageInTicks(tick)
-                            .limbSwing(tick * 0.6F)
-                            .limbSwingAmount(0.9F)
-                            .horizontalSpeed(0.22F)
+                            .limbSwing(walking ? tick * 0.6F : 0.0F)
+                            .limbSwingAmount(walking ? 0.9F : 0.0F)
+                            .horizontalSpeed(walking ? 0.22F : 0.0F)
                             .targetHeadYawDeg(120.0F)
                             .targetHeadPitchDeg(-80.0F)
-                            .mode(AriaCompanionMode.FOLLOW)
+                            .mode(walking ? AriaCompanionMode.FOLLOW : AriaCompanionMode.IDLE)
                             .build(),
                     memory);
 
@@ -741,44 +831,85 @@ class CompanionProceduralAnimatorTest {
             assertTrue(model.head.xRot >= minHeadPitchRad - EPS && model.head.xRot <= maxHeadPitchRad + EPS);
             assertTrue(model.rightArm.zRot > 0.0F, "Ember rightArm must keep outward abduction (+zRot)");
             assertTrue(model.leftArm.zRot < 0.0F, "Ember leftArm must keep outward abduction (-zRot)");
-            assertTrue(Math.abs(model.getHairPart().xRot) <= maxHairSwayRad + EPS);
-            assertTrue(Math.abs(model.getHairPart().zRot) <= maxHairSwayRad + EPS);
-            assertTrue(Math.abs(model.getBackpackPart().xRot) <= maxBackpackSwayRad + EPS);
-            assertTrue(Math.abs(model.getBackpackPart().zRot) <= maxBackpackSwayRad + EPS);
 
-            if (Math.abs(model.getHairPart().xRot) > 0.01F || Math.abs(model.getHairPart().zRot) > 0.01F) {
-                sawHairSway = true;
+            // Rigid parent shells must never rotate.
+            assertEquals(0.0F, model.getHairPart().xRot, 1e-6F);
+            assertEquals(0.0F, model.getHairPart().yRot, 1e-6F);
+            assertEquals(0.0F, model.getHairPart().zRot, 1e-6F);
+            assertEquals(0.0F, model.getBackpackPart().xRot, 1e-6F);
+            assertEquals(0.0F, model.getBackpackPart().yRot, 1e-6F);
+            assertEquals(0.0F, model.getBackpackPart().zRot, 1e-6F);
+
+            for (int i = 0; i < hairTufts.length; i++) {
+                ModelPart tuft = hairTufts[i];
+                PartPose init = tuft.getInitialPose();
+                float dx = tuft.xRot - init.xRot;
+                float dz = tuft.zRot - init.zRot;
+                assertEquals(init.yRot, tuft.yRot, 1e-6F, "Loose hair tuft yRot must stay at initial pose");
+                assertTrue(Math.abs(dx) <= maxHairSwayRad + EPS, "Hair tuft xRot delta exceeded bound: " + dx);
+                assertTrue(Math.abs(dz) <= maxHairSwayRad + EPS, "Hair tuft zRot delta exceeded bound: " + dz);
+                if (Math.abs(dx) > 0.01F || Math.abs(dz) > 0.01F) {
+                    sawTuftSway[i] = true;
+                }
             }
-            if (Math.abs(model.getBackpackPart().xRot) > 0.01F || Math.abs(model.getBackpackPart().zRot) > 0.01F) {
-                sawBackpackSway = true;
+            // Crown tufts (upward) negate pitch/roll relative to nape tufts (downward).
+            assertEquals(
+                    -(napeR.xRot - napeR.getInitialPose().xRot),
+                    crownR.xRot - crownR.getInitialPose().xRot,
+                    1e-6F);
+            assertEquals(
+                    -(napeL.zRot - napeL.getInitialPose().zRot),
+                    crownL.zRot - crownL.getInitialPose().zRot,
+                    1e-6F);
+
+            PartPose rodInit = bpRod.getInitialPose();
+            float rodDx = bpRod.xRot - rodInit.xRot;
+            float rodDz = bpRod.zRot - rodInit.zRot;
+            assertEquals(rodInit.yRot, bpRod.yRot, 1e-6F, "bp_rod_upper yRot must stay at initial pose");
+            assertTrue(Math.abs(rodDx) <= maxBackpackSwayRad + EPS, "bp_rod_upper xRot delta exceeded bound: " + rodDx);
+            assertTrue(Math.abs(rodDz) <= maxBackpackSwayRad + EPS, "bp_rod_upper zRot delta exceeded bound: " + rodDz);
+            if (Math.abs(rodDx) > 0.01F || Math.abs(rodDz) > 0.01F) {
+                sawRodSway = true;
             }
         }
-        assertTrue(sawHairSway, "Expected non-zero secondary hair sway on Ember while moving");
-        assertTrue(sawBackpackSway, "Expected non-zero secondary backpack sway on Ember while moving");
+        for (int i = 0; i < sawTuftSway.length; i++) {
+            assertTrue(sawTuftSway[i], "Expected non-zero secondary sway on Ember hair tuft index " + i);
+        }
+        assertTrue(sawRodSway, "Expected non-zero secondary sway on Ember bp_rod_upper");
 
-        // Wave gesture lifts empty right arm safely while keeping hat synced and outward abduction intact.
+        // Wave gesture lifts empty right arm outward (negative zRot above shoulder) while resting left arm stays < 0.
         model.applyProceduralPose(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(801).ageInTicks(40.0F).dialogueFocused(true)
+                        .entityUuid(id(801)).ageInTicks(50.0F).dialogueFocused(true)
                         .gesture(AriaCompanionEntity.GESTURE_WAVE, 1, 20).build(),
                 memory);
         model.applyProceduralPose(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(801).ageInTicks(50.0F).dialogueFocused(true)
+                        .entityUuid(id(801)).ageInTicks(60.0F).dialogueFocused(true)
                         .gesture(AriaCompanionEntity.GESTURE_WAVE, 1, 20).build(),
                 memory);
-        assertTrue(model.rightArm.xRot < -1.5F, "Ember wave gesture should lift right arm");
-        assertTrue(model.rightArm.zRot > 0.0F && model.leftArm.zRot < 0.0F);
+        assertTrue(model.rightArm.xRot < -2.0F, "Ember wave gesture should lift right arm");
+        assertTrue(model.rightArm.zRot < 0.0F, "Raised Ember right arm must use negative zRot for outward wave");
+        assertTrue(model.leftArm.zRot < 0.0F, "Resting Ember left arm must preserve outward abduction (-zRot)");
         assertPartEquals(model.head, model.hat);
 
-        // Calling legacy 8-arg applyPose resets hair & backpack rotations to (0, 0, 0) with zero drift.
-        model.applyPose(0.0F, 0.0F, 50.0F, 0.0F, 0.0F, AriaCompanionMode.IDLE, false, false);
+        // Calling legacy 8-arg applyPose keeps shells at (0, 0, 0) and resets all 5 loose parts to getInitialPose().
+        model.applyPose(0.0F, 0.0F, 60.0F, 0.0F, 0.0F, AriaCompanionMode.IDLE, false, false);
         assertEquals(0.0F, model.getHairPart().xRot, 1e-6F);
         assertEquals(0.0F, model.getHairPart().yRot, 1e-6F);
         assertEquals(0.0F, model.getHairPart().zRot, 1e-6F);
         assertEquals(0.0F, model.getBackpackPart().xRot, 1e-6F);
         assertEquals(0.0F, model.getBackpackPart().yRot, 1e-6F);
         assertEquals(0.0F, model.getBackpackPart().zRot, 1e-6F);
+        for (ModelPart loose : allLooseParts) {
+            PartPose init = loose.getInitialPose();
+            assertEquals(init.x, loose.x, 1e-6F);
+            assertEquals(init.y, loose.y, 1e-6F);
+            assertEquals(init.z, loose.z, 1e-6F);
+            assertEquals(init.xRot, loose.xRot, 1e-6F);
+            assertEquals(init.yRot, loose.yRot, 1e-6F);
+            assertEquals(init.zRot, loose.zRot, 1e-6F);
+        }
         assertPartEquals(model.head, model.hat);
 
         // Null input resets cleanly.
@@ -787,11 +918,935 @@ class CompanionProceduralAnimatorTest {
         assertPartEquals(model.head, model.hat);
     }
 
+    @Test
+    void waveGesture3dQuaternionSweepMovesOutwardAndClearsHeadBodyAndBackpack() {
+        AriaHumanoidCompanionModel aria =
+                new AriaHumanoidCompanionModel(AriaHumanoidCompanionModel.createSlimBodyLayer().bakeRoot());
+        EmberCompanionModel ember = new EmberCompanionModel(EmberCompanionModel.createBodyLayer().bakeRoot());
+
+        // Sanity check: Quaternionf.rotationZYX(zRot, yRot, xRot) matches ModelPart.translateAndRotate exactly.
+        ember.rightArm.setPos(-5.0F, 2.0F, 0.0F);
+        ember.rightArm.setRotation(-2.35F, 0.14F, -0.38F);
+        PoseStack ps = new PoseStack();
+        ember.rightArm.translateAndRotate(ps);
+        Vector4f fromPoseStack = new Vector4f(1.0F / 16.0F, 10.0F / 16.0F, -2.0F / 16.0F, 1.0F).mul(ps.last().pose());
+        Vector3f fromQuat = new Quaternionf()
+                .rotationZYX(ember.rightArm.zRot, ember.rightArm.yRot, ember.rightArm.xRot)
+                .transform(new Vector3f(1.0F, 10.0F, -2.0F))
+                .add(ember.rightArm.x, ember.rightArm.y, ember.rightArm.z);
+        assertEquals(fromPoseStack.x * 16.0F, fromQuat.x, 1e-4F);
+        assertEquals(fromPoseStack.y * 16.0F, fromQuat.y, 1e-4F);
+        assertEquals(fromPoseStack.z * 16.0F, fromQuat.z, 1e-4F);
+
+        // Documented vanilla shoulder-socket-cap (ly < 2) baseline: zRot = +0.08 places (1, -2, 0) near x = -3.84.
+        Vector3f vanillaCap = new Quaternionf()
+                .rotationZYX(0.08F, 0.0F, 0.0F)
+                .transform(new Vector3f(1.0F, -2.0F, 0.0F))
+                .add(-5.0F, 2.0F, 0.0F);
+        assertEquals(-3.84F, vanillaCap.x, 0.01F);
+
+        // Dense monotonic progress samples in (0, 1) with extra resolution in ease-in/ease-out arcs.
+        List<Float> progressList = new ArrayList<>();
+        for (int i = 1; i <= 20; i++) {
+            progressList.add(i * 0.01F); // 0.01 .. 0.20 (covers ease-in & horizontal crossing)
+        }
+        for (int i = 1; i <= 28; i++) {
+            progressList.add(0.20F + i * 0.02F); // 0.22 .. 0.76 (covers full 2.5 wag cycles)
+        }
+        for (int i = 1; i <= 23; i++) {
+            progressList.add(0.76F + i * 0.01F); // 0.77 .. 0.99 (covers ease-out)
+        }
+
+        // Verify Ember's minX lerp stays smooth across w = 0 -> 0.5 at peak forward walk swing.
+        CompanionClientPoseState.EntityPoseMemory lerpMem = new CompanionClientPoseState.EntityPoseMemory(id(1100));
+        float prevX = Float.NaN;
+        float maxStepX = 0.0F;
+        for (int step = 0; step <= 200; step++) {
+            float age = 100.0F + step * 0.02F; // 0 .. 4.0 ticks (progress 0 .. 0.20, w 0 .. 1)
+            ember.applyProceduralPose(
+                    CompanionProceduralAnimator.AnimationInput.builder()
+                            .entityUuid(id(1100))
+                            .ageInTicks(age)
+                            .limbSwing(0.0F) // cos(0 + PI) = -1 -> peak forward right-arm swing (-40 deg)
+                            .limbSwingAmount(1.0F)
+                            .mode(AriaCompanionMode.FOLLOW)
+                            .moodId(AriaCompanionEntity.MOOD_ALERT)
+                            .dialogueFocused(true)
+                            .gesture(AriaCompanionEntity.GESTURE_WAVE, 1, 20)
+                            .build(),
+                    lerpMem);
+            if (Float.isFinite(prevX)) {
+                maxStepX = Math.max(maxStepX, Math.abs(ember.rightArm.xRot - prevX));
+            }
+            prevX = ember.rightArm.xRot;
+        }
+        assertTrue(maxStepX < 0.05F, "Ember wave minX lerp must not jump at ease-in; maxStepX=" + maxStepX);
+
+        Box3 headBox = new Box3("head_base", -4.0F, -8.0F, -4.0F, 4.0F, 0.0F, 4.0F);
+        Box3 bodyBox = new Box3("body_base", -4.0F, 0.0F, -2.0F, 4.0F, 12.0F, 2.0F);
+        Box3[] emberBackpackBoxes = {
+            new Box3("bp_main_pack", -3.0F, 2.8F, 2.25F, 3.0F, 10.8F, 6.25F),
+            new Box3("bp_top_flap", -3.65F, 2.55F, 2.25F, 3.65F, 4.85F, 6.55F),
+            new Box3("bp_side_pouch_r", -3.95F, 6.0F, 3.3F, -2.95F, 10.0F, 6.3F),
+            new Box3("bp_side_pouch_l", 2.95F, 6.0F, 3.3F, 3.95F, 10.0F, 6.3F),
+            new Box3("bp_bedroll", -3.85F, 10.65F, 4.05F, 3.85F, 12.35F, 5.75F)
+        };
+        List<Vector3f> headSamples = sampleBoxGrid(headBox, 5, 5, 5);
+
+        float[] limbAmounts = {0.0F, 0.35F, 0.7F, 1.0F};
+        float[] limbPhases = new float[8];
+        for (int k = 0; k < limbPhases.length; k++) {
+            limbPhases[k] = (float) (k * (Math.PI * 2.0D / (8.0D * 0.6662D)));
+        }
+        String[] moods = {
+            AriaCompanionEntity.MOOD_CALM,
+            AriaCompanionEntity.MOOD_HAPPY,
+            AriaCompanionEntity.MOOD_SURPRISED,
+            AriaCompanionEntity.MOOD_ALERT
+        };
+
+        float tolerance = -1e-4F;
+        List<String> failures = new ArrayList<>();
+        for (boolean isEmber : new boolean[] {false, true}) {
+            String modelName = isEmber ? "Ember" : "Aria";
+            HumanoidModel<AriaCompanionEntity> model = isEmber ? ember : aria;
+            float minRaisedHead = Float.POSITIVE_INFINITY;
+            float minRaisedHeadRot = Float.POSITIVE_INFINITY;
+            float minShaftHead = Float.POSITIVE_INFINITY;
+            float minShaftHeadBobbed = Float.POSITIVE_INFINITY;
+            float minShaftHeadNoBob = Float.POSITIVE_INFINITY;
+            float minShaftHeadRot = Float.POSITIVE_INFINITY;
+            float minShaftBody = Float.POSITIVE_INFINITY;
+            float minShaftBodyRot = Float.POSITIVE_INFINITY;
+            float minShaftPack = Float.POSITIVE_INFINITY;
+            float minFullPack = Float.POSITIVE_INFINITY;
+            float minFullPackRot = Float.POSITIVE_INFINITY;
+            float minCapBody = Float.POSITIVE_INFINITY;
+            float rightHandMinX = Float.POSITIVE_INFINITY;
+            float rightHandMaxX = Float.NEGATIVE_INFINITY;
+            float leftHandMinX = Float.POSITIVE_INFINITY;
+            float leftHandMaxX = Float.NEGATIVE_INFINITY;
+            float rightHandMinY = Float.POSITIVE_INFINITY;
+            float rightHandMaxY = Float.NEGATIVE_INFINITY;
+            int poseCount = 0;
+            String worstDetail = "";
+
+            for (boolean rightSide : new boolean[] {true, false}) {
+                Box3 fullArmBox = rightSide
+                        ? new Box3("right_arm", -2.0F, -2.0F, -2.0F, 1.0F, 10.0F, 2.0F)
+                        : new Box3("left_arm", -1.0F, -2.0F, -2.0F, 2.0F, 10.0F, 2.0F);
+                Box3 capBox = rightSide
+                        ? new Box3("right_cap", -2.0F, -2.0F, -2.0F, 1.0F, 1.99F, 2.0F)
+                        : new Box3("left_cap", -1.0F, -2.0F, -2.0F, 2.0F, 1.99F, 2.0F);
+                Box3 shaftBox = rightSide
+                        ? new Box3("right_shaft", -2.0F, 2.0F, -2.0F, 1.0F, 10.0F, 2.0F)
+                        : new Box3("left_shaft", -1.0F, 2.0F, -2.0F, 2.0F, 10.0F, 2.0F);
+                List<Vector3f> capPts = sampleBoxGrid(capBox, 3, 5, 5);
+                List<Vector3f> shaftPts = new ArrayList<>(sampleBoxGrid(shaftBox, 3, 9, 5));
+                if (isEmber) {
+                    Box3 cuffBox = rightSide
+                            ? new Box3("right_sleeve_cuff", -2.45F, 3.2F, -2.2F, 0.95F, 5.6F, 2.2F)
+                            : new Box3("left_sleeve_cuff", -0.95F, 3.2F, -2.2F, 2.45F, 5.6F, 2.2F);
+                    shaftPts.addAll(sampleBoxGrid(cuffBox, 3, 4, 5));
+                }
+
+                for (String mood : moods) {
+                    for (float limbAmt : limbAmounts) {
+                        int phaseCount = limbAmt == 0.0F ? 1 : limbPhases.length;
+                        for (int pi = 0; pi < phaseCount; pi++) {
+                            float limbSwing = limbPhases[pi];
+                            CompanionClientPoseState.EntityPoseMemory mem =
+                                    new CompanionClientPoseState.EntityPoseMemory(id(1200));
+                            float startAge = 100.0F;
+                            int duration = 20;
+                            CompanionProceduralAnimator.AnimationInput startInput =
+                                    CompanionProceduralAnimator.AnimationInput.builder()
+                                            .entityUuid(id(1200))
+                                            .ageInTicks(startAge)
+                                            .limbSwing(limbSwing)
+                                            .limbSwingAmount(limbAmt)
+                                            .horizontalSpeed(limbAmt * 0.25F)
+                                            .mode(limbAmt > 0.0F ? AriaCompanionMode.FOLLOW : AriaCompanionMode.IDLE)
+                                            .moodId(mood)
+                                            .dialogueFocused(true)
+                                            .hasMainHandItem(!rightSide)
+                                            .hasOffhandItem(false)
+                                            .gesture(AriaCompanionEntity.GESTURE_WAVE, 1, duration)
+                                            .build();
+                            if (isEmber) {
+                                ember.applyProceduralPose(startInput, mem);
+                            } else {
+                                aria.applyProceduralPose(startInput, mem);
+                            }
+
+                            for (float progress : progressList) {
+                                float age = startAge + progress * duration;
+                                CompanionProceduralAnimator.AnimationInput in =
+                                        CompanionProceduralAnimator.AnimationInput.builder()
+                                                .entityUuid(id(1200))
+                                                .ageInTicks(age)
+                                                .limbSwing(limbSwing)
+                                                .limbSwingAmount(limbAmt)
+                                                .horizontalSpeed(limbAmt * 0.25F)
+                                                .mode(limbAmt > 0.0F ? AriaCompanionMode.FOLLOW : AriaCompanionMode.IDLE)
+                                                .moodId(mood)
+                                                .dialogueFocused(true)
+                                                .hasMainHandItem(!rightSide)
+                                                .hasOffhandItem(false)
+                                                .gesture(AriaCompanionEntity.GESTURE_WAVE, 1, duration)
+                                                .build();
+                                CompanionProceduralAnimator.PoseDelta delta = isEmber
+                                        ? ember.applyProceduralPose(in, mem)
+                                        : aria.applyProceduralPose(in, mem);
+                                poseCount++;
+
+                                ModelPart arm = rightSide ? model.rightArm : model.leftArm;
+                                Quaternionf armQ = new Quaternionf().rotationZYX(arm.zRot, arm.yRot, arm.xRot);
+                                Quaternionf armQInv = new Quaternionf(armQ).conjugate();
+                                Quaternionf headQ = new Quaternionf()
+                                        .rotationZYX(model.head.zRot, model.head.yRot, model.head.xRot);
+                                Quaternionf headQInv = new Quaternionf(headQ).conjugate();
+                                Quaternionf bodyQInv = new Quaternionf()
+                                        .rotationZYX(model.body.zRot, model.body.yRot, model.body.xRot)
+                                        .conjugate();
+                                boolean raised = arm.xRot < -Mth.HALF_PI;
+                                Vector3f world = new Vector3f();
+                                Vector3f local = new Vector3f();
+
+                                if (limbAmt == 0.0F
+                                        && AriaCompanionEntity.MOOD_CALM.equals(mood)
+                                        && delta.gestureWeight() >= 0.999F) {
+                                    armQ.transform(rightSide ? -0.5F : 0.5F, 10.0F, 0.0F, world)
+                                            .add(arm.x, arm.y, arm.z);
+                                    if (rightSide) {
+                                        rightHandMinX = Math.min(rightHandMinX, world.x);
+                                        rightHandMaxX = Math.max(rightHandMaxX, world.x);
+                                        rightHandMinY = Math.min(rightHandMinY, world.y);
+                                        rightHandMaxY = Math.max(rightHandMaxY, world.y);
+                                    } else {
+                                        leftHandMinX = Math.min(leftHandMinX, world.x);
+                                        leftHandMaxX = Math.max(leftHandMaxX, world.x);
+                                    }
+                                }
+
+                                // Pure wave head-roll space check (excludes mood-added head roll only for reporting).
+                                boolean checkHeadRot = !AriaCompanionEntity.MOOD_HAPPY.equals(mood);
+                                for (Vector3f pt : shaftPts) {
+                                    armQ.transform(pt, world).add(arm.x, arm.y, arm.z);
+                                    float dHead = signedDistanceToBox(world, headBox);
+                                    if (dHead < minShaftHead) {
+                                        minShaftHead = dHead;
+                                        if (dHead < tolerance) {
+                                            worstDetail = modelName + " shaft->head d=" + dHead + " right=" + rightSide
+                                                    + " mood=" + mood + " p=" + progress + " amt=" + limbAmt
+                                                    + " armY=" + arm.y + " headY=" + model.head.y
+                                                    + " pt=" + pt + " xRot=" + arm.xRot + " zRot=" + arm.zRot;
+                                        }
+                                    }
+                                    local.set(world.x, world.y - model.head.y, world.z);
+                                    minShaftHeadBobbed = Math.min(minShaftHeadBobbed, signedDistanceToBox(local, headBox));
+                                    local.set(world.x, world.y - (arm.y - 2.0F), world.z);
+                                    minShaftHeadNoBob = Math.min(minShaftHeadNoBob, signedDistanceToBox(local, headBox));
+                                    if (raised) {
+                                        minRaisedHead = Math.min(minRaisedHead, dHead);
+                                    }
+                                    if (checkHeadRot) {
+                                        local.set(world).sub(model.head.x, model.head.y, model.head.z);
+                                        headQInv.transform(local);
+                                        float dHeadRot = signedDistanceToBox(local, headBox);
+                                        minShaftHeadRot = Math.min(minShaftHeadRot, dHeadRot);
+                                        if (raised) {
+                                            minRaisedHeadRot = Math.min(minRaisedHeadRot, dHeadRot);
+                                        }
+                                    }
+                                    float dBody = signedDistanceToBox(world, bodyBox);
+                                    if (dBody < minShaftBody) {
+                                        minShaftBody = dBody;
+                                        if (dBody < tolerance) {
+                                            worstDetail = modelName + " shaft->body d=" + dBody + " right=" + rightSide
+                                                    + " mood=" + mood + " p=" + progress + " amt=" + limbAmt
+                                                    + " xRot=" + arm.xRot + " yRot=" + arm.yRot + " zRot=" + arm.zRot;
+                                        }
+                                    }
+                                    local.set(world).sub(model.body.x, model.body.y, model.body.z);
+                                    bodyQInv.transform(local);
+                                    minShaftBodyRot = Math.min(minShaftBodyRot, signedDistanceToBox(local, bodyBox));
+                                    if (isEmber) {
+                                        for (Box3 bp : emberBackpackBoxes) {
+                                            float dBp = signedDistanceToBox(world, bp);
+                                            minShaftPack = Math.min(minShaftPack, dBp);
+                                            minFullPack = Math.min(minFullPack, dBp);
+                                            minFullPackRot = Math.min(minFullPackRot, signedDistanceToBox(local, bp));
+                                        }
+                                    }
+                                }
+
+                                for (Vector3f pt : capPts) {
+                                    armQ.transform(pt, world).add(arm.x, arm.y, arm.z);
+                                    if (raised) {
+                                        float dHead = signedDistanceToBox(world, headBox);
+                                        if (dHead < minRaisedHead) {
+                                            minRaisedHead = dHead;
+                                            if (dHead < tolerance) {
+                                                worstDetail = modelName + " cap->head d=" + dHead + " right=" + rightSide
+                                                        + " mood=" + mood + " p=" + progress + " amt=" + limbAmt
+                                                        + " xRot=" + arm.xRot + " yRot=" + arm.yRot + " zRot=" + arm.zRot;
+                                            }
+                                        }
+                                        if (checkHeadRot) {
+                                            local.set(world).sub(model.head.x, model.head.y, model.head.z);
+                                            headQInv.transform(local);
+                                            float dHeadRot = signedDistanceToBox(local, headBox);
+                                            if (dHeadRot < minRaisedHeadRot) {
+                                                minRaisedHeadRot = dHeadRot;
+                                                if (dHeadRot < tolerance) {
+                                                    worstDetail = modelName + " cap->headRot d=" + dHeadRot
+                                                            + " right=" + rightSide + " mood=" + mood + " p=" + progress
+                                                            + " xRot=" + arm.xRot + " zRot=" + arm.zRot;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    minCapBody = Math.min(minCapBody, signedDistanceToBox(world, bodyBox));
+                                    if (isEmber) {
+                                        local.set(world).sub(model.body.x, model.body.y, model.body.z);
+                                        bodyQInv.transform(local);
+                                        for (Box3 bp : emberBackpackBoxes) {
+                                            minFullPack = Math.min(minFullPack, signedDistanceToBox(world, bp));
+                                            minFullPackRot = Math.min(minFullPackRot, signedDistanceToBox(local, bp));
+                                        }
+                                    }
+                                }
+
+                                // Reverse check: ensure no head_base corner/edge pokes into the raised arm or shaft.
+                                for (Vector3f hp : headSamples) {
+                                    local.set(hp).sub(arm.x, arm.y, arm.z);
+                                    armQInv.transform(local);
+                                    minShaftHead = Math.min(minShaftHead, signedDistanceToBox(local, shaftBox));
+                                    if (raised) {
+                                        minRaisedHead = Math.min(minRaisedHead, signedDistanceToBox(local, fullArmBox));
+                                    }
+                                    if (checkHeadRot) {
+                                        headQ.transform(hp, world).add(model.head.x, model.head.y, model.head.z);
+                                        local.set(world).sub(arm.x, arm.y, arm.z);
+                                        armQInv.transform(local);
+                                        minShaftHeadRot = Math.min(minShaftHeadRot, signedDistanceToBox(local, shaftBox));
+                                        if (raised) {
+                                            minRaisedHeadRot = Math.min(
+                                                    minRaisedHeadRot, signedDistanceToBox(local, fullArmBox));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            System.out.printf(
+                    java.util.Locale.ROOT,
+                    "[WAVE_3D] %s poses=%d rightHandX=[%.2f,%.2f] (span=%.2f) rightHandY=[%.2f,%.2f] "
+                            + "leftHandX=[%.2f,%.2f] raisedHead=%.6f raisedHeadRot=%.4f shaftHead=%.6f "
+                            + "shaftHeadBobbed=%.6f shaftHeadNoBob=%.6f shaftHeadRot=%.4f "
+                            + "shaftBody=%.6f shaftBodyRot=%.4f capBody=%.4f "
+                            + "shaftPack=%.4f fullPack=%.4f fullPackRot=%.4f%n",
+                    modelName, poseCount, rightHandMinX, rightHandMaxX, rightHandMaxX - rightHandMinX,
+                    rightHandMinY, rightHandMaxY, leftHandMinX, leftHandMaxX,
+                    minRaisedHead, minRaisedHeadRot, minShaftHead,
+                    minShaftHeadBobbed, minShaftHeadNoBob, minShaftHeadRot,
+                    minShaftBody, minShaftBodyRot, minCapBody,
+                    isEmber ? minShaftPack : Float.NaN,
+                    isEmber ? minFullPack : Float.NaN,
+                    isEmber ? minFullPackRot : Float.NaN);
+
+            assertTrue(rightHandMaxX < -7.0F, modelName + " right waving hand must stay clearly outward: " + rightHandMaxX);
+            assertTrue(rightHandMaxX - rightHandMinX >= 2.5F, modelName + " right wave needs >= 2.5px lateral travel");
+            assertTrue(rightHandMaxY < 0.0F, modelName + " right waving hand must sit at head height (y < 0)");
+            assertTrue(leftHandMinX > 7.0F, modelName + " left waving hand must stay clearly outward: " + leftHandMinX);
+            assertTrue(leftHandMaxX - leftHandMinX >= 2.5F, modelName + " left wave needs >= 2.5px lateral travel");
+            assertEquals(-rightHandMinX, leftHandMaxX, 0.05F, modelName + " left/right wave X outer peak must mirror");
+            assertEquals(-rightHandMaxX, leftHandMinX, 0.05F, modelName + " left/right wave X inner peak must mirror");
+
+            if (minRaisedHead < tolerance) {
+                failures.add(modelName + " raised arm hit head_base: " + minRaisedHead + " " + worstDetail);
+            }
+            if (minRaisedHeadRot < tolerance) {
+                failures.add(modelName + " raised arm hit rotated head_base: " + minRaisedHeadRot + " " + worstDetail);
+            }
+            if (minShaftHead < tolerance) {
+                failures.add(modelName + " arm shaft hit head_base: " + minShaftHead + " " + worstDetail);
+            }
+            if (minShaftHeadRot < tolerance) {
+                failures.add(modelName + " arm shaft hit rotated head_base: " + minShaftHeadRot + " " + worstDetail);
+            }
+            if (minShaftBody < tolerance) {
+                failures.add(modelName + " arm shaft hit body_base: " + minShaftBody + " " + worstDetail);
+            }
+            if (isEmber && minShaftPack < tolerance) {
+                failures.add("Ember arm shaft hit backpack: " + minShaftPack);
+            }
+            if (isEmber && minFullPack < tolerance) {
+                failures.add("Ember full arm hit backpack: " + minFullPack);
+            }
+        }
+        assertTrue(failures.isEmpty(), String.join("; ", failures));
+    }
+
+    @Test
+    void poseMemoryHandlesSmallBackwardDipsAndRewindSuppression() {
+        assertEquals(2.0F, CompanionClientPoseState.REWIND_THRESHOLD_TICKS, 1e-6F);
+
+        // 1. Small backward dips (-0.3F, -1.9F, -2.0F) stay at dt == 0, keep high-water mark,
+        //    do not re-anchor head, and keep the active gesture intact.
+        CompanionClientPoseState.EntityPoseMemory dipMem = new CompanionClientPoseState.EntityPoseMemory(id(1301));
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(40.0F).dialogueFocused(true)
+                        .targetHeadYawDeg(15.0F).targetHeadPitchDeg(-5.0F)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 1, 20)
+                        .build(),
+                dipMem);
+        CompanionProceduralAnimator.PoseDelta at50 = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(50.0F).dialogueFocused(true)
+                        .targetHeadYawDeg(15.0F).targetHeadPitchDeg(-5.0F)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 1, 20)
+                        .build(),
+                dipMem);
+        assertEquals(50.0F, dipMem.lastAgeInTicks(), 1e-6F);
+        assertEquals(1.0F, at50.gestureWeight(), EPS);
+
+        for (float dip : new float[] {0.3F, 1.9F, 2.0F}) {
+            assertEquals(0.0F, dipMem.advanceFrameAndComputeDt(50.0F - dip), 1e-6F);
+            assertEquals(50.0F, dipMem.lastAgeInTicks(), 1e-6F);
+            CompanionProceduralAnimator.PoseDelta dipped = CompanionProceduralAnimator.evaluate(
+                    CompanionProceduralAnimator.AnimationInput.builder()
+                            .entityUuid(id(1301)).ageInTicks(50.0F - dip).dialogueFocused(true)
+                            .targetHeadYawDeg(-40.0F).targetHeadPitchDeg(25.0F)
+                            .gesture(AriaCompanionEntity.GESTURE_NOD, 1, 20)
+                            .build(),
+                    dipMem);
+            assertEquals(50.0F, dipMem.lastAgeInTicks(), 1e-6F, "High-water mark must hold on dip -" + dip);
+            assertEquals(at50.smoothedHeadYawRad(), dipped.smoothedHeadYawRad(), 1e-6F, "Head must not re-anchor on dip -" + dip);
+            assertEquals(at50.smoothedHeadPitchRad(), dipped.smoothedHeadPitchRad(), 1e-6F);
+            assertEquals(AriaCompanionEntity.GESTURE_NOD, dipMem.activeGestureId());
+            assertEquals(40.0F, dipMem.gestureStartAgeTicks(), 1e-6F);
+            assertTrue(dipped.gestureWeight() > 0.9F, "Active gesture must stay intact on dip -" + dip);
+        }
+
+        // 2. Rewind > 2.0F (-2.5F) resets head smoothing, clears active gesture, and suppresses stale (id, nonce).
+        CompanionProceduralAnimator.PoseDelta rewoundActive = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(47.5F).dialogueFocused(true)
+                        .targetHeadYawDeg(-30.0F).targetHeadPitchDeg(18.0F)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 1, 20)
+                        .build(),
+                dipMem);
+        assertEquals(47.5F, dipMem.lastAgeInTicks(), 1e-6F);
+        assertEquals(-30.0F * Mth.DEG_TO_RAD, rewoundActive.smoothedHeadYawRad(), EPS);
+        assertEquals(18.0F * Mth.DEG_TO_RAD, rewoundActive.smoothedHeadPitchRad(), EPS);
+        assertEquals(AriaCompanionEntity.GESTURE_NONE, dipMem.activeGestureId());
+        assertEquals(0.0F, rewoundActive.gestureWeight(), 1e-6F);
+
+        // Stale (nod, 1) remains suppressed even 10 ticks later.
+        CompanionProceduralAnimator.PoseDelta staleLater = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(57.5F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 1, 20)
+                        .build(),
+                dipMem);
+        assertEquals(0.0F, staleLater.gestureWeight(), 1e-6F);
+        assertEquals(AriaCompanionEntity.GESTURE_NONE, dipMem.activeGestureId());
+
+        // 2a. New nonce clears suppression and retriggers.
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(60.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 20)
+                        .build(),
+                dipMem);
+        assertEquals(
+                1.0F,
+                CompanionProceduralAnimator.evaluate(
+                                CompanionProceduralAnimator.AnimationInput.builder()
+                                        .entityUuid(id(1301)).ageInTicks(70.0F).dialogueFocused(true)
+                                        .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 20)
+                                        .build(),
+                                dipMem)
+                        .gestureWeight(),
+                EPS);
+
+        // 2b. Expired gesture does not re-anchor after rewind; sending "none" clears suppression (world reload).
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(85.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 20)
+                        .build(),
+                dipMem);
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(10.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 20)
+                        .build(),
+                dipMem);
+        assertEquals(
+                0.0F,
+                CompanionProceduralAnimator.evaluate(
+                                CompanionProceduralAnimator.AnimationInput.builder()
+                                        .entityUuid(id(1301)).ageInTicks(20.0F).dialogueFocused(true)
+                                        .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 20)
+                                        .build(),
+                                dipMem)
+                        .gestureWeight(),
+                1e-6F,
+                "Expired stale gesture must not re-anchor on rewind");
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(21.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NONE, 2, 0)
+                        .build(),
+                dipMem);
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(22.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 20)
+                        .build(),
+                dipMem);
+        assertEquals(
+                1.0F,
+                CompanionProceduralAnimator.evaluate(
+                                CompanionProceduralAnimator.AnimationInput.builder()
+                                        .entityUuid(id(1301)).ageInTicks(32.0F).dialogueFocused(true)
+                                        .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 20)
+                                        .build(),
+                                dipMem)
+                        .gestureWeight(),
+                EPS,
+                "Seeing 'none' must clear rewind suppression");
+
+        // 2c. Different gestureId (same nonce) also clears suppression after rewind.
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(5.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 20)
+                        .build(),
+                dipMem);
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(6.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_HEAD_TILT, 2, 20)
+                        .build(),
+                dipMem);
+        assertEquals(
+                1.0F,
+                CompanionProceduralAnimator.evaluate(
+                                CompanionProceduralAnimator.AnimationInput.builder()
+                                        .entityUuid(id(1301)).ageInTicks(16.0F).dialogueFocused(true)
+                                        .gesture(AriaCompanionEntity.GESTURE_HEAD_TILT, 2, 20)
+                                        .build(),
+                                dipMem)
+                        .gestureWeight(),
+                EPS,
+                "New gestureId must clear rewind suppression");
+
+        // 2d. Rewind during fade-out clears fading gesture immediately.
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(17.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NONE, 2, 0)
+                        .build(),
+                dipMem);
+        assertTrue(dipMem.isGestureFadingOut());
+        CompanionProceduralAnimator.PoseDelta rewoundFade = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1301)).ageInTicks(10.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NONE, 2, 0)
+                        .build(),
+                dipMem);
+        assertFalse(dipMem.isGestureFadingOut(), "Rewind must clear fading-out gesture");
+        assertEquals(0.0F, rewoundFade.gestureWeight(), 1e-6F);
+        assertEquals(AriaCompanionEntity.GESTURE_NONE, dipMem.activeGestureId());
+    }
+
+    @Test
+    void poseMemorySmoothlyFadesOutEarlyClearedGestureAndCancelsOnNewGesture() {
+        assertEquals(5.0F, CompanionClientPoseState.GESTURE_FADE_OUT_TICKS, 1e-6F);
+
+        // 1. Early "none" during mid-play wave eases weight 1.0 -> 0.0 over 5.0 ticks, keeping waveRightArmActive.
+        CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(id(1401));
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1401)).ageInTicks(10.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_WAVE, 1, 20)
+                        .build(),
+                mem);
+        CompanionProceduralAnimator.PoseDelta mid = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1401)).ageInTicks(20.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_WAVE, 1, 20)
+                        .build(),
+                mem);
+        assertEquals(1.0F, mid.gestureWeight(), EPS);
+        assertTrue(mid.waveRightArmActive());
+
+        CompanionProceduralAnimator.PoseDelta fadeStart = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1401)).ageInTicks(20.5F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NONE, 1, 0)
+                        .build(),
+                mem);
+        assertTrue(mem.isGestureFadingOut());
+        assertEquals(1.0F, fadeStart.gestureWeight(), EPS, "Early clear must not snap from 1.0 to 0.0");
+        assertTrue(fadeStart.waveRightArmActive());
+
+        float prevWeight = fadeStart.gestureWeight();
+        for (float offset : new float[] {1.0F, 2.5F, 4.0F, 4.8F}) {
+            CompanionProceduralAnimator.PoseDelta fading = CompanionProceduralAnimator.evaluate(
+                    CompanionProceduralAnimator.AnimationInput.builder()
+                            .entityUuid(id(1401)).ageInTicks(20.5F + offset).dialogueFocused(true)
+                            .gesture(AriaCompanionEntity.GESTURE_NONE, 1, 0)
+                            .build(),
+                    mem);
+            assertTrue(mem.isGestureFadingOut());
+            assertTrue(fading.gestureWeight() > 0.0F && fading.gestureWeight() < prevWeight,
+                    "Fade-out must decrease strictly monotonically at +" + offset + ": " + fading.gestureWeight());
+            assertTrue(fading.waveRightArmActive(), "waveRightArmActive must stay true while wave fades out");
+            prevWeight = fading.gestureWeight();
+        }
+
+        CompanionProceduralAnimator.PoseDelta fadeDone = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1401)).ageInTicks(25.5F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NONE, 1, 0)
+                        .build(),
+                mem);
+        assertFalse(mem.isGestureFadingOut());
+        assertEquals(0.0F, fadeDone.gestureWeight(), 1e-6F);
+        assertFalse(fadeDone.waveRightArmActive());
+        assertEquals(AriaCompanionEntity.GESTURE_NONE, mem.activeGestureId());
+
+        // 2. Already-expired gesture clears immediately with zero fade-out.
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1401)).ageInTicks(30.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 2, 10)
+                        .build(),
+                mem);
+        CompanionProceduralAnimator.PoseDelta expiredClear = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1401)).ageInTicks(40.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NONE, 2, 0)
+                        .build(),
+                mem);
+        assertFalse(mem.isGestureFadingOut());
+        assertEquals(0.0F, expiredClear.gestureWeight(), 1e-6F);
+        assertEquals(AriaCompanionEntity.GESTURE_NONE, mem.activeGestureId());
+
+        // 3. New gesture arriving during fade-out cancels fade-out and starts cleanly.
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1401)).ageInTicks(50.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_WAVE, 3, 20)
+                        .build(),
+                mem);
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1401)).ageInTicks(60.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_NONE, 3, 0)
+                        .build(),
+                mem);
+        assertTrue(mem.isGestureFadingOut());
+        CompanionProceduralAnimator.PoseDelta newStart = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1401)).ageInTicks(62.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_HEAD_TILT, 4, 16)
+                        .build(),
+                mem);
+        assertFalse(mem.isGestureFadingOut(), "New gesture must cancel active fade-out");
+        assertEquals(AriaCompanionEntity.GESTURE_HEAD_TILT, mem.activeGestureId());
+        assertEquals(0.0F, newStart.gestureWeight(), 1e-6F);
+        assertFalse(newStart.waveRightArmActive());
+        CompanionProceduralAnimator.PoseDelta newPeak = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1401)).ageInTicks(70.0F).dialogueFocused(true)
+                        .gesture(AriaCompanionEntity.GESTURE_HEAD_TILT, 4, 16)
+                        .build(),
+                mem);
+        assertEquals(1.0F, newPeak.gestureWeight(), EPS);
+        assertTrue(newPeak.headRollDeltaRad() > 0.15F);
+    }
+
+    @Test
+    void ariaHumanoidModelPreservesSwimAndElytraHeadPitchAndSanitizesAttackTimeEarly() throws Exception {
+        AriaHumanoidCompanionModel model =
+                new AriaHumanoidCompanionModel(AriaHumanoidCompanionModel.createSlimBodyLayer().bakeRoot());
+        CompanionProceduralAnimator.PoseDelta delta = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1501)).ageInTicks(0.0F).dialogueFocused(true)
+                        .targetHeadYawDeg(15.0F).targetHeadPitchDeg(20.0F)
+                        .build(),
+                null);
+
+        // 2-arg with swimAmount > 0 preserves vanilla head.xRot (even outside [-35, +40] deg) and syncs hat.
+        model.swimAmount = 0.75F;
+        model.head.xRot = -1.25F;
+        model.applyProceduralDeltas(delta, 0.01F);
+        assertEquals(-1.25F, model.head.xRot, 1e-6F, "2-arg applyProceduralDeltas must preserve head.xRot while swimming");
+        assertEquals(15.0F * Mth.DEG_TO_RAD, model.head.yRot, EPS);
+        assertAllSixOuterLayersSynced(model);
+
+        // 3-arg with preserveHeadPitch = true (elytra) preserves vanilla head.xRot even when swimAmount == 0.
+        model.swimAmount = 0.0F;
+        model.head.xRot = -Mth.PI / 4.0F;
+        model.applyProceduralDeltas(delta, 0.01F, true);
+        assertEquals(-Mth.PI / 4.0F, model.head.xRot, 1e-6F, "3-arg preserveHeadPitch=true must preserve elytra pitch");
+        assertAllSixOuterLayersSynced(model);
+
+        // 2-arg with swimAmount == 0 and 3-arg with preserveHeadPitch = false overwrite head.xRot.
+        model.head.xRot = -1.25F;
+        model.applyProceduralDeltas(delta, 0.0F);
+        assertEquals(20.0F * Mth.DEG_TO_RAD, model.head.xRot, EPS);
+        assertAllSixOuterLayersSynced(model);
+
+        model.swimAmount = 1.0F;
+        model.head.xRot = -1.25F;
+        model.applyProceduralDeltas(delta, 0.0F, false);
+        assertEquals(20.0F * Mth.DEG_TO_RAD, model.head.xRot, EPS);
+        assertAllSixOuterLayersSynced(model);
+
+        // applyProceduralPose clamps non-finite/out-of-range attackTime cleanly.
+        model.swimAmount = 0.0F;
+        model.applyProceduralPose(
+                CompanionProceduralAnimator.AnimationInput.builder().attackTime(Float.NaN).build(), null);
+        assertEquals(0.0F, model.attackTime, 1e-6F);
+        model.applyProceduralPose(
+                CompanionProceduralAnimator.AnimationInput.builder().attackTime(5.0F).build(), null);
+        assertEquals(1.0F, model.attackTime, 1e-6F);
+        model.applyProceduralPose(
+                CompanionProceduralAnimator.AnimationInput.builder().attackTime(-2.0F).build(), null);
+        assertEquals(0.0F, model.attackTime, 1e-6F);
+
+        // Source-order check: setupAnim sanitizes this.attackTime strictly before calling super.setupAnim(...).
+        Path src = Path.of("src/main/java/com/aria/companion/client/render/AriaHumanoidCompanionModel.java");
+        if (!Files.isRegularFile(src)) {
+            src = Path.of("mod").resolve(src);
+        }
+        String code = EmberCompanionRendererTest.stripJavaComments(Files.readString(src, StandardCharsets.UTF_8));
+        int setupIdx = code.indexOf("public void setupAnim(");
+        int sanitizeIdx = code.indexOf(
+                "this.attackTime = Float.isFinite(this.attackTime) ? Mth.clamp(this.attackTime, 0.0F, 1.0F) : 0.0F;",
+                setupIdx);
+        int superIdx = code.indexOf("super.setupAnim(", setupIdx);
+        assertTrue(setupIdx >= 0 && sanitizeIdx > setupIdx && superIdx > sanitizeIdx,
+                "AriaHumanoidCompanionModel.setupAnim must sanitize this.attackTime before super.setupAnim");
+    }
+
+    @Test
+    void idleScanDecaysSmoothlyWithoutPoppingOnSuppressionOrGestureStart() {
+        // Find a tick near peak idle-scan yaw (> 10 deg).
+        UUID uuid = id(1601);
+        float peakTick = -1.0F;
+        float peakYaw = 0.0F;
+        for (int t = 0; t <= 600; t++) {
+            CompanionProceduralAnimator.PoseDelta d = CompanionProceduralAnimator.evaluate(
+                    CompanionProceduralAnimator.AnimationInput.builder()
+                            .entityUuid(uuid).ageInTicks(t).mode(AriaCompanionMode.IDLE).build(),
+                    null);
+            if (Math.abs(d.headYawDeltaRad()) > Math.abs(peakYaw)) {
+                peakYaw = d.headYawDeltaRad();
+                peakTick = t;
+            }
+        }
+        assertTrue(Math.abs(peakYaw) > 10.0F * Mth.DEG_TO_RAD, "Expected idle-scan peak > 10 deg, got " + peakYaw);
+
+        // 1. Toggling dialogueFocused = true decays smoothly and converges to 0.
+        CompanionClientPoseState.EntityPoseMemory dlgMem = new CompanionClientPoseState.EntityPoseMemory(uuid);
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(uuid).ageInTicks(peakTick).mode(AriaCompanionMode.IDLE).build(),
+                dlgMem);
+        CompanionProceduralAnimator.PoseDelta dlgHalf = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(uuid).ageInTicks(peakTick + 0.5F).mode(AriaCompanionMode.IDLE)
+                        .dialogueFocused(true).build(),
+                dlgMem);
+        assertTrue(Math.abs(dlgHalf.headYawDeltaRad()) > Math.abs(peakYaw) * 0.70F,
+                "dialogueFocused toggle must not snap idle scan at dt=0.5");
+        assertTrue(Math.abs(dlgHalf.headYawDeltaRad()) < Math.abs(peakYaw));
+        for (int step = 1; step <= 45; step++) {
+            CompanionProceduralAnimator.evaluate(
+                    CompanionProceduralAnimator.AnimationInput.builder()
+                            .entityUuid(uuid).ageInTicks(peakTick + 0.5F + step).mode(AriaCompanionMode.IDLE)
+                            .dialogueFocused(true).build(),
+                    dlgMem);
+        }
+        assertEquals(0.0F, dlgMem.smoothedIdleScanWeight(), 1e-6F);
+
+        // 2. Jumping limbSwingAmount to 1.0 decays smoothly (not multiplied by raw unsmoothed idleWeight).
+        CompanionClientPoseState.EntityPoseMemory runMem = new CompanionClientPoseState.EntityPoseMemory(uuid);
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(uuid).ageInTicks(peakTick).mode(AriaCompanionMode.IDLE).build(),
+                runMem);
+        CompanionProceduralAnimator.PoseDelta runOne = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(uuid).ageInTicks(peakTick + 1.0F).mode(AriaCompanionMode.IDLE)
+                        .limbSwingAmount(1.0F).horizontalSpeed(0.3F).build(),
+                runMem);
+        assertTrue(Math.abs(runOne.headYawDeltaRad()) > Math.abs(peakYaw) * 0.55F,
+                "Sudden limbSwingAmount=1.0 must not snap idle scan at dt=1.0");
+        assertTrue(Math.abs(runOne.headYawDeltaRad()) < Math.abs(peakYaw));
+        for (int step = 2; step <= 45; step++) {
+            CompanionProceduralAnimator.evaluate(
+                    CompanionProceduralAnimator.AnimationInput.builder()
+                            .entityUuid(uuid).ageInTicks(peakTick + step).mode(AriaCompanionMode.IDLE)
+                            .limbSwingAmount(1.0F).horizontalSpeed(0.3F).build(),
+                    runMem);
+        }
+        assertEquals(0.0F, runMem.smoothedIdleScanWeight(), 1e-6F);
+
+        // 3. Starting a gesture (short 4-tick snap test and 80-tick convergence test) decays smoothly.
+        CompanionClientPoseState.EntityPoseMemory shortGestMem = new CompanionClientPoseState.EntityPoseMemory(uuid);
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(uuid).ageInTicks(peakTick).mode(AriaCompanionMode.IDLE)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 1, 4).build(),
+                shortGestMem);
+        CompanionProceduralAnimator.PoseDelta shortOne = CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(uuid).ageInTicks(peakTick + 1.0F).mode(AriaCompanionMode.IDLE)
+                        .gesture(AriaCompanionEntity.GESTURE_NOD, 1, 4).build(),
+                shortGestMem);
+        assertEquals(1.0F, shortOne.gestureWeight(), EPS);
+        assertTrue(Math.abs(shortOne.headYawDeltaRad()) > Math.abs(peakYaw) * 0.55F,
+                "Starting a short 4-tick gesture must not snap idle scan at dt=1.0");
+
+        CompanionClientPoseState.EntityPoseMemory longGestMem = new CompanionClientPoseState.EntityPoseMemory(uuid);
+        for (int step = 0; step <= 55; step++) {
+            CompanionProceduralAnimator.evaluate(
+                    CompanionProceduralAnimator.AnimationInput.builder()
+                            .entityUuid(uuid).ageInTicks(peakTick + step).mode(AriaCompanionMode.IDLE)
+                            .gesture(AriaCompanionEntity.GESTURE_NOD, 1, 80).build(),
+                    longGestMem);
+        }
+        assertEquals(0.0F, longGestMem.smoothedIdleScanWeight(), 1e-6F);
+    }
+
+    @Test
+    void alertStanceBlendsSmoothlyWithAlertMoodWorriedMoodAndCombatBusyWithoutStacking() {
+        // Start at age -10 and sample peak at age 0 so breath sin(0) == 0 for both 0.085 and 0.14 breath rates.
+        CompanionProceduralAnimator.PoseDelta calmPeak = sampleAlertStanceAtZero(AriaCompanionEntity.MOOD_CALM, false);
+        CompanionProceduralAnimator.PoseDelta alertPeak = sampleAlertStanceAtZero(AriaCompanionEntity.MOOD_ALERT, false);
+        CompanionProceduralAnimator.PoseDelta combatPeak = sampleAlertStanceAtZero(AriaCompanionEntity.MOOD_CALM, true);
+        CompanionProceduralAnimator.PoseDelta worriedPeak = sampleAlertStanceAtZero(AriaCompanionEntity.MOOD_WORRIED, false);
+
+        assertEquals(5.0F * Mth.DEG_TO_RAD, calmPeak.bodyPitchDeltaRad(), EPS);
+        assertEquals(calmPeak.bodyPitchDeltaRad(), alertPeak.bodyPitchDeltaRad(), EPS,
+                "MOOD_ALERT + alert_stance must not double-stack 3.5 + 5.0 deg");
+        assertEquals(calmPeak.headPitchDeltaRad(), alertPeak.headPitchDeltaRad(), EPS);
+        assertEquals(calmPeak.rightArmPitchDeltaRad(), alertPeak.rightArmPitchDeltaRad(), EPS);
+        assertEquals(calmPeak.leftArmPitchDeltaRad(), alertPeak.leftArmPitchDeltaRad(), EPS);
+        assertEquals(calmPeak.rightArmRollDeltaRad(), alertPeak.rightArmRollDeltaRad(), EPS);
+        assertEquals(calmPeak.leftArmRollDeltaRad(), alertPeak.leftArmRollDeltaRad(), EPS);
+
+        assertEquals(calmPeak.bodyPitchDeltaRad(), combatPeak.bodyPitchDeltaRad(), EPS,
+                "busyInCombat + alert_stance must not double-stack");
+        assertEquals(calmPeak.rightArmPitchDeltaRad(), combatPeak.rightArmPitchDeltaRad(), EPS);
+        assertEquals(calmPeak.bodyPitchDeltaRad(), worriedPeak.bodyPitchDeltaRad(), EPS,
+                "MOOD_WORRIED + alert_stance must not double-stack");
+
+        // Verify smooth 3.5 -> 5.0 -> 3.5 deg transition (with fine steps across w = 0..0.05 to catch any pop).
+        assertSmoothAlertStanceTransition(AriaCompanionEntity.MOOD_ALERT, false, 3.5F);
+        assertSmoothAlertStanceTransition(AriaCompanionEntity.MOOD_CALM, true, 3.5F);
+        assertSmoothAlertStanceTransition(AriaCompanionEntity.MOOD_WORRIED, false, 3.0F);
+    }
+
     // --- Helpers ---
+
+    private record Box3(String name, float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {}
+
+    private static List<Vector3f> sampleBoxGrid(Box3 b, int nx, int ny, int nz) {
+        List<Vector3f> pts = new ArrayList<>(nx * ny * nz);
+        for (int ix = 0; ix < nx; ix++) {
+            float x = nx == 1 ? b.minX : Mth.lerp(ix / (float) (nx - 1), b.minX, b.maxX);
+            for (int iy = 0; iy < ny; iy++) {
+                float y = ny == 1 ? b.minY : Mth.lerp(iy / (float) (ny - 1), b.minY, b.maxY);
+                for (int iz = 0; iz < nz; iz++) {
+                    float z = nz == 1 ? b.minZ : Mth.lerp(iz / (float) (nz - 1), b.minZ, b.maxZ);
+                    pts.add(new Vector3f(x, y, z));
+                }
+            }
+        }
+        return pts;
+    }
+
+    private static float signedDistanceToBox(Vector3f p, Box3 b) {
+        float dx = Math.max(Math.max(b.minX - p.x, 0.0F), p.x - b.maxX);
+        float dy = Math.max(Math.max(b.minY - p.y, 0.0F), p.y - b.maxY);
+        float dz = Math.max(Math.max(b.minZ - p.z, 0.0F), p.z - b.maxZ);
+        float outside = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (outside > 0.0F) {
+            return outside;
+        }
+        float inside = Math.min(
+                Math.min(Math.min(p.x - b.minX, b.maxX - p.x), Math.min(p.y - b.minY, b.maxY - p.y)),
+                Math.min(p.z - b.minZ, b.maxZ - p.z));
+        return -inside;
+    }
+
+    private static CompanionProceduralAnimator.PoseDelta sampleAlertStanceAtZero(String mood, boolean busyInCombat) {
+        CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(id(1701));
+        CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1701)).ageInTicks(-10.0F).dialogueFocused(true)
+                        .moodId(mood).busyInCombat(busyInCombat)
+                        .gesture(AriaCompanionEntity.GESTURE_ALERT_STANCE, 1, 20).build(),
+                mem);
+        return CompanionProceduralAnimator.evaluate(
+                CompanionProceduralAnimator.AnimationInput.builder()
+                        .entityUuid(id(1701)).ageInTicks(0.0F).dialogueFocused(true)
+                        .moodId(mood).busyInCombat(busyInCombat)
+                        .gesture(AriaCompanionEntity.GESTURE_ALERT_STANCE, 1, 20).build(),
+                mem);
+    }
+
+    private static void assertSmoothAlertStanceTransition(String mood, boolean busyInCombat, float baseLeanDeg) {
+        CompanionClientPoseState.EntityPoseMemory gestMem = new CompanionClientPoseState.EntityPoseMemory(id(1702));
+        CompanionClientPoseState.EntityPoseMemory baseMem = new CompanionClientPoseState.EntityPoseMemory(id(1703));
+        float prevLeanDeg = Float.NaN;
+        for (int step = 0; step <= 200; step++) {
+            float t = step * 0.1F; // 0.0 .. 20.0 in 0.1-tick steps
+            CompanionProceduralAnimator.PoseDelta withGesture = CompanionProceduralAnimator.evaluate(
+                    CompanionProceduralAnimator.AnimationInput.builder()
+                            .entityUuid(id(1702)).ageInTicks(t).dialogueFocused(true)
+                            .moodId(mood).busyInCombat(busyInCombat)
+                            .gesture(AriaCompanionEntity.GESTURE_ALERT_STANCE, 1, 20).build(),
+                    gestMem);
+            CompanionProceduralAnimator.PoseDelta withoutGesture = CompanionProceduralAnimator.evaluate(
+                    CompanionProceduralAnimator.AnimationInput.builder()
+                            .entityUuid(id(1703)).ageInTicks(t).dialogueFocused(true)
+                            .moodId(mood).busyInCombat(busyInCombat).build(),
+                    baseMem);
+            float breathOnly = withoutGesture.bodyPitchDeltaRad() - baseLeanDeg * Mth.DEG_TO_RAD;
+            float leanDeg = (withGesture.bodyPitchDeltaRad() - breathOnly) * Mth.RAD_TO_DEG;
+            float expectedDeg = Mth.lerp(withGesture.gestureWeight(), baseLeanDeg, 5.0F);
+            assertEquals(expectedDeg, leanDeg, 1e-3F,
+                    "Unexpected alert_stance lean for mood=" + mood + " busy=" + busyInCombat + " t=" + t);
+            if (Float.isFinite(prevLeanDeg)) {
+                assertTrue(Math.abs(leanDeg - prevLeanDeg) < 0.2F,
+                        "Alert stance transition popped at t=" + t + ": " + prevLeanDeg + " -> " + leanDeg);
+            }
+            prevLeanDeg = leanDeg;
+        }
+    }
+
+    private static UUID id(long value) {
+        return new UUID(0L, value);
+    }
 
     private static CompanionProceduralAnimator.PoseDelta sampleMidGesture(
             int entityId, CompanionProceduralAnimator.AnimationInput.Builder baseBuilder) {
-        CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(entityId);
+        CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(id(entityId));
         CompanionProceduralAnimator.evaluate(
                 baseBuilder.ageInTicks(100.0F).gesture(AriaCompanionEntity.GESTURE_WAVE, 1, 20).build(),
                 mem);
@@ -809,11 +1864,11 @@ class CompanionProceduralAnimatorTest {
             boolean hasLookTarget,
             boolean clientThinking,
             boolean activeGesture) {
-        CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(610);
+        CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(id(610));
         float maxAbs = 0.0F;
         for (int t = 0; t <= 240; t += 4) {
             CompanionProceduralAnimator.AnimationInput.Builder b = CompanionProceduralAnimator.AnimationInput.builder()
-                    .entityId(610)
+                    .entityUuid(id(610))
                     .ageInTicks(t)
                     .mode(mode)
                     .limbSwingAmount(limbSwingAmount)
@@ -823,9 +1878,10 @@ class CompanionProceduralAnimatorTest {
                     .hasLookTarget(hasLookTarget)
                     .clientThinking(clientThinking);
             if (activeGesture) {
-                // Keep nod active across the whole sweep using a long 200-tick duration (start at t=0, active at t=4..196).
+                // 200-tick nod eases in over [0, 36], holds weight=1.0 across [36, 152], and eases out after 152.
+                // Measure the settled hold plateau [72, 152] after smoothed idle-scan weight decays to 0.
                 b.gesture(AriaCompanionEntity.GESTURE_NOD, 1, 200);
-                if (t == 0 || t >= 196) {
+                if (t < 72 || t > 152) {
                     CompanionProceduralAnimator.evaluate(b.build(), mem);
                     continue;
                 }
@@ -838,10 +1894,10 @@ class CompanionProceduralAnimatorTest {
 
     private static CompanionProceduralAnimator.PoseDelta evaluateCleanMood(
             String moodId, float age, boolean busyInCombat, boolean clientThinking, float attackTime) {
-        CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(777);
+        CompanionClientPoseState.EntityPoseMemory mem = new CompanionClientPoseState.EntityPoseMemory(id(777));
         return CompanionProceduralAnimator.evaluate(
                 CompanionProceduralAnimator.AnimationInput.builder()
-                        .entityId(777)
+                        .entityUuid(id(777))
                         .ageInTicks(age)
                         .dialogueFocused(true)
                         .moodId(moodId)

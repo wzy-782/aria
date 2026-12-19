@@ -238,9 +238,7 @@ class AriaSoundsAndVoiceDispatcherTest {
                 .tryAcquireCue(companionB, ownerA, PlanningCompanionId.ARIA, CompanionVoiceCue.HURT, false)
                 .played());
 
-        // 5. Combat per-cue cooldown (12,000 ms): COMBAT_START played at 80,000 -> rejected at 91,999, allowed at 92,000.
-        nowMs.set(91_999L);
-        // Note: lastCombatPlayMs for B is 86,000 (+5,999ms) so move past 92,000? Let's test on companionA where HURT was 57,500:
+        // 5. Combat per-cue cooldown (12,000 ms): COMBAT_START played at 100,000 -> rejected at 111,999, allowed at 112,000.
         nowMs.set(100_000L);
         assertTrue(dispatcher
                 .tryAcquireCue(companionA, ownerA, PlanningCompanionId.ARIA, CompanionVoiceCue.COMBAT_START, false)
@@ -294,7 +292,8 @@ class AriaSoundsAndVoiceDispatcherTest {
         assertEquals("global_muted", globalMuted.reason());
         dispatcher.setMuted(false);
 
-        // 3. Owner mute suppresses owner1 while allowing owner2.
+        // 3. Owner mute suppresses owner1 while allowing owner2 on a separate companion.
+        UUID owner2Companion = UUID.randomUUID();
         dispatcher.setOwnerMuted(owner1, true);
         assertTrue(dispatcher.isOwnerMuted(owner1));
         assertFalse(dispatcher.isOwnerMuted(owner2));
@@ -302,6 +301,10 @@ class AriaSoundsAndVoiceDispatcherTest {
                 dispatcher.tryAcquireCue(companion, owner1, PlanningCompanionId.ARIA, CompanionVoiceCue.GREET, false);
         assertFalse(ownerMuted.played());
         assertEquals("owner_muted", ownerMuted.reason());
+        CompanionVoiceDispatcher.DispatchResult owner2Allowed =
+                dispatcher.tryAcquireCue(owner2Companion, owner2, PlanningCompanionId.ARIA, CompanionVoiceCue.GREET, false);
+        assertTrue(owner2Allowed.played(), "Muting owner1 must not suppress owner2");
+        assertEquals("played", owner2Allowed.reason());
         dispatcher.setOwnerMuted(owner1, false);
         assertFalse(dispatcher.isOwnerMuted(owner1));
 
@@ -320,7 +323,6 @@ class AriaSoundsAndVoiceDispatcherTest {
         double[] randomInputs = {0.0D, 0.5D, 1.0D, -5.0D, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 2.0D};
         float[] expectedPitches = {0.97F, 1.00F, 1.03F, 0.97F, 1.00F, 1.00F, 1.00F, 1.03F};
         for (int i = 0; i < randomInputs.length; i++) {
-            dispatcher.resetCooldowns();
             randVal.set(randomInputs[i]);
             CompanionVoiceDispatcher.DispatchResult res =
                     dispatcher.tryAcquireCue(companion, owner1, null, CompanionVoiceCue.GREET, false);
@@ -332,7 +334,48 @@ class AriaSoundsAndVoiceDispatcherTest {
                             && res.pitch() <= CompanionVoiceDispatcher.MAX_VOICE_PITCH,
                     "Pitch out of [0.97, 1.03] for rand=" + randomInputs[i] + ": " + res.pitch());
             assertEquals(expectedPitches[i], res.pitch(), 1e-5F, "Unexpected pitch for rand=" + randomInputs[i]);
+            dispatcher.resetCooldowns();
         }
+    }
+
+    @Test
+    void voiceDispatcherEvictsLeastRecentlyUsedCompanionPast256Cap() {
+        AtomicLong nowMs = new AtomicLong(10_000L);
+        CompanionVoiceDispatcher dispatcher = new CompanionVoiceDispatcher(nowMs::get, () -> 0.5D);
+        UUID owner = UUID.randomUUID();
+
+        for (int i = 1; i <= 256; i++) {
+            assertTrue(
+                    dispatcher.tryAcquireCue(new UUID(0L, i), owner, PlanningCompanionId.ARIA, CompanionVoiceCue.GREET, false)
+                            .played(),
+                    "Initial insert for companion " + i + " must play");
+        }
+
+        // Touch entry 1 (still on global cooldown) so entry 2 becomes the eldest LRU entry.
+        nowMs.set(10_001L);
+        CompanionVoiceDispatcher.DispatchResult touch1 = dispatcher.tryAcquireCue(
+                new UUID(0L, 1L), owner, PlanningCompanionId.ARIA, CompanionVoiceCue.CONFIRM, false);
+        assertFalse(touch1.played());
+        assertEquals("global_cooldown", touch1.reason());
+
+        // Inserting entry 257 must evict entry 2 while keeping entry 1 and entry 3 on cooldown.
+        assertTrue(dispatcher.tryAcquireCue(
+                        new UUID(0L, 257L), owner, PlanningCompanionId.ARIA, CompanionVoiceCue.GREET, false)
+                .played());
+
+        CompanionVoiceDispatcher.DispatchResult still1 = dispatcher.tryAcquireCue(
+                new UUID(0L, 1L), owner, PlanningCompanionId.ARIA, CompanionVoiceCue.CONFIRM, false);
+        assertFalse(still1.played(), "Recently touched companion 1 must remain on cooldown");
+        assertEquals("global_cooldown", still1.reason());
+
+        CompanionVoiceDispatcher.DispatchResult still3 = dispatcher.tryAcquireCue(
+                new UUID(0L, 3L), owner, PlanningCompanionId.ARIA, CompanionVoiceCue.CONFIRM, false);
+        assertFalse(still3.played(), "Companion 3 must remain on cooldown before re-inserting companion 2");
+        assertEquals("global_cooldown", still3.reason());
+
+        CompanionVoiceDispatcher.DispatchResult evicted2 = dispatcher.tryAcquireCue(
+                new UUID(0L, 2L), owner, PlanningCompanionId.ARIA, CompanionVoiceCue.GREET, false);
+        assertTrue(evicted2.played(), "Eldest untouched companion 2 must be evicted when inserting companion 257");
     }
 
     @Test

@@ -92,6 +92,8 @@ public final class AriaCompanionEntity extends PathfinderMob {
     private static final int MAX_GESTURE_DURATION_TICKS = 200;
     private static final int MIN_LOOK_TARGET_TICKS = 10;
     private static final int MAX_LOOK_TARGET_TICKS = 240;
+    private static final double MAX_LOOK_TARGET_HORIZONTAL = 30_000_000.0D;
+    private static final double MAX_LOOK_TARGET_VERTICAL = 20_000_000.0D;
     private static final double DIALOGUE_FOCUS_MAX_DIST_SQR = 16.0D * 16.0D;
 
     private static final EntityDataAccessor<Optional<UUID>> DATA_OWNER_UUID =
@@ -112,12 +114,12 @@ public final class AriaCompanionEntity extends PathfinderMob {
             SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Boolean> DATA_HAS_LOOK_TARGET =
             SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.BOOLEAN);
-    private static final EntityDataAccessor<Float> DATA_LOOK_TARGET_X =
-            SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.FLOAT);
-    private static final EntityDataAccessor<Float> DATA_LOOK_TARGET_Y =
-            SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.FLOAT);
-    private static final EntityDataAccessor<Float> DATA_LOOK_TARGET_Z =
-            SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Long> DATA_LOOK_TARGET_X =
+            SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Long> DATA_LOOK_TARGET_Y =
+            SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Long> DATA_LOOK_TARGET_Z =
+            SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Boolean> DATA_DIALOGUE_FOCUSED =
             SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> DATA_BUSY_IN_COMBAT =
@@ -145,9 +147,6 @@ public final class AriaCompanionEntity extends PathfinderMob {
     private WeakReference<ServerPlayer> fakeOwnerRef = null;
     private int gestureClearAtTick = 0;
     private int lookTargetUntilTick = 0;
-    private double serverLookTargetX = 0.0D;
-    private double serverLookTargetY = 0.0D;
-    private double serverLookTargetZ = 0.0D;
     private WeakReference<Entity> lookTargetEntityRef = null;
     private int lastHostileCombatTick = -1;
     private WeakReference<LivingEntity> trackedCombatTargetRef = null;
@@ -219,9 +218,9 @@ public final class AriaCompanionEntity extends PathfinderMob {
         builder.define(DATA_GESTURE_DURATION_TICKS, 0);
         builder.define(DATA_MOOD_ID, MOOD_CALM);
         builder.define(DATA_HAS_LOOK_TARGET, false);
-        builder.define(DATA_LOOK_TARGET_X, 0.0F);
-        builder.define(DATA_LOOK_TARGET_Y, 0.0F);
-        builder.define(DATA_LOOK_TARGET_Z, 0.0F);
+        builder.define(DATA_LOOK_TARGET_X, 0L);
+        builder.define(DATA_LOOK_TARGET_Y, 0L);
+        builder.define(DATA_LOOK_TARGET_Z, 0L);
         builder.define(DATA_DIALOGUE_FOCUSED, false);
         builder.define(DATA_BUSY_IN_COMBAT, false);
     }
@@ -330,11 +329,20 @@ public final class AriaCompanionEntity extends PathfinderMob {
         this.entityData.set(DATA_MOOD_ID, normalizeMoodId(moodId));
     }
 
+    private static boolean isValidLookTargetCoord(double x, double y, double z) {
+        return Double.isFinite(x)
+                && Double.isFinite(y)
+                && Double.isFinite(z)
+                && Math.abs(x) <= MAX_LOOK_TARGET_HORIZONTAL
+                && Math.abs(z) <= MAX_LOOK_TARGET_HORIZONTAL
+                && Math.abs(y) <= MAX_LOOK_TARGET_VERTICAL;
+    }
+
     public void lookAtWorldPoint(double x, double y, double z, int durationTicks) {
         if (this.level().isClientSide) {
             return;
         }
-        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z) || durationTicks <= 0) {
+        if (!isValidLookTargetCoord(x, y, z) || durationTicks <= 0) {
             clearLookTarget();
             return;
         }
@@ -359,7 +367,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         double tx = target.getX();
         double ty = target.getEyeY();
         double tz = target.getZ();
-        if (!Double.isFinite(tx) || !Double.isFinite(ty) || !Double.isFinite(tz)) {
+        if (!isValidLookTargetCoord(tx, ty, tz)) {
             clearLookTarget();
             return;
         }
@@ -374,22 +382,16 @@ public final class AriaCompanionEntity extends PathfinderMob {
         }
         this.lookTargetEntityRef = null;
         this.lookTargetUntilTick = 0;
-        this.serverLookTargetX = 0.0D;
-        this.serverLookTargetY = 0.0D;
-        this.serverLookTargetZ = 0.0D;
         this.entityData.set(DATA_HAS_LOOK_TARGET, false);
-        this.entityData.set(DATA_LOOK_TARGET_X, 0.0F);
-        this.entityData.set(DATA_LOOK_TARGET_Y, 0.0F);
-        this.entityData.set(DATA_LOOK_TARGET_Z, 0.0F);
+        this.entityData.set(DATA_LOOK_TARGET_X, 0L);
+        this.entityData.set(DATA_LOOK_TARGET_Y, 0L);
+        this.entityData.set(DATA_LOOK_TARGET_Z, 0L);
     }
 
     private void setLookTargetInternal(double x, double y, double z, int clampedDuration) {
-        this.serverLookTargetX = x;
-        this.serverLookTargetY = y;
-        this.serverLookTargetZ = z;
-        this.entityData.set(DATA_LOOK_TARGET_X, (float) x);
-        this.entityData.set(DATA_LOOK_TARGET_Y, (float) y);
-        this.entityData.set(DATA_LOOK_TARGET_Z, (float) z);
+        this.entityData.set(DATA_LOOK_TARGET_X, Double.doubleToRawLongBits(x));
+        this.entityData.set(DATA_LOOK_TARGET_Y, Double.doubleToRawLongBits(y));
+        this.entityData.set(DATA_LOOK_TARGET_Z, Double.doubleToRawLongBits(z));
         this.entityData.set(DATA_HAS_LOOK_TARGET, true);
         this.lookTargetUntilTick = this.tickCount + clampedDuration;
         if (!isCurrentTargetEngageable()) {
@@ -428,24 +430,15 @@ public final class AriaCompanionEntity extends PathfinderMob {
     }
 
     public double getLookTargetX() {
-        if (!this.level().isClientSide && hasLookTarget()) {
-            return this.serverLookTargetX;
-        }
-        return this.entityData.get(DATA_LOOK_TARGET_X);
+        return Double.longBitsToDouble(this.entityData.get(DATA_LOOK_TARGET_X));
     }
 
     public double getLookTargetY() {
-        if (!this.level().isClientSide && hasLookTarget()) {
-            return this.serverLookTargetY;
-        }
-        return this.entityData.get(DATA_LOOK_TARGET_Y);
+        return Double.longBitsToDouble(this.entityData.get(DATA_LOOK_TARGET_Y));
     }
 
     public double getLookTargetZ() {
-        if (!this.level().isClientSide && hasLookTarget()) {
-            return this.serverLookTargetZ;
-        }
-        return this.entityData.get(DATA_LOOK_TARGET_Z);
+        return Double.longBitsToDouble(this.entityData.get(DATA_LOOK_TARGET_Z));
     }
 
     public boolean isDialogueFocused() {
@@ -622,6 +615,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 }
             }
             bindFakeOwnerIfApplicable(serverPlayer);
+            clearLookTarget();
             triggerLookAtPlayer(80);
             this.getLookControl().setLookAt(serverPlayer, 30.0F, 30.0F);
         }
@@ -654,13 +648,10 @@ public final class AriaCompanionEntity extends PathfinderMob {
                     double tx = tracked.getX();
                     double ty = tracked.getEyeY();
                     double tz = tracked.getZ();
-                    if (Double.isFinite(tx) && Double.isFinite(ty) && Double.isFinite(tz)) {
-                        this.serverLookTargetX = tx;
-                        this.serverLookTargetY = ty;
-                        this.serverLookTargetZ = tz;
-                        this.entityData.set(DATA_LOOK_TARGET_X, (float) tx);
-                        this.entityData.set(DATA_LOOK_TARGET_Y, (float) ty);
-                        this.entityData.set(DATA_LOOK_TARGET_Z, (float) tz);
+                    if (isValidLookTargetCoord(tx, ty, tz)) {
+                        this.entityData.set(DATA_LOOK_TARGET_X, Double.doubleToRawLongBits(tx));
+                        this.entityData.set(DATA_LOOK_TARGET_Y, Double.doubleToRawLongBits(ty));
+                        this.entityData.set(DATA_LOOK_TARGET_Z, Double.doubleToRawLongBits(tz));
                     } else {
                         clearLookTarget();
                     }
@@ -742,14 +733,19 @@ public final class AriaCompanionEntity extends PathfinderMob {
         } else {
             LivingEntity tracked = this.trackedCombatTargetRef != null ? this.trackedCombatTargetRef.get() : null;
             this.trackedCombatTargetRef = null;
-            if (previousTarget != null
-                    && previousTarget == tracked
-                    && (!previousTarget.isAlive() || previousTarget.isRemoved())) {
-                triggerGesture(GESTURE_NOD, 18);
-                if (MOOD_ALERT.equals(getActiveMoodId())) {
-                    setMoodState(MOOD_CALM);
+            if (previousTarget != null && previousTarget == tracked) {
+                LivingEntity next = selectCombatTarget();
+                boolean hasNext = next != null && next != previousTarget;
+                if (!hasNext) {
+                    if (MOOD_ALERT.equals(getActiveMoodId())) {
+                        setMoodState(MOOD_CALM);
+                    }
+                    if (previousTarget.isDeadOrDying()
+                            || previousTarget.getRemovalReason() == RemovalReason.KILLED) {
+                        triggerGesture(GESTURE_NOD, 18);
+                        CompanionVoiceDispatcher.playCue(this, CompanionVoiceCue.COMBAT_DONE);
+                    }
                 }
-                CompanionVoiceDispatcher.playCue(this, CompanionVoiceCue.COMBAT_DONE);
             }
         }
         refreshBusyInCombatData();
@@ -788,8 +784,12 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 || source.is(DamageTypes.CRAMMING)) {
             return false;
         }
+        float before = this.getHealth() + this.getAbsorptionAmount();
         boolean damaged = super.hurt(source, Math.min(amount, MAX_HOSTILE_DAMAGE_PER_HIT));
-        if (damaged && !this.level().isClientSide) {
+        if (damaged
+                && !this.level().isClientSide
+                && amount > 0.0F
+                && (this.getHealth() + this.getAbsorptionAmount()) < before) {
             Entity attacker = source.getEntity() != null ? source.getEntity() : source.getDirectEntity();
             if (attacker instanceof LivingEntity livingAttacker
                     && livingAttacker != this
@@ -1150,6 +1150,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
             active.setActiveCharacter(persistedCharacter);
             active.getNavigation().stop();
             active.resetFallDistance();
+            active.clearLookTarget();
             active.triggerLookAtPlayer(80);
             active.triggerGesture(GESTURE_WAVE, 22);
             CompanionVoiceDispatcher.playCue(active, CompanionVoiceCue.GREET);
@@ -1216,6 +1217,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         active.setCompanionMode(preservedMode);
         active.getNavigation().stop();
         active.resetFallDistance();
+        active.clearLookTarget();
         active.triggerLookAtPlayer(80);
         AriaWorldData.get(server).setCompanionUuid(ownerUuid, active.getUUID());
         return new SummonResult(active, false, true);
@@ -1262,6 +1264,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 yield true;
             }
             case LOOK_AT_PLAYER -> {
+                companion.clearLookTarget();
                 companion.triggerLookAtPlayer(100);
                 companion.getLookControl().setLookAt(player, 30.0F, 30.0F);
                 companion.appliedActionCount++;

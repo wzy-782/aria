@@ -91,14 +91,14 @@ public final class AriaHumanoidCompanionModel extends PlayerModel<AriaCompanionE
         this.crouching = entity.isCrouching();
         this.rightArmPose = hasRightHandItem ? HumanoidModel.ArmPose.ITEM : HumanoidModel.ArmPose.EMPTY;
         this.leftArmPose = hasLeftHandItem ? HumanoidModel.ArmPose.ITEM : HumanoidModel.ArmPose.EMPTY;
+        this.attackTime = Float.isFinite(this.attackTime) ? Mth.clamp(this.attackTime, 0.0F, 1.0F) : 0.0F;
+        float safeAttackTime = this.attackTime;
 
         super.setupAnim(
                 entity, safeLimbSwing, safeLimbSwingAmount, safeAgeInTicks, safeNetHeadYaw, safeHeadPitch);
 
-        float safeAttackTime = Float.isFinite(this.attackTime) ? Mth.clamp(this.attackTime, 0.0F, 1.0F) : 0.0F;
-        boolean preserveLimbOverride = safeAttackTime > 0.0F
-                || this.swimAmount > 0.0F
-                || entity.getFallFlyingTicks() > 4;
+        boolean preserveHeadPitch = this.swimAmount > 0.0F || entity.getFallFlyingTicks() > 4;
+        boolean preserveLimbOverride = safeAttackTime > 0.0F || preserveHeadPitch;
 
         CompanionProceduralAnimator.AnimationInput input = CompanionProceduralAnimator.AnimationInput.fromEntity(
                 entity,
@@ -109,9 +109,10 @@ public final class AriaHumanoidCompanionModel extends PlayerModel<AriaCompanionE
                 safeHeadPitch,
                 safeAttackTime,
                 CompanionClientPoseState.isClientThinking());
-        CompanionClientPoseState.EntityPoseMemory memory = CompanionClientPoseState.getOrCreate(entity.getId());
+        CompanionClientPoseState.EntityPoseMemory memory = CompanionClientPoseState.getOrCreate(entity.getUUID());
         CompanionProceduralAnimator.PoseDelta delta = CompanionProceduralAnimator.evaluate(input, memory);
-        applyProceduralDeltas(delta, preserveLimbOverride ? Math.max(safeAttackTime, 0.01F) : 0.0F);
+        applyProceduralDeltas(
+                delta, preserveLimbOverride ? Math.max(safeAttackTime, 0.01F) : 0.0F, preserveHeadPitch);
     }
 
     /**
@@ -159,9 +160,21 @@ public final class AriaHumanoidCompanionModel extends PlayerModel<AriaCompanionE
 
     /**
      * Layers a pre-evaluated {@link CompanionProceduralAnimator.PoseDelta} onto the current model
-     * pose while preserving active combat swings and always re-syncing every outer layer.
+     * pose while preserving active combat swings and swimming head pitch, and always re-syncing
+     * every outer layer.
      */
     public void applyProceduralDeltas(CompanionProceduralAnimator.PoseDelta delta, float attackTime) {
+        applyProceduralDeltas(delta, attackTime, this.swimAmount > 0.0F);
+    }
+
+    /**
+     * Layers a pre-evaluated {@link CompanionProceduralAnimator.PoseDelta} onto the current model
+     * pose while preserving active combat swings (and vanilla {@code head.xRot} when
+     * {@code preserveHeadPitch} is {@code true}, e.g. swimming or elytra flight), and always
+     * re-syncing every outer layer.
+     */
+    public void applyProceduralDeltas(
+            CompanionProceduralAnimator.PoseDelta delta, float attackTime, boolean preserveHeadPitch) {
         CompanionProceduralAnimator.PoseDelta safeDelta =
                 delta != null ? delta : CompanionProceduralAnimator.PoseDelta.ZERO;
         this.lastPoseDelta = safeDelta;
@@ -172,10 +185,12 @@ public final class AriaHumanoidCompanionModel extends PlayerModel<AriaCompanionE
                 safeDelta.smoothedHeadYawRad() + safeDelta.headYawDeltaRad(),
                 -MAX_HEAD_YAW_RAD,
                 MAX_HEAD_YAW_RAD);
-        this.head.xRot = Mth.clamp(
-                safeDelta.smoothedHeadPitchRad() + safeDelta.headPitchDeltaRad(),
-                MIN_HEAD_PITCH_RAD,
-                MAX_HEAD_PITCH_RAD);
+        if (!preserveHeadPitch) {
+            this.head.xRot = Mth.clamp(
+                    safeDelta.smoothedHeadPitchRad() + safeDelta.headPitchDeltaRad(),
+                    MIN_HEAD_PITCH_RAD,
+                    MAX_HEAD_PITCH_RAD);
+        }
         this.head.zRot = Mth.clamp(safeDelta.headRollDeltaRad(), -MAX_HEAD_ROLL_RAD, MAX_HEAD_ROLL_RAD);
         this.head.y = CompanionProceduralAnimator.sanitizeFinite(this.head.y + safeDelta.headBobY());
 
@@ -187,22 +202,52 @@ public final class AriaHumanoidCompanionModel extends PlayerModel<AriaCompanionE
             this.rightArm.y = CompanionProceduralAnimator.sanitizeFinite(this.rightArm.y + safeDelta.armBobY());
             this.leftArm.y = CompanionProceduralAnimator.sanitizeFinite(this.leftArm.y + safeDelta.armBobY());
 
-            this.rightArm.xRot = Mth.clamp(
-                    this.rightArm.xRot + safeDelta.rightArmPitchDeltaRad(), -deg(165.0F), deg(80.0F));
-            this.rightArm.yRot = Mth.clamp(
-                    this.rightArm.yRot + safeDelta.rightArmYawDeltaRad(), -deg(45.0F), deg(45.0F));
-            this.rightArm.zRot = Mth.clamp(
-                    this.rightArm.zRot + safeDelta.rightArmRollDeltaRad(), -deg(15.0F), deg(75.0F));
-
-            this.leftArm.xRot = Mth.clamp(
-                    this.leftArm.xRot + safeDelta.leftArmPitchDeltaRad(), -deg(165.0F), deg(80.0F));
-            this.leftArm.yRot = Mth.clamp(
-                    this.leftArm.yRot + safeDelta.leftArmYawDeltaRad(), -deg(45.0F), deg(45.0F));
-            this.leftArm.zRot = Mth.clamp(
-                    this.leftArm.zRot + safeDelta.leftArmRollDeltaRad(), -deg(75.0F), deg(15.0F));
+            float waveKeep = 1.0F - Mth.clamp(
+                    CompanionProceduralAnimator.sanitizeFinite(safeDelta.gestureWeight()), 0.0F, 1.0F);
+            applyArmDelta(
+                    this.rightArm,
+                    safeDelta.waveRightArmActive(),
+                    waveKeep,
+                    1.0F,
+                    safeDelta.rightArmPitchDeltaRad(),
+                    safeDelta.rightArmYawDeltaRad(),
+                    safeDelta.rightArmRollDeltaRad());
+            applyArmDelta(
+                    this.leftArm,
+                    safeDelta.waveLeftArmActive(),
+                    waveKeep,
+                    -1.0F,
+                    safeDelta.leftArmPitchDeltaRad(),
+                    safeDelta.leftArmYawDeltaRad(),
+                    safeDelta.leftArmRollDeltaRad());
         }
 
         syncOuterLayers();
+    }
+
+    private static void applyArmDelta(
+            ModelPart arm,
+            boolean waving,
+            float waveKeep,
+            float sideSign,
+            float pitchDelta,
+            float yawDelta,
+            float rollDelta) {
+        float baseX = waving ? arm.xRot * waveKeep : arm.xRot;
+        float finalX = Mth.clamp(baseX + pitchDelta, -deg(165.0F), deg(80.0F));
+        arm.xRot = finalX;
+        if (waving) {
+            float gatedYaw = CompanionProceduralAnimator.gateWaveArmYaw(finalX, arm.yRot * waveKeep + yawDelta);
+            float gatedRoll = CompanionProceduralAnimator.blendWaveArmRoll(
+                    finalX, arm.zRot * waveKeep, rollDelta, sideSign);
+            arm.yRot = Mth.clamp(gatedYaw, -deg(45.0F), deg(45.0F));
+            arm.zRot = Mth.clamp(gatedRoll, -deg(75.0F), deg(75.0F));
+        } else {
+            arm.yRot = Mth.clamp(arm.yRot + yawDelta, -deg(45.0F), deg(45.0F));
+            float minZ = sideSign > 0.0F ? -deg(15.0F) : -deg(75.0F);
+            float maxZ = sideSign > 0.0F ? deg(75.0F) : deg(15.0F);
+            arm.zRot = Mth.clamp(arm.zRot + rollDelta, minZ, maxZ);
+        }
     }
 
     /** Copies every animated inner limb transform to all six {@link PlayerModel} outer layers. */

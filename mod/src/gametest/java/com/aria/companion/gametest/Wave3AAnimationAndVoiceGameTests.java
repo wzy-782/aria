@@ -12,29 +12,42 @@ import com.aria.companion.game.McRegistrationHooks;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.PlanningCompanionId;
 import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -536,7 +549,563 @@ public final class Wave3AAnimationAndVoiceGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "wave3a_04", timeoutTicks = 120)
+    public static void w3a04CombatExitMoodDiscardAndMultiMobVictory(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        BlockPos base = chunkCenterBase(helper, 12);
+        UUID ownerUuid = UUID.randomUUID();
+        ServerPlayer owner = FakePlayerFactory.get(level, new GameProfile(ownerUuid, "AriaW3A04Owner"));
+        owner.setGameMode(GameType.SURVIVAL);
+
+        CompanionVoiceDispatcher dispatcher = CompanionVoiceDispatcher.getDefault();
+        AriaBridgeService bridge = McRegistrationHooks.getOrCreateBridgeService();
+        boolean prevEnabled = dispatcher.isVoiceCuesEnabled();
+        boolean prevMuted = dispatcher.isMuted();
+        boolean prevOwnerMuted = dispatcher.isOwnerMuted(ownerUuid);
+        boolean prevSilentMode = bridge.isSilentMode();
+
+        buildEnclosedRoofedArena(level, base, 5, 5);
+        positionPlayer(owner, base.getX() + 0.5D, base.getY() + 1.0D, base.getZ() + 0.5D, -90.0F, 0.0F);
+        AriaWorldData.get(server).setCompanionMode(ownerUuid, AriaCompanionMode.FOLLOW);
+
+        List<Entity> spawnedMobs = new ArrayList<>();
+        List<ResourceLocation> heardSounds = new CopyOnWriteArrayList<>();
+        ResourceLocation combatDoneLoc =
+                AriaSounds.soundLocation(PlanningCompanionId.ARIA, CompanionVoiceCue.COMBAT_DONE);
+        ResourceLocation confirmLoc =
+                AriaSounds.soundLocation(PlanningCompanionId.ARIA, CompanionVoiceCue.CONFIRM);
+
+        Consumer<PlayLevelSoundEvent.AtPosition> soundListener = event -> {
+            if (event.getLevel() == level && event.getSound() != null) {
+                if (event.getPosition().distanceToSqr(base.getX() + 0.5D, base.getY() + 1.0D, base.getZ() + 0.5D) < 100.0D) {
+                    heardSounds.add(event.getSound().value().getLocation());
+                }
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(PlayLevelSoundEvent.AtPosition.class, soundListener);
+
+        Runnable cleanup = () -> {
+            NeoForge.EVENT_BUS.unregister(soundListener);
+            dispatcher.setVoiceCuesEnabled(prevEnabled);
+            dispatcher.setMuted(prevMuted);
+            dispatcher.setOwnerMuted(ownerUuid, prevOwnerMuted);
+            dispatcher.resetCooldowns();
+            bridge.setSilentMode(prevSilentMode);
+            for (Entity mob : spawnedMobs) {
+                if (!mob.isRemoved()) {
+                    mob.discard();
+                }
+            }
+            AriaCompanionEntity.clearFakeOwnerBinding(server, ownerUuid);
+            discardCompanionsFor(server, ownerUuid);
+            clearRegion(level, base, 6, -1, 6);
+        };
+
+        AriaCompanionEntity companion;
+        Zombie zombieA;
+        try {
+            dispatcher.setVoiceCuesEnabled(true);
+            dispatcher.setMuted(false);
+            dispatcher.setOwnerMuted(ownerUuid, false);
+            bridge.setSilentMode(false);
+
+            AriaCompanionEntity.SummonResult summon = AriaCompanionEntity.summonOrRecall(owner);
+            helper.assertTrue(summon.safeSpotFound() && summon.companion() != null, "w3a04 summon failed");
+            companion = summon.companion();
+            companion.moveTo(base.getX() - 2.5D, base.getY() + 1.0D, base.getZ() + 0.5D, 0.0F, 0.0F);
+            companion.setActiveCharacter(PlanningCompanionId.ARIA);
+
+            zombieA = spawnStationaryZombie(level, base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() + 0.5D);
+            helper.assertTrue(zombieA != null, "w3a04 failed to create zombieA");
+            spawnedMobs.add(zombieA);
+
+            // A. Disengage via setTarget(null) while zombieA is alive -> MOOD_CALM, no NOD, no COMBAT_DONE.
+            companion.setCompanionMode(AriaCompanionMode.FOLLOW);
+            companion.setTarget(zombieA);
+            helper.assertTrue(AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()), "Expected MOOD_ALERT");
+            companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
+            dispatcher.resetCooldowns(companion.getUUID());
+            heardSounds.clear();
+            companion.setTarget(null);
+            helper.assertTrue(AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                    "setTarget(null) while alive must clear MOOD_ALERT -> MOOD_CALM");
+            helper.assertTrue(AriaCompanionEntity.GESTURE_NONE.equals(companion.getActiveGestureId()),
+                    "Disengage must not trigger GESTURE_NOD");
+            helper.assertTrue(!heardSounds.contains(combatDoneLoc), "Disengage must not fire COMBAT_DONE");
+
+            // B. setCompanionMode(STAY) clears MOOD_ALERT without COMBAT_DONE or NOD.
+            companion.setTarget(zombieA);
+            helper.assertTrue(AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()), "Expected MOOD_ALERT");
+            companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
+            dispatcher.resetCooldowns(companion.getUUID());
+            heardSounds.clear();
+            companion.setCompanionMode(AriaCompanionMode.STAY);
+            helper.assertTrue(companion.getTarget() == null, "STAY must clear target");
+            helper.assertTrue(AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                    "setCompanionMode(STAY) must restore MOOD_CALM");
+            helper.assertTrue(AriaCompanionEntity.GESTURE_NONE.equals(companion.getActiveGestureId()),
+                    "setCompanionMode(STAY) must not trigger GESTURE_NOD");
+            helper.assertTrue(!heardSounds.contains(combatDoneLoc), "setCompanionMode(STAY) must not fire COMBAT_DONE");
+
+            // C. applyAction(STAY) clears MOOD_ALERT without COMBAT_DONE (fires CONFIRM instead).
+            companion.setCompanionMode(AriaCompanionMode.FOLLOW);
+            companion.setTarget(zombieA);
+            helper.assertTrue(AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()), "Expected MOOD_ALERT");
+            dispatcher.resetCooldowns(companion.getUUID());
+            heardSounds.clear();
+            helper.assertTrue(AriaCompanionEntity.applyAction(owner, AllowedActionType.STAY), "applyAction(STAY) failed");
+            helper.assertTrue(AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                    "applyAction(STAY) must restore MOOD_CALM");
+            helper.assertTrue(!heardSounds.contains(combatDoneLoc), "applyAction(STAY) must not fire COMBAT_DONE");
+            helper.assertTrue(heardSounds.contains(confirmLoc),
+                    "Expected PlayLevelSoundEvent listener to observe CONFIRM on applyAction(STAY)");
+
+            // D. Real /aria stay command clears MOOD_ALERT without COMBAT_DONE.
+            companion.setCompanionMode(AriaCompanionMode.FOLLOW);
+            companion.setTarget(zombieA);
+            helper.assertTrue(AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()), "Expected MOOD_ALERT");
+            dispatcher.resetCooldowns(companion.getUUID());
+            heardSounds.clear();
+            int stayRc = server.getCommands().getDispatcher().execute("aria stay", owner.createCommandSourceStack());
+            helper.assertTrue(stayRc >= 1, "Expected /aria stay to succeed, got " + stayRc);
+            helper.assertTrue(companion.getCompanionMode() == AriaCompanionMode.STAY, "Expected STAY mode");
+            helper.assertTrue(companion.getTarget() == null, "/aria stay must clear target");
+            helper.assertTrue(AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                    "/aria stay must restore MOOD_CALM");
+            helper.assertTrue(!heardSounds.contains(combatDoneLoc), "/aria stay must not fire COMBAT_DONE");
+
+            // E. Leash disengage: move live zombieA > 14 blocks away and let server tick drop it.
+            companion.setCompanionMode(AriaCompanionMode.FOLLOW);
+            companion.setTarget(zombieA);
+            helper.assertTrue(AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()), "Expected MOOD_ALERT");
+            companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
+            dispatcher.resetCooldowns(companion.getUUID());
+            heardSounds.clear();
+            zombieA.setPos(base.getX() + 0.5D, base.getY() + 20.0D, base.getZ() + 0.5D);
+        } catch (CommandSyntaxException | RuntimeException ex) {
+            cleanup.run();
+            throw ex instanceof RuntimeException re ? re : new RuntimeException(ex);
+        }
+
+        // Tick 2: assert leash disengage, then test F: discard() on tracked hostile zombie.
+        helper.runAfterDelay(2, () -> {
+            try {
+                helper.assertTrue(companion.getTarget() == null, "Target beyond 14-block leash must clear");
+                helper.assertTrue(AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                        "Leash disengage must restore MOOD_CALM");
+                helper.assertTrue(AriaCompanionEntity.GESTURE_NONE.equals(companion.getActiveGestureId()),
+                        "Leash disengage must not trigger GESTURE_NOD");
+                helper.assertTrue(!heardSounds.contains(combatDoneLoc), "Leash disengage must not fire COMBAT_DONE");
+
+                zombieA.setPos(base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() + 0.5D);
+                companion.setTarget(zombieA);
+                helper.assertTrue(AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()), "Expected MOOD_ALERT");
+                companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
+                dispatcher.resetCooldowns(companion.getUUID());
+                heardSounds.clear();
+                zombieA.discard();
+            } catch (RuntimeException ex) {
+                cleanup.run();
+                throw ex;
+            }
+        });
+
+        List<Zombie> multiZombies = new ArrayList<>();
+        // Tick 5: assert discard() did not celebrate, then start G: 2-zombie multi-mob fight.
+        helper.runAfterDelay(5, () -> {
+            try {
+                helper.assertTrue(companion.getTarget() == null, "Discarded zombie target must clear");
+                helper.assertTrue(AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                        "discard() must restore MOOD_CALM");
+                helper.assertTrue(AriaCompanionEntity.GESTURE_NONE.equals(companion.getActiveGestureId()),
+                        "discard() must not trigger GESTURE_NOD");
+                helper.assertTrue(!heardSounds.contains(combatDoneLoc), "discard() must not fire COMBAT_DONE");
+                helper.assertTrue(
+                        dispatcher.tryAcquireCue(
+                                        companion.getUUID(), ownerUuid, PlanningCompanionId.ARIA,
+                                        CompanionVoiceCue.COMBAT_DONE, false)
+                                .played(),
+                        "discard() must not consume COMBAT_DONE cooldown");
+
+                companion.moveTo(base.getX() - 2.5D, base.getY() + 1.0D, base.getZ() + 0.5D, 0.0F, 0.0F);
+                Zombie zombie1 = spawnStationaryZombie(level, base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() - 1.5D);
+                Zombie zombie2 = spawnStationaryZombie(level, base.getX() + 3.5D, base.getY() + 1.0D, base.getZ() + 2.5D);
+                helper.assertTrue(zombie1 != null && zombie2 != null, "Failed to spawn multi-mob zombies");
+                spawnedMobs.add(zombie1);
+                spawnedMobs.add(zombie2);
+                multiZombies.add(zombie1);
+                multiZombies.add(zombie2);
+
+                zombie1.setTarget(owner);
+                zombie2.setTarget(owner);
+                helper.assertTrue(zombie1.getTarget() == owner && zombie2.getTarget() == owner,
+                        "Both zombies must actively target owner");
+
+                companion.setTarget(zombie1);
+                helper.assertTrue(AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()), "Expected MOOD_ALERT");
+                companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
+                dispatcher.resetCooldowns(companion.getUUID());
+                heardSounds.clear();
+
+                // Kill zombie1 and exercise setTarget(null) while zombie2 is still targeting owner within leash.
+                zombie1.kill();
+                companion.setTarget(null);
+                helper.assertTrue(AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()),
+                        "Killing zombie1 with zombie2 active must keep MOOD_ALERT");
+                helper.assertTrue(AriaCompanionEntity.GESTURE_NONE.equals(companion.getActiveGestureId()),
+                        "Killing zombie1 with zombie2 active must not trigger GESTURE_NOD");
+                helper.assertTrue(!heardSounds.contains(combatDoneLoc),
+                        "Killing zombie1 with zombie2 active must not fire COMBAT_DONE");
+            } catch (RuntimeException ex) {
+                cleanup.run();
+                throw ex;
+            }
+        });
+
+        // Tick 9: verify companion stays alert (no COMBAT_DONE), engage zombie2, then kill zombie2.
+        helper.runAfterDelay(9, () -> {
+            try {
+                Zombie zombie2 = multiZombies.get(1);
+                helper.assertTrue(zombie2.isAlive(), "zombie2 should still be alive");
+                helper.assertTrue(!heardSounds.contains(combatDoneLoc), "No mid-fight COMBAT_DONE before zombie2 dies");
+                helper.assertTrue(AriaCompanionEntity.MOOD_ALERT.equals(companion.getActiveMoodId()),
+                        "MOOD_ALERT must persist into zombie2 engagement");
+                if (companion.getTarget() != zombie2) {
+                    companion.setTarget(zombie2);
+                }
+                helper.assertTrue(companion.getTarget() == zombie2, "Companion must engage zombie2");
+                companion.triggerGesture(AriaCompanionEntity.GESTURE_NONE, 0);
+                dispatcher.resetCooldowns(companion.getUUID());
+                heardSounds.clear();
+                zombie2.kill();
+            } catch (RuntimeException ex) {
+                cleanup.run();
+                throw ex;
+            }
+        });
+
+        // Tick 12: killing final zombie2 DOES trigger GESTURE_NOD, restore MOOD_CALM, and fire COMBAT_DONE.
+        helper.runAfterDelay(12, () -> {
+            try {
+                helper.assertTrue(companion.getTarget() == null, "Final dead zombie2 target must clear");
+                helper.assertTrue(AriaCompanionEntity.MOOD_CALM.equals(companion.getActiveMoodId()),
+                        "Killing final zombie2 must restore MOOD_CALM");
+                helper.assertTrue(AriaCompanionEntity.GESTURE_NOD.equals(companion.getActiveGestureId()),
+                        "Killing final zombie2 must trigger GESTURE_NOD");
+                helper.assertTrue(heardSounds.contains(combatDoneLoc),
+                        "Killing final zombie2 must fire COMBAT_DONE, heard=" + heardSounds);
+                LOGGER.info("[ARIA_WAVE3A_GT] w3a04 PASS: STAY/disengage/leash/discard restore CALM without COMBAT_DONE; multi-mob celebrates only on final kill");
+                helper.succeed();
+            } finally {
+                cleanup.run();
+            }
+        });
+    }
+
+    @GameTest(template = "empty", batch = "wave3a_05", timeoutTicks = 120)
+    public static void w3a05ZeroDamageFriendlyFireAndIframeHitsIgnored(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        BlockPos base = chunkCenterBase(helper, 12);
+        UUID ownerUuid = UUID.randomUUID();
+        ServerPlayer owner = FakePlayerFactory.get(level, new GameProfile(ownerUuid, "AriaW3A05Owner"));
+
+        CompanionVoiceDispatcher dispatcher = CompanionVoiceDispatcher.getDefault();
+        AriaBridgeService bridge = McRegistrationHooks.getOrCreateBridgeService();
+        boolean prevEnabled = dispatcher.isVoiceCuesEnabled();
+        boolean prevMuted = dispatcher.isMuted();
+        boolean prevOwnerMuted = dispatcher.isOwnerMuted(ownerUuid);
+        boolean prevSilentMode = bridge.isSilentMode();
+
+        buildEnclosedRoofedArena(level, base, 4, 5);
+        positionPlayer(owner, base.getX() + 0.5D, base.getY() + 1.0D, base.getZ() + 0.5D, 0.0F, 0.0F);
+        AriaWorldData.get(server).setCompanionMode(ownerUuid, AriaCompanionMode.IDLE);
+
+        List<ResourceLocation> heardSounds = new CopyOnWriteArrayList<>();
+        ResourceLocation hurtLoc = AriaSounds.soundLocation(PlanningCompanionId.ARIA, CompanionVoiceCue.HURT);
+        Consumer<PlayLevelSoundEvent.AtPosition> soundListener = event -> {
+            if (event.getLevel() == level && event.getSound() != null) {
+                if (event.getPosition().distanceToSqr(base.getX() + 0.5D, base.getY() + 1.0D, base.getZ() + 0.5D) < 100.0D) {
+                    heardSounds.add(event.getSound().value().getLocation());
+                }
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(PlayLevelSoundEvent.AtPosition.class, soundListener);
+
+        Zombie zombie = null;
+        try {
+            dispatcher.setVoiceCuesEnabled(true);
+            dispatcher.setMuted(false);
+            dispatcher.setOwnerMuted(ownerUuid, false);
+            bridge.setSilentMode(false);
+
+            AriaCompanionEntity.SummonResult summon = AriaCompanionEntity.summonOrRecall(owner);
+            helper.assertTrue(summon.safeSpotFound() && summon.companion() != null, "w3a05 summon failed");
+            AriaCompanionEntity companion = summon.companion();
+            companion.setActiveCharacter(PlanningCompanionId.ARIA);
+
+            zombie = spawnStationaryZombie(level, base.getX() + 2.5D, base.getY() + 1.0D, base.getZ() + 0.5D);
+            helper.assertTrue(zombie != null, "w3a05 failed to create zombie");
+
+            dispatcher.resetCooldowns(companion.getUUID());
+            heardSounds.clear();
+            helper.assertTrue(!companion.isBusyInCombat(), "Precondition: calm companion");
+
+            // 1. Zero-damage hostile hit (0.0F).
+            float hp0 = companion.getHealth() + companion.getAbsorptionAmount();
+            companion.hurt(level.damageSources().mobAttack(zombie), 0.0F);
+            helper.assertTrue(companion.getHealth() + companion.getAbsorptionAmount() == hp0, "0.0F hit changed HP");
+            helper.assertTrue(!companion.isBusyInCombat(), "0.0F hit must not set isBusyInCombat");
+            helper.assertTrue(!heardSounds.contains(hurtLoc), "0.0F hit must not play HURT");
+            companion.invulnerableTime = 0;
+
+            // 2. Friendly-fire (owner melee hit).
+            boolean ownerHurt = companion.hurt(level.damageSources().playerAttack(owner), 3.0F);
+            helper.assertTrue(!ownerHurt, "Owner friendly-fire must be blocked");
+            helper.assertTrue(!companion.isBusyInCombat(), "Owner hit must not set isBusyInCombat");
+            helper.assertTrue(!heardSounds.contains(hurtLoc), "Owner hit must not play HURT");
+            companion.invulnerableTime = 0;
+
+            // 3. Zero-health-delta hit via Resistance V (100% reduction).
+            companion.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 200, 4));
+            float hpBeforeRes = companion.getHealth() + companion.getAbsorptionAmount();
+            companion.hurt(level.damageSources().mobAttack(zombie), 2.0F);
+            helper.assertTrue(companion.getHealth() + companion.getAbsorptionAmount() == hpBeforeRes,
+                    "Resistance V should yield zero health delta");
+            helper.assertTrue(!companion.isBusyInCombat(), "Zero-health-delta hit must not set isBusyInCombat");
+            helper.assertTrue(!heardSounds.contains(hurtLoc), "Zero-health-delta hit must not play HURT");
+            companion.removeEffect(MobEffects.DAMAGE_RESISTANCE);
+            companion.invulnerableTime = 0;
+
+            // 4. I-frame hit: prime invulnerableTime=20 / lastHurt=4.0F via non-entity generic damage on calm companion.
+            boolean genericOk = companion.hurt(level.damageSources().generic(), 4.0F);
+            helper.assertTrue(genericOk && companion.invulnerableTime > 10, "Expected generic hit to prime i-frames");
+            helper.assertTrue(!companion.isBusyInCombat(), "Non-entity generic damage must keep companion non-busy");
+            helper.assertTrue(!heardSounds.contains(hurtLoc), "Non-entity generic damage must not play HURT");
+
+            float hpBeforeIframe = companion.getHealth() + companion.getAbsorptionAmount();
+            // 2.0F stays <= 4.0F even under a 1.5x ApothicAttributes crit (3.0F).
+            boolean iframeHurt = companion.hurt(level.damageSources().mobAttack(zombie), 2.0F);
+            helper.assertTrue(!iframeHurt, "Expected i-frame hit to be rejected");
+            helper.assertTrue(companion.getHealth() + companion.getAbsorptionAmount() == hpBeforeIframe,
+                    "I-frame hit must not reduce HP");
+            helper.assertTrue(!companion.isBusyInCombat(), "I-frame hit must not set isBusyInCombat");
+            helper.assertTrue(!heardSounds.contains(hurtLoc), "I-frame hit must not play HURT");
+
+            // 5. Positive control: real 2.0F hostile hit sets isBusyInCombat and plays HURT (cooldown still fresh).
+            companion.invulnerableTime = 0;
+            float hpBeforeReal = companion.getHealth() + companion.getAbsorptionAmount();
+            boolean realHurt = companion.hurt(level.damageSources().mobAttack(zombie), 2.0F);
+            helper.assertTrue(realHurt && companion.getHealth() + companion.getAbsorptionAmount() < hpBeforeReal,
+                    "Expected positive-control hostile hit to reduce HP");
+            helper.assertTrue(companion.isBusyInCombat(), "Real hostile hit must set isBusyInCombat");
+            helper.assertTrue(heardSounds.contains(hurtLoc),
+                    "Real hostile hit must play HURT, heard=" + heardSounds);
+
+            LOGGER.info("[ARIA_WAVE3A_GT] w3a05 PASS: 0.0F, friendly-fire, Resistance V, and i-frame hits ignored; real hit triggered busy + HURT");
+            helper.succeed();
+        } finally {
+            NeoForge.EVENT_BUS.unregister(soundListener);
+            dispatcher.setVoiceCuesEnabled(prevEnabled);
+            dispatcher.setMuted(prevMuted);
+            dispatcher.setOwnerMuted(ownerUuid, prevOwnerMuted);
+            dispatcher.resetCooldowns();
+            bridge.setSilentMode(prevSilentMode);
+            if (zombie != null && !zombie.isRemoved()) {
+                zombie.discard();
+            }
+            AriaCompanionEntity.clearFakeOwnerBinding(server, ownerUuid);
+            discardCompanionsFor(server, ownerUuid);
+            clearRegion(level, base, 5, -1, 6);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "wave3a_06", timeoutTicks = 120)
+    public static void w3a06LookTargetBoundsDoubleSyncAndExplicitClears(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        BlockPos base = chunkCenterBase(helper, 12);
+        UUID ownerUuid = UUID.randomUUID();
+        ServerPlayer owner = FakePlayerFactory.get(level, new GameProfile(ownerUuid, "AriaW3A06Owner"));
+
+        clearRegion(level, base, 5, -1, 5);
+        buildFlatStonePlatform(level, base, 4);
+        positionPlayer(owner, base.getX() + 0.5D, base.getY() + 1.0D, base.getZ() + 0.5D, 0.0F, 0.0F);
+        AriaWorldData.get(server).setCompanionMode(ownerUuid, AriaCompanionMode.STAY);
+
+        Runnable cleanup = () -> {
+            CompanionVoiceDispatcher.getDefault().resetCooldowns();
+            AriaCompanionEntity.clearFakeOwnerBinding(server, ownerUuid);
+            discardCompanionsFor(server, ownerUuid);
+            clearRegion(level, base, 5, -1, 5);
+        };
+
+        AriaCompanionEntity companion;
+        try {
+            AriaCompanionEntity.SummonResult summon = AriaCompanionEntity.summonOrRecall(owner);
+            helper.assertTrue(summon.safeSpotFound() && summon.companion() != null, "w3a06 summon failed");
+            companion = summon.companion();
+
+            double validX = base.getX() + 2.5D;
+            double validY = base.getY() + 2.0D;
+            double validZ = base.getZ() + 2.5D;
+
+            // 1. Explicit clearLookTarget() across all 4 owner-attention entry points.
+            companion.lookAtWorldPoint(validX, validY, validZ, 100);
+            helper.assertTrue(companion.hasLookTarget(), "Precondition: look target active before recall");
+            AriaCompanionEntity.SummonResult recall = AriaCompanionEntity.summonOrRecall(owner);
+            helper.assertTrue(recall.safeSpotFound() && !recall.newlySpawned(), "Expected recall of existing companion");
+            helper.assertTrue(!recall.companion().hasLookTarget(), "summonOrRecall (recall) must clear look target");
+            helper.assertTrue(recall.companion().getLookTargetX() == 0.0D
+                    && recall.companion().getLookTargetY() == 0.0D
+                    && recall.companion().getLookTargetZ() == 0.0D, "Cleared look target must reset to 0.0");
+
+            companion.lookAtWorldPoint(validX, validY, validZ, 100);
+            AriaCompanionEntity.SummonResult relocated = AriaCompanionEntity.relocateSurvivingCompanion(owner);
+            helper.assertTrue(relocated.safeSpotFound(), "Expected relocateSurvivingCompanion to succeed");
+            helper.assertTrue(!relocated.companion().hasLookTarget(), "relocateSurvivingCompanion must clear look target");
+
+            companion.lookAtWorldPoint(validX, validY, validZ, 100);
+            helper.assertTrue(AriaCompanionEntity.applyAction(owner, AllowedActionType.LOOK_AT_PLAYER),
+                    "applyAction(LOOK_AT_PLAYER) must succeed");
+            helper.assertTrue(!companion.hasLookTarget(), "applyAction(LOOK_AT_PLAYER) must clear look target");
+
+            companion.lookAtWorldPoint(validX, validY, validZ, 100);
+            InteractionResult interactRes = companion.interact(owner, InteractionHand.MAIN_HAND);
+            helper.assertTrue(interactRes.consumesAction(), "Expected mobInteract to consume MAIN_HAND, got " + interactRes);
+            helper.assertTrue(!companion.hasLookTarget(), "Server-side mobInteract must clear look target");
+
+            // 2. Reject out-of-bounds and non-finite coordinates, clearing any previously active target.
+            double[][] invalidCoords = {
+                {1e39D, 64.0D, 0.0D},
+                {1e155D, 64.0D, 0.0D},
+                {30_000_001.0D, 64.0D, 0.0D},
+                {-30_000_001.0D, 64.0D, 0.0D},
+                {0.0D, 64.0D, 30_000_001.0D},
+                {0.0D, 64.0D, -30_000_001.0D},
+                {0.0D, 20_000_001.0D, 0.0D},
+                {0.0D, -20_000_001.0D, 0.0D},
+                {Double.NaN, 64.0D, 0.0D},
+                {0.0D, Double.POSITIVE_INFINITY, 0.0D},
+                {0.0D, 64.0D, Double.NEGATIVE_INFINITY}
+            };
+            for (double[] bad : invalidCoords) {
+                companion.lookAtWorldPoint(validX, validY, validZ, 60);
+                helper.assertTrue(companion.hasLookTarget(), "Precondition failed before invalid coord");
+                companion.lookAtWorldPoint(bad[0], bad[1], bad[2], 60);
+                helper.assertTrue(!companion.hasLookTarget(),
+                        "Invalid look target was accepted: (" + bad[0] + ", " + bad[1] + ", " + bad[2] + ")");
+                helper.assertTrue(companion.getLookTargetX() == 0.0D
+                        && companion.getLookTargetY() == 0.0D
+                        && companion.getLookTargetZ() == 0.0D, "Rejected look target must reset coords to 0.0");
+                helper.assertTrue(Float.isFinite(companion.getYHeadRot()) && Float.isFinite(companion.yBodyRot),
+                        "yHeadRot/yBodyRot must remain finite after invalid look target");
+            }
+
+            // 3. Accept exact boundary coordinates (±30,000,000 X/Z, ±20,000,000 Y).
+            companion.lookAtWorldPoint(30_000_000.0D, 20_000_000.0D, -30_000_000.0D, 60);
+            helper.assertTrue(companion.hasLookTarget()
+                    && companion.getLookTargetX() == 30_000_000.0D
+                    && companion.getLookTargetY() == 20_000_000.0D
+                    && companion.getLookTargetZ() == -30_000_000.0D, "Exact positive boundary must be accepted");
+            companion.lookAtWorldPoint(-30_000_000.0D, -20_000_000.0D, 30_000_000.0D, 60);
+            helper.assertTrue(companion.hasLookTarget()
+                    && companion.getLookTargetX() == -30_000_000.0D
+                    && companion.getLookTargetY() == -20_000_000.0D
+                    && companion.getLookTargetZ() == 30_000_000.0D, "Exact negative boundary must be accepted");
+
+            // 4. Exact double round-trip via SynchedEntityData (packDirty & getNonDefaultValues -> assignValues).
+            companion.clearLookTarget();
+            companion.getEntityData().packDirty(); // drain earlier dirty values
+
+            double exactX = 20_000_000.25D;
+            double exactY = -19_000_000.125D;
+            double exactZ = -20_000_000.75D;
+            helper.assertTrue((double) (float) exactX != exactX, "exactX must exceed 32-bit float precision");
+            helper.assertTrue((double) (float) exactY != exactY, "exactY must exceed 32-bit float precision");
+            helper.assertTrue((double) (float) exactZ != exactZ, "exactZ must exceed 32-bit float precision");
+
+            companion.lookAtWorldPoint(exactX, exactY, exactZ, 60);
+            List<SynchedEntityData.DataValue<?>> dirty = companion.getEntityData().packDirty();
+            helper.assertTrue(dirty != null && !dirty.isEmpty(), "Expected dirty SynchedEntityData entries");
+
+            long bitsX = Double.doubleToRawLongBits(exactX);
+            long bitsY = Double.doubleToRawLongBits(exactY);
+            long bitsZ = Double.doubleToRawLongBits(exactZ);
+            boolean sawLongX = false;
+            boolean sawLongY = false;
+            boolean sawLongZ = false;
+            for (SynchedEntityData.DataValue<?> dv : dirty) {
+                if (dv.serializer() == EntityDataSerializers.LONG && dv.value() instanceof Long lv) {
+                    if (lv == bitsX) {
+                        sawLongX = true;
+                    } else if (lv == bitsY) {
+                        sawLongY = true;
+                    } else if (lv == bitsZ) {
+                        sawLongZ = true;
+                    }
+                }
+            }
+            helper.assertTrue(sawLongX && sawLongY && sawLongZ,
+                    "All 3 look-target coords must sync via EntityDataSerializers.LONG (saw="
+                            + sawLongX + "," + sawLongY + "," + sawLongZ + ")");
+
+            AriaCompanionEntity dirtyReplica = AriaEntities.ARIA_COMPANION.get().create(level);
+            helper.assertTrue(dirtyReplica != null, "Failed to create dirtyReplica");
+            dirtyReplica.getEntityData().assignValues(dirty);
+            helper.assertTrue(dirtyReplica.hasLookTarget(), "dirtyReplica must receive hasLookTarget=true");
+            helper.assertTrue(
+                    Double.doubleToRawLongBits(dirtyReplica.getLookTargetX()) == bitsX
+                            && Double.doubleToRawLongBits(dirtyReplica.getLookTargetY()) == bitsY
+                            && Double.doubleToRawLongBits(dirtyReplica.getLookTargetZ()) == bitsZ,
+                    "packDirty -> assignValues lost double precision");
+
+            List<SynchedEntityData.DataValue<?>> nonDefault = companion.getEntityData().getNonDefaultValues();
+            helper.assertTrue(nonDefault != null && !nonDefault.isEmpty(), "Expected non-default synced entries");
+            AriaCompanionEntity snapshotReplica = AriaEntities.ARIA_COMPANION.get().create(level);
+            helper.assertTrue(snapshotReplica != null, "Failed to create snapshotReplica");
+            snapshotReplica.getEntityData().assignValues(nonDefault);
+            helper.assertTrue(snapshotReplica.hasLookTarget(), "snapshotReplica must receive hasLookTarget=true");
+            helper.assertTrue(
+                    Double.doubleToRawLongBits(snapshotReplica.getLookTargetX()) == bitsX
+                            && Double.doubleToRawLongBits(snapshotReplica.getLookTargetY()) == bitsY
+                            && Double.doubleToRawLongBits(snapshotReplica.getLookTargetZ()) == bitsZ,
+                    "getNonDefaultValues -> assignValues lost double precision");
+        } catch (RuntimeException ex) {
+            cleanup.run();
+            throw ex;
+        }
+
+        // Tick 3 ticks with the far look target active to confirm LookControl keeps rotations finite.
+        helper.runAfterDelay(3, () -> {
+            try {
+                helper.assertTrue(
+                        Float.isFinite(companion.getYHeadRot())
+                                && Float.isFinite(companion.yBodyRot)
+                                && Float.isFinite(companion.getXRot()),
+                        "Rotations must stay finite after ticking toward far look target");
+                LOGGER.info("[ARIA_WAVE3A_GT] w3a06 PASS: 4/4 explicit look-target clears, 11/11 invalid coords rejected, boundaries accepted, exact LONG double sync");
+                helper.succeed();
+            } finally {
+                cleanup.run();
+            }
+        });
+    }
+
     // --- Shared Arena & Cleanup Helpers ---
+
+    private static Zombie spawnStationaryZombie(ServerLevel level, double x, double y, double z) {
+        Zombie zombie = EntityType.ZOMBIE.create(level);
+        if (zombie == null) {
+            return null;
+        }
+        zombie.moveTo(x, y, z, 0.0F, 0.0F);
+        zombie.setNoAi(true);
+        zombie.setNoGravity(true);
+        level.addFreshEntity(zombie);
+        return zombie;
+    }
 
     private static void positionPlayer(ServerPlayer player, double x, double y, double z, float yRot, float xRot) {
         player.setPos(x, y, z);
