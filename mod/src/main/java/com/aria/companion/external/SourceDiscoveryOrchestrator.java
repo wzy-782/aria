@@ -57,6 +57,8 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             Pattern.compile("^1\\.\\d{1,2}(?:\\.\\d{1,2})?$");
     private static final Pattern MULTI_VERSION_SPLIT_PATTERN =
             Pattern.compile("(?:\\s*,\\s*|\\s*/\\s*|\\s*;\\s*|\\s*\\|\\s*|\\s+(?:and|or)\\s+)");
+    private static final Pattern VERSION_SUFFIX_PATTERN =
+            Pattern.compile("-(?:neoforge|forge|fabric|quilt|alpha|beta|rc\\d*)$");
 
     private final ExternalFetchClient fetchClient;
     private final ExternalCacheStore cacheStore;
@@ -217,7 +219,8 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         }
         if (!outcome.documents().isEmpty()) {
             appendUniqueDocs(
-                    outcome.documents(), outcome.provenances(), request.maxDocuments(), collected, seenCanonicalUrls);
+                    outcome.documents(), outcome.provenances(), request, request.maxDocuments(),
+                    collected, seenCanonicalUrls);
             return outcome.allFromCache();
         }
         return false;
@@ -295,10 +298,11 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
 
         boolean anyDocs = false;
         boolean allFromCache = true;
-        int maxDocs = request.maxDocuments();
+        int maxDocs = Math.max(1, Math.min(RetrievalRequest.MAX_DOCUMENTS_CAP, request.maxDocuments()));
 
         for (CandidateSource candidate : ordered) {
-            if (collected.size() >= maxDocs) {
+            int satisfactoryCount = countSatisfactory(collected, request);
+            if (satisfactoryCount >= maxDocs) {
                 break;
             }
             if (isCancelled(cancellationToken)) {
@@ -314,7 +318,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                 break;
             }
 
-            int remainingSlots = maxDocs - collected.size();
+            int remainingSlots = computeRemainingSlots(collected, request, maxDocs, satisfactoryCount);
             switch (candidate.kind()) {
                 case GITHUB -> {
                     GitHubSourceAdapter.AdapterOutcome outcome = githubAdapter.retrieve(
@@ -325,7 +329,8 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                     }
                     if (!outcome.documents().isEmpty()) {
                         appendUniqueDocs(
-                                outcome.documents(), outcome.provenances(), maxDocs, collected, seenCanonicalUrls);
+                                outcome.documents(), outcome.provenances(), request, maxDocs,
+                                collected, seenCanonicalUrls);
                         anyDocs = true;
                         allFromCache = allFromCache && outcome.allFromCache();
                     }
@@ -343,12 +348,23 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                     }
                     if (!wikiOutcome.documents().isEmpty()) {
                         appendUniqueDocs(
-                                wikiOutcome.documents(), wikiOutcome.provenances(), maxDocs, collected, seenCanonicalUrls);
+                                wikiOutcome.documents(), wikiOutcome.provenances(), request, maxDocs,
+                                collected, seenCanonicalUrls);
                         anyDocs = true;
                         allFromCache = allFromCache && wikiOutcome.allFromCache();
-                    } else if (wikiOutcome.notMediaWiki()
-                            && !isCancelled(cancellationToken)
-                            && !isTimedOut(deadlineEpochMs)) {
+                    } else if (wikiOutcome.notMediaWiki()) {
+                        if (isCancelled(cancellationToken)) {
+                            failures.record(FetchOutcome.Status.CANCELLED, "cancelled");
+                            partialState.markPartial();
+                            return false;
+                        }
+                        if (isTimedOut(deadlineEpochMs)) {
+                            partialState.markPartial();
+                            if (collected.isEmpty()) {
+                                failures.record(FetchOutcome.Status.TIMEOUT, "timeout");
+                            }
+                            break;
+                        }
                         // Direct article title guesses missed -> try declared landing URL via GenericHtmlDocAdapter
                         GenericHtmlDocAdapter.AdapterOutcome htmlOutcome = genericHtmlAdapter.retrieve(
                                 candidate.url(), request, remainingSlots, deadlineEpochMs, cancellationToken);
@@ -359,7 +375,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                         }
                         if (!htmlOutcome.documents().isEmpty()) {
                             appendUniqueDocs(
-                                    htmlOutcome.documents(), htmlOutcome.provenances(),
+                                    htmlOutcome.documents(), htmlOutcome.provenances(), request,
                                     maxDocs, collected, seenCanonicalUrls);
                             anyDocs = true;
                             allFromCache = allFromCache && htmlOutcome.allFromCache();
@@ -382,7 +398,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                     }
                     if (!htmlOutcome.documents().isEmpty()) {
                         appendUniqueDocs(
-                                htmlOutcome.documents(), htmlOutcome.provenances(),
+                                htmlOutcome.documents(), htmlOutcome.provenances(), request,
                                 maxDocs, collected, seenCanonicalUrls);
                         anyDocs = true;
                         allFromCache = allFromCache && htmlOutcome.allFromCache();
@@ -443,21 +459,27 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                 continue;
             }
             relevant.add(item);
-            if (!PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title())) {
+            if (!PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title(), descriptor)) {
                 hasDedicated = true;
             }
         }
-        if (!hasDedicated || relevant.size() <= 1) {
-            return relevant;
-        }
-        // B3: Never return a landing/index page alongside a page dedicated to the subject!
-        List<DocWithProvenance> pruned = new ArrayList<>(relevant.size());
-        for (DocWithProvenance item : relevant) {
-            if (!PassageSelector.isLandingOrIndexUrl(item.doc().sourceUrl(), item.doc().title())) {
-                pruned.add(item);
+        List<DocWithProvenance> result = relevant;
+        if (hasDedicated && relevant.size() > 1) {
+            // B3: Never return a landing/index page alongside a page dedicated to the subject!
+            List<DocWithProvenance> pruned = new ArrayList<>(relevant.size());
+            for (DocWithProvenance item : relevant) {
+                if (!PassageSelector.isLandingOrIndexUrl(item.doc().sourceUrl(), item.doc().title(), descriptor)) {
+                    pruned.add(item);
+                }
+            }
+            if (!pruned.isEmpty()) {
+                result = pruned;
             }
         }
-        return pruned.isEmpty() ? relevant : pruned;
+        if (result.size() > 1) {
+            result.sort(Comparator.comparingInt(item -> documentQualityRank(item.doc(), request)));
+        }
+        return result;
     }
 
     private enum CandidateKind {
@@ -512,9 +534,13 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                     return "gh-wiki:" + r.ownerRepo().toLowerCase(Locale.ROOT) + ":" + r.subPath().toLowerCase(Locale.ROOT);
                 }
                 if (r.isBlob()) {
-                    return "gh-blob:" + r.ownerRepo().toLowerCase(Locale.ROOT) + ":" + r.subPath().toLowerCase(Locale.ROOT);
+                    return "gh-blob:" + r.ownerRepo().toLowerCase(Locale.ROOT)
+                            + ":" + r.ref().toLowerCase(Locale.ROOT)
+                            + ":" + r.subPath().toLowerCase(Locale.ROOT);
                 }
-                return "gh-repo:" + r.ownerRepo().toLowerCase(Locale.ROOT);
+                return "gh-repo:" + r.ownerRepo().toLowerCase(Locale.ROOT)
+                        + ":" + r.ref().toLowerCase(Locale.ROOT)
+                        + ":" + r.subPath().toLowerCase(Locale.ROOT);
             }
         }
         String norm = cand.url().trim().toLowerCase(Locale.ROOT);
@@ -745,21 +771,60 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         }
     }
 
+    private static int countSatisfactory(List<DocWithProvenance> collected, RetrievalRequest request) {
+        int count = 0;
+        for (DocWithProvenance item : collected) {
+            if (isSatisfactoryDocument(item.doc(), request)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int computeRemainingSlots(
+            List<DocWithProvenance> collected,
+            RetrievalRequest request,
+            int maxDocs,
+            int satisfactoryCount) {
+        boolean hasCompatibleInexact = false;
+        int strictSatisfactory = 0;
+        for (DocWithProvenance item : collected) {
+            ExternalDocumentEvidence doc = item.doc();
+            if (doc == null || doc.excerpt().isBlank()) {
+                continue;
+            }
+            int rank = documentQualityRank(doc, request);
+            if (rank == VERSION_FIT_COMPATIBLE_INEXACT) {
+                hasCompatibleInexact = true;
+            } else if (rank <= VERSION_FIT_PARTIAL_MATCH) {
+                strictSatisfactory++;
+            }
+        }
+        // A rank-3 (unknown) doc is evicted before a rank-2 (compatible-inexact) doc on trim,
+        // so it must not shrink the slot budget needed to displace rank-2 docs.
+        return hasCompatibleInexact ? (maxDocs - strictSatisfactory) : (maxDocs - satisfactoryCount);
+    }
+
     private static void appendUniqueDocs(
             List<ExternalDocumentEvidence> incoming,
             List<PageProvenance> provenances,
+            RetrievalRequest request,
             int maxDocs,
             List<DocWithProvenance> collected,
             Set<String> seenUrls) {
         if (incoming == null || incoming.isEmpty()) {
             return;
         }
+        int cap = Math.max(1, Math.min(RetrievalRequest.MAX_DOCUMENTS_CAP, maxDocs));
+        ExternalKnowledgeLookupDescriptor descriptor = request.lookupDescriptorOrNull();
+        boolean added = false;
         for (int i = 0; i < incoming.size(); i++) {
-            if (collected.size() >= maxDocs) {
-                break;
-            }
             ExternalDocumentEvidence doc = incoming.get(i);
             if (doc == null || doc.excerpt().isBlank()) {
+                continue;
+            }
+            if (!PassageSelector.isDocumentRelevant(
+                    doc.title(), doc.excerpt(), request.sanitizedQuery(), descriptor)) {
                 continue;
             }
             String normUrl = normalizeUrlForDedup(doc.sourceUrl());
@@ -770,6 +835,15 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                     ? provenances.get(i)
                     : new PageProvenance("", doc.sourceUrl(), doc.retrievedAtMs());
             collected.add(new DocWithProvenance(doc, prov));
+            added = true;
+        }
+        if (added) {
+            // Every dedicated rank (0..4) precedes every landing rank (5..9), so stable-sorting
+            // and trimming to cap preserves tie order and never drops a doc that survives pruning.
+            collected.sort(Comparator.comparingInt(item -> documentQualityRank(item.doc(), request)));
+            if (collected.size() > cap) {
+                collected.subList(cap, collected.size()).clear();
+            }
         }
     }
 
@@ -823,6 +897,207 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             case NOT_FOUND, OK -> new RetrievalResponse(
                     RetrievalStatus.NO_RESULTS, List.of(), "no_relevant_document", false);
         };
+    }
+
+    static final int VERSION_FIT_EXACT_MATCH = 0;
+    static final int VERSION_FIT_PARTIAL_MATCH = 1;
+    static final int VERSION_FIT_COMPATIBLE_INEXACT = 2;
+    static final int VERSION_FIT_UNKNOWN = 3;
+    static final int VERSION_FIT_MISMATCH = 4;
+    static final int LANDING_RANK_OFFSET = 5;
+    static final int INVALID_DOCUMENT_RANK = 10;
+
+    private static final int FIELD_UNSTATED = 0;
+    private static final int FIELD_EXACT = 1;
+    private static final int FIELD_INEXACT = 2;
+
+    /**
+     * Ranks a page's stated version against the request's installed hints without mutating or
+     * inventing version fields, separating strict ranking from the tolerant
+     * {@link #isExplicitVersionMismatch} warning.
+     */
+    static int versionFitRank(String pageModVersion, String pageMcVersion, RetrievalRequest request) {
+        if (request == null) {
+            return VERSION_FIT_UNKNOWN;
+        }
+        if (isExplicitVersionMismatch(pageModVersion, pageMcVersion, request)) {
+            return VERSION_FIT_MISMATCH;
+        }
+        ExternalKnowledgeLookupDescriptor descriptor = request.lookupDescriptorOrNull();
+        String targetMc = normalizeStrictVersionToken(firstNonBlank(
+                descriptor == null ? "" : descriptor.minecraftVersion(),
+                request.minecraftVersionHint()));
+        String targetMod = normalizeStrictVersionToken(firstNonBlank(
+                descriptor == null ? "" : descriptor.modVersion(),
+                request.installedModVersionHint()));
+
+        int targetCount = 0;
+        int exactCount = 0;
+        if (!targetMc.isEmpty()) {
+            targetCount++;
+            int mcMatch = evaluateStrictVersionList(pageMcVersion, targetMc, false, "");
+            if (mcMatch == FIELD_INEXACT) {
+                return VERSION_FIT_COMPATIBLE_INEXACT;
+            }
+            if (mcMatch == FIELD_EXACT) {
+                exactCount++;
+            }
+        }
+        if (!targetMod.isEmpty()) {
+            targetCount++;
+            int modMatch = evaluateStrictVersionList(pageModVersion, targetMod, true, targetMc);
+            if (modMatch == FIELD_INEXACT) {
+                return VERSION_FIT_COMPATIBLE_INEXACT;
+            }
+            if (modMatch == FIELD_EXACT) {
+                exactCount++;
+            }
+        }
+        if (targetCount == 0 || exactCount == 0) {
+            return VERSION_FIT_UNKNOWN;
+        }
+        return exactCount == targetCount ? VERSION_FIT_EXACT_MATCH : VERSION_FIT_PARTIAL_MATCH;
+    }
+
+    /**
+     * Deterministic quality rank (lower is better): dedicated pages (0..4) precede landing/index
+     * pages (5..9), ordered within each group by exact match, partial match, compatible inexact,
+     * unknown, then explicit mismatch.
+     */
+    static int documentQualityRank(
+            String sourceUrl,
+            String title,
+            String pageModVersion,
+            String pageMcVersion,
+            boolean alreadyFlaggedMismatch,
+            RetrievalRequest request) {
+        int versionRank = alreadyFlaggedMismatch
+                ? VERSION_FIT_MISMATCH
+                : versionFitRank(pageModVersion, pageMcVersion, request);
+        ExternalKnowledgeLookupDescriptor descriptor =
+                request == null ? null : request.lookupDescriptorOrNull();
+        boolean landing = PassageSelector.isLandingOrIndexUrl(sourceUrl, title, descriptor);
+        return (landing ? LANDING_RANK_OFFSET : 0) + versionRank;
+    }
+
+    static int documentQualityRank(ExternalDocumentEvidence doc, RetrievalRequest request) {
+        if (doc == null) {
+            return INVALID_DOCUMENT_RANK;
+        }
+        return documentQualityRank(
+                doc.sourceUrl(),
+                doc.title(),
+                doc.modVersion(),
+                doc.minecraftVersion(),
+                doc.versionMismatchPossible(),
+                request);
+    }
+
+    /**
+     * Returns {@code true} for dedicated exact-match, partial-match, and unknown-version ranks.
+     * Compatible-inexact (rank 2), explicit-mismatch (rank 4), and all landing ranks (5..9) keep
+     * probing for a better match.
+     */
+    static boolean isSatisfactoryRank(int rank) {
+        return rank == VERSION_FIT_EXACT_MATCH
+                || rank == VERSION_FIT_PARTIAL_MATCH
+                || rank == VERSION_FIT_UNKNOWN;
+    }
+
+    /**
+     * A dedicated exact-match, partial-match, or unknown-version document satisfies a slot and
+     * stops further probing; compatible-inexact, mismatched, and landing/index documents are weak
+     * fallbacks.
+     */
+    static boolean isSatisfactoryDocument(ExternalDocumentEvidence doc, RetrievalRequest request) {
+        return doc != null
+                && !doc.excerpt().isBlank()
+                && isSatisfactoryRank(documentQualityRank(doc, request));
+    }
+
+    private static int evaluateStrictVersionList(
+            String pageRaw, String installedNorm, boolean allowMcPrefix, String targetMcNorm) {
+        if (pageRaw == null || pageRaw.isBlank() || installedNorm.isEmpty()) {
+            return FIELD_UNSTATED;
+        }
+        String[] parts = MULTI_VERSION_SPLIT_PATTERN.split(pageRaw.trim());
+        boolean sawComparable = false;
+        for (String part : parts) {
+            String pageNorm = normalizeStrictVersionToken(part);
+            if (pageNorm.isEmpty()) {
+                continue;
+            }
+            sawComparable = true;
+            if (strictVersionsEqual(pageNorm, installedNorm, allowMcPrefix, targetMcNorm)) {
+                return FIELD_EXACT;
+            }
+        }
+        return sawComparable ? FIELD_INEXACT : FIELD_UNSTATED;
+    }
+
+    private static boolean strictVersionsEqual(
+            String pageNorm, String installedNorm, boolean allowMcPrefix, String targetMcNorm) {
+        if (pageNorm.isEmpty() || installedNorm.isEmpty()) {
+            return false;
+        }
+        if (pageNorm.equals(installedNorm)) {
+            return true;
+        }
+        if (!allowMcPrefix) {
+            return false;
+        }
+        String[] pageSplit = splitMcPrefixedModVersion(pageNorm);
+        String[] installedSplit = splitMcPrefixedModVersion(installedNorm);
+        String a = pageNorm;
+        String b = installedNorm;
+        if (pageSplit != null && installedSplit != null) {
+            if (!pageSplit[0].equals(installedSplit[0])) {
+                return false;
+            }
+            a = pageSplit[1];
+            b = installedSplit[1];
+        } else if (pageSplit != null) {
+            if (!targetMcNorm.isEmpty() && pageSplit[0].equals(targetMcNorm)) {
+                a = pageSplit[1];
+            }
+        } else if (installedSplit != null) {
+            b = installedSplit[1];
+        }
+        return a.equals(b);
+    }
+
+    private static String[] splitMcPrefixedModVersion(String token) {
+        int dash = token.indexOf('-');
+        if (dash <= 0 || dash + 1 >= token.length()) {
+            return null;
+        }
+        String prefix = token.substring(0, dash);
+        if (!MC_PREFIX_PATTERN.matcher(prefix).matches()) {
+            return null;
+        }
+        String rest = token.substring(dash + 1);
+        if (Character.isDigit(rest.charAt(0))) {
+            return new String[] {prefix, rest};
+        }
+        if (rest.charAt(0) == 'v' && rest.length() > 1 && Character.isDigit(rest.charAt(1))) {
+            return new String[] {prefix, rest.substring(1)};
+        }
+        return null;
+    }
+
+    private static String normalizeStrictVersionToken(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String s = raw.trim().toLowerCase(Locale.ROOT);
+        if (s.startsWith("v") && s.length() > 1 && Character.isDigit(s.charAt(1))) {
+            s = s.substring(1);
+        }
+        int plus = s.indexOf('+');
+        if (plus > 0 && plus + 1 < s.length()) {
+            s = s.substring(0, plus);
+        }
+        return s.trim();
     }
 
     /**
@@ -909,7 +1184,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         return !a.equals(b);
     }
 
-    private static String normalizeVersionToken(String raw) {
+    static String normalizeVersionToken(String raw) {
         if (raw == null || raw.isBlank()) {
             return "";
         }
@@ -921,7 +1196,9 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         if (plus > 0) {
             s = s.substring(0, plus);
         }
-        s = s.replaceAll("-(?:neoforge|forge|fabric|quilt|alpha|beta|rc\\d*)$", "");
+        if (s.indexOf('-') >= 0) {
+            s = VERSION_SUFFIX_PATTERN.matcher(s).replaceFirst("");
+        }
         return s.trim();
     }
 
