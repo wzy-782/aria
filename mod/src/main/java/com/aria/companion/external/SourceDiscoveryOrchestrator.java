@@ -318,7 +318,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                 break;
             }
 
-            int remainingSlots = maxDocs - satisfactoryCount;
+            int remainingSlots = computeRemainingSlots(collected, request, maxDocs, satisfactoryCount);
             switch (candidate.kind()) {
                 case GITHUB -> {
                     GitHubSourceAdapter.AdapterOutcome outcome = githubAdapter.retrieve(
@@ -459,7 +459,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                 continue;
             }
             relevant.add(item);
-            if (!PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title())) {
+            if (!PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title(), descriptor)) {
                 hasDedicated = true;
             }
         }
@@ -468,7 +468,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             // B3: Never return a landing/index page alongside a page dedicated to the subject!
             List<DocWithProvenance> pruned = new ArrayList<>(relevant.size());
             for (DocWithProvenance item : relevant) {
-                if (!PassageSelector.isLandingOrIndexUrl(item.doc().sourceUrl(), item.doc().title())) {
+                if (!PassageSelector.isLandingOrIndexUrl(item.doc().sourceUrl(), item.doc().title(), descriptor)) {
                     pruned.add(item);
                 }
             }
@@ -539,7 +539,8 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
                             + ":" + r.subPath().toLowerCase(Locale.ROOT);
                 }
                 return "gh-repo:" + r.ownerRepo().toLowerCase(Locale.ROOT)
-                        + ":" + r.ref().toLowerCase(Locale.ROOT);
+                        + ":" + r.ref().toLowerCase(Locale.ROOT)
+                        + ":" + r.subPath().toLowerCase(Locale.ROOT);
             }
         }
         String norm = cand.url().trim().toLowerCase(Locale.ROOT);
@@ -780,6 +781,30 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         return count;
     }
 
+    private static int computeRemainingSlots(
+            List<DocWithProvenance> collected,
+            RetrievalRequest request,
+            int maxDocs,
+            int satisfactoryCount) {
+        boolean hasCompatibleInexact = false;
+        int strictSatisfactory = 0;
+        for (DocWithProvenance item : collected) {
+            ExternalDocumentEvidence doc = item.doc();
+            if (doc == null || doc.excerpt().isBlank()) {
+                continue;
+            }
+            int rank = documentQualityRank(doc, request);
+            if (rank == VERSION_FIT_COMPATIBLE_INEXACT) {
+                hasCompatibleInexact = true;
+            } else if (rank <= VERSION_FIT_PARTIAL_MATCH) {
+                strictSatisfactory++;
+            }
+        }
+        // A rank-3 (unknown) doc is evicted before a rank-2 (compatible-inexact) doc on trim,
+        // so it must not shrink the slot budget needed to displace rank-2 docs.
+        return hasCompatibleInexact ? (maxDocs - strictSatisfactory) : (maxDocs - satisfactoryCount);
+    }
+
     private static void appendUniqueDocs(
             List<ExternalDocumentEvidence> incoming,
             List<PageProvenance> provenances,
@@ -813,7 +838,7 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             added = true;
         }
         if (added) {
-            // Every dedicated rank (0..2) precedes every landing rank (3..5), so stable-sorting
+            // Every dedicated rank (0..4) precedes every landing rank (5..9), so stable-sorting
             // and trimming to cap preserves tie order and never drops a doc that survives pruning.
             collected.sort(Comparator.comparingInt(item -> documentQualityRank(item.doc(), request)));
             if (collected.size() > cap) {
@@ -874,14 +899,22 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         };
     }
 
-    static final int VERSION_FIT_EXPLICIT_MATCH = 0;
-    static final int VERSION_FIT_UNKNOWN = 1;
-    static final int VERSION_FIT_MISMATCH = 2;
+    static final int VERSION_FIT_EXACT_MATCH = 0;
+    static final int VERSION_FIT_PARTIAL_MATCH = 1;
+    static final int VERSION_FIT_COMPATIBLE_INEXACT = 2;
+    static final int VERSION_FIT_UNKNOWN = 3;
+    static final int VERSION_FIT_MISMATCH = 4;
+    static final int LANDING_RANK_OFFSET = 5;
+    static final int INVALID_DOCUMENT_RANK = 10;
+
+    private static final int FIELD_UNSTATED = 0;
+    private static final int FIELD_EXACT = 1;
+    private static final int FIELD_INEXACT = 2;
 
     /**
      * Ranks a page's stated version against the request's installed hints without mutating or
-     * inventing version fields. Returns {@link #VERSION_FIT_EXPLICIT_MATCH} only when neither
-     * field mismatches and at least one non-blank page version matches a non-blank installed hint.
+     * inventing version fields, separating strict ranking from the tolerant
+     * {@link #isExplicitVersionMismatch} warning.
      */
     static int versionFitRank(String pageModVersion, String pageMcVersion, RetrievalRequest request) {
         if (request == null) {
@@ -891,20 +924,45 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
             return VERSION_FIT_MISMATCH;
         }
         ExternalKnowledgeLookupDescriptor descriptor = request.lookupDescriptorOrNull();
-        String targetMc = firstNonBlank(
+        String targetMc = normalizeStrictVersionToken(firstNonBlank(
                 descriptor == null ? "" : descriptor.minecraftVersion(),
-                request.minecraftVersionHint());
-        String targetMod = firstNonBlank(
+                request.minecraftVersionHint()));
+        String targetMod = normalizeStrictVersionToken(firstNonBlank(
                 descriptor == null ? "" : descriptor.modVersion(),
-                request.installedModVersionHint());
-        boolean mcMatched = hasExplicitVersionMatch(pageMcVersion, targetMc, true);
-        boolean modMatched = hasExplicitVersionMatch(pageModVersion, targetMod, false);
-        return (mcMatched || modMatched) ? VERSION_FIT_EXPLICIT_MATCH : VERSION_FIT_UNKNOWN;
+                request.installedModVersionHint()));
+
+        int targetCount = 0;
+        int exactCount = 0;
+        if (!targetMc.isEmpty()) {
+            targetCount++;
+            int mcMatch = evaluateStrictVersionList(pageMcVersion, targetMc, false, "");
+            if (mcMatch == FIELD_INEXACT) {
+                return VERSION_FIT_COMPATIBLE_INEXACT;
+            }
+            if (mcMatch == FIELD_EXACT) {
+                exactCount++;
+            }
+        }
+        if (!targetMod.isEmpty()) {
+            targetCount++;
+            int modMatch = evaluateStrictVersionList(pageModVersion, targetMod, true, targetMc);
+            if (modMatch == FIELD_INEXACT) {
+                return VERSION_FIT_COMPATIBLE_INEXACT;
+            }
+            if (modMatch == FIELD_EXACT) {
+                exactCount++;
+            }
+        }
+        if (targetCount == 0 || exactCount == 0) {
+            return VERSION_FIT_UNKNOWN;
+        }
+        return exactCount == targetCount ? VERSION_FIT_EXACT_MATCH : VERSION_FIT_PARTIAL_MATCH;
     }
 
     /**
-     * Deterministic quality rank (lower is better): dedicated pages (0..2) precede landing/index
-     * pages (3..5), ordered within each group by explicit match, unknown, then explicit mismatch.
+     * Deterministic quality rank (lower is better): dedicated pages (0..4) precede landing/index
+     * pages (5..9), ordered within each group by exact match, partial match, compatible inexact,
+     * unknown, then explicit mismatch.
      */
     static int documentQualityRank(
             String sourceUrl,
@@ -916,13 +974,15 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
         int versionRank = alreadyFlaggedMismatch
                 ? VERSION_FIT_MISMATCH
                 : versionFitRank(pageModVersion, pageMcVersion, request);
-        boolean landing = PassageSelector.isLandingOrIndexUrl(sourceUrl, title);
-        return (landing ? 3 : 0) + versionRank;
+        ExternalKnowledgeLookupDescriptor descriptor =
+                request == null ? null : request.lookupDescriptorOrNull();
+        boolean landing = PassageSelector.isLandingOrIndexUrl(sourceUrl, title, descriptor);
+        return (landing ? LANDING_RANK_OFFSET : 0) + versionRank;
     }
 
     static int documentQualityRank(ExternalDocumentEvidence doc, RetrievalRequest request) {
         if (doc == null) {
-            return 6;
+            return INVALID_DOCUMENT_RANK;
         }
         return documentQualityRank(
                 doc.sourceUrl(),
@@ -934,33 +994,110 @@ public final class SourceDiscoveryOrchestrator implements ExternalDocumentRetrie
     }
 
     /**
-     * A dedicated, non-mismatched document (including unknown version) satisfies a slot and stops
-     * further probing; landing/index and explicitly mismatched documents are weak fallbacks.
+     * Returns {@code true} for dedicated exact-match, partial-match, and unknown-version ranks.
+     * Compatible-inexact (rank 2), explicit-mismatch (rank 4), and all landing ranks (5..9) keep
+     * probing for a better match.
+     */
+    static boolean isSatisfactoryRank(int rank) {
+        return rank == VERSION_FIT_EXACT_MATCH
+                || rank == VERSION_FIT_PARTIAL_MATCH
+                || rank == VERSION_FIT_UNKNOWN;
+    }
+
+    /**
+     * A dedicated exact-match, partial-match, or unknown-version document satisfies a slot and
+     * stops further probing; compatible-inexact, mismatched, and landing/index documents are weak
+     * fallbacks.
      */
     static boolean isSatisfactoryDocument(ExternalDocumentEvidence doc, RetrievalRequest request) {
         return doc != null
                 && !doc.excerpt().isBlank()
-                && documentQualityRank(doc, request) < VERSION_FIT_MISMATCH;
+                && isSatisfactoryRank(documentQualityRank(doc, request));
     }
 
-    private static boolean hasExplicitVersionMatch(String pageRaw, String installedRaw, boolean strictPatch) {
-        if (pageRaw == null || pageRaw.isBlank() || installedRaw == null || installedRaw.isBlank()) {
-            return false;
-        }
-        if (normalizeVersionToken(installedRaw).isEmpty()) {
-            return false;
+    private static int evaluateStrictVersionList(
+            String pageRaw, String installedNorm, boolean allowMcPrefix, String targetMcNorm) {
+        if (pageRaw == null || pageRaw.isBlank() || installedNorm.isEmpty()) {
+            return FIELD_UNSTATED;
         }
         String[] parts = MULTI_VERSION_SPLIT_PATTERN.split(pageRaw.trim());
+        boolean sawComparable = false;
         for (String part : parts) {
-            String trimmed = part.trim();
-            if (normalizeVersionToken(trimmed).isEmpty()) {
+            String pageNorm = normalizeStrictVersionToken(part);
+            if (pageNorm.isEmpty()) {
                 continue;
             }
-            if (!versionsClearlyDiffer(trimmed, installedRaw, strictPatch)) {
-                return true;
+            sawComparable = true;
+            if (strictVersionsEqual(pageNorm, installedNorm, allowMcPrefix, targetMcNorm)) {
+                return FIELD_EXACT;
             }
         }
-        return false;
+        return sawComparable ? FIELD_INEXACT : FIELD_UNSTATED;
+    }
+
+    private static boolean strictVersionsEqual(
+            String pageNorm, String installedNorm, boolean allowMcPrefix, String targetMcNorm) {
+        if (pageNorm.isEmpty() || installedNorm.isEmpty()) {
+            return false;
+        }
+        if (pageNorm.equals(installedNorm)) {
+            return true;
+        }
+        if (!allowMcPrefix) {
+            return false;
+        }
+        String[] pageSplit = splitMcPrefixedModVersion(pageNorm);
+        String[] installedSplit = splitMcPrefixedModVersion(installedNorm);
+        String a = pageNorm;
+        String b = installedNorm;
+        if (pageSplit != null && installedSplit != null) {
+            if (!pageSplit[0].equals(installedSplit[0])) {
+                return false;
+            }
+            a = pageSplit[1];
+            b = installedSplit[1];
+        } else if (pageSplit != null) {
+            if (!targetMcNorm.isEmpty() && pageSplit[0].equals(targetMcNorm)) {
+                a = pageSplit[1];
+            }
+        } else if (installedSplit != null) {
+            b = installedSplit[1];
+        }
+        return a.equals(b);
+    }
+
+    private static String[] splitMcPrefixedModVersion(String token) {
+        int dash = token.indexOf('-');
+        if (dash <= 0 || dash + 1 >= token.length()) {
+            return null;
+        }
+        String prefix = token.substring(0, dash);
+        if (!MC_PREFIX_PATTERN.matcher(prefix).matches()) {
+            return null;
+        }
+        String rest = token.substring(dash + 1);
+        if (Character.isDigit(rest.charAt(0))) {
+            return new String[] {prefix, rest};
+        }
+        if (rest.charAt(0) == 'v' && rest.length() > 1 && Character.isDigit(rest.charAt(1))) {
+            return new String[] {prefix, rest.substring(1)};
+        }
+        return null;
+    }
+
+    private static String normalizeStrictVersionToken(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String s = raw.trim().toLowerCase(Locale.ROOT);
+        if (s.startsWith("v") && s.length() > 1 && Character.isDigit(s.charAt(1))) {
+            s = s.substring(1);
+        }
+        int plus = s.indexOf('+');
+        if (plus > 0 && plus + 1 < s.length()) {
+            s = s.substring(0, plus);
+        }
+        return s.trim();
     }
 
     /**

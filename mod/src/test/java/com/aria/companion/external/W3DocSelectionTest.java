@@ -266,6 +266,197 @@ class W3DocSelectionTest {
     }
 
     @Test
+    void reproA_docsIndexPage_max1_selectsDedicatedWithProvenanceAndWarmReplay(@TempDir Path tempDir)
+            throws Exception {
+        String indexUrl = "https://docs.mossbloom.example/docs/index";
+        String dedicatedUrl = "https://guide.mossbloom.example/items/dew_lantern";
+        String indexHtml = LANDING_HTML_MOSSBLOOM.replace("Mossbloom Documentation", "Index");
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of(
+                "docs.mossbloom.example|/docs/index", indexHtml,
+                "guide.mossbloom.example|/items/dew_lantern", DEDICATED_CURRENT_HTML))) {
+            Harness h = newHarness(tempDir.resolve("cold"), stub);
+            RetrievalRequest req = dewLanternRequest(List.of(indexUrl, dedicatedUrl), 1);
+            RetrievalResponse cold = h.service.retrieve(req, CancellationToken.NONE);
+            String obsCold = observe("reproA_docsIndex_cold", cold, stub, h.cache);
+            stub.assertAllRequestsHygiene();
+            assertEquals(RetrievalStatus.OK, cold.status(), obsCold);
+            assertEquals(List.of(dedicatedUrl), urls(cold), obsCold);
+            ExternalDocumentEvidence doc = cold.documents().get(0);
+            assertDocMatches(doc, dedicatedUrl, "hydrates tilled moss soil", false, obsCold);
+            assertEquals("Official Docs (guide.mossbloom.example)", doc.sourceName(), obsCold);
+            assertEquals(5, stub.requestCount(), obsCold);
+
+            stub.clearObserved();
+            RetrievalResponse warm = h.service.retrieve(req, CancellationToken.NONE);
+            String obsWarm = observe("reproA_docsIndex_warm", warm, stub, h.cache);
+            assertTrue(warm.fromCache(), obsWarm);
+            assertEquals(0, stub.requestCount(), obsWarm);
+            assertEquals(cold.documents(), warm.documents(), obsWarm);
+
+            // C7 provenance: discarded 1h-remaining /docs/index must not shorten selected fresh dedicated TTL
+            stub.clearObserved();
+            Harness hProv = newHarness(tempDir.resolve("prov"), stub);
+            hProv.service.retrieve(dewLanternRequest(List.of(indexUrl), 1), CancellationToken.NONE);
+            hProv.clock.advanceSeconds(47L * 3600L);
+            hProv.cache.queryTtls.clear();
+            stub.clearObserved();
+            RetrievalResponse provRes = hProv.service.retrieve(req, CancellationToken.NONE);
+            String obsProv = observe("reproA_docsIndex_c7Prov", provRes, stub, hProv.cache);
+            assertEquals(List.of(dedicatedUrl), urls(provRes), obsProv);
+            assertEquals(List.of(ExternalCacheStore.DEFAULT_PAGE_TTL_SECONDS), hProv.cache.queryTtls, obsProv);
+        }
+    }
+
+    @Test
+    void reproA_titleOnlyIndexAndIndexMd_max1_selectsDedicated(@TempDir Path tempDir) throws Exception {
+        String dedicatedUrl = "https://guide.mossbloom.example/items/dew_lantern";
+        String indexTitleHtml = LANDING_HTML_MOSSBLOOM.replace("Mossbloom Documentation", "Index");
+        String suffixedIndexHtml = LANDING_HTML_MOSSBLOOM.replace("Mossbloom Documentation", "Index - Mossbloom Docs");
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of(
+                "docs.mossbloom.example|/start", indexTitleHtml,
+                "docs.mossbloom.example|/start_suffixed", suffixedIndexHtml,
+                "docs.mossbloom.example|/docs/index.md", LANDING_HTML_MOSSBLOOM,
+                "guide.mossbloom.example|/items/dew_lantern", DEDICATED_CURRENT_HTML))) {
+            Harness h1 = newHarness(tempDir.resolve("title"), stub);
+            RetrievalResponse r1 = h1.service.retrieve(
+                    dewLanternRequest(List.of("https://docs.mossbloom.example/start", dedicatedUrl), 1),
+                    CancellationToken.NONE);
+            String obs1 = observe("reproA_titleIndex_start", r1, stub, h1.cache);
+
+            stub.clearObserved();
+            Harness h2 = newHarness(tempDir.resolve("suffixed"), stub);
+            RetrievalResponse r2 = h2.service.retrieve(
+                    dewLanternRequest(List.of("https://docs.mossbloom.example/start_suffixed", dedicatedUrl), 1),
+                    CancellationToken.NONE);
+            String obs2 = observe("reproA_titleIndex_suffixed", r2, stub, h2.cache);
+
+            stub.clearObserved();
+            Harness h3 = newHarness(tempDir.resolve("indexmd"), stub);
+            RetrievalResponse r3 = h3.service.retrieve(
+                    dewLanternRequest(List.of("https://docs.mossbloom.example/docs/index.md", dedicatedUrl), 1),
+                    CancellationToken.NONE);
+            String obs3 = observe("reproA_docsIndexMd", r3, stub, h3.cache);
+
+            assertEquals(List.of(dedicatedUrl), urls(r1), obs1);
+            assertEquals(List.of(dedicatedUrl), urls(r2), obs2);
+            assertEquals(List.of(dedicatedUrl), urls(r3), obs3);
+        }
+    }
+
+    @Test
+    void reproA_indexNegativeControls_articlePagesNotPenalized(@TempDir Path tempDir) throws Exception {
+        assertFalse(PassageSelector.isLandingOrIndexUrl(
+                "https://docs.mossbloom.example/items/index_card", "Index Card Guide"));
+        assertFalse(PassageSelector.isLandingOrIndexUrl(
+                "https://wiki.mossbloom.example/wiki/Corporea_Index", "Corporea Index"));
+        assertFalse(PassageSelector.isLandingOrIndexUrl(
+                "https://docs.mossbloom.example/items/dew_lantern_index", "Dew Lantern Index"));
+
+        String cardUrl = "https://docs.mossbloom.example/items/index_card";
+        String cardAlt = "https://guide.mossbloom.example/items/index_card";
+        String nestedUrl = "https://docs.mossbloom.example/items/dew_lantern/index";
+        String nestedAlt = "https://guide.mossbloom.example/items/dew_lantern";
+        String literalUrl = "https://wiki.mossbloom.example/wiki/Index";
+        String literalAlt = "https://guide.mossbloom.example/items/index_manual";
+        String cardHtml = DEDICATED_CURRENT_HTML.replace("Dew Lantern", "Index Card");
+        String literalHtml = DEDICATED_CURRENT_HTML
+                .replace("Dew Lantern Guide", "Index")
+                .replace("Dew Lantern", "Index");
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of(
+                "docs.mossbloom.example|/items/index_card", cardHtml,
+                "guide.mossbloom.example|/items/index_card", cardHtml,
+                "docs.mossbloom.example|/items/dew_lantern/index", DEDICATED_CURRENT_HTML,
+                "guide.mossbloom.example|/items/dew_lantern", DEDICATED_CURRENT_ALT_HTML,
+                "wiki.mossbloom.example|/wiki/Index", literalHtml,
+                "guide.mossbloom.example|/items/index_manual", literalHtml))) {
+            ExternalKnowledgeLookupDescriptor cardDesc = new ExternalKnowledgeLookupDescriptor(
+                    "ITEM", "mossbloom:index_card", "mossbloom", "Index Card",
+                    "item.mossbloom.index_card", "mossbloom", "Mossbloom",
+                    MOD_CURRENT, MC_CURRENT, "neoforge", List.of(cardUrl, cardAlt), "CONFIRMED");
+            Harness h1 = newHarness(tempDir.resolve("card"), stub);
+            RetrievalResponse r1 = h1.service.retrieve(new RetrievalRequest(
+                    OperationKind.LOOKUP_MOD_DOCUMENTATION, "index card", cardDesc, MOD_CURRENT, MC_CURRENT, 1),
+                    CancellationToken.NONE);
+            String obs1 = observe("neg_indexCard", r1, stub, h1.cache);
+            assertEquals(List.of(cardUrl), urls(r1), obs1);
+            assertEquals(0L, stub.countForHost("guide.mossbloom.example"), obs1);
+            assertEquals(3, stub.requestCount(), obs1);
+
+            stub.clearObserved();
+            Harness h2 = newHarness(tempDir.resolve("nested"), stub);
+            RetrievalResponse r2 = h2.service.retrieve(
+                    dewLanternRequest(List.of(nestedUrl, nestedAlt), 1), CancellationToken.NONE);
+            String obs2 = observe("neg_nestedSubjectIndex_max1", r2, stub, h2.cache);
+            assertEquals(List.of(nestedUrl), urls(r2), obs2);
+            assertEquals(0L, stub.countForHost("guide.mossbloom.example"), obs2);
+            assertEquals(3, stub.requestCount(), obs2);
+
+            stub.clearObserved();
+            RetrievalResponse r2Max2 = h2.service.retrieve(
+                    dewLanternRequest(List.of(nestedUrl, nestedAlt), 2), CancellationToken.NONE);
+            String obs2b = observe("neg_nestedSubjectIndex_max2", r2Max2, stub, h2.cache);
+            assertEquals(List.of(nestedUrl, nestedAlt), urls(r2Max2), obs2b);
+
+            stub.clearObserved();
+            ExternalKnowledgeLookupDescriptor literalDesc = new ExternalKnowledgeLookupDescriptor(
+                    "ITEM", "mossbloom:index", "mossbloom", "Index",
+                    "item.mossbloom.index", "mossbloom", "Mossbloom",
+                    MOD_CURRENT, MC_CURRENT, "neoforge", List.of(literalUrl, literalAlt), "CONFIRMED");
+            Harness h3 = newHarness(tempDir.resolve("literal"), stub);
+            RetrievalResponse r3 = h3.service.retrieve(new RetrievalRequest(
+                    OperationKind.LOOKUP_MOD_DOCUMENTATION, "index", literalDesc, MOD_CURRENT, MC_CURRENT, 1),
+                    CancellationToken.NONE);
+            String obs3 = observe("neg_literalItemIndex", r3, stub, h3.cache);
+            assertEquals(List.of(literalUrl), urls(r3), obs3);
+            assertEquals(0L, stub.countForHost("guide.mossbloom.example"), obs3);
+            assertEquals(3, stub.requestCount(), obs3);
+        }
+    }
+
+    // Post-snapshot addition (after 72-test BEFORE-edit snapshot on 3b0dfd2): #71.3 / #71.4
+    @Test
+    void reproA_indexRootAlwaysLandingAndMultiSeparatorTitle() {
+        ExternalKnowledgeLookupDescriptor modDesc = new ExternalKnowledgeLookupDescriptor(
+                "MOD", "mossbloom", "mossbloom", "Mossbloom", "", "mossbloom", "Mossbloom",
+                MOD_CURRENT, MC_CURRENT, "neoforge", List.of(), "CONFIRMED");
+        assertTrue(PassageSelector.isLandingOrIndexUrl(
+                "https://docs.mossbloom.example/docs/index", "Mossbloom", modDesc));
+        assertTrue(PassageSelector.isLandingOrIndexUrl(
+                "https://docs.mossbloom.example/1.21.1/index", "Mossbloom", modDesc));
+
+        ExternalKnowledgeLookupDescriptor indexItem = new ExternalKnowledgeLookupDescriptor(
+                "ITEM", "mossbloom:index", "mossbloom", "Index", "item.mossbloom.index",
+                "mossbloom", "Mossbloom", MOD_CURRENT, MC_CURRENT, "neoforge", List.of(), "CONFIRMED");
+        assertTrue(PassageSelector.isLandingOrIndexUrl(
+                "https://docs.mossbloom.example/index.html", "Index", indexItem));
+        assertTrue(PassageSelector.isLandingOrIndexUrl(
+                "https://docs.mossbloom.example/docs/index", "Index", indexItem));
+        assertTrue(PassageSelector.isLandingOrIndexUrl(
+                "https://docs.mossbloom.example/doc/index.md", "Index", indexItem));
+        assertTrue(PassageSelector.isLandingOrIndexUrl(
+                "https://docs.mossbloom.example/home", "Index", indexItem));
+        assertTrue(PassageSelector.isLandingOrIndexUrl(
+                "https://github.com/mossbloom-team/mossbloom/wiki/Home", "Index", indexItem));
+        assertFalse(PassageSelector.isLandingOrIndexUrl(
+                "https://wiki.mossbloom.example/wiki/Index", "Index", indexItem));
+        assertFalse(PassageSelector.isLandingOrIndexUrl(
+                "https://wiki.mossbloom.example/w/index.php?title=Index", "Index", indexItem));
+
+        ExternalKnowledgeLookupDescriptor waystoneDesc = new ExternalKnowledgeLookupDescriptor(
+                "BLOCK", "waystones:waystone", "waystones", "Waystone", "block.waystones.waystone",
+                "waystones", "Waystones", MOD_CURRENT, MC_CURRENT, "neoforge", List.of(), "CONFIRMED");
+        assertTrue(PassageSelector.isLandingOrIndexUrl(
+                "https://docs.waystones.example/index.html", "Waystones Documentation", waystoneDesc));
+
+        assertTrue(PassageSelector.isLandingOrIndexUrl(
+                "https://docs.mossbloom.example/start", "Index | Mossbloom - Official Docs"));
+        assertTrue(PassageSelector.isLandingOrIndexUrl(
+                "https://docs.mossbloom.example/start", "Index | Mossbloom - Official Docs",
+                mossbloomDewLantern(List.of())));
+        System.out.println("W3_OBS | post_indexRootAndMultiSep | ok=true");
+    }
+
+    @Test
     void reproA_crossRankDocsLandingVsGitHubDocsFile_max1_selectsGitHubDoc(@TempDir Path tempDir) throws Exception {
         String landingUrl = "https://docs.mossbloom.example/";
         String repoUrl = "https://github.com/mossbloom-team/mossbloom";
@@ -531,6 +722,314 @@ class W3DocSelectionTest {
             assertEquals(List.of(curUrl), urls(res), obs);
             assertEquals(MOD_CURRENT, res.documents().get(0).modVersion(), obs);
             assertEquals(0L, stub.countForHost("docs.mossbloom.example"), obs);
+        }
+    }
+
+    @Test
+    void reproB_modPatchDiffBeforeExact_max1_selectsExact(@TempDir Path tempDir) throws Exception {
+        String patchUrl = "https://docs.mossbloom.example/items/dew_lantern";
+        String exactUrl = "https://guide.mossbloom.example/items/dew_lantern";
+        String patchHtml = DEDICATED_OLD_MOD_HTML.replace("1.0.0", "2.3.1");
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of(
+                "docs.mossbloom.example|/items/dew_lantern", patchHtml,
+                "guide.mossbloom.example|/items/dew_lantern", DEDICATED_CURRENT_MOD_HTML))) {
+            Harness h = newHarness(tempDir, stub);
+            RetrievalRequest req = dewLanternRequest(List.of(patchUrl, exactUrl), 1);
+            assertFalse(SourceDiscoveryOrchestrator.isExplicitVersionMismatch("2.3.1", "", req));
+            RetrievalResponse res = h.service.retrieve(req, CancellationToken.NONE);
+            String obs = observe("reproB_patch_fwd_max1", res, stub, h.cache);
+            assertEquals(RetrievalStatus.OK, res.status(), obs);
+            assertEquals(List.of(exactUrl), urls(res), obs);
+            assertEquals(MOD_CURRENT, res.documents().get(0).modVersion(), obs);
+            assertFalse(res.documents().get(0).versionMismatchPossible(), obs);
+            assertEquals(5, stub.requestCount(), obs);
+        }
+    }
+
+    @Test
+    void reproB_modExactBeforePatchDiff_max1_selectsExactWithoutProbing(@TempDir Path tempDir) throws Exception {
+        String patchUrl = "https://docs.mossbloom.example/items/dew_lantern";
+        String exactUrl = "https://guide.mossbloom.example/items/dew_lantern";
+        String patchHtml = DEDICATED_OLD_MOD_HTML.replace("1.0.0", "2.3.1");
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of(
+                "docs.mossbloom.example|/items/dew_lantern", patchHtml,
+                "guide.mossbloom.example|/items/dew_lantern", DEDICATED_CURRENT_MOD_HTML))) {
+            Harness h = newHarness(tempDir, stub);
+            RetrievalResponse res = h.service.retrieve(
+                    dewLanternRequest(List.of(exactUrl, patchUrl), 1), CancellationToken.NONE);
+            String obs = observe("reproB_patch_rev_max1", res, stub, h.cache);
+            assertEquals(RetrievalStatus.OK, res.status(), obs);
+            assertEquals(List.of(exactUrl), urls(res), obs);
+            assertEquals(MOD_CURRENT, res.documents().get(0).modVersion(), obs);
+            assertEquals(0L, stub.countForHost("docs.mossbloom.example"), obs);
+            assertEquals(3, stub.requestCount(), obs);
+        }
+    }
+
+    @Test
+    void reproB_modPatchDiffWithoutBetterAlternative_keepsPatchDiffWithNoMismatchFlag(@TempDir Path tempDir)
+            throws Exception {
+        String patchUrl = "https://docs.mossbloom.example/items/dew_lantern";
+        String patchHtml = DEDICATED_OLD_MOD_HTML.replace("1.0.0", "2.3.1");
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of(
+                "docs.mossbloom.example|/items/dew_lantern", patchHtml,
+                "guide.mossbloom.example|/items/old", DEDICATED_OLD_MOD_HTML,
+                "guide.mossbloom.example|/items/unk", DEDICATED_UNKNOWN_VER_HTML))) {
+            String[] tags = {"404", "mismatch", "unknown"};
+            String[] alts = {
+                "https://guide.mossbloom.example/items/missing",
+                "https://guide.mossbloom.example/items/old",
+                "https://guide.mossbloom.example/items/unk"
+            };
+            RetrievalResponse[] results = new RetrievalResponse[3];
+            String[] obs = new String[3];
+            int[] reqCounts = new int[3];
+            for (int i = 0; i < 3; i++) {
+                stub.clearObserved();
+                Harness h = newHarness(tempDir.resolve(tags[i]), stub);
+                results[i] = h.service.retrieve(
+                        dewLanternRequest(List.of(patchUrl, alts[i]), 1), CancellationToken.NONE);
+                reqCounts[i] = stub.requestCount();
+                obs[i] = observe("reproB_patch_vs_" + tags[i], results[i], stub, h.cache);
+            }
+            for (int i = 0; i < 3; i++) {
+                assertEquals(RetrievalStatus.OK, results[i].status(), obs[i]);
+                assertEquals(List.of(patchUrl), urls(results[i]), obs[i]);
+                assertEquals("2.3.1", results[i].documents().get(0).modVersion(), obs[i]);
+                assertFalse(results[i].documents().get(0).versionMismatchPossible(), obs[i]);
+                assertEquals(5, reqCounts[i], "Patch-diff 2.3.1 must probe candidate 2: " + obs[i]);
+            }
+        }
+    }
+
+    @Test
+    void reproB_modPartialAndMcPlusPatchDiff_max1_selectsExact(@TempDir Path tempDir) throws Exception {
+        String partialUrl = "https://docs.mossbloom.example/items/partial";
+        String mcPatchUrl = "https://docs.mossbloom.example/items/mc_patch";
+        String patchUrl = "https://docs.mossbloom.example/items/patch";
+        String unkUrl = "https://doc.mossbloom.example/items/unk";
+        String exactModUrl = "https://guide.mossbloom.example/items/exact_mod";
+        String exactBothUrl = "https://guide.mossbloom.example/items/exact_both";
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of(
+                "docs.mossbloom.example|/items/partial", DEDICATED_OLD_MOD_HTML.replace("1.0.0", "2.3"),
+                "docs.mossbloom.example|/items/mc_patch", DEDICATED_CURRENT_HTML.replace("2.3.0", "2.3.1"),
+                "docs.mossbloom.example|/items/patch", DEDICATED_OLD_MOD_HTML.replace("1.0.0", "2.3.1"),
+                "doc.mossbloom.example|/items/unk", DEDICATED_UNKNOWN_VER_HTML,
+                "guide.mossbloom.example|/items/exact_mod", DEDICATED_CURRENT_MOD_HTML,
+                "guide.mossbloom.example|/items/exact_both", DEDICATED_CURRENT_HTML))) {
+            Harness h1 = newHarness(tempDir.resolve("partial"), stub);
+            RetrievalResponse r1 = h1.service.retrieve(
+                    dewLanternRequest(List.of(partialUrl, exactModUrl), 1), CancellationToken.NONE);
+            String obs1 = observe("reproB_partial23_vs_230", r1, stub, h1.cache);
+
+            stub.clearObserved();
+            Harness h2 = newHarness(tempDir.resolve("mcpatch_mod"), stub);
+            RetrievalResponse r2 = h2.service.retrieve(
+                    dewLanternRequest(List.of(mcPatchUrl, exactModUrl), 1), CancellationToken.NONE);
+            String obs2 = observe("reproB_mc1211_mod231_vs_mod230", r2, stub, h2.cache);
+
+            stub.clearObserved();
+            Harness h3 = newHarness(tempDir.resolve("mcpatch_both"), stub);
+            RetrievalResponse r3 = h3.service.retrieve(
+                    dewLanternRequest(List.of(mcPatchUrl, exactBothUrl), 1), CancellationToken.NONE);
+            String obs3 = observe("reproB_mc1211_mod231_vs_both230", r3, stub, h3.cache);
+
+            stub.clearObserved();
+            Harness h4 = newHarness(tempDir.resolve("patch_unk_exact"), stub);
+            RetrievalResponse r4 = h4.service.retrieve(
+                    dewLanternRequest(List.of(patchUrl, unkUrl, exactModUrl), 1), CancellationToken.NONE);
+            String obs4 = observe("reproB_patch_unk_exact_max1", r4, stub, h4.cache);
+
+            assertEquals(List.of(exactModUrl), urls(r1), obs1);
+            assertEquals(List.of(exactModUrl), urls(r2), obs2);
+            assertEquals(List.of(exactBothUrl), urls(r3), obs3);
+            assertEquals(List.of(exactModUrl), urls(r4), obs4);
+        }
+    }
+
+    @Test
+    void reproB_max2_partialMcOnlyVsExactBoth_ordersExactFirst(@TempDir Path tempDir) throws Exception {
+        String mcOnlyUrl = "https://docs.mossbloom.example/items/dew_lantern";
+        String exactBothUrl = "https://guide.mossbloom.example/items/dew_lantern";
+        String mcOnlyHtml = DEDICATED_OLD_MC_HTML.replace("1.19.2", "1.21.1");
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of(
+                "docs.mossbloom.example|/items/dew_lantern", mcOnlyHtml,
+                "guide.mossbloom.example|/items/dew_lantern", DEDICATED_CURRENT_HTML))) {
+            Harness h = newHarness(tempDir, stub);
+            RetrievalResponse res = h.service.retrieve(
+                    dewLanternRequest(List.of(mcOnlyUrl, exactBothUrl), 2), CancellationToken.NONE);
+            String obs = observe("reproB_max2_mcOnlyVsExactBoth", res, stub, h.cache);
+            assertEquals(RetrievalStatus.OK, res.status(), obs);
+            assertEquals(List.of(exactBothUrl, mcOnlyUrl), urls(res), obs);
+            assertTrue(res.documents().stream().noneMatch(ExternalDocumentEvidence::versionMismatchPossible), obs);
+        }
+    }
+
+    @Test
+    void reproB_versionFitRank_strictTiersAndTolerantMismatch() {
+        RetrievalRequest req = dewLanternRequest(List.of(), 1);
+        int exact = SourceDiscoveryOrchestrator.versionFitRank("2.3.0", "1.21.1", req);
+        int partialMc = SourceDiscoveryOrchestrator.versionFitRank("", "1.21.1", req);
+        int partialMod = SourceDiscoveryOrchestrator.versionFitRank("2.3.0", "", req);
+        int inexact = SourceDiscoveryOrchestrator.versionFitRank("2.3.1", "", req);
+        int unknown = SourceDiscoveryOrchestrator.versionFitRank("", "", req);
+        int mismatch = SourceDiscoveryOrchestrator.versionFitRank("1.0.0", "", req);
+        String obs = "W3_OBS | versionFitRank | exact=" + exact + " partialMc=" + partialMc
+                + " partialMod=" + partialMod + " inexact231=" + inexact
+                + " beta=" + SourceDiscoveryOrchestrator.versionFitRank("2.3.0-beta", "", req)
+                + " fourSeg=" + SourceDiscoveryOrchestrator.versionFitRank("2.3.0.1", "", req)
+                + " wild=" + SourceDiscoveryOrchestrator.versionFitRank("2.3.x", "", req)
+                + " mcPrefOld=" + SourceDiscoveryOrchestrator.versionFitRank("1.19.2-2.3.0", "", req)
+                + " unknown=" + unknown + " mismatch=" + mismatch;
+        System.out.println(obs);
+
+        assertTrue(exact < partialMc, obs);
+        assertEquals(partialMc, partialMod, obs);
+        assertTrue(partialMod < inexact, obs);
+        assertTrue(inexact < unknown, obs);
+        assertTrue(unknown < mismatch, obs);
+
+        assertEquals(exact, SourceDiscoveryOrchestrator.versionFitRank("v2.3.0+build.7", "1.21.1", req), obs);
+        assertEquals(exact, SourceDiscoveryOrchestrator.versionFitRank("1.21.1-2.3.0", "1.21.1", req), obs);
+        assertEquals(partialMod, SourceDiscoveryOrchestrator.versionFitRank("1.21.1-2.3.0", "", req), obs);
+        RetrievalRequest installedPrefixed = new RetrievalRequest(
+                OperationKind.LOOKUP_MOD_DOCUMENTATION, "dew lantern", null, "1.21.1-2.3.0", "1.21.1", 1);
+        assertEquals(exact, SourceDiscoveryOrchestrator.versionFitRank("2.3.0", "1.21.1", installedPrefixed), obs);
+
+        for (String v : List.of("2.3", "2.3.x", "2.3.0.1", "2.3.0-beta", "2.3.0-neoforge", "1.19.2-2.3.0")) {
+            assertFalse(SourceDiscoveryOrchestrator.isExplicitVersionMismatch(v, "", req), "tolerant: " + v);
+            assertEquals(inexact, SourceDiscoveryOrchestrator.versionFitRank(v, "", req), "inexact: " + v);
+        }
+        assertEquals(inexact, SourceDiscoveryOrchestrator.versionFitRank("2.3.1", "1.21.1", req), obs);
+        assertEquals(mismatch, SourceDiscoveryOrchestrator.versionFitRank("2.3.0", "1.19.2", req), obs);
+
+        RetrievalRequest req1210 = new RetrievalRequest(
+                OperationKind.LOOKUP_MOD_DOCUMENTATION, "dew lantern", null, "", "1.21.0", 1);
+        assertFalse(SourceDiscoveryOrchestrator.isExplicitVersionMismatch("", "1.21", req1210));
+        assertTrue(SourceDiscoveryOrchestrator.versionFitRank("", "1.21.0", req1210)
+                < SourceDiscoveryOrchestrator.versionFitRank("", "1.21", req1210));
+        assertTrue(SourceDiscoveryOrchestrator.versionFitRank("", "1.21", req1210)
+                < SourceDiscoveryOrchestrator.versionFitRank("", "", req1210));
+
+        RetrievalRequest blankReq = new RetrievalRequest(
+                OperationKind.LOOKUP_MOD_DOCUMENTATION, "dew lantern", null, "", "", 1);
+        assertEquals(SourceDiscoveryOrchestrator.versionFitRank("", "", blankReq),
+                SourceDiscoveryOrchestrator.versionFitRank("2.3.0", "1.21.1", blankReq));
+
+        // Post-snapshot assertions (after 72-test BEFORE-edit snapshot on 3b0dfd2): #69.2 / #71.2
+        assertFalse(SourceDiscoveryOrchestrator.isExplicitVersionMismatch("2.3.0+", "", req));
+        assertEquals(inexact, SourceDiscoveryOrchestrator.versionFitRank("2.3.0+", "", req));
+        RetrievalRequest req120Beta = new RetrievalRequest(
+                OperationKind.LOOKUP_MOD_DOCUMENTATION, "dew lantern", null, "1.2.0-beta", "", 1);
+        assertNotEquals(exact, SourceDiscoveryOrchestrator.versionFitRank("beta", "", req120Beta));
+        assertEquals(inexact, SourceDiscoveryOrchestrator.versionFitRank("1.2.0", "", req120Beta));
+        RetrievalRequest reqBeta = new RetrievalRequest(
+                OperationKind.LOOKUP_MOD_DOCUMENTATION, "dew lantern", null, "beta", "1.2.0", 1);
+        assertNotEquals(exact, SourceDiscoveryOrchestrator.versionFitRank("1.2.0-beta", "", reqBeta));
+        RetrievalRequest req120Beta1 = new RetrievalRequest(
+                OperationKind.LOOKUP_MOD_DOCUMENTATION, "dew lantern", null, "1.2.0-beta.1", "", 1);
+        assertEquals(inexact, SourceDiscoveryOrchestrator.versionFitRank("beta.1", "", req120Beta1));
+        assertEquals(unknown, SourceDiscoveryOrchestrator.versionFitRank(", ,", "", req));
+        assertEquals(unknown, SourceDiscoveryOrchestrator.versionFitRank("", ", ,", req));
+        RetrievalRequest modOnlyReq = new RetrievalRequest(
+                OperationKind.LOOKUP_MOD_DOCUMENTATION, "dew lantern", null, "2.3.0", "", 1);
+        assertFalse(SourceDiscoveryOrchestrator.isExplicitVersionMismatch("1.19.2-2.3.0", "", modOnlyReq));
+        assertEquals(inexact, SourceDiscoveryOrchestrator.versionFitRank("1.19.2-2.3.0", "", modOnlyReq));
+        assertEquals(exact, SourceDiscoveryOrchestrator.versionFitRank("2.3.0", "", modOnlyReq));
+        assertEquals(10, SourceDiscoveryOrchestrator.documentQualityRank(null, null));
+        assertEquals(unknown, SourceDiscoveryOrchestrator.documentQualityRank(
+                "https://docs.mossbloom.example/items/dew_lantern", "Dew Lantern Guide",
+                "2.3.0", "1.21.1", false, null));
+    }
+
+    @Test
+    void reproB_mediaWiki_patchDiffThenUnknownThenExact_max1_selectsExact(@TempDir Path tempDir) throws Exception {
+        String declared = "https://wiki.mossbloom.example/wiki/Legacy_Dew_Lantern";
+        String exactUrl = "https://wiki.mossbloom.example/wiki/Dew_Lantern";
+        String patchHtml = DEDICATED_OLD_MOD_HTML.replace("1.0.0", "2.3.1");
+        String unkHtml = DEDICATED_UNKNOWN_VER_HTML.replace("Dew Lantern", "Mist Lantern");
+        ExternalKnowledgeLookupDescriptor desc = new ExternalKnowledgeLookupDescriptor(
+                "ITEM", "mossbloom:dew_lantern", "mossbloom", "Mist Lantern",
+                "item.mossbloom.dew_lantern", "mossbloom", "Mossbloom",
+                MOD_CURRENT, MC_CURRENT, "neoforge", List.of(declared), "CONFIRMED");
+        RetrievalRequest req = new RetrievalRequest(
+                OperationKind.LOOKUP_MOD_DOCUMENTATION, "dew lantern", desc, MOD_CURRENT, MC_CURRENT, 1);
+
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of(
+                "wiki.mossbloom.example|/wiki/Legacy_Dew_Lantern", patchHtml,
+                "wiki.mossbloom.example|/wiki/Mist_Lantern", unkHtml,
+                "wiki.mossbloom.example|/wiki/Dew_Lantern", DEDICATED_CURRENT_MOD_HTML))) {
+            Harness h = newHarness(tempDir.resolve("with_exact"), stub);
+            RetrievalResponse res = h.service.retrieve(req, CancellationToken.NONE);
+            String obs = observe("reproB_mw_patchUnkExact", res, stub, h.cache);
+            assertEquals(List.of(exactUrl), urls(res), obs);
+            assertEquals(MOD_CURRENT, res.documents().get(0).modVersion(), obs);
+        }
+
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of(
+                "wiki.mossbloom.example|/wiki/Legacy_Dew_Lantern", patchHtml,
+                "wiki.mossbloom.example|/wiki/Mist_Lantern", unkHtml))) {
+            Harness h = newHarness(tempDir.resolve("no_exact"), stub);
+            RetrievalResponse res = h.service.retrieve(req, CancellationToken.NONE);
+            String obs = observe("reproB_mw_patchUnk404", res, stub, h.cache);
+            assertEquals(List.of(declared), urls(res), obs);
+            assertEquals("2.3.1", res.documents().get(0).modVersion(), obs);
+            assertFalse(res.documents().get(0).versionMismatchPossible(), obs);
+        }
+    }
+
+    // Post-snapshot addition (after 72-test BEFORE-edit snapshot on 3b0dfd2): #71.1 remainingSlots
+    @Test
+    void reproB_max2_patchThenUnknownThenGitHubTwoExact_returnsBothExact(@TempDir Path tempDir) throws Exception {
+        String c1 = "https://docs.mossbloom.example/items/dew_lantern";
+        String c2 = "https://doc.mossbloom.example/items/dew_lantern";
+        String repoUrl = "https://github.com/mossbloom-team/mossbloom";
+        String htmlA = "https://github.com/mossbloom-team/mossbloom/blob/main/docs/dew_lantern_a.md";
+        String htmlB = "https://github.com/mossbloom-team/mossbloom/blob/main/docs/dew_lantern_b.md";
+        String listing = "[{\"type\":\"file\",\"name\":\"dew_lantern_a.md\",\"path\":\"docs/dew_lantern_a.md\","
+                + "\"download_url\":\"https://raw.githubusercontent.com/mossbloom-team/mossbloom/main/docs/dew_lantern_a.md\","
+                + "\"html_url\":\"" + htmlA + "\"},"
+                + "{\"type\":\"file\",\"name\":\"dew_lantern_b.md\",\"path\":\"docs/dew_lantern_b.md\","
+                + "\"download_url\":\"https://raw.githubusercontent.com/mossbloom-team/mossbloom/main/docs/dew_lantern_b.md\","
+                + "\"html_url\":\"" + htmlB + "\"}]";
+        try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) -> {
+            if (handleRobotsAllow(req, ex)) {
+                return;
+            }
+            if ("api.modrinth.com".equals(req.host()) && "/v2/project/mossbloom".equals(req.path())) {
+                sendModrinthConfirmed(ex, "mossbloom", "Mossbloom", "", repoUrl);
+                return;
+            }
+            if ("docs.mossbloom.example".equals(req.host()) && "/items/dew_lantern".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(
+                        ex, 200, "text/html; charset=utf-8", DEDICATED_OLD_MOD_HTML.replace("1.0.0", "2.3.1"));
+                return;
+            }
+            if ("doc.mossbloom.example".equals(req.host()) && "/items/dew_lantern".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/html; charset=utf-8", DEDICATED_UNKNOWN_VER_HTML);
+                return;
+            }
+            if ("api.github.com".equals(req.host())
+                    && "/repos/mossbloom-team/mossbloom/contents/docs".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "application/json", listing);
+                return;
+            }
+            if ("raw.githubusercontent.com".equals(req.host())
+                    && (req.path().endsWith("/dew_lantern_a.md") || req.path().endsWith("/dew_lantern_b.md"))) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/markdown; charset=utf-8", GITHUB_DEW_LANTERN_MD);
+                return;
+            }
+            LoopbackStubHttpTransport.sendText(ex, 404, "text/plain", "not found");
+        })) {
+            Harness h = newHarness(tempDir, stub);
+            RetrievalResponse res = h.service.retrieve(
+                    dewLanternRequest(List.of(c1, c2, repoUrl), 2), CancellationToken.NONE);
+            String obs = observe("post_remainingSlots_patchUnkGh2", res, stub, h.cache);
+            assertTrue(stub.requestCount() <= SourceDiscoveryOrchestrator.DEFAULT_MAX_HTTP_REQUESTS, obs);
+            assertEquals(RetrievalStatus.OK, res.status(), obs);
+            assertEquals(List.of(htmlA, htmlB), urls(res), obs);
+            assertTrue(res.documents().stream().allMatch(
+                    d -> MOD_CURRENT.equals(d.modVersion()) && !d.versionMismatchPossible()), obs);
         }
     }
 
@@ -886,6 +1385,84 @@ class W3DocSelectionTest {
     }
 
     @Test
+    void reproGap_githubTreeDifferentSubpaths_oldOrPatchThenCurrent_selectsCurrent(@TempDir Path tempDir)
+            throws Exception {
+        String legacyTree = "https://github.com/mossbloom-team/mossbloom/tree/main/docs/legacy";
+        String currentTree = "https://github.com/mossbloom-team/mossbloom/tree/main/docs/current";
+        String curHtml = "https://github.com/mossbloom-team/mossbloom/blob/main/docs/current/dew_lantern.md";
+        String legacyListing = "[{\"type\":\"file\",\"name\":\"dew_lantern.md\","
+                + "\"path\":\"docs/legacy/dew_lantern.md\","
+                + "\"download_url\":\"https://raw.githubusercontent.com/mossbloom-team/mossbloom/main/docs/legacy/dew_lantern.md\","
+                + "\"html_url\":\"https://github.com/mossbloom-team/mossbloom/blob/main/docs/legacy/dew_lantern.md\"}]";
+        String currentListing = legacyListing.replace("docs/legacy", "docs/current");
+        AtomicBoolean usePatchDiff = new AtomicBoolean(false);
+        try (LoopbackStubHttpTransport stub = new LoopbackStubHttpTransport((req, ex) -> {
+            if (handleRobotsAllow(req, ex)) {
+                return;
+            }
+            if ("api.modrinth.com".equals(req.host()) && "/v2/project/mossbloom".equals(req.path())) {
+                sendModrinthConfirmed(ex, "mossbloom", "Mossbloom", "", "");
+                return;
+            }
+            if ("api.github.com".equals(req.host())
+                    && "/repos/mossbloom-team/mossbloom/contents/docs/legacy".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "application/json", legacyListing);
+                return;
+            }
+            if ("api.github.com".equals(req.host())
+                    && "/repos/mossbloom-team/mossbloom/contents/docs/current".equals(req.path())) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "application/json", currentListing);
+                return;
+            }
+            if ("raw.githubusercontent.com".equals(req.host()) && req.path().endsWith("/docs/legacy/dew_lantern.md")) {
+                String md = usePatchDiff.get()
+                        ? GITHUB_DEW_LANTERN_MD.replace("2.3.0", "2.3.1")
+                        : GITHUB_DEW_LANTERN_MD.replace("1.21.1", "1.19.2");
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/markdown; charset=utf-8", md);
+                return;
+            }
+            if ("raw.githubusercontent.com".equals(req.host()) && req.path().endsWith("/docs/current/dew_lantern.md")) {
+                LoopbackStubHttpTransport.sendText(ex, 200, "text/markdown; charset=utf-8", GITHUB_DEW_LANTERN_MD);
+                return;
+            }
+            LoopbackStubHttpTransport.sendText(ex, 404, "text/plain", "not found");
+        })) {
+            Harness h1 = newHarness(tempDir.resolve("mc1192"), stub);
+            RetrievalResponse r1 = h1.service.retrieve(
+                    dewLanternRequest(List.of(legacyTree, currentTree), 1), CancellationToken.NONE);
+            String obs1 = observe("reproGap_ghTreeSubpaths_1192", r1, stub, h1.cache);
+
+            usePatchDiff.set(true);
+            stub.clearObserved();
+            Harness h2 = newHarness(tempDir.resolve("mod231"), stub);
+            RetrievalResponse r2 = h2.service.retrieve(
+                    dewLanternRequest(List.of(legacyTree, currentTree), 1), CancellationToken.NONE);
+            String obs2 = observe("reproGap_ghTreeSubpaths_231", r2, stub, h2.cache);
+
+            assertEquals(List.of(curHtml), urls(r1), obs1);
+            assertFalse(r1.documents().get(0).versionMismatchPossible(), obs1);
+            assertEquals(List.of(curHtml), urls(r2), obs2);
+            assertEquals(MOD_CURRENT, r2.documents().get(0).modVersion(), obs2);
+        }
+    }
+
+    @Test
+    void reproGap_githubRepoAndIssues_stillDeduplicated(@TempDir Path tempDir) throws Exception {
+        String repoUrl = "https://github.com/mossbloom-team/mossbloom";
+        String issuesUrl = "https://github.com/mossbloom-team/mossbloom/issues";
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of())) {
+            Harness h = newHarness(tempDir, stub);
+            RetrievalResponse res = h.service.retrieve(
+                    dewLanternRequest(List.of(repoUrl, issuesUrl), 1), CancellationToken.NONE);
+            String obs = observe("neg_ghRepoAndIssuesDedup", res, stub, h.cache);
+            assertEquals(RetrievalStatus.NO_RESULTS, res.status(), obs);
+            assertEquals(1L, stub.countForPath("api.github.com", "/repos/mossbloom-team/mossbloom/readme"),
+                    "Repo root and /issues must dedup to a single candidate: " + obs);
+            assertEquals(1L, stub.countForPath("github.com", "/mossbloom-team/mossbloom/wiki"), obs);
+        }
+    }
+
+    @Test
     void reproGap_githubWikiRootLanding_max1_fallsThroughToDocsFile(@TempDir Path tempDir) throws Exception {
         String wikiUrl = "https://github.com/mossbloom-team/mossbloom/wiki";
         String expectedHtmlUrl = "https://github.com/mossbloom-team/mossbloom/blob/main/docs/dew_lantern.md";
@@ -954,6 +1531,70 @@ class W3DocSelectionTest {
             assertEquals(RetrievalStatus.OK, res.status(), obs);
             assertEquals(List.of(curUrl), urls(res), obs);
             assertFalse(res.documents().get(0).versionMismatchPossible(), obs);
+            assertEquals(0L, stub.countForPath("docs.mossbloom.example", "/legacy/dew_lantern"),
+                    "Satisfactory subject-titled page at max=1 must not hop to legacy link: " + obs);
+            assertEquals(3, stub.requestCount(), "Expected Modrinth(1) + robots(1) + page(1): " + obs);
+        }
+    }
+
+    @Test
+    void reproGap_htmlDepth1WeakOrHubOrMax2_stillHops(@TempDir Path tempDir) throws Exception {
+        String curLinkHtml = DEDICATED_CURRENT_HTML.replace(
+                "using condensed dew.",
+                "using condensed dew. See <a href=\"/current/dew_lantern\">Dew Lantern</a>.");
+        String oldMcWithLink = curLinkHtml.replace("1.21.1", "1.19.2");
+        String patchWithLink = curLinkHtml.replace("2.3.0", "2.3.1");
+        String hubWithLink = LANDING_HTML_MOSSBLOOM
+                .replace("Mossbloom Documentation", "Mossbloom Compendium")
+                .replace("and compost troughs.", "and <a href=\"/current/dew_lantern\">Dew Lantern</a>.");
+        String curWithLegacy = DEDICATED_CURRENT_HTML.replace(
+                "using condensed dew.",
+                "using condensed dew. See <a href=\"/legacy/dew_lantern\">Dew Lantern</a>.");
+        String targetCur = "https://docs.mossbloom.example/current/dew_lantern";
+        try (LoopbackStubHttpTransport stub = standardMossbloomStub(Map.of(
+                "docs.mossbloom.example|/dew_old", oldMcWithLink,
+                "docs.mossbloom.example|/dew_patch", patchWithLink,
+                "docs.mossbloom.example|/guide", hubWithLink,
+                "docs.mossbloom.example|/dew_lantern", curWithLegacy,
+                "docs.mossbloom.example|/current/dew_lantern", DEDICATED_CURRENT_HTML,
+                "docs.mossbloom.example|/legacy/dew_lantern", DEDICATED_OLD_MC_HTML))) {
+            Harness h1 = newHarness(tempDir.resolve("old"), stub);
+            RetrievalResponse r1 = h1.service.retrieve(
+                    dewLanternRequest(List.of("https://docs.mossbloom.example/dew_old"), 1), CancellationToken.NONE);
+            int c1 = stub.requestCount();
+            String obs1 = observe("hop_weak1192_max1", r1, stub, h1.cache);
+
+            stub.clearObserved();
+            Harness h2 = newHarness(tempDir.resolve("patch"), stub);
+            RetrievalResponse r2 = h2.service.retrieve(
+                    dewLanternRequest(List.of("https://docs.mossbloom.example/dew_patch"), 1), CancellationToken.NONE);
+            int c2 = stub.requestCount();
+            String obs2 = observe("hop_weak231_max1", r2, stub, h2.cache);
+
+            stub.clearObserved();
+            Harness h3 = newHarness(tempDir.resolve("hub"), stub);
+            RetrievalResponse r3 = h3.service.retrieve(
+                    dewLanternRequest(List.of("https://docs.mossbloom.example/guide"), 1), CancellationToken.NONE);
+            int c3 = stub.requestCount();
+            String obs3 = observe("hop_hub_max1", r3, stub, h3.cache);
+
+            stub.clearObserved();
+            Harness h4 = newHarness(tempDir.resolve("max2"), stub);
+            RetrievalResponse r4 = h4.service.retrieve(
+                    dewLanternRequest(List.of("https://docs.mossbloom.example/dew_lantern"), 2), CancellationToken.NONE);
+            int c4 = stub.requestCount();
+            String obs4 = observe("hop_cur_max2", r4, stub, h4.cache);
+
+            assertEquals(List.of(targetCur), urls(r1), obs1);
+            assertEquals(4, c1, obs1);
+            assertEquals(List.of(targetCur), urls(r2), obs2);
+            assertEquals(MOD_CURRENT, r2.documents().get(0).modVersion(), obs2);
+            assertEquals(4, c2, obs2);
+            assertEquals(List.of(targetCur), urls(r3), obs3);
+            assertEquals(4, c3, obs3);
+            assertEquals(List.of("https://docs.mossbloom.example/dew_lantern",
+                    "https://docs.mossbloom.example/legacy/dew_lantern"), urls(r4), obs4);
+            assertEquals(4, c4, obs4);
         }
     }
 

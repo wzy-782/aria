@@ -573,7 +573,10 @@ public final class MediaWikiSourceAdapter {
                     mismatch,
                     page.fetchedAtMs());
             PageProvenance prov = new PageProvenance(CACHE_SOURCE, candidateUrl, page.fetchedAtMs());
-            if (SourceDiscoveryOrchestrator.isSatisfactoryDocument(doc, request)) {
+            int rank = SourceDiscoveryOrchestrator.documentQualityRank(doc, request);
+            if (!doc.excerpt().isBlank()
+                    && SourceDiscoveryOrchestrator.isSatisfactoryRank(rank)
+                    && rank < bestWeakRank) {
                 FetchOutcome.Status recordedFailure =
                         (failureStatus != null && failureStatus != FetchOutcome.Status.NOT_FOUND)
                                 ? failureStatus
@@ -587,7 +590,6 @@ public final class MediaWikiSourceAdapter {
                         fromCache && !anyNetworkCall && recordedFailure == null,
                         List.of(prov));
             }
-            int rank = SourceDiscoveryOrchestrator.documentQualityRank(doc, request);
             if (rank < bestWeakRank) {
                 bestWeak = doc;
                 bestWeakProv = prov;

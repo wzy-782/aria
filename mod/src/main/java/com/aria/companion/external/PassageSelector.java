@@ -427,14 +427,36 @@ public final class PassageSelector {
         return false;
     }
 
+    private static final Set<String> INDEX_OR_HOME_SEGMENTS = Set.of(
+            "index", "index.html", "index.htm", "index.md", "index.php",
+            "home", "home.html", "home.htm", "home.md");
+
+    static boolean hasSpecificObject(ExternalKnowledgeLookupDescriptor descriptor) {
+        return descriptor != null
+                && !"MOD".equalsIgnoreCase(descriptor.objectType())
+                && (!descriptor.displayName().isBlank() || !descriptor.registryId().isBlank());
+    }
+
+    static boolean titleMatchesSubject(
+            String title, String sanitizedQuery, ExternalKnowledgeLookupDescriptor descriptor) {
+        String base = stripSiteTitleSuffix(title);
+        return !base.isEmpty() && isDocumentRelevant(base, base, sanitizedQuery, descriptor);
+    }
+
     /**
      * B3 landing/index page classifier so a landing/index page is never returned alongside a
      * dedicated subject page.
      */
     public static boolean isLandingOrIndexUrl(String rawUrl, String title) {
+        return isLandingOrIndexUrl(rawUrl, title, null);
+    }
+
+    static boolean isLandingOrIndexUrl(
+            String rawUrl, String title, ExternalKnowledgeLookupDescriptor descriptor) {
         if (rawUrl == null || rawUrl.isBlank()) {
             return false;
         }
+        boolean conditionalIndexOrHome = false;
         try {
             URI uri = URI.create(rawUrl.trim());
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
@@ -443,16 +465,13 @@ public final class PassageSelector {
                 path = path.substring(0, path.length() - 1);
             }
             if (path.isEmpty() || "/".equals(path)
-                    || "/index.html".equals(path) || "/index.htm".equals(path)
                     || "/wiki".equals(path) || "/w".equals(path)
                     || "/docs".equals(path) || "/doc".equals(path)
                     || "/overview".equals(path) || "/docs/overview".equals(path) || "/wiki/overview".equals(path)
-                    || "/home".equals(path) || "/readme".equals(path) || "/readme.md".equals(path)) {
+                    || "/readme".equals(path) || "/readme.md".equals(path)) {
                 return true;
             }
-            if (path.endsWith("/main_page") || path.endsWith("/index.html")
-                    || path.endsWith("/index.htm") || path.endsWith("/readme.md")
-                    || path.endsWith("/readme") || path.endsWith("/home")) {
+            if (path.endsWith("/main_page") || path.endsWith("/readme.md") || path.endsWith("/readme")) {
                 return true;
             }
             if ("github.com".equals(host) || "www.github.com".equals(host)) {
@@ -463,17 +482,46 @@ public final class PassageSelector {
                 if (segs.size() == 3 && "wiki".equals(segs.get(2))) {
                     return true;
                 }
+                if (segs.size() == 4 && "wiki".equals(segs.get(2)) && "home".equals(segs.get(3))) {
+                    return true;
+                }
+            }
+            int lastSlash = path.lastIndexOf('/');
+            if (lastSlash >= 0) {
+                String parent = path.substring(0, lastSlash);
+                String lastSeg = path.substring(lastSlash + 1);
+                if (isIndexOrHomeSegment(lastSeg)) {
+                    boolean hasQuery = uri.getRawQuery() != null && !uri.getRawQuery().isEmpty();
+                    if (!hasQuery && (parent.isEmpty() || "/docs".equals(parent) || "/doc".equals(parent))) {
+                        return true;
+                    }
+                    conditionalIndexOrHome = true;
+                }
             }
         } catch (IllegalArgumentException ignored) {
             // Fall through to title check
         }
         String lowTitle = title == null ? "" : title.trim().toLowerCase(Locale.ROOT);
         String lowBaseTitle = stripSiteTitleSuffix(title).toLowerCase(Locale.ROOT);
-        return isLandingTitle(lowTitle) || isLandingTitle(lowBaseTitle);
+        if (isAlwaysLandingTitle(lowTitle) || isAlwaysLandingTitle(lowBaseTitle)) {
+            return true;
+        }
+        if (conditionalIndexOrHome || isIndexOrHomeTitle(lowTitle) || isIndexOrHomeTitle(lowBaseTitle)) {
+            return !(hasSpecificObject(descriptor) && titleMatchesSubject(title, "", descriptor));
+        }
+        return false;
     }
 
-    private static boolean isLandingTitle(String lowTitle) {
-        return lowTitle.equals("main page") || lowTitle.equals("home") || lowTitle.endsWith(" readme");
+    private static boolean isIndexOrHomeSegment(String segment) {
+        return INDEX_OR_HOME_SEGMENTS.contains(segment);
+    }
+
+    private static boolean isAlwaysLandingTitle(String lowTitle) {
+        return lowTitle.equals("main page") || lowTitle.endsWith(" readme");
+    }
+
+    private static boolean isIndexOrHomeTitle(String lowTitle) {
+        return lowTitle.equals("index") || lowTitle.equals("home");
     }
 
     /**
@@ -959,13 +1007,14 @@ public final class PassageSelector {
             return "";
         }
         String t = title.trim();
+        int bestIdx = -1;
         for (String sep : List.of(" - ", " – ", " — ", " | ")) {
             int idx = t.indexOf(sep);
-            if (idx > 0) {
-                return t.substring(0, idx).trim();
+            if (idx > 0 && (bestIdx < 0 || idx < bestIdx)) {
+                bestIdx = idx;
             }
         }
-        return t;
+        return bestIdx > 0 ? t.substring(0, bestIdx).trim() : t;
     }
 
     private static List<String> sortedByLengthDesc(Set<String> words) {

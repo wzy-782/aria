@@ -19,6 +19,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -257,7 +258,7 @@ public final class GitHubSourceAdapter {
             fetchGitHubWiki(
                     repoRef, request, modId, modName, modVer, mcVer, cap,
                     deadlineEpochMs, cancellationToken, collected, provenances, seenUrls, failure, cacheTracker, false);
-            if (countSatisfactory(collected, request) >= cap || failure.isHardAbort()) {
+            if (countSatisfactory(collected, request, cap) >= cap || failure.isHardAbort()) {
                 return buildOutcome(collected, provenances, request, cap, cancellationToken, failure, cacheTracker);
             }
         }
@@ -267,7 +268,7 @@ public final class GitHubSourceAdapter {
                 || (!repoRef.subPath().isEmpty() && !repoRef.isBlob() && !repoRef.isWiki());
 
         // Case 3a: Check docs/ directory (only fetches files whose name/path matches subject/query as whole word!)
-        if (prioritizeDocs && countSatisfactory(collected, request) < cap && !isTimedOut(deadlineEpochMs)
+        if (prioritizeDocs && countSatisfactory(collected, request, cap) < cap && !isTimedOut(deadlineEpochMs)
                 && !isCancelled(cancellationToken)) {
             String docsPath = (!repoRef.subPath().isEmpty() && !repoRef.isBlob() && !repoRef.isWiki())
                     ? repoRef.subPath()
@@ -278,7 +279,7 @@ public final class GitHubSourceAdapter {
             if (isCancelled(cancellationToken) || failure.status == FetchOutcome.Status.CANCELLED) {
                 return buildOutcome(collected, provenances, request, cap, cancellationToken, failure, cacheTracker);
             }
-            if (countSatisfactory(collected, request) >= cap) {
+            if (countSatisfactory(collected, request, cap) >= cap) {
                 return buildOutcome(collected, provenances, request, cap, cancellationToken, failure, cacheTracker);
             }
             if (failure.isHardAbort()) {
@@ -296,7 +297,7 @@ public final class GitHubSourceAdapter {
 
         // Case 3b: Repository README via documented GitHub REST endpoint (always checks cache BEFORE rate-limit/network!)
         // B3: Do not fetch/append README landing page if we already found a dedicated matching docs/ or wiki page!
-        boolean hasDedicatedDoc = hasDedicatedNonLandingDoc(collected);
+        boolean hasDedicatedDoc = hasDedicatedNonLandingDoc(collected, descriptor);
         if (!hasDedicatedDoc && collected.size() < cap && !isCancelled(cancellationToken) && !failure.isHardAbort()) {
             if (isTimedOut(deadlineEpochMs)) {
                 if (collected.isEmpty()) {
@@ -311,7 +312,7 @@ public final class GitHubSourceAdapter {
         }
 
         // Case 3c: If README wasn't prioritized after docs and we still have no dedicated doc, check docs/
-        if (!prioritizeDocs && countSatisfactory(collected, request) < cap && !failure.isTerminalStop()
+        if (!prioritizeDocs && countSatisfactory(collected, request, cap) < cap && !failure.isTerminalStop()
                 && !isTimedOut(deadlineEpochMs) && !isCancelled(cancellationToken)) {
             fetchDocsDirectory(
                     repoRef, "docs", request, modId, modName, modVer, mcVer, cap,
@@ -507,7 +508,7 @@ public final class GitHubSourceAdapter {
         List<DocsFileCandidate> candidates = parseAndRankMatchingDocsFiles(listingJson, repoRef, request);
         int fetchedCount = 0;
         for (DocsFileCandidate cand : candidates) {
-            if (countSatisfactory(collected, request) >= cap || fetchedCount >= 2 || isTimedOut(deadlineEpochMs)
+            if (countSatisfactory(collected, request, cap) >= cap || fetchedCount >= 2 || isTimedOut(deadlineEpochMs)
                     || isCancelled(cancellationToken) || failure.isTerminalStop()) {
                 break;
             }
@@ -1043,9 +1044,10 @@ public final class GitHubSourceAdapter {
         provenances.add(new PageProvenance(cacheSource, exactCacheUrl, page.fetchedAtMs()));
     }
 
-    private static boolean hasDedicatedNonLandingDoc(List<ExternalDocumentEvidence> docs) {
+    private static boolean hasDedicatedNonLandingDoc(
+            List<ExternalDocumentEvidence> docs, ExternalKnowledgeLookupDescriptor descriptor) {
         for (ExternalDocumentEvidence doc : docs) {
-            if (doc != null && !PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title())) {
+            if (doc != null && !PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title(), descriptor)) {
                 return true;
             }
         }
@@ -1053,13 +1055,15 @@ public final class GitHubSourceAdapter {
     }
 
     private static void pruneLandingIfDedicatedExists(
-            List<ExternalDocumentEvidence> collected, List<PageProvenance> provenances) {
-        if (!hasDedicatedNonLandingDoc(collected) || collected.size() <= 1) {
+            List<ExternalDocumentEvidence> collected,
+            List<PageProvenance> provenances,
+            ExternalKnowledgeLookupDescriptor descriptor) {
+        if (!hasDedicatedNonLandingDoc(collected, descriptor) || collected.size() <= 1) {
             return;
         }
         for (int i = collected.size() - 1; i >= 0; i--) {
             ExternalDocumentEvidence doc = collected.get(i);
-            if (PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title())) {
+            if (PassageSelector.isLandingOrIndexUrl(doc.sourceUrl(), doc.title(), descriptor)) {
                 collected.remove(i);
                 if (i < provenances.size()) {
                     provenances.remove(i);
@@ -1082,10 +1086,29 @@ public final class GitHubSourceAdapter {
         }
     }
 
-    private static int countSatisfactory(List<ExternalDocumentEvidence> docs, RetrievalRequest request) {
+    private static int countSatisfactory(
+            List<ExternalDocumentEvidence> docs, RetrievalRequest request, int cap) {
+        int limit = Math.max(1, cap);
+        if (docs.size() <= limit) {
+            int count = 0;
+            for (ExternalDocumentEvidence doc : docs) {
+                if (SourceDiscoveryOrchestrator.isSatisfactoryDocument(doc, request)) {
+                    count++;
+                }
+            }
+            return count;
+        }
+        int[] ranks = new int[docs.size()];
+        for (int i = 0; i < docs.size(); i++) {
+            ExternalDocumentEvidence doc = docs.get(i);
+            ranks[i] = (doc == null || doc.excerpt().isBlank())
+                    ? SourceDiscoveryOrchestrator.INVALID_DOCUMENT_RANK
+                    : SourceDiscoveryOrchestrator.documentQualityRank(doc, request);
+        }
+        Arrays.sort(ranks);
         int count = 0;
-        for (ExternalDocumentEvidence doc : docs) {
-            if (SourceDiscoveryOrchestrator.isSatisfactoryDocument(doc, request)) {
+        for (int i = 0; i < limit; i++) {
+            if (SourceDiscoveryOrchestrator.isSatisfactoryRank(ranks[i])) {
                 count++;
             }
         }
@@ -1109,7 +1132,9 @@ public final class GitHubSourceAdapter {
             return new AdapterOutcome(List.of(), FetchOutcome.Status.CANCELLED, detail, false, List.of());
         }
         // B3: Never return a landing/README page alongside a dedicated subject page
-        pruneLandingIfDedicatedExists(collected, provenances);
+        ExternalKnowledgeLookupDescriptor descriptor =
+                request == null ? null : request.lookupDescriptorOrNull();
+        pruneLandingIfDedicatedExists(collected, provenances, descriptor);
         int limit = Math.max(1, cap);
         List<ExternalDocumentEvidence> outDocs = collected;
         List<PageProvenance> outProvs = provenances;

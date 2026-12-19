@@ -187,8 +187,24 @@ public final class GenericHtmlDocAdapter {
             }
         }
 
-        // 2. Score same-site links (B5 whole-word, no query strings, no non-article namespaces)
-        //    and follow AT MOST 1 link (works identically for fresh AND cached landing pages — C1!)
+        // 2. Evaluate landing page once, then score same-site links (B5 whole-word, no query
+        //    strings, no non-article namespaces) and follow AT MOST 1 link (works identically for
+        //    fresh AND cached landing pages — C1!)
+        String landingExcerpt = landingPage == null ? "" : selectExcerpt(landingPage, request);
+        boolean landingRelevant = landingPage != null
+                && !landingExcerpt.isBlank()
+                && PassageSelector.isDocumentRelevant(
+                        landingPage.title(), landingExcerpt, request.sanitizedQuery(), descriptor);
+        int landingRank = landingRelevant
+                ? SourceDiscoveryOrchestrator.documentQualityRank(
+                        landingPage.canonicalUrl(),
+                        landingPage.title(),
+                        landingPage.pageModVersion(),
+                        landingPage.pageMcVersion(),
+                        false,
+                        request)
+                : Integer.MAX_VALUE;
+
         CachedPage followedPage = null;
         String followedCacheUrl = "";
         boolean followedFromCache = false;
@@ -201,7 +217,8 @@ public final class GenericHtmlDocAdapter {
                 && !isCancelled(cancellationToken)) {
             ScoredLink bestLink = selectBestSameSiteLink(
                     landingLinks, effectiveLandingUri, request, descriptor);
-            if (bestLink != null && shouldFollowLink(bestLink, effectiveLandingUri, landingPage, request, descriptor)) {
+            if (bestLink != null && shouldFollowLink(
+                    bestLink, landingPage, landingExcerpt, landingRelevant, landingRank, cap, request, descriptor)) {
                 followedLink = bestLink;
                 LinkHopResult hop = fetchSingleSameSiteLink(
                         bestLink.link().url(), effectiveLandingUri, modId, modName, modVer, mcVer,
@@ -224,22 +241,16 @@ public final class GenericHtmlDocAdapter {
         List<PageProvenance> provenances = new ArrayList<>();
         Set<String> seenUrls = new LinkedHashSet<>();
 
-        String landingExcerpt = landingPage == null ? "" : selectExcerpt(landingPage, request);
         String followedExcerpt = followedPage == null ? "" : selectExcerpt(followedPage, request);
-
-        boolean landingRelevant = landingPage != null
-                && !landingExcerpt.isBlank()
-                && PassageSelector.isDocumentRelevant(
-                        landingPage.title(), landingExcerpt, request.sanitizedQuery(), descriptor);
         boolean followedRelevant = followedPage != null
                 && !followedExcerpt.isBlank()
                 && PassageSelector.isDocumentRelevant(
                         followedPage.title(), followedExcerpt, request.sanitizedQuery(), descriptor);
 
         boolean landingIsIndex = landingPage != null
-                && PassageSelector.isLandingOrIndexUrl(landingPage.canonicalUrl(), landingPage.title());
+                && PassageSelector.isLandingOrIndexUrl(landingPage.canonicalUrl(), landingPage.title(), descriptor);
         boolean followedIsDedicated = followedRelevant
-                && !PassageSelector.isLandingOrIndexUrl(followedPage.canonicalUrl(), followedPage.title());
+                && !PassageSelector.isLandingOrIndexUrl(followedPage.canonicalUrl(), followedPage.title(), descriptor);
 
         if (followedRelevant) {
             double landingScore = landingRelevant
@@ -255,15 +266,6 @@ public final class GenericHtmlDocAdapter {
                 followedScore += 2.0;
             }
 
-            int landingRank = landingRelevant
-                    ? SourceDiscoveryOrchestrator.documentQualityRank(
-                            landingPage.canonicalUrl(),
-                            landingPage.title(),
-                            landingPage.pageModVersion(),
-                            landingPage.pageMcVersion(),
-                            false,
-                            request)
-                    : Integer.MAX_VALUE;
             int followedRank = SourceDiscoveryOrchestrator.documentQualityRank(
                     followedPage.canonicalUrl(),
                     followedPage.title(),
@@ -503,32 +505,33 @@ public final class GenericHtmlDocAdapter {
 
     private static boolean shouldFollowLink(
             ScoredLink bestLink,
-            URI landingUri,
             CachedPage landingPage,
+            String landingExcerpt,
+            boolean landingRelevant,
+            int landingRank,
+            int cap,
             RetrievalRequest request,
             ExternalKnowledgeLookupDescriptor descriptor) {
         if (bestLink == null) {
             return false;
         }
-        if (landingPage == null || landingPage.extractedText().isBlank()) {
+        if (landingPage == null
+                || !landingRelevant
+                || !SourceDiscoveryOrchestrator.isSatisfactoryRank(landingRank)) {
             return true;
         }
-        if (PassageSelector.isLandingOrIndexUrl(landingPage.canonicalUrl(), landingPage.title())
-                || SourceDiscoveryOrchestrator.isExplicitVersionMismatch(
-                        landingPage.pageModVersion(), landingPage.pageMcVersion(), request)) {
-            return true;
-        }
-        if (bestLink.exactItemMatch()) {
-            double landingScore = PassageSelector.scoreTextRelevance(
-                    landingPage.title() + "\n" + selectExcerpt(landingPage, request),
-                    request.sanitizedQuery(),
-                    descriptor);
-            return bestLink.score() > landingScore * 0.75 || landingScore < 10.0;
+        if (cap == 1
+                && PassageSelector.hasSpecificObject(descriptor)
+                && PassageSelector.titleMatchesSubject(landingPage.title(), request.sanitizedQuery(), descriptor)) {
+            return false;
         }
         double landingScore = PassageSelector.scoreTextRelevance(
-                landingPage.title() + "\n" + selectExcerpt(landingPage, request),
+                landingPage.title() + "\n" + landingExcerpt,
                 request.sanitizedQuery(),
                 descriptor);
+        if (bestLink.exactItemMatch()) {
+            return bestLink.score() > landingScore * 0.75 || landingScore < 10.0;
+        }
         return bestLink.score() > landingScore + 2.0;
     }
 
