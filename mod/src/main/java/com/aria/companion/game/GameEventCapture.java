@@ -3,7 +3,10 @@ package com.aria.companion.game;
 import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.GameThreadBridge;
 import com.aria.companion.protocol.AllowedActionType;
+import com.aria.companion.protocol.AmbientReactionRequest;
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.CompanionGesture;
+import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.ContainerIdentity;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExplorationObservationPort;
@@ -11,7 +14,11 @@ import com.aria.companion.protocol.InventoryAwarenessPort;
 import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.ModpackKnowledgePort;
+import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.ObservedContainerRecord;
+import com.aria.companion.protocol.PerceivedObjectSnapshot;
+import com.aria.companion.protocol.PinnedCrosshairTarget;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
@@ -41,22 +48,30 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.trading.MerchantOffer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
+import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -98,6 +113,9 @@ public final class GameEventCapture {
             new ConcurrentHashMap<>();
     private final Map<UUID, List<AriaProtocolModels.ObservedTrade>> observedTradesByPlayer =
             new ConcurrentHashMap<>();
+    private final Map<UUID, Long> lastDimensionChangeMsByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, Boolean> busyInCombatByPlayer = new ConcurrentHashMap<>();
+    private final AmbientObservationTracker ambientTracker = new AmbientObservationTracker();
     private final AtomicLong knowledgeGeneration = new AtomicLong(0L);
 
     private volatile MinecraftServer activeServer;
@@ -229,9 +247,12 @@ public final class GameEventCapture {
         gameEventBus.addListener(this::onContainerOpen);
         gameEventBus.addListener(this::onContainerClose);
         gameEventBus.addListener(EventPriority.LOWEST, this::onBlockBreak);
+        gameEventBus.addListener(EventPriority.LOW, this::onRightClickBlock);
+        gameEventBus.addListener(EventPriority.LOW, this::onEntityInteract);
         gameEventBus.addListener(this::onServerTickPost);
         gameEventBus.addListener(this::onRegisterCommands);
         gameEventBus.addListener(EventPriority.LOWEST, this::onLivingDamagePre);
+        gameEventBus.addListener(EventPriority.LOW, this::onLivingChangeTarget);
     }
 
     private void onServerStarted(ServerStartedEvent event) {
@@ -535,6 +556,9 @@ public final class GameEventCapture {
         observedContainersByPlayer.remove(player.getUUID());
         observedContainerIdentitiesByPlayer.remove(player.getUUID());
         observedTradesByPlayer.remove(player.getUUID());
+        lastDimensionChangeMsByPlayer.remove(player.getUUID());
+        busyInCombatByPlayer.remove(player.getUUID());
+        ambientTracker.recordLoginBaseline(player);
         bridgeService.onSessionStarted(session);
         ExplorationObservationRecorder expRecorder = this.explorationRecorder;
         if (expRecorder != null) {
@@ -574,6 +598,14 @@ public final class GameEventCapture {
         observedContainersByPlayer.remove(player.getUUID());
         observedContainerIdentitiesByPlayer.remove(player.getUUID());
         observedTradesByPlayer.remove(player.getUUID());
+        lastDimensionChangeMsByPlayer.remove(player.getUUID());
+        busyInCombatByPlayer.remove(player.getUUID());
+        ambientTracker.onPlayerLoggedOut(player.getUUID());
+        MinecraftServer server = player.serverLevel() != null ? player.serverLevel().getServer() : this.activeServer;
+        if (server != null) {
+            AriaCompanionEntity.findOrDeduplicateCompanion(server, player.getUUID())
+                    .ifPresent(companion -> companion.clearDialogueStateOnSwitchOrDisconnect(true));
+        }
         if (removed != null) {
             InventoryAwarenessPort invPort = this.inventoryAwarenessPort;
             if (invPort != null) {
@@ -595,7 +627,6 @@ public final class GameEventCapture {
                 // Safe cleanup.
             }
         }
-        MinecraftServer server = player.serverLevel() != null ? player.serverLevel().getServer() : this.activeServer;
         if (server != null) {
             AriaCompanionEntity.clearFakeOwnerBinding(server, player.getUUID());
         }
@@ -634,6 +665,7 @@ public final class GameEventCapture {
         }
 
         MinecraftServer server = player.serverLevel().getServer();
+        lastDimensionChangeMsByPlayer.put(player.getUUID(), System.currentTimeMillis());
         if (server == null) {
             return;
         }
@@ -646,6 +678,9 @@ public final class GameEventCapture {
                         worldData.getActiveCharacter(player.getUUID()).displayName()));
             }
         }
+        AriaCompanionEntity.findOrDeduplicateCompanion(server, player.getUUID())
+                .ifPresent(companion -> companion.clearDialogueStateOnSwitchOrDisconnect(false));
+        maybeDispatchLocationAmbient(player, server);
     }
 
     private void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
@@ -653,6 +688,7 @@ public final class GameEventCapture {
             return;
         }
         MinecraftServer server = player.serverLevel().getServer();
+        lastDimensionChangeMsByPlayer.put(player.getUUID(), System.currentTimeMillis());
         if (server == null) {
             return;
         }
@@ -665,6 +701,9 @@ public final class GameEventCapture {
                         worldData.getActiveCharacter(player.getUUID()).displayName()));
             }
         }
+        AriaCompanionEntity.findOrDeduplicateCompanion(server, player.getUUID())
+                .ifPresent(companion -> companion.clearDialogueStateOnSwitchOrDisconnect(false));
+        maybeDispatchLocationAmbient(player, server);
     }
 
     private void onItemPickupPost(ItemEntityPickupEvent.Post event) {
@@ -709,7 +748,11 @@ public final class GameEventCapture {
     }
 
     private void onLivingDeath(LivingDeathEvent event) {
+        if (event == null) {
+            return;
+        }
         if (!(event.getEntity() instanceof ServerPlayer player)) {
+            maybeDispatchCombatAftermathOnKill(event);
             return;
         }
         SessionContext session = playerSessions.get(player.getUUID());
@@ -796,6 +839,37 @@ public final class GameEventCapture {
             }
         }
         handleBlockBreakInvalidation(dim, pos.getX(), pos.getY(), pos.getZ(), breakerUuid, fallbackSaveId);
+        if (event.getPlayer() instanceof ServerPlayer breakerPlayer) {
+            maybeDispatchBlockAmbient(breakerPlayer, level, pos);
+        }
+    }
+
+    private void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        if (event == null || event.isCanceled() || event.getHand() != InteractionHand.MAIN_HAND) {
+            return;
+        }
+        if (!(event.getEntity() instanceof ServerPlayer player) || player.level().isClientSide()) {
+            return;
+        }
+        BlockPos pos = event.getPos();
+        if (pos == null) {
+            return;
+        }
+        maybeDispatchBlockAmbient(player, player.serverLevel(), pos);
+    }
+
+    private void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
+        if (event == null || event.isCanceled() || event.getHand() != InteractionHand.MAIN_HAND) {
+            return;
+        }
+        if (!(event.getEntity() instanceof ServerPlayer player) || player.level().isClientSide()) {
+            return;
+        }
+        Entity target = event.getTarget();
+        if (target == null || TargetEntityExclusion.isExcludedEntity(target)) {
+            return;
+        }
+        maybeDispatchEntityAmbient(player, target);
     }
 
     void handleBlockBreakInvalidation(
@@ -1038,6 +1112,7 @@ public final class GameEventCapture {
                     if (sess != null) {
                         expRecorder.maybeRecordPlayerAreaOnTick(online, sess, tick);
                     }
+                    maybeDispatchTickAmbientAndCombatState(online, server);
                 }
             } catch (Throwable ex) {
                 LOGGER.debug("Exploration tick check skipped: {}", ex.getMessage());
@@ -1269,6 +1344,7 @@ public final class GameEventCapture {
                 : targetCharacter;
         MinecraftServer server = player.serverLevel().getServer();
         AriaWorldData worldData = AriaWorldData.get(server);
+        PlanningCompanionId previous = worldData.getActiveCharacter(player.getUUID());
         worldData.setActiveCharacter(player.getUUID(), chosen);
         ActiveCompanionRegistry.put(worldData.getSaveId(), player.getUUID(), chosen);
         Optional<AriaCompanionEntity> companionOpt =
@@ -1280,23 +1356,82 @@ public final class GameEventCapture {
             player.sendSystemMessage(
                     Component.translatable("message.aria.character_switched_absent", chosen.displayName()));
         }
+        if (previous != chosen) {
+            ambientTracker.clearPlayer(player.getUUID());
+            if (companionOpt.isPresent()) {
+                companionOpt.get().clearDialogueStateOnSwitchOrDisconnect(true);
+            }
+            SessionContext session = playerSessions.get(player.getUUID());
+            if (session != null) {
+                bridgeService.onCompanionCharacterSwitched(session, previous, chosen);
+            }
+        }
         return 1;
     }
 
-    private void onLivingDamagePre(net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Pre event) {
-        if (!(event.getEntity() instanceof AriaCompanionEntity companion)) {
+    private void onLivingDamagePre(LivingDamageEvent.Pre event) {
+        if (event == null || event.getEntity() == null || event.getEntity().level().isClientSide()) {
             return;
         }
         DamageSource source = event.getSource();
-        if (source != null && source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+        if (event.getEntity() instanceof AriaCompanionEntity companion) {
+            if (source != null && source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+                return;
+            }
+            if (companion.isOwnerAttributedDamage(source)) {
+                event.setNewDamage(0.0F);
+                return;
+            }
+            if (event.getNewDamage() > AriaCompanionEntity.MAX_HOSTILE_DAMAGE_PER_HIT) {
+                event.setNewDamage(AriaCompanionEntity.MAX_HOSTILE_DAMAGE_PER_HIT);
+            }
+            ServerPlayer owner = companion.resolveOnlineOwner();
+            if (owner != null && source != null && source.getEntity() != null
+                    && !TargetEntityExclusion.isExcludedEntity(source.getEntity())) {
+                busyInCombatByPlayer.put(owner.getUUID(), true);
+                ambientTracker.recordCombatEngaged(
+                        owner.getUUID(),
+                        source.getEntity(),
+                        SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort));
+            }
             return;
         }
-        if (companion.isOwnerAttributedDamage(source)) {
-            event.setNewDamage(0.0F);
+        if (event.getEntity() instanceof ServerPlayer hurtPlayer
+                && source != null
+                && source.getEntity() != null
+                && !TargetEntityExclusion.isExcludedEntity(source.getEntity())) {
+            ambientTracker.recordCombatEngaged(
+                    hurtPlayer.getUUID(),
+                    source.getEntity(),
+                    SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort));
+            maybeDispatchEntityAmbient(hurtPlayer, source.getEntity());
+        }
+    }
+
+    private void onLivingChangeTarget(LivingChangeTargetEvent event) {
+        if (event == null || event.isCanceled() || event.getEntity() == null) {
             return;
         }
-        if (event.getNewDamage() > AriaCompanionEntity.MAX_HOSTILE_DAMAGE_PER_HIT) {
-            event.setNewDamage(AriaCompanionEntity.MAX_HOSTILE_DAMAGE_PER_HIT);
+        LivingEntity attacker = event.getEntity();
+        if (attacker.level().isClientSide() || TargetEntityExclusion.isExcludedEntity(attacker)) {
+            return;
+        }
+        LivingEntity newTarget = event.getNewAboutToBeSetTarget();
+        if (newTarget instanceof ServerPlayer targetPlayer) {
+            ambientTracker.recordCombatEngaged(
+                    targetPlayer.getUUID(),
+                    attacker,
+                    SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort));
+            maybeDispatchEntityAmbient(targetPlayer, attacker);
+        } else if (newTarget instanceof AriaCompanionEntity comp) {
+            ServerPlayer owner = comp.resolveOnlineOwner();
+            if (owner != null) {
+                busyInCombatByPlayer.put(owner.getUUID(), true);
+                ambientTracker.recordCombatEngaged(
+                        owner.getUUID(),
+                        attacker,
+                        SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort));
+            }
         }
     }
 
@@ -1414,40 +1549,7 @@ public final class GameEventCapture {
                         TurnGameContextCapture captured =
                                 SnapshotCapture.captureTurnContextOnServerThread(
                                         player, session, modpackKnowledgePort);
-                        ExplorationObservationRecorder expRecorder = explorationRecorder;
-                        if (expRecorder != null) {
-                            try {
-                                expRecorder.recordTurnContextPerception(player, session, captured);
-                            } catch (Throwable ex) {
-                                LOGGER.debug("Exploration turn perception skipped: {}", ex.getMessage());
-                            }
-                        }
-                        InventoryAwarenessPort invPort = inventoryAwarenessPort;
-                        if (invPort != null) {
-                            try {
-                                if (captured.targetContainerIdentity() != null) {
-                                    if (captured.unknownFields().contains("unopened_loot_container_restricted")) {
-                                        invPort.recordContainerObservation(
-                                                session,
-                                                ObservedContainerRecord.unknown(
-                                                        captured.targetContainerIdentity(),
-                                                        null,
-                                                        "unopened_loot_container_restricted",
-                                                        List.of()));
-                                    } else if (captured.unknownFields().contains("chunk_unloaded")) {
-                                        invPort.markContainerUnloaded(
-                                                session.saveId(),
-                                                session.playerUuid(),
-                                                captured.targetContainerIdentity());
-                                    }
-                                }
-                                if (captured.openContainerNow() != null) {
-                                    invPort.recordContainerObservation(session, captured.openContainerNow());
-                                }
-                            } catch (Throwable ex) {
-                                LOGGER.debug("InventoryAwarenessPort turn sync skipped: {}", ex.getMessage());
-                            }
-                        }
+                        syncCapturedTurnContextPorts(player, session, captured);
                         return captured;
                     } catch (Throwable ex) {
                         LOGGER.warn("Turn context capture failed safely on server thread: {}", ex.getMessage());
@@ -1459,6 +1561,279 @@ public final class GameEventCapture {
                 LOGGER.debug("Turn context capture submission skipped: {}", ex.getMessage());
                 return CompletableFuture.completedFuture(
                         TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("server_unavailable")));
+            }
+        }
+
+        @Override
+        public CompanionPresenceResult checkCompanionPresenceOnServerThread(SessionContext session) {
+            MinecraftServer server = activeServer;
+            if (session == null || server == null || !server.isRunning()) {
+                return CompanionPresenceResult.separated(
+                        PlanningCompanionId.ARIA, "服务器尚未就绪，暂时无法确认同伴位置。");
+            }
+            if (!isSessionStillCurrent(session)) {
+                return CompanionPresenceResult.separated(
+                        activeCompanion(session), "当前会话已失效，暂时无法对话。");
+            }
+            ServerPlayer player = resolveOnlinePlayer(server, session);
+            if (player == null || player.isRemoved()) {
+                return CompanionPresenceResult.separated(
+                        activeCompanion(session), "当前玩家不在线，暂时无法对话。");
+            }
+            return toBridgePresence(CompanionPresencePolicy.evaluate(player, server));
+        }
+
+        @Override
+        public CompletableFuture<CompanionPresenceResult> checkCompanionPresenceAsync(SessionContext session) {
+            MinecraftServer server = activeServer;
+            if (session == null || server == null || !server.isRunning()) {
+                return CompletableFuture.completedFuture(CompanionPresenceResult.separated(
+                        activeCompanion(session), "服务器尚未就绪，暂时无法确认同伴位置。"));
+            }
+            if (server.isSameThread()) {
+                return CompletableFuture.completedFuture(checkCompanionPresenceOnServerThread(session));
+            }
+            try {
+                return server.submit(() -> checkCompanionPresenceOnServerThread(session));
+            } catch (Throwable ex) {
+                return CompletableFuture.completedFuture(CompanionPresenceResult.separated(
+                        activeCompanion(session), "服务器暂时不可用，无法确认同伴位置。"));
+            }
+        }
+
+        @Override
+        public CompletableFuture<TurnServerCaptureResult> captureTurnContextForSendAsync(
+                SessionContext session, PinnedCrosshairTarget rawPinnedTarget) {
+            if (session == null) {
+                return CompletableFuture.completedFuture(
+                        TurnServerCaptureResult.separated(
+                                CompanionPresenceResult.separated(PlanningCompanionId.ARIA, "当前会话不可用。")));
+            }
+            MinecraftServer server = activeServer;
+            if (server == null || !server.isRunning()) {
+                return CompletableFuture.completedFuture(
+                        TurnServerCaptureResult.separated(
+                                CompanionPresenceResult.separated(activeCompanion(session), "服务器尚未就绪，暂时无法对话。")));
+            }
+            try {
+                return server.submit(() -> {
+                    try {
+                        if (!isSessionStillCurrent(session)) {
+                            return TurnServerCaptureResult.separated(
+                                    CompanionPresenceResult.separated(activeCompanion(session), "当前会话已过期。"));
+                        }
+                        ServerPlayer player = resolveOnlinePlayer(server, session);
+                        if (player == null || player.isRemoved()) {
+                            return TurnServerCaptureResult.separated(
+                                    CompanionPresenceResult.separated(activeCompanion(session), "当前玩家不在线。"));
+                        }
+                        CompanionPresencePolicy.PresenceCheckResult presence =
+                                CompanionPresencePolicy.evaluate(player, server);
+                        CompanionPresenceResult bridgePresence = toBridgePresence(presence);
+                        if (!bridgePresence.present()) {
+                            return TurnServerCaptureResult.separated(bridgePresence);
+                        }
+                        long nowMs = System.currentTimeMillis();
+                        long lastDimChangeMs = lastDimensionChangeMsByPlayer.getOrDefault(player.getUUID(), 0L);
+                        GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup =
+                                SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort);
+                        Optional<PinnedTargetReconciler.ReconciledPinnedTarget> reconciledOpt =
+                                PinnedTargetReconciler.reconcile(
+                                        player,
+                                        server,
+                                        rawPinnedTarget,
+                                        modpackKnowledgePort,
+                                        ownershipLookup,
+                                        nowMs,
+                                        lastDimChangeMs);
+                        TurnGameContextCapture captured = SnapshotCapture.captureTurnContextOnServerThread(
+                                player,
+                                session,
+                                modpackKnowledgePort,
+                                ownershipLookup,
+                                reconciledOpt.orElse(null));
+                        syncCapturedTurnContextPorts(player, session, captured);
+
+                        List<PerceivedObjectSnapshot> nearbyEntities = List.of();
+                        if (reconciledOpt.isEmpty()
+                                && "none".equals(captured.targetKind())
+                                && captured.targetedObjectPerception() == null
+                                && !hasOccludedOrBoundaryMarker(captured.unknownFields())) {
+                            nearbyEntities = NearbyConeEntityCapture.capture(
+                                    player, modpackKnowledgePort, ownershipLookup);
+                        }
+                        return new TurnServerCaptureResult(
+                                bridgePresence,
+                                captured,
+                                reconciledOpt.map(PinnedTargetReconciler.ReconciledPinnedTarget::wirePin).orElse(null),
+                                nearbyEntities);
+                    } catch (Throwable ex) {
+                        LOGGER.warn("Turn send capture failed safely on server thread: {}", ex.getMessage());
+                        return new TurnServerCaptureResult(
+                                CompanionPresenceResult.present(activeCompanion(session)),
+                                TurnGameContextCapture.fromMainHand(
+                                        MainHandCaptureResult.unavailable("turn_context_capture_error")),
+                                null,
+                                List.of());
+                    }
+                });
+            } catch (Exception ex) {
+                LOGGER.debug("Turn send capture submission skipped: {}", ex.getMessage());
+                return CompletableFuture.completedFuture(
+                        TurnServerCaptureResult.separated(
+                                CompanionPresenceResult.separated(activeCompanion(session), "服务器暂时不可用。")));
+            }
+        }
+
+        @Override
+        public void setDialogueFocusedOnServerThread(SessionContext session, boolean focused) {
+            MinecraftServer server = activeServer;
+            if (session == null || server == null || !server.isRunning()) {
+                return;
+            }
+            runOnServerThread(() -> {
+                if (!isSessionStillCurrent(session)) {
+                    return;
+                }
+                ServerPlayer player = resolveOnlinePlayer(server, session);
+                if (player == null || player.isRemoved()) {
+                    return;
+                }
+                Optional<AriaCompanionEntity> compOpt = CompanionPresencePolicy.findLoadedCompanion(player, server);
+                if (compOpt.isEmpty()) {
+                    return;
+                }
+                if (!focused || CompanionPresencePolicy.evaluate(player, server).present()) {
+                    compOpt.get().setDialogueFocused(focused);
+                }
+            });
+        }
+
+        @Override
+        public boolean isCompanionBusyInCombat(SessionContext session) {
+            if (session == null) {
+                return false;
+            }
+            UUID playerUuid = parseUuidSafe(session.playerUuid());
+            if (playerUuid == null) {
+                return false;
+            }
+            MinecraftServer server = activeServer;
+            if (server != null && server.isSameThread() && isSessionStillCurrent(session)) {
+                ServerPlayer player = resolveOnlinePlayer(server, session);
+                if (player != null) {
+                    boolean busy = CompanionPresencePolicy.findLoadedCompanion(player, server)
+                            .map(AriaCompanionEntity::isBusyInCombat)
+                            .orElse(false);
+                    busyInCombatByPlayer.put(playerUuid, busy);
+                    return busy;
+                }
+            }
+            return Boolean.TRUE.equals(busyInCombatByPlayer.get(playerUuid));
+        }
+
+        @Override
+        public void applyCompanionCuesOnServerThread(
+                SessionContext session,
+                CompanionMood mood,
+                boolean moodExplicit,
+                CompanionGesture gesture,
+                boolean lookAtTarget,
+                String targetId,
+                boolean hasTargetPos,
+                double targetX,
+                double targetY,
+                double targetZ) {
+            MinecraftServer server = activeServer;
+            if (session == null || server == null || !server.isRunning()) {
+                return;
+            }
+            runOnServerThread(() -> {
+                if (!isSessionStillCurrent(session)) {
+                    return;
+                }
+                ServerPlayer player = resolveOnlinePlayer(server, session);
+                if (player == null || player.isRemoved()) {
+                    return;
+                }
+                if (!CompanionPresencePolicy.evaluate(player, server).present()) {
+                    return;
+                }
+                Optional<AriaCompanionEntity> compOpt = CompanionPresencePolicy.findLoadedCompanion(player, server);
+                if (compOpt.isEmpty()) {
+                    return;
+                }
+                AriaCompanionEntity companion = compOpt.get();
+                busyInCombatByPlayer.put(player.getUUID(), companion.isBusyInCombat());
+                Entity targetEntity = null;
+                if (lookAtTarget && hasTargetPos && targetId != null && !targetId.isBlank()) {
+                    targetEntity = findLoadedMatchingEntityNear(
+                            companion.level(), targetId, targetX, targetY, targetZ);
+                }
+                companion.applyVerifiedDialogueCues(
+                        mood == null ? null : mood.id(),
+                        moodExplicit,
+                        gesture == null ? null : gesture.id(),
+                        lookAtTarget && hasTargetPos,
+                        targetX,
+                        targetY,
+                        targetZ,
+                        targetEntity);
+            });
+        }
+
+        @Override
+        public void clearCompanionDialogueCuesOnServerThread(SessionContext session) {
+            MinecraftServer server = activeServer;
+            if (session == null || server == null || !server.isRunning()) {
+                return;
+            }
+            UUID playerUuid = parseUuidSafe(session.playerUuid());
+            if (playerUuid == null) {
+                return;
+            }
+            runOnServerThread(() -> {
+                busyInCombatByPlayer.remove(playerUuid);
+                AriaCompanionEntity.findOrDeduplicateCompanion(server, playerUuid)
+                        .ifPresent(companion -> companion.clearDialogueStateOnSwitchOrDisconnect(true));
+            });
+        }
+
+        private void syncCapturedTurnContextPorts(
+                ServerPlayer player, SessionContext session, TurnGameContextCapture captured) {
+            ExplorationObservationRecorder expRecorder = explorationRecorder;
+            if (expRecorder != null) {
+                try {
+                    expRecorder.recordTurnContextPerception(player, session, captured);
+                } catch (Throwable ex) {
+                    LOGGER.debug("Exploration turn perception skipped: {}", ex.getMessage());
+                }
+            }
+            InventoryAwarenessPort invPort = inventoryAwarenessPort;
+            if (invPort != null) {
+                try {
+                    if (captured.targetContainerIdentity() != null) {
+                        if (captured.unknownFields().contains("unopened_loot_container_restricted")) {
+                            invPort.recordContainerObservation(
+                                    session,
+                                    ObservedContainerRecord.unknown(
+                                            captured.targetContainerIdentity(),
+                                            null,
+                                            "unopened_loot_container_restricted",
+                                            List.of()));
+                        } else if (captured.unknownFields().contains("chunk_unloaded")) {
+                            invPort.markContainerUnloaded(
+                                    session.saveId(),
+                                    session.playerUuid(),
+                                    captured.targetContainerIdentity());
+                        }
+                    }
+                    if (captured.openContainerNow() != null) {
+                        invPort.recordContainerObservation(session, captured.openContainerNow());
+                    }
+                } catch (Throwable ex) {
+                    LOGGER.debug("InventoryAwarenessPort turn sync skipped: {}", ex.getMessage());
+                }
             }
         }
 
@@ -1596,6 +1971,237 @@ public final class GameEventCapture {
             synchronized (deque) {
                 return new ArrayList<>(deque);
             }
+        }
+    }
+
+    private static boolean hasOccludedOrBoundaryMarker(List<String> unknownFields) {
+        if (unknownFields == null || unknownFields.isEmpty()) {
+            return false;
+        }
+        return unknownFields.contains("chunk_unloaded")
+                || unknownFields.contains("companion_self_excluded")
+                || unknownFields.contains("player_target_excluded")
+                || unknownFields.contains("target_ray_ambiguous");
+    }
+
+    private static GameThreadBridge.CompanionPresenceResult toBridgePresence(
+            CompanionPresencePolicy.PresenceCheckResult check) {
+        if (check == null) {
+            return GameThreadBridge.CompanionPresenceResult.separated(PlanningCompanionId.ARIA, "");
+        }
+        if (check.present()) {
+            return GameThreadBridge.CompanionPresenceResult.present(check.activeCharacter());
+        }
+        return GameThreadBridge.CompanionPresenceResult.separated(check.activeCharacter(), check.userMessage());
+    }
+
+    private static Entity findLoadedMatchingEntityNear(
+            Level level, String targetId, double x, double y, double z) {
+        if (level == null || targetId == null || targetId.isBlank()
+                || !Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+            return null;
+        }
+        BlockPos centerPos = BlockPos.containing(x, y, z);
+        if (!level.isInWorldBounds(centerPos) || !level.isLoaded(centerPos)) {
+            return null;
+        }
+        String normId = targetId.trim().toLowerCase(Locale.ROOT);
+        AABB box = AABB.ofSize(new Vec3(x, y, z), 6.0D, 6.0D, 6.0D);
+        List<Entity> candidates = level.getEntities(
+                (Entity) null,
+                box,
+                e -> e != null
+                        && e.isAlive()
+                        && !e.isRemoved()
+                        && !TargetEntityExclusion.isExcludedEntity(e)
+                        && e.blockPosition() != null
+                        && level.isLoaded(e.blockPosition()));
+        Entity best = null;
+        double bestDistSqr = Double.POSITIVE_INFINITY;
+        for (Entity candidate : candidates) {
+            ResourceLocation key = BuiltInRegistries.ENTITY_TYPE.getKey(candidate.getType());
+            if (key == null || !normId.equals(key.toString().toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+            double distSqr = candidate.distanceToSqr(x, y, z);
+            if (distSqr < bestDistSqr) {
+                bestDistSqr = distSqr;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private boolean canEvaluateAmbient(ServerPlayer player, MinecraftServer server) {
+        if (player == null
+                || server == null
+                || !server.isRunning()
+                || bridgeService.getRuntimeMode() != NativeRuntimeMode.JAVA_LIVE
+                || bridgeService.isSilentMode()
+                || bridgeService.hasActiveTurnOrDispatch()) {
+            return false;
+        }
+        if (playerSessions.get(player.getUUID()) == null) {
+            return false;
+        }
+        try {
+            if (AriaWorldData.get(server).getCompanionUuid(player.getUUID()).isEmpty()) {
+                return false;
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+        return true;
+    }
+
+    private Optional<AriaCompanionEntity> resolvePresentCompanionForAmbient(
+            ServerPlayer player, MinecraftServer server) {
+        if (!canEvaluateAmbient(player, server)) {
+            return Optional.empty();
+        }
+        CompanionPresencePolicy.PresenceCheckResult presence =
+                CompanionPresencePolicy.evaluate(player, server);
+        if (!presence.present()) {
+            return Optional.empty();
+        }
+        return CompanionPresencePolicy.findLoadedCompanion(player, server);
+    }
+
+    private void submitAmbientIfPresent(Optional<AmbientReactionRequest> reqOpt) {
+        if (reqOpt != null && reqOpt.isPresent()) {
+            bridgeService.dispatchAmbientReaction(reqOpt.get());
+        }
+    }
+
+    private void maybeDispatchLocationAmbient(ServerPlayer player, MinecraftServer server) {
+        SessionContext session = playerSessions.get(player.getUUID());
+        if (session == null) {
+            return;
+        }
+        Optional<AriaCompanionEntity> compOpt = resolvePresentCompanionForAmbient(player, server);
+        if (compOpt.isEmpty()) {
+            return;
+        }
+        busyInCombatByPlayer.put(player.getUUID(), compOpt.get().isBusyInCombat());
+        submitAmbientIfPresent(ambientTracker.onLocationTransition(player, session, compOpt.get()));
+    }
+
+    private void maybeDispatchBlockAmbient(ServerPlayer player, ServerLevel level, BlockPos pos) {
+        MinecraftServer server = level.getServer();
+        SessionContext session = playerSessions.get(player.getUUID());
+        if (server == null || session == null) {
+            return;
+        }
+        Optional<AriaCompanionEntity> compOpt = resolvePresentCompanionForAmbient(player, server);
+        if (compOpt.isEmpty()) {
+            return;
+        }
+        submitAmbientIfPresent(ambientTracker.onBlockBreakOrInteract(
+                player,
+                session,
+                level,
+                pos,
+                compOpt.get(),
+                modpackKnowledgePort,
+                SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort)));
+    }
+
+    private void maybeDispatchEntityAmbient(ServerPlayer player, Entity entity) {
+        MinecraftServer server = player.serverLevel() != null ? player.serverLevel().getServer() : this.activeServer;
+        SessionContext session = playerSessions.get(player.getUUID());
+        if (server == null || session == null) {
+            return;
+        }
+        Optional<AriaCompanionEntity> compOpt = resolvePresentCompanionForAmbient(player, server);
+        if (compOpt.isEmpty()) {
+            return;
+        }
+        busyInCombatByPlayer.put(player.getUUID(), compOpt.get().isBusyInCombat());
+        submitAmbientIfPresent(ambientTracker.onEntityEngaged(
+                player,
+                session,
+                entity,
+                compOpt.get(),
+                modpackKnowledgePort,
+                SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort)));
+    }
+
+    private void maybeDispatchTickAmbientAndCombatState(ServerPlayer player, MinecraftServer server) {
+        SessionContext session = playerSessions.get(player.getUUID());
+        if (session == null) {
+            return;
+        }
+        try {
+            if (AriaWorldData.get(server).getCompanionUuid(player.getUUID()).isEmpty()) {
+                return;
+            }
+        } catch (Throwable ignored) {
+            return;
+        }
+        Optional<AriaCompanionEntity> loadedComp = CompanionPresencePolicy.findLoadedCompanion(player, server);
+        busyInCombatByPlayer.put(player.getUUID(), loadedComp.map(AriaCompanionEntity::isBusyInCombat).orElse(false));
+        if (!canEvaluateAmbient(player, server) || loadedComp.isEmpty()) {
+            return;
+        }
+        if (!CompanionPresencePolicy.evaluate(player, server).present()) {
+            return;
+        }
+        AriaCompanionEntity companion = loadedComp.get();
+        Optional<AmbientReactionRequest> combatAftermath = ambientTracker.onCompanionCombatState(
+                player,
+                session,
+                companion,
+                modpackKnowledgePort,
+                SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort));
+        if (combatAftermath.isPresent()) {
+            submitAmbientIfPresent(combatAftermath);
+            return;
+        }
+        submitAmbientIfPresent(ambientTracker.onLocationTransition(player, session, companion));
+    }
+
+    private void maybeDispatchCombatAftermathOnKill(LivingDeathEvent event) {
+        LivingEntity victim = event.getEntity();
+        if (victim == null || victim.level().isClientSide() || TargetEntityExclusion.isExcludedEntity(victim)) {
+            return;
+        }
+        DamageSource source = event.getSource();
+        if (source == null) {
+            return;
+        }
+        Entity killer = source.getEntity();
+        ServerPlayer owner = null;
+        if (killer instanceof ServerPlayer sp) {
+            owner = sp;
+        } else if (killer instanceof AriaCompanionEntity comp) {
+            owner = comp.resolveOnlineOwner();
+        }
+        if (owner == null) {
+            return;
+        }
+        MinecraftServer server = owner.serverLevel() != null ? owner.serverLevel().getServer() : this.activeServer;
+        SessionContext session = playerSessions.get(owner.getUUID());
+        if (server == null || session == null) {
+            return;
+        }
+        Optional<AriaCompanionEntity> compOpt = resolvePresentCompanionForAmbient(owner, server);
+        if (compOpt.isEmpty()) {
+            return;
+        }
+        AriaCompanionEntity companion = compOpt.get();
+        ambientTracker.recordCombatEngaged(
+                owner.getUUID(),
+                victim,
+                SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort));
+        if (!companion.isBusyInCombat()) {
+            busyInCombatByPlayer.put(owner.getUUID(), false);
+            submitAmbientIfPresent(ambientTracker.onCombatAftermath(
+                    owner,
+                    session,
+                    companion,
+                    victim,
+                    modpackKnowledgePort,
+                    SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort)));
         }
     }
 

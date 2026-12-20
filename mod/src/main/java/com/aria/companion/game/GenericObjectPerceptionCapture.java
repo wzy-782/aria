@@ -1389,6 +1389,11 @@ public final class GenericObjectPerceptionCapture {
     // Ownership Delegate Helpers (No Hardcoded Mod Lists)
     // -------------------------------------------------------------------------
 
+    static ModOwnershipResolution resolveOwnershipSafe(
+            OwnershipLookup lookup, String namespaceOrId, String moduleHint) {
+        return safeResolveOwnership(lookup, namespaceOrId, moduleHint);
+    }
+
     private static ModOwnershipResolution safeResolveOwnership(
             OwnershipLookup lookup, String namespaceOrId, String moduleHint) {
         if (lookup == null) {

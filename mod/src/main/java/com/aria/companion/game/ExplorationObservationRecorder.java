@@ -488,6 +488,9 @@ public final class ExplorationObservationRecorder {
         }
 
         PerceivedObjectSnapshot targeted = capture.targetedObjectPerception();
+        if (isUnverifiedOrPastTarget(capture, targeted)) {
+            return;
+        }
         if (targeted != null && targeted.isValidTarget()) {
             recordPerceivedObject(server, session, targeted, dimension, biomeId, nowMs);
         } else if ("entity".equals(capture.targetKind())
@@ -678,6 +681,33 @@ public final class ExplorationObservationRecorder {
         return new StructurePresence(false, EncounterState.COMPLETED_UNKNOWN, "completion_unknown");
     }
 
+    private static boolean isUnverifiedOrPastTarget(
+            TurnGameContextCapture capture, PerceivedObjectSnapshot targeted) {
+        if (hasUnverifiedTargetMarker(capture.unknownFields(), false)) {
+            return true;
+        }
+        if (targeted == null) {
+            return capture.unknownFields().contains("chunk_unloaded");
+        }
+        return hasUnverifiedTargetMarker(targeted.unknownFields(), true);
+    }
+
+    private static boolean hasUnverifiedTargetMarker(List<String> unknownFields, boolean includeChunkUnloaded) {
+        if (unknownFields == null || unknownFields.isEmpty()) {
+            return false;
+        }
+        for (String field : unknownFields) {
+            if ("pinned_target_unverified_now".equals(field)
+                    || "past_observation".equals(field)
+                    || "pinned_target_changed_or_removed".equals(field)
+                    || "realtime_state_unknown".equals(field)
+                    || (includeChunkUnloaded && "chunk_unloaded".equals(field))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void recordPerceivedObject(
             MinecraftServer server,
             SessionContext session,
@@ -685,6 +715,9 @@ public final class ExplorationObservationRecorder {
             String dimension,
             String biomeId,
             long nowMs) {
+        if (perceived == null || hasUnverifiedTargetMarker(perceived.unknownFields(), true)) {
+            return;
+        }
         String id = perceived.registryId().toLowerCase(Locale.ROOT);
         if (id.isEmpty() || "minecraft:air".equals(id)) {
             return;
