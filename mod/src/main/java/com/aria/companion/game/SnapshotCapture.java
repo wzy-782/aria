@@ -15,7 +15,6 @@ import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.TurnGameContextCapture;
-import com.aria.companion.providers.SecretRedactor;
 import com.google.common.collect.Multimap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import java.lang.reflect.Constructor;
@@ -771,10 +770,8 @@ public final class SnapshotCapture {
     }
 
     static String sanitizeCompanionEquipmentDisplayName(String rawName, String fallbackItemId) {
-        String redacted = SecretRedactor.redact(rawName);
-        String scrubbed = SharedMemoryPrivacyFilter.scrubCoordinatesAndSeeds(redacted);
-        String reRedacted = SecretRedactor.redact(scrubbed);
-        String clean = sanitizeUntrustedInline(reRedacted, 120);
+        String scrubbed = SharedMemoryPrivacyFilter.redactAndScrubDisplayName(rawName);
+        String clean = sanitizeUntrustedInline(scrubbed, 120);
         return clean.isEmpty() ? (fallbackItemId == null ? "" : fallbackItemId) : clean;
     }
 

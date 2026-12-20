@@ -40,6 +40,7 @@ import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RouteAdmissionValidatorPort;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.SharedMemoryPort;
+import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.TurnToolContext;
 import com.aria.companion.providers.OfflineTestModelProvider;
 import com.aria.companion.providers.SecretRedactor;
@@ -2428,6 +2429,21 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         }
 
         List<String> allowedObjectNames = PresentationTextGuard.collectAllowedObjectNames(request);
+        if (request != null
+                && request.gameContext() != null
+                && !request.gameContext().companionEquipment().isEmpty()
+                && allowedObjectNames.size() < 64) {
+            List<String> expanded = new ArrayList<>(allowedObjectNames);
+            for (TurnGameContextCapture.CompanionEquipmentEntry entry : request.gameContext().companionEquipment()) {
+                if (expanded.size() >= 64) {
+                    break;
+                }
+                if (entry != null && !entry.displayName().isBlank()) {
+                    expanded.add(entry.displayName());
+                }
+            }
+            allowedObjectNames = expanded;
+        }
         reply.narration = PlanningOutputVerifier.sanitizeAndVerifyNarration(
                 reply.narration, activeCompanion, allowedObjectNames);
         AllowedActionType bubbleAuthorizedAction =

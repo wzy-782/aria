@@ -1417,8 +1417,9 @@ public final class PlanningOutputVerifier {
         if (allowActionAssertion) {
             return false;
         }
-        return PresentationTextGuard.findDialogueTruthViolation(
-                text, activeCompanion, null, authorizedPendingAction) != null;
+        return PresentationTextGuard.hasUnsupportedActionAssertion(text, authorizedPendingAction)
+                || PresentationTextGuard.findDialogueTruthViolation(
+                        text, activeCompanion, null, authorizedPendingAction) != null;
     }
 
     private static String sanitizeAndVerifyPresentationText(

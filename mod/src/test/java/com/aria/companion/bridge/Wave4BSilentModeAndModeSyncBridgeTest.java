@@ -23,8 +23,11 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -260,6 +263,165 @@ class Wave4BSilentModeAndModeSyncBridgeTest {
         assertEquals(1, offlineUi.replies.size());
         assertEquals("ok", offlineUi.replies.get(0).status);
         assertEquals("NONE", offlineUi.replies.get(0).action.type);
+    }
+
+    @Test
+    void silentModeDoesNotCancelInFlightNativeOrHttpTurnAndDeferredModeSyncRechecksSession() throws Exception {
+        // 1. Native in-flight turn stays active and is delivered after local silent-mode command.
+        AtomicInteger cancelCalls = new AtomicInteger();
+        CountDownLatch submitted = new CountDownLatch(1);
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> pendingReply = new CompletableFuture<>();
+        AtomicReference<NativeTurnRequest> capturedReq = new AtomicReference<>();
+        NativeTurnRuntimePort runtime = new NativeTurnRuntimePort() {
+            @Override
+            public NativeRuntimeMode mode() {
+                return NativeRuntimeMode.JAVA_LIVE;
+            }
+
+            @Override
+            public NativeTurnHandle submitTurn(NativeTurnRequest req) {
+                capturedReq.set(req);
+                submitted.countDown();
+                return new NativeTurnHandle() {
+                    @Override
+                    public String requestId() {
+                        return req.requestId();
+                    }
+
+                    @Override
+                    public SessionContext session() {
+                        return req.session();
+                    }
+
+                    @Override
+                    public CompletableFuture<AriaProtocolModels.CompanionReplyResponse> future() {
+                        return pendingReply;
+                    }
+
+                    @Override
+                    public boolean cancel(String reason) {
+                        cancelCalls.incrementAndGet();
+                        return true;
+                    }
+
+                    @Override
+                    public boolean isCancelled() {
+                        return false;
+                    }
+                };
+            }
+
+            @Override
+            public boolean cancel(String requestId, String reason) {
+                cancelCalls.incrementAndGet();
+                return true;
+            }
+
+            @Override
+            public void onSessionChanged(SessionContext newSessionOrNull) {}
+
+            @Override
+            public void shutdown() {}
+        };
+
+        RecordingUi nativeUi = new RecordingUi();
+        AriaBridgeService nativeSvc = new AriaBridgeService(runtime, GameThreadBridge.NO_OP, Runnable::run);
+        services.add(nativeSvc);
+        nativeSvc.setUiCallback(nativeUi);
+        nativeSvc.onSessionStarted(SESSION_A);
+
+        String inFlightId = nativeSvc.sendMessage("今天去哪儿？", false);
+        assertTrue(submitted.await(3, TimeUnit.SECONDS));
+
+        nativeSvc.sendMessage("先别主动说话", false);
+        assertTrue(nativeSvc.isSilentMode());
+        assertEquals(0, cancelCalls.get(), "Silent-mode command must not cancel in-flight native turn");
+        assertEquals(1, nativeUi.replies.size());
+        assertEquals("local_command", nativeUi.replies.get(0).mode);
+
+        NativeTurnRequest req = capturedReq.get();
+        AriaProtocolModels.CompanionReplyResponse done = new AriaProtocolModels.CompanionReplyResponse();
+        done.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+        done.requestId = req.requestId();
+        done.sessionId = req.session().sessionId();
+        done.saveId = req.session().saveId();
+        done.playerUuid = req.session().playerUuid();
+        done.status = "ok";
+        done.mode = "java_live";
+        done.dialogue = "去北边看看吧。";
+        pendingReply.complete(done);
+
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (nativeUi.replies.size() < 2 && System.nanoTime() < deadline) {
+            Thread.sleep(5L);
+        }
+        assertEquals(2, nativeUi.replies.size(), "In-flight native reply must still be delivered");
+        assertEquals(inFlightId, nativeUi.replies.get(1).requestId);
+        assertEquals(0, cancelCalls.get());
+
+        // 2. Legacy HTTP in-flight turn: 0 HTTP cancel calls when silent-mode command runs.
+        AtomicInteger httpCancelCalls = new AtomicInteger();
+        CountDownLatch httpTurnEntered = new CountDownLatch(1);
+        CountDownLatch releaseHttpTurn = new CountDownLatch(1);
+        ExecutorService httpExec = Executors.newFixedThreadPool(4);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(httpExec);
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            if (path.contains("cancel")) {
+                httpCancelCalls.incrementAndGet();
+            } else if (path.contains("turn") || path.contains("chat") || path.contains("message")) {
+                httpTurnEntered.countDown();
+                try {
+                    releaseHttpTurn.await(3, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            byte[] body = "{\"status\":\"ok\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+        server.start();
+        try {
+            AriaHttpClient client = new AriaHttpClient(
+                    new AriaConfig("127.0.0.1", server.getAddress().getPort(), Path.of("unused.token"), 3_000),
+                    () -> "test-token",
+                    System::currentTimeMillis);
+            RecordingUi httpUi = new RecordingUi();
+            AriaBridgeService httpSvc = new AriaBridgeService(
+                    client, GameThreadBridge.NO_OP, Runnable::run, new EventCoalescer());
+            services.add(httpSvc);
+            httpSvc.setUiCallback(httpUi);
+            httpSvc.onSessionStarted(SESSION_A);
+
+            httpSvc.sendMessage("你好呀", false);
+            assertTrue(httpTurnEntered.await(3, TimeUnit.SECONDS));
+            httpSvc.sendMessage("先别主动说话", false);
+            assertTrue(httpSvc.isSilentMode());
+            Thread.sleep(100L);
+            assertEquals(0, httpCancelCalls.get(), "Silent-mode command must trigger 0 HTTP cancel calls");
+        } finally {
+            releaseHttpTurn.countDown();
+            httpExec.shutdownNow();
+        }
+
+        // 3. Deferred enqueueCompanionControlEvent drops notification if session rotated before UI runs.
+        ConcurrentLinkedQueue<Runnable> uiQueue = new ConcurrentLinkedQueue<>();
+        RecordingUi deferredUi = new RecordingUi();
+        AriaBridgeService deferredSvc = new AriaBridgeService(runtime, GameThreadBridge.NO_OP, uiQueue::add);
+        services.add(deferredSvc);
+        deferredSvc.setUiCallback(deferredUi);
+        deferredSvc.onSessionStarted(SESSION_A);
+        uiQueue.clear();
+        deferredSvc.enqueueCompanionControlEvent(SESSION_A, AllowedActionType.STAY);
+        deferredSvc.onSessionStarted(SESSION_B);
+        while (!uiQueue.isEmpty()) {
+            uiQueue.poll().run();
+        }
+        assertTrue(deferredUi.modes.isEmpty(), "Stale queued onCompanionModeChanged must be dropped");
     }
 
     private static final class RecordingUi implements DialogueUiCallback {

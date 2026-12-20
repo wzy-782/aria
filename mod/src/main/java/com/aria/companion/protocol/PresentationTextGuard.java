@@ -448,6 +448,8 @@ public final class PresentationTextGuard {
             Pattern.compile("(?i)^(?:now\\s++)?(?:i've|we've|i'm|we're|i|we)\\b");
     private static final Pattern EN_CARRY_OTHER_SUBJECT_PATTERN =
             Pattern.compile("(?i)\\b(?:you|he|she|it|they|the\\s+player)\\b");
+    private static final Pattern ZH_AUTH_THIRD_PERSON_PATTERN = Pattern.compile("他|她|它|旅伴");
+    private static final Pattern EN_AUTH_THIRD_PERSON_PATTERN = Pattern.compile("(?i)\\b(?:he|she|it|they)\\b");
     private static final int CARRY_CONTINUE = 0;
     private static final int CARRY_STOP = 1;
     private static final int CARRY_VIOLATION = 2;
@@ -800,18 +802,36 @@ public final class PresentationTextGuard {
      * command, world-mutation, inventory, or goal/bookmark action or state change.
      */
     public static boolean hasUnsupportedActionAssertion(String text) {
+        return hasUnsupportedActionAssertion(text, AllowedActionType.NONE);
+    }
+
+    /**
+     * Variant of {@link #hasUnsupportedActionAssertion(String)} that, when
+     * {@code authorizedPendingAction} is {@link AllowedActionType#FOLLOW} or
+     * {@link AllowedActionType#STAY}, exempts up to {@value #MAX_CARRY_DEPTH} non-third-person
+     * present/future companion-movement matches strictly in that direction. All other action
+     * patterns and completed/opposite-direction/third-person matches remain rejected.
+     */
+    public static boolean hasUnsupportedActionAssertion(String text, AllowedActionType authorizedPendingAction) {
         String normalized = normalizeForCheck(text);
         if (normalized.isBlank()) {
             return false;
         }
+        AllowedActionType effectiveAction =
+                (authorizedPendingAction == AllowedActionType.STAY
+                        || authorizedPendingAction == AllowedActionType.FOLLOW)
+                        ? authorizedPendingAction
+                        : AllowedActionType.NONE;
+        int[] authorizedExemptions = effectiveAction == AllowedActionType.NONE ? null : new int[1];
         QuoteIndex[] quotes = new QuoteIndex[1];
-        return hasNonExemptZhActionMatch(normalized, ZH_COMPANION_CONTROL_PATTERN, false, quotes)
+        return hasNonExemptZhActionMatch(
+                        normalized, ZH_COMPANION_CONTROL_PATTERN, false, quotes, effectiveAction, authorizedExemptions)
                 || hasNonExemptZhActionMatch(normalized, ZH_COMMAND_AND_ACTION_PATTERN, false, quotes)
                 || hasNonExemptZhActionMatch(normalized, ZH_BA_YI_PATTERN, true, quotes)
                 || hasNonExemptZhActionMatch(normalized, ZH_WORLD_AND_INVENTORY_PATTERN, true, quotes)
                 || hasNonExemptZhActionMatch(normalized, ZH_BA_COMPLETED_PATTERN, true, quotes)
                 || hasNonExemptZhActionMatch(normalized, ZH_GOAL_AND_BOOKMARK_PATTERN, false, quotes)
-                || hasNonExemptEnActionMatch(normalized, quotes);
+                || hasNonExemptEnActionMatch(normalized, quotes, effectiveAction, authorizedExemptions);
     }
 
     /**
@@ -1395,6 +1415,16 @@ public final class PresentationTextGuard {
 
     private static boolean hasNonExemptZhActionMatch(
             String text, Pattern pattern, boolean worldOrInventory, QuoteIndex[] quotes) {
+        return hasNonExemptZhActionMatch(text, pattern, worldOrInventory, quotes, AllowedActionType.NONE, null);
+    }
+
+    private static boolean hasNonExemptZhActionMatch(
+            String text,
+            Pattern pattern,
+            boolean worldOrInventory,
+            QuoteIndex[] quotes,
+            AllowedActionType authorizedPendingAction,
+            int[] authorizedExemptions) {
         Matcher matcher = pattern.matcher(text);
         while (matcher.find()) {
             int start = matcher.start();
@@ -1409,6 +1439,19 @@ public final class PresentationTextGuard {
             }
             if (worldOrInventory && isExemptZhWorldMatch(clausePrefix, matcher.group(), text.substring(end))) {
                 continue;
+            }
+            if (authorizedPendingAction != AllowedActionType.NONE) {
+                if (authorizedExemptions[0] >= MAX_CARRY_DEPTH) {
+                    return true;
+                }
+                if (!ZH_AUTH_THIRD_PERSON_PATTERN.matcher(clausePrefix).find()) {
+                    String clauseSuffix = text.substring(end, findClauseEnd(text, end));
+                    if (isAuthorizedZhMovementMatch(
+                            clausePrefix, matcher.group(), clauseSuffix, authorizedPendingAction)) {
+                        authorizedExemptions[0]++;
+                        continue;
+                    }
+                }
             }
             return true;
         }
@@ -1441,7 +1484,11 @@ public final class PresentationTextGuard {
                 && ZH_STATE_SUFFIX_PATTERN.matcher(suffix).find();
     }
 
-    private static boolean hasNonExemptEnActionMatch(String text, QuoteIndex[] quotes) {
+    private static boolean hasNonExemptEnActionMatch(
+            String text,
+            QuoteIndex[] quotes,
+            AllowedActionType authorizedPendingAction,
+            int[] authorizedExemptions) {
         Matcher matcher = EN_ACTION_ASSERTION_PATTERN.matcher(text);
         while (matcher.find()) {
             int start = matcher.start();
@@ -1470,6 +1517,18 @@ public final class PresentationTextGuard {
                 if (copula.find()) {
                     String beforeCopula = clausePrefix.substring(0, copula.start()).trim();
                     if (!beforeCopula.isEmpty() && !EN_COPULA_ACTOR_END_PATTERN.matcher(beforeCopula).find()) {
+                        continue;
+                    }
+                }
+            }
+            if (authorizedPendingAction != AllowedActionType.NONE) {
+                if (authorizedExemptions[0] >= MAX_CARRY_DEPTH) {
+                    return true;
+                }
+                if (!EN_AUTH_THIRD_PERSON_PATTERN.matcher(clausePrefix).find()) {
+                    String clauseSuffix = text.substring(end, findClauseEnd(text, end));
+                    if (isAuthorizedEnMovementMatch(clausePrefix, match, clauseSuffix, authorizedPendingAction)) {
+                        authorizedExemptions[0]++;
                         continue;
                     }
                 }

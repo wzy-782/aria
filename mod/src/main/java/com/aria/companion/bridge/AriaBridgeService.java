@@ -24,6 +24,7 @@ import com.aria.companion.protocol.PinnedCrosshairTarget;
 import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningMemoryPort;
 import com.aria.companion.protocol.PlanningTurnBundle;
+import com.aria.companion.protocol.PresentationTextGuard;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.SharedMemoryPort;
@@ -478,10 +479,6 @@ public final class AriaBridgeService implements DialogueActionPort {
             return "";
         }
 
-        // Cancel any previous in-flight turn immediately before dispatching the new turn.
-        cancelTurnInternal("superseded_by_new_message", true);
-        long turnSeq = turnDispatchSeq.incrementAndGet();
-
         String requestId = "req-" + UUID.randomUUID();
         if (!bypassDirectLocal) {
             Optional<Boolean> directSilent = ActionAllowlist.detectDirectSilentModeCommand(trimmed);
@@ -492,6 +489,10 @@ public final class AriaBridgeService implements DialogueActionPort {
                 return requestId;
             }
         }
+
+        // Cancel any previous in-flight turn immediately before dispatching the new turn.
+        cancelTurnInternal("superseded_by_new_message", true);
+        long turnSeq = turnDispatchSeq.incrementAndGet();
         AllowedActionType directAction = bypassDirectLocal
                 ? null
                 : ActionAllowlist.detectDirectLocalCommand(trimmed).orElse(null);
@@ -1698,6 +1699,7 @@ public final class AriaBridgeService implements DialogueActionPort {
 
         if (!"ok".equalsIgnoreCase(reply.status)) {
             reply.action.type = AllowedActionType.NONE.name();
+            clearUnappliedMovementBubble(reply, parsedAction);
             deliverReply.run();
             return;
         }
@@ -1963,7 +1965,18 @@ public final class AriaBridgeService implements DialogueActionPort {
         if (effectiveOutcome == GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE) {
             appendUnappliedActionNote(reply, parsedAction, unavailableNote);
         }
+        clearUnappliedMovementBubble(reply, parsedAction);
         deliverReply.run();
+    }
+
+    private static void clearUnappliedMovementBubble(
+            AriaProtocolModels.CompanionReplyResponse reply, AllowedActionType parsedAction) {
+        if ((parsedAction == AllowedActionType.FOLLOW || parsedAction == AllowedActionType.STAY)
+                && reply != null
+                && reply.overheadBubble != null
+                && PresentationTextGuard.hasUnsupportedActionAssertion(reply.overheadBubble)) {
+            reply.overheadBubble = null;
+        }
     }
 
     private static String toOutcomeWire(GameThreadBridge.ApplyOutcome outcome) {
@@ -2435,7 +2448,11 @@ public final class AriaBridgeService implements DialogueActionPort {
         if (!shutdownFlag.get()
                 && (action == AllowedActionType.FOLLOW || action == AllowedActionType.STAY)
                 && Objects.equals(activeSession.get(), session)) {
-            notifyUi(cb -> cb.onCompanionModeChanged(action));
+            notifyUi(cb -> {
+                if (Objects.equals(activeSession.get(), session)) {
+                    cb.onCompanionModeChanged(action);
+                }
+            });
         }
     }
 

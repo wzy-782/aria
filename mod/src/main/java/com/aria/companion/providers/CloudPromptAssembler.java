@@ -1027,9 +1027,11 @@ final class CloudPromptAssembler {
                 continue;
             }
             String displayName = sanitizeSingleLine(
-                    SecretRedactor.redact(SharedMemoryPrivacyFilter.scrubCoordinatesAndSeeds(
-                            SecretRedactor.redact(entry.displayName()))),
+                    SharedMemoryPrivacyFilter.redactAndScrubDisplayName(entry.displayName()),
                     120);
+            if (displayName.isEmpty()) {
+                displayName = itemId;
+            }
             JsonObject obj = new JsonObject();
             obj.addProperty("slot", slot);
             obj.addProperty("item_id", itemId);

@@ -1588,6 +1588,9 @@ public final class GameEventCapture {
                     companion.displayName()));
             return 0;
         }
+        if (Objects.equals(bridgeService.getActiveSession().orElse(null), session)) {
+            bridgeService.cancelActiveRequest();
+        }
         boolean sharedOk = true;
         if (hasShared) {
             try {

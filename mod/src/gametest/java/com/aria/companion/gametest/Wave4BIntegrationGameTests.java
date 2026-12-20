@@ -399,6 +399,17 @@ public final class Wave4BIntegrationGameTests {
             helper.assertTrue(companion.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET),
                     "Aria equipment must be preserved on memory reset");
 
+            // Partial failure (sharedStore returns false while planningStore succeeds) -> 0 + memory_reset_failed.
+            Path sharedAriaFile = sharedStore.storageFileFor(saveId, ownerId.toString(), "aria").orElseThrow();
+            Files.createDirectories(sharedAriaFile);
+            Files.writeString(sharedAriaFile.resolve("blocker.txt"), "x", StandardCharsets.UTF_8);
+            owner.messages.clear();
+            helper.assertTrue(dispatcher.execute("aria memory reset confirm", playerSrc) == 0,
+                    "Partial failure on /aria memory reset confirm must return 0");
+            assertHasKey(helper, owner, "message.aria.memory_reset_failed");
+            helper.assertTrue(home.equals(planningStore.getHome(sOwner).orElse(null)),
+                    "Shared home must stay preserved after partial failure");
+
             helper.succeed();
         } catch (Exception ex) {
             helper.fail("w4b_02 failed: " + ex);

@@ -172,6 +172,27 @@ class Wave4BCompanionEquipmentPromptTest {
         assertEquals(lyraSysBase, lyraSysEquip);
         int lyraBytes = lyraSysEquip.getBytes(StandardCharsets.UTF_8).length;
         assertTrue(lyraBytes <= 11_000, "Lyra system prompt + pending rule exceeded 11,000 B: " + lyraBytes);
+
+        // Split/zero-width/UUID-shaped secrets are scrubbed via redactAndScrubDisplayName and empty names
+        // fall back to item_id. (Note: §s/§k-prefixed raw names are scrubbed by SnapshotCapture before
+        // CompanionEquipmentEntry runs InstalledModMetadata.sanitizeInline; see Wave4BGameHelpersTest.)
+        List<CompanionEquipmentEntry> splitEquip = List.of(
+                new CompanionEquipmentEntry("head", "minecraft:iron_helmet", "sk-abc§adefghijklmnop", 1, 0, 0),
+                new CompanionEquipmentEntry("chest", "minecraft:iron_chestplate", "sk-abc\u200Bdefghijklmnop", 1, 0, 0),
+                new CompanionEquipmentEntry("legs", "minecraft:iron_leggings", "sk-123456\u180E7890secretkey", 1, 0, 0),
+                new CompanionEquipmentEntry("feet", "minecraft:iron_boots", "sk-123456\u034F7890secretkey", 1, 0, 0),
+                new CompanionEquipmentEntry("mainhand", "minecraft:iron_sword",
+                        "sk-§a12345678-1234-1234-1234-1234567890ab-secrettail", 1, 0, 0),
+                new CompanionEquipmentEntry("offhand", "minecraft:shield", "(1200, 64, -3400)", 1, 0, 0));
+        JsonArray splitArr = userContextOf(CloudPromptAssembler.buildTurnRequestPayload(
+                CFG, baseRequest("你好").withGameContext(emptyCtx.withCompanionEquipment(splitEquip))))
+                .getAsJsonArray("companion_equipment");
+        assertEquals("[REDACTED]", splitArr.get(0).getAsJsonObject().get("display_name").getAsString());
+        assertEquals("[REDACTED]", splitArr.get(1).getAsJsonObject().get("display_name").getAsString());
+        assertEquals("[REDACTED]", splitArr.get(2).getAsJsonObject().get("display_name").getAsString());
+        assertEquals("[REDACTED]", splitArr.get(3).getAsJsonObject().get("display_name").getAsString());
+        assertEquals("[REDACTED]", splitArr.get(4).getAsJsonObject().get("display_name").getAsString());
+        assertEquals("minecraft:shield", splitArr.get(5).getAsJsonObject().get("display_name").getAsString());
     }
 
     @Test

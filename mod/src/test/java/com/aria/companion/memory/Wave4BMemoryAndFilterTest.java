@@ -32,6 +32,7 @@ import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.VisibilityLevel;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -77,10 +78,23 @@ class Wave4BMemoryAndFilterTest {
                 s, "aria", "r4", "我回来了。", followCtx(400L, BASE_MS + 400L), BASE_MS + 400L));
         assertTrue(store.recordDepartureIfAbsent(s, "aria", List.of("minecraft:bread"), "去南谷", 450L, BASE_MS + 450L));
         store.recordWitnessedRespawn(s, "aria", 460L, BASE_MS + 460L);
-        store.commitTurn(commit(
-                s, "aria", "r5", "要不我们下次去霜峰哨塔？", followCtx(500L, BASE_MS + 500L), BASE_MS + 500L));
-        TurnUndoToken afterProposalToken = store.commitTurn(commit(
-                s, "aria", "r6", "今天天气不错。", followCtx(510L, BASE_MS + 510L), BASE_MS + 510L));
+        TurnUndoToken firstProposal = store.commitTurn(commit(
+                s, "aria", "r5", "要不我们下次去霜峰哨塔，怎么样？", followCtx(500L, BASE_MS + 500L), BASE_MS + 500L));
+        assertTrue(firstProposal.pendingProposalChanged(), "Expected proposal to be recorded");
+        assertNotNull(firstProposal.nextPendingProposal());
+        TurnUndoToken decay1 = store.commitTurn(commit(
+                s, "aria", "r6a", "今天天气不错。", followCtx(510L, BASE_MS + 510L), BASE_MS + 510L));
+        assertTrue(decay1.pendingProposalChanged());
+        TurnUndoToken expiredProposalToken = store.commitTurn(commit(
+                s, "aria", "r6b", "风也有点凉。", followCtx(515L, BASE_MS + 515L), BASE_MS + 515L));
+        assertTrue(expiredProposalToken.pendingProposalChanged());
+        assertNotNull(expiredProposalToken.previousPendingProposal());
+        assertNull(expiredProposalToken.nextPendingProposal());
+        // Leave a live pending proposal at clearScope time so we also verify clearScope removes it.
+        TurnUndoToken liveProposal = store.commitTurn(commit(
+                s, "aria", "r6c", "要不我们下次去银杉望楼，怎么样？", followCtx(518L, BASE_MS + 518L), BASE_MS + 518L));
+        assertTrue(liveProposal.pendingProposalChanged());
+        assertNotNull(liveProposal.nextPendingProposal());
         assertTrue(store.recordDepartureIfAbsent(s, "aria", List.of("minecraft:bread"), "去北岭", 520L, BASE_MS + 520L));
 
         // Seed sibling scopes that must stay untouched.
@@ -98,33 +112,49 @@ class Wave4BMemoryAndFilterTest {
         assertEquals(0, cleared.witnessedRespawnCount());
         assertNull(cleared.activeDeparture());
 
-        // Stale rollbacks (add, withdrawal with removedEntries, reunion with prevDeparture, pending proposal) are no-ops.
+        // Live pre-clear proposal was removed by clearScope; confirming right after clear creates nothing.
+        store.commitTurn(commit(s, "aria", "r7a", "好，就这么定了。", followCtx(590L, BASE_MS + 590L), BASE_MS + 590L));
+        assertTrue(store.loadSnapshot(s, "aria").entries().isEmpty(),
+                "clearScope must drop live pending proposal");
+
+        // Stale rollbacks (add, withdrawal with removedEntries, reunion with prevDeparture, expired pending proposal) are no-ops.
         store.rollbackTurn(addToken);
         store.rollbackTurn(withdrawToken);
         store.rollbackTurn(reunionToken);
-        store.rollbackTurn(afterProposalToken);
+        store.rollbackTurn(expiredProposalToken);
         assertFalse(Files.exists(ariaFile));
         ScopeSnapshot afterStale = store.loadSnapshot(s, "aria");
         assertTrue(afterStale.entries().isEmpty());
         assertNull(afterStale.activeDeparture());
 
-        // Confirming a bare "好，就这么定了" must NOT commit the cleared/rolled-back pre-clear pending proposal.
+        // Confirming a bare "好，就这么定了" must NOT commit the rolled-back pre-clear pending proposal.
         store.commitTurn(commit(s, "aria", "r7", "好，就这么定了。", followCtx(600L, BASE_MS + 600L), BASE_MS + 600L));
-        assertTrue(store.loadSnapshot(s, "aria").entries().isEmpty());
+        assertTrue(store.loadSnapshot(s, "aria").entries().isEmpty(),
+                "Stale rollbackTurn must not resurrect expired pre-clear pending proposal");
 
         // activeDepartureCache was cleared, so a new departure can be recorded immediately.
         assertTrue(store.recordDepartureIfAbsent(s, "aria", List.of("minecraft:apple"), "新出发", 700L, BASE_MS + 700L));
         assertEquals("新出发", store.loadSnapshot(s, "aria").activeDeparture().departureNote());
 
-        // Post-clear durable rollback AND pending-proposal-only rollback still work.
+        // Post-clear durable rollback AND pending-proposal-only rollback (revision == clearedAt) still work.
         assertTrue(store.clearScope(s, "aria"));
         TurnUndoToken postProposal = store.commitTurn(commit(
-                s, "aria", "r8", "要不我们下次去青苔石塔？", followCtx(800L, BASE_MS + 800L), BASE_MS + 800L));
+                s, "aria", "r8", "要不我们下次去青苔石塔，怎么样？", followCtx(800L, BASE_MS + 800L), BASE_MS + 800L));
         assertFalse(postProposal.durableChanged());
+        assertTrue(postProposal.pendingProposalChanged(), "Expected post-clear proposal token");
+        assertNotNull(postProposal.nextPendingProposal());
         store.rollbackTurn(postProposal);
         store.commitTurn(commit(s, "aria", "r9", "好，就这么定了。", followCtx(810L, BASE_MS + 810L), BASE_MS + 810L));
         assertTrue(store.loadSnapshot(s, "aria").entries().isEmpty(),
                 "Post-clear pending-proposal-only rollback must clear the pending proposal");
+
+        // Positive control: the same proposal phrasing commits when confirmed without rollback.
+        TurnUndoToken confirmable = store.commitTurn(commit(
+                s, "aria", "r9b", "要不我们下次去青苔石塔，怎么样？", followCtx(820L, BASE_MS + 820L), BASE_MS + 820L));
+        assertTrue(confirmable.pendingProposalChanged());
+        store.commitTurn(commit(s, "aria", "r9c", "好，就这么定了。", followCtx(830L, BASE_MS + 830L), BASE_MS + 830L));
+        assertEquals(1, store.loadSnapshot(s, "aria").entries().size());
+        assertTrue(store.clearScope(s, "aria"));
 
         TurnUndoToken postDurable = store.commitTurn(commit(
                 s, "aria", "r10", "说定了，等把高炉搭好就去赤岩哨所。", followCtx(900L, BASE_MS + 900L), BASE_MS + 900L));
@@ -219,13 +249,63 @@ class Wave4BMemoryAndFilterTest {
         assertTrue(store.getSessionProposals(s, "ember").isEmpty());
         assertEquals(home, store.getHome(s).orElseThrow());
 
-        // In-memory store removes entry when homeOrNull == null.
+        // In-memory store removes entry when homeOrNull == null and preserves home when set.
         FilePlanningMemoryStore mem = FilePlanningMemoryStore.inMemory();
         assertTrue(mem.applyGuardedMutation(
                 s, "aria", PendingMemoryMutation.confirmSelectedGoal(s, "gm", goal("g-m", "做火把"), false), true)
                 .applied());
         assertTrue(mem.clearScope(s, "aria"));
         assertTrue(mem.loadSnapshot(s, "aria").persistedGoals().isEmpty());
+        mem.setHome(s, home);
+        assertTrue(mem.applyGuardedMutation(
+                s, "aria", PendingMemoryMutation.confirmSelectedGoal(s, "gm2", goal("g-m2", "做水桶"), false), true)
+                .applied());
+        assertTrue(mem.clearScope(s, "aria"));
+        assertTrue(mem.loadSnapshot(s, "aria").persistedGoals().isEmpty());
+        assertEquals(home, mem.getHome(s).orElseThrow());
+
+        // Failure paths: non-empty directories at aria/ember return false without quarantining.
+        Path errDir = tempDir.resolve("planning-err");
+        Files.createDirectories(errDir);
+        FilePlanningMemoryStore errStore = new FilePlanningMemoryStore(errDir, FIXED_CLOCK);
+        SessionContext se = new SessionContext("se", "save-err", "p-err");
+        for (String comp : List.of("aria", "ember")) {
+            Path target = errStore.storageFileFor(se, comp).orElseThrow();
+            Files.createDirectories(target);
+            Files.writeString(target.resolve("blocker.txt"), "x", StandardCharsets.UTF_8);
+            assertFalse(errStore.clearScope(se, comp), "Expected false for non-empty dir: " + comp);
+            assertTrue(Files.isDirectory(target), "Directory must not be moved/quarantined: " + comp);
+            Files.delete(target.resolve("blocker.txt"));
+            Files.delete(target);
+        }
+
+        // Corrupt aria/ember JSON files are deleted directly without leaving .corrupt-* files.
+        for (String comp : List.of("aria", "ember")) {
+            Path target = errStore.storageFileFor(se, comp).orElseThrow();
+            Files.writeString(target, "{not valid json", StandardCharsets.UTF_8);
+            assertTrue(errStore.clearScope(se, comp), "Expected corrupt file deleted: " + comp);
+            assertFalse(Files.exists(target));
+        }
+
+        // Unreadable aria file returns false without quarantining and keeps shared home intact (when non-root).
+        errStore.setHome(se, home);
+        Path unreadableAria = errStore.storageFileFor(se, "aria").orElseThrow();
+        if (unreadableAria.toFile().setReadable(false, false) && !Files.isReadable(unreadableAria)) {
+            try {
+                assertFalse(errStore.clearScope(se, "aria"), "Unreadable aria file must fail closed");
+                assertTrue(Files.isRegularFile(unreadableAria), "Unreadable aria file must not be quarantined");
+            } finally {
+                unreadableAria.toFile().setReadable(true, false);
+            }
+            assertEquals(home, errStore.getHome(se).orElseThrow());
+        } else {
+            unreadableAria.toFile().setReadable(true, false);
+        }
+
+        try (Stream<Path> files = Files.list(errDir)) {
+            assertTrue(files.noneMatch(p -> p.getFileName().toString().contains(".corrupt-")),
+                    "clearScope must never create .corrupt-* quarantine files");
+        }
     }
 
     @Test
@@ -310,6 +390,15 @@ class Wave4BMemoryAndFilterTest {
         JsonObject emptyRoot = JsonParser.parseString(
                 Files.readString(emptyRes.filePath(), StandardCharsets.UTF_8)).getAsJsonObject();
         assertFalse(emptyRoot.getAsJsonObject("shared_memory").has("active_departure"));
+
+        // Failed Files.move (non-empty directory at exact target path) throws IOException and cleans up .tmp. file.
+        Instant failTs = ts.plusMillis(2);
+        String blockedName = ScopedMemoryExporter.buildFileName("aria", "save-blocked", failTs);
+        Path blockedTarget = exportDir.resolve(blockedName);
+        Files.createDirectories(blockedTarget);
+        Files.writeString(blockedTarget.resolve("keep.txt"), "x", StandardCharsets.UTF_8);
+        assertThrows(IOException.class, () -> ScopedMemoryExporter.export(
+                exportDir, new SessionContext("s3", "save-blocked", "p1"), "aria", null, null, failTs));
 
         try (Stream<Path> files = Files.list(exportDir)) {
             assertTrue(files.noneMatch(p -> p.getFileName().toString().contains(".tmp.")));
@@ -426,6 +515,8 @@ class Wave4BMemoryAndFilterTest {
         assertEquals("Let's visit the pine lighthouse", p1);
         String p2 = SharedMemoryExtractor.extractProposal("Let's visit the pine lighthouse, sound good to you?");
         assertEquals("Let's visit the pine lighthouse", p2);
+        String p3 = SharedMemoryExtractor.extractProposal("Let's go to the market and buy sound goods");
+        assertEquals("Let's go to the market and buy sound goods", p3);
 
         // No catastrophic backtracking on 20k-char adversarial inputs.
         String adv = "Let's visit the tower" + ", would you like to ".repeat(1_000) + "!";

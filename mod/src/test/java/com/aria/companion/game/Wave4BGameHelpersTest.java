@@ -156,6 +156,37 @@ class Wave4BGameHelpersTest {
                 SnapshotCapture.sanitizeCompanionEquipmentDisplayName("§a   ", "minecraft:iron_helmet"));
         assertEquals("minecraft:iron_helmet",
                 SnapshotCapture.sanitizeCompanionEquipmentDisplayName(null, "minecraft:iron_helmet"));
+
+        // Split API keys and UUID-shaped keys must never leak their tail.
+        assertEquals("[REDACTED]", SnapshotCapture.sanitizeCompanionEquipmentDisplayName(
+                "sk-abc§adefghijklmnop", "minecraft:iron_sword"));
+        assertEquals("[REDACTED]", SnapshotCapture.sanitizeCompanionEquipmentDisplayName(
+                "sk-abc\u200Bdefghijklmnop", "minecraft:iron_sword"));
+        assertEquals("[REDACTED]", SnapshotCapture.sanitizeCompanionEquipmentDisplayName(
+                "sk-123456\u180E7890secretkey", "minecraft:iron_sword"));
+        assertEquals("[REDACTED]", SnapshotCapture.sanitizeCompanionEquipmentDisplayName(
+                "sk-123456\u034F7890secretkey", "minecraft:iron_sword"));
+        assertEquals("[REDACTED]", SnapshotCapture.sanitizeCompanionEquipmentDisplayName(
+                "sk-§a12345678-1234-1234-1234-1234567890ab-secrettail", "minecraft:iron_sword"));
+
+        // Non-standard or obfuscating § sequences hiding a secret collapse to fallback itemId.
+        for (String hidden : List.of(
+                "§sk-abc§adefghijklmnop",
+                "§sk-§a123456",
+                "§sk-§x123456",
+                "§s\u200Bk-123456",
+                "§§sk-123456",
+                "s§k-123456")) {
+            assertEquals("minecraft:iron_sword",
+                    SnapshotCapture.sanitizeCompanionEquipmentDisplayName(hidden, "minecraft:iron_sword"),
+                    "Expected fallback for: " + hidden);
+        }
+
+        // Benign colored names remain readable (and inline secrets are cleanly redacted).
+        assertEquals("星刃", SnapshotCapture.sanitizeCompanionEquipmentDisplayName(
+                "§a星刃", "minecraft:iron_sword"));
+        assertEquals("星刃 [REDACTED]", SnapshotCapture.sanitizeCompanionEquipmentDisplayName(
+                "§a星刃 sk-123456", "minecraft:iron_sword"));
     }
 
     private static ExplorationObservation obs(ObservationKind kind, String id, String companions) {

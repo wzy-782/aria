@@ -33,6 +33,7 @@ public final class SharedMemoryPrivacyFilter {
             "任务积压分");
 
     private static final Pattern THINK_TAG_PATTERN = Pattern.compile("(?i)</?think\\b");
+    private static final Pattern MC_COLOR_CODE_PATTERN = Pattern.compile("\u00A7[0-9a-fk-orA-FK-OR]");
 
     private static final Pattern UUID_PATTERN = Pattern.compile(
             "(?i)\\b[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\\b");
@@ -164,6 +165,38 @@ public final class SharedMemoryPrivacyFilter {
         s = AT_COORD_TRIPLE_PATTERN.matcher(s).replaceAll(" ");
         s = BARE_SPACE_COORD_TRIPLE_PATTERN.matcher(s).replaceAll(" ");
         return collapseSpaces(s);
+    }
+
+    /**
+     * Normalizes formatting/zero-width characters before redacting secrets and scrubbing
+     * coordinates/seeds/UUIDs so split secrets (e.g. {@code sk-abc§adef}, {@code U+200B}-split,
+     * or UUID-shaped keys) cannot leak their tail. Returns {@code ""} when a non-standard or
+     * obfuscating {@code §} sequence hides a secret.
+     */
+    public static String redactAndScrubDisplayName(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        String normalized = normalizeForInspection(raw);
+        if (raw.indexOf('\u00A7') >= 0) {
+            String withoutColor = MC_COLOR_CODE_PATTERN.matcher(raw).replaceAll("");
+            if (withoutColor.indexOf('\u00A7') >= 0
+                    && (hasSecretInCollapsedRaw(withoutColor)
+                            || hasSecretInCollapsedRaw(withoutColor.replace("\u00A7", ""))
+                            || hasSecretInCollapsedRaw(raw))) {
+                return "";
+            }
+            if (hasSecretInCollapsedRaw(raw.replace("\u00A7", ""))
+                    && SecretRedactor.redact(normalized).equals(normalized)) {
+                return "";
+            }
+        }
+        if (normalized.isEmpty()) {
+            return "";
+        }
+        String redacted = SecretRedactor.redact(normalized);
+        String scrubbed = scrubCoordinatesAndSeeds(redacted);
+        return SecretRedactor.redact(scrubbed);
     }
 
     /**
