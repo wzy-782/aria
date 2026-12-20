@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -63,8 +64,10 @@ public final class AriaSettingsScreen extends Screen {
     private final Screen parentScreen;
     private final CloudConfigPort cloudConfigPort;
     private final DialogueActionPort actionPort;
+    private final BooleanSupplier canSelectCompanionSupplier;
     private final SettingsViewState viewState;
 
+    private Button companionsButton;
     private Button providerButton;
     private EditBox baseUrlBox;
     private EditBox modelIdBox;
@@ -100,7 +103,9 @@ public final class AriaSettingsScreen extends Screen {
 
     private boolean syncingWidgets = false;
     private boolean returningToParent = false;
+    private boolean openingChildScreen = false;
     private Boolean lastObservedSilentMode = null;
+    private Boolean lastObservedCanSelect = null;
     private int tickCounter = 0;
     private int infoScrollOffset = 0;
     private int infoMaxScroll = 0;
@@ -114,10 +119,20 @@ public final class AriaSettingsScreen extends Screen {
 
     public AriaSettingsScreen(
             Screen parentScreen, CloudConfigPort cloudConfigPort, DialogueActionPort actionPort) {
+        this(parentScreen, cloudConfigPort, actionPort, UxClientHooks::canSelectCompanion);
+    }
+
+    AriaSettingsScreen(
+            Screen parentScreen,
+            CloudConfigPort cloudConfigPort,
+            DialogueActionPort actionPort,
+            BooleanSupplier canSelectCompanionSupplier) {
         super(Component.translatable("screen.aria.settings.title"));
         this.parentScreen = parentScreen;
         this.cloudConfigPort = cloudConfigPort;
         this.actionPort = actionPort;
+        this.canSelectCompanionSupplier =
+                canSelectCompanionSupplier != null ? canSelectCompanionSupplier : () -> false;
         // Loads non-secret configuration only; NEVER triggers any network connection test.
         this.viewState = new SettingsViewState(cloudConfigPort);
     }
@@ -126,7 +141,23 @@ public final class AriaSettingsScreen extends Screen {
     protected void init() {
         super.init();
         this.returningToParent = false;
+        this.openingChildScreen = false;
+        this.lastObservedCanSelect = null;
+        if (this.viewState.isDisposed()) {
+            this.viewState.reopen();
+        }
         computeLayout();
+
+        Component companionsLabel = Component.translatableWithFallback(
+                "screen.aria.settings.companions", "旅伴");
+        int companionsLabelW = this.font != null
+                ? this.font.width(companionsLabel)
+                : DialogueViewState.cjkVisualWidth(companionsLabel.getString()) * 5;
+        int companionsBtnW = Math.clamp(companionsLabelW + 10, 32, 76);
+        this.companionsButton = this.addRenderableWidget(
+                Button.builder(companionsLabel, btn -> handleOpenCompanionSelect())
+                        .bounds(innerX + innerW - companionsBtnW, panelY + 6, companionsBtnW, 14)
+                        .build());
 
         int buttonRowY = panelY + panelH - 26;
         boolean compact = this.panelH < 256;
@@ -305,6 +336,12 @@ public final class AriaSettingsScreen extends Screen {
                 applySilentModeButtonState(current);
             }
         }
+        if (this.companionsButton != null) {
+            boolean canSelect = readCanSelectCompanion();
+            if (!Objects.equals(canSelect, this.lastObservedCanSelect)) {
+                applyCompanionsButtonState(canSelect);
+            }
+        }
     }
 
     @Override
@@ -319,10 +356,19 @@ public final class AriaSettingsScreen extends Screen {
     @Override
     public void removed() {
         disposeAndClearInput();
-        if (!this.returningToParent && this.parentScreen instanceof AriaDialogueScreen parent) {
+        if (!this.returningToParent
+                && !this.openingChildScreen
+                && this.parentScreen instanceof AriaDialogueScreen parent) {
             parent.onSettingsAbandoned();
         }
         super.removed();
+    }
+
+    void onChildScreenAbandoned() {
+        this.openingChildScreen = false;
+        if (this.parentScreen instanceof AriaDialogueScreen parent) {
+            parent.onSettingsAbandoned();
+        }
     }
 
     @Override
@@ -387,7 +433,10 @@ public final class AriaSettingsScreen extends Screen {
         int badgePadX = 6;
         int badgeW = this.font.width(badgeText) + badgePadX * 2;
         int badgeH = 14;
-        int badgeX = innerX + innerW - badgeW;
+        int headerRight = (this.companionsButton != null && this.companionsButton.visible)
+                ? this.companionsButton.getX() - 4
+                : innerX + innerW;
+        int badgeX = headerRight - badgeW;
         int badgeY = panelY + 6;
 
         int badgeBg = viewState.hasStoredCredentialForCurrentEndpoint()
@@ -400,10 +449,13 @@ public final class AriaSettingsScreen extends Screen {
         guiGraphics.renderOutline(badgeX, badgeY, badgeW, badgeH, badgeFg);
         guiGraphics.drawString(this.font, badgeText, badgeX + badgePadX, badgeY + 3, badgeFg, false);
 
-        int maxTitleW = Math.max(36, badgeX - innerX - 8);
-        String fittedTitle = fitSingleLine(
-                Component.translatable("screen.aria.settings.title").getString(), maxTitleW);
-        guiGraphics.drawString(this.font, fittedTitle, innerX, panelY + 9, COLOR_TITLE, true);
+        int maxTitleW = Math.max(0, badgeX - innerX - 8);
+        String fittedTitle = maxTitleW > 0
+                ? fitSingleLine(Component.translatable("screen.aria.settings.title").getString(), maxTitleW)
+                : "";
+        if (!fittedTitle.isEmpty()) {
+            guiGraphics.drawString(this.font, fittedTitle, innerX, panelY + 9, COLOR_TITLE, true);
+        }
     }
 
     private String getHeaderStatusBadgeText() {
@@ -561,6 +613,23 @@ public final class AriaSettingsScreen extends Screen {
         }
         viewState.setApiKeyInput(value);
         refreshControlStates();
+    }
+
+    private void handleOpenCompanionSelect() {
+        if (this.minecraft == null || !readCanSelectCompanion()) {
+            return;
+        }
+        CompanionSelectScreen child = new CompanionSelectScreen(this);
+        this.openingChildScreen = true;
+        try {
+            this.minecraft.setScreen(child);
+        } finally {
+            if (this.minecraft.screen == this) {
+                this.openingChildScreen = false;
+            } else if (this.minecraft.screen != child) {
+                onChildScreenAbandoned();
+            }
+        }
     }
 
     private void handleCyclePreset() {
@@ -723,6 +792,7 @@ public final class AriaSettingsScreen extends Screen {
             this.externalKnowledgeButton.active = !testing && !viewState.isExternalKnowledgeOverridden();
         }
         applySilentModeButtonState(readSilentMode());
+        applyCompanionsButtonState(readCanSelectCompanion());
         if (this.testButton != null) {
             this.testButton.setMessage(getTestButtonLabel());
             this.testButton.active = !testing;
@@ -758,6 +828,26 @@ public final class AriaSettingsScreen extends Screen {
         return viewState.isMaskApiKey()
                 ? Component.translatable("screen.aria.settings.toggle_mask_show")
                 : Component.translatable("screen.aria.settings.toggle_mask_hide");
+    }
+
+    private boolean readCanSelectCompanion() {
+        try {
+            return this.canSelectCompanionSupplier.getAsBoolean();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private void applyCompanionsButtonState(boolean canSelect) {
+        this.lastObservedCanSelect = canSelect;
+        if (this.companionsButton != null) {
+            this.companionsButton.active = canSelect;
+            this.companionsButton.setTooltip(Tooltip.create(canSelect
+                    ? Component.translatableWithFallback(
+                            "screen.aria.settings.companions_tooltip", "查看并切换当前同行旅伴")
+                    : Component.translatableWithFallback(
+                            "screen.aria.settings.companions_tooltip_unavailable", "进入存档后可切换同行旅伴")));
+        }
     }
 
     private Boolean readSilentMode() {
@@ -821,7 +911,10 @@ public final class AriaSettingsScreen extends Screen {
             return text == null ? "" : text;
         }
         int ellipsisW = this.font.width("…");
-        int targetW = Math.max(8, maxWidth - ellipsisW);
+        if (maxWidth <= ellipsisW) {
+            return "";
+        }
+        int targetW = maxWidth - ellipsisW;
         return this.font.plainSubstrByWidth(text, targetW) + "…";
     }
 }

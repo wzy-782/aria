@@ -1599,6 +1599,7 @@ class W3UxDialogueBehaviorAndIsolationTest {
                 "AriaDialogueScreen",
                 "AriaSettingsScreen",
                 "CompanionEquipmentScreen",
+                "CompanionSelectScreen",
                 "CrosshairPinCapture",
                 "DialogueCameraController",
                 "CompanionClientSync");

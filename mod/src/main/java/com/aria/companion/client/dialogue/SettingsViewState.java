@@ -38,7 +38,7 @@ public final class SettingsViewState {
             "接口地址已变更：原地址绑定的 API Key 不会自动转发，请为新地址重新输入密钥。";
     public static final String CLEARED_NOTICE_ZH = "已清除本次会话 API Key 并重置默认配置。";
     public static final String AMBIENT_INFERENCE_DISCLOSURE_ZH =
-            "环境观察说明：按事件触发，并非定时轮询。仅在进入新群系或维度、踏入结构或看见刷怪笼、首次遇到陌生模组方块或生物、或真实战斗结束后触发；挂机站立、捡取物品和破坏原版方块均为 0 次调用。启用云端后，仅向所配置的云端模型发送简短事实摘要（不含坐标、背包或聊天），可能消耗 Token。常规冷却 100 秒（群系或天气提示后，高优先级的结构、刷怪笼或战后事件最快 25 秒可触发），默认上限每小时 18 次。可随时通过上方「免打扰」开关或 /aria mute 关闭，与「联网查阅官方文档」相互独立。";
+            "环境观察说明：按事件触发，并非定时轮询。仅在进入新群系或维度、踏入结构或看见刷怪笼、首次遇到陌生模组方块或生物、或真实战斗结束后触发；挂机站立、捡取物品和破坏原版方块均为 0 次调用。启用云端后，仅向所配置的云端模型发送简短事实摘要（不含坐标、背包或聊天），可能消耗 Token。常规冷却 100 秒（群系或维度提示后，高优先级的结构、刷怪笼或战后事件最快 25 秒可触发），默认上限每小时 18 次（硬上限 24 次）。可随时通过上方「免打扰」开关或 /aria mute 关闭，与「联网查阅官方文档」相互独立。";
     public static final String EXTERNAL_KNOWLEDGE_DISCLOSURE_ZH =
             "隐私说明：仅发送模组名、物品名与问题关键词至 Modrinth、GitHub、Minecraft Wiki 及模组官方文档站；绝不发送背包、坐标或账号信息。";
 
@@ -695,11 +695,25 @@ public final class SettingsViewState {
     public void dispose() {
         this.disposed = true;
         this.activeTestSeq++;
+        if (this.testing) {
+            this.statusMessage = "";
+        }
         this.testing = false;
         this.apiKeyInput = "";
         this.maskApiKey = true;
         this.clearKeyRequested = false;
         this.changeListener = null;
+    }
+
+    /**
+     * Re-activates a disposed view state when returning from a child screen.
+     * Keeps transient API key input empty and masked, preserves unsaved non-secret fields,
+     * and never triggers {@link CloudConfigPort#testConnectionAsync}.
+     */
+    public void reopen() {
+        this.disposed = false;
+        this.apiKeyInput = "";
+        this.maskApiKey = true;
     }
 
     @Override
