@@ -38,8 +38,7 @@ final class QuestionAnalyzer {
     private static final Pattern ZH_PHRASE_PATTERN = Pattern.compile(
             "(请问|帮我|告诉我|我目前|我现在|我手里|我背包里|背包里|我包里|包里|我身上|身上|"
                     + "手里|手上|手中|手头|主手|拿的是|拿的|拿着|拿了|这是|"
-                    + "这个物品|这件物品|那个物品|那件物品|这个东西|这东西|那个东西|这件装备|这套装备|"
-                    + "这件防具|这套防具|这件衣服|这套衣服|这把武器|这个工具|这把工具|这个道具|"
+                    + "这个东西|这东西|那个东西|"
                     + "武器装备|防具装备|玩意儿|玩意|物件|一件|一把|一套|这件|这把|这套|那件|那把|那套|这个|那个|它|"
                     + "(?<![\\p{IsHan}])(?:物品|装备|防具|武器|工具|道具|衣服)(?![\\p{IsHan}])|"
                     + "有什么用|用来干嘛|干嘛用|干什么用|用途|能做什么|可以做什么|能合成什么|怎么用|如何使用|"
@@ -168,7 +167,7 @@ final class QuestionAnalyzer {
                 lower,
                 "what am i holding", "in my hand", "in my main hand", "held item",
                 "我在拿什么", "我手里", "手上拿", "拿的是什么", "拿着什么", "主手是什么", "主手拿",
-                "拿的是啥", "拿着啥", "拿的啥", "手里拿", "在拿什么", "在拿啥", "拿什么", "拿啥",
+                "拿的是啥", "拿着啥", "拿的啥", "手里拿", "在拿什么", "在拿啥",
                 "手上是", "手里是", "主手是")) {
             return QuestionAnalysis.QueryKind.HELD_ITEM;
         }
@@ -177,7 +176,8 @@ final class QuestionAnalyzer {
         }
         boolean locationWord = !hasHandAnchor && containsAny(
                 lower,
-                "地方", "群系", "生物群系", "区域", "维度", "世界", "place", "biome", "area", "region", "dimension", "world");
+                "地方", "群系", "生物群系", "区域", "维度", "世界", "结构", "建筑", "村子", "村庄",
+                "place", "biome", "area", "region", "dimension", "world", "structure", "building");
         if (!locationWord && containsAny(
                 lower,
                 "what is this", "这是什么", "这个是什么", "这是啥", "这个是啥", "手里是什么", "手里是啥", "手上是啥")) {
@@ -186,12 +186,39 @@ final class QuestionAnalyzer {
         return QuestionAnalysis.QueryKind.GENERAL_MODPACK;
     }
 
+    static boolean isLocationPlaceQuestion(String lower) {
+        if (lower == null || lower.isBlank()) {
+            return false;
+        }
+        return containsAny(
+                lower,
+                "where am i", "where are we", "what place", "which place",
+                "what is this place", "what's this place", "what biome", "which biome",
+                "what structure", "what dimension", "what world",
+                "this place", "this area", "this region", "this biome",
+                "我们在哪", "我在哪", "现在在哪", "这是哪", "这里在哪",
+                "这是什么地方", "这是啥地方", "这个地方", "这地方", "那个地方", "那地方",
+                "我们在什么地方", "我在什么地方",
+                "这是什么群系", "这个群系", "什么群系", "这是什么生物群系", "这个生物群系",
+                "我们在什么群系", "我在什么群系",
+                "这是什么结构", "这个结构", "什么结构", "在什么结构", "哪个结构",
+                "这是什么建筑", "这个建筑", "什么建筑",
+                "这是什么维度", "这个维度", "什么维度", "在哪个维度",
+                "这是什么村子", "这个村子", "这是什么村庄", "这个村庄");
+    }
+
     private static String extractSubject(
             String clean,
             String lower,
             QuestionAnalysis.QueryKind kind,
             boolean hasHandAnchor,
             ModpackKnowledgePort knowledgePort) {
+        if (!hasHandAnchor
+                && kind == QuestionAnalysis.QueryKind.GENERAL_MODPACK
+                && isLocationPlaceQuestion(lower)) {
+            Matcher idMatcher = EXPLICIT_RESOURCE_PATTERN.matcher(lower);
+            return idMatcher.find() ? idMatcher.group(1) : "";
+        }
         if (hasHandAnchor) {
             String[] clauses = CLAUSE_SPLIT_PATTERN.split(clean);
             if (clauses.length >= 2) {
@@ -254,26 +281,24 @@ final class QuestionAnalyzer {
             return resolved;
         }
 
-        if (!hasHandAnchor && isProcessQueryKind(kind)) {
+        if (!hasHandAnchor && isTypedItemQueryKind(kind)) {
             return candidate;
         }
 
         if (knowledgePort != null) {
+            int probeMinScore = Math.max(850, minScore);
             List<String> probes = generateCandidateProbes(candidate);
             for (String probe : probes) {
                 ModpackKnowledgePort.ItemLookupResult hit = knowledgePort.inspectItem(probe, 1);
                 if (hit != null && !hit.items().isEmpty()) {
                     ItemIdentity top = hit.items().get(0);
-                    if (KnowledgeTextNormalizer.scoreItemMatch(probe, top) >= minScore) {
+                    if (KnowledgeTextNormalizer.scoreItemMatch(probe, top) >= probeMinScore) {
                         return top.itemId();
                     }
                 }
             }
         }
 
-        if (!hasHandAnchor && isTypedItemQueryKind(kind)) {
-            return candidate;
-        }
         return "";
     }
 

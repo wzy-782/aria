@@ -925,7 +925,7 @@ public final class ExplorationObservationRecorder {
         return "item_observed";
     }
 
-    private static String resolveLocalizedFallback(String prefix, String registryId) {
+    static String resolveLocalizedFallback(String prefix, String registryId) {
         if (registryId == null || registryId.isBlank()) {
             return "";
         }

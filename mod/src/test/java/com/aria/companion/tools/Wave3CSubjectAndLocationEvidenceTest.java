@@ -259,6 +259,137 @@ class Wave3CSubjectAndLocationEvidenceTest {
         }
     }
 
+    @Test
+    void locationQueriesCompoundItemNamesGenericQuestionsAndNearbyDangerNotice() {
+        LocalModpackKnowledgeService knowledge = buildKnowledge();
+        DefaultInformationVisibilityPolicy visibility = new DefaultInformationVisibilityPolicy();
+        DefaultTurnEvidenceProvider provider = new DefaultTurnEvidenceProvider(
+                knowledge,
+                new SaveScopedInventoryService(visibility),
+                visibility,
+                null,
+                new DefaultExternalKnowledgeLookupService(),
+                new SaveScopedExplorationService(() -> 50_000L, visibility));
+
+        PerceivedObjectSnapshot heldSwordSnap = itemSnapshot("minecraft:iron_sword", "铁剑");
+        PerceivedObjectSnapshot grassBlockSnap = blockSnapshot("minecraft:grass_block", "草方块");
+        TurnGameContextCapture swordAndGrassCtx = new TurnGameContextCapture(
+                MainHandCaptureResult.of(
+                        HeldItemSnapshot.of("minecraft:iron_sword", "铁剑", 1, 0, 250, List.of(), Map.of()),
+                        "minecraft:overworld",
+                        1_000L),
+                null,
+                List.of(),
+                List.of(),
+                EvidenceStatus.VERIFIED_CURRENT,
+                "block",
+                "minecraft:grass_block",
+                "草方块",
+                null,
+                null,
+                null,
+                null,
+                null,
+                1_000L,
+                "minecraft:overworld",
+                List.of(),
+                heldSwordSnap,
+                grassBlockSnap,
+                "minecraft:cherry_grove")
+                .withLocationContext("樱花树林", List.of("村庄"), "正午", "晴朗");
+
+        // 1. Place / biome queries resolve cleanly as location queries (never HELD_ITEM / ENTITY / SIGHT_ONLY block)
+        for (String locQuery : List.of("这个地方是什么", "what is this place", "这个生物群系是什么")) {
+            QuestionAnalysis qAnalysis = QuestionAnalyzer.analyze(locQuery, knowledge);
+            assertEquals(QuestionAnalysis.QueryKind.GENERAL_MODPACK, qAnalysis.kind(),
+                    () -> "Location query must not classify as HELD_ITEM: " + locQuery);
+            assertEquals("", qAnalysis.explicitSubjectQuery(),
+                    () -> "Location query must not extract bogus subject: " + locQuery);
+
+            TargetingAnalysis tAnalysis = ObjectTargetingResolver.analyze(locQuery, knowledge);
+            assertEquals(TargetingIntent.NON_TARGETING, tAnalysis.intent(),
+                    () -> "Location query must be NON_TARGETING: " + locQuery);
+            assertEquals(TargetingScope.NONE, tAnalysis.scope(),
+                    () -> "Location query must not trigger SIGHT_ONLY or HAND_ONLY: " + locQuery);
+            assertNotEquals(PerceivedObjectKind.ENTITY, tAnalysis.expectedKind(),
+                    () -> "Location/biome query must never falsely expect ENTITY: " + locQuery);
+
+            KnowledgeEvidenceBundle bundle = provider.resolveEvidence(SESSION, locQuery, swordAndGrassCtx);
+            assertEquals("GENERAL_MODPACK", bundle.queryKind(),
+                    () -> "Unexpected queryKind for location query: " + locQuery);
+            assertEquals("", bundle.resolvedSubjectId(),
+                    () -> "Location query must not resolve to held sword or grass block: " + locQuery);
+            assertTrue(bundle.recipes().isEmpty(), () -> "No recipes expected for: " + locQuery);
+            assertTrue(bundle.matchedItems().isEmpty(), () -> "No matchedItems expected for: " + locQuery);
+            assertTrue(bundle.perceivedObjects().isEmpty(), () -> "No sight block injection expected for: " + locQuery);
+            assertTrue(bundle.contextNotices().stream().anyMatch(n -> n.startsWith("当前所在：")),
+                    () -> "Expected current location notice for: " + locQuery + ", got " + bundle.contextNotices());
+        }
+
+        // 2. Compound Chinese nouns ("物品展示框", "工具台") stay intact even with "这个..." prefix
+        List<String[]> compoundCases = List.of(
+                new String[] {"物品展示框怎么合成", "物品展示框", "minecraft:item_frame"},
+                new String[] {"这个物品展示框怎么合成", "物品展示框", "minecraft:item_frame"},
+                new String[] {"我拿着铁剑，这个物品展示框怎么合成", "物品展示框", "minecraft:item_frame"},
+                new String[] {"这个工具台怎么合成", "工具台", "arcane:tool_bench"});
+        for (String[] testCase : compoundCases) {
+            String query = testCase[0];
+            String expectedSubject = testCase[1];
+            String expectedItemId = testCase[2];
+            QuestionAnalysis analysis = QuestionAnalyzer.analyze(query, knowledge);
+            assertEquals(expectedSubject, analysis.explicitSubjectQuery(),
+                    () -> "Compound noun chopped or misresolved for: " + query);
+            KnowledgeEvidenceBundle bundle = provider.resolveEvidence(SESSION, query, swordAndGrassCtx);
+            assertEquals(expectedItemId, bundle.resolvedSubjectId(),
+                    () -> "Expected resolvedSubjectId=" + expectedItemId + " for: " + query);
+            assertFalse(bundle.recipes().isEmpty(), () -> "Expected recipe for: " + query);
+            assertEquals(expectedItemId, bundle.recipes().get(0).outputs().get(0).itemId());
+        }
+
+        // 3. Bare "拿什么..." practical advice queries do NOT classify as HELD_ITEM / HAND_ONLY
+        for (String nonHeldQuery : List.of("拿什么喂牛", "打末影龙拿什么武器")) {
+            QuestionAnalysis qa = QuestionAnalyzer.analyze(nonHeldQuery, knowledge);
+            assertNotEquals(QuestionAnalysis.QueryKind.HELD_ITEM, qa.kind(),
+                    () -> "Practical advice query must not classify as HELD_ITEM: " + nonHeldQuery);
+            TargetingAnalysis ta = ObjectTargetingResolver.analyze(nonHeldQuery, knowledge);
+            assertNotEquals(TargetingScope.HAND_ONLY, ta.scope(),
+                    () -> "Practical advice query must not target HAND_ONLY: " + nonHeldQuery);
+            KnowledgeEvidenceBundle bundle = provider.resolveEvidence(SESSION, nonHeldQuery, swordAndGrassCtx);
+            assertNotEquals("HELD_ITEM", bundle.queryKind(),
+                    () -> "Bundle queryKind must not be HELD_ITEM: " + nonHeldQuery);
+            assertEquals("", bundle.resolvedSubjectId(),
+                    () -> "Bundle must not resolve to held iron_sword: " + nonHeldQuery);
+        }
+
+        // 4. "Stay here with me" must NOT fuzzy-match "Minecart with Chest"
+        QuestionAnalysis stayAnalysis = QuestionAnalyzer.analyze("Stay here with me", knowledge);
+        assertEquals("", stayAnalysis.explicitSubjectQuery());
+        KnowledgeEvidenceBundle stayBundle = provider.resolveEvidence(SESSION, "Stay here with me", swordAndGrassCtx);
+        assertEquals("", stayBundle.resolvedSubjectId());
+        assertTrue(stayBundle.matchedItems().isEmpty(), "Must not match Minecart with Chest: " + stayBundle.matchedItems());
+        assertTrue(stayBundle.recipes().isEmpty());
+
+        // 5. "How do I craft a mythical sword?" preserves "mythical sword" without falling back to registered swords
+        QuestionAnalysis mythicalAnalysis = QuestionAnalyzer.analyze("How do I craft a mythical sword?", knowledge);
+        assertEquals(QuestionAnalysis.QueryKind.CRAFTING_RECIPE, mythicalAnalysis.kind());
+        assertEquals("mythical sword", mythicalAnalysis.explicitSubjectQuery());
+        TargetingAnalysis mythicalTargeting =
+                ObjectTargetingResolver.analyze("How do I craft a mythical sword?", knowledge);
+        assertEquals("mythical sword", mythicalTargeting.explicitSubjectQuery());
+
+        // 6. "旁边的白色生物危险吗" while aiming at grass block includes nearby_entities_in_view guidance and zero "准星"/"前方"
+        TurnGameContextCapture grassAimOnly = bareContext(
+                "block", "minecraft:grass_block", List.of(), null, grassBlockSnap);
+        KnowledgeEvidenceBundle nearbyDanger =
+                provider.resolveEvidence(SESSION, "旁边的白色生物危险吗", grassAimOnly);
+        assertTrue(nearbyDanger.contextNotices().stream().anyMatch(n -> n.contains("nearby_entities_in_view")),
+                "Expected nearby_entities_in_view guidance notice, got " + nearbyDanger.contextNotices());
+        for (String notice : nearbyDanger.contextNotices()) {
+            assertFalse(notice.contains("准星"), "Notice must not contain 准星: " + notice);
+            assertFalse(notice.contains("前方"), "Notice must not contain 前方: " + notice);
+        }
+    }
+
     private LocalModpackKnowledgeService buildKnowledge() {
         List<ItemIdentity> items = List.of(
                 new ItemIdentity("minecraft:iron_sword", "minecraft", "iron_sword", "铁剑", "", List.of(), true),
@@ -269,7 +400,12 @@ class Wave3CSubjectAndLocationEvidenceTest {
                 new ItemIdentity("minecraft:stick", "minecraft", "stick", "木棍", "", List.of(), true),
                 new ItemIdentity("minecraft:string", "minecraft", "string", "线", "", List.of(), true),
                 new ItemIdentity("minecraft:gold_ingot", "minecraft", "gold_ingot", "金锭", "", List.of(), true),
-                new ItemIdentity("minecraft:furnace", "minecraft", "furnace", "熔炉", "", List.of(), true));
+                new ItemIdentity("minecraft:furnace", "minecraft", "furnace", "熔炉", "", List.of(), true),
+                new ItemIdentity("minecraft:item_frame", "minecraft", "item_frame", "物品展示框", "", List.of(), true),
+                new ItemIdentity("minecraft:leather", "minecraft", "leather", "皮革", "", List.of(), true),
+                new ItemIdentity("arcane:tool_bench", "arcane", "tool_bench", "工具台", "", List.of(), true),
+                new ItemIdentity("minecraft:chest_minecart", "minecraft", "chest_minecart", "Minecart with Chest", "", List.of(), true),
+                new ItemIdentity("minecraft:grass_block", "minecraft", "grass_block", "草方块", "", List.of(), true));
 
         List<RecipeRecord> recipes = List.of(
                 shapedRecipe(
@@ -292,7 +428,21 @@ class Wave3CSubjectAndLocationEvidenceTest {
                         "星织法袍",
                         List.of(
                                 itemSlot(0, "minecraft:string", "线", 4),
-                                itemSlot(1, "minecraft:gold_ingot", "金锭", 2))));
+                                itemSlot(1, "minecraft:gold_ingot", "金锭", 2))),
+                shapedRecipe(
+                        "minecraft:item_frame",
+                        "minecraft:item_frame",
+                        "物品展示框",
+                        List.of(
+                                itemSlot(0, "minecraft:stick", "木棍", 8),
+                                itemSlot(1, "minecraft:leather", "皮革", 1))),
+                shapedRecipe(
+                        "arcane:tool_bench",
+                        "arcane:tool_bench",
+                        "工具台",
+                        List.of(
+                                itemSlot(0, "minecraft:iron_ingot", "铁锭", 4),
+                                itemSlot(1, "minecraft:stick", "木棍", 4))));
 
         RuntimeKnowledgeCapture capture = new RuntimeKnowledgeCapture(
                 1L, 1_000_000L, items, Map.of(), recipes, List.of(), true, List.of(), List.of());

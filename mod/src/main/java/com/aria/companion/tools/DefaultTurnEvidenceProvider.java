@@ -90,7 +90,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
     private static final Pattern SIGHT_NON_SIGHT_GENERAL_CUE_PATTERN = Pattern.compile(
             "\\bis\\s+it\\s+safe\\s+to\\b"
                     + "|\\b(?:this|that|the)\\s+(?:mod|modpack|pack|place|area|region|biome|dimension|world|server|game|nether|end|overworld)\\b"
-                    + "|(?:这个|那个|这|那)(?:模组|整合包|地方|区域|附近|群系|维度|世界|游戏)"
+                    + "|(?:这个|那个|这|那)(?:模组|整合包|地方|区域|附近|(?:生物)?群系|结构|建筑|村子|村庄|维度|世界|游戏)"
                     + "|哪个.*更"
                     + "|有什么.*(?:生物|怪物)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
@@ -1531,14 +1531,14 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             acc.unknownReasons.add(primary);
             acc.forceUnknown("crosshair_target", primary);
             if ("chunk_unloaded".equals(primary)) {
-                acc.contextNotices.add("准星或目标方向命中了未加载区块，无法识别目标或判断危险性（UNKNOWN）。");
+                acc.contextNotices.add("当前视线或目标方向命中了未加载区块，无法识别目标或判断危险性（UNKNOWN）。");
             } else if (isNearbyEntityQuestion(playerMessage, targetingAnalysis)) {
                 acc.contextNotices.add(truncateNotice(
                         "未锁定单个目标；请结合 nearby_entities_in_view 中的附近可见生物回答，若无法区分或不在视野内再自然询问或请对方走近。"));
             } else {
                 acc.contextNotices.add(truncateNotice(
-                        "当前没有固定锁定目标，准星近距射线也未直接命中单一目标（UNKNOWN）；"
-                                + "若下方或请求中附带 nearby_entities_in_view，仅代表前方未锁定的候选实体，不能直接作为已确认的准星目标。"));
+                        "当前没有固定锁定目标，当前视线近距射线也未直接命中单一目标（UNKNOWN）；"
+                                + "若下方或请求中附带 nearby_entities_in_view，仅代表周围未锁定的候选实体，不能直接作为已确认的目标。"));
             }
             return;
         }
@@ -1555,7 +1555,12 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             acc.hasUnknownSignal = true;
             acc.hasIncompleteSignal = true;
             String label = enriched.displayName().isEmpty() ? enriched.registryId() : enriched.displayName();
-            acc.contextNotices.add(truncateNotice("当前锁定或对准的是「" + label + "」，并不是生物或实体。"));
+            if (isNearbyEntityQuestion(playerMessage, targetingAnalysis)) {
+                acc.contextNotices.add(truncateNotice(
+                        "当前视线对准的是「" + label + "」，并不是生物或实体；请结合 nearby_entities_in_view 中的周围可见生物回答。"));
+            } else {
+                acc.contextNotices.add(truncateNotice("当前锁定或对准的是「" + label + "」，并不是生物或实体。"));
+            }
             return;
         }
         if (expected == PerceivedObjectKind.BLOCK && enriched.objectKind() != PerceivedObjectKind.BLOCK) {
@@ -2205,14 +2210,8 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             return false;
         }
         String lower = playerMessage.toLowerCase(Locale.ROOT);
-        return containsAny(
-                lower,
-                "我们在哪", "我在哪", "现在在哪", "这是哪", "这里在哪",
-                "这是什么地方", "这是啥地方", "我们在什么地方", "我在什么地方",
-                "我们在什么群系", "我在什么群系", "这是什么群系", "这是什么生物群系",
-                "在什么结构", "哪个结构", "什么建筑", "在结构里", "在遗迹里",
-                "where am i", "where are we", "what biome", "which biome",
-                "what place is this", "what structure");
+        return QuestionAnalyzer.isLocationPlaceQuestion(lower)
+                || containsAny(lower, "在结构里", "在遗迹里");
     }
 
     private static boolean isLocationOrNearbyQuestion(String playerMessage) {
@@ -2225,22 +2224,14 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         }
         return containsAny(
                 lower,
-                "这个地方", "这地方", "那个地方", "那地方", "这儿", "那儿", "这里", "那里",
+                "这儿", "那儿", "这里", "那里",
                 "什么天气", "现在几点", "几点了", "天黑", "天亮",
-                "this place", "this area", "this region", "this biome", "around here");
+                "around here");
     }
 
     private static boolean isNearbyEntityQuestion(
             String playerMessage, ObjectTargetingResolver.TargetingAnalysis targetingAnalysis) {
-        if (playerMessage == null || playerMessage.isBlank()) {
-            return false;
-        }
-        if (targetingAnalysis != null && targetingAnalysis.expectedKind() == PerceivedObjectKind.BLOCK) {
-            return false;
-        }
-        String lower = playerMessage.toLowerCase(Locale.ROOT);
-        return ObjectTargetingResolver.hasNearbyLocationCue(lower)
-                && !containsAny(lower, "crosshair", "aiming at", "aim at", "准星", "瞄准", "对准");
+        return ObjectTargetingResolver.isNearbyEntityTargetingCue(playerMessage, targetingAnalysis);
     }
 
     private static boolean containsAny(String haystack, String... needles) {

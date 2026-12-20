@@ -593,7 +593,7 @@ class Wave3BPinnedEvidenceTest {
                     () -> "Negative control must not inject sight perceivedObjects: " + question);
             assertTrue(bundle.contextNotices().stream()
                     .noneMatch(n -> n.contains("nearby_entities_in_view")
-                            || n.contains("准星近距射线")
+                            || n.contains("当前视线近距射线")
                             || n.contains("无法识别目标或判断危险性")),
                     () -> "Negative control emitted unexpected sight notice for " + question + ": "
                             + bundle.contextNotices());

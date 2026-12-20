@@ -693,14 +693,11 @@ public final class SnapshotCapture {
         int colon = biomeId.indexOf(':');
         String ns = colon > 0 ? biomeId.substring(0, colon) : "minecraft";
         String path = colon > 0 ? biomeId.substring(colon + 1) : biomeId;
-        int slash = path.lastIndexOf('/');
-        String leaf = slash >= 0 ? path.substring(slash + 1) : path;
-        String fallback = sanitizeUntrustedInline(leaf.replace('_', ' '), 96);
         String key = "biome." + ns + "." + path.replace('/', '.');
         try {
             Language lang = Language.getInstance();
             if (lang != null && lang.has(key)) {
-                String localized = sanitizeUntrustedInline(lang.getOrDefault(key, fallback), 96);
+                String localized = sanitizeUntrustedInline(lang.getOrDefault(key, ""), 96);
                 if (!localized.isEmpty()) {
                     return localized;
                 }
@@ -708,16 +705,8 @@ public final class SnapshotCapture {
         } catch (Throwable ignored) {
             // Fall through safely when Language is unavailable in isolated tests.
         }
-        try {
-            String resolved = Component.translatableWithFallback(key, fallback).getString();
-            String clean = sanitizeUntrustedInline(resolved, 96);
-            if (!clean.isEmpty()) {
-                return clean;
-            }
-        } catch (Throwable ignored) {
-            // Fall through safely.
-        }
-        return fallback;
+        return sanitizeUntrustedInline(
+                ExplorationObservationRecorder.resolveLocalizedFallback("biome", biomeId), 96);
     }
 
     private static List<String> resolveCurrentStructureNames(ServerLevel level, BlockPos playerPos) {

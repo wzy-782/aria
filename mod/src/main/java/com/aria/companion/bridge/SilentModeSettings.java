@@ -96,7 +96,7 @@ public final class SilentModeSettings {
     }
 
     /**
-     * Lazily resolves the configured file path without performing file I/O.
+     * Lazily resolves the configured file path without performing file I/O, or {@code null} if unavailable.
      */
     public Path resolvedConfigPath() {
         return resolveConfigPathQuietly();
@@ -115,9 +115,9 @@ public final class SilentModeSettings {
         try {
             return configFileSupplier.get();
         } catch (Throwable ex) {
-            LOGGER.warn("Failed to resolve silent mode settings path ({}); using fallback.",
+            LOGGER.warn("Failed to resolve silent mode settings path ({}); skipping persistence.",
                     ex.getClass().getSimpleName());
-            return Path.of("config", CONFIG_FILE_NAME);
+            return null;
         }
     }
 
@@ -128,9 +128,9 @@ public final class SilentModeSettings {
                 return configDir.resolve(CONFIG_FILE_NAME);
             }
         } catch (Throwable ignored) {
-            // Outside FML runtime (e.g., plain JUnit tests), fall back to local config directory.
+            // Outside FML runtime (e.g., plain JUnit tests), skip filesystem persistence.
         }
-        return Path.of("config", CONFIG_FILE_NAME);
+        return null;
     }
 
     private static boolean readPreferenceQuietly(Path file) {

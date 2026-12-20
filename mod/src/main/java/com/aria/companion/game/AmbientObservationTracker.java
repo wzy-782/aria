@@ -64,6 +64,7 @@ public final class AmbientObservationTracker {
     public static final double MAX_SPAWNER_AMBIENT_DISTANCE_BLOCKS = 12.0D;
     public static final double MAX_SPAWNER_AMBIENT_DISTANCE_SQR =
             MAX_SPAWNER_AMBIENT_DISTANCE_BLOCKS * MAX_SPAWNER_AMBIENT_DISTANCE_BLOCKS;
+    public static final int MAX_SPAWNER_LOS_CHECKS = 16;
     public static final String CATEGORY_STRUCTURE_OR_LANDMARK = "structure_or_landmark";
 
     private record SpawnerCandidate(
@@ -599,6 +600,14 @@ public final class AmbientObservationTracker {
         if (dim.isEmpty()) {
             return Optional.empty();
         }
+        long nowMs = safeNowMs();
+        PlayerAmbientState state = stateFor(player.getUUID(), nowMs);
+        synchronized (state) {
+            state.lastAccessedAtMs = nowMs;
+            if (isEmitRateLimitedLocked(state, nowMs)) {
+                return Optional.empty();
+            }
+        }
 
         int pcx = playerPos.getX() >> 4;
         int pcz = playerPos.getZ() >> 4;
@@ -647,10 +656,12 @@ public final class AmbientObservationTracker {
 
         GenericObjectPerceptionCapture.OwnershipLookup effectiveLookup =
                 resolveEffectiveLookup(ownershipLookup, knowledgePort);
-        long nowMs = safeNowMs();
-        PlayerAmbientState state = stateFor(player.getUUID(), nowMs);
 
+        int checked = 0;
         for (SpawnerCandidate cand : candidates) {
+            if (checked >= MAX_SPAWNER_LOS_CHECKS) {
+                break;
+            }
             String blockId = resolveBlockRegistryId(cand.state());
             if (blockId.isEmpty()) {
                 continue;
@@ -662,6 +673,7 @@ public final class AmbientObservationTracker {
                     continue;
                 }
             }
+            checked++;
             if (!hasBlockCenterLineOfSight(
                     serverLevel, player, eyePos, cand.pos(), cand.tx(), cand.ty(), cand.tz())) {
                 continue;
@@ -1176,15 +1188,19 @@ public final class AmbientObservationTracker {
         return Optional.of(toTracked(req, player.getUUID(), slot));
     }
 
-    private AcquiredEmitSlot tryAcquireEmitSlot(
-            PlayerAmbientState state, String dedupKey, boolean sessionScopedOnce, long nowMs) {
+    private boolean isEmitRateLimitedLocked(PlayerAmbientState state, long nowMs) {
         if (state.lastEmitAtMs != Long.MIN_VALUE
                 && minEmitIntervalMs > 0L
                 && (nowMs - state.lastEmitAtMs) < minEmitIntervalMs) {
-            return null;
+            return true;
         }
         pruneHourlyTimestamps(state, nowMs);
-        if (state.hourlyEmitTimestamps.size() >= maxEventsPerHour) {
+        return state.hourlyEmitTimestamps.size() >= maxEventsPerHour;
+    }
+
+    private AcquiredEmitSlot tryAcquireEmitSlot(
+            PlayerAmbientState state, String dedupKey, boolean sessionScopedOnce, long nowMs) {
+        if (isEmitRateLimitedLocked(state, nowMs)) {
             return null;
         }
         Long previousTimestamp = null;

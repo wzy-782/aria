@@ -1566,13 +1566,15 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 candidate.getX() + 0.5D,
                 candidate.getY() + SUMMON_TARGET_EYE_OFFSET_Y,
                 candidate.getZ() + 0.5D);
-        HitResult hit = level.clip(new ClipContext(
+        boolean[] hitUnloaded = new boolean[1];
+        HitResult hit = GenericObjectPerceptionCapture.clipLoadedBlocksOnly(
+                level,
+                player,
                 playerEye,
                 targetEye,
                 ClipContext.Block.COLLIDER,
-                ClipContext.Fluid.NONE,
-                player));
-        return hit == null || hit.getType() == HitResult.Type.MISS;
+                hitUnloaded);
+        return !hitUnloaded[0] && hit != null && hit.getType() == HitResult.Type.MISS;
     }
 
     private static boolean isFiniteVec3(Vec3 vec) {
@@ -1640,9 +1642,9 @@ public final class AriaCompanionEntity extends PathfinderMob {
 
     /**
      * Builds deterministic horizontal candidate offsets within Chebyshev radius 3 (excluding {0, 0})
-     * for explicit summon/recall: prefers front-flank ({@code cosAngle} in {@code [0.35, 0.88]})
-     * near 2.5 blocks, then direct front ({@code > 0.88}), then side ({@code [-0.25, 0.35)}),
-     * then rear ({@code < -0.25}).
+     * for explicit summon/recall: prefers front-flank ({@code cosAngle} in {@code [0.60, 0.90]})
+     * near 2.5 blocks (closer to front first on ties), then direct front ({@code > 0.90}),
+     * then side ({@code [-0.25, 0.60)}), then rear ({@code < -0.25}).
      */
     static List<int[]> buildExplicitSummonOffsets(double lookX, double lookZ) {
         double[] dir = normalizeHorizontalLook(lookX, lookZ);
@@ -1661,10 +1663,10 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 double cosAngle = (dx * fx + dz * fz) / dist;
                 int tier;
                 double secondaryAngleMetric;
-                if (cosAngle >= 0.35D && cosAngle <= 0.88D) {
+                if (cosAngle >= 0.60D && cosAngle <= 0.90D) {
                     tier = 0;
-                    secondaryAngleMetric = cosAngle;
-                } else if (cosAngle > 0.88D) {
+                    secondaryAngleMetric = -cosAngle;
+                } else if (cosAngle > 0.90D) {
                     tier = 1;
                     secondaryAngleMetric = cosAngle;
                 } else if (cosAngle >= -0.25D) {

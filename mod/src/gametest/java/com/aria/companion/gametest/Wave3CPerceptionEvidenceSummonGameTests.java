@@ -9,6 +9,7 @@ import com.aria.companion.game.AriaCompanionMode;
 import com.aria.companion.game.AriaEntities;
 import com.aria.companion.game.AriaExplorationSavedData;
 import com.aria.companion.game.AriaWorldData;
+import com.aria.companion.game.CompanionPresencePolicy;
 import com.aria.companion.game.ExplorationObservationRecorder;
 import com.aria.companion.game.GameEventCapture;
 import com.aria.companion.game.GenericObjectPerceptionCapture;
@@ -30,6 +31,7 @@ import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.tools.LocalModpackKnowledgeService;
 import com.mojang.authlib.GameProfile;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -44,6 +46,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
@@ -55,6 +58,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
@@ -103,6 +107,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class Wave3CPerceptionEvidenceSummonGameTests {
     private static final int BLOCK_FLAGS = 2 | 16;
+    private static final int CHUNK_PROMOTION_RING_RADIUS = 2;
+    private static final int FORCED_TICKET_RADIUS = 3;
+    private static final long CHUNK_ENTITY_TICKING_WAIT_MS = 15_000L;
 
     private Wave3CPerceptionEvidenceSummonGameTests() {}
 
@@ -282,6 +289,7 @@ public final class Wave3CPerceptionEvidenceSummonGameTests {
 
         List<BlockPos> touchedBlocks = new ArrayList<>();
         List<Entity> spawned = new ArrayList<>();
+        List<ChunkPos> forcedChunks = new ArrayList<>();
         Map<LevelChunk, Map<Structure, StructureStart>> savedStarts = new LinkedHashMap<>();
         Map<LevelChunk, Map<Structure, LongSet>> savedRefs = new LinkedHashMap<>();
         AriaBridgeService bridge = null;
@@ -290,6 +298,17 @@ public final class Wave3CPerceptionEvidenceSummonGameTests {
         AriaCompanionEntity companion2 = null;
 
         try {
+            for (BlockPos forceTarget : List.of(pos0, pos1, pos2)) {
+                forceAndLoadChunkRing(level, new ChunkPos(forceTarget), forcedChunks);
+            }
+            awaitPositionsEntityTicking(
+                    server, level, List.of(pos0, pos1, pos2), CHUNK_ENTITY_TICKING_WAIT_MS);
+            helper.assertTrue(
+                    level.isPositionEntityTicking(pos0)
+                            && level.isPositionEntityTicking(pos1)
+                            && level.isPositionEntityTicking(pos2),
+                    "Expected pos0, pos1, and pos2 to reach entity-ticking status before structure checks");
+
             Registry<Structure> structureRegistry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
             List<Holder.Reference<Structure>> holders = structureRegistry.holders().limit(3).toList();
             helper.assertTrue(holders.size() >= 3, "Expected >= 3 registered structures, found " + holders.size());
@@ -374,12 +393,30 @@ public final class Wave3CPerceptionEvidenceSummonGameTests {
             worldData.setCompanionUuid(player2.getUUID(), companion2.getUUID());
             spawned.add(companion2);
             positionPlayer(player2, pos1.getX() + 0.5D, pos1.getY(), pos1.getZ() + 0.5D, 0.0F, 0.0F);
+            awaitPositionsEntityTicking(
+                    server, level, List.of(pos0, pos1, pos2), CHUNK_ENTITY_TICKING_WAIT_MS);
+            helper.assertTrue(
+                    level.isPositionEntityTicking(pos0)
+                            && level.isPositionEntityTicking(pos1)
+                            && level.isPositionEntityTicking(pos2),
+                    "Expected pos0, pos1, and pos2 to be entity-ticking before ambient dispatch");
+            helper.assertTrue(
+                    CompanionPresencePolicy.evaluateWithCompanion(player2, server).result().present(),
+                    "Expected player2 companion2 to be PRESENT before dispatching ambient checks");
+            helper.assertTrue(
+                    scriptedAmbientRuntime.queuedAmbientResults.size() == 3,
+                    "Expected 3 queued ambient results before try1");
 
             // Attempt 1 -> skipped_rate_limited -> rolled back
             Optional<AmbientObservationTracker.TrackedAmbientRequest> try1 =
                     gameTracker.observeStructureEntryTracked(player2, activeSession2, companion2);
             helper.assertTrue(try1.isPresent(), "Expected attempt 1 before skipped_rate_limited");
             submitMethod.invoke(gameEvents, try1);
+            awaitCondition(server, level, () -> scriptedAmbientRuntime.queuedAmbientResults.size() <= 2, 5_000L);
+            helper.assertTrue(
+                    scriptedAmbientRuntime.queuedAmbientResults.size() == 2,
+                    "try1 must consume 1 queued ambient result (expected 2 remaining, got "
+                            + scriptedAmbientRuntime.queuedAmbientResults.size() + ")");
 
             // Attempt 2 -> skipped_unconfigured -> rolled back (reset only 5s interval gate to test seenOnceKeys rollback)
             resetAmbientEmitInterval(gameTracker, player2.getUUID());
@@ -388,6 +425,11 @@ public final class Wave3CPerceptionEvidenceSummonGameTests {
             helper.assertTrue(try2.isPresent(),
                     "skipped_rate_limited rollback must allow immediate retry emit");
             submitMethod.invoke(gameEvents, try2);
+            awaitCondition(server, level, () -> scriptedAmbientRuntime.queuedAmbientResults.size() <= 1, 5_000L);
+            helper.assertTrue(
+                    scriptedAmbientRuntime.queuedAmbientResults.size() == 1,
+                    "try2 must consume 1 queued ambient result (expected 1 remaining, got "
+                            + scriptedAmbientRuntime.queuedAmbientResults.size() + ")");
 
             // Attempt 3 -> ok -> consumed & deduped afterward
             resetAmbientEmitInterval(gameTracker, player2.getUUID());
@@ -396,6 +438,11 @@ public final class Wave3CPerceptionEvidenceSummonGameTests {
             helper.assertTrue(try3.isPresent(),
                     "skipped_unconfigured rollback must allow retry emit");
             submitMethod.invoke(gameEvents, try3);
+            awaitCondition(server, level, () -> scriptedAmbientRuntime.queuedAmbientResults.isEmpty(), 5_000L);
+            helper.assertTrue(
+                    scriptedAmbientRuntime.queuedAmbientResults.isEmpty(),
+                    "try3 must consume final queued ambient result (expected 0 remaining, got "
+                            + scriptedAmbientRuntime.queuedAmbientResults.size() + ")");
             resetAmbientEmitInterval(gameTracker, player2.getUUID());
             helper.assertTrue(
                     gameTracker.observeStructureEntryTracked(player2, activeSession2, companion2).isEmpty(),
@@ -428,21 +475,25 @@ public final class Wave3CPerceptionEvidenceSummonGameTests {
             helper.fail("wave3c_02 failed: " + e.getMessage());
             return;
         } finally {
-            if (localBus2 != null) {
-                localBus2.post(new ServerStoppingEvent(server));
+            try {
+                if (localBus2 != null) {
+                    localBus2.post(new ServerStoppingEvent(server));
+                }
+                if (bridge != null) {
+                    bridge.shutdown();
+                }
+                for (Map.Entry<LevelChunk, Map<Structure, StructureStart>> e : savedStarts.entrySet()) {
+                    e.getKey().setAllStarts(e.getValue());
+                }
+                for (Map.Entry<LevelChunk, Map<Structure, LongSet>> e : savedRefs.entrySet()) {
+                    e.getKey().setAllReferences(e.getValue());
+                }
+                cleanupPlayerAndBlocks(
+                        level, server, player2, companion2, activeSession2, new ArrayList<>(), new ArrayList<>());
+                cleanupPlayerAndBlocks(level, server, player, companion, session, spawned, touchedBlocks);
+            } finally {
+                releaseForcedChunks(level, forcedChunks);
             }
-            if (bridge != null) {
-                bridge.shutdown();
-            }
-            for (Map.Entry<LevelChunk, Map<Structure, StructureStart>> e : savedStarts.entrySet()) {
-                e.getKey().setAllStarts(e.getValue());
-            }
-            for (Map.Entry<LevelChunk, Map<Structure, LongSet>> e : savedRefs.entrySet()) {
-                e.getKey().setAllReferences(e.getValue());
-            }
-            cleanupPlayerAndBlocks(
-                    level, server, player2, companion2, activeSession2, new ArrayList<>(), new ArrayList<>());
-            cleanupPlayerAndBlocks(level, server, player, companion, session, spawned, touchedBlocks);
         }
         helper.succeed();
     }
@@ -493,8 +544,9 @@ public final class Wave3CPerceptionEvidenceSummonGameTests {
                     }
                 }
             }
-            // Also place a visible spawner beyond 12.0D (14.0 blocks away) -> MUST NOT emit.
-            BlockPos tooFarSpawner = base.offset(14, 1, 0);
+            // Also place a visible unobstructed spawner beyond 12.0D (14.0 blocks West) -> MUST NOT emit.
+            BlockPos tooFarSpawner = base.offset(-14, 1, 0);
+            level.getChunk(tooFarSpawner);
             rememberBlock(level, tooFarSpawner, Blocks.SPAWNER.defaultBlockState(), touchedBlocks);
 
             helper.assertTrue(
@@ -576,16 +628,20 @@ public final class Wave3CPerceptionEvidenceSummonGameTests {
             // Facing East (+X).
             positionPlayer(player, base.getX() + 0.5D, base.getY(), base.getZ() + 0.5D, -90.0F, 0.0F);
 
-            // 1. Block +Z front-flank spots behind a 3-high stone wall -> must pick LOS-clear -Z front-flank.
+            // 1. Leave +Z tier-0 spots (2,1) & (2,2) open walkable floor, and place stone wall strictly between
+            //    player and candidates at (1,0..2,1..2) -> must skip LOS-blocked +Z and pick -Z front-flank.
             List<BlockPos> wallA = List.of(
                     base.offset(1, 0, 1),
-                    base.offset(1, 0, 2),
-                    base.offset(2, 0, 1));
+                    base.offset(1, 0, 2));
             for (BlockPos pillar : wallA) {
                 for (int dy = 0; dy <= 2; dy++) {
                     rememberBlock(level, pillar.above(dy), Blocks.STONE.defaultBlockState(), touchedBlocks);
                 }
             }
+            helper.assertTrue(
+                    AriaCompanionEntity.isSafeStandPos(level, base.offset(2, 0, 1))
+                            && AriaCompanionEntity.isSafeStandPos(level, base.offset(2, 0, 2)),
+                    "+Z candidate cells (2,1) and (2,2) must stay open walkable floor behind wallA");
             Vec3 chosenNorthFlank = AriaCompanionEntity.findSafeSummonPositionNear(level, player).orElse(null);
             helper.assertTrue(chosenNorthFlank != null,
                     "Expected LOS-clear safe summon position when +Z front-flank is walled off");
@@ -595,26 +651,53 @@ public final class Wave3CPerceptionEvidenceSummonGameTests {
                     "Expected -Z front-flank spot when +Z is occluded, got " + chosenBlockNorth
                             + " vs base " + base);
 
-            // Flip walls: clear +Z wall and block -Z front-flank spots -> must now pick LOS-clear +Z front-flank!
+            // Flip walls: clear +Z wall, leave -Z tier-0 spots (2,-1) & (2,-2) open walkable floor,
+            // and place stone wall strictly between player and candidates at (1,0..2,-1..-2) ->
+            // must reject LOS-blocked #1 spot (2,-1) and pick LOS-clear +Z front-flank (2,1)!
             restoreBlocks(level, touchedBlocks);
             buildStoneFloor(level, base.below(), 10, touchedBlocks);
             List<BlockPos> wallB = List.of(
                     base.offset(1, 0, -1),
-                    base.offset(1, 0, -2),
-                    base.offset(2, 0, -1));
+                    base.offset(1, 0, -2));
             for (BlockPos pillar : wallB) {
                 for (int dy = 0; dy <= 2; dy++) {
                     rememberBlock(level, pillar.above(dy), Blocks.STONE.defaultBlockState(), touchedBlocks);
                 }
             }
+            helper.assertTrue(
+                    AriaCompanionEntity.isSafeStandPos(level, base.offset(2, 0, -1))
+                            && AriaCompanionEntity.isSafeStandPos(level, base.offset(2, 0, -2)),
+                    "-Z candidate cells (2,-1) and (2,-2) must stay open walkable floor behind wallB");
             Vec3 chosenSouthFlank = AriaCompanionEntity.findSafeSummonPositionNear(level, player).orElse(null);
             helper.assertTrue(chosenSouthFlank != null,
                     "Expected LOS-clear safe summon position when -Z front-flank is walled off");
             BlockPos chosenBlockSouth = BlockPos.containing(chosenSouthFlank);
             helper.assertTrue(
-                    chosenBlockSouth.getX() > base.getX() && chosenBlockSouth.getZ() > base.getZ(),
-                    "Expected +Z front-flank spot when -Z is occluded, got " + chosenBlockSouth
+                    chosenBlockSouth.equals(base.offset(2, 0, 1)),
+                    "Expected +Z front-flank spot (2,1) when -Z is occluded, got " + chosenBlockSouth
                             + " vs base " + base);
+
+            // Verify no-LOS fallback still finds a safe stand pos when ALL safe spots around the player
+            // are walled off from player's eye by a surrounding 1-block-radius ring.
+            restoreBlocks(level, touchedBlocks);
+            buildStoneFloor(level, base.below(), 10, touchedBlocks);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    for (int dy = 0; dy <= 2; dy++) {
+                        rememberBlock(level, base.offset(dx, dy, dz), Blocks.STONE.defaultBlockState(), touchedBlocks);
+                    }
+                }
+            }
+            Vec3 fallbackNoLos = AriaCompanionEntity.findSafeSummonPositionNear(level, player).orElse(null);
+            helper.assertTrue(fallbackNoLos != null,
+                    "Expected no-LOS fallback to find a safe summon position when all spots are walled off");
+            BlockPos fallbackBlock = BlockPos.containing(fallbackNoLos);
+            helper.assertTrue(
+                    AriaCompanionEntity.isSafeStandPos(level, fallbackBlock),
+                    "No-LOS fallback position must satisfy isSafeStandPos: " + fallbackBlock);
 
             // Restore floor cleanly before mounting + recall test.
             restoreBlocks(level, touchedBlocks);
@@ -748,7 +831,11 @@ public final class Wave3CPerceptionEvidenceSummonGameTests {
         ChunkPos cp = new ChunkPos(pos);
         LevelChunk chunk = level.getChunk(cp.x, cp.z);
         savedStarts.computeIfAbsent(chunk, c -> new LinkedHashMap<>(c.getAllStarts()));
-        savedRefs.computeIfAbsent(chunk, c -> new LinkedHashMap<>(c.getAllReferences()));
+        savedRefs.computeIfAbsent(chunk, c -> {
+            Map<Structure, LongSet> copy = new LinkedHashMap<>();
+            c.getAllReferences().forEach((k, v) -> copy.put(k, new LongOpenHashSet(v)));
+            return copy;
+        });
 
         BoundingBox box = new BoundingBox(
                 pos.getX() - 4, pos.getY() - 2, pos.getZ() - 4,
@@ -771,6 +858,71 @@ public final class Wave3CPerceptionEvidenceSummonGameTests {
         StructureStart start = new StructureStart(structure, cp, 0, new PiecesContainer(List.of(piece)));
         chunk.setStartForStructure(structure, start);
         chunk.addReferenceForStructure(structure, cp.toLong());
+    }
+
+    private static void forceAndLoadChunkRing(
+            ServerLevel targetLevel, ChunkPos center, List<ChunkPos> trackedForcedChunks) {
+        List<ChunkPos> newlyForced = new ArrayList<>(25);
+        for (int dx = -CHUNK_PROMOTION_RING_RADIUS; dx <= CHUNK_PROMOTION_RING_RADIUS; dx++) {
+            for (int dz = -CHUNK_PROMOTION_RING_RADIUS; dz <= CHUNK_PROMOTION_RING_RADIUS; dz++) {
+                ChunkPos cp = new ChunkPos(center.x + dx, center.z + dz);
+                if (!trackedForcedChunks.contains(cp)) {
+                    targetLevel.getChunkSource().addRegionTicket(
+                            TicketType.FORCED, cp, FORCED_TICKET_RADIUS, cp, true);
+                    trackedForcedChunks.add(cp);
+                    newlyForced.add(cp);
+                }
+            }
+        }
+        for (ChunkPos cp : newlyForced) {
+            targetLevel.getChunk(cp.x, cp.z);
+        }
+    }
+
+    private static void releaseForcedChunks(ServerLevel targetLevel, List<ChunkPos> trackedForcedChunks) {
+        for (ChunkPos cp : trackedForcedChunks) {
+            try {
+                targetLevel.getChunkSource().removeRegionTicket(
+                        TicketType.FORCED, cp, FORCED_TICKET_RADIUS, cp, true);
+            } catch (Throwable ignored) {
+                // Best-effort cleanup.
+            }
+        }
+        trackedForcedChunks.clear();
+    }
+
+    private static void awaitPositionsEntityTicking(
+            MinecraftServer server,
+            ServerLevel level,
+            List<BlockPos> positions,
+            long maxWaitMs) {
+        awaitCondition(server, level, () -> {
+            for (BlockPos pos : positions) {
+                if (!level.isPositionEntityTicking(pos)) {
+                    return false;
+                }
+            }
+            return true;
+        }, maxWaitMs);
+    }
+
+    private static void awaitCondition(
+            MinecraftServer server,
+            ServerLevel level,
+            BooleanSupplier condition,
+            long maxWaitMs) {
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(500L, maxWaitMs));
+        server.managedBlock(() -> {
+            level.getChunkSource().pollTask();
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            if (System.nanoTime() >= deadlineNanos) {
+                return true;
+            }
+            Thread.yield();
+            return false;
+        });
     }
 
     private static AriaCompanionEntity spawnOwnedCompanion(

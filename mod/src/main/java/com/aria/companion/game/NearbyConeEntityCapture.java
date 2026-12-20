@@ -263,7 +263,7 @@ public final class NearbyConeEntityCapture {
         }
         try {
             if (entity instanceof Sheep sheep) {
-                return dyeColorZh(sheep.getColor());
+                return sheep.isSheared() ? "白色" : dyeColorZh(sheep.getColor());
             }
             if (entity instanceof Llama llama) {
                 Llama.Variant variant = llama.getVariant();

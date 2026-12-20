@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.neoforged.fml.loading.FMLPaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -93,9 +94,48 @@ class SilentModeSettingsTest {
 
     @Test
     void bareAriaBridgeServicePerformsZeroPreferenceDiskIo(@TempDir Path tempDir) throws Exception {
+        Path fallbackConfigPath = Path.of("config", SilentModeSettings.CONFIG_FILE_NAME);
+        boolean fallbackExistedBefore = Files.exists(fallbackConfigPath);
+        long fallbackModifiedBefore = fallbackExistedBefore
+                ? Files.getLastModifiedTime(fallbackConfigPath).toMillis()
+                : -1L;
+
         Path defaultPath = new SilentModeSettings().resolvedConfigPath();
-        boolean existedBefore = Files.exists(defaultPath);
-        long modifiedBefore = existedBefore ? Files.getLastModifiedTime(defaultPath).toMillis() : -1L;
+        boolean fmlConfigAvailable = false;
+        try {
+            fmlConfigAvailable = FMLPaths.CONFIGDIR.get() != null;
+        } catch (Throwable ignored) {
+            fmlConfigAvailable = false;
+        }
+        if (!fmlConfigAvailable) {
+            assertNull(defaultPath,
+                    "When FML is unavailable, resolvedConfigPath() must return null instead of ./config fallback");
+        }
+        boolean defaultExistedBefore = defaultPath != null && Files.exists(defaultPath);
+        long defaultModifiedBefore = defaultExistedBefore
+                ? Files.getLastModifiedTime(defaultPath).toMillis()
+                : -1L;
+
+        // Simulate FML unavailable / null or throwing supplier -> resolvedConfigPath() is null and 0 ./config I/O occurs.
+        for (SilentModeSettings unavailableSettings : List.of(
+                new SilentModeSettings(() -> null),
+                new SilentModeSettings(() -> {
+                    throw new IllegalStateException("FML unavailable");
+                }))) {
+            assertNull(unavailableSettings.resolvedConfigPath());
+            assertFalse(unavailableSettings.isSilentModeEnabled());
+            unavailableSettings.setSilentMode(true);
+            assertTrue(unavailableSettings.isSilentModeEnabled(),
+                    "In-memory toggle must still work when config path is null");
+            unavailableSettings.reloadFromDisk();
+            assertFalse(unavailableSettings.isSilentModeEnabled());
+        }
+        assertEquals(fallbackExistedBefore, Files.exists(fallbackConfigPath),
+                "Unavailable config path must never create ./config/aria-preferences.json");
+        if (fallbackExistedBefore) {
+            assertEquals(fallbackModifiedBefore, Files.getLastModifiedTime(fallbackConfigPath).toMillis(),
+                    "Unavailable config path must never modify existing ./config/aria-preferences.json");
+        }
 
         // Also ensure an unrelated temp settings path is untouched when persistence is not configured.
         Path unrelatedConfig = tempDir.resolve(SilentModeSettings.CONFIG_FILE_NAME);
@@ -120,11 +160,19 @@ class SilentModeSettingsTest {
             assertEquals(List.of(Boolean.TRUE, Boolean.FALSE), runtime.silentUpdates);
 
             assertFalse(Files.exists(unrelatedConfig));
-            assertEquals(existedBefore, Files.exists(defaultPath),
-                    "Bare AriaBridgeService must not create default aria-preferences.json");
-            if (existedBefore) {
-                assertEquals(modifiedBefore, Files.getLastModifiedTime(defaultPath).toMillis(),
-                        "Bare AriaBridgeService must not modify existing aria-preferences.json");
+            assertEquals(fallbackExistedBefore, Files.exists(fallbackConfigPath),
+                    "Bare AriaBridgeService must not create ./config/aria-preferences.json");
+            if (fallbackExistedBefore) {
+                assertEquals(fallbackModifiedBefore, Files.getLastModifiedTime(fallbackConfigPath).toMillis(),
+                        "Bare AriaBridgeService must not modify existing ./config/aria-preferences.json");
+            }
+            if (defaultPath != null) {
+                assertEquals(defaultExistedBefore, Files.exists(defaultPath),
+                        "Bare AriaBridgeService must not create default aria-preferences.json");
+                if (defaultExistedBefore) {
+                    assertEquals(defaultModifiedBefore, Files.getLastModifiedTime(defaultPath).toMillis(),
+                            "Bare AriaBridgeService must not modify existing aria-preferences.json");
+                }
             }
         } finally {
             bridge.shutdown();
