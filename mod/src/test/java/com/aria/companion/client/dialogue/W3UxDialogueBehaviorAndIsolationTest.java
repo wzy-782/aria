@@ -1598,6 +1598,7 @@ class W3UxDialogueBehaviorAndIsolationTest {
                 "AriaClientKeybinds",
                 "AriaDialogueScreen",
                 "AriaSettingsScreen",
+                "CompanionEquipmentScreen",
                 "CrosshairPinCapture",
                 "DialogueCameraController",
                 "CompanionClientSync");

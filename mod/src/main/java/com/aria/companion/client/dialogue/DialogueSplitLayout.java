@@ -27,6 +27,7 @@ public record DialogueSplitLayout(
         Rect banner,
         Rect modeToggleButton,
         Rect summonButton,
+        Rect equipmentButton,
         Rect inputBox,
         Rect cancelButton,
         Rect sendButton,
@@ -146,7 +147,7 @@ public record DialogueSplitLayout(
                     Rect.EMPTY, Rect.EMPTY,
                     Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
                     Rect.EMPTY, Rect.EMPTY,
-                    Rect.EMPTY, Rect.EMPTY,
+                    Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
                     Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
                     showPinChip, Rect.EMPTY, Rect.EMPTY, Rect.EMPTY);
         }
@@ -387,15 +388,35 @@ public record DialogueSplitLayout(
             }
         }
 
-        // Quick local controls (single 2-button row for all widths: mode toggle + summon).
+        // Quick local controls (single 3-button row: mode toggle + summon + equipment).
+        // Reserve 60 px for modeToggle when compact so "Following" fits at 320x240, blending into equal thirds at >=180.
         int quickGap = innerW < 20 ? 0 : (compact ? 2 : 4);
         int quickY = quickBottomAnchor - gapAfterQuick - quickH;
-        int quickAvail = Math.max(0, innerW - quickGap);
-        int modeToggleW = (quickAvail + 1) / 2;
-        int summonW = quickAvail - modeToggleW;
+        int quickAvail = Math.max(0, innerW - quickGap * 2);
+        int modeToggleW;
+        int summonW;
+        int equipmentW;
+        if (quickAvail >= 180) {
+            modeToggleW = (quickAvail + 2) / 3;
+            int remaining = quickAvail - modeToggleW;
+            summonW = (remaining + 1) / 2;
+            equipmentW = remaining - summonW;
+        } else if (quickAvail >= 120) {
+            modeToggleW = 60;
+            int remaining = quickAvail - modeToggleW;
+            summonW = remaining / 2;
+            equipmentW = remaining - summonW;
+        } else {
+            modeToggleW = (quickAvail + 1) / 2;
+            int remaining = quickAvail - modeToggleW;
+            summonW = (remaining + 1) / 2;
+            equipmentW = remaining - summonW;
+        }
+        int summonX = innerX + modeToggleW + quickGap;
+        int equipmentX = summonX + summonW + quickGap;
         Rect modeToggleButton = clipRect(innerX, quickY, modeToggleW, quickH, innerRight, innerBottom);
-        Rect summonButton = clipRect(
-                innerX + modeToggleW + quickGap, quickY, summonW, quickH, innerRight, innerBottom);
+        Rect summonButton = clipRect(summonX, quickY, summonW, quickH, innerRight, innerBottom);
+        Rect equipmentButton = clipRect(equipmentX, quickY, equipmentW, quickH, innerRight, innerBottom);
 
         // Status banner and remaining scrollable history viewport.
         int bannerY = quickY - gapAfterBanner - bannerH;
@@ -423,6 +444,7 @@ public record DialogueSplitLayout(
                 banner,
                 modeToggleButton,
                 summonButton,
+                equipmentButton,
                 inputBox,
                 cancelButton,
                 sendButton,

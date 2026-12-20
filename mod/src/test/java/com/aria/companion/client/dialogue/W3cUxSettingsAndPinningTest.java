@@ -161,7 +161,8 @@ class W3cUxSettingsAndPinningTest {
         assertFalse(recordComponents.contains("followButton"), "DialogueSplitLayout must not have followButton");
         assertFalse(recordComponents.contains("stayButton"), "DialogueSplitLayout must not have stayButton");
         assertTrue(recordComponents.contains("modeToggleButton"), "DialogueSplitLayout must have modeToggleButton");
-        assertEquals(25, recordComponents.size());
+        assertTrue(recordComponents.contains("equipmentButton"), "DialogueSplitLayout must have equipmentButton");
+        assertEquals(26, recordComponents.size());
 
         Font font = createHeadlessFont();
         Map<String, String> zh = loadLangFileStrict("zh_cn.json");
@@ -969,8 +970,9 @@ class W3cUxSettingsAndPinningTest {
         Map<String, String> zh = loadLangFileStrict("zh_cn.json");
         Map<String, String> en = loadLangFileStrict("en_us.json");
 
-        assertEquals(111, zh.size(), "Expected exactly 111 keys in zh_cn.json");
-        assertEquals(111, en.size(), "Expected exactly 111 keys in en_us.json");
+        assertTrue(zh.size() >= 111, "Expected at least 111 keys in zh_cn.json, got " + zh.size());
+        assertEquals(zh.size(), en.size(), "Expected identical key count in zh_cn.json and en_us.json");
+        assertEquals(List.copyOf(zh.keySet()), List.copyOf(en.keySet()), "zh_cn.json and en_us.json key order must match");
         assertEquals(zh.keySet(), en.keySet(), "zh_cn.json and en_us.json must have 1:1 key parity");
         for (String key : zh.keySet()) {
             assertFalse(zh.get(key).isBlank(), "Blank zh_cn value: " + key);

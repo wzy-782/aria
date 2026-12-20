@@ -1,5 +1,8 @@
 package com.aria.companion.client.dialogue;
 
+import com.aria.companion.game.AriaMenus;
+import com.aria.companion.game.CompanionEquipmentMenu;
+import com.aria.companion.game.CompanionEquipmentNetwork;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CompanionMood;
@@ -20,6 +23,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
@@ -29,9 +33,11 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * Client-only registration entrypoints for Lead to wire into NeoForge client setup.
@@ -79,6 +85,7 @@ public final class UxClientHooks {
         }
         if (modEventBus != null) {
             modEventBus.addListener(AriaClientKeybinds::onRegisterKeyMappings);
+            modEventBus.addListener(UxClientHooks::onRegisterMenuScreens);
         }
         NeoForge.EVENT_BUS.addListener(AriaClientKeybinds::onClientTick);
         NeoForge.EVENT_BUS.addListener(UxClientHooks::onClientTick);
@@ -187,6 +194,30 @@ public final class UxClientHooks {
      */
     public static void openDialogueScreen() {
         AriaClientKeybinds.openDialogueScreenFromInteraction();
+    }
+
+    /**
+     * Requests the server to open the active companion's 6-slot equipment menu using an empty
+     * serverbound payload. Never sends chat messages or slash commands.
+     */
+    public static boolean requestOpenEquipment() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null) {
+            return false;
+        }
+        ClientPacketListener connection = mc.getConnection();
+        if (connection == null
+                || connection.getConnection() == null
+                || !connection.hasChannel(CompanionEquipmentNetwork.OpenCompanionEquipmentPayload.TYPE)) {
+            return false;
+        }
+        PacketDistributor.sendToServer(CompanionEquipmentNetwork.OpenCompanionEquipmentPayload.INSTANCE);
+        return true;
+    }
+
+    private static void onRegisterMenuScreens(RegisterMenuScreensEvent event) {
+        event.<CompanionEquipmentMenu, CompanionEquipmentScreen>register(
+                AriaMenus.COMPANION_EQUIPMENT.get(), CompanionEquipmentScreen::new);
     }
 
     static DialogueCameraController getCameraController() {

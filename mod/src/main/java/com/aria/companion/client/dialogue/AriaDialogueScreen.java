@@ -71,6 +71,7 @@ public final class AriaDialogueScreen extends Screen {
     private final Supplier<CloudConnectionTestResult.CloudConfigPort> cloudPortSupplier;
     private final Supplier<CompanionHudSnapshot> snapshotSupplier;
     private final Consumer<Screen> openSettingsAction;
+    private final Runnable openEquipmentAction;
     private final DialogueCameraController cameraController;
     private final Runnable stateListener = this::onViewStateChanged;
 
@@ -80,6 +81,7 @@ public final class AriaDialogueScreen extends Screen {
     private Button onboardingButton;
     private Button modeToggleButton;
     private Button summonButton;
+    private Button equipmentButton;
     private Button pinClearButton;
     private Button cancelButton;
     private Button sendButton;
@@ -89,6 +91,7 @@ public final class AriaDialogueScreen extends Screen {
     private CompanionHudSnapshot companionSnapshot = CompanionHudSnapshot.absentDefault();
     private String lastOnboardingTooltipText = null;
     private String lastModeToggleTooltipText = null;
+    private String lastEquipmentTooltipText = null;
     private String lastPinClearTooltipText = null;
     private String lastPlaceholderSpeaker = null;
     private int lastPlaceholderInnerWidth = -1;
@@ -139,6 +142,26 @@ public final class AriaDialogueScreen extends Screen {
             Supplier<CompanionHudSnapshot> snapshotSupplier,
             Consumer<Screen> openSettingsAction,
             DialogueCameraController cameraController) {
+        this(
+                viewState,
+                actionPort,
+                origin,
+                cloudPortSupplier,
+                snapshotSupplier,
+                openSettingsAction,
+                cameraController,
+                UxClientHooks::requestOpenEquipment);
+    }
+
+    AriaDialogueScreen(
+            DialogueViewState viewState,
+            DialogueActionPort actionPort,
+            DialogueOpenOrigin origin,
+            Supplier<CloudConnectionTestResult.CloudConfigPort> cloudPortSupplier,
+            Supplier<CompanionHudSnapshot> snapshotSupplier,
+            Consumer<Screen> openSettingsAction,
+            DialogueCameraController cameraController,
+            Runnable openEquipmentAction) {
         super(Component.translatableWithFallback("screen.aria.dialogue.title", "Aria · 冒险同行"));
         this.viewState = Objects.requireNonNull(viewState, "viewState");
         this.actionPort = actionPort;
@@ -146,6 +169,7 @@ public final class AriaDialogueScreen extends Screen {
         this.cloudPortSupplier = cloudPortSupplier != null ? cloudPortSupplier : () -> null;
         this.snapshotSupplier = snapshotSupplier;
         this.openSettingsAction = openSettingsAction != null ? openSettingsAction : screen -> {};
+        this.openEquipmentAction = openEquipmentAction != null ? openEquipmentAction : () -> {};
         this.cameraController = cameraController;
         this.inPersonFocusEligible = (this.openOrigin == DialogueOpenOrigin.IN_PERSON);
         this.layout = DialogueSplitLayout.compute(0, 0, false);
@@ -361,6 +385,7 @@ public final class AriaDialogueScreen extends Screen {
         this.historyRebuildPending = false;
         this.lastOnboardingTooltipText = null;
         this.lastModeToggleTooltipText = null;
+        this.lastEquipmentTooltipText = null;
         this.lastPinClearTooltipText = null;
         this.lastPlaceholderSpeaker = null;
         this.lastPlaceholderInnerWidth = -1;
@@ -419,6 +444,14 @@ public final class AriaDialogueScreen extends Screen {
                                 Component.translatableWithFallback("screen.aria.dialogue.summon", "呼唤"),
                                 btn -> handleSummon())
                         .bounds(summonRect.x(), summonRect.y(), summonRect.width(), summonRect.height())
+                        .build());
+
+        Rect equipmentRect = this.layout.equipmentButton();
+        this.equipmentButton = this.addRenderableWidget(
+                Button.builder(
+                                Component.translatableWithFallback("screen.aria.dialogue.equipment", "装备"),
+                                btn -> handleOpenEquipment())
+                        .bounds(equipmentRect.x(), equipmentRect.y(), equipmentRect.width(), equipmentRect.height())
                         .build());
 
         Rect pinClearRect = this.layout.pinClearButton();
@@ -1085,6 +1118,7 @@ public final class AriaDialogueScreen extends Screen {
         applyBounds(this.onboardingButton, this.layout.onboardingButton());
         applyBounds(this.modeToggleButton, this.layout.modeToggleButton());
         applyBounds(this.summonButton, this.layout.summonButton());
+        applyBounds(this.equipmentButton, this.layout.equipmentButton());
         applyBounds(this.pinClearButton, this.layout.pinClearButton());
         // Update EditBox bounds in-place instead of recreating it so IME state and cursor stay intact.
         applyBounds(this.inputBox, this.layout.inputBox());
@@ -1298,6 +1332,21 @@ public final class AriaDialogueScreen extends Screen {
         focusInputBoxIfNeeded();
     }
 
+    private void handleOpenEquipment() {
+        if (!canOpenEquipment()) {
+            return;
+        }
+        this.enterHeld = false;
+        persistDraftFromInputBox();
+        this.openEquipmentAction.run();
+    }
+
+    private boolean canOpenEquipment() {
+        return this.companionSnapshot != null
+                && this.companionSnapshot.present()
+                && !this.companionSnapshot.busyInCombat();
+    }
+
     private void focusInputBoxIfNeeded() {
         if (this.inputBox != null && this.getFocused() != this.inputBox) {
             this.setFocused(this.inputBox);
@@ -1495,6 +1544,16 @@ public final class AriaDialogueScreen extends Screen {
         if (this.summonButton != null) {
             this.summonButton.active = hasPort;
         }
+        if (this.equipmentButton != null) {
+            boolean enabled = canOpenEquipment();
+            this.equipmentButton.active = enabled;
+            Component tooltipComponent = getEquipmentTooltip(this.companionSnapshot);
+            String tooltipText = tooltipComponent.getString();
+            if (!Objects.equals(tooltipText, this.lastEquipmentTooltipText)) {
+                this.lastEquipmentTooltipText = tooltipText;
+                this.equipmentButton.setTooltip(Tooltip.create(tooltipComponent));
+            }
+        }
     }
 
     private String resolveEffectiveCompanionMode() {
@@ -1536,6 +1595,19 @@ public final class AriaDialogueScreen extends Screen {
                         "screen.aria.dialogue.mode_toggle_to_stay_tooltip", "点击切换为原地停留")
                 : Component.translatableWithFallback(
                         "screen.aria.dialogue.mode_toggle_to_follow_tooltip", "点击切换为跟随");
+    }
+
+    private static Component getEquipmentTooltip(CompanionHudSnapshot snapshot) {
+        if (snapshot == null || !snapshot.present()) {
+            return Component.translatableWithFallback(
+                    "screen.aria.dialogue.equipment.tooltip_absent", "同伴不在附近，请先呼唤");
+        }
+        if (snapshot.busyInCombat()) {
+            return Component.translatableWithFallback(
+                    "screen.aria.dialogue.equipment.tooltip_busy", "同伴正在战斗，暂时无法更换装备");
+        }
+        return Component.translatableWithFallback(
+                "screen.aria.dialogue.equipment.tooltip", "查看或更换同伴装备（需在 8 格内）");
     }
 
     private static Component settingsTextComponent() {
