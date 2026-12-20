@@ -1257,6 +1257,7 @@ class W3cUxSettingsAndPinningTest {
         assertNull(CrosshairPinCapture.capture(mc, 102L));
         assertNoUnloadedReads(level);
 
+        level.blocks.put(new BlockPos(-5, -11, -12), Blocks.DIAMOND_ORE.defaultBlockState());
         StubEntity negCow = StubEntity.create(level, EntityType.COW, new Vec3(-4.5, -12.0, -8.5));
         level.entities = List.of(negCow, negBeyondCow);
         PinnedCrosshairTarget negEntity = CrosshairPinCapture.capture(mc, 103L);
@@ -1337,6 +1338,7 @@ class W3cUxSettingsAndPinningTest {
         level.blockStateReads.clear();
         assertNull(CrosshairPinCapture.capture(mc, 115L));
         assertNoUnloadedReads(level);
+        assertFalse(level.blockStateReads.isEmpty(), "Diagonal ray should traverse loaded blocks before clamping");
 
         // 2e. Parallel off-axis ray misses adjacent block and entity AABB.
         level.loadedPredicate = null;
@@ -1376,6 +1378,7 @@ class W3cUxSettingsAndPinningTest {
         enclosingMount.rootVehicle = enclosingMount;
         enclosingMount.riderInteract = false;
         level.entities = List.of(enclosingMount);
+        // Checks current pre-filter behavior so capture()'s rejection is actually reached.
         assertNotNull(CrosshairPinCapture.raycastVisualTarget(
                 level, player, CrosshairPinCapture.MAX_PIN_RAYCAST_BLOCKS));
         assertNull(CrosshairPinCapture.capture(mc, 123L));
@@ -1416,6 +1419,8 @@ class W3cUxSettingsAndPinningTest {
         dragon.rootVehicle = dragon;
         dragon.riderInteract = false;
         level.entities = List.of(dragon, wing);
+        assertNotNull(CrosshairPinCapture.raycastVisualTarget(
+                level, player, CrosshairPinCapture.MAX_PIN_RAYCAST_BLOCKS));
         assertNull(CrosshairPinCapture.capture(mc, 134L));
         player.rootVehicle = null;
     }
@@ -1604,7 +1609,6 @@ class W3cUxSettingsAndPinningTest {
         @Override public float getPickRadius() { return 0.0F; }
         @Override public boolean isInvisible() { return false; }
         @Override public boolean isInvisibleTo(Player player) { return false; }
-        @Override public Entity getRootVehicle() { return this.parent != null ? this.parent.getRootVehicle() : this; }
         @Override public Component getCustomName() { throw new AssertionError("Must never read getCustomName"); }
         @Override public CompoundTag getPersistentData() { throw new AssertionError("Must never read NBT"); }
         @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {}

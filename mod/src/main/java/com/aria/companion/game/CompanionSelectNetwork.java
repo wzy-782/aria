@@ -83,6 +83,13 @@ public final class CompanionSelectNetwork {
                 return;
             }
             if (context.player() instanceof ServerPlayer sp && !sp.isRemoved()) {
+                var level = sp.serverLevel();
+                var server = level == null ? null : level.getServer();
+                if (server != null
+                        && server.overworld() != null
+                        && AriaWorldData.get(server).getActiveCharacter(sp.getUUID()) == chosen) {
+                    return;
+                }
                 McRegistrationHooks.switchCompanionCharacter(sp, chosen);
             }
         });

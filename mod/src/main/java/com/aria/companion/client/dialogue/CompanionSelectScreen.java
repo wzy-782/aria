@@ -1,7 +1,6 @@
 package com.aria.companion.client.dialogue;
 
 import com.aria.companion.protocol.PlanningCompanionId;
-import com.mojang.blaze3d.platform.InputConstants;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -73,8 +72,6 @@ public final class CompanionSelectScreen extends Screen {
     private final Button[] selectButtons = new Button[CARD_COUNT];
     private final int[] cardX = new int[CARD_COUNT];
     private final int[] cardW = new int[CARD_COUNT];
-    @Nullable
-    private Button backButton;
 
     private int panelX;
     private int panelY;
@@ -145,7 +142,7 @@ public final class CompanionSelectScreen extends Screen {
                             .build());
         }
 
-        this.backButton = this.addRenderableWidget(
+        this.addRenderableWidget(
                 Button.builder(backLabel(), btn -> this.onClose())
                         .bounds(this.backX, this.footerY, this.backW, BACK_BUTTON_HEIGHT)
                         .build());
@@ -173,7 +170,18 @@ public final class CompanionSelectScreen extends Screen {
     public void onClose() {
         this.returningToParent = true;
         if (this.minecraft != null) {
-            this.minecraft.setScreen(this.parentScreen);
+            try {
+                this.minecraft.setScreen(this.parentScreen);
+            } finally {
+                if (this.parentScreen != null) {
+                    if (this.minecraft.screen == this) {
+                        this.returningToParent = false;
+                    } else if (this.minecraft.screen != this.parentScreen
+                            && this.parentScreen instanceof AriaSettingsScreen settings) {
+                        settings.onChildScreenAbandoned();
+                    }
+                }
+            }
         }
     }
 
@@ -183,15 +191,6 @@ public final class CompanionSelectScreen extends Screen {
             settings.onChildScreenAbandoned();
         }
         super.removed();
-    }
-
-    @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == InputConstants.KEY_ESCAPE) {
-            this.onClose();
-            return true;
-        }
-        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
@@ -416,9 +415,6 @@ public final class CompanionSelectScreen extends Screen {
             boolean isActive = COMPANIONS[i] == current;
             btn.active = !isActive && canSelect;
             btn.setMessage(isActive ? activeBadgeLabel() : chooseLabel());
-        }
-        if (this.backButton != null) {
-            this.backButton.active = true;
         }
     }
 

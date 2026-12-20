@@ -52,6 +52,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.locale.Language;
 import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.Bootstrap;
@@ -215,20 +216,15 @@ final class Wave4BCompanionSelectUiTest {
         }
         assertTrue(scannedKeys >= NEW_KEYS.size(), "Expected at least " + NEW_KEYS.size() + " scanned keys");
 
-        // Scan all string literals in CompanionSelectScreen.java (source and compiled CONSTANT_String pool).
-        String src = stripJavaComments(Files.readString(
-                resolveMainJavaRoot().resolve("client/dialogue/CompanionSelectScreen.java"),
-                StandardCharsets.UTF_8));
-        List<String> srcLiterals = extractJavaStringLiterals(src);
-        assertFalse(srcLiterals.isEmpty(), "Expected string literals in CompanionSelectScreen.java");
-        for (String literal : srcLiterals) {
-            assertNoBannedTerms("CompanionSelectScreen.java literal", literal);
-        }
-
+        // Scan all compiled CONSTANT_String entries in CompanionSelectScreen.class (handles escapes and text blocks).
         byte[] classBytes = Files.readAllBytes(
                 resolveMainClassesRoot().resolve("client/dialogue/CompanionSelectScreen.class"));
         List<String> cpStrings = extractConstantPoolStrings(classBytes);
         assertFalse(cpStrings.isEmpty());
+        for (var entry : EXPECTED_SELECT_ZH.entrySet()) {
+            assertTrue(cpStrings.contains(entry.getKey()), "Missing CONSTANT_String key: " + entry.getKey());
+            assertTrue(cpStrings.contains(entry.getValue()), "Missing CONSTANT_String fallback: " + entry.getValue());
+        }
         for (String literal : cpStrings) {
             assertNoBannedTerms("CompanionSelectScreen.class string", literal);
         }
@@ -591,8 +587,9 @@ final class Wave4BCompanionSelectUiTest {
         assertEquals(1, cloud.testCalls, "Reopening settings must never auto-trigger testConnectionAsync");
         assertEquals(pin, shared.getPinnedTarget().orElse(null));
 
-        // Completing the pre-close in-flight test callback is ignored via activeTestSeq++.
+        // Interrupted in-flight test status is cleared on dispose(); stale completion is ignored via activeTestSeq++.
         String statusBeforeStale = vs.getStatusMessage();
+        assertEquals("", statusBeforeStale);
         staleFuture.complete(CloudConnectionTestResult.ok("Stale", 999L, "stale-model", null));
         assertEquals(statusBeforeStale, vs.getStatusMessage());
         assertNull(vs.getLastTestResult());
@@ -619,13 +616,68 @@ final class Wave4BCompanionSelectUiTest {
         assertSame(settings, mc.screen);
         assertEquals(pin, shared.getPinnedTarget().orElse(null));
 
-        // Abandonment path: CompanionSelectScreen replaced by null -> onSettingsAbandoned IS called.
+        // Cancelled ScreenEvent.Opening on AriaSettingsScreen -> CompanionSelectScreen resets openingChildScreen.
+        mc.cancelNextSetScreen = true;
         findButtonByKey(settings, "screen.aria.settings.companions").onPress();
-        assertInstanceOf(CompanionSelectScreen.class, mc.screen);
+        assertSame(settings, mc.screen);
+        assertFalse((boolean) readField(settings, "openingChildScreen"));
+        assertTrue((boolean) readField(dialogue, "transitioningToSettings"));
+        assertEquals(pin, shared.getPinnedTarget().orElse(null));
+
+        // Cancelled ScreenEvent.Opening on CompanionSelectScreen -> AriaSettingsScreen resets returningToParent,
+        // so a subsequent replacement by null still triggers onSettingsAbandoned.
+        findButtonByKey(settings, "screen.aria.settings.companions").onPress();
+        CompanionSelectScreen selectCancel = assertInstanceOf(CompanionSelectScreen.class, mc.screen);
+        mc.cancelNextSetScreen = true;
+        findButtonByKey(selectCancel, "screen.aria.select.back").onPress();
+        assertSame(selectCancel, mc.screen);
+        assertFalse((boolean) readField(selectCancel, "returningToParent"));
+        assertTrue((boolean) readField(dialogue, "transitioningToSettings"));
+        assertEquals(pin, shared.getPinnedTarget().orElse(null));
+
+        // Abandonment path: CompanionSelectScreen replaced by null -> onSettingsAbandoned IS called.
         mc.setScreen(null);
         assertFalse((boolean) readField(dialogue, "transitioningToSettings"));
         assertFalse((boolean) readField(dialogue, "inPersonFocusEligible"));
         assertTrue(shared.getPinnedTarget().isEmpty(), "Abandoned CompanionSelectScreen must clear pinned target");
+
+        // Redirected ScreenEvent.Opening on AriaSettingsScreen -> CompanionSelectScreen abandons parent dialogue.
+        Screen unrelated = new DummyScreen();
+        shared.setPinnedTarget(pin, "minecraft:overworld");
+        AriaDialogueScreen dlgRedirectOpen = new AriaDialogueScreen(
+                shared, actionPort, DialogueOpenOrigin.IN_PERSON, () -> cloud,
+                UxClientHooks::getCurrentCompanionSnapshot,
+                parent -> mc.setScreen(new AriaSettingsScreen(parent, cloud, actionPort, () -> true)),
+                null);
+        mc.setScreen(dlgRedirectOpen);
+        findButtonByKey(dlgRedirectOpen, "screen.aria.dialogue.settings").onPress();
+        AriaSettingsScreen settingsRedirectOpen = assertInstanceOf(AriaSettingsScreen.class, mc.screen);
+        mc.redirectNextSetScreen = unrelated;
+        findButtonByKey(settingsRedirectOpen, "screen.aria.settings.companions").onPress();
+        assertSame(unrelated, mc.screen);
+        assertFalse((boolean) readField(settingsRedirectOpen, "openingChildScreen"));
+        assertFalse((boolean) readField(dlgRedirectOpen, "transitioningToSettings"));
+        assertFalse((boolean) readField(dlgRedirectOpen, "inPersonFocusEligible"));
+        assertTrue(shared.getPinnedTarget().isEmpty());
+
+        // Redirected ScreenEvent.Opening on CompanionSelectScreen -> AriaSettingsScreen abandons parent dialogue.
+        shared.setPinnedTarget(pin, "minecraft:overworld");
+        AriaDialogueScreen dlgRedirectBack = new AriaDialogueScreen(
+                shared, actionPort, DialogueOpenOrigin.IN_PERSON, () -> cloud,
+                UxClientHooks::getCurrentCompanionSnapshot,
+                parent -> mc.setScreen(new AriaSettingsScreen(parent, cloud, actionPort, () -> true)),
+                null);
+        mc.setScreen(dlgRedirectBack);
+        findButtonByKey(dlgRedirectBack, "screen.aria.dialogue.settings").onPress();
+        AriaSettingsScreen settingsRedirectBack = assertInstanceOf(AriaSettingsScreen.class, mc.screen);
+        findButtonByKey(settingsRedirectBack, "screen.aria.settings.companions").onPress();
+        CompanionSelectScreen selectRedirectBack = assertInstanceOf(CompanionSelectScreen.class, mc.screen);
+        mc.redirectNextSetScreen = unrelated;
+        findButtonByKey(selectRedirectBack, "screen.aria.select.back").onPress();
+        assertSame(unrelated, mc.screen);
+        assertFalse((boolean) readField(dlgRedirectBack, "transitioningToSettings"));
+        assertFalse((boolean) readField(dlgRedirectBack, "inPersonFocusEligible"));
+        assertTrue(shared.getPinnedTarget().isEmpty());
 
         // Switching companion while viewing CompanionSelectScreen updates snapshot & clears pin on client tick.
         shared.setPinnedTarget(pin, "minecraft:overworld");
@@ -866,37 +918,6 @@ final class Wave4BCompanionSelectUiTest {
                 label + " contains banned word 'age': " + text);
     }
 
-    private static List<String> extractJavaStringLiterals(String commentStripped) {
-        List<String> out = new ArrayList<>();
-        int n = commentStripped.length();
-        for (int i = 0; i < n; i++) {
-            char c = commentStripped.charAt(i);
-            if (c == '\'') {
-                i++;
-                if (i < n && commentStripped.charAt(i) == '\\') {
-                    i++;
-                }
-                while (i < n && commentStripped.charAt(i) != '\'') {
-                    i++;
-                }
-            } else if (c == '"') {
-                StringBuilder sb = new StringBuilder();
-                i++;
-                while (i < n && commentStripped.charAt(i) != '"') {
-                    char ch = commentStripped.charAt(i);
-                    if (ch == '\\' && i + 1 < n) {
-                        sb.append(ch).append(commentStripped.charAt(++i));
-                    } else {
-                        sb.append(ch);
-                    }
-                    i++;
-                }
-                out.add(sb.toString());
-            }
-        }
-        return out;
-    }
-
     private static List<String> extractConstantPoolStrings(byte[] classBytes) throws IOException {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(classBytes))) {
             assertEquals(0xCAFEBABE, in.readInt());
@@ -983,6 +1004,15 @@ final class Wave4BCompanionSelectUiTest {
         }
     }
 
+    private static final class DummyScreen extends Screen {
+        private DummyScreen() {
+            super(Component.literal("Other"));
+        }
+
+        @Override
+        protected void init() {}
+    }
+
     /**
      * Minimal headless {@link Minecraft} stub mirroring {@code setScreen}'s {@code removed()} then
      * {@code init()} order without OpenGL.
@@ -992,6 +1022,8 @@ final class Wave4BCompanionSelectUiTest {
         Font stubFont;
         int stubWidth;
         int stubHeight;
+        boolean cancelNextSetScreen;
+        Screen redirectNextSetScreen;
 
         private TransitioningMinecraft() {
             super(null);
@@ -1025,6 +1057,14 @@ final class Wave4BCompanionSelectUiTest {
 
         @Override
         public void setScreen(Screen next) {
+            if (this.cancelNextSetScreen) {
+                this.cancelNextSetScreen = false;
+                return;
+            }
+            if (this.redirectNextSetScreen != null) {
+                next = this.redirectNextSetScreen;
+                this.redirectNextSetScreen = null;
+            }
             Screen previous = this.screen;
             if (previous != null && previous != next) {
                 previous.removed();

@@ -695,6 +695,9 @@ public final class SettingsViewState {
     public void dispose() {
         this.disposed = true;
         this.activeTestSeq++;
+        if (this.testing) {
+            this.statusMessage = "";
+        }
         this.testing = false;
         this.apiKeyInput = "";
         this.maskApiKey = true;

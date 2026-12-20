@@ -619,8 +619,17 @@ public final class AriaSettingsScreen extends Screen {
         if (this.minecraft == null || !readCanSelectCompanion()) {
             return;
         }
+        CompanionSelectScreen child = new CompanionSelectScreen(this);
         this.openingChildScreen = true;
-        this.minecraft.setScreen(new CompanionSelectScreen(this));
+        try {
+            this.minecraft.setScreen(child);
+        } finally {
+            if (this.minecraft.screen == this) {
+                this.openingChildScreen = false;
+            } else if (this.minecraft.screen != child) {
+                onChildScreenAbandoned();
+            }
+        }
     }
 
     private void handleCyclePreset() {

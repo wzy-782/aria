@@ -100,12 +100,23 @@ public final class Wave4BCompanionSelectGameTests {
             companion.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.GOLDEN_HELMET));
 
             // EMBER -> LYRA (with trim/case normalization).
+            owner.messages.clear();
             dispatch(helper, owner, new SelectCompanionPayload(" LYRA "));
             assertActive(helper, worldData, session, ownerId, companion, PlanningCompanionId.LYRA);
+            helper.assertTrue(!owner.messages.isEmpty(), "Expected character_switched message on EMBER -> LYRA");
             helper.assertTrue(companion.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty()
                             && companion.getItemBySlot(EquipmentSlot.HEAD).isEmpty(),
                     "Lyra must start with empty equipment");
             companion.setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.DIAMOND_BOOTS));
+
+            // Same-character payload (e.g. fast double-click) is a silent no-op without duplicate message.
+            owner.messages.clear();
+            dispatch(helper, owner, new SelectCompanionPayload("lyra"));
+            assertActive(helper, worldData, session, ownerId, companion, PlanningCompanionId.LYRA);
+            helper.assertTrue(companion.getItemBySlot(EquipmentSlot.FEET).is(Items.DIAMOND_BOOTS),
+                    "Same-character no-op must keep Lyra's boots");
+            helper.assertTrue(owner.messages.isEmpty(),
+                    "Same-character payload must not emit duplicate message, got " + owner.messages);
 
             // Invalid/blank companionIds and null payload leave LYRA active without switching or messaging.
             owner.messages.clear();
