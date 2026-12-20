@@ -40,4 +40,6 @@ public interface DialogueActionPort {
     default boolean isCompanionBusyInCombat() {
         return false;
     }
+
+    default void setDialogueFocused(boolean focused) {}
 }

@@ -2,17 +2,26 @@ package com.aria.companion.client.dialogue;
 
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
+import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.PendingCompanionObservation;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.SessionContext;
+import java.lang.ref.WeakReference;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -36,13 +45,24 @@ public final class UxClientHooks {
     private static final DialogueCameraController CAMERA_CONTROLLER = new DialogueCameraController();
     private static final CompanionClientSync COMPANION_SYNC = new CompanionClientSync();
     private static final AtomicBoolean REGISTERED = new AtomicBoolean(false);
+    private static final AtomicLong CALLBACK_SESSION_EPOCH = new AtomicLong(0L);
+    private static final AtomicLong FOCUS_INVALIDATION_EPOCH = new AtomicLong(0L);
 
+    private static volatile long appliedCallbackSessionEpoch = 0L;
+    private static volatile SessionContext pendingCallbackSession = null;
     private static volatile DialogueActionPort actionPort;
     private static volatile CloudConnectionTestResult.CloudConfigPort cloudConfigPort;
     private static volatile CompanionHudSnapshot currentSnapshot = CompanionHudSnapshot.absentDefault();
+    private static volatile Consumer<Component> ambientMessageSinkForTesting;
+    private static volatile boolean globalDialogueFocused = false;
+    private static volatile DialogueActionPort focusedPort;
+    private static volatile WeakReference<AriaDialogueScreen> focusedScreenRef;
+    private static boolean lastPlayerAlive = false;
 
     static {
         VIEW_STATE.setPendingStateListener(UxClientHooks::onPendingStateChanged);
+        VIEW_STATE.setAmbientNoticeListener(UxClientHooks::displayLocalAmbientNotice);
+        VIEW_STATE.setSummonKeyLabelSupplier(AriaClientKeybinds::getSummonKeyLabel);
     }
 
     private UxClientHooks() {}
@@ -82,7 +102,18 @@ public final class UxClientHooks {
      * Binds the MC/Bridge {@link DialogueActionPort} implementation used by the dialogue UI and keybinds.
      */
     public static void bindActionPort(DialogueActionPort port) {
+        DialogueActionPort previous = actionPort;
         actionPort = port;
+        if (previous != port) {
+            runOnClientThread(() -> {
+                DialogueActionPort current = actionPort;
+                if (globalDialogueFocused && focusedPort != null && focusedPort != current) {
+                    releaseDialogueFocus(true);
+                } else if (previous != null && !globalDialogueFocused) {
+                    FOCUS_INVALIDATION_EPOCH.incrementAndGet();
+                }
+            });
+        }
         if (port != null) {
             runOnClientThread(() -> VIEW_STATE.syncFromActionPort(port));
         }
@@ -163,6 +194,101 @@ public final class UxClientHooks {
         return currentSnapshot;
     }
 
+    static long getFocusInvalidationEpoch() {
+        return FOCUS_INVALIDATION_EPOCH.get();
+    }
+
+    static boolean isDialogueFocused() {
+        return globalDialogueFocused;
+    }
+
+    static void setDialogueFocus(AriaDialogueScreen owner, DialogueActionPort port, boolean focused) {
+        if (owner == null) {
+            return;
+        }
+        AriaDialogueScreen currentOwner = focusedScreenRef != null ? focusedScreenRef.get() : null;
+        if (focused) {
+            if (port == null) {
+                return;
+            }
+            if (globalDialogueFocused && focusedPort == port && currentOwner == owner) {
+                return;
+            }
+            DialogueActionPort prevPort = focusedPort;
+            boolean releasePrev = globalDialogueFocused && prevPort != null && prevPort != port;
+            focusedPort = port;
+            focusedScreenRef = new WeakReference<>(owner);
+            globalDialogueFocused = true;
+            if (releasePrev) {
+                safeSetFocused(prevPort, false);
+            }
+            safeSetFocused(port, true);
+            return;
+        }
+        if (currentOwner != owner) {
+            return;
+        }
+        DialogueActionPort targetPort = focusedPort != null ? focusedPort : port;
+        boolean wasFocused = globalDialogueFocused;
+        globalDialogueFocused = false;
+        focusedPort = null;
+        focusedScreenRef = null;
+        if (wasFocused) {
+            safeSetFocused(targetPort, false);
+        }
+    }
+
+    static void releaseDialogueFocus(boolean invalidateEpoch) {
+        AriaDialogueScreen currentOwner = focusedScreenRef != null ? focusedScreenRef.get() : null;
+        if (invalidateEpoch) {
+            FOCUS_INVALIDATION_EPOCH.incrementAndGet();
+            if (currentOwner != null) {
+                currentOwner.markFocusInvalidated();
+            }
+        }
+        boolean wasFocused = globalDialogueFocused;
+        DialogueActionPort targetPort = focusedPort != null ? focusedPort : actionPort;
+        globalDialogueFocused = false;
+        focusedPort = null;
+        focusedScreenRef = null;
+        if (wasFocused) {
+            safeSetFocused(targetPort, false);
+        }
+    }
+
+    private static void safeSetFocused(DialogueActionPort port, boolean focused) {
+        if (port == null) {
+            return;
+        }
+        try {
+            port.setDialogueFocused(focused);
+        } catch (RuntimeException ignored) {
+            // Never let a bridge error prevent UI cleanup or trap focus state.
+        }
+    }
+
+    static void setAmbientMessageSinkForTesting(Consumer<Component> sink) {
+        ambientMessageSinkForTesting = sink;
+    }
+
+    private static void displayLocalAmbientNotice(String cleanText) {
+        if (cleanText == null || cleanText.isBlank()) {
+            return;
+        }
+        Component message = Component.literal(cleanText).withStyle(ChatFormatting.GRAY);
+        Consumer<Component> testSink = ambientMessageSinkForTesting;
+        if (testSink != null) {
+            testSink.accept(message);
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null || mc.level == null) {
+            return;
+        }
+        // Strictly local client system message area (never sent to server/public chat or opened as a modal).
+        mc.player.displayClientMessage(message, false);
+    }
+
     static CompanionHudSnapshot refreshCompanionSnapshot() {
         return refreshCompanionSnapshot(Minecraft.getInstance());
     }
@@ -170,7 +296,17 @@ public final class UxClientHooks {
     private static CompanionHudSnapshot refreshCompanionSnapshot(Minecraft mc) {
         SessionContext session = VIEW_STATE.getCurrentSession().orElse(null);
         CompanionHudSnapshot snapshot = CompanionClientSync.captureSnapshot(mc, session);
+        String currentId = VIEW_STATE.getActiveCompanionId();
+        String authId = COMPANION_SYNC.resolveAuthoritativeCompanionId(snapshot, session, currentId);
+        if (authId == null && !snapshot.present() && currentId != null) {
+            snapshot = CompanionHudSnapshot.absent(currentId, VIEW_STATE.getActiveSpeakerName());
+        }
+        // Publish snapshot before mutating VIEW_STATE so listeners read the matching companion snapshot.
         currentSnapshot = snapshot;
+        if (authId != null && VIEW_STATE.setActiveCompanionId(authId)) {
+            releaseDialogueFocus(true);
+            CAMERA_CONTROLLER.clear();
+        }
         VIEW_STATE.setActiveSpeakerName(snapshot.displayName());
         return snapshot;
     }
@@ -244,14 +380,38 @@ public final class UxClientHooks {
         String dimensionId = dimensionIdOf(level);
         if (COMPANION_SYNC.observeWorld(level, dimensionId)) {
             CAMERA_CONTROLLER.clear();
+            VIEW_STATE.clearPinnedTarget();
+            releaseDialogueFocus(true);
         }
         LocalPlayer player = mc.player;
         boolean playerAlive = player != null && level != null && player.isAlive() && !player.isRemoved();
+        boolean wasAlive = lastPlayerAlive;
+        lastPlayerAlive = playerAlive;
+        if (!playerAlive) {
+            if (VIEW_STATE.getPinnedTarget().isPresent()) {
+                VIEW_STATE.clearPinnedTarget();
+            }
+            if (wasAlive || globalDialogueFocused) {
+                releaseDialogueFocus(true);
+            }
+        }
+        boolean onDialogueScreen = mc.screen instanceof AriaDialogueScreen;
+        boolean onSettingsScreen = mc.screen instanceof AriaSettingsScreen;
+        if (VIEW_STATE.getPinnedTarget().isPresent()) {
+            String pinDim = VIEW_STATE.getPinnedDimensionId();
+            if ((pinDim != null && !pinDim.equals(dimensionId)) || (!onDialogueScreen && !onSettingsScreen)) {
+                VIEW_STATE.clearPinnedTarget();
+            }
+        }
+        if (globalDialogueFocused && !onDialogueScreen) {
+            releaseDialogueFocus(!onSettingsScreen);
+        }
         boolean explicitPending = VIEW_STATE.isExplicitQuestionPending();
-        boolean needsSnapshot = mc.screen instanceof AriaDialogueScreen
+        boolean needsSnapshot = onDialogueScreen
                 || CAMERA_CONTROLLER.isActive()
                 || explicitPending
-                || COMPANION_SYNC.isThinkingActive();
+                || COMPANION_SYNC.isThinkingActive()
+                || globalDialogueFocused;
         if (!needsSnapshot) {
             if (level == null || player == null) {
                 currentSnapshot = CompanionHudSnapshot.absentDefault();
@@ -273,6 +433,8 @@ public final class UxClientHooks {
             return;
         }
         runOnClientThread(() -> {
+            VIEW_STATE.clearPinnedTarget();
+            releaseDialogueFocus(true);
             COMPANION_SYNC.onLevelUnloadEvent(event, CAMERA_CONTROLLER);
             CompanionHudSnapshot prev = currentSnapshot;
             currentSnapshot = CompanionHudSnapshot.absent(prev.characterId(), prev.displayName());
@@ -283,6 +445,8 @@ public final class UxClientHooks {
         runOnClientThread(() -> {
             CAMERA_CONTROLLER.clear();
             if (event == null) {
+                VIEW_STATE.clearPinnedTarget();
+                releaseDialogueFocus(true);
                 COMPANION_SYNC.onPlayerClone(null, null, true);
                 return;
             }
@@ -291,17 +455,35 @@ public final class UxClientHooks {
             String oldDim = oldPlayer != null ? dimensionIdOf(oldPlayer.level()) : null;
             String newDim = newPlayer != null ? dimensionIdOf(newPlayer.level()) : null;
             boolean oldDead = oldPlayer != null && (!oldPlayer.isAlive() || oldPlayer.isDeadOrDying());
+            if (!Objects.equals(oldDim, newDim) || oldDead) {
+                VIEW_STATE.clearPinnedTarget();
+                releaseDialogueFocus(true);
+            }
             COMPANION_SYNC.onPlayerClone(oldDim, newDim, oldDead);
         });
     }
 
     static void onClientLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        final long epoch;
+        synchronized (CALLBACK_SESSION_EPOCH) {
+            pendingCallbackSession = null;
+            epoch = CALLBACK_SESSION_EPOCH.incrementAndGet();
+        }
         runOnClientThread(() -> {
+            if (epoch < appliedCallbackSessionEpoch) {
+                return;
+            }
+            releaseDialogueFocus(true);
             CAMERA_CONTROLLER.clear();
             currentSnapshot = CompanionHudSnapshot.absentDefault();
             VIEW_STATE.onSessionChanged(null);
+            VIEW_STATE.clearPinnedTarget();
             OVERHEAD_BUBBLE_STATE.clear();
             COMPANION_SYNC.onClientLogout();
+            lastPlayerAlive = false;
+            if (epoch > appliedCallbackSessionEpoch) {
+                appliedCallbackSessionEpoch = epoch;
+            }
         });
     }
 
@@ -314,7 +496,7 @@ public final class UxClientHooks {
         }
     }
 
-    private static String dimensionIdOf(Level level) {
+    static String dimensionIdOf(Level level) {
         if (level == null || level.dimension() == null || level.dimension().location() == null) {
             return null;
         }
@@ -355,19 +537,119 @@ public final class UxClientHooks {
         }
 
         @Override
-        public void onSessionChanged(SessionContext newSession) {
+        public void onAmbientObservation(PendingCompanionObservation observation) {
+            final long capturedEpoch;
+            final SessionContext pendingSession;
+            synchronized (CALLBACK_SESSION_EPOCH) {
+                capturedEpoch = CALLBACK_SESSION_EPOCH.get();
+                pendingSession = pendingCallbackSession;
+            }
+            boolean settled = capturedEpoch == appliedCallbackSessionEpoch;
+            long capturedGen = settled ? delegate.getSessionGeneration() : -1L;
+            SessionContext expectedSession = settled ? null : pendingSession;
             runOnClientThread(() -> {
+                if (isStaleCallback(capturedEpoch, capturedGen, expectedSession)) {
+                    return;
+                }
+                syncSilentAndRegistryForCallback();
+                delegate.onAmbientObservation(observation);
+            });
+        }
+
+        @Override
+        public void onMoodChanged(CompanionMood mood, String reason) {
+            final long capturedEpoch;
+            final SessionContext pendingSession;
+            synchronized (CALLBACK_SESSION_EPOCH) {
+                capturedEpoch = CALLBACK_SESSION_EPOCH.get();
+                pendingSession = pendingCallbackSession;
+            }
+            boolean settled = capturedEpoch == appliedCallbackSessionEpoch;
+            long capturedGen = settled ? delegate.getSessionGeneration() : -1L;
+            SessionContext expectedSession = settled ? null : pendingSession;
+            runOnClientThread(() -> {
+                if (isStaleCallback(capturedEpoch, capturedGen, expectedSession)) {
+                    return;
+                }
+                syncSilentAndRegistryForCallback();
+                delegate.onMoodChanged(mood, reason);
+            });
+        }
+
+        @Override
+        public void onSessionChanged(SessionContext newSession) {
+            final long epoch;
+            synchronized (CALLBACK_SESSION_EPOCH) {
+                pendingCallbackSession = newSession;
+                epoch = CALLBACK_SESSION_EPOCH.incrementAndGet();
+            }
+            runOnClientThread(() -> {
+                if (epoch < appliedCallbackSessionEpoch) {
+                    return;
+                }
+                SessionContext prev = delegate.getCurrentSession().orElse(null);
+                boolean changed = !Objects.equals(prev, newSession)
+                        || (newSession == null && !delegate.isSessionEnded());
+                if (changed) {
+                    releaseDialogueFocus(true);
+                    COMPANION_SYNC.resetRegistryTracking();
+                    // Reset before notifying listeners so an open screen cannot re-bind the new session to a stale companion.
+                    currentSnapshot = CompanionHudSnapshot.absentDefault();
+                }
                 if (newSession == null) {
                     CAMERA_CONTROLLER.clear();
                     currentSnapshot = CompanionHudSnapshot.absentDefault();
+                    delegate.onSessionChanged(null);
+                    delegate.clearPinnedTarget();
                 } else {
-                    currentSnapshot = CompanionClientSync.captureSnapshot(Minecraft.getInstance(), newSession);
+                    delegate.onSessionChanged(newSession);
+                    refreshCompanionSnapshot(Minecraft.getInstance());
                 }
-                delegate.onSessionChanged(newSession);
-                if (newSession != null) {
-                    delegate.setActiveSpeakerName(currentSnapshot.displayName());
+                if (epoch > appliedCallbackSessionEpoch) {
+                    appliedCallbackSessionEpoch = epoch;
                 }
             });
+        }
+
+        private boolean isStaleCallback(long capturedEpoch, long capturedGen, SessionContext expectedSession) {
+            if (CALLBACK_SESSION_EPOCH.get() != capturedEpoch) {
+                return true;
+            }
+            if (capturedGen >= 0L) {
+                return delegate.getSessionGeneration() != capturedGen;
+            }
+            return expectedSession == null || !Objects.equals(expectedSession, delegate.getCurrentSession().orElse(null));
+        }
+
+        private void syncSilentAndRegistryForCallback() {
+            DialogueActionPort port = actionPort;
+            if (port != null) {
+                try {
+                    delegate.syncSilentMode(port.isSilentMode());
+                } catch (RuntimeException ignored) {
+                    // Keep last known silentMode if port query fails.
+                }
+            }
+            SessionContext session = delegate.getCurrentSession().orElse(null);
+            if (session != null) {
+                String authId = COMPANION_SYNC.resolveAuthoritativeCompanionIdFromRegistry(
+                        session, delegate.getActiveCompanionId());
+                if (authId != null) {
+                    String displayName = PlanningCompanionId.fromId(authId).displayName();
+                    boolean snapshotDiffers = !Objects.equals(currentSnapshot.characterId(), authId);
+                    if (snapshotDiffers) {
+                        // Publish matching snapshot before mutating delegate so open-screen listeners cannot bounce back.
+                        currentSnapshot = CompanionHudSnapshot.absent(authId, displayName);
+                    }
+                    if (delegate.setActiveCompanionId(authId)) {
+                        releaseDialogueFocus(true);
+                        CAMERA_CONTROLLER.clear();
+                        delegate.setActiveSpeakerName(displayName);
+                    } else if (snapshotDiffers) {
+                        delegate.setActiveSpeakerName(displayName);
+                    }
+                }
+            }
         }
     }
 }

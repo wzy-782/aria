@@ -36,6 +36,8 @@ public final class SettingsViewState {
     public static final String ENDPOINT_CHANGED_WARNING_ZH =
             "接口地址已变更：原地址绑定的 API Key 不会自动转发，请为新地址重新输入密钥。";
     public static final String CLEARED_NOTICE_ZH = "已清除本次会话 API Key 并重置默认配置。";
+    public static final String AMBIENT_INFERENCE_DISCLOSURE_ZH =
+            "环境观察说明：配置云端推理后，同伴偶尔会将观察到的世界事件以简短事实摘要发送至所配置的 LLM，可能消耗 Token（冷却 100 秒，默认每小时 18 次，硬上限每小时 24 次）。点击「免打扰」按钮或输入 /aria mute 可停止此类调用；该项与「联网查阅官方文档」开关相互独立。";
     public static final String EXTERNAL_KNOWLEDGE_DISCLOSURE_ZH =
             "隐私说明：仅发送模组名、物品名与问题关键词至 Modrinth、GitHub、Minecraft Wiki 及模组官方文档站；绝不发送背包、坐标或账号信息。";
 
@@ -300,6 +302,10 @@ public final class SettingsViewState {
             return enabled ? "已由启动参数启用" : "已由启动参数禁用";
         }
         return enabled ? "已开启" : "已关闭";
+    }
+
+    public String getAmbientInferenceDisclosureZh() {
+        return AMBIENT_INFERENCE_DISCLOSURE_ZH;
     }
 
     public String getExternalKnowledgeDisclosureZh() {
