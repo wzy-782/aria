@@ -26,7 +26,7 @@ public final class AriaClientMod {
         McRegistrationHooks.setDialogueOpenHandler(UxClientHooks::openDialogueScreen);
         modContainer.registerExtensionPoint(
                 IConfigScreenFactory.class,
-                (container, parent) -> new AriaSettingsScreen(parent, UxClientHooks.getCloudConfigPort()));
+                (container, parent) -> new AriaSettingsScreen(parent, UxClientHooks.getCloudConfigPort(), UxClientHooks.getActionPort()));
         AriaMod.LOGGER.info("Aria companion client UI, settings screen, and renderer hooks wired.");
     }
 }

@@ -154,6 +154,13 @@ public final class UxClientHooks {
         });
     }
 
+    static void syncSilentModeFromActionPort(DialogueActionPort sourcePort, boolean silent) {
+        if (sourcePort == null || sourcePort != actionPort) {
+            return;
+        }
+        runOnClientThread(() -> VIEW_STATE.syncSilentMode(silent));
+    }
+
     /**
      * Returns the thread-safe {@link DialogueUiCallback} that marshals all updates
      * onto {@code Minecraft.getInstance().execute(...)}.
@@ -322,7 +329,7 @@ public final class UxClientHooks {
             if (mc == null) {
                 return;
             }
-            mc.setScreen(new AriaSettingsScreen(parent, cloudConfigPort));
+            mc.setScreen(new AriaSettingsScreen(parent, cloudConfigPort, getActionPort()));
         });
     }
 

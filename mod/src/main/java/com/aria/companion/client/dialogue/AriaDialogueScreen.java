@@ -81,9 +81,7 @@ public final class AriaDialogueScreen extends Screen {
     private Button followButton;
     private Button stayButton;
     private Button summonButton;
-    private Button muteButton;
     private Button pinClearButton;
-    private Button detailButton;
     private Button cancelButton;
     private Button sendButton;
 
@@ -430,19 +428,11 @@ public final class AriaDialogueScreen extends Screen {
                         .bounds(summonRect.x(), summonRect.y(), summonRect.width(), summonRect.height())
                         .build());
 
-        Rect muteRect = this.layout.muteButton();
-        this.muteButton = this.addRenderableWidget(
-                Button.builder(getMuteButtonLabel(), btn -> handleToggleMute())
-                        .bounds(muteRect.x(), muteRect.y(), muteRect.width(), muteRect.height())
-                        .tooltip(Tooltip.create(Component.translatableWithFallback(
-                                "screen.aria.dialogue.mute_tooltip",
-                                "切换免打扰：开启后暂停环境观察及对应云端调用，仅回复主动提问（等同 /aria mute）。")))
-                        .build());
-
         Rect pinClearRect = this.layout.pinClearButton();
-        this.pinClearButton = Button.builder(Component.literal("×"), btn -> handleClearPin())
-                .bounds(pinClearRect.x(), pinClearRect.y(), pinClearRect.width(), pinClearRect.height())
-                .build();
+        this.pinClearButton = this.addRenderableWidget(
+                Button.builder(Component.literal("×"), btn -> handleClearPin())
+                        .bounds(pinClearRect.x(), pinClearRect.y(), pinClearRect.width(), pinClearRect.height())
+                        .build());
 
         Rect inputRect = this.layout.inputBox();
         Component placeholder = placeholderComponent(resolveSpeakerName());
@@ -463,22 +453,7 @@ public final class AriaDialogueScreen extends Screen {
             this.syncingInputBox = false;
         }
         this.inputBox.setResponder(this::onDraftEdited);
-
-        Rect detailRect = this.layout.detailButton();
-        this.detailButton = Button.builder(getDetailButtonLabel(), btn -> handleToggleDetail())
-                .bounds(detailRect.x(), detailRect.y(), detailRect.width(), detailRect.height())
-                .tooltip(Tooltip.create(Component.translatableWithFallback(
-                        "screen.aria.dialogue.detail_tooltip", "开启后提问会请求更详细的步骤说明。")))
-                .build();
-        if (!detailRect.isEmpty() && detailRect.y() < inputRect.y()) {
-            this.addRenderableWidget(this.detailButton);
-            this.addRenderableWidget(this.pinClearButton);
-            this.addRenderableWidget(this.inputBox);
-        } else {
-            this.addRenderableWidget(this.pinClearButton);
-            this.addRenderableWidget(this.inputBox);
-            this.addRenderableWidget(this.detailButton);
-        }
+        this.addRenderableWidget(this.inputBox);
 
         Rect cancelRect = this.layout.cancelButton();
         this.cancelButton = this.addRenderableWidget(
@@ -1118,11 +1093,9 @@ public final class AriaDialogueScreen extends Screen {
         applyBounds(this.followButton, this.layout.followButton());
         applyBounds(this.stayButton, this.layout.stayButton());
         applyBounds(this.summonButton, this.layout.summonButton());
-        applyBounds(this.muteButton, this.layout.muteButton());
         applyBounds(this.pinClearButton, this.layout.pinClearButton());
         // Update EditBox bounds in-place instead of recreating it so IME state and cursor stay intact.
         applyBounds(this.inputBox, this.layout.inputBox());
-        applyBounds(this.detailButton, this.layout.detailButton());
         applyBounds(this.cancelButton, this.layout.cancelButton());
         applyBounds(this.sendButton, this.layout.sendButton());
     }
@@ -1294,8 +1267,7 @@ public final class AriaDialogueScreen extends Screen {
 
     private void handleSend() {
         persistDraftFromInputBox();
-        DialogueViewState.SubmitOutcome outcome =
-                viewState.submitDraft(actionPort, viewState.isDetailRequested());
+        DialogueViewState.SubmitOutcome outcome = viewState.submitDraft(actionPort, false);
         syncInputBoxFromViewState();
         if (outcome == DialogueViewState.SubmitOutcome.SENT
                 || outcome == DialogueViewState.SubmitOutcome.LOCAL_CONTROL_HANDLED) {
@@ -1335,20 +1307,6 @@ public final class AriaDialogueScreen extends Screen {
         UxClientHooks.summonOrCallCompanion(this.actionPort, this.viewState);
         this.stickToBottom = true;
         rebuildWrappedHistory(true);
-        refreshControlStates();
-        focusInputBoxIfNeeded();
-    }
-
-    private void handleToggleMute() {
-        viewState.toggleSilentMode(actionPort);
-        this.stickToBottom = true;
-        rebuildWrappedHistory(true);
-        refreshControlStates();
-        focusInputBoxIfNeeded();
-    }
-
-    private void handleToggleDetail() {
-        viewState.toggleDetailRequested();
         refreshControlStates();
         focusInputBoxIfNeeded();
     }
@@ -1535,14 +1493,6 @@ public final class AriaDialogueScreen extends Screen {
         if (this.cancelButton != null) {
             this.cancelButton.active = viewState.isPending();
         }
-        if (this.detailButton != null) {
-            this.detailButton.setMessage(getDetailButtonLabel());
-            this.detailButton.active = !viewState.isPending();
-        }
-        if (this.muteButton != null) {
-            this.muteButton.setMessage(getMuteButtonLabel());
-            this.muteButton.active = hasPort;
-        }
         // Quick local controls remain usable while inference is offline or companion is absent whenever a port is bound.
         if (this.followButton != null) {
             this.followButton.active = hasPort;
@@ -1570,18 +1520,6 @@ public final class AriaDialogueScreen extends Screen {
     private static Component placeholderComponent(String speaker) {
         return Component.translatableWithFallback(
                 "screen.aria.dialogue.placeholder_speaker", "对 %s 说点什么…", speaker);
-    }
-
-    private Component getMuteButtonLabel() {
-        return viewState.isSilentMode()
-                ? Component.translatableWithFallback("screen.aria.dialogue.unmute_short", "取消静音")
-                : Component.translatableWithFallback("screen.aria.dialogue.mute_short", "免打扰");
-    }
-
-    private Component getDetailButtonLabel() {
-        return viewState.isDetailRequested()
-                ? Component.translatableWithFallback("screen.aria.dialogue.detail_on", "详答:开")
-                : Component.translatableWithFallback("screen.aria.dialogue.detail_off", "详答:关");
     }
 
     private static String formatModeLabel(String modeId) {

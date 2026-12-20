@@ -3,15 +3,18 @@ package com.aria.companion.client.dialogue;
 import com.aria.companion.protocol.CloudConnectionTestResult.CloudConfigPort;
 import com.aria.companion.protocol.CloudProviderConfig;
 import com.aria.companion.protocol.CredentialStorageMode;
+import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Executor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -36,7 +39,9 @@ import net.neoforged.api.distmarker.OnlyIn;
 public final class AriaSettingsScreen extends Screen {
     private static final int PAD = 10;
     private static final int ROW_HEIGHT = 18;
-    private static final int ROW_STEP = 24;
+    private static final int COMPACT_ROW_HEIGHT = 16;
+    private static final int ROW_STEP = 22;
+    private static final int COMPACT_ROW_STEP = 19;
     private static final int LINE_HEIGHT = 11;
     private static final int SCROLLBAR_WIDTH = 4;
 
@@ -57,6 +62,7 @@ public final class AriaSettingsScreen extends Screen {
 
     private final Screen parentScreen;
     private final CloudConfigPort cloudConfigPort;
+    private final DialogueActionPort actionPort;
     private final SettingsViewState viewState;
 
     private Button providerButton;
@@ -64,7 +70,10 @@ public final class AriaSettingsScreen extends Screen {
     private EditBox modelIdBox;
     private EditBox apiKeyBox;
     private Button toggleMaskButton;
+    private Button maxOutputTokensButton;
+    private Button timeoutButton;
     private Button externalKnowledgeButton;
+    private Button silentModeButton;
     private Button testButton;
     private Button saveButton;
     private Button clearButton;
@@ -79,16 +88,19 @@ public final class AriaSettingsScreen extends Screen {
     private int labelColW;
     private int fieldX;
     private int fieldW;
+    private int rowHeight = ROW_HEIGHT;
     private int providerRowY;
     private int baseUrlRowY;
     private int modelIdRowY;
     private int apiKeyRowY;
+    private int limitsRowY;
     private int externalKnowledgeRowY;
     private int infoTop;
     private int infoBottom;
 
     private boolean syncingWidgets = false;
     private boolean returningToParent = false;
+    private Boolean lastObservedSilentMode = null;
     private int tickCounter = 0;
     private int infoScrollOffset = 0;
     private int infoMaxScroll = 0;
@@ -97,9 +109,15 @@ public final class AriaSettingsScreen extends Screen {
     private record InfoLine(String text, int color, boolean shadow) {}
 
     public AriaSettingsScreen(Screen parentScreen, CloudConfigPort cloudConfigPort) {
+        this(parentScreen, cloudConfigPort, null);
+    }
+
+    public AriaSettingsScreen(
+            Screen parentScreen, CloudConfigPort cloudConfigPort, DialogueActionPort actionPort) {
         super(Component.translatable("screen.aria.settings.title"));
         this.parentScreen = parentScreen;
         this.cloudConfigPort = cloudConfigPort;
+        this.actionPort = actionPort;
         // Loads non-secret configuration only; NEVER triggers any network connection test.
         this.viewState = new SettingsViewState(cloudConfigPort);
     }
@@ -112,13 +130,15 @@ public final class AriaSettingsScreen extends Screen {
 
         int buttonRowY = panelY + panelH - 26;
         boolean compact = this.panelH < 256;
-        int rowStep = compact ? 21 : ROW_STEP;
-        this.providerRowY = panelY + (compact ? 31 : 33);
+        this.rowHeight = compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
+        int rowStep = compact ? COMPACT_ROW_STEP : ROW_STEP;
+        this.providerRowY = panelY + (compact ? 30 : 32);
         this.baseUrlRowY = this.providerRowY + rowStep;
         this.modelIdRowY = this.baseUrlRowY + rowStep;
         this.apiKeyRowY = this.modelIdRowY + rowStep;
-        this.externalKnowledgeRowY = this.apiKeyRowY + rowStep;
-        this.infoTop = this.externalKnowledgeRowY + ROW_HEIGHT + (compact ? 6 : 8);
+        this.limitsRowY = this.apiKeyRowY + rowStep;
+        this.externalKnowledgeRowY = this.limitsRowY + rowStep;
+        this.infoTop = this.externalKnowledgeRowY + this.rowHeight + (compact ? 5 : 6);
         this.infoBottom = Math.max(this.infoTop + 24, buttonRowY - 6);
         if (this.infoBottom > buttonRowY - 4) {
             this.infoBottom = Math.max(this.infoTop, buttonRowY - 4);
@@ -126,7 +146,7 @@ public final class AriaSettingsScreen extends Screen {
 
         this.providerButton = this.addRenderableWidget(
                 Button.builder(getProviderButtonLabel(), btn -> handleCyclePreset())
-                        .bounds(fieldX, providerRowY, fieldW, ROW_HEIGHT)
+                        .bounds(fieldX, providerRowY, fieldW, this.rowHeight)
                         .build());
 
         this.baseUrlBox = new EditBox(
@@ -134,7 +154,7 @@ public final class AriaSettingsScreen extends Screen {
                 fieldX,
                 baseUrlRowY,
                 fieldW,
-                ROW_HEIGHT,
+                this.rowHeight,
                 Component.translatable("screen.aria.settings.base_url"));
         this.baseUrlBox.setMaxLength(CloudProviderConfig.MAX_URL_LENGTH);
         this.baseUrlBox.setHint(Component.literal("https://api.openai.com/v1"));
@@ -146,10 +166,10 @@ public final class AriaSettingsScreen extends Screen {
                 fieldX,
                 modelIdRowY,
                 fieldW,
-                ROW_HEIGHT,
+                this.rowHeight,
                 Component.translatable("screen.aria.settings.model_id"));
         this.modelIdBox.setMaxLength(CloudProviderConfig.MAX_MODEL_ID_LENGTH);
-        this.modelIdBox.setHint(Component.literal("gpt-4.1-mini"));
+        this.modelIdBox.setHint(Component.literal(viewState.getModelIdHint()));
         this.modelIdBox.setResponder(this::onModelIdEdited);
         this.addRenderableWidget(this.modelIdBox);
 
@@ -162,7 +182,7 @@ public final class AriaSettingsScreen extends Screen {
                 fieldX,
                 apiKeyRowY,
                 keyBoxW,
-                ROW_HEIGHT,
+                this.rowHeight,
                 Component.translatable("screen.aria.settings.api_key")) {
             @Override
             protected MutableComponent createNarrationMessage() {
@@ -191,12 +211,45 @@ public final class AriaSettingsScreen extends Screen {
 
         this.toggleMaskButton = this.addRenderableWidget(
                 Button.builder(getMaskToggleLabel(), btn -> handleToggleMask())
-                        .bounds(fieldX + keyBoxW + toggleGap, apiKeyRowY, toggleW, ROW_HEIGHT)
+                        .bounds(fieldX + keyBoxW + toggleGap, apiKeyRowY, toggleW, this.rowHeight)
+                        .build());
+
+        int halfGap = 4;
+        int leftHalfW = Math.max(40, (innerW - halfGap) / 2);
+        int rightHalfW = Math.max(40, innerW - leftHalfW - halfGap);
+        int rightHalfX = innerX + leftHalfW + halfGap;
+
+        this.maxOutputTokensButton = this.addRenderableWidget(
+                Button.builder(getMaxOutputTokensButtonLabel(), btn -> handleCycleMaxOutputTokens())
+                        .bounds(innerX, limitsRowY, leftHalfW, this.rowHeight)
+                        .tooltip(Tooltip.create(Component.translatableWithFallback(
+                                "screen.aria.settings.max_output_tokens_tooltip",
+                                "点击切换单次回复的最大输出 Token 上限；点击「保存」后生效。")))
+                        .build());
+
+        this.timeoutButton = this.addRenderableWidget(
+                Button.builder(getTimeoutButtonLabel(), btn -> handleCycleTimeout())
+                        .bounds(rightHalfX, limitsRowY, rightHalfW, this.rowHeight)
+                        .tooltip(Tooltip.create(Component.translatableWithFallback(
+                                "screen.aria.settings.timeout_tooltip",
+                                "点击切换单次云端请求的超时时间；点击「保存」后生效。")))
                         .build());
 
         this.externalKnowledgeButton = this.addRenderableWidget(
                 Button.builder(getExternalKnowledgeButtonLabel(), btn -> handleToggleExternalKnowledge())
-                        .bounds(fieldX, externalKnowledgeRowY, fieldW, ROW_HEIGHT)
+                        .bounds(innerX, externalKnowledgeRowY, leftHalfW, this.rowHeight)
+                        .tooltip(Tooltip.create(Component.translatableWithFallback(
+                                "screen.aria.settings.external_knowledge",
+                                "联网查阅官方文档")))
+                        .build());
+
+        Boolean initialSilent = readSilentMode();
+        this.silentModeButton = this.addRenderableWidget(
+                Button.builder(getSilentModeButtonLabel(initialSilent), btn -> handleToggleSilentMode())
+                        .bounds(rightHalfX, externalKnowledgeRowY, rightHalfW, this.rowHeight)
+                        .tooltip(Tooltip.create(Component.translatableWithFallback(
+                                "screen.aria.settings.silent_mode_tooltip",
+                                "开启后暂停环境观察及对应云端调用，仅回复主动提问；立即生效，无需点保存（等同 /aria mute）。")))
                         .build());
 
         int btnGap = 6;
@@ -246,6 +299,12 @@ public final class AriaSettingsScreen extends Screen {
     public void tick() {
         super.tick();
         this.tickCounter++;
+        if (this.actionPort != null && this.silentModeButton != null) {
+            Boolean current = readSilentMode();
+            if (!Objects.equals(current, this.lastObservedSilentMode)) {
+                applySilentModeButtonState(current);
+            }
+        }
     }
 
     @Override
@@ -366,12 +425,11 @@ public final class AriaSettingsScreen extends Screen {
         drawFieldLabel(guiGraphics, "screen.aria.settings.base_url", baseUrlRowY, maxW);
         drawFieldLabel(guiGraphics, "screen.aria.settings.model_id", modelIdRowY, maxW);
         drawFieldLabel(guiGraphics, "screen.aria.settings.api_key", apiKeyRowY, maxW);
-        drawFieldLabel(guiGraphics, "screen.aria.settings.external_knowledge", externalKnowledgeRowY, maxW);
     }
 
     private void drawFieldLabel(GuiGraphics guiGraphics, String key, int rowY, int maxWidth) {
         String text = fitSingleLine(Component.translatable(key).getString(), maxWidth);
-        guiGraphics.drawString(this.font, text, innerX, rowY + 5, COLOR_LABEL, false);
+        guiGraphics.drawString(this.font, text, innerX, rowY + (this.rowHeight - 8) / 2, COLOR_LABEL, false);
     }
 
     private void renderInfoPanel(GuiGraphics guiGraphics) {
@@ -403,7 +461,8 @@ public final class AriaSettingsScreen extends Screen {
             guiGraphics.fill(trackX, trackTop, trackX + SCROLLBAR_WIDTH, trackTop + trackH, COLOR_SCROLL_TRACK);
 
             int totalContentH = viewportH + this.infoMaxScroll;
-            int thumbH = Math.max(14, (int) ((long) trackH * viewportH / Math.max(1, totalContentH)));
+            int thumbH = Math.min(
+                    trackH, Math.max(14, (int) ((long) trackH * viewportH / Math.max(1, totalContentH))));
             int thumbRange = Math.max(1, trackH - thumbH);
             int thumbY = trackTop + (int) ((long) this.infoScrollOffset * thumbRange / Math.max(1, this.infoMaxScroll));
             guiGraphics.fill(trackX, thumbY, trackX + SCROLLBAR_WIDTH, thumbY + thumbH, COLOR_SCROLL_THUMB);
@@ -515,8 +574,39 @@ public final class AriaSettingsScreen extends Screen {
         refreshControlStates();
     }
 
+    private void handleCycleMaxOutputTokens() {
+        if (viewState.isTesting()) {
+            return;
+        }
+        viewState.cycleMaxOutputTokens();
+        refreshControlStates();
+    }
+
+    private void handleCycleTimeout() {
+        if (viewState.isTesting()) {
+            return;
+        }
+        viewState.cycleTimeoutMs();
+        refreshControlStates();
+    }
+
     private void handleToggleExternalKnowledge() {
         viewState.toggleExternalKnowledgeEnabled();
+        refreshControlStates();
+    }
+
+    private void handleToggleSilentMode() {
+        if (this.actionPort == null) {
+            return;
+        }
+        try {
+            boolean next = !this.actionPort.isSilentMode();
+            this.actionPort.setSilentMode(next);
+            boolean effective = this.actionPort.isSilentMode();
+            UxClientHooks.syncSilentModeFromActionPort(this.actionPort, effective);
+        } catch (RuntimeException ignored) {
+            // Keep the settings UI responsive if the action port throws.
+        }
         refreshControlStates();
     }
 
@@ -611,6 +701,7 @@ public final class AriaSettingsScreen extends Screen {
             this.baseUrlBox.setEditable(!testing);
         }
         if (this.modelIdBox != null) {
+            this.modelIdBox.setHint(Component.literal(viewState.getModelIdHint()));
             this.modelIdBox.setEditable(!testing);
         }
         if (this.apiKeyBox != null) {
@@ -619,10 +710,19 @@ public final class AriaSettingsScreen extends Screen {
         if (this.toggleMaskButton != null) {
             this.toggleMaskButton.setMessage(getMaskToggleLabel());
         }
+        if (this.maxOutputTokensButton != null) {
+            this.maxOutputTokensButton.setMessage(getMaxOutputTokensButtonLabel());
+            this.maxOutputTokensButton.active = !testing;
+        }
+        if (this.timeoutButton != null) {
+            this.timeoutButton.setMessage(getTimeoutButtonLabel());
+            this.timeoutButton.active = !testing;
+        }
         if (this.externalKnowledgeButton != null) {
             this.externalKnowledgeButton.setMessage(getExternalKnowledgeButtonLabel());
             this.externalKnowledgeButton.active = !testing && !viewState.isExternalKnowledgeOverridden();
         }
+        applySilentModeButtonState(readSilentMode());
         if (this.testButton != null) {
             this.testButton.setMessage(getTestButtonLabel());
             this.testButton.active = !testing;
@@ -660,10 +760,54 @@ public final class AriaSettingsScreen extends Screen {
                 : Component.translatable("screen.aria.settings.toggle_mask_hide");
     }
 
+    private Boolean readSilentMode() {
+        if (this.actionPort == null) {
+            return null;
+        }
+        try {
+            return this.actionPort.isSilentMode();
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private void applySilentModeButtonState(Boolean silent) {
+        this.lastObservedSilentMode = silent;
+        if (this.silentModeButton != null) {
+            this.silentModeButton.setMessage(getSilentModeButtonLabel(silent));
+            // Keep mute usable even while a connection test is running.
+            this.silentModeButton.active = silent != null;
+        }
+    }
+
+    private Component getMaxOutputTokensButtonLabel() {
+        return Component.translatableWithFallback(
+                "screen.aria.settings.max_output_tokens",
+                "输出上限：%s",
+                Integer.toString(viewState.getMaxOutputTokens()));
+    }
+
+    private Component getTimeoutButtonLabel() {
+        return Component.translatableWithFallback(
+                "screen.aria.settings.timeout",
+                "超时：%s 秒",
+                SettingsViewState.formatTimeoutSeconds(viewState.getTimeoutMs()));
+    }
+
     private Component getExternalKnowledgeButtonLabel() {
         return Component.translatableWithFallback(
                 viewState.getExternalKnowledgeToggleLabelKey(),
-                viewState.getExternalKnowledgeToggleLabelZh());
+                "联网文档：" + viewState.getExternalKnowledgeToggleLabelZh());
+    }
+
+    private Component getSilentModeButtonLabel(Boolean silent) {
+        if (silent == null) {
+            return Component.translatableWithFallback(
+                    "screen.aria.settings.silent_mode_unavailable", "免打扰：不可用");
+        }
+        return silent
+                ? Component.translatableWithFallback("screen.aria.settings.silent_mode_on", "免打扰：已开启")
+                : Component.translatableWithFallback("screen.aria.settings.silent_mode_off", "免打扰：已关闭");
     }
 
     private Component getTestButtonLabel() {

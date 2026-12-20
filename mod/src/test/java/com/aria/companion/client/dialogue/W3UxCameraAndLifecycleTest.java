@@ -34,6 +34,7 @@ import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.neoforged.bus.api.BusBuilder;
@@ -1268,6 +1269,8 @@ class W3UxCameraAndLifecycleTest {
         Level stubLevel;
         boolean alive;
         boolean deadOrDying;
+        boolean spectator;
+        boolean descending;
         Entity rootVehicle;
         List<DisplayedMessage> displayedMessages;
 
@@ -1303,6 +1306,21 @@ class W3UxCameraAndLifecycleTest {
         @Override
         public boolean isDeadOrDying() {
             return this.deadOrDying;
+        }
+
+        @Override
+        public boolean isSpectator() {
+            return this.spectator;
+        }
+
+        @Override
+        public boolean isDescending() {
+            return this.descending;
+        }
+
+        @Override
+        public ItemStack getMainHandItem() {
+            return ItemStack.EMPTY;
         }
 
         @Override
