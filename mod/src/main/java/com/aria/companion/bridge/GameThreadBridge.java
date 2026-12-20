@@ -12,6 +12,7 @@ import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -129,16 +130,30 @@ public interface GameThreadBridge {
             boolean present,
             String errorCode,
             String userMessage,
-            PlanningCompanionId activeCompanion) {
+            PlanningCompanionId activeCompanion,
+            String dimension) {
         public CompanionPresenceResult {
             activeCompanion = activeCompanion == null ? PlanningCompanionId.ARIA : activeCompanion;
             errorCode = errorCode == null ? "" : errorCode;
             userMessage = userMessage == null ? "" : userMessage;
+            dimension = dimension == null ? "" : dimension.trim().toLowerCase(Locale.ROOT);
+        }
+
+        public CompanionPresenceResult(
+                boolean present,
+                String errorCode,
+                String userMessage,
+                PlanningCompanionId activeCompanion) {
+            this(present, errorCode, userMessage, activeCompanion, "");
         }
 
         public static CompanionPresenceResult present(PlanningCompanionId activeCompanion) {
+            return present(activeCompanion, "");
+        }
+
+        public static CompanionPresenceResult present(PlanningCompanionId activeCompanion, String dimension) {
             PlanningCompanionId safe = activeCompanion == null ? PlanningCompanionId.ARIA : activeCompanion;
-            return new CompanionPresenceResult(true, "", "", safe);
+            return new CompanionPresenceResult(true, "", "", safe, dimension);
         }
 
         public static CompanionPresenceResult separated(PlanningCompanionId activeCompanion, String userMessage) {
@@ -146,7 +161,7 @@ public interface GameThreadBridge {
             String msg = (userMessage == null || userMessage.isBlank())
                     ? safe.displayName() + " 离得太远了（超过 48 格），暂时听不到你说话。你可以用召唤按键或 /aria summon 把她叫回来。"
                     : userMessage;
-            return new CompanionPresenceResult(false, "companion_separated", msg, safe);
+            return new CompanionPresenceResult(false, "companion_separated", msg, safe, "");
         }
     }
 
@@ -230,6 +245,31 @@ public interface GameThreadBridge {
             double targetY,
             double targetZ) {
         // Default no-op for headless test doubles without a companion entity.
+    }
+
+    default void applyCompanionCuesOnServerThread(
+            SessionContext session,
+            CompanionMood mood,
+            boolean moodExplicit,
+            CompanionGesture gesture,
+            boolean lookAtTarget,
+            String targetId,
+            boolean hasTargetPos,
+            double targetX,
+            double targetY,
+            double targetZ,
+            String expectedDimension) {
+        applyCompanionCuesOnServerThread(
+                session,
+                mood,
+                moodExplicit,
+                gesture,
+                lookAtTarget,
+                targetId,
+                hasTargetPos,
+                targetX,
+                targetY,
+                targetZ);
     }
 
     default void clearCompanionDialogueCuesOnServerThread(SessionContext session) {

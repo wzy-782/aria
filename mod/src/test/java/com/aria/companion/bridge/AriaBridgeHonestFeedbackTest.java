@@ -237,7 +237,8 @@ class AriaBridgeHonestFeedbackTest {
             assertEquals(typedReqId, typedErr.requestId());
             assertEquals("companion_absent", typedErr.errorCode());
             assertTrue(typedErr.userMessage().contains("Ember"), "Absent error must mention active character: " + typedErr.userMessage());
-            assertTrue(typedErr.userMessage().contains("/aria summon") && typedErr.userMessage().contains("J"),
+            assertTrue(typedErr.userMessage().contains("/aria summon")
+                            && typedErr.userMessage().contains("召唤按键"),
                     "Absent error must tell player how to summon: " + typedErr.userMessage());
 
             // 2. Button issueLocalControl(FOLLOW) and issueLocalControl(STAY)

@@ -547,6 +547,288 @@ class Wave3BPinnedEvidenceTest {
                         .getAsString());
     }
 
+    @Test
+    void nonDeicticAndHeldDangerQuestionsNeverRouteToCrosshairUnknownWhilePositiveSightControlsDo()
+            throws Exception {
+        long fixedNowMs = 1_765_900_120_000L;
+        LongSupplier clock = () -> fixedNowMs;
+
+        LoopbackServer http = new LoopbackServer();
+        servers.add(http);
+        Harness harness = createHarness(http.baseUrl(), clock);
+
+        List<String> negativeControls = List.of(
+                "How do I fight the ender dragon with iron gear?",
+                "Is it safe to build a base in the nether?",
+                "这个模组有什么危险的怪物？",
+                "僵尸和骷髅哪个怪物更危险？",
+                "这个地方安全吗？",
+                "手里这个安全吗？",
+                "我手里这个安全吗？",
+                "Wait, is the nether safe?");
+
+        harness.nextCaptureSupplier.set(incomingPin -> new GameThreadBridge.TurnServerCaptureResult(
+                GameThreadBridge.CompanionPresenceResult.present(PlanningCompanionId.ARIA),
+                emptyHandContext(fixedNowMs, "none", "", "", null, "minecraft:plains"),
+                null,
+                List.of()));
+
+        for (String question : negativeControls) {
+            harness.ui.replyLatch = new CountDownLatch(1);
+            harness.service.sendMessage(question, false);
+            assertTrue(harness.ui.replyLatch.await(5, TimeUnit.SECONDS),
+                    () -> "Expected reply for negative control: " + question);
+            assertTrue(harness.ui.errors.isEmpty(),
+                    () -> "Unexpected UI error for " + question + ": " + harness.ui.errors);
+
+            KnowledgeEvidenceBundle bundle = harness.lastEvidenceBundle.get();
+            assertNotNull(bundle, () -> "Bundle missing for " + question);
+            assertNotEquals(EvidenceStatus.UNKNOWN, bundle.dataFreshness().status(),
+                    () -> "Negative control must not route to crosshair UNKNOWN: " + question);
+            assertFalse(bundle.unknownReasons().contains("no_crosshair_target"),
+                    () -> "Negative control must not emit no_crosshair_target: " + question);
+            assertFalse(bundle.unknownReasons().contains("crosshair_target"),
+                    () -> "Negative control must not emit crosshair_target: " + question);
+            assertTrue(bundle.perceivedObjects().isEmpty(),
+                    () -> "Negative control must not inject sight perceivedObjects: " + question);
+            assertTrue(bundle.contextNotices().stream()
+                    .noneMatch(n -> n.contains("nearby_entities_in_view")
+                            || n.contains("准星近距射线")
+                            || n.contains("无法识别目标或判断危险性")),
+                    () -> "Negative control emitted unexpected sight notice for " + question + ": "
+                            + bundle.contextNotices());
+        }
+
+        // Also verify "我手里这个安全吗？" resolves held item cleanly when an item IS held.
+        ItemStackData heldWand = ItemStackData.of(
+                "lumina_flora:starlight_wand", "星光法杖", 1, 0, 0, List.of(), Map.of());
+        PerceivedObjectSnapshot heldWandSnapshot = new PerceivedObjectSnapshot(
+                PerceivedObjectKind.ITEM,
+                "lumina_flora:starlight_wand",
+                "lumina_flora",
+                "星光法杖",
+                "item.lumina_flora.starlight_wand",
+                ModOwnershipResolution.inferred("lumina_flora", "Lumina Flora", "1.21.1", "neoforge", "test"),
+                List.of(),
+                1,
+                0,
+                0,
+                List.of(),
+                Map.of(),
+                "",
+                "",
+                null,
+                null,
+                "",
+                EvidenceStatus.VERIFIED_CURRENT,
+                1,
+                List.of());
+        harness.nextCaptureSupplier.set(incomingPin -> {
+            TurnGameContextCapture ctx = new TurnGameContextCapture(
+                    MainHandCaptureResult.of(heldWand.toHeldItemSnapshot(), "minecraft:overworld", fixedNowMs),
+                    null,
+                    List.of(),
+                    List.of(heldWand),
+                    EvidenceStatus.VERIFIED_CURRENT,
+                    "none",
+                    "",
+                    "",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    fixedNowMs,
+                    "minecraft:overworld",
+                    List.of(),
+                    heldWandSnapshot,
+                    null,
+                    "minecraft:plains");
+            return new GameThreadBridge.TurnServerCaptureResult(
+                    GameThreadBridge.CompanionPresenceResult.present(PlanningCompanionId.ARIA),
+                    ctx,
+                    null,
+                    List.of());
+        });
+        harness.ui.replyLatch = new CountDownLatch(1);
+        harness.service.sendMessage("我手里这个安全吗？", false);
+        assertTrue(harness.ui.replyLatch.await(5, TimeUnit.SECONDS));
+        assertEquals("HELD_ITEM", harness.lastEvidenceBundle.get().queryKind());
+        assertEquals("lumina_flora:starlight_wand", harness.lastEvidenceBundle.get().resolvedSubjectId());
+        assertFalse(harness.lastEvidenceBundle.get().unknownReasons().contains("no_crosshair_target"));
+
+        // Positive controls STILL route to sight-target evidence when target is present.
+        PerceivedObjectSnapshot targetMob = livePinnedCreatureSnapshot(
+                "astral_fauna:void_stalker",
+                "虚空潜行者",
+                "astral_fauna",
+                24.0D,
+                30.0D,
+                PerceivedObjectSnapshot.AGGRESSION_HOSTILE_TYPE_IDLE);
+        harness.nextCaptureSupplier.set(incomingPin -> new GameThreadBridge.TurnServerCaptureResult(
+                GameThreadBridge.CompanionPresenceResult.present(PlanningCompanionId.ARIA),
+                emptyHandContext(
+                        fixedNowMs,
+                        "entity",
+                        targetMob.registryId(),
+                        targetMob.displayName(),
+                        targetMob,
+                        "minecraft:plains"),
+                null,
+                List.of()));
+
+        for (String entityPositive : List.of(
+                "这个生物危险吗？",
+                "Is this creature dangerous?",
+                "这只怪危险吗？")) {
+            harness.ui.replyLatch = new CountDownLatch(1);
+            harness.service.sendMessage(entityPositive, false);
+            assertTrue(harness.ui.replyLatch.await(5, TimeUnit.SECONDS));
+            assertTrue(harness.ui.errors.isEmpty());
+            KnowledgeEvidenceBundle bundle = harness.lastEvidenceBundle.get();
+            assertEquals("ENTITY_BEHAVIOR", bundle.queryKind(), entityPositive);
+            assertEquals("astral_fauna:void_stalker", bundle.resolvedSubjectId(), entityPositive);
+            assertTrue(bundle.perceivedObjects().stream()
+                    .anyMatch(p -> "astral_fauna:void_stalker".equals(p.registryId())), entityPositive);
+        }
+
+        PerceivedObjectSnapshot targetBlock = new PerceivedObjectSnapshot(
+                PerceivedObjectKind.BLOCK,
+                "lumina_flora:star_altar",
+                "lumina_flora",
+                "星坛",
+                "block.lumina_flora.star_altar",
+                ModOwnershipResolution.inferred("lumina_flora", "Lumina Flora", "1.21.1", "neoforge", "test"),
+                List.of(),
+                0,
+                0,
+                0,
+                List.of(),
+                Map.of(),
+                "",
+                "",
+                null,
+                null,
+                "",
+                EvidenceStatus.UNKNOWN,
+                null,
+                List.of());
+        harness.nextCaptureSupplier.set(incomingPin -> new GameThreadBridge.TurnServerCaptureResult(
+                GameThreadBridge.CompanionPresenceResult.present(PlanningCompanionId.ARIA),
+                emptyHandContext(
+                        fixedNowMs,
+                        "block",
+                        targetBlock.registryId(),
+                        targetBlock.displayName(),
+                        targetBlock,
+                        "minecraft:plains"),
+                null,
+                List.of()));
+        harness.ui.replyLatch = new CountDownLatch(1);
+        harness.service.sendMessage("眼前这个方块安全吗？", false);
+        assertTrue(harness.ui.replyLatch.await(5, TimeUnit.SECONDS));
+        assertTrue(harness.ui.errors.isEmpty());
+        KnowledgeEvidenceBundle blockBundle = harness.lastEvidenceBundle.get();
+        assertEquals("IDENTIFY_OBJECT", blockBundle.queryKind());
+        assertEquals("lumina_flora:star_altar", blockBundle.resolvedSubjectId());
+        assertTrue(blockBundle.perceivedObjects().stream()
+                .anyMatch(p -> "lumina_flora:star_altar".equals(p.registryId())));
+
+        // Verify all 4 positive controls route to crosshair UNKNOWN with non-contradictory notice when targetKind == "none".
+        harness.nextCaptureSupplier.set(incomingPin -> new GameThreadBridge.TurnServerCaptureResult(
+                GameThreadBridge.CompanionPresenceResult.present(PlanningCompanionId.ARIA),
+                emptyHandContext(fixedNowMs, "none", "", "", null, "minecraft:plains"),
+                null,
+                List.of()));
+        for (String positive : List.of(
+                "这个生物危险吗？",
+                "Is this creature dangerous?",
+                "这只怪危险吗？",
+                "眼前这个方块安全吗？")) {
+            harness.ui.replyLatch = new CountDownLatch(1);
+            harness.service.sendMessage(positive, false);
+            assertTrue(harness.ui.replyLatch.await(5, TimeUnit.SECONDS));
+            KnowledgeEvidenceBundle bundle = harness.lastEvidenceBundle.get();
+            assertEquals(EvidenceStatus.UNKNOWN, bundle.dataFreshness().status(), positive);
+            assertTrue(bundle.unknownReasons().contains("no_crosshair_target"), positive);
+            assertTrue(bundle.contextNotices().stream().anyMatch(n ->
+                    n.contains("当前没有固定锁定目标") && n.contains("nearby_entities_in_view")),
+                    () -> "Expected non-contradictory notice for " + positive + ", got " + bundle.contextNotices());
+            assertTrue(bundle.contextNotices().stream().noneMatch(n ->
+                    n.contains("无法识别目标或判断危险性") || n.contains("当前未锁定或对准任何目标")),
+                    () -> "Must not emit contradictory notice for " + positive + ", got " + bundle.contextNotices());
+        }
+    }
+
+    @Test
+    void distantConeMobWithNoCrosshairTargetEmitsNonContradictoryNoticeAndWireNearbyCandidates()
+            throws Exception {
+        long fixedNowMs = 1_765_900_160_000L;
+        LongSupplier clock = () -> fixedNowMs;
+
+        LoopbackServer http = new LoopbackServer();
+        servers.add(http);
+        Harness harness = createHarness(http.baseUrl(), clock);
+
+        PerceivedObjectSnapshot distantMob10Blocks = livePinnedCreatureSnapshot(
+                "astral_fauna:void_stalker",
+                "虚空潜行者",
+                "astral_fauna",
+                30.0D,
+                30.0D,
+                PerceivedObjectSnapshot.AGGRESSION_HOSTILE_TYPE_IDLE);
+
+        harness.nextCaptureSupplier.set(incomingPin -> {
+            assertNull(incomingPin);
+            return new GameThreadBridge.TurnServerCaptureResult(
+                    GameThreadBridge.CompanionPresenceResult.present(PlanningCompanionId.ARIA),
+                    emptyHandContext(fixedNowMs, "none", "", "", null, "minecraft:plains"),
+                    null,
+                    List.of(distantMob10Blocks));
+        });
+
+        harness.ui.replyLatch = new CountDownLatch(1);
+        harness.service.sendMessage("这只怪危险吗？", false);
+        assertTrue(harness.ui.replyLatch.await(5, TimeUnit.SECONDS));
+        assertTrue(harness.ui.errors.isEmpty(), () -> "Unexpected UI error: " + harness.ui.errors);
+
+        KnowledgeEvidenceBundle bundle = harness.lastEvidenceBundle.get();
+        assertNotNull(bundle);
+        assertEquals(EvidenceStatus.UNKNOWN, bundle.dataFreshness().status());
+        assertTrue(bundle.unknownReasons().contains("no_crosshair_target"));
+        assertTrue(bundle.perceivedObjects().isEmpty());
+        assertTrue(bundle.contextNotices().stream().anyMatch(n ->
+                n.contains("当前没有固定锁定目标")
+                        && n.contains("nearby_entities_in_view")
+                        && n.contains("未锁定的候选实体")),
+                () -> "Expected unpinned nearby candidate notice, got " + bundle.contextNotices());
+        assertTrue(bundle.contextNotices().stream().noneMatch(n ->
+                n.contains("无法识别目标或判断危险性") || n.contains("当前未锁定或对准任何目标")),
+                () -> "Must never emit contradictory phrasing, got " + bundle.contextNotices());
+
+        assertEquals(1, http.capturedRequests.size());
+        JsonObject wire = extractUserContext(http.capturedRequests.get(0));
+        assertFalse(wire.has("pinned_target"));
+        assertTrue(wire.has("nearby_entities_in_view"),
+                "Wire payload must include distant forward-cone nearby_entities_in_view");
+        assertTrue(containsRegistryId(wire.getAsJsonArray("nearby_entities_in_view"), "astral_fauna:void_stalker"));
+
+        JsonObject wireEvidence = wire.getAsJsonObject("knowledge_evidence");
+        assertEquals("UNKNOWN", wireEvidence.getAsJsonObject("freshness").get("status").getAsString());
+        JsonArray wireNotices = wireEvidence.getAsJsonArray("context_notices");
+        assertTrue(wireNotices.size() > 0);
+        boolean foundNonContradictoryNotice = false;
+        for (JsonElement elem : wireNotices) {
+            String notice = elem.getAsString();
+            assertFalse(notice.contains("无法识别目标或判断危险性"),
+                    () -> "Wire notice must not contain contradictory text: " + notice);
+            if (notice.contains("nearby_entities_in_view") && notice.contains("当前没有固定锁定目标")) {
+                foundNonContradictoryNotice = true;
+            }
+        }
+        assertTrue(foundNonContradictoryNotice, "Wire notices must explain unpinned nearby_entities_in_view");
+    }
+
     // -------------------------------------------------------------------------
     // Harness & Helpers
     // -------------------------------------------------------------------------

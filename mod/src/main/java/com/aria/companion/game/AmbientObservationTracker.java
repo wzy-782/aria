@@ -21,7 +21,9 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -48,8 +50,23 @@ public final class AmbientObservationTracker {
     public static final int DEFAULT_MAX_EVENTS_PER_HOUR = 24;
     public static final int MAX_TRACKED_PLAYERS = 64;
     public static final int MAX_DEDUP_KEYS_PER_PLAYER = 256;
+    public static final int MAX_SEEN_ONCE_KEYS_PER_PLAYER = 1024;
     public static final double MAX_BLOCK_AMBIENT_DISTANCE_SQR = 16.0D * 16.0D;
     public static final double MAX_ENTITY_AMBIENT_DISTANCE_SQR = 32.0D * 32.0D;
+
+    public record TrackedAmbientRequest(
+            AmbientReactionRequest request,
+            UUID playerUuid,
+            long emittedAtMs,
+            String dedupKey,
+            boolean sessionScopedOnce,
+            Long previousDedupTimestampMs) {}
+
+    private record AcquiredEmitSlot(
+            long emittedAtMs,
+            String dedupKey,
+            boolean sessionScopedOnce,
+            Long previousDedupTimestampMs) {}
 
     private static final long ONE_HOUR_MS = 3_600_000L;
 
@@ -68,7 +85,10 @@ public final class AmbientObservationTracker {
         final ArrayDeque<Long> hourlyEmitTimestamps = new ArrayDeque<>();
         final LinkedHashMap<String, Long> dedupKeyLastSeenMs =
                 new LinkedHashMap<>(32, 0.75F, true);
+        final LinkedHashMap<String, Boolean> seenOnceKeys =
+                new LinkedHashMap<>(64, 0.75F, true);
         boolean inCombat = false;
+        boolean companionWasBusyInCombat = false;
         String lastCombatTargetId = "";
         String lastCombatTargetDisplayName = "";
         double lastCombatX = 0.0D;
@@ -171,6 +191,18 @@ public final class AmbientObservationTracker {
             ServerPlayer player,
             SessionContext session,
             AriaCompanionEntity companionOrNull) {
+        return onLocationTransitionTracked(player, session, companionOrNull)
+                .map(TrackedAmbientRequest::request);
+    }
+
+    /**
+     * Tracked overload of {@link #onLocationTransition} returning slot/dedup metadata so callers
+     * can roll back skipped dispatches cleanly.
+     */
+    public Optional<TrackedAmbientRequest> onLocationTransitionTracked(
+            ServerPlayer player,
+            SessionContext session,
+            AriaCompanionEntity companionOrNull) {
         if (!isEligiblePlayerAndSession(player, session)) {
             return Optional.empty();
         }
@@ -225,7 +257,8 @@ public final class AmbientObservationTracker {
             }
 
             String dedupKey = dimChanged ? ("dim|" + dim) : ("biome|" + dim + "|" + biome);
-            if (!tryAcquireEmitSlot(state, dedupKey, nowMs)) {
+            AcquiredEmitSlot slot = tryAcquireEmitSlot(state, dedupKey, false, nowMs);
+            if (slot == null) {
                 return Optional.empty();
             }
 
@@ -234,7 +267,7 @@ public final class AmbientObservationTracker {
             String factSummary = dimChanged
                     ? "玩家进入了新的维度：「" + displayName + "」。"
                     : "玩家进入了新的群系：「" + displayName + "」。";
-            return Optional.of(buildRequest(
+            AmbientReactionRequest req = buildRequest(
                     session,
                     player,
                     level,
@@ -242,7 +275,8 @@ public final class AmbientObservationTracker {
                     PendingCompanionObservation.CATEGORY_BIOME_OR_DIMENSION,
                     factSummary,
                     displayName,
-                    ""));
+                    "");
+            return Optional.of(toTracked(req, player.getUUID(), slot));
         }
     }
 
@@ -251,6 +285,23 @@ public final class AmbientObservationTracker {
      * most once per unfamiliar non-minecraft/non-aria modded block when loaded and non-unopened-loot.
      */
     public Optional<AmbientReactionRequest> onBlockBreakOrInteract(
+            ServerPlayer player,
+            SessionContext session,
+            Level level,
+            BlockPos pos,
+            AriaCompanionEntity companionOrNull,
+            ModpackKnowledgePort knowledgePort,
+            GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup) {
+        return onBlockBreakOrInteractTracked(
+                player, session, level, pos, companionOrNull, knowledgePort, ownershipLookup)
+                .map(TrackedAmbientRequest::request);
+    }
+
+    /**
+     * Tracked overload of {@link #onBlockBreakOrInteract} returning slot/dedup metadata so callers
+     * can roll back skipped dispatches cleanly.
+     */
+    public Optional<TrackedAmbientRequest> onBlockBreakOrInteractTracked(
             ServerPlayer player,
             SessionContext session,
             Level level,
@@ -276,7 +327,7 @@ public final class AmbientObservationTracker {
         }
 
         BlockState blockState = level.getBlockState(pos);
-        if (blockState == null || blockState.isAir()) {
+        if (blockState == null || blockState.isAir() || isVanillaOrAriaBlock(blockState)) {
             return Optional.empty();
         }
         BlockEntity be = blockState.hasBlockEntity() ? level.getBlockEntity(pos) : null;
@@ -313,7 +364,8 @@ public final class AmbientObservationTracker {
         synchronized (state) {
             state.lastAccessedAtMs = nowMs;
             String dedupKey = "block|" + snap.registryId();
-            if (!tryAcquireEmitSlot(state, dedupKey, nowMs)) {
+            AcquiredEmitSlot slot = tryAcquireEmitSlot(state, dedupKey, true, nowMs);
+            if (slot == null) {
                 return Optional.empty();
             }
 
@@ -330,15 +382,31 @@ public final class AmbientObservationTracker {
                     factSummary,
                     displayName,
                     direction).withTarget(snap.registryId(), tx, ty, tz);
-            return Optional.of(req);
+            return Optional.of(toTracked(req, player.getUUID(), slot));
         }
     }
 
     /**
      * Evaluates an unfamiliar or threatening mob engagement event. Strictly enforces exclusion of
-     * companion/player entities, loaded-chunk bounds, and block LOS.
+     * companion/player entities, loaded-chunk bounds, and block LOS. Never mutates combat state.
      */
     public Optional<AmbientReactionRequest> onEntityEngaged(
+            ServerPlayer player,
+            SessionContext session,
+            Entity targetEntity,
+            AriaCompanionEntity companionOrNull,
+            ModpackKnowledgePort knowledgePort,
+            GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup) {
+        return onEntityEngagedTracked(
+                player, session, targetEntity, companionOrNull, knowledgePort, ownershipLookup)
+                .map(TrackedAmbientRequest::request);
+    }
+
+    /**
+     * Tracked overload of {@link #onEntityEngaged} returning slot/dedup metadata so callers
+     * can roll back skipped dispatches cleanly. Never sets combat state.
+     */
+    public Optional<TrackedAmbientRequest> onEntityEngagedTracked(
             ServerPlayer player,
             SessionContext session,
             Entity targetEntity,
@@ -395,27 +463,20 @@ public final class AmbientObservationTracker {
             return Optional.empty();
         }
 
+        boolean sessionScopedOnce = !threatening;
+        String dedupKey = (sessionScopedOnce ? "entity_passive|" : "entity|") + snap.registryId();
+
         long nowMs = safeNowMs();
         PlayerAmbientState state = stateFor(player.getUUID(), nowMs);
         synchronized (state) {
             state.lastAccessedAtMs = nowMs;
-            String displayName = safeTargetDisplayName(snap);
-            state.inCombat = true;
-            state.lastCombatTargetId = snap.registryId();
-            state.lastCombatTargetDisplayName = displayName;
-            state.lastCombatX = targetEntity.getX();
-            state.lastCombatY = targetEntity.getEyeY();
-            state.lastCombatZ = targetEntity.getZ();
-            state.hasCombatPos = Double.isFinite(state.lastCombatX)
-                    && Double.isFinite(state.lastCombatY)
-                    && Double.isFinite(state.lastCombatZ);
-
-            String dedupKey = "entity|" + snap.registryId();
-            if (!tryAcquireEmitSlot(state, dedupKey, nowMs)) {
+            AcquiredEmitSlot slot = tryAcquireEmitSlot(state, dedupKey, sessionScopedOnce, nowMs);
+            if (slot == null) {
                 return Optional.empty();
             }
 
             Entity viewer = companionOrNull != null ? companionOrNull : player;
+            String displayName = safeTargetDisplayName(snap);
             double tx = targetEntity.getX();
             double ty = targetEntity.getEyeY();
             double tz = targetEntity.getZ();
@@ -430,13 +491,33 @@ public final class AmbientObservationTracker {
                     factSummary,
                     displayName,
                     direction).withTarget(snap.registryId(), tx, ty, tz);
-            return Optional.of(req);
+            return Optional.of(toTracked(req, player.getUUID(), slot));
         }
     }
 
     /**
+     * Returns {@code true} only when {@code target} is a non-excluded {@link LivingEntity} whose
+     * observed aggression state indicates an active or hostile threat.
+     */
+    public static boolean isThreateningEntity(
+            Entity target, GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup) {
+        if (!(target instanceof LivingEntity) || TargetEntityExclusion.isExcludedEntity(target)) {
+            return false;
+        }
+        GenericObjectPerceptionCapture.OwnershipLookup effectiveLookup = ownershipLookup != null
+                ? ownershipLookup
+                : GenericObjectPerceptionCapture.defaultOwnershipLookup();
+        PerceivedObjectSnapshot snap =
+                GenericObjectPerceptionCapture.captureTargetedEntity(target, effectiveLookup);
+        return snap != null
+                && snap.isValidTarget()
+                && isThreateningAggression(snap.behaviorOrAggressionState());
+    }
+
+    /**
      * Records active combat engagement metadata so a later post-combat aftermath transition can
-     * reference the canonical target safely.
+     * reference the canonical target safely. Refuses non-living, excluded, or non-threatening
+     * entities.
      */
     public void recordCombatEngaged(
             UUID playerUuid,
@@ -445,37 +526,76 @@ public final class AmbientObservationTracker {
         if (playerUuid == null) {
             return;
         }
+        PerceivedObjectSnapshot targetSnap = null;
+        if (targetEntityOrNull != null) {
+            if (!(targetEntityOrNull instanceof LivingEntity)
+                    || TargetEntityExclusion.isExcludedEntity(targetEntityOrNull)) {
+                return;
+            }
+            GenericObjectPerceptionCapture.OwnershipLookup effectiveLookup = ownershipLookup != null
+                    ? ownershipLookup
+                    : GenericObjectPerceptionCapture.defaultOwnershipLookup();
+            targetSnap = GenericObjectPerceptionCapture.captureTargetedEntity(
+                    targetEntityOrNull, effectiveLookup);
+            if (targetSnap == null
+                    || !targetSnap.isValidTarget()
+                    || !isThreateningAggression(targetSnap.behaviorOrAggressionState())) {
+                return;
+            }
+        }
         long nowMs = safeNowMs();
         PlayerAmbientState state = stateFor(playerUuid, nowMs);
         synchronized (state) {
             state.inCombat = true;
             state.lastAccessedAtMs = nowMs;
-            if (targetEntityOrNull != null && !TargetEntityExclusion.isExcludedEntity(targetEntityOrNull)) {
-                PerceivedObjectSnapshot snap = GenericObjectPerceptionCapture.captureTargetedEntity(
-                        targetEntityOrNull,
-                        ownershipLookup != null
-                                ? ownershipLookup
-                                : GenericObjectPerceptionCapture.defaultOwnershipLookup());
-                if (snap != null && snap.isValidTarget()) {
-                    state.lastCombatTargetId = snap.registryId();
-                    state.lastCombatTargetDisplayName = safeTargetDisplayName(snap);
-                    state.lastCombatX = targetEntityOrNull.getX();
-                    state.lastCombatY = targetEntityOrNull.getEyeY();
-                    state.lastCombatZ = targetEntityOrNull.getZ();
-                    state.hasCombatPos = Double.isFinite(state.lastCombatX)
-                            && Double.isFinite(state.lastCombatY)
-                            && Double.isFinite(state.lastCombatZ);
-                }
+            if (targetSnap != null) {
+                recordCombatTargetSnapshotLocked(state, targetEntityOrNull, targetSnap);
             }
         }
     }
 
     /**
-     * Observes companion combat state transitions ({@code inCombat -> !isBusyInCombat()}) and emits
-     * a single {@link PendingCompanionObservation#CATEGORY_COMBAT_AFTERMATH} reaction when combat
-     * settles. Returns empty immediately when idle.
+     * Clears transient combat state for {@code playerUuid} (e.g., on dimension change or respawn)
+     * while preserving dedup and rate-limit history.
+     */
+    public void clearCombatState(UUID playerUuid) {
+        if (playerUuid == null) {
+            return;
+        }
+        PlayerAmbientState state = playerStates.get(playerUuid);
+        if (state == null) {
+            return;
+        }
+        synchronized (state) {
+            state.inCombat = false;
+            state.companionWasBusyInCombat = false;
+            state.lastCombatTargetId = "";
+            state.lastCombatTargetDisplayName = "";
+            state.hasCombatPos = false;
+        }
+    }
+
+    /**
+     * Observes companion combat state transitions ({@code companionWasBusyInCombat -> !isBusyInCombat()})
+     * and emits a single {@link PendingCompanionObservation#CATEGORY_COMBAT_AFTERMATH} reaction
+     * when combat settles. Returns empty immediately when idle or when the companion was never busy.
      */
     public Optional<AmbientReactionRequest> onCompanionCombatState(
+            ServerPlayer player,
+            SessionContext session,
+            AriaCompanionEntity companion,
+            ModpackKnowledgePort knowledgePort,
+            GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup) {
+        return onCompanionCombatStateTracked(
+                player, session, companion, knowledgePort, ownershipLookup)
+                .map(TrackedAmbientRequest::request);
+    }
+
+    /**
+     * Tracked overload of {@link #onCompanionCombatState} returning slot/dedup metadata so callers
+     * can roll back skipped dispatches cleanly.
+     */
+    public Optional<TrackedAmbientRequest> onCompanionCombatStateTracked(
             ServerPlayer player,
             SessionContext session,
             AriaCompanionEntity companion,
@@ -493,10 +613,8 @@ public final class AmbientObservationTracker {
         PlayerAmbientState state = stateFor(player.getUUID(), nowMs);
         synchronized (state) {
             state.lastAccessedAtMs = nowMs;
-            if (!state.inCombat && !nowBusy) {
-                return Optional.empty();
-            }
             if (nowBusy) {
+                state.companionWasBusyInCombat = true;
                 state.inCombat = true;
                 LivingEntity activeTarget = companion.getTarget();
                 if (activeTarget != null
@@ -505,20 +623,18 @@ public final class AmbientObservationTracker {
                         && !TargetEntityExclusion.isExcludedEntity(activeTarget)
                         && activeTarget.level() == player.level()
                         && activeTarget.blockPosition() != null
+                        && player.level().isInWorldBounds(activeTarget.blockPosition())
                         && player.level().isLoaded(activeTarget.blockPosition())) {
                     GenericObjectPerceptionCapture.OwnershipLookup effectiveLookup =
                             resolveEffectiveLookup(ownershipLookup, knowledgePort);
                     PerceivedObjectSnapshot snap =
                             GenericObjectPerceptionCapture.captureTargetedEntity(activeTarget, effectiveLookup);
-                    if (snap != null && snap.isValidTarget()) {
-                        state.lastCombatTargetId = snap.registryId();
-                        state.lastCombatTargetDisplayName = safeTargetDisplayName(snap);
-                        state.lastCombatX = activeTarget.getX();
-                        state.lastCombatY = activeTarget.getEyeY();
-                        state.lastCombatZ = activeTarget.getZ();
-                        state.hasCombatPos = true;
-                    }
+                    recordCombatTargetSnapshotLocked(state, activeTarget, snap);
                 }
+                return Optional.empty();
+            }
+
+            if (!state.companionWasBusyInCombat) {
                 return Optional.empty();
             }
 
@@ -538,17 +654,43 @@ public final class AmbientObservationTracker {
             Entity defeatedOrLastEntityOrNull,
             ModpackKnowledgePort knowledgePort,
             GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup) {
+        return onCombatAftermathTracked(
+                player,
+                session,
+                companionOrNull,
+                defeatedOrLastEntityOrNull,
+                knowledgePort,
+                ownershipLookup)
+                .map(TrackedAmbientRequest::request);
+    }
+
+    /**
+     * Tracked overload of {@link #onCombatAftermath} returning slot/dedup metadata so callers
+     * can roll back skipped dispatches cleanly.
+     */
+    public Optional<TrackedAmbientRequest> onCombatAftermathTracked(
+            ServerPlayer player,
+            SessionContext session,
+            AriaCompanionEntity companionOrNull,
+            Entity defeatedOrLastEntityOrNull,
+            ModpackKnowledgePort knowledgePort,
+            GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup) {
         if (!isEligiblePlayerAndSession(player, session)) {
             return Optional.empty();
         }
         if (!isCompanionEligibleForAmbient(player, companionOrNull, false)) {
             return Optional.empty();
         }
+        GenericObjectPerceptionCapture.OwnershipLookup effectiveLookup =
+                resolveEffectiveLookup(ownershipLookup, knowledgePort);
         long nowMs = safeNowMs();
         PlayerAmbientState state = stateFor(player.getUUID(), nowMs);
         synchronized (state) {
             state.lastAccessedAtMs = nowMs;
-            if (!state.inCombat && defeatedOrLastEntityOrNull == null) {
+            if (!state.inCombat
+                    && !state.companionWasBusyInCombat
+                    && (defeatedOrLastEntityOrNull == null
+                            || !isThreateningEntity(defeatedOrLastEntityOrNull, effectiveLookup))) {
                 return Optional.empty();
             }
             return emitCombatAftermathLocked(
@@ -558,8 +700,43 @@ public final class AmbientObservationTracker {
                     companionOrNull,
                     defeatedOrLastEntityOrNull,
                     knowledgePort,
-                    ownershipLookup,
+                    effectiveLookup,
                     nowMs);
+        }
+    }
+
+    /**
+     * Rolls back hourly-cap and dedup-key consumption when an emitted ambient reaction was skipped
+     * before delivery, while keeping {@code lastEmitAtMs} intact so short cooldowns stay enforced.
+     */
+    public void rollbackSkippedEmit(TrackedAmbientRequest tracked) {
+        if (tracked == null || tracked.playerUuid() == null) {
+            return;
+        }
+        PlayerAmbientState state = playerStates.get(tracked.playerUuid());
+        if (state == null) {
+            return;
+        }
+        synchronized (state) {
+            if (tracked.emittedAtMs() > 0L) {
+                state.hourlyEmitTimestamps.removeLastOccurrence(tracked.emittedAtMs());
+            }
+            String dedupKey = tracked.dedupKey();
+            if (dedupKey == null || dedupKey.isEmpty()) {
+                return;
+            }
+            if (tracked.sessionScopedOnce()) {
+                state.seenOnceKeys.remove(dedupKey);
+            } else {
+                Long currentSeen = state.dedupKeyLastSeenMs.get(dedupKey);
+                if (currentSeen == null || currentSeen <= tracked.emittedAtMs()) {
+                    if (tracked.previousDedupTimestampMs() != null) {
+                        recordDedupKey(state, dedupKey, tracked.previousDedupTimestampMs());
+                    } else {
+                        state.dedupKeyLastSeenMs.remove(dedupKey);
+                    }
+                }
+            }
         }
     }
 
@@ -634,7 +811,7 @@ public final class AmbientObservationTracker {
         return sector;
     }
 
-    private Optional<AmbientReactionRequest> emitCombatAftermathLocked(
+    private Optional<TrackedAmbientRequest> emitCombatAftermathLocked(
             PlayerAmbientState state,
             ServerPlayer player,
             SessionContext session,
@@ -644,22 +821,13 @@ public final class AmbientObservationTracker {
             GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup,
             long nowMs) {
         state.inCombat = false;
-        if (defeatedOrLastEntityOrNull != null
-                && !TargetEntityExclusion.isExcludedEntity(defeatedOrLastEntityOrNull)) {
-            GenericObjectPerceptionCapture.OwnershipLookup effectiveLookup =
-                    resolveEffectiveLookup(ownershipLookup, knowledgePort);
+        state.companionWasBusyInCombat = false;
+        GenericObjectPerceptionCapture.OwnershipLookup effectiveLookup =
+                resolveEffectiveLookup(ownershipLookup, knowledgePort);
+        if (isThreateningEntity(defeatedOrLastEntityOrNull, effectiveLookup)) {
             PerceivedObjectSnapshot snap = GenericObjectPerceptionCapture.captureTargetedEntity(
                     defeatedOrLastEntityOrNull, effectiveLookup);
-            if (snap != null && snap.isValidTarget()) {
-                state.lastCombatTargetId = snap.registryId();
-                state.lastCombatTargetDisplayName = safeTargetDisplayName(snap);
-                state.lastCombatX = defeatedOrLastEntityOrNull.getX();
-                state.lastCombatY = defeatedOrLastEntityOrNull.getEyeY();
-                state.lastCombatZ = defeatedOrLastEntityOrNull.getZ();
-                state.hasCombatPos = Double.isFinite(state.lastCombatX)
-                        && Double.isFinite(state.lastCombatY)
-                        && Double.isFinite(state.lastCombatZ);
-            }
+            recordCombatTargetSnapshotLocked(state, defeatedOrLastEntityOrNull, snap);
         }
 
         String targetId = state.lastCombatTargetId;
@@ -674,7 +842,8 @@ public final class AmbientObservationTracker {
         state.hasCombatPos = false;
 
         String dedupKey = targetId.isEmpty() ? "aftermath|combat" : ("aftermath|" + targetId);
-        if (!tryAcquireEmitSlot(state, dedupKey, nowMs)) {
+        AcquiredEmitSlot slot = tryAcquireEmitSlot(state, dedupKey, false, nowMs);
+        if (slot == null) {
             return Optional.empty();
         }
 
@@ -693,42 +862,102 @@ public final class AmbientObservationTracker {
         if (hasPos) {
             req = req.withTarget(targetId, tx, ty, tz);
         }
-        return Optional.of(req);
+        return Optional.of(toTracked(req, player.getUUID(), slot));
     }
 
-    private boolean tryAcquireEmitSlot(PlayerAmbientState state, String dedupKey, long nowMs) {
+    private AcquiredEmitSlot tryAcquireEmitSlot(
+            PlayerAmbientState state, String dedupKey, boolean sessionScopedOnce, long nowMs) {
         if (state.lastEmitAtMs != Long.MIN_VALUE
                 && minEmitIntervalMs > 0L
                 && (nowMs - state.lastEmitAtMs) < minEmitIntervalMs) {
-            return false;
+            return null;
         }
         pruneHourlyTimestamps(state, nowMs);
         if (state.hourlyEmitTimestamps.size() >= maxEventsPerHour) {
-            return false;
+            return null;
         }
+        Long previousTimestamp = null;
         if (dedupKey != null && !dedupKey.isEmpty()) {
-            Long lastSeen = state.dedupKeyLastSeenMs.get(dedupKey);
-            if (lastSeen != null && (dedupCooldownMs == 0L || (nowMs - lastSeen) < dedupCooldownMs)) {
-                return false;
+            if (sessionScopedOnce) {
+                if (state.seenOnceKeys.get(dedupKey) != null) {
+                    return null;
+                }
+            } else {
+                previousTimestamp = state.dedupKeyLastSeenMs.get(dedupKey);
+                if (previousTimestamp != null
+                        && (dedupCooldownMs == 0L || (nowMs - previousTimestamp) < dedupCooldownMs)) {
+                    return null;
+                }
             }
         }
         state.lastEmitAtMs = nowMs;
         state.hourlyEmitTimestamps.addLast(nowMs);
         if (dedupKey != null && !dedupKey.isEmpty()) {
-            recordDedupKey(state, dedupKey, nowMs);
+            if (sessionScopedOnce) {
+                putBoundedLru(state.seenOnceKeys, dedupKey, Boolean.TRUE, MAX_SEEN_ONCE_KEYS_PER_PLAYER);
+            } else {
+                recordDedupKey(state, dedupKey, nowMs);
+            }
         }
-        return true;
+        return new AcquiredEmitSlot(
+                nowMs,
+                dedupKey == null ? "" : dedupKey,
+                sessionScopedOnce,
+                previousTimestamp);
     }
 
     private void recordDedupKey(PlayerAmbientState state, String dedupKey, long nowMs) {
-        state.dedupKeyLastSeenMs.put(dedupKey, nowMs);
-        while (state.dedupKeyLastSeenMs.size() > MAX_DEDUP_KEYS_PER_PLAYER) {
-            Iterator<String> it = state.dedupKeyLastSeenMs.keySet().iterator();
+        putBoundedLru(state.dedupKeyLastSeenMs, dedupKey, nowMs, MAX_DEDUP_KEYS_PER_PLAYER);
+    }
+
+    private static <V> void putBoundedLru(Map<String, V> map, String key, V value, int maxSize) {
+        map.put(key, value);
+        while (map.size() > maxSize) {
+            Iterator<String> it = map.keySet().iterator();
             if (!it.hasNext()) {
                 break;
             }
             it.next();
             it.remove();
+        }
+    }
+
+    private static TrackedAmbientRequest toTracked(
+            AmbientReactionRequest req, UUID playerUuid, AcquiredEmitSlot slot) {
+        return new TrackedAmbientRequest(
+                req,
+                playerUuid,
+                slot.emittedAtMs(),
+                slot.dedupKey(),
+                slot.sessionScopedOnce(),
+                slot.previousDedupTimestampMs());
+    }
+
+    private static void recordCombatTargetSnapshotLocked(
+            PlayerAmbientState state, Entity targetEntity, PerceivedObjectSnapshot snap) {
+        if (targetEntity == null || snap == null || !snap.isValidTarget()) {
+            return;
+        }
+        state.lastCombatTargetId = snap.registryId();
+        state.lastCombatTargetDisplayName = safeTargetDisplayName(snap);
+        state.lastCombatX = targetEntity.getX();
+        state.lastCombatY = targetEntity.getEyeY();
+        state.lastCombatZ = targetEntity.getZ();
+        state.hasCombatPos = Double.isFinite(state.lastCombatX)
+                && Double.isFinite(state.lastCombatY)
+                && Double.isFinite(state.lastCombatZ);
+    }
+
+    private static boolean isVanillaOrAriaBlock(BlockState blockState) {
+        try {
+            ResourceLocation key = BuiltInRegistries.BLOCK.getKey(blockState.getBlock());
+            if (key == null) {
+                return false;
+            }
+            String ns = key.getNamespace().toLowerCase(Locale.ROOT);
+            return "minecraft".equals(ns) || "aria".equals(ns);
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -781,6 +1010,7 @@ public final class AmbientObservationTracker {
         return player != null
                 && !player.isRemoved()
                 && !player.isSpectator()
+                && player.getUUID() != null
                 && session != null
                 && session.saveId() != null
                 && !session.saveId().isBlank()
@@ -801,6 +1031,7 @@ public final class AmbientObservationTracker {
         if (compLevel == null
                 || compPos == null
                 || compLevel != player.level()
+                || !compLevel.isInWorldBounds(compPos)
                 || !compLevel.isLoaded(compPos)) {
             return false;
         }

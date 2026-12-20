@@ -88,10 +88,13 @@ import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.flag.FeatureFlags;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionBrewing;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.ChunkPos;
@@ -102,6 +105,7 @@ import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -145,8 +149,10 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
     private static RegistryAccess.Frozen registries;
     private static EntityType<AriaCompanionEntity> companionType;
     private static EntityType<Zombie> voidStalkerType;
+    private static EntityType<Cow> starCalfType;
     private static EntityType<?> customPlayerType;
     private static Block starAltarBlock;
+    private static Block starChestBlock;
     private static Holder<Biome> plainsBiome;
     private static Holder<Biome> cherryBiome;
     private static Object sunUnsafe;
@@ -205,6 +211,17 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
                             .build("synthetic_player"));
         }
 
+        ResourceLocation starCalfKey = ResourceLocation.parse("astral_fauna:star_calf");
+        if (BuiltInRegistries.ENTITY_TYPE.containsKey(starCalfKey)) {
+            starCalfType = (EntityType<Cow>) BuiltInRegistries.ENTITY_TYPE.get(starCalfKey);
+        } else {
+            starCalfType = registerEntityType(
+                    starCalfKey,
+                    () -> EntityType.Builder.<Cow>of((type, lvl) -> new Cow(type, lvl), MobCategory.CREATURE)
+                            .sized(0.9F, 1.4F)
+                            .build("star_calf"));
+        }
+
         ResourceLocation altarKey = ResourceLocation.parse("lumina_flora:star_altar");
         if (BuiltInRegistries.BLOCK.containsKey(altarKey)) {
             starAltarBlock = BuiltInRegistries.BLOCK.get(altarKey);
@@ -227,6 +244,23 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
             }
         }
 
+        ResourceLocation starChestKey = ResourceLocation.parse("lumina_flora:star_chest");
+        if (BuiltInRegistries.BLOCK.containsKey(starChestKey)) {
+            starChestBlock = BuiltInRegistries.BLOCK.get(starChestKey);
+        } else {
+            if (BuiltInRegistries.BLOCK instanceof MappedRegistry<Block> mapped) {
+                mapped.unfreeze();
+            }
+            try {
+                starChestBlock = Registry.register(
+                        BuiltInRegistries.BLOCK,
+                        starChestKey,
+                        new TestModdedChestBlock(BlockBehaviour.Properties.of()));
+            } finally {
+                BuiltInRegistries.BLOCK.freeze();
+            }
+        }
+
         Field forgeAttrsField = CommonHooks.class.getDeclaredField("FORGE_ATTRIBUTES");
         forgeAttrsField.setAccessible(true);
         Map<EntityType<? extends LivingEntity>, AttributeSupplier> forgeAttrs =
@@ -236,6 +270,9 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
         }
         if (!DefaultAttributes.hasSupplier(voidStalkerType)) {
             forgeAttrs.put(voidStalkerType, Zombie.createAttributes().build());
+        }
+        if (!DefaultAttributes.hasSupplier(starCalfType)) {
+            forgeAttrs.put(starCalfType, Cow.createAttributes().build());
         }
 
         HolderLookup.Provider vanillaLookup = VanillaRegistries.createLookup();
@@ -566,13 +603,13 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
 
         nowMs.addAndGet(6_000L);
         BlockPos lootChestPos = new BlockPos(6, 64, 8);
-        ChestBlockEntity lootChest = new ChestBlockEntity(lootChestPos, Blocks.CHEST.defaultBlockState());
+        ChestBlockEntity lootChest = createUnrestrictedChestBe(lootChestPos, starChestBlock.defaultBlockState());
         lootChest.setLootTable(ResourceKey.create(
                 Registries.LOOT_TABLE, ResourceLocation.parse("minecraft:chests/simple_dungeon")), 1L);
-        overworld.putBlock(lootChestPos, Blocks.CHEST.defaultBlockState(), lootChest);
+        overworld.putBlock(lootChestPos, starChestBlock.defaultBlockState(), lootChest);
         assertTrue(tracker.onBlockBreakOrInteract(
                 player, session, overworld, lootChestPos, null, knowledge, null).isEmpty(),
-                "Unopened loot container must trigger 0 ambient requests");
+                "Unopened modded loot container must trigger 0 ambient requests");
 
         BlockPos stonePos = new BlockPos(5, 64, 8);
         overworld.putBlock(stonePos, Blocks.STONE.defaultBlockState(), null);
@@ -610,6 +647,7 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
         assertEquals("astral_fauna:void_stalker", mobReq.get().targetId());
         assertTrue(mobReq.get().hasTargetPos());
         assertFalse(mobReq.get().factSummary().contains("SecretPlayerName99"));
+        assertFalse(mobReq.get().factSummary().contains("PlayerSecretBoss"));
         assertFalse(mobReq.get().factSummary().contains("9.5"));
 
         // 5. Hourly cap reached (3/3): next distinct event within 1 hour is rate-limited!
@@ -636,6 +674,184 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
                 player, session, overworld, altarPos, null, knowledge, null);
         assertTrue(afterClearBlock.isPresent(),
                 "clearPlayer on logout/switch must reset per-player dedup & baseline state");
+    }
+
+    @Test
+    void ambientObservationTrackerEnforcesCombatAftermathGatingRollbackAndSessionScopedDedup()
+            throws Exception {
+        StubMinecraftServer server = createStubServer(true);
+        StubServerLevel overworld = createStubServerLevel(server, Level.OVERWORLD, registries);
+        overworld.setChunkLoaded(0, 0, true);
+        overworld.setDefaultBiome(plainsBiome);
+
+        UUID playerUuid = UUID.randomUUID();
+        TestServerPlayer player = createStubServerPlayer(
+                server, overworld, new GameProfile(playerUuid, "Wave3BCombatAndDedup"));
+        player.setPos(4.5D, 64.0D, 8.5D);
+        player.setYRot(-90.0F);
+        player.setYHeadRot(-90.0F);
+        player.setXRot(0.0F);
+        SessionContext session = new SessionContext("sess-amb-2", "save-amb-2", playerUuid.toString());
+
+        LocalModpackKnowledgeService knowledge = new LocalModpackKnowledgeService(emptyKnowledge(
+                List.of(
+                        InstalledModMetadata.minimal("astral_fauna", "Astral Fauna", "1.0.0", "1.21.1", "neoforge", true),
+                        InstalledModMetadata.minimal("lumina_flora", "Lumina Flora", "1.2.0", "1.21.1", "neoforge", true)),
+                21L));
+        knowledgeServices.add(knowledge);
+
+        AtomicLong nowMs = new AtomicLong(2_000_000L);
+        AmbientObservationTracker tracker = new AmbientObservationTracker(nowMs::get, 5_000L, 180_000L, 24);
+        tracker.recordLoginBaseline(player);
+
+        // #10(a) positive control: modded EntityBlock chest WITHOUT loot table emits CATEGORY_UNFAMILIAR_BLOCK
+        // (proving unopened lumina_flora:star_chest was blocked specifically by RandomizableContainer loot guard).
+        BlockPos openModChestPos = new BlockPos(6, 64, 8);
+        ChestBlockEntity openModChest = createUnrestrictedChestBe(openModChestPos, starChestBlock.defaultBlockState());
+        overworld.putBlock(openModChestPos, starChestBlock.defaultBlockState(), openModChest);
+        Optional<AmbientReactionRequest> openChestReq = tracker.onBlockBreakOrInteract(
+                player, session, overworld, openModChestPos, null, knowledge, null);
+        assertTrue(openChestReq.isPresent());
+        assertEquals(PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK, openChestReq.get().eventCategory());
+        assertEquals("lumina_flora:star_chest", openChestReq.get().targetId());
+        overworld.clearBlocks();
+
+        // Real AriaCompanionEntity whose combat busy/target state transitions via setTarget(...).
+        AriaCompanionEntity companion = new AriaCompanionEntity(companionType, overworld);
+        companion.setPos(6.5D, 64.0D, 8.5D);
+        assertFalse(companion.isBusyInCombat());
+
+        // #2(a): Observing a peaceful modded LivingEntity (never calling recordCombatEngaged)
+        // and a non-living entity produces 0 combat_aftermath.
+        nowMs.addAndGet(6_000L);
+        Cow starCalf = new Cow(starCalfType, overworld);
+        starCalf.setPos(7.5D, 64.0D, 8.5D);
+        assertFalse(AmbientObservationTracker.isThreateningEntity(starCalf, null));
+        Optional<AmbientReactionRequest> peacefulMobReq = tracker.onEntityEngaged(
+                player, session, starCalf, companion, knowledge, null);
+        assertTrue(peacefulMobReq.isPresent(), "First unfamiliar peaceful modded mob still emits unfamiliar_entity");
+        assertTrue(tracker.onCompanionCombatState(player, session, companion, knowledge, null).isEmpty(),
+                "Observing peaceful modded LivingEntity must emit 0 combat_aftermath");
+        assertTrue(tracker.onCombatAftermath(player, session, companion, null, knowledge, null).isEmpty());
+        assertTrue(tracker.onCombatAftermath(player, session, companion, starCalf, knowledge, null).isEmpty());
+
+        ItemEntity droppedStick = new ItemEntity(overworld, 7.0D, 64.0D, 8.5D, new ItemStack(Items.STICK));
+        assertFalse(AmbientObservationTracker.isThreateningEntity(droppedStick, null));
+        assertTrue(tracker.onEntityEngaged(player, session, droppedStick, companion, knowledge, null).isEmpty());
+        tracker.recordCombatEngaged(playerUuid, droppedStick, null);
+        assertTrue(tracker.onCompanionCombatState(player, session, companion, knowledge, null).isEmpty(),
+                "Non-living entity must never arm combat_aftermath");
+        assertTrue(tracker.onCombatAftermath(player, session, companion, droppedStick, knowledge, null).isEmpty());
+
+        // #2(b): Recording/killing a passive Cow via recordCombatEngaged is rejected and produces 0 combat_aftermath.
+        Cow passiveCow = new Cow(EntityType.COW, overworld);
+        passiveCow.setPos(7.5D, 64.0D, 9.5D);
+        assertFalse(AmbientObservationTracker.isThreateningEntity(passiveCow, null));
+        tracker.recordCombatEngaged(playerUuid, passiveCow, null);
+        assertTrue(tracker.onCompanionCombatState(player, session, companion, knowledge, null).isEmpty());
+        assertTrue(tracker.onCombatAftermath(player, session, companion, passiveCow, knowledge, null).isEmpty());
+        assertTrue(tracker.onCombatAftermath(player, session, companion, null, knowledge, null).isEmpty());
+
+        // #2(c): clearCombatState resets inCombat & companionWasBusyInCombat so returning produces 0 combat_aftermath.
+        Zombie stalker = new Zombie(voidStalkerType, overworld);
+        stalker.setPos(8.5D, 64.0D, 8.5D);
+        assertTrue(AmbientObservationTracker.isThreateningEntity(stalker, null));
+        tracker.recordCombatEngaged(playerUuid, stalker, null);
+        companion.setTarget(stalker);
+        assertTrue(companion.isBusyInCombat());
+        assertTrue(tracker.onCompanionCombatState(player, session, companion, knowledge, null).isEmpty());
+        tracker.clearCombatState(playerUuid);
+        companion.setTarget(null);
+        assertFalse(companion.isBusyInCombat());
+        assertTrue(tracker.onCompanionCombatState(player, session, companion, knowledge, null).isEmpty(),
+                "clearCombatState must suppress combat_aftermath after return");
+        assertTrue(tracker.onCombatAftermath(player, session, companion, null, knowledge, null).isEmpty());
+
+        // #2(d): Zombie merely targeting player while !companion.isBusyInCombat() must NOT emit premature combat_aftermath;
+        // real busy -> idle transition on onCompanionCombatState DOES emit CATEGORY_COMBAT_AFTERMATH!
+        nowMs.addAndGet(6_000L);
+        stalker.setTarget(player);
+        Optional<AmbientReactionRequest> aggroMobReq = tracker.onEntityEngaged(
+                player, session, stalker, companion, knowledge, null);
+        assertTrue(aggroMobReq.isPresent());
+        assertEquals(PendingCompanionObservation.CATEGORY_UNFAMILIAR_ENTITY, aggroMobReq.get().eventCategory());
+        assertTrue(tracker.onCompanionCombatState(player, session, companion, knowledge, null).isEmpty(),
+                "Enemy targeting player while companion is idle must not emit premature combat_aftermath");
+
+        nowMs.addAndGet(6_000L);
+        companion.setTarget(stalker);
+        assertTrue(companion.isBusyInCombat());
+        assertTrue(tracker.onCompanionCombatState(player, session, companion, knowledge, null).isEmpty(),
+                "Entering busy combat must record busy state without emitting aftermath yet");
+        companion.setTarget(null);
+        assertFalse(companion.isBusyInCombat());
+        Optional<AmbientReactionRequest> realAftermath = tracker.onCompanionCombatState(
+                player, session, companion, knowledge, null);
+        assertTrue(realAftermath.isPresent(),
+                "Real busy -> idle transition must emit combat_aftermath");
+        assertEquals(PendingCompanionObservation.CATEGORY_COMBAT_AFTERMATH, realAftermath.get().eventCategory());
+        assertEquals("astral_fauna:void_stalker", realAftermath.get().targetId());
+
+        // #3: 25 rollbackSkippedEmit calls do NOT exhaust the 24/hr quota and do NOT permanently mark
+        // the skipped unfamiliar block as seen (while still respecting short minEmitIntervalMs).
+        tracker.clearPlayer(playerUuid);
+        tracker.recordLoginBaseline(player);
+        BlockPos altarPos = new BlockPos(7, 64, 8);
+        overworld.putBlock(altarPos, starAltarBlock.defaultBlockState(), null);
+
+        for (int i = 0; i < 25; i++) {
+            int attempt = i + 1;
+            nowMs.addAndGet(6_000L);
+            Optional<AmbientObservationTracker.TrackedAmbientRequest> skippedTracked =
+                    tracker.onBlockBreakOrInteractTracked(
+                            player, session, overworld, altarPos, companion, knowledge, null);
+            assertTrue(skippedTracked.isPresent(),
+                    () -> "Rolled-back attempt #" + attempt + " should still acquire emit slot");
+            tracker.rollbackSkippedEmit(skippedTracked.get());
+        }
+
+        // Still respects short minEmitIntervalMs (5_000L) right after rollback.
+        nowMs.addAndGet(1_000L);
+        assertTrue(tracker.onBlockBreakOrInteractTracked(
+                player, session, overworld, altarPos, companion, knowledge, null).isEmpty(),
+                "Short minEmitIntervalMs must still throttle immediately after rollback");
+
+        // Next eligible call after minEmitIntervalMs succeeds (24/hr quota not exhausted & block not seen).
+        nowMs.addAndGet(5_000L);
+        Optional<AmbientObservationTracker.TrackedAmbientRequest> acceptedBlock =
+                tracker.onBlockBreakOrInteractTracked(
+                        player, session, overworld, altarPos, companion, knowledge, null);
+        assertTrue(acceptedBlock.isPresent(),
+                "Eligible event after 25 rollbacks must succeed without hitting 24/hr quota or dedup");
+
+        // Also accept non-threatening modded entity once (not rolled back).
+        nowMs.addAndGet(6_000L);
+        Optional<AmbientReactionRequest> acceptedPassiveMob = tracker.onEntityEngaged(
+                player, session, starCalf, companion, knowledge, null);
+        assertTrue(acceptedPassiveMob.isPresent());
+
+        // #7: After 3+ minutes (> 180_000L), accepted unfamiliar block and non-threatening modded entity
+        // STILL return empty without re-emitting, until clearPlayer.
+        nowMs.addAndGet(200_000L);
+        BlockPos altarPos2 = new BlockPos(8, 64, 8);
+        overworld.putBlock(altarPos2, starAltarBlock.defaultBlockState(), null);
+        assertTrue(tracker.onBlockBreakOrInteract(
+                player, session, overworld, altarPos2, companion, knowledge, null).isEmpty(),
+                "Accepted unfamiliar block must remain session-deduped after >3 minutes");
+        assertTrue(tracker.onEntityEngaged(
+                player, session, starCalf, companion, knowledge, null).isEmpty(),
+                "Accepted non-threatening modded entity must remain session-deduped after >3 minutes");
+
+        // clearPlayer resets session-scoped once keys so both can emit again.
+        tracker.clearPlayer(playerUuid);
+        tracker.recordLoginBaseline(player);
+        Optional<AmbientReactionRequest> afterClearAltar = tracker.onBlockBreakOrInteract(
+                player, session, overworld, altarPos2, companion, knowledge, null);
+        assertTrue(afterClearAltar.isPresent());
+        nowMs.addAndGet(6_000L);
+        Optional<AmbientReactionRequest> afterClearPassive = tracker.onEntityEngaged(
+                player, session, starCalf, companion, knowledge, null);
+        assertTrue(afterClearPassive.isPresent());
     }
 
     @Test
@@ -838,6 +1054,31 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
     // -------------------------------------------------------------------------
     // Stub world & registry helpers
     // -------------------------------------------------------------------------
+
+    private static ChestBlockEntity createUnrestrictedChestBe(BlockPos pos, BlockState state) {
+        return new ChestBlockEntity(pos, state) {
+            @Override
+            public boolean isValidBlockState(BlockState candidate) {
+                return true;
+            }
+        };
+    }
+
+    private static final class TestModdedChestBlock extends Block implements EntityBlock {
+        TestModdedChestBlock(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        public net.minecraft.network.chat.MutableComponent getName() {
+            return Component.literal("Star Chest");
+        }
+
+        @Override
+        public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+            return createUnrestrictedChestBe(pos, state);
+        }
+    }
 
     private static RuntimeKnowledgeCapture emptyKnowledge(List<InstalledModMetadata> mods, long gen) {
         return new RuntimeKnowledgeCapture(
@@ -1380,6 +1621,16 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
         public long getGameTime() {
             return 100L;
         }
+
+        @Override
+        public void playSeededSound(
+                Player player, double x, double y, double z, Holder<SoundEvent> sound,
+                SoundSource source, float volume, float pitch, long seed) {}
+
+        @Override
+        public void playSeededSound(
+                Player player, Entity entity, Holder<SoundEvent> sound,
+                SoundSource source, float volume, float pitch, long seed) {}
     }
 
     private static final class TestPlayer extends Player {

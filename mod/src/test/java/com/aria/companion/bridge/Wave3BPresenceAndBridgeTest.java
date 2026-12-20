@@ -674,6 +674,8 @@ class Wave3BPresenceAndBridgeTest {
         assertTrue(ui.errorLatch.await(3, TimeUnit.SECONDS));
         assertTrue(ui.replies.isEmpty());
         assertEquals(List.of("companion_absent"), ui.errorCodes);
+        assertTrue(ui.errorMessages.get(0).contains("按召唤按键"),
+                () -> "Expected '按召唤按键' recall hint in companion_absent message, got: " + ui.errorMessages.get(0));
 
         // 3. ApplyOutcome.REJECTED_STALE -> suppressed, 0 replies
         ui.clearEvents();
@@ -801,8 +803,10 @@ class Wave3BPresenceAndBridgeTest {
         assertEquals(JavaTurnRuntime.LOCAL_PLANNING_MODE_TAG, localReply2.mode);
         assertEquals(ConnectionState.DEGRADED, service.getConnectionState());
 
-        // 5. "offline_fallback" reply from CONNECTED_LIVE -> transitions to DEGRADED
+        // 5. "offline_fallback" reply from CONNECTED_LIVE -> transitions to DEGRADED;
+        //    "java_local_planning" with status="ok" keeps CONNECTED_LIVE while status="error" transitions to DEGRADED (#9).
         AtomicReference<String> modeToEmit = new AtomicReference<>("java_live");
+        AtomicReference<String> statusToEmit = new AtomicReference<>("ok");
         NativeTurnRuntimePort stubRuntime = new NativeTurnRuntimePort() {
             @Override
             public NativeRuntimeMode mode() {
@@ -817,7 +821,7 @@ class Wave3BPresenceAndBridgeTest {
                 r.sessionId = req.session().sessionId();
                 r.saveId = req.session().saveId();
                 r.playerUuid = req.session().playerUuid();
-                r.status = "degraded";
+                r.status = statusToEmit.get();
                 r.mode = modeToEmit.get();
                 r.dialogue = "回复";
                 return new SimpleHandle(req.requestId(), req.session(), CompletableFuture.completedFuture(r));
@@ -844,7 +848,28 @@ class Wave3BPresenceAndBridgeTest {
         assertTrue(ui2.replyLatch.await(3, TimeUnit.SECONDS));
         assertEquals(ConnectionState.CONNECTED_LIVE, service2.getConnectionState());
 
+        modeToEmit.set(JavaTurnRuntime.LOCAL_PLANNING_MODE_TAG);
+        statusToEmit.set("ok");
+        ui2.replyLatch = new CountDownLatch(1);
+        service2.sendMessage("本地规划正常", false);
+        assertTrue(ui2.replyLatch.await(3, TimeUnit.SECONDS));
+        assertEquals(ConnectionState.CONNECTED_LIVE, service2.getConnectionState());
+
+        statusToEmit.set("error");
+        ui2.replyLatch = new CountDownLatch(1);
+        service2.sendMessage("本地规划异常", false);
+        assertTrue(ui2.replyLatch.await(3, TimeUnit.SECONDS));
+        assertEquals(ConnectionState.DEGRADED, service2.getConnectionState());
+
+        modeToEmit.set("java_live");
+        statusToEmit.set("ok");
+        ui2.replyLatch = new CountDownLatch(1);
+        service2.sendMessage("恢复连接", false);
+        assertTrue(ui2.replyLatch.await(3, TimeUnit.SECONDS));
+        assertEquals(ConnectionState.CONNECTED_LIVE, service2.getConnectionState());
+
         modeToEmit.set("offline_fallback");
+        statusToEmit.set("degraded");
         ui2.replyLatch = new CountDownLatch(1);
         service2.sendMessage("第二问", false);
         assertTrue(ui2.replyLatch.await(3, TimeUnit.SECONDS));
@@ -1109,6 +1134,236 @@ class Wave3BPresenceAndBridgeTest {
         assertEquals(0, unexpectedHttpHits.get());
     }
 
+    @Test
+    void crossDimensionAndSwitchGuardsSuppressStaleAmbientRepliesMoodAndUnvalidatedPins() throws Exception {
+        // #5(a) + #5(d): Cross-dimension ambient suppression, cross-dim sendMessage suppression, and pre-submit separated ambient guard.
+        CountDownLatch ambientEntered = new CountDownLatch(1);
+        CountDownLatch releaseAmbient = new CountDownLatch(1);
+        CountDownLatch turnEntered = new CountDownLatch(1);
+        CountDownLatch releaseTurn = new CountDownLatch(1);
+        LoopbackHttpServer http = startServer((exchange, body) -> {
+            if (body.contains("event_category")) {
+                ambientEntered.countDown();
+                try {
+                    assertTrue(releaseAmbient.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return chatJsonResponse(
+                        "{\"system_notice\":\"前面有发光的植物。\",\"mood\":\"curious\","
+                                + "\"gesture\":\"head_tilt\",\"look_at_target\":true}");
+            }
+            turnEntered.countDown();
+            try {
+                assertTrue(releaseTurn.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return chatJsonResponse(
+                    "{\"dialogue\":\"这是主世界的对话。\",\"overhead_bubble\":\"主世界气泡\","
+                            + "\"mood\":\"happy\",\"gesture\":\"nod\"}");
+        });
+
+        OpenAiCompatibleCloudProvider cloud = createCloudProvider(http.baseUrl());
+        JavaTurnRuntime runtime = track(JavaTurnRuntime.forLiveCloud(cloud, 10_000L));
+        ControllableBridge bridge = new ControllableBridge();
+        bridge.presenceResult.set(GameThreadBridge.CompanionPresenceResult.present(
+                PlanningCompanionId.ARIA, "minecraft:overworld"));
+        RecordingUi ui = new RecordingUi();
+        AriaBridgeService service = track(new AriaBridgeService(runtime, bridge, Runnable::run));
+        service.setUiCallback(ui);
+        service.onSessionStarted(SESSION_ALPHA);
+
+        AmbientReactionRequest overworldAmbient = new AmbientReactionRequest(
+                SESSION_ALPHA,
+                "aria",
+                CompanionMood.CALM,
+                PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK,
+                "发现未见过的模组方块：「星光花」",
+                "星光花",
+                "前方",
+                "minecraft:overworld",
+                "day",
+                1.0D,
+                List.of())
+                .withTarget("lumina_flora:starlight_bloom", 10.5D, 64.0D, 12.5D);
+
+        // #5(a) part 1: Start ambient in overworld, move both player & FOLLOW companion to the_nether mid-flight.
+        CompletableFuture<AmbientReactionResult> ambientFuture = service.dispatchAmbientReaction(overworldAmbient);
+        assertTrue(ambientEntered.await(5, TimeUnit.SECONDS));
+        bridge.presenceResult.set(GameThreadBridge.CompanionPresenceResult.present(
+                PlanningCompanionId.ARIA, "minecraft:the_nether"));
+        releaseAmbient.countDown();
+        AmbientReactionResult ambientRes = ambientFuture.get(5, TimeUnit.SECONDS);
+        assertTrue(ambientRes.isOk());
+        Thread.sleep(60L);
+
+        assertTrue(ui.ambientObservations.isEmpty(),
+                "Cross-dimension ambient observation must be suppressed");
+        assertTrue(ui.moodChanges.isEmpty(),
+                "Cross-dimension ambient mood callback must be suppressed, got: " + ui.moodChanges);
+        assertTrue(bridge.appliedCues.isEmpty(),
+                "Cross-dimension ambient cues must be suppressed");
+        assertEquals(CompanionMood.CALM, service.getCurrentMood(),
+                "Suppressed cross-dimension ambient mood must preserve prior verified CALM mood");
+
+        // #5(a) part 2: Cross-dimension sendMessage reply suppression.
+        ui.clearEvents();
+        bridge.appliedCues.clear();
+        bridge.bubbles.clear();
+        bridge.presenceResult.set(GameThreadBridge.CompanionPresenceResult.present(
+                PlanningCompanionId.ARIA, "minecraft:overworld"));
+        service.sendMessage("附近安全吗？", false);
+        assertTrue(turnEntered.await(5, TimeUnit.SECONDS));
+        bridge.presenceResult.set(GameThreadBridge.CompanionPresenceResult.present(
+                PlanningCompanionId.ARIA, "minecraft:the_nether"));
+        releaseTurn.countDown();
+
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (service.hasActiveTurnOrDispatch() && System.nanoTime() < deadline) {
+            Thread.sleep(5L);
+        }
+        Thread.sleep(60L);
+
+        assertFalse(service.hasActiveTurnOrDispatch());
+        assertFalse(ui.pending.get());
+        assertTrue(ui.replies.isEmpty(), "Cross-dimension sendMessage reply must be suppressed");
+        assertTrue(ui.bubbles.isEmpty(), "Cross-dimension UI overhead bubble must be suppressed");
+        assertTrue(bridge.bubbles.isEmpty(), "Cross-dimension entity overhead bubble must be suppressed");
+        assertTrue(bridge.appliedCues.isEmpty(), "Cross-dimension reply cues must be suppressed");
+        assertTrue(ui.moodChanges.isEmpty(), "Cross-dimension reply mood change must be suppressed");
+        assertTrue(ui.errorCodes.isEmpty(), "Cross-dimension mutual move must suppress cleanly without error");
+        assertEquals(CompanionMood.CALM, service.getCurrentMood());
+
+        // #5(d): Direct dispatchAmbientReaction while separated -> STATUS_SKIPPED_OFFLINE with 0 HTTP calls.
+        int hitsBeforeSeparated = http.hitCount();
+        bridge.presenceResult.set(GameThreadBridge.CompanionPresenceResult.separated(
+                PlanningCompanionId.ARIA, "Aria 离得太远了"));
+        AmbientReactionResult separatedRes =
+                service.dispatchAmbientReaction(overworldAmbient).get(5, TimeUnit.SECONDS);
+        assertEquals(AmbientReactionResult.STATUS_SKIPPED_OFFLINE, separatedRes.status());
+        assertEquals(hitsBeforeSeparated, http.hitCount(),
+                "Separated dispatchAmbientReaction must trigger 0 HTTP calls");
+
+        // #5(b) & #5(c): Companion switch during async checkCompanionPresenceAsync and stray isReply mood with no active turn.
+        AtomicReference<DialogueUiCallback> capturedForwarder = new AtomicReference<>();
+        NativeTurnRuntimePort forwarderTestRuntime = new NativeTurnRuntimePort() {
+            @Override
+            public NativeRuntimeMode mode() {
+                return NativeRuntimeMode.JAVA_LIVE;
+            }
+
+            @Override
+            public void setUiCallback(DialogueUiCallback callback) {
+                capturedForwarder.set(callback);
+            }
+
+            @Override
+            public NativeTurnHandle submitTurn(NativeTurnRequest request) {
+                throw new UnsupportedOperationException("not needed");
+            }
+
+            @Override
+            public boolean cancel(String requestId, String reason) {
+                return false;
+            }
+
+            @Override
+            public void onSessionChanged(SessionContext newSessionOrNull) {}
+
+            @Override
+            public void shutdown() {}
+        };
+        ControllableBridge switchBridge = new ControllableBridge();
+        RecordingUi switchUi = new RecordingUi();
+        AriaBridgeService switchService = track(new AriaBridgeService(forwarderTestRuntime, switchBridge, Runnable::run));
+        switchService.setUiCallback(switchUi);
+        switchService.onSessionStarted(SESSION_ALPHA);
+        DialogueUiCallback forwarder = capturedForwarder.get();
+        assertNotNull(forwarder);
+
+        // #5(c): isReply mood notification when activeTurn == null -> ignored completely.
+        forwarder.onMoodChanged(CompanionMood.HAPPY, "reply");
+        assertTrue(switchUi.moodChanges.isEmpty(),
+                "Stray isReply mood with no active turn must be ignored");
+        assertEquals(CompanionMood.CALM, switchService.getCurrentMood());
+
+        // #5(b): Switch companion while checkCompanionPresenceAsync is pending for onAmbientObservation & onMoodChanged.
+        CompletableFuture<GameThreadBridge.CompanionPresenceResult> delayedObsPresence = new CompletableFuture<>();
+        switchBridge.activeCompanion.set(PlanningCompanionId.ARIA);
+        switchBridge.customPresenceCheck = s -> delayedObsPresence;
+        long now = System.currentTimeMillis();
+        PendingCompanionObservation obs = new PendingCompanionObservation(
+                "obs-switch-async-1",
+                PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK,
+                "lumina_flora:star_altar",
+                "星坛",
+                "前方",
+                1.0D, 64.0D, 2.0D, true,
+                "发现星坛",
+                "前面有星坛。",
+                CompanionMood.CURIOUS,
+                now,
+                now + 60_000L);
+        forwarder.onAmbientObservation(obs);
+        switchBridge.activeCompanion.set(PlanningCompanionId.EMBER);
+        delayedObsPresence.complete(GameThreadBridge.CompanionPresenceResult.present(
+                PlanningCompanionId.EMBER, "minecraft:overworld"));
+        assertTrue(switchUi.ambientObservations.isEmpty(),
+                "Ambient observation must be suppressed when companion switched during async presence check");
+
+        CompletableFuture<GameThreadBridge.CompanionPresenceResult> delayedMoodPresence = new CompletableFuture<>();
+        switchBridge.activeCompanion.set(PlanningCompanionId.ARIA);
+        switchBridge.customPresenceCheck = s -> delayedMoodPresence;
+        forwarder.onMoodChanged(CompanionMood.CURIOUS, "ambient");
+        switchBridge.activeCompanion.set(PlanningCompanionId.EMBER);
+        delayedMoodPresence.complete(GameThreadBridge.CompanionPresenceResult.present(
+                PlanningCompanionId.EMBER, "minecraft:overworld"));
+        assertTrue(switchUi.moodChanges.isEmpty(),
+                "Ambient mood change must be suppressed when companion switched during async presence check");
+        assertEquals(CompanionMood.CALM, switchService.getCurrentMood());
+
+        // #6: When captureTurnContextForSendAsync returns null or throws synchronously, fallback turn request has pinnedTarget == null.
+        List<String> wireBodies = new CopyOnWriteArrayList<>();
+        LoopbackHttpServer pinHttp = startServer((exchange, body) -> {
+            wireBodies.add(body);
+            return chatJsonResponse("{\"dialogue\":\"无法确认目标。\",\"overhead_bubble\":\"未锁定\"}");
+        });
+        OpenAiCompatibleCloudProvider pinCloud = createCloudProvider(pinHttp.baseUrl());
+        JavaTurnRuntime pinRuntime = track(JavaTurnRuntime.forLiveCloud(pinCloud, 5_000L));
+        ControllableBridge pinBridge = new ControllableBridge();
+        RecordingUi pinUi = new RecordingUi();
+        AriaBridgeService pinService = track(new AriaBridgeService(pinRuntime, pinBridge, Runnable::run));
+        pinService.setUiCallback(pinUi);
+        pinService.onSessionStarted(SESSION_ALPHA);
+
+        PinnedCrosshairTarget unvalidatedPin = new PinnedCrosshairTarget(
+                PerceivedObjectKind.ENTITY,
+                "astral_fauna:void_stalker",
+                "Void Stalker",
+                "astral_fauna",
+                12.0D, 64.0D, 12.0D, true, 5.0D, now, "raw_unvalidated_pin");
+
+        pinBridge.customSendCapture = (sess, rawPin) -> null;
+        pinUi.replyLatch = new CountDownLatch(1);
+        pinService.sendMessage("这个生物危险吗？", false, unvalidatedPin);
+        assertTrue(pinUi.replyLatch.await(5, TimeUnit.SECONDS));
+
+        pinBridge.customSendCapture = (sess, rawPin) -> {
+            throw new IllegalStateException("simulated capture failure");
+        };
+        pinUi.replyLatch = new CountDownLatch(1);
+        pinService.sendMessage("这个生物危险吗？", false, unvalidatedPin);
+        assertTrue(pinUi.replyLatch.await(5, TimeUnit.SECONDS));
+
+        assertEquals(2, wireBodies.size());
+        for (String wireBody : wireBodies) {
+            JsonObject userCtx = extractUserContext(wireBody);
+            assertFalse(userCtx.has("pinned_target"),
+                    "Fallback capture after null/throwing captureTurnContextForSendAsync must clear pinnedTarget (no raw pin on wire)");
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
@@ -1231,6 +1486,8 @@ class Wave3BPresenceAndBridgeTest {
         final List<AppliedCue> appliedCues = new CopyOnWriteArrayList<>();
         final List<Boolean> dialogueFocusHistory = new CopyOnWriteArrayList<>();
         volatile CountDownLatch cueLatch = new CountDownLatch(0);
+        volatile java.util.function.Function<SessionContext, CompletableFuture<CompanionPresenceResult>>
+                customPresenceCheck;
         volatile java.util.function.BiFunction<
                 SessionContext, PinnedCrosshairTarget, CompletableFuture<TurnServerCaptureResult>> customSendCapture;
 
@@ -1258,6 +1515,15 @@ class Wave3BPresenceAndBridgeTest {
         public CompanionPresenceResult checkCompanionPresenceOnServerThread(SessionContext session) {
             CompanionPresenceResult res = presenceResult.get();
             return res != null ? res : CompanionPresenceResult.present(activeCompanion.get());
+        }
+
+        @Override
+        public CompletableFuture<CompanionPresenceResult> checkCompanionPresenceAsync(SessionContext session) {
+            var fn = this.customPresenceCheck;
+            if (fn != null) {
+                return fn.apply(session);
+            }
+            return GameThreadBridge.super.checkCompanionPresenceAsync(session);
         }
 
         @Override

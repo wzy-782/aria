@@ -61,6 +61,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import net.minecraft.core.BlockPos;
@@ -116,6 +117,10 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class Wave3BAmbientPresenceAndConeGameTests {
 
     private static final int BLOCK_FLAGS = 3;
+    private static final int CHUNK_PROMOTION_RING_RADIUS = 2;
+    private static final int FORCED_TICKET_RADIUS = 3;
+    private static final long CHUNK_ENTITY_TICKING_WAIT_MS = 15_000L;
+    private static final long WAVE3B_01_NOT_TICKING_FAIL_TICK = 320L;
 
     private Wave3BAmbientPresenceAndConeGameTests() {}
 
@@ -129,28 +134,71 @@ public final class Wave3BAmbientPresenceAndConeGameTests {
         SessionContext session = new SessionContext(
                 "sess-w3b-gt01", worldData.getSaveId(), owner.getUUID().toString());
 
-        final AriaBridgeService isolatedBridge;
-        final JavaTurnRuntime offlineRuntime;
+        final AtomicReference<AriaBridgeService> bridgeRef = new AtomicReference<>();
+        final AtomicReference<JavaTurnRuntime> runtimeRef = new AtomicReference<>();
+        final AtomicReference<SessionContext> activeSessionRef = new AtomicReference<>(session);
         final AtomicReference<AriaCompanionEntity> companionRef = new AtomicReference<>();
         final List<BlockPos> touchedBlocks = new ArrayList<>();
         final List<ChunkPos> forcedOverworldChunks = new ArrayList<>();
-        final ChunkPos netherForcedChunk = new ChunkPos(0, 0);
+        final List<ChunkPos> forcedNetherChunks = new ArrayList<>();
+        final AtomicBoolean cleanedUp = new AtomicBoolean(false);
         final ServerLevel nether = server.getLevel(Level.NETHER);
-        helper.assertTrue(nether != null, "Expected Nether dimension in GameTest server");
 
-        AriaBridgeService tmpBridge = null;
-        JavaTurnRuntime tmpRuntime = null;
+        final Runnable cleanup = () -> {
+            if (!cleanedUp.compareAndSet(false, true)) {
+                return;
+            }
+            AriaBridgeService bridgeToClose = bridgeRef.get();
+            if (bridgeToClose != null) {
+                try {
+                    bridgeToClose.onSessionEnded();
+                } catch (Throwable ignored) {
+                    // Best-effort cleanup.
+                }
+                try {
+                    bridgeToClose.shutdown();
+                } catch (Throwable ignored) {
+                    // Best-effort cleanup.
+                }
+            }
+            JavaTurnRuntime runtimeToClose = runtimeRef.get();
+            if (runtimeToClose != null) {
+                try {
+                    runtimeToClose.shutdown();
+                } catch (Throwable ignored) {
+                    // Best-effort cleanup.
+                }
+            }
+            try {
+                cleanupPlayerAndBlocks(
+                        level,
+                        server,
+                        owner,
+                        companionRef.get(),
+                        activeSessionRef.get(),
+                        touchedBlocks);
+            } catch (Throwable ignored) {
+                // Best-effort cleanup.
+            }
+            releaseForcedChunks(level, forcedOverworldChunks);
+            if (nether != null) {
+                releaseForcedChunks(nether, forcedNetherChunks);
+            }
+        };
+
         boolean scheduled = false;
         try {
+            helper.assertTrue(nether != null, "Expected Nether dimension in GameTest server");
             discardCompanionsFor(server, owner.getUUID());
             worldData.clearCompanionUuid(owner.getUUID());
             worldData.setCompanionMode(owner.getUUID(), AriaCompanionMode.STAY);
             worldData.setActiveCharacter(owner.getUUID(), PlanningCompanionId.EMBER);
 
-            tmpRuntime = JavaTurnRuntime.forOfflineTest(5_000L);
-            tmpBridge = new AriaBridgeService(tmpRuntime, GameThreadBridge.NO_OP, Runnable::run);
-            isolatedBridge = tmpBridge;
-            offlineRuntime = tmpRuntime;
+            final JavaTurnRuntime offlineRuntime = JavaTurnRuntime.forOfflineTest(5_000L);
+            runtimeRef.set(offlineRuntime);
+            final AriaBridgeService isolatedBridge =
+                    new AriaBridgeService(offlineRuntime, GameThreadBridge.NO_OP, Runnable::run);
+            bridgeRef.set(isolatedBridge);
 
             GameEventCapture capture = new GameEventCapture(isolatedBridge);
             IEventBus privateBus = BusBuilder.builder().build();
@@ -160,6 +208,7 @@ public final class Wave3BAmbientPresenceAndConeGameTests {
             privateBus.post(new ServerStartedEvent(server));
             privateBus.post(new PlayerEvent.PlayerLoggedInEvent(owner));
             final SessionContext activeSession = isolatedBridge.getActiveSession().orElse(session);
+            activeSessionRef.set(activeSession);
 
             discardCompanionsFor(server, owner.getUUID());
             worldData.clearCompanionUuid(owner.getUUID());
@@ -168,16 +217,9 @@ public final class Wave3BAmbientPresenceAndConeGameTests {
             BlockPos comp48Pos = base.offset(48, 0, 0);
             BlockPos comp49Pos = base.offset(49, 0, 0);
             for (BlockPos forceTarget : List.of(ownerPos, comp48Pos, comp49Pos)) {
-                ChunkPos cp = new ChunkPos(forceTarget);
-                if (!forcedOverworldChunks.contains(cp)) {
-                    level.getChunkSource().addRegionTicket(TicketType.FORCED, cp, 3, cp, true);
-                    forcedOverworldChunks.add(cp);
-                }
-                level.getChunk(forceTarget);
+                forceAndLoadChunkRing(level, new ChunkPos(forceTarget), forcedOverworldChunks);
             }
-            nether.getChunkSource().addRegionTicket(
-                    TicketType.FORCED, netherForcedChunk, 3, netherForcedChunk, true);
-            nether.getChunk(0, 0);
+            forceAndLoadChunkRing(nether, new ChunkPos(0, 0), forcedNetherChunks);
 
             buildStoneFloor(level, ownerPos.below(), 2, touchedBlocks);
             buildStoneFloor(level, comp48Pos.below(), 2, touchedBlocks);
@@ -191,15 +233,47 @@ public final class Wave3BAmbientPresenceAndConeGameTests {
             positionPlayer(owner, ownerPos.getX() + 0.5D, ownerPos.getY(), ownerPos.getZ() + 0.5D, -90.0F, 0.0F);
             GameThreadBridge liveBridge = extractGameBridge(isolatedBridge);
             BlockPos netherAnchor = new BlockPos(0, 70, 0);
-            java.util.concurrent.atomic.AtomicBoolean ran = new java.util.concurrent.atomic.AtomicBoolean(false);
+            awaitPositionsEntityTicking(
+                    server,
+                    level,
+                    nether,
+                    comp48Pos,
+                    comp49Pos,
+                    netherAnchor,
+                    CHUNK_ENTITY_TICKING_WAIT_MS);
+            AtomicBoolean ran = new AtomicBoolean(false);
 
             helper.onEachTick(() -> {
                 if (ran.get()) {
                     return;
                 }
-                if (!level.isPositionEntityTicking(comp48Pos)
-                        || !level.isPositionEntityTicking(comp49Pos)
-                        || !nether.isPositionEntityTicking(netherAnchor)) {
+                final boolean comp48Ticking;
+                final boolean comp49Ticking;
+                final boolean netherTicking;
+                try {
+                    level.getChunkSource().pollTask();
+                    nether.getChunkSource().pollTask();
+                    comp48Ticking = level.isPositionEntityTicking(comp48Pos);
+                    comp49Ticking = level.isPositionEntityTicking(comp49Pos);
+                    netherTicking = nether.isPositionEntityTicking(netherAnchor);
+                } catch (Throwable t) {
+                    if (ran.compareAndSet(false, true)) {
+                        cleanup.run();
+                        helper.fail("wave3b_01 chunk readiness check failed ("
+                                + t.getClass().getSimpleName() + "): " + t.getMessage());
+                    }
+                    return;
+                }
+                if (!comp48Ticking || !comp49Ticking || !netherTicking) {
+                    if (helper.getTick() >= WAVE3B_01_NOT_TICKING_FAIL_TICK
+                            && ran.compareAndSet(false, true)) {
+                        cleanup.run();
+                        helper.fail("wave3b_01 target chunks did not reach entity-ticking before tick "
+                                + helper.getTick()
+                                + ": comp48Ticking=" + comp48Ticking
+                                + ", comp49Ticking=" + comp49Ticking
+                                + ", netherTicking=" + netherTicking);
+                    }
                     return;
                 }
                 if (!ran.compareAndSet(false, true)) {
@@ -314,39 +388,17 @@ public final class Wave3BAmbientPresenceAndConeGameTests {
                     helper.assertTrue(liveBridge.checkCompanionPresenceOnServerThread(activeSession).present(),
                             "LiveGameThreadBridge check must be PRESENT after return");
                 } catch (Exception e) {
-                    helper.fail("wave3b_01 failed: " + e.getMessage());
+                    helper.fail("wave3b_01 failed (" + e.getClass().getSimpleName() + "): " + e.getMessage());
                     return;
                 } finally {
-                    isolatedBridge.onSessionEnded();
-                    isolatedBridge.shutdown();
-                    offlineRuntime.shutdown();
-                    cleanupPlayerAndBlocks(level, server, owner, companionRef.get(), activeSession, touchedBlocks);
-                    for (ChunkPos cp : forcedOverworldChunks) {
-                        level.getChunkSource().removeRegionTicket(TicketType.FORCED, cp, 3, cp, true);
-                    }
-                    nether.getChunkSource().removeRegionTicket(
-                            TicketType.FORCED, netherForcedChunk, 3, netherForcedChunk, true);
+                    cleanup.run();
                 }
                 helper.succeed();
             });
             scheduled = true;
         } finally {
             if (!scheduled) {
-                if (tmpBridge != null) {
-                    tmpBridge.onSessionEnded();
-                    tmpBridge.shutdown();
-                }
-                if (tmpRuntime != null) {
-                    tmpRuntime.shutdown();
-                }
-                cleanupPlayerAndBlocks(level, server, owner, companionRef.get(), session, touchedBlocks);
-                for (ChunkPos cp : forcedOverworldChunks) {
-                    level.getChunkSource().removeRegionTicket(TicketType.FORCED, cp, 3, cp, true);
-                }
-                if (nether != null) {
-                    nether.getChunkSource().removeRegionTicket(
-                            TicketType.FORCED, netherForcedChunk, 3, netherForcedChunk, true);
-                }
+                cleanup.run();
             }
         }
     }
@@ -972,6 +1024,70 @@ public final class Wave3BAmbientPresenceAndConeGameTests {
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
+
+    /**
+     * Forces and synchronously loads the {@code [-2..2]} chunk ring required for {@code center}
+     * to promote to {@code FullChunkStatus.ENTITY_TICKING}.
+     */
+    private static void forceAndLoadChunkRing(
+            ServerLevel targetLevel, ChunkPos center, List<ChunkPos> trackedForcedChunks) {
+        List<ChunkPos> newlyForced = new ArrayList<>(25);
+        for (int dx = -CHUNK_PROMOTION_RING_RADIUS; dx <= CHUNK_PROMOTION_RING_RADIUS; dx++) {
+            for (int dz = -CHUNK_PROMOTION_RING_RADIUS; dz <= CHUNK_PROMOTION_RING_RADIUS; dz++) {
+                ChunkPos cp = new ChunkPos(center.x + dx, center.z + dz);
+                if (!trackedForcedChunks.contains(cp)) {
+                    targetLevel.getChunkSource().addRegionTicket(
+                            TicketType.FORCED, cp, FORCED_TICKET_RADIUS, cp, true);
+                    trackedForcedChunks.add(cp);
+                    newlyForced.add(cp);
+                }
+            }
+        }
+        for (ChunkPos cp : newlyForced) {
+            targetLevel.getChunk(cp.x, cp.z);
+        }
+    }
+
+    private static void releaseForcedChunks(ServerLevel targetLevel, List<ChunkPos> trackedForcedChunks) {
+        for (ChunkPos cp : trackedForcedChunks) {
+            try {
+                targetLevel.getChunkSource().removeRegionTicket(
+                        TicketType.FORCED, cp, FORCED_TICKET_RADIUS, cp, true);
+            } catch (Throwable ignored) {
+                // Best-effort cleanup.
+            }
+        }
+        trackedForcedChunks.clear();
+    }
+
+    /**
+     * Pumps chunk-source updates on both dimensions until all target positions become
+     * entity-ticking or the bounded wall-clock deadline expires.
+     */
+    private static void awaitPositionsEntityTicking(
+            MinecraftServer server,
+            ServerLevel level,
+            ServerLevel nether,
+            BlockPos comp48Pos,
+            BlockPos comp49Pos,
+            BlockPos netherAnchor,
+            long maxWaitMs) {
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(1_000L, maxWaitMs));
+        server.managedBlock(() -> {
+            level.getChunkSource().pollTask();
+            nether.getChunkSource().pollTask();
+            if (level.isPositionEntityTicking(comp48Pos)
+                    && level.isPositionEntityTicking(comp49Pos)
+                    && nether.isPositionEntityTicking(netherAnchor)) {
+                return true;
+            }
+            if (System.nanoTime() >= deadlineNanos) {
+                return true;
+            }
+            Thread.yield();
+            return false;
+        });
+    }
 
     private static BlockPos chunkCenterBase(GameTestHelper helper, int yOffset) {
         BlockPos origin = helper.absolutePos(BlockPos.ZERO);

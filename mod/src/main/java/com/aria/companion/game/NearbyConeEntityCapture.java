@@ -31,7 +31,7 @@ public final class NearbyConeEntityCapture {
     public static final double MAX_CONE_HALF_ANGLE_DEGREES = 50.0D;
     public static final double MIN_FORWARD_COS = Math.cos(Math.toRadians(MAX_CONE_HALF_ANGLE_DEGREES));
 
-    private record VisibleCandidate(Entity entity, double distanceSqr, int entityId) {}
+    private record InConeCandidate(Entity entity, Vec3 targetPoint, double distanceSqr, int entityId) {}
 
     private NearbyConeEntityCapture() {}
 
@@ -91,18 +91,13 @@ public final class NearbyConeEntityCapture {
         }
 
         List<Entity> excludedOccluders = new ArrayList<>();
-        for (Entity candidate : rawCandidates) {
-            if (TargetEntityExclusion.isExcludedEntity(candidate)) {
-                excludedOccluders.add(candidate);
-            }
-        }
-
-        List<VisibleCandidate> visible = new ArrayList<>();
+        List<InConeCandidate> candidates = new ArrayList<>();
         for (Entity candidate : rawCandidates) {
             if (candidate == null || candidate == viewer || candidate.level() != level) {
                 continue;
             }
             if (TargetEntityExclusion.isExcludedEntity(candidate)) {
+                excludedOccluders.add(candidate);
                 continue;
             }
             if (candidate.getRootVehicle() == viewer.getRootVehicle() && !candidate.canRiderInteract()) {
@@ -133,33 +128,33 @@ public final class NearbyConeEntityCapture {
                 }
             }
 
-            if (!hasClearLineOfSight(level, viewer, eyePos, candidate, targetPoint, excludedOccluders)) {
-                continue;
-            }
-
-            visible.add(new VisibleCandidate(candidate, viewerDistSqr, candidate.getId()));
+            candidates.add(new InConeCandidate(candidate, targetPoint, viewerDistSqr, candidate.getId()));
         }
 
-        if (visible.isEmpty()) {
+        if (candidates.isEmpty()) {
             return List.of();
         }
 
-        visible.sort(Comparator.comparingDouble(VisibleCandidate::distanceSqr)
-                .thenComparingInt(VisibleCandidate::entityId));
+        candidates.sort(Comparator.comparingDouble(InConeCandidate::distanceSqr)
+                .thenComparingInt(InConeCandidate::entityId));
 
         GenericObjectPerceptionCapture.OwnershipLookup effectiveLookup =
                 ownershipLookup != null
                         ? ownershipLookup
                         : GenericObjectPerceptionCapture.defaultOwnershipLookup();
-        List<PerceivedObjectSnapshot> out = new ArrayList<>(Math.min(MAX_ENTITIES, visible.size()));
-        for (VisibleCandidate vc : visible) {
-            if (out.size() >= MAX_ENTITIES) {
-                break;
+        List<PerceivedObjectSnapshot> out = new ArrayList<>(Math.min(MAX_ENTITIES, candidates.size()));
+        for (InConeCandidate candidate : candidates) {
+            if (!hasClearLineOfSight(
+                    level, viewer, eyePos, candidate.entity(), candidate.targetPoint(), excludedOccluders)) {
+                continue;
             }
             PerceivedObjectSnapshot snap =
-                    GenericObjectPerceptionCapture.captureTargetedEntity(vc.entity(), effectiveLookup);
+                    GenericObjectPerceptionCapture.captureTargetedEntity(candidate.entity(), effectiveLookup);
             if (snap != null && snap.isValidTarget()) {
                 out.add(snap);
+                if (out.size() >= MAX_ENTITIES) {
+                    break;
+                }
             }
         }
         return out.isEmpty() ? List.of() : List.copyOf(out);

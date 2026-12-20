@@ -83,6 +83,37 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
     private static final Pattern TRIVIAL_FROM_NUGGETS_PATTERN =
             Pattern.compile(".*_from_[a-z0-9_]+_nuggets$");
     private static final Pattern WHITESPACE_SPLIT_PATTERN = Pattern.compile("\\s+");
+    private static final Pattern SIGHT_HELD_ITEM_CUE_PATTERN = Pattern.compile(
+            "(?:手里|手上|手中|手头|主手|拿着|握着|手持)"
+                    + "|\\b(?:in\\s+(?:my\\s+|the\\s+)?(?:main\\s+)?hand|holding|held\\s+item|am\\s+i\\s+holding|i\\s*(?:'m|\\s+am)\\s+holding)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SIGHT_NON_SIGHT_GENERAL_CUE_PATTERN = Pattern.compile(
+            "\\bis\\s+it\\s+safe\\s+to\\b"
+                    + "|\\b(?:this|that|the)\\s+(?:mod|modpack|pack|place|area|region|biome|dimension|world|server|game|nether|end|overworld)\\b"
+                    + "|(?:这个|那个|这|那)(?:模组|整合包|地方|区域|附近|群系|维度|世界|游戏)"
+                    + "|哪个.*更"
+                    + "|有什么.*(?:生物|怪物)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SIGHT_WEAPON_OR_TOOL_CUE_PATTERN = Pattern.compile(
+            "(?:武器|剑|镐|斧|装备|工具)"
+                    + "|\\b(?:weapons?|swords?|pickaxes?|axes?|shovels?|hoes?|armor|tools?)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SIGHT_EXPLICIT_ENTITY_NOUN_PATTERN = Pattern.compile(
+            "(?:生物|怪物|动物|实体)"
+                    + "|\\b(?:creature|mob|entity|monster|animal|beast|critter|boss|npc)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SIGHT_DANGER_OR_STATE_CUE_PATTERN = Pattern.compile(
+            "(?:危险|安全|威胁|伤害|厉害|强吗|能打|打得过|攻击|敌意|敌对|主动|多少血|血量|生命值|属性|状态)"
+                    + "|\\b(?:dangerous|danger|threat|threatening|safe|harmful|deadly|hostile|aggressive|attack(?:ing)?|health|hp|status|stats)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SIGHT_DEICTIC_TARGET_PATTERN = Pattern.compile(
+            "\\b(?:this|that)\\s+(?:creature|mob|entity|monster|animal|beast|critter|boss|npc|guy|thing|target|block|machine|chest|spawner|object)\\b"
+                    + "|\\b(?:looking\\s+at|aiming\\s+at|pointing\\s+at|in\\s+front(?:\\s+of\\s+(?:me|us))?|ahead\\s+of\\s+(?:me|us)|under\\s+(?:my\\s+)?crosshair|pinned\\s+(?:target|creature|mob|entity|block))\\b"
+                    + "|(?:(?:这个|那个)\\s*(?:生物|怪物|怪|动物|实体|boss|方块|机器|装置|箱子|容器|目标|东西)"
+                    + "|(?:这只|那只|这头|那头|这条|那条|这台|那台|这块|那块|这东西|那东西)\\s*(?:生物|怪物|怪|动物|实体|boss|方块|机器|装置|箱子|容器|东西)?"
+                    + "|(?:面前|眼前|前面|正前方|准星|锁定|对准|看着|看向|盯着|瞄准).{0,8}(?:这个|那个|这只|那只|生物|怪物|怪|动物|实体|方块|机器|目标|它)"
+                    + "|(?:它|这个|那个)(?:危不危险|危险吗|安全吗|有敌意吗|会攻击吗|多少血|血量多少|状态怎么样))",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final String[] EXPLORATION_OR_ADVICE_MARKERS = {
         "what should i do next",
         "what to do next",
@@ -1396,6 +1427,12 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         if (isExplorationOrAdviceText(playerMessage)) {
             return false;
         }
+        if (SIGHT_HELD_ITEM_CUE_PATTERN.matcher(playerMessage).find()) {
+            return false;
+        }
+        if (SIGHT_NON_SIGHT_GENERAL_CUE_PATTERN.matcher(playerMessage).find()) {
+            return false;
+        }
         String lower = playerMessage.toLowerCase(Locale.ROOT);
         if (lower.contains(":")) {
             return false;
@@ -1410,34 +1447,16 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 // Keep evaluating safely.
             }
         }
-        boolean hasWeaponOrToolCue = containsAnyToken(
-                lower,
-                "weapon", "sword", "pickaxe", "axe", "shovel", "hoe", "armor", "tool",
-                "武器", "剑", "镐", "斧", "装备", "工具");
-        boolean hasExplicitEntityNoun = containsAnyToken(
-                lower,
-                "creature", "mob", "entity", "monster", "animal", "beast", "critter",
-                "生物", "怪物", "动物", "实体");
+        boolean hasWeaponOrToolCue = SIGHT_WEAPON_OR_TOOL_CUE_PATTERN.matcher(playerMessage).find();
+        boolean hasExplicitEntityNoun = SIGHT_EXPLICIT_ENTITY_NOUN_PATTERN.matcher(playerMessage).find();
         if (hasWeaponOrToolCue && !hasExplicitEntityNoun) {
             return false;
         }
-        boolean hasDangerOrStateCue = containsAnyToken(
-                lower,
-                "dangerous", "danger", "threat", "threatening", "safe", "harmful", "deadly",
-                "hostile", "aggressive", "attack", "hurt", "fight", "health", "hp", "status",
-                "危险", "安全", "威胁", "伤害", "厉害", "强吗", "能打", "打得过",
-                "攻击", "敌意", "敌对", "主动", "血量", "生命值", "属性", "状态");
+        boolean hasDangerOrStateCue = SIGHT_DANGER_OR_STATE_CUE_PATTERN.matcher(playerMessage).find();
         if (!hasDangerOrStateCue) {
             return false;
         }
-        return targetingAnalysis.expectedKind() == PerceivedObjectKind.ENTITY
-                || targetingAnalysis.expectedKind() == PerceivedObjectKind.BLOCK
-                || hasExplicitEntityNoun
-                || containsAnyToken(
-                        lower,
-                        "this", "that", "it", "looking at", "in front", "pinned",
-                        "这个", "那个", "这只", "那只", "这台", "这块", "它",
-                        "方块", "目标", "面前", "眼前", "前面", "准星", "锁定");
+        return SIGHT_DEICTIC_TARGET_PATTERN.matcher(playerMessage).find();
     }
 
     private static String resolveSightDangerQueryKind(
@@ -1478,7 +1497,9 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             if ("chunk_unloaded".equals(primary)) {
                 acc.contextNotices.add("准星或目标方向命中了未加载区块，无法识别目标或判断危险性（UNKNOWN）。");
             } else {
-                acc.contextNotices.add("当前未锁定或对准任何目标，无法识别目标或判断危险性（UNKNOWN）。");
+                acc.contextNotices.add(truncateNotice(
+                        "当前没有固定锁定目标，准星近距射线也未直接命中单一目标（UNKNOWN）；"
+                                + "若下方或请求中附带 nearby_entities_in_view，仅代表前方未锁定的候选实体，不能直接作为已确认的准星目标。"));
             }
             return;
         }
@@ -1624,18 +1645,6 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             }
         }
         return "no_crosshair_target";
-    }
-
-    private static boolean containsAnyToken(String haystack, String... needles) {
-        if (haystack == null || haystack.isEmpty()) {
-            return false;
-        }
-        for (String needle : needles) {
-            if (haystack.contains(needle)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void resolveExplicitTargetSubject(

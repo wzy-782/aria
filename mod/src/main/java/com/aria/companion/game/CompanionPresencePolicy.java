@@ -53,11 +53,56 @@ public final class CompanionPresencePolicy {
         }
     }
 
+    public record ResolvedPresence(PresenceCheckResult result, AriaCompanionEntity companion) {}
+
+    private static final class CompanionSearchState {
+        AriaCompanionEntity bestAlive;
+        AriaCompanionEntity fallbackDeadOrRemoved;
+
+        AriaCompanionEntity consider(Entity entity, UUID ownerUuid, UUID canonicalUuid) {
+            if (!(entity instanceof AriaCompanionEntity companion)
+                    || !companion.getOwnerUuid().map(ownerUuid::equals).orElse(false)) {
+                return null;
+            }
+            if (companion.isAlive() && !companion.isRemoved()) {
+                if (canonicalUuid != null && canonicalUuid.equals(companion.getUUID())) {
+                    return companion;
+                }
+                if (bestAlive == null) {
+                    bestAlive = companion;
+                }
+            } else if (fallbackDeadOrRemoved == null) {
+                fallbackDeadOrRemoved = companion;
+            }
+            return null;
+        }
+
+        AriaCompanionEntity considerAll(
+                Iterable<? extends Entity> entities, UUID ownerUuid, UUID canonicalUuid) {
+            if (entities == null) {
+                return null;
+            }
+            for (Entity entity : entities) {
+                AriaCompanionEntity canonical = consider(entity, ownerUuid, canonicalUuid);
+                if (canonical != null) {
+                    return canonical;
+                }
+            }
+            return null;
+        }
+    }
+
     private CompanionPresencePolicy() {}
 
     public static PresenceCheckResult evaluate(ServerPlayer player, MinecraftServer server) {
+        return evaluateWithCompanion(player, server).result();
+    }
+
+    public static ResolvedPresence evaluateWithCompanion(ServerPlayer player, MinecraftServer server) {
         if (player == null) {
-            return evaluateGeometry(false, true, false, false, false, -1.0D, PlanningCompanionId.ARIA);
+            return new ResolvedPresence(
+                    evaluateGeometry(false, true, false, false, false, -1.0D, PlanningCompanionId.ARIA),
+                    null);
         }
         MinecraftServer effectiveServer = server != null ? server : safeServer(player);
         Optional<AriaCompanionEntity> companionOpt = findOwnedCompanionEntity(player, effectiveServer);
@@ -66,10 +111,12 @@ public final class CompanionPresencePolicy {
 
         Level playerLevel = player.level();
         BlockPos playerPos = player.blockPosition();
-        boolean ownerChunkLoaded = playerLevel != null && playerPos != null && playerLevel.isLoaded(playerPos);
+        boolean ownerChunkLoaded = isLoadedInBounds(playerLevel, playerPos);
 
         if (companionOpt.isEmpty()) {
-            return evaluateGeometry(false, true, ownerChunkLoaded, false, false, -1.0D, activeCharacter);
+            return new ResolvedPresence(
+                    evaluateGeometry(false, true, ownerChunkLoaded, false, false, -1.0D, activeCharacter),
+                    null);
         }
 
         AriaCompanionEntity companion = companionOpt.get();
@@ -77,11 +124,11 @@ public final class CompanionPresencePolicy {
         boolean removed = companion.isRemoved();
         Level compLevel = companion.level();
         BlockPos compPos = companion.blockPosition();
-        boolean companionChunkLoaded = compLevel != null && compPos != null && compLevel.isLoaded(compPos);
+        boolean companionChunkLoaded = isLoadedInBounds(compLevel, compPos);
         boolean sameDimension = isSameDimension(playerLevel, compLevel);
         double distanceSqr = sameDimension ? player.distanceToSqr(companion) : -1.0D;
 
-        return evaluateGeometry(
+        PresenceCheckResult result = evaluateGeometry(
                 alive,
                 removed,
                 ownerChunkLoaded,
@@ -89,6 +136,9 @@ public final class CompanionPresencePolicy {
                 sameDimension,
                 distanceSqr,
                 activeCharacter);
+        AriaCompanionEntity resolvedCompanion =
+                (alive && !removed && sameDimension && companionChunkLoaded) ? companion : null;
+        return new ResolvedPresence(result, resolvedCompanion);
     }
 
     public static PresenceCheckResult evaluateGeometry(
@@ -156,24 +206,7 @@ public final class CompanionPresencePolicy {
     }
 
     public static Optional<AriaCompanionEntity> findLoadedCompanion(ServerPlayer player, MinecraftServer server) {
-        if (player == null) {
-            return Optional.empty();
-        }
-        MinecraftServer effectiveServer = server != null ? server : safeServer(player);
-        Optional<AriaCompanionEntity> candidateOpt = findOwnedCompanionEntity(player, effectiveServer);
-        if (candidateOpt.isEmpty()) {
-            return Optional.empty();
-        }
-        AriaCompanionEntity companion = candidateOpt.get();
-        if (!companion.isAlive() || companion.isRemoved()) {
-            return Optional.empty();
-        }
-        Level compLevel = companion.level();
-        BlockPos compPos = companion.blockPosition();
-        if (compLevel == null || compPos == null || !compLevel.isLoaded(compPos)) {
-            return Optional.empty();
-        }
-        return Optional.of(companion);
+        return Optional.ofNullable(evaluateWithCompanion(player, server).companion());
     }
 
     private static Optional<AriaCompanionEntity> findOwnedCompanionEntity(
@@ -183,8 +216,38 @@ public final class CompanionPresencePolicy {
             return Optional.empty();
         }
         UUID canonicalUuid = resolveCanonicalUuid(server, ownerUuid);
-        AriaCompanionEntity bestAlive = null;
-        AriaCompanionEntity fallbackDeadOrRemoved = null;
+        CompanionSearchState searchState = new CompanionSearchState();
+        Level playerLevel = player.level();
+
+        if (canonicalUuid != null) {
+            boolean checkedPlayerLevel = false;
+            if (server != null) {
+                try {
+                    for (ServerLevel level : server.getAllLevels()) {
+                        if (level == null) {
+                            continue;
+                        }
+                        if (level == playerLevel) {
+                            checkedPlayerLevel = true;
+                        }
+                        AriaCompanionEntity found =
+                                tryCanonicalEntityLookup(level, canonicalUuid, ownerUuid, searchState);
+                        if (found != null) {
+                            return Optional.of(found);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                    // Fall back to player's level lookup/scan below if server level iteration is unavailable.
+                }
+            }
+            if (!checkedPlayerLevel && playerLevel instanceof ServerLevel sl) {
+                AriaCompanionEntity found =
+                        tryCanonicalEntityLookup(sl, canonicalUuid, ownerUuid, searchState);
+                if (found != null) {
+                    return Optional.of(found);
+                }
+            }
+        }
 
         if (server != null) {
             try {
@@ -192,23 +255,10 @@ public final class CompanionPresencePolicy {
                     if (level == null) {
                         continue;
                     }
-                    for (Entity entity : level.getAllEntities()) {
-                        if (!(entity instanceof AriaCompanionEntity companion)) {
-                            continue;
-                        }
-                        if (!companion.getOwnerUuid().map(ownerUuid::equals).orElse(false)) {
-                            continue;
-                        }
-                        if (companion.isAlive() && !companion.isRemoved()) {
-                            if (canonicalUuid != null && canonicalUuid.equals(companion.getUUID())) {
-                                return Optional.of(companion);
-                            }
-                            if (bestAlive == null) {
-                                bestAlive = companion;
-                            }
-                        } else if (fallbackDeadOrRemoved == null) {
-                            fallbackDeadOrRemoved = companion;
-                        }
+                    AriaCompanionEntity canonical =
+                            searchState.considerAll(level.getAllEntities(), ownerUuid, canonicalUuid);
+                    if (canonical != null) {
+                        return Optional.of(canonical);
                     }
                 }
             } catch (Throwable ignored) {
@@ -216,51 +266,60 @@ public final class CompanionPresencePolicy {
             }
         }
 
-        if (bestAlive != null) {
-            return Optional.of(bestAlive);
+        if (searchState.bestAlive != null) {
+            return Optional.of(searchState.bestAlive);
         }
 
-        Level playerLevel = player.level();
         if (playerLevel instanceof ServerLevel sl) {
-            for (Entity entity : sl.getAllEntities()) {
-                if (entity instanceof AriaCompanionEntity companion
-                        && companion.getOwnerUuid().map(ownerUuid::equals).orElse(false)) {
-                    if (companion.isAlive() && !companion.isRemoved()) {
-                        if (canonicalUuid != null && canonicalUuid.equals(companion.getUUID())) {
-                            return Optional.of(companion);
-                        }
-                        if (bestAlive == null) {
-                            bestAlive = companion;
-                        }
-                    } else if (fallbackDeadOrRemoved == null) {
-                        fallbackDeadOrRemoved = companion;
-                    }
-                }
+            AriaCompanionEntity canonical =
+                    searchState.considerAll(sl.getAllEntities(), ownerUuid, canonicalUuid);
+            if (canonical != null) {
+                return Optional.of(canonical);
             }
         } else if (playerLevel != null) {
             AABB searchBox = new AABB(player.blockPosition()).inflate(256.0D);
-            for (Entity entity : playerLevel.getEntities(player, searchBox, e -> e instanceof AriaCompanionEntity)) {
-                AriaCompanionEntity companion = (AriaCompanionEntity) entity;
-                if (!companion.getOwnerUuid().map(ownerUuid::equals).orElse(false)) {
-                    continue;
-                }
-                if (companion.isAlive() && !companion.isRemoved()) {
-                    if (canonicalUuid != null && canonicalUuid.equals(companion.getUUID())) {
-                        return Optional.of(companion);
-                    }
-                    if (bestAlive == null) {
-                        bestAlive = companion;
-                    }
-                } else if (fallbackDeadOrRemoved == null) {
-                    fallbackDeadOrRemoved = companion;
-                }
+            AriaCompanionEntity canonical = searchState.considerAll(
+                    playerLevel.getEntities(player, searchBox, e -> e instanceof AriaCompanionEntity),
+                    ownerUuid,
+                    canonicalUuid);
+            if (canonical != null) {
+                return Optional.of(canonical);
             }
         }
 
-        if (bestAlive != null) {
-            return Optional.of(bestAlive);
+        if (searchState.bestAlive != null) {
+            return Optional.of(searchState.bestAlive);
         }
-        return Optional.ofNullable(fallbackDeadOrRemoved);
+        return Optional.ofNullable(searchState.fallbackDeadOrRemoved);
+    }
+
+    private static AriaCompanionEntity tryCanonicalEntityLookup(
+            ServerLevel level,
+            UUID canonicalUuid,
+            UUID ownerUuid,
+            CompanionSearchState searchState) {
+        if (level == null || canonicalUuid == null) {
+            return null;
+        }
+        try {
+            Entity entity = level.getEntity(canonicalUuid);
+            if (entity instanceof AriaCompanionEntity companion
+                    && companion.getOwnerUuid().map(ownerUuid::equals).orElse(false)) {
+                if (companion.isAlive() && !companion.isRemoved()) {
+                    return companion;
+                }
+                if (searchState.fallbackDeadOrRemoved == null) {
+                    searchState.fallbackDeadOrRemoved = companion;
+                }
+            }
+        } catch (Throwable ignored) {
+            // Isolated unit-test levels may lack full server entity-manager internals.
+        }
+        return null;
+    }
+
+    private static boolean isLoadedInBounds(Level level, BlockPos pos) {
+        return level != null && pos != null && level.isInWorldBounds(pos) && level.isLoaded(pos);
     }
 
     private static PlanningCompanionId resolveActiveCharacter(
