@@ -1,0 +1,99 @@
+{
+  "passed": true,
+  "errors": [],
+  "warnings": [],
+  "stats": {
+    "total_elements": 396,
+    "solid_cuboids": 394,
+    "overlay_planes": 2,
+    "bones": 46,
+    "total_quads": 2366,
+    "total_triangles": 4732,
+    "visible_rest_quads": 2234,
+    "visible_rest_triangles": 4468,
+    "texture_size": [
+      512,
+      512
+    ],
+    "texture_sha256": "2b5ceac9510673e562e6b0962b3276b15cd44bc7681927b7cbca0c1a2cfc2c25",
+    "texture_bytes": 24469,
+    "runtime_json_bytes": 112616,
+    "bbmodel_bytes": 294420,
+    "used_uv_texels": 88326,
+    "uv_utilization_pct": 33.69,
+    "uv_overlaps": 0,
+    "median_px_per_block": 64.0,
+    "face_resolution_px": [
+      48,
+      48
+    ],
+    "min_solid_dim_u": 0.25,
+    "sub_025_count": 0,
+    "inverted_quads": 0,
+    "coplanar_overlaps": 0,
+    "detached_components": 0,
+    "expressions": 11,
+    "bounds_min_u": [
+      -5.906,
+      0.0,
+      -3.871
+    ],
+    "bounds_max_u": [
+      6.078,
+      31.276,
+      5.101
+    ],
+    "height_blocks_scaled": 1.833
+  },
+  "zfight_sample": [],
+  "sub_025_sample": [],
+  "detached": [],
+  "pose_clips": {
+    "rest": {},
+    "hero_ref": {
+      "r_thigh_vs_pouch": 0.272
+    },
+    "idle": {
+      "r_thigh_vs_pouch": 0.13
+    },
+    "walk": {
+      "r_thigh_vs_pouch": 0.097
+    },
+    "run": {
+      "r_thigh_vs_pouch": 0.111
+    },
+    "jump": {
+      "r_thigh_vs_pouch": 0.075
+    },
+    "swim": {
+      "r_thigh_vs_pouch": 0.252
+    },
+    "sneak": {
+      "r_thigh_vs_pouch": 0.107
+    },
+    "sit": {
+      "r_thigh_vs_pouch": 0.199
+    },
+    "head_track": {},
+    "look_player": {},
+    "hold_item": {
+      "r_thigh_vs_pouch": 0.331
+    },
+    "combat": {
+      "r_thigh_vs_pouch": 0.128
+    },
+    "read_book": {},
+    "blink": {},
+    "wave": {}
+  },
+  "pack_stats": {
+    "tex_size": 512,
+    "pad": 1,
+    "islands": 2385,
+    "used_texels": 88326,
+    "padded_texels": 149660,
+    "used_pct": 33.69,
+    "padded_pct": 57.09,
+    "max_y": 300
+  }
+}

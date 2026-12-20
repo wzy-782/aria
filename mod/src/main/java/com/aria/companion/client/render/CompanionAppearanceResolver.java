@@ -22,10 +22,36 @@ import net.neoforged.api.distmarker.OnlyIn;
 @OnlyIn(Dist.CLIENT)
 public final class CompanionAppearanceResolver {
     public static final String APPEARANCE_PROPERTY = "aria.client.companionAppearance";
+    public static final String LEGACY_MODELS_PROPERTY = "aria.client.legacyModels";
 
     private static volatile CompanionAppearanceId activeAppearanceOverride;
+    private static volatile Boolean legacyModelsOverride;
 
     private CompanionAppearanceResolver() {}
+
+    public static void setLegacyModelsOverride(Boolean useLegacy) {
+        legacyModelsOverride = useLegacy;
+    }
+
+    public static Boolean getLegacyModelsOverride() {
+        return legacyModelsOverride;
+    }
+
+    /** Returns {@code true} when the reversible legacy companion models are requested. */
+    public static boolean useLegacyModels() {
+        return useLegacyModels(legacyModelsOverride, System.getProperty(LEGACY_MODELS_PROPERTY));
+    }
+
+    public static boolean useLegacyModels(Boolean override, String propertyValue) {
+        if (override != null) {
+            return override;
+        }
+        if (propertyValue == null) {
+            return false;
+        }
+        String trimmed = propertyValue.trim();
+        return "true".equalsIgnoreCase(trimmed) || "1".equals(trimmed);
+    }
 
     public static void setActiveAppearance(CompanionAppearanceId appearance) {
         activeAppearanceOverride = appearance;
