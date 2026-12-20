@@ -1,5 +1,6 @@
 package com.aria.companion.client.dialogue;
 
+import com.aria.companion.client.dialogue.DialogueSplitLayout.Rect;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.ConnectionState;
@@ -8,29 +9,41 @@ import com.aria.companion.protocol.NativeRuntimeMode;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
+import org.lwjgl.glfw.GLFW;
 
 /**
- * Private Chinese dialogue overlay for Aria (NeoForge 1.21.1).
- * Never sends private conversation to Minecraft's public chat system and never pauses gameplay.
+ * Private right-docked Chinese dialogue overlay for Aria (NeoForge 1.21.1).
+ * Leaves the left world viewport crisp and undimmed, never pauses gameplay, and never sends
+ * private conversation to Minecraft's public chat system.
  */
+@OnlyIn(Dist.CLIENT)
 public final class AriaDialogueScreen extends Screen {
-    private static final int PAD = 10;
     private static final int LINE_HEIGHT = 11;
+    private static final int DEFAULT_FONT_LINE_HEIGHT = 9;
+    private static final int FALLBACK_CHAR_UNIT_PX = 5;
     private static final int ENTRY_GAP = 6;
     private static final int SCROLLBAR_WIDTH = 4;
 
-    private static final int COLOR_BACKDROP = 0x55000000;
     private static final int COLOR_PANEL_BG = 0xEA161B22;
     private static final int COLOR_PANEL_BORDER = 0xFF3A4A5E;
     private static final int COLOR_DIVIDER = 0xFF2B3645;
     private static final int COLOR_HISTORY_BG = 0xCC0F141B;
+    private static final int COLOR_ONBOARDING_BG = 0xCC262118;
+    private static final int COLOR_ONBOARDING_BORDER = 0xFF8A6A2F;
     private static final int COLOR_TITLE = 0xFFF2F5F8;
     private static final int COLOR_TEXT_MAIN = 0xFFE6EDF3;
     private static final int COLOR_TEXT_MUTED = 0xFF98A6B8;
@@ -45,130 +58,333 @@ public final class AriaDialogueScreen extends Screen {
 
     private final DialogueViewState viewState;
     private final DialogueActionPort actionPort;
+    private final DialogueOpenOrigin openOrigin;
+    private final Supplier<CloudConnectionTestResult.CloudConfigPort> cloudPortSupplier;
+    private final Supplier<CompanionHudSnapshot> snapshotSupplier;
+    private final Consumer<Screen> openSettingsAction;
+    private final DialogueCameraController cameraController;
+    private final Runnable stateListener = this::onViewStateChanged;
 
     private EditBox inputBox;
     private Button settingsButton;
-    private Button sendButton;
-    private Button cancelButton;
     private Button closeButton;
+    private Button onboardingButton;
     private Button followButton;
     private Button stayButton;
+    private Button summonButton;
     private Button muteButton;
+    private Button detailButton;
+    private Button cancelButton;
+    private Button sendButton;
 
-    private int panelX;
-    private int panelY;
-    private int panelW;
-    private int panelH;
-    private int innerX;
-    private int innerW;
-    private int historyTop;
-    private int historyBottom;
-    private int bannerY;
+    private DialogueSplitLayout layout;
+    private DialogueViewState.OnboardingState onboardingState = DialogueViewState.OnboardingState.NONE;
+    private CompanionHudSnapshot companionSnapshot = CompanionHudSnapshot.absentDefault();
+    private String lastOnboardingTooltipText = null;
+    private String lastPlaceholderSpeaker = null;
+    private int lastPlaceholderInnerWidth = -1;
 
     private int scrollOffset = 0;
     private int maxScroll = 0;
     private boolean stickToBottom = true;
     private int tickCounter = 0;
+    private boolean enterHeld = false;
+    private boolean syncingInputBox = false;
+    private boolean refreshingContext = false;
+    private boolean attached = false;
     private List<RenderedLine> cachedLines = List.of();
     private int lastLayoutTextWidth = -1;
 
+    @OnlyIn(Dist.CLIENT)
     private record RenderedLine(String text, int color, boolean isHeader) {}
 
     public AriaDialogueScreen(DialogueViewState viewState, DialogueActionPort actionPort) {
-        super(Component.translatable("screen.aria.dialogue.title"));
+        this(viewState, actionPort, DialogueOpenOrigin.KEYBOARD);
+    }
+
+    public AriaDialogueScreen(
+            DialogueViewState viewState, DialogueActionPort actionPort, DialogueOpenOrigin origin) {
+        this(
+                viewState,
+                actionPort,
+                origin,
+                UxClientHooks::getCloudConfigPort,
+                UxClientHooks::getCurrentCompanionSnapshot,
+                UxClientHooks::openSettingsScreen,
+                UxClientHooks.getCameraController());
+    }
+
+    AriaDialogueScreen(
+            DialogueViewState viewState,
+            DialogueActionPort actionPort,
+            DialogueOpenOrigin origin,
+            Supplier<CloudConnectionTestResult.CloudConfigPort> cloudPortSupplier,
+            Supplier<CompanionHudSnapshot> snapshotSupplier,
+            Consumer<Screen> openSettingsAction,
+            DialogueCameraController cameraController) {
+        super(Component.translatableWithFallback("screen.aria.dialogue.title", "Aria · 冒险同行"));
         this.viewState = Objects.requireNonNull(viewState, "viewState");
         this.actionPort = actionPort;
+        this.openOrigin = origin != null ? origin : DialogueOpenOrigin.KEYBOARD;
+        this.cloudPortSupplier = cloudPortSupplier != null ? cloudPortSupplier : () -> null;
+        this.snapshotSupplier = snapshotSupplier;
+        this.openSettingsAction = openSettingsAction != null ? openSettingsAction : screen -> {};
+        this.cameraController = cameraController;
+        this.layout = DialogueSplitLayout.compute(0, 0, false);
+    }
+
+    DialogueOpenOrigin getOpenOrigin() {
+        return this.openOrigin;
+    }
+
+    DialogueSplitLayout getLayout() {
+        return this.layout;
+    }
+
+    int getWorldViewportWidth() {
+        return this.layout != null ? this.layout.worldViewport().width() : 0;
+    }
+
+    DialogueViewState.OnboardingState getOnboardingState() {
+        return this.onboardingState;
+    }
+
+    CompanionHudSnapshot getCompanionSnapshot() {
+        return this.companionSnapshot;
+    }
+
+    int getScrollOffset() {
+        return this.scrollOffset;
+    }
+
+    int getMaxScroll() {
+        return this.maxScroll;
+    }
+
+    List<String> getCachedLineTexts() {
+        List<String> out = new ArrayList<>(this.cachedLines.size());
+        for (RenderedLine line : this.cachedLines) {
+            out.add(line.text());
+        }
+        return List.copyOf(out);
+    }
+
+    @Override
+    public Component getTitle() {
+        return Component.translatableWithFallback(
+                "screen.aria.dialogue.title_speaker", "%s · 同行", resolveSpeakerName());
+    }
+
+    String getHeaderTitleText() {
+        return getTitle().getString();
+    }
+
+    String getOnboardingText() {
+        return switch (this.onboardingState) {
+            case NONE -> "";
+            case UNCONFIGURED_SESSION_KEY -> Component.translatableWithFallback(
+                            "screen.aria.dialogue.onboarding_unconfigured",
+                            "未配置云端 API（密钥仅存本次会话）；外部文档在设置中单独开关。")
+                    .getString();
+            case CONFIGURED_DEGRADED -> Component.translatableWithFallback(
+                            "screen.aria.dialogue.onboarding_degraded",
+                            "云端暂不可用（密钥仅存本次会话），请在设置中检查。")
+                    .getString();
+            case LEGACY_OFFLINE -> Component.translatableWithFallback(
+                            "screen.aria.dialogue.onboarding_legacy_offline",
+                            "当前未连接推理服务，可在设置中查看。")
+                    .getString();
+        };
+    }
+
+    String getStatusBannerText() {
+        if (viewState.isPending()) {
+            int dots = (tickCounter / 8) % 3 + 1;
+            String base = Component.translatableWithFallback(
+                            "screen.aria.dialogue.pending_speaker", "%s 正在思考…", resolveSpeakerName())
+                    .getString();
+            return base + " " + "·".repeat(dots);
+        }
+        if (viewState.isOffline()) {
+            return Component.translatableWithFallback(
+                            "screen.aria.dialogue.offline", "尚未就绪：跟随/停留等本地控制仍可正常使用。")
+                    .getString();
+        }
+        if (!viewState.getStatusNotice().isBlank()) {
+            return viewState.getStatusNotice();
+        }
+        if (viewState.isSilentMode()) {
+            return Component.translatableWithFallback(
+                            "screen.aria.dialogue.silent_active_speaker",
+                            "免打扰已开启：%s 仅回复你的主动提问。",
+                            resolveSpeakerName())
+                    .getString();
+        }
+        return Component.translatableWithFallback(
+                        "screen.aria.dialogue.footer_tip", "Esc 关闭面板（不暂停游戏）· Enter 发送")
+                .getString();
+    }
+
+    static String formatCompanionStatusText(CompanionHudSnapshot snapshot) {
+        if (snapshot == null || !snapshot.present()) {
+            return Component.translatableWithFallback(
+                            "screen.aria.dialogue.status_absent", "未在附近 · 可点「呼唤」")
+                    .getString();
+        }
+        List<String> parts = new ArrayList<>(3);
+        if (snapshot.hasHealth()
+                && snapshot.health() != null
+                && snapshot.maxHealth() != null
+                && Float.isFinite(snapshot.health())
+                && Float.isFinite(snapshot.maxHealth())
+                && snapshot.maxHealth() > 0.0F) {
+            int maxHp = Math.max(1, (int) Math.ceil(snapshot.maxHealth()));
+            int hp = Math.max(0, Math.min(maxHp, (int) Math.ceil(snapshot.health())));
+            parts.add(Component.translatableWithFallback(
+                            "screen.aria.dialogue.status_hp",
+                            "HP %s/%s",
+                            Integer.toString(hp),
+                            Integer.toString(maxHp))
+                    .getString());
+        }
+        String modeLabel = formatModeLabel(snapshot.modeId());
+        if (modeLabel != null && !modeLabel.isEmpty()) {
+            parts.add(modeLabel);
+        }
+        String moodLabel = formatMoodLabel(snapshot.moodId());
+        if (moodLabel != null && !moodLabel.isEmpty()) {
+            parts.add(moodLabel);
+        }
+        return String.join(" · ", parts);
     }
 
     @Override
     protected void init() {
         super.init();
-        computeLayout();
-
-        int inputRowY = panelY + panelH - 26;
-        int quickRowY = inputRowY - 22;
-        this.bannerY = quickRowY - 16;
-        this.historyTop = panelY + 32;
-        this.historyBottom = Math.max(this.historyTop + 36, this.bannerY - 4);
-
-        int settingsW = Math.max(
-                36, this.font.width(Component.translatable("screen.aria.dialogue.settings")) + 12);
-        int settingsX = innerX + innerW - settingsW;
-        this.settingsButton = this.addRenderableWidget(
-                Button.builder(Component.translatable("screen.aria.dialogue.settings"), btn -> handleOpenSettings())
-                        .bounds(settingsX, panelY + 7, settingsW, 16)
-                        .build());
-
-        int closeW = 40;
-        int cancelW = 40;
-        int sendW = 42;
-        int gap = 4;
-        int rightButtonsTotal = sendW + cancelW + closeW + gap * 3;
-        int editW = Math.max(80, innerW - rightButtonsTotal);
-
-        this.inputBox = new EditBox(
-                this.font,
-                innerX,
-                inputRowY,
-                editW,
-                20,
-                Component.translatable("screen.aria.dialogue.placeholder"));
-        this.inputBox.setMaxLength(DialogueViewState.MAX_DRAFT_LENGTH);
-        this.inputBox.setHint(Component.translatable("screen.aria.dialogue.placeholder"));
-        this.inputBox.setValue(viewState.getDraftInput());
-        this.inputBox.moveCursorToEnd(false);
-        this.inputBox.setResponder(this::onDraftEdited);
-        this.addRenderableWidget(this.inputBox);
-
-        int sendX = innerX + editW + gap;
-        int cancelX = sendX + sendW + gap;
-        int closeX = cancelX + cancelW + gap;
-
-        this.sendButton = this.addRenderableWidget(
-                Button.builder(Component.translatable("screen.aria.dialogue.send"), btn -> handleSend())
-                        .bounds(sendX, inputRowY, sendW, 20)
-                        .build());
-
-        this.cancelButton = this.addRenderableWidget(
-                Button.builder(Component.translatable("screen.aria.dialogue.cancel"), btn -> handleCancel())
-                        .bounds(cancelX, inputRowY, cancelW, 20)
-                        .build());
-
-        this.closeButton = this.addRenderableWidget(
-                Button.builder(Component.translatable("screen.aria.dialogue.close"), btn -> this.onClose())
-                        .bounds(closeX, inputRowY, closeW, 20)
-                        .build());
-
-        int quickGap = 6;
-        int quickW = Math.max(60, (innerW - quickGap * 2) / 3);
-        int thirdW = Math.max(60, innerW - quickW * 2 - quickGap * 2);
-
-        this.followButton = this.addRenderableWidget(
-                Button.builder(Component.translatable("screen.aria.dialogue.follow"), btn -> handleFollow())
-                        .bounds(innerX, quickRowY, quickW, 18)
-                        .build());
-
-        this.stayButton = this.addRenderableWidget(
-                Button.builder(Component.translatable("screen.aria.dialogue.stay"), btn -> handleStay())
-                        .bounds(innerX + quickW + quickGap, quickRowY, quickW, 18)
-                        .build());
-
-        this.muteButton = this.addRenderableWidget(
-                Button.builder(getMuteButtonLabel(), btn -> handleToggleMute())
-                        .bounds(innerX + (quickW + quickGap) * 2, quickRowY, thirdW, 18)
-                        .build());
+        this.enterHeld = false;
+        this.attached = false;
+        this.lastOnboardingTooltipText = null;
+        this.lastPlaceholderSpeaker = null;
+        this.lastPlaceholderInnerWidth = -1;
+        viewState.clearChangeListener(this.stateListener);
 
         viewState.syncFromActionPort(actionPort);
-        CloudConnectionTestResult.CloudConfigPort cloudPort = UxClientHooks.getCloudConfigPort();
+        CloudConnectionTestResult.CloudConfigPort cloudPort = this.cloudPortSupplier.get();
         if (cloudPort != null
                 && cloudPort.runtimeMode() == NativeRuntimeMode.JAVA_LIVE
                 && viewState.getCurrentSession().isPresent()) {
-            ConnectionState cloudState = cloudPort.currentConnectionState();
-            if (cloudState != null) {
-                viewState.onConnectionStateChanged(cloudState, cloudPort.currentStatusDetail());
-            }
+            // Avoid reading port status details so opening/onboarding never touches status text or secrets.
+            viewState.syncFromCloudPort(cloudPort.currentConnectionState());
         }
-        viewState.setChangeListener(this::onViewStateChanged);
+
+        syncCompanionSnapshot(true);
+        this.onboardingState = DialogueViewState.resolveOnboardingState(cloudPort, viewState.getConnectionState());
+        boolean showOnboarding = this.onboardingState != DialogueViewState.OnboardingState.NONE;
+        this.layout = computeCurrentLayout(showOnboarding);
+
+        Rect settingsRect = this.layout.settingsButton();
+        this.settingsButton = this.addRenderableWidget(
+                Button.builder(settingsTextComponent(), btn -> handleOpenSettings())
+                        .bounds(settingsRect.x(), settingsRect.y(), settingsRect.width(), settingsRect.height())
+                        .build());
+
+        Rect closeRect = this.layout.closeButton();
+        this.closeButton = this.addRenderableWidget(
+                Button.builder(getCloseButtonLabel(this.layout.compact()), btn -> this.onClose())
+                        .bounds(closeRect.x(), closeRect.y(), closeRect.width(), closeRect.height())
+                        .tooltip(this.layout.compact() ? Tooltip.create(closeTextComponent()) : null)
+                        .build());
+
+        Rect onbRect = this.layout.onboardingButton();
+        this.onboardingButton = this.addRenderableWidget(
+                Button.builder(
+                                Component.translatableWithFallback("screen.aria.dialogue.setup_api", "配置 API"),
+                                btn -> handleOpenSettings())
+                        .bounds(onbRect.x(), onbRect.y(), onbRect.width(), onbRect.height())
+                        .build());
+
+        Rect followRect = this.layout.followButton();
+        this.followButton = this.addRenderableWidget(
+                Button.builder(
+                                Component.translatableWithFallback("screen.aria.dialogue.follow_short", "跟随"),
+                                btn -> handleFollow())
+                        .bounds(followRect.x(), followRect.y(), followRect.width(), followRect.height())
+                        .build());
+
+        Rect stayRect = this.layout.stayButton();
+        this.stayButton = this.addRenderableWidget(
+                Button.builder(
+                                Component.translatableWithFallback("screen.aria.dialogue.stay_short", "停留"),
+                                btn -> handleStay())
+                        .bounds(stayRect.x(), stayRect.y(), stayRect.width(), stayRect.height())
+                        .build());
+
+        Rect summonRect = this.layout.summonButton();
+        this.summonButton = this.addRenderableWidget(
+                Button.builder(
+                                Component.translatableWithFallback("screen.aria.dialogue.summon", "呼唤"),
+                                btn -> handleSummon())
+                        .bounds(summonRect.x(), summonRect.y(), summonRect.width(), summonRect.height())
+                        .build());
+
+        Rect muteRect = this.layout.muteButton();
+        this.muteButton = this.addRenderableWidget(
+                Button.builder(getMuteButtonLabel(), btn -> handleToggleMute())
+                        .bounds(muteRect.x(), muteRect.y(), muteRect.width(), muteRect.height())
+                        .build());
+
+        Rect inputRect = this.layout.inputBox();
+        Component placeholder = placeholderComponent(resolveSpeakerName());
+        this.inputBox = new EditBox(
+                this.font,
+                inputRect.x(),
+                inputRect.y(),
+                inputRect.width(),
+                inputRect.height(),
+                placeholder);
+        this.inputBox.setMaxLength(DialogueViewState.MAX_DRAFT_LENGTH);
+        updateInputPlaceholder();
+        this.syncingInputBox = true;
+        try {
+            this.inputBox.setValue(viewState.getDraftInput());
+            this.inputBox.moveCursorToEnd(false);
+        } finally {
+            this.syncingInputBox = false;
+        }
+        this.inputBox.setResponder(this::onDraftEdited);
+
+        Rect detailRect = this.layout.detailButton();
+        this.detailButton = Button.builder(getDetailButtonLabel(), btn -> handleToggleDetail())
+                .bounds(detailRect.x(), detailRect.y(), detailRect.width(), detailRect.height())
+                .tooltip(Tooltip.create(Component.translatableWithFallback(
+                        "screen.aria.dialogue.detail_tooltip", "开启后提问会请求更详细的步骤说明。")))
+                .build();
+        if (!detailRect.isEmpty() && detailRect.y() < inputRect.y()) {
+            this.addRenderableWidget(this.detailButton);
+            this.addRenderableWidget(this.inputBox);
+        } else {
+            this.addRenderableWidget(this.inputBox);
+            this.addRenderableWidget(this.detailButton);
+        }
+
+        Rect cancelRect = this.layout.cancelButton();
+        this.cancelButton = this.addRenderableWidget(
+                Button.builder(
+                                Component.translatableWithFallback("screen.aria.dialogue.cancel", "取消"),
+                                btn -> handleCancel())
+                        .bounds(cancelRect.x(), cancelRect.y(), cancelRect.width(), cancelRect.height())
+                        .build());
+
+        Rect sendRect = this.layout.sendButton();
+        this.sendButton = this.addRenderableWidget(
+                Button.builder(
+                                Component.translatableWithFallback("screen.aria.dialogue.send", "发送"),
+                                btn -> handleSend())
+                        .bounds(sendRect.x(), sendRect.y(), sendRect.width(), sendRect.height())
+                        .build());
+
+        this.attached = true;
+        viewState.setChangeListener(this.stateListener);
 
         rebuildWrappedHistory(true);
         refreshControlStates();
@@ -184,7 +400,7 @@ public final class AriaDialogueScreen extends Screen {
 
     @Override
     public boolean isPauseScreen() {
-        // Keep the world alive while chatting so Aria can move and closing never freezes gameplay.
+        // Keep the world alive while chatting so the companion can move and closing never freezes gameplay.
         return false;
     }
 
@@ -197,19 +413,55 @@ public final class AriaDialogueScreen extends Screen {
     public void tick() {
         super.tick();
         this.tickCounter++;
+        boolean layoutChanged = refreshDynamicContext();
+        if (layoutChanged) {
+            applyLayoutToWidgets();
+            rebuildWrappedHistory(this.stickToBottom);
+        }
+        updateInputPlaceholder();
+        refreshControlStates();
+    }
+
+    @Override
+    public void resize(Minecraft minecraft, int width, int height) {
+        if (this.attached) {
+            persistDraftFromInputBox();
+        }
+        if (this.cameraController != null) {
+            this.cameraController.onScreenResized(this, width, height);
+        }
+        super.resize(minecraft, width, height);
     }
 
     @Override
     public void onClose() {
-        persistDraftFromInputBox();
-        viewState.setChangeListener(null);
-        super.onClose();
+        boolean wasAttached = this.attached;
+        this.enterHeld = false;
+        this.attached = false;
+        if (wasAttached) {
+            persistDraftFromInputBox();
+        }
+        viewState.clearChangeListener(this.stateListener);
+        if (this.cameraController != null) {
+            this.cameraController.onScreenClosed(this);
+        }
+        if (this.minecraft != null) {
+            super.onClose();
+        }
     }
 
     @Override
     public void removed() {
-        persistDraftFromInputBox();
-        viewState.setChangeListener(null);
+        boolean wasAttached = this.attached;
+        this.enterHeld = false;
+        this.attached = false;
+        if (wasAttached) {
+            persistDraftFromInputBox();
+        }
+        viewState.clearChangeListener(this.stateListener);
+        if (this.cameraController != null) {
+            this.cameraController.onScreenClosed(this);
+        }
         super.removed();
     }
 
@@ -219,29 +471,40 @@ public final class AriaDialogueScreen extends Screen {
             this.onClose();
             return true;
         }
-        if ((keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER)
+        if (isEnterKey(keyCode)
                 && this.inputBox != null
                 && this.inputBox.isFocused()
-                && !hasShiftDown()) {
-            handleSend();
+                && !isShiftHeld(modifiers)) {
+            if (!this.enterHeld) {
+                this.enterHeld = true;
+                handleSend();
+            }
             return true;
         }
         if (keyCode == InputConstants.KEY_PAGEUP) {
-            scrollBy(-(Math.max(24, (historyBottom - historyTop) - 24)));
+            int viewportH = this.layout != null ? this.layout.history().height() : 0;
+            scrollBy(-Math.max(24, viewportH - 24));
             return true;
         }
         if (keyCode == InputConstants.KEY_PAGEDOWN) {
-            scrollBy(Math.max(24, (historyBottom - historyTop) - 24));
+            int viewportH = this.layout != null ? this.layout.history().height() : 0;
+            scrollBy(Math.max(24, viewportH - 24));
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
+    public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+        if (isEnterKey(keyCode)) {
+            this.enterHeld = false;
+        }
+        return super.keyReleased(keyCode, scanCode, modifiers);
+    }
+
+    @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (mouseX >= innerX && mouseX <= innerX + innerW
-                && mouseY >= historyTop && mouseY <= historyBottom
-                && maxScroll > 0) {
+        if (this.layout != null && this.layout.history().contains(mouseX, mouseY) && maxScroll > 0) {
             int deltaPx = (int) Math.round(-scrollY * (LINE_HEIGHT * 2.0));
             scrollBy(deltaPx);
             return true;
@@ -251,96 +514,201 @@ public final class AriaDialogueScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        // Subtle scrim + crisp slate dialogue card (avoids Screen's blur pass so world stays visible).
-        guiGraphics.fill(0, 0, this.width, this.height, COLOR_BACKDROP);
-        guiGraphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, COLOR_PANEL_BG);
-        guiGraphics.renderOutline(panelX, panelY, panelW, panelH, COLOR_PANEL_BORDER);
-        guiGraphics.fill(innerX, panelY + 28, innerX + innerW, panelY + 29, COLOR_DIVIDER);
-        guiGraphics.fill(innerX, historyTop, innerX + innerW, historyBottom, COLOR_HISTORY_BG);
-        guiGraphics.renderOutline(innerX, historyTop, innerW, historyBottom - historyTop, COLOR_DIVIDER);
+        // Intentionally draw ONLY inside layout.panel() with no full-screen scrim or blur
+        // so the left world viewport stays completely crisp and undimmed.
+        if (this.layout == null || this.layout.panel().isEmpty()) {
+            return;
+        }
+        Rect panel = this.layout.panel();
+        guiGraphics.fill(panel.x(), panel.y(), panel.right(), panel.bottom(), COLOR_PANEL_BG);
+        guiGraphics.renderOutline(panel.x(), panel.y(), panel.width(), panel.height(), COLOR_PANEL_BORDER);
+
+        Rect statusRow = this.layout.statusRow();
+        Rect statusBadge = this.layout.statusBadge();
+        Rect onboardingStrip = this.layout.onboardingStrip();
+        Rect history = this.layout.history();
+
+        int statusBottom = Math.max(
+                statusRow.isEmpty() ? 0 : statusRow.bottom(),
+                statusBadge.isEmpty() ? 0 : statusBadge.bottom());
+        int nextTop = !onboardingStrip.isEmpty()
+                ? onboardingStrip.y()
+                : (!history.isEmpty() ? history.y() : 0);
+        if (!statusRow.isEmpty() && nextTop > statusBottom + 1) {
+            int dividerY = statusBottom + (nextTop - statusBottom) / 2;
+            int dividerLeft = statusRow.x();
+            int dividerRight = Math.max(statusRow.right(), statusBadge.isEmpty() ? 0 : statusBadge.right());
+            if (dividerRight > dividerLeft) {
+                guiGraphics.fill(dividerLeft, dividerY, dividerRight, dividerY + 1, COLOR_DIVIDER);
+            }
+        }
+
+        if (this.layout.showOnboarding() && !onboardingStrip.isEmpty()) {
+            guiGraphics.fill(
+                    onboardingStrip.x(),
+                    onboardingStrip.y(),
+                    onboardingStrip.right(),
+                    onboardingStrip.bottom(),
+                    COLOR_ONBOARDING_BG);
+            guiGraphics.renderOutline(
+                    onboardingStrip.x(),
+                    onboardingStrip.y(),
+                    onboardingStrip.width(),
+                    onboardingStrip.height(),
+                    COLOR_ONBOARDING_BORDER);
+        }
+
+        if (!history.isEmpty()) {
+            guiGraphics.fill(history.x(), history.y(), history.right(), history.bottom(), COLOR_HISTORY_BG);
+            guiGraphics.renderOutline(history.x(), history.y(), history.width(), history.height(), COLOR_DIVIDER);
+        }
     }
 
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         super.render(guiGraphics, mouseX, mouseY, partialTick);
+        if (this.layout == null || this.layout.panel().isEmpty() || this.font == null) {
+            return;
+        }
         renderHeader(guiGraphics);
+        renderStatusRowAndBadge(guiGraphics);
+        renderOnboardingText(guiGraphics);
         renderHistory(guiGraphics);
         renderStatusBanner(guiGraphics);
     }
 
-    private void computeLayout() {
-        this.panelW = Math.min(460, Math.max(280, this.width - 28));
-        if (this.panelW > this.width - 8) {
-            this.panelW = Math.max(200, this.width - 8);
+    private void renderHeader(GuiGraphics guiGraphics) {
+        Rect titleRect = this.layout.headerTitle();
+        if (titleRect.isEmpty()) {
+            return;
         }
-        this.panelH = Math.min(312, Math.max(196, this.height - 24));
-        if (this.panelH > this.height - 8) {
-            this.panelH = Math.max(160, this.height - 8);
+        String fittedTitle = fitSingleLine(getHeaderTitleText(), titleRect.width());
+        if (fittedTitle.isEmpty()) {
+            return;
         }
-        this.panelX = (this.width - this.panelW) / 2;
-        this.panelY = (this.height - this.panelH) / 2;
-        this.innerX = this.panelX + PAD;
-        this.innerW = this.panelW - PAD * 2;
+        int textY = titleRect.y() + Math.max(0, (titleRect.height() - fontLineHeight()) / 2);
+        guiGraphics.enableScissor(titleRect.x(), titleRect.y(), titleRect.right(), titleRect.bottom());
+        guiGraphics.drawString(this.font, fittedTitle, titleRect.x(), textY, COLOR_TITLE, true);
+        guiGraphics.disableScissor();
     }
 
-    private void renderHeader(GuiGraphics guiGraphics) {
-        Component badgeComponent = Component.translatableWithFallback(
-                viewState.getModeBadgeTranslationKey(), viewState.getModeBadgeLabel());
-        String badgeText = badgeComponent.getString();
-        int badgeTextW = this.font.width(badgeText);
-        int badgePadX = 6;
-        int badgeW = badgeTextW + badgePadX * 2;
-        int badgeH = 14;
-        int rightEdge = this.settingsButton != null ? (this.settingsButton.getX() - 6) : (innerX + innerW);
-        int badgeX = rightEdge - badgeW;
-        int badgeY = panelY + 8;
+    private void renderStatusRowAndBadge(GuiGraphics guiGraphics) {
+        int lineH = fontLineHeight();
+        Rect rowRect = this.layout.statusRow();
+        if (!rowRect.isEmpty()) {
+            String statusText = formatCompanionStatusText(this.companionSnapshot);
+            String fittedStatus = fitSingleLine(statusText, rowRect.width());
+            if (!fittedStatus.isEmpty()) {
+                int color = (this.companionSnapshot != null && this.companionSnapshot.present())
+                        ? COLOR_TEXT_MUTED
+                        : COLOR_BANNER_OFFLINE;
+                int textY = rowRect.y() + Math.max(0, (rowRect.height() - lineH) / 2);
+                guiGraphics.enableScissor(rowRect.x(), rowRect.y(), rowRect.right(), rowRect.bottom());
+                guiGraphics.drawString(this.font, fittedStatus, rowRect.x(), textY, color, false);
+                guiGraphics.disableScissor();
+            }
+        }
 
-        int maxTitleW = Math.max(36, badgeX - innerX - 8);
-        String fittedTitle = fitSingleLine(
-                Component.translatable("screen.aria.dialogue.title").getString(), maxTitleW);
-        guiGraphics.drawString(this.font, fittedTitle, innerX, panelY + 11, COLOR_TITLE, true);
+        Rect badgeSlot = this.layout.statusBadge();
+        if (badgeSlot.isEmpty()) {
+            return;
+        }
+        Component badgeComponent = this.onboardingState == DialogueViewState.OnboardingState.CONFIGURED_DEGRADED
+                ? Component.translatableWithFallback("screen.aria.dialogue.mode_degraded", "云端降级")
+                : Component.translatableWithFallback(
+                        viewState.getModeBadgeTranslationKey(), viewState.getModeBadgeLabel());
+        int badgePadX = this.layout.compact() ? 4 : 5;
+        int maxTextW = Math.max(0, badgeSlot.width() - badgePadX * 2);
+        String badgeText = fitSingleLine(badgeComponent.getString(), maxTextW);
+        int badgeW = Math.min(badgeSlot.width(), measureTextWidth(badgeText) + badgePadX * 2);
+        int badgeH = badgeSlot.height();
+        int badgeX = this.layout.compact() ? badgeSlot.x() : (badgeSlot.right() - badgeW);
+        int badgeY = badgeSlot.y();
 
         int badgeBg = getBadgeBackgroundColor(viewState.getConnectionState());
         int badgeFg = getBadgeTextColor(viewState.getConnectionState());
         guiGraphics.fill(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH, badgeBg);
         guiGraphics.renderOutline(badgeX, badgeY, badgeW, badgeH, badgeFg);
-        guiGraphics.drawString(this.font, badgeText, badgeX + badgePadX, badgeY + 3, badgeFg, false);
+        if (maxTextW > 0 && !badgeText.isEmpty() && badgeW > 2 && badgeH > 2) {
+            int textY = badgeY + Math.max(0, (badgeH - lineH + 1) / 2);
+            guiGraphics.enableScissor(badgeX + 1, badgeY + 1, badgeX + badgeW - 1, badgeY + badgeH - 1);
+            guiGraphics.drawString(this.font, badgeText, badgeX + badgePadX, textY, badgeFg, false);
+            guiGraphics.disableScissor();
+        }
+    }
+
+    private void renderOnboardingText(GuiGraphics guiGraphics) {
+        if (!this.layout.showOnboarding()) {
+            return;
+        }
+        Rect textRect = this.layout.onboardingText();
+        if (textRect.isEmpty()) {
+            return;
+        }
+        String text = getOnboardingText();
+        if (text.isEmpty()) {
+            return;
+        }
+        int lineStep = Math.max(1, fontLineHeight());
+        int maxLines = Math.max(1, textRect.height() / lineStep);
+        List<String> wrapped = DialogueViewState.wrapText(text, textRect.width(), this::measureTextWidth);
+        int visibleCount = Math.min(wrapped.size(), maxLines);
+        int totalTextH = visibleCount * lineStep;
+        int startY = textRect.y() + Math.max(0, (textRect.height() - totalTextH) / 2);
+
+        guiGraphics.enableScissor(textRect.x(), textRect.y(), textRect.right(), textRect.bottom());
+        for (int i = 0; i < visibleCount; i++) {
+            String line = wrapped.get(i);
+            if (i == visibleCount - 1 && wrapped.size() > visibleCount) {
+                String candidate = fitSingleLine(line + " " + wrapped.get(i + 1), textRect.width());
+                line = candidate.endsWith("…") ? candidate : fitSingleLine(line + "…", textRect.width());
+            }
+            if (!line.isEmpty()) {
+                guiGraphics.drawString(
+                        this.font, line, textRect.x(), startY + i * lineStep, COLOR_SPEAKER_SYSTEM, false);
+            }
+        }
+        guiGraphics.disableScissor();
     }
 
     private void renderHistory(GuiGraphics guiGraphics) {
-        int viewportH = historyBottom - historyTop;
-        int textAreaX = innerX + 6;
-        int textAreaW = Math.max(60, innerW - 14 - SCROLLBAR_WIDTH);
-        if (textAreaW != lastLayoutTextWidth) {
+        Rect history = this.layout.history();
+        if (history.width() <= 2 || history.height() <= 2) {
+            return;
+        }
+        int viewportH = history.height();
+        int textPadX = this.layout.compact() ? 4 : 6;
+        int textAreaX = history.x() + textPadX;
+        int textAreaW = computeHistoryTextWidth(history);
+        if (textAreaW != this.lastLayoutTextWidth) {
             rebuildWrappedHistory(false);
         }
 
-        guiGraphics.enableScissor(innerX + 1, historyTop + 1, innerX + innerW - 1, historyBottom - 1);
-        if (cachedLines.isEmpty()) {
-            renderEmptyHistoryHint(guiGraphics, textAreaX, historyTop + 8, textAreaW);
+        guiGraphics.enableScissor(history.x() + 1, history.y() + 1, history.right() - 1, history.bottom() - 1);
+        if (this.cachedLines.isEmpty()) {
+            renderEmptyHistoryHint(guiGraphics, textAreaX, history.y() + 6, textAreaW);
         } else {
-            int y = historyTop + 6 - scrollOffset;
-            for (RenderedLine line : cachedLines) {
-                if (y + LINE_HEIGHT >= historyTop && y <= historyBottom) {
-                    if (!line.text().isEmpty()) {
-                        guiGraphics.drawString(this.font, line.text(), textAreaX, y, line.color(), line.isHeader());
-                    }
+            int y = history.y() + 6 - this.scrollOffset;
+            for (RenderedLine line : this.cachedLines) {
+                if (y + LINE_HEIGHT >= history.y() && y <= history.bottom() && !line.text().isEmpty()) {
+                    guiGraphics.drawString(this.font, line.text(), textAreaX, y, line.color(), line.isHeader());
                 }
                 y += line.text().isEmpty() ? ENTRY_GAP : LINE_HEIGHT;
             }
         }
         guiGraphics.disableScissor();
 
-        if (maxScroll > 0 && viewportH > 12) {
-            int trackX = innerX + innerW - SCROLLBAR_WIDTH - 2;
-            int trackTop = historyTop + 3;
+        if (this.maxScroll > 0 && viewportH > 12 && history.width() > SCROLLBAR_WIDTH + 4) {
+            int trackX = history.right() - SCROLLBAR_WIDTH - 2;
+            int trackTop = history.y() + 3;
             int trackH = viewportH - 6;
             guiGraphics.fill(trackX, trackTop, trackX + SCROLLBAR_WIDTH, trackTop + trackH, COLOR_SCROLL_TRACK);
 
-            int totalH = viewportH + maxScroll;
-            int thumbH = Math.max(16, (int) ((long) trackH * viewportH / Math.max(1, totalH)));
-            int thumbRange = Math.max(1, trackH - thumbH);
-            int thumbY = trackTop + (int) ((long) scrollOffset * thumbRange / Math.max(1, maxScroll));
+            int totalH = viewportH + this.maxScroll;
+            int minThumbH = Math.min(16, trackH);
+            int thumbH = Math.min(trackH, Math.max(minThumbH, (int) ((long) trackH * viewportH / Math.max(1, totalH))));
+            int thumbRange = Math.max(0, trackH - thumbH);
+            int thumbY = trackTop + (int) ((long) this.scrollOffset * thumbRange / Math.max(1, this.maxScroll));
             guiGraphics.fill(trackX, thumbY, trackX + SCROLLBAR_WIDTH, thumbY + thumbH, COLOR_SCROLL_THUMB);
         }
     }
@@ -350,62 +718,224 @@ public final class AriaDialogueScreen extends Screen {
                 "screen.aria.dialogue.empty_hint_primary",
                 "私密对话面板：这里的内容不会发送到公共聊天。");
         Component line2 = Component.translatableWithFallback(
-                "screen.aria.dialogue.empty_hint_secondary",
-                "试试问 Aria「我们接下来干嘛？」，或直接用下方本地按钮。");
+                "screen.aria.dialogue.empty_hint_secondary_speaker",
+                "试试问 %s「我们接下来干嘛？」，或使用下方本地控制。",
+                resolveSpeakerName());
         int curY = y;
-        for (String wrapped : DialogueViewState.wrapText(line1.getString(), maxWidth, this.font::width)) {
+        for (String wrapped : DialogueViewState.wrapText(line1.getString(), maxWidth, this::measureTextWidth)) {
             guiGraphics.drawString(this.font, wrapped, x, curY, COLOR_TEXT_MUTED, false);
             curY += LINE_HEIGHT;
         }
         curY += 4;
-        for (String wrapped : DialogueViewState.wrapText(line2.getString(), maxWidth, this.font::width)) {
+        for (String wrapped : DialogueViewState.wrapText(line2.getString(), maxWidth, this::measureTextWidth)) {
             guiGraphics.drawString(this.font, wrapped, x, curY, COLOR_TEXT_MUTED, false);
             curY += LINE_HEIGHT;
         }
     }
 
     private void renderStatusBanner(GuiGraphics guiGraphics) {
-        String bannerText;
+        Rect bannerRect = this.layout.banner();
+        if (bannerRect.isEmpty()) {
+            return;
+        }
         int bannerColor;
-
         if (viewState.isPending()) {
-            int dots = (tickCounter / 8) % 3 + 1;
-            String base = Component.translatable("screen.aria.dialogue.pending").getString();
-            bannerText = base + " " + "·".repeat(dots);
             bannerColor = COLOR_BANNER_PENDING;
         } else if (viewState.isOffline()) {
-            bannerText = Component.translatable("screen.aria.dialogue.offline").getString();
             bannerColor = COLOR_BANNER_OFFLINE;
         } else if (!viewState.getStatusNotice().isBlank()) {
-            bannerText = viewState.getStatusNotice();
             bannerColor = COLOR_SPEAKER_SYSTEM;
-        } else if (viewState.isSilentMode()) {
-            bannerText = Component.translatableWithFallback(
-                    "screen.aria.dialogue.silent_active",
-                    "免打扰模式已开启：Aria 仅回复你的主动提问。").getString();
-            bannerColor = COLOR_TEXT_MUTED;
         } else {
-            bannerText = Component.translatableWithFallback(
-                    "screen.aria.dialogue.footer_tip",
-                    "Esc 关闭面板（不暂停游戏）· Enter 发送").getString();
             bannerColor = COLOR_TEXT_MUTED;
         }
+        String fitted = fitSingleLine(getStatusBannerText(), bannerRect.width());
+        if (fitted.isEmpty()) {
+            return;
+        }
+        int textY = bannerRect.y() + Math.max(0, (bannerRect.height() - fontLineHeight()) / 2);
+        guiGraphics.enableScissor(bannerRect.x(), bannerRect.y(), bannerRect.right(), bannerRect.bottom());
+        guiGraphics.drawString(this.font, fitted, bannerRect.x(), textY, bannerColor, false);
+        guiGraphics.disableScissor();
+    }
 
-        String fitted = fitSingleLine(bannerText, innerW);
-        guiGraphics.drawString(this.font, fitted, innerX, bannerY + 3, bannerColor, false);
+    private DialogueSplitLayout computeCurrentLayout(boolean showOnboarding) {
+        boolean compact = DialogueSplitLayout.isCompact(this.width, this.height);
+        int settingsLabelW = measureComponentWidth(settingsTextComponent());
+        int closeLabelW = measureComponentWidth(getCloseButtonLabel(compact));
+        return DialogueSplitLayout.compute(this.width, this.height, showOnboarding, settingsLabelW, closeLabelW);
+    }
+
+    private boolean refreshDynamicContext() {
+        syncCompanionSnapshot(false);
+        DialogueViewState.OnboardingState nextOnboarding = DialogueViewState.resolveOnboardingState(
+                this.cloudPortSupplier.get(), viewState.getConnectionState());
+        this.onboardingState = nextOnboarding;
+        boolean showOnboarding = nextOnboarding != DialogueViewState.OnboardingState.NONE;
+        int safeW = Math.max(0, this.width);
+        int safeH = Math.max(0, this.height);
+        if (this.layout == null
+                || this.layout.showOnboarding() != showOnboarding
+                || this.layout.screenWidth() != safeW
+                || this.layout.screenHeight() != safeH) {
+            this.layout = computeCurrentLayout(showOnboarding);
+            return true;
+        }
+        return false;
+    }
+
+    private void syncCompanionSnapshot(boolean forceSpeakerSync) {
+        if (this.snapshotSupplier == null) {
+            this.companionSnapshot = CompanionHudSnapshot.absent("aria", viewState.getActiveSpeakerName());
+            return;
+        }
+        CompanionHudSnapshot supplied = this.snapshotSupplier.get();
+        CompanionHudSnapshot next = supplied != null ? supplied : CompanionHudSnapshot.absentDefault();
+        boolean snapshotChanged = !Objects.equals(this.companionSnapshot, next);
+        this.companionSnapshot = next;
+        if ((forceSpeakerSync || snapshotChanged)
+                && !Objects.equals(viewState.getActiveSpeakerName(), next.displayName())) {
+            boolean prev = this.refreshingContext;
+            this.refreshingContext = true;
+            try {
+                viewState.setActiveSpeakerName(next.displayName());
+            } finally {
+                this.refreshingContext = prev;
+            }
+        }
+    }
+
+    private void applyLayoutToWidgets() {
+        if (this.layout == null) {
+            return;
+        }
+        applyBounds(this.settingsButton, this.layout.settingsButton());
+        applyBounds(this.closeButton, this.layout.closeButton());
+        if (this.closeButton != null) {
+            this.closeButton.setMessage(getCloseButtonLabel(this.layout.compact()));
+            this.closeButton.setTooltip(this.layout.compact() ? Tooltip.create(closeTextComponent()) : null);
+        }
+        applyBounds(this.onboardingButton, this.layout.onboardingButton());
+        applyBounds(this.followButton, this.layout.followButton());
+        applyBounds(this.stayButton, this.layout.stayButton());
+        applyBounds(this.summonButton, this.layout.summonButton());
+        applyBounds(this.muteButton, this.layout.muteButton());
+        // Update EditBox bounds in-place instead of recreating it so IME state and cursor stay intact.
+        applyBounds(this.inputBox, this.layout.inputBox());
+        applyBounds(this.detailButton, this.layout.detailButton());
+        applyBounds(this.cancelButton, this.layout.cancelButton());
+        applyBounds(this.sendButton, this.layout.sendButton());
+    }
+
+    private static void applyBounds(AbstractWidget widget, Rect rect) {
+        if (widget == null || rect == null) {
+            return;
+        }
+        widget.setX(rect.x());
+        widget.setY(rect.y());
+        widget.setWidth(rect.width());
+        widget.setHeight(rect.height());
+    }
+
+    private void updateInputPlaceholder() {
+        if (this.inputBox == null) {
+            return;
+        }
+        String speaker = resolveSpeakerName();
+        int innerWidth = Math.max(0, this.inputBox.getWidth() - 8);
+        if (Objects.equals(speaker, this.lastPlaceholderSpeaker) && innerWidth == this.lastPlaceholderInnerWidth) {
+            return;
+        }
+        this.lastPlaceholderSpeaker = speaker;
+        this.lastPlaceholderInnerWidth = innerWidth;
+        Component placeholder = placeholderComponent(speaker);
+        this.inputBox.setMessage(placeholder);
+        String raw = placeholder.getString();
+        if (measureTextWidth(raw) <= innerWidth) {
+            this.inputBox.setHint(placeholder);
+        } else {
+            this.inputBox.setHint(Component.literal(fitSingleLine(raw, innerWidth)));
+        }
+    }
+
+    private String resolveSpeakerName() {
+        return viewState.getActiveSpeakerName();
+    }
+
+    private int computeHistoryTextWidth(Rect history) {
+        if (history == null || history.isEmpty()) {
+            return 1;
+        }
+        int textPadX = (this.layout != null && this.layout.compact()) ? 4 : 6;
+        return Math.max(1, history.width() - (textPadX * 2 + 2 + SCROLLBAR_WIDTH));
+    }
+
+    private int fontLineHeight() {
+        return this.font != null ? this.font.lineHeight : DEFAULT_FONT_LINE_HEIGHT;
+    }
+
+    private int measureComponentWidth(Component component) {
+        if (component == null) {
+            return 0;
+        }
+        if (this.font != null) {
+            return this.font.width(component);
+        }
+        return DialogueViewState.cjkVisualWidth(component.getString()) * FALLBACK_CHAR_UNIT_PX;
+    }
+
+    private int measureTextWidth(String text) {
+        if (text == null || text.isEmpty()) {
+            return 0;
+        }
+        if (this.font != null) {
+            return this.font.width(text);
+        }
+        return DialogueViewState.cjkVisualWidth(text) * FALLBACK_CHAR_UNIT_PX;
+    }
+
+    private String substrByWidth(String text, int maxWidth) {
+        if (text == null || text.isEmpty() || maxWidth <= 0) {
+            return "";
+        }
+        if (this.font != null) {
+            return this.font.plainSubstrByWidth(text, maxWidth);
+        }
+        int idx = 0;
+        while (idx < text.length()) {
+            int next = idx + Character.charCount(text.codePointAt(idx));
+            if (measureTextWidth(text.substring(0, next)) > maxWidth) {
+                break;
+            }
+            idx = next;
+        }
+        return text.substring(0, idx);
     }
 
     private String fitSingleLine(String text, int maxWidth) {
-        if (text == null || text.isEmpty() || this.font.width(text) <= maxWidth) {
-            return text == null ? "" : text;
+        if (text == null || text.isEmpty() || maxWidth <= 0) {
+            return "";
         }
-        int ellipsisW = this.font.width("…");
-        int targetW = Math.max(8, maxWidth - ellipsisW);
-        return this.font.plainSubstrByWidth(text, targetW) + "…";
+        if (measureTextWidth(text) <= maxWidth) {
+            return text;
+        }
+        String ellipsis = "…";
+        int ellipsisW = measureTextWidth(ellipsis);
+        if (maxWidth <= ellipsisW) {
+            return substrByWidth(ellipsis, maxWidth);
+        }
+        return substrByWidth(text, maxWidth - ellipsisW) + ellipsis;
     }
 
     private void onDraftEdited(String value) {
+        if (this.syncingInputBox) {
+            return;
+        }
+        String previous = viewState.getDraftInput();
         viewState.setDraftInput(value);
+        String updated = viewState.getDraftInput();
+        if (!updated.isEmpty() && !updated.equals(previous)) {
+            this.enterHeld = false;
+        }
         refreshControlStates();
     }
 
@@ -415,35 +945,52 @@ public final class AriaDialogueScreen extends Screen {
         }
     }
 
+    private void syncInputBoxFromViewState() {
+        if (this.inputBox == null) {
+            return;
+        }
+        String draft = viewState.getDraftInput();
+        if (!this.inputBox.getValue().equals(draft)) {
+            this.syncingInputBox = true;
+            try {
+                this.inputBox.setValue(draft);
+                this.inputBox.moveCursorToEnd(false);
+            } finally {
+                this.syncingInputBox = false;
+            }
+        }
+    }
+
     private void handleOpenSettings() {
+        this.enterHeld = false;
         persistDraftFromInputBox();
-        UxClientHooks.openSettingsScreen(this);
+        if (this.cameraController != null) {
+            this.cameraController.onSettingsOpened(this);
+        }
+        this.openSettingsAction.accept(this);
     }
 
     private void handleSend() {
         persistDraftFromInputBox();
-        DialogueViewState.SubmitOutcome outcome = viewState.submitDraft(actionPort, false);
-        if (this.inputBox != null && !this.inputBox.getValue().equals(viewState.getDraftInput())) {
-            this.inputBox.setValue(viewState.getDraftInput());
-            this.inputBox.moveCursorToEnd(false);
-        }
+        DialogueViewState.SubmitOutcome outcome =
+                viewState.submitDraft(actionPort, viewState.isDetailRequested());
+        syncInputBoxFromViewState();
         if (outcome == DialogueViewState.SubmitOutcome.SENT
                 || outcome == DialogueViewState.SubmitOutcome.LOCAL_CONTROL_HANDLED) {
             this.stickToBottom = true;
         }
         rebuildWrappedHistory(true);
         refreshControlStates();
-        if (this.inputBox != null) {
-            this.setFocused(this.inputBox);
-        }
+        focusInputBoxIfNeeded();
     }
 
     private void handleCancel() {
         viewState.cancelActiveRequest(actionPort);
-        refreshControlStates();
-        if (this.inputBox != null) {
-            this.setFocused(this.inputBox);
+        if (this.cameraController != null) {
+            this.cameraController.onRequestCancelled();
         }
+        refreshControlStates();
+        focusInputBoxIfNeeded();
     }
 
     private void handleFollow() {
@@ -451,9 +998,7 @@ public final class AriaDialogueScreen extends Screen {
         this.stickToBottom = true;
         rebuildWrappedHistory(true);
         refreshControlStates();
-        if (this.inputBox != null) {
-            this.setFocused(this.inputBox);
-        }
+        focusInputBoxIfNeeded();
     }
 
     private void handleStay() {
@@ -461,9 +1006,15 @@ public final class AriaDialogueScreen extends Screen {
         this.stickToBottom = true;
         rebuildWrappedHistory(true);
         refreshControlStates();
-        if (this.inputBox != null) {
-            this.setFocused(this.inputBox);
-        }
+        focusInputBoxIfNeeded();
+    }
+
+    private void handleSummon() {
+        UxClientHooks.summonOrCallCompanion(this.actionPort, this.viewState);
+        this.stickToBottom = true;
+        rebuildWrappedHistory(true);
+        refreshControlStates();
+        focusInputBoxIfNeeded();
     }
 
     private void handleToggleMute() {
@@ -471,12 +1022,25 @@ public final class AriaDialogueScreen extends Screen {
         this.stickToBottom = true;
         rebuildWrappedHistory(true);
         refreshControlStates();
-        if (this.inputBox != null) {
+        focusInputBoxIfNeeded();
+    }
+
+    private void handleToggleDetail() {
+        viewState.toggleDetailRequested();
+        refreshControlStates();
+        focusInputBoxIfNeeded();
+    }
+
+    private void focusInputBoxIfNeeded() {
+        if (this.inputBox != null && this.getFocused() != this.inputBox) {
             this.setFocused(this.inputBox);
         }
     }
 
     private void onViewStateChanged() {
+        if (this.refreshingContext) {
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && !mc.isSameThread()) {
             mc.execute(this::applyStateUpdateOnClientThread);
@@ -486,16 +1050,22 @@ public final class AriaDialogueScreen extends Screen {
     }
 
     private void applyStateUpdateOnClientThread() {
-        if (this.inputBox != null && !this.inputBox.getValue().equals(viewState.getDraftInput())) {
-            this.inputBox.setValue(viewState.getDraftInput());
-            this.inputBox.moveCursorToEnd(false);
+        if (!this.attached || this.refreshingContext) {
+            return;
         }
+        syncInputBoxFromViewState();
+        boolean layoutChanged = refreshDynamicContext();
+        if (layoutChanged) {
+            applyLayoutToWidgets();
+        }
+        updateInputPlaceholder();
         rebuildWrappedHistory(this.stickToBottom);
         refreshControlStates();
     }
 
     private void rebuildWrappedHistory(boolean snapToBottomIfSticky) {
-        int textAreaW = Math.max(60, innerW - 14 - SCROLLBAR_WIDTH);
+        Rect history = this.layout != null ? this.layout.history() : Rect.EMPTY;
+        int textAreaW = computeHistoryTextWidth(history);
         this.lastLayoutTextWidth = textAreaW;
 
         List<RenderedLine> lines = new ArrayList<>();
@@ -513,9 +1083,11 @@ public final class AriaDialogueScreen extends Screen {
                     : (entry.role() == DialogueViewState.EntryRole.SYSTEM ? COLOR_TEXT_MUTED : COLOR_TEXT_MAIN);
 
             String header = entry.speaker() + "：";
-            lines.add(new RenderedLine(header, speakerColor, true));
+            for (String headerLine : DialogueViewState.wrapText(header, textAreaW, this::measureTextWidth)) {
+                lines.add(new RenderedLine(headerLine, speakerColor, true));
+            }
 
-            List<String> wrapped = DialogueViewState.wrapText(entry.text(), textAreaW, this.font::width);
+            List<String> wrapped = DialogueViewState.wrapText(entry.text(), textAreaW, this::measureTextWidth);
             for (String w : wrapped) {
                 lines.add(new RenderedLine(w, bodyColor, false));
             }
@@ -525,11 +1097,11 @@ public final class AriaDialogueScreen extends Screen {
         }
         this.cachedLines = lines;
 
-        int totalHeight = 12;
+        int totalHeight = lines.isEmpty() ? 0 : 12;
         for (RenderedLine line : lines) {
             totalHeight += line.text().isEmpty() ? ENTRY_GAP : LINE_HEIGHT;
         }
-        int viewportH = Math.max(20, historyBottom - historyTop);
+        int viewportH = Math.max(1, history.height());
         this.maxScroll = Math.max(0, totalHeight - viewportH);
         if (snapToBottomIfSticky && this.stickToBottom) {
             this.scrollOffset = this.maxScroll;
@@ -539,7 +1111,7 @@ public final class AriaDialogueScreen extends Screen {
     }
 
     private void scrollBy(int deltaPx) {
-        if (maxScroll <= 0) {
+        if (this.maxScroll <= 0) {
             this.scrollOffset = 0;
             this.stickToBottom = true;
             return;
@@ -549,29 +1121,130 @@ public final class AriaDialogueScreen extends Screen {
     }
 
     private void refreshControlStates() {
+        if (this.settingsButton != null) {
+            this.settingsButton.active = true;
+        }
+        if (this.closeButton != null) {
+            this.closeButton.active = true;
+        }
+        if (this.onboardingButton != null) {
+            boolean show = this.layout != null
+                    && this.layout.showOnboarding()
+                    && !this.layout.onboardingButton().isEmpty();
+            this.onboardingButton.visible = show;
+            this.onboardingButton.active = show;
+            String tooltipText = show ? getOnboardingText() : null;
+            if (tooltipText != null && tooltipText.isEmpty()) {
+                tooltipText = null;
+            }
+            if (!Objects.equals(tooltipText, this.lastOnboardingTooltipText)) {
+                this.lastOnboardingTooltipText = tooltipText;
+                this.onboardingButton.setTooltip(
+                        tooltipText != null ? Tooltip.create(Component.literal(tooltipText)) : null);
+            }
+            if (!show && this.getFocused() == this.onboardingButton) {
+                focusInputBoxIfNeeded();
+            }
+        }
+        boolean hasPort = this.actionPort != null;
         if (this.sendButton != null) {
             boolean hasText = this.inputBox != null && !this.inputBox.getValue().trim().isEmpty();
-            this.sendButton.active = hasText && !viewState.isPending();
+            this.sendButton.active = hasPort && hasText && !viewState.isPending();
         }
         if (this.cancelButton != null) {
             this.cancelButton.active = viewState.isPending();
         }
+        if (this.detailButton != null) {
+            this.detailButton.setMessage(getDetailButtonLabel());
+            this.detailButton.active = !viewState.isPending();
+        }
         if (this.muteButton != null) {
             this.muteButton.setMessage(getMuteButtonLabel());
+            this.muteButton.active = hasPort;
         }
-        // Quick local controls (follow/stay/mute) remain active even while backend is offline.
+        // Quick local controls remain usable while inference is offline or companion is absent whenever a port is bound.
         if (this.followButton != null) {
-            this.followButton.active = true;
+            this.followButton.active = hasPort;
         }
         if (this.stayButton != null) {
-            this.stayButton.active = true;
+            this.stayButton.active = hasPort;
         }
+        if (this.summonButton != null) {
+            this.summonButton.active = hasPort;
+        }
+    }
+
+    private static Component settingsTextComponent() {
+        return Component.translatableWithFallback("screen.aria.dialogue.settings", "设置");
+    }
+
+    private static Component closeTextComponent() {
+        return Component.translatableWithFallback("screen.aria.dialogue.close", "关闭");
+    }
+
+    private static Component getCloseButtonLabel(boolean compact) {
+        return compact ? Component.literal("×") : closeTextComponent();
+    }
+
+    private static Component placeholderComponent(String speaker) {
+        return Component.translatableWithFallback(
+                "screen.aria.dialogue.placeholder_speaker", "对 %s 说点什么…", speaker);
     }
 
     private Component getMuteButtonLabel() {
         return viewState.isSilentMode()
-                ? Component.translatable("screen.aria.dialogue.unmute")
-                : Component.translatable("screen.aria.dialogue.mute");
+                ? Component.translatableWithFallback("screen.aria.dialogue.unmute_short", "取消静音")
+                : Component.translatableWithFallback("screen.aria.dialogue.mute_short", "免打扰");
+    }
+
+    private Component getDetailButtonLabel() {
+        return viewState.isDetailRequested()
+                ? Component.translatableWithFallback("screen.aria.dialogue.detail_on", "详答:开")
+                : Component.translatableWithFallback("screen.aria.dialogue.detail_off", "详答:关");
+    }
+
+    private static String formatModeLabel(String modeId) {
+        if (modeId == null || modeId.isBlank()) {
+            return null;
+        }
+        return switch (modeId.trim().toLowerCase(Locale.ROOT)) {
+            case "idle" -> Component.translatableWithFallback("screen.aria.dialogue.status_mode_idle", "待命")
+                    .getString();
+            case "follow" -> Component.translatableWithFallback("screen.aria.dialogue.status_mode_follow", "跟随")
+                    .getString();
+            case "stay" -> Component.translatableWithFallback("screen.aria.dialogue.status_mode_stay", "等待")
+                    .getString();
+            default -> null;
+        };
+    }
+
+    private static String formatMoodLabel(String moodId) {
+        if (moodId == null || moodId.isBlank()) {
+            return null;
+        }
+        return switch (moodId.trim().toLowerCase(Locale.ROOT)) {
+            case "calm" -> Component.translatableWithFallback("screen.aria.dialogue.mood_calm", "平静").getString();
+            case "curious" -> Component.translatableWithFallback("screen.aria.dialogue.mood_curious", "好奇").getString();
+            case "happy" -> Component.translatableWithFallback("screen.aria.dialogue.mood_happy", "开心").getString();
+            case "worried" -> Component.translatableWithFallback("screen.aria.dialogue.mood_worried", "担忧").getString();
+            case "alert" -> Component.translatableWithFallback("screen.aria.dialogue.mood_alert", "警戒").getString();
+            case "surprised" -> Component.translatableWithFallback("screen.aria.dialogue.mood_surprised", "惊讶")
+                    .getString();
+            case "focused" -> Component.translatableWithFallback("screen.aria.dialogue.mood_focused", "专注").getString();
+            default -> null;
+        };
+    }
+
+    private static boolean isEnterKey(int keyCode) {
+        return keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER;
+    }
+
+    private static boolean isShiftHeld(int modifiers) {
+        if ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
+            return true;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        return mc != null && mc.getWindow() != null && hasShiftDown();
     }
 
     private static int getBadgeBackgroundColor(ConnectionState state) {
