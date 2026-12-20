@@ -11,9 +11,9 @@
 
 | Artifact | Path | Size (bytes) | SHA-256 |
 |---|---|---:|---|
-| Editable Blockbench source (4.10, `free`, `box_uv: false`, embedded PNG) | `reports/w5-3d-models/aria/model/aria_v2.bbmodel` | 311,824 | `018a123c7a91630255524ce90cbf1967cd4208f6a8b3e37bef94fe7274b3bc1d` |
+| Editable Blockbench source (4.10, `free`, `box_uv: false`, embedded PNG) | `reports/w5-3d-models/aria/model/aria_v2.bbmodel` | 311,804 | `147799049406be508b2208ffa1e2af87a2e376cbdccb77f94d6689e99c0555be` |
 | Runtime JSON mesh (synced byte-identically to `mod/src/main/resources/assets/aria/entity_models/aria_v2.json`) | `reports/w5-3d-models/aria/model/aria_v2.json` | 117,908 | `395d72bbda67d4bc826b77fd7d23d192291d2720498ef6fefb59f9c9795cd7dc` |
-| Original 512x512 RGBA atlas (synced byte-identically to `mod/src/main/resources/assets/aria/textures/entity/aria_v2.png`) | `reports/w5-3d-models/aria/textures/aria_v2.png` | 29,251 | `63cef114b13a51ef211ab2ba184b29331d8ed57f0055a034196b87bdbe9b4506` |
+| Original 512x512 RGBA atlas (synced byte-identically to `mod/src/main/resources/assets/aria/textures/entity/aria_v2.png`) | `reports/w5-3d-models/aria/textures/aria_v2.png` | 29,237 | `774e8fd6560a82218fc32b1015bf52c61a0f366edaa0a21c55ac4d7d982178b9` |
 
 - **Scripts:** `reports/w5-3d-models/aria/{aria_geometry.py,aria_textures.py,aria_poses.py,aria_render_suite.py,build_aria.py}` (reuses `reports/w5-3d-models/tools/` with no duplication).
 - **Validation report:** `reports/w5-3d-models/aria/validation_report.json` (`passed: true`, `errors: []`, `warnings: []`).

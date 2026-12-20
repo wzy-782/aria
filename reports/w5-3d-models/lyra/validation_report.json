@@ -15,10 +15,10 @@
       512,
       512
     ],
-    "texture_sha256": "fa03d004b3adaa66b621cde10a7c7ebdf09cac02bb94ccc9bf223acc295cc186",
-    "texture_bytes": 29957,
+    "texture_sha256": "621a4f02485f4e4b40c41cd70e6e3811766b00f675fa88f3b5802f23f92f2201",
+    "texture_bytes": 29941,
     "runtime_json_bytes": 132284,
-    "bbmodel_bytes": 342058,
+    "bbmodel_bytes": 342038,
     "used_uv_texels": 123364,
     "uv_utilization_pct": 47.06,
     "uv_overlaps": 0,
@@ -96,7 +96,7 @@
     "hat_off_height_blocks_scaled": 1.846,
     "hair_hat_poke_count": 0,
     "hair_hat_poke_sample": [],
-    "bbmodel_sha256": "3dfe094321342b37563d444d86050ba6cdfa8afb3f7bde8244f0fc8036e50021",
+    "bbmodel_sha256": "c6b39ef318ae1356320dbd90c38daa16ff8b20caa530a3460ec3a3aecf3191ba",
     "runtime_json_sha256": "1f33af824adba4ebbb19184505596d66be737fba14568e2e106de0ad3107cdad"
   }
 }

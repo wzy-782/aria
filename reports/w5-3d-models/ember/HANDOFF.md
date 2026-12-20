@@ -12,9 +12,9 @@
 
 | Artifact | Path | Size (bytes) | SHA-256 |
 |---|---|---:|---|
-| Editable Blockbench source (4.10, `free`, `box_uv: false`, embedded PNG) | `reports/w5-3d-models/ember/model/ember_v2.bbmodel` | 294,420 | `98ad8b2a6d0fa8de6e679a787274d371b911f615a88483a5d95ce650688adb83` |
+| Editable Blockbench source (4.10, `free`, `box_uv: false`, embedded PNG) | `reports/w5-3d-models/ember/model/ember_v2.bbmodel` | 294,404 | `c18abef7a14d65c616ef6170e6323633c5895d7896db33ffa8c0dec330097e08` |
 | Runtime JSON mesh (byte-identical to `mod/src/main/resources/assets/aria/entity_models/ember_v2.json`) | `reports/w5-3d-models/ember/model/ember_v2.json` | 112,616 | `014b29b3ded752319654836a0f9f2738d96265621e09e70cc0145c22ea3f93df` |
-| Original 512×512 RGBA atlas (byte-identical to `mod/src/main/resources/assets/aria/textures/entity/ember_v2.png`) | `reports/w5-3d-models/ember/textures/ember_v2.png` | 24,469 | `2b5ceac9510673e562e6b0962b3276b15cd44bc7681927b7cbca0c1a2cfc2c25` |
+| Original 512×512 RGBA atlas (byte-identical to `mod/src/main/resources/assets/aria/textures/entity/ember_v2.png`) | `reports/w5-3d-models/ember/textures/ember_v2.png` | 24,458 | `30061da251bf6987f4d4001b6f5719b188b227c603685afb4319bc48dfc8d27a` |
 
 - **Validation report:** `reports/w5-3d-models/ember/validation_report.json` (`passed: true`, `errors: []`, `warnings: []`).
 - **Stage 1 analysis:** `reports/w5-3d-models/STAGE1_DESIGN_ANALYSIS.md`.
@@ -51,7 +51,7 @@ From `validation_report.json`:
 | Scaled height (`0.9375F`) | 1.833 blocks (incl. goggles/crown tufts) | Hitbox unchanged (`0.6 × 1.8`) |
 
 - **15-axis SAT pose-clipping audit (16 poses):** `rest`, `head_track`, `look_player`, `read_book`, `blink`, and `wave` have zero detected overlaps. Zero arm/head/torso/leg-vs-leg overlaps in any pose. Only minor `r_thigh_vs_pouch` soft contact occurs in moved poses (`0.075–0.331 u`: `jump` 0.075, `walk` 0.097, `sneak` 0.107, `run` 0.111, `combat` 0.128, `idle` 0.130, `sit` 0.199, `swim` 0.252, `hero_ref` 0.272, `hold_item` 0.331).
-- **Atlas determinism:** Re-running `paint_ember_atlas` after cleanup reproduced exact SHA-256 `2b5ceac9510673e562e6b0962b3276b15cd44bc7681927b7cbca0c1a2cfc2c25`.
+- **Atlas determinism:** Re-running `paint_ember_atlas` after cleanup reproduced exact SHA-256 `30061da251bf6987f4d4001b6f5719b188b227c603685afb4319bc48dfc8d27a`.
 
 ## 4. Modular Bones & Expressions
 

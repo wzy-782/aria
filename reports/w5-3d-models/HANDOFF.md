@@ -36,15 +36,15 @@ Parity compares `RiggedCompanionModel.renderToBuffer` quad dumps (exact `rest` p
 
 | File | Raw bytes | JAR comp bytes | SHA-256 |
 |---|---:|---:|---|
-| `aria/model/aria_v2.bbmodel` | 311,824 | — | `018a123c7a91630255524ce90cbf1967cd4208f6a8b3e37bef94fe7274b3bc1d` |
+| `aria/model/aria_v2.bbmodel` | 311,804 | — | `147799049406be508b2208ffa1e2af87a2e376cbdccb77f94d6689e99c0555be` |
 | `assets/aria/entity_models/aria_v2.json` | 117,908 | 32,438 | `395d72bbda67d4bc826b77fd7d23d192291d2720498ef6fefb59f9c9795cd7dc` |
-| `assets/aria/textures/entity/aria_v2.png` | 29,251 | 26,871 | `63cef114b13a51ef211ab2ba184b29331d8ed57f0055a034196b87bdbe9b4506` |
-| `ember/model/ember_v2.bbmodel` | 294,420 | — | `98ad8b2a6d0fa8de6e679a787274d371b911f615a88483a5d95ce650688adb83` |
+| `assets/aria/textures/entity/aria_v2.png` | 29,237 | 26,856 | `774e8fd6560a82218fc32b1015bf52c61a0f366edaa0a21c55ac4d7d982178b9` |
+| `ember/model/ember_v2.bbmodel` | 294,404 | — | `c18abef7a14d65c616ef6170e6323633c5895d7896db33ffa8c0dec330097e08` |
 | `assets/aria/entity_models/ember_v2.json` | 112,616 | 30,543 | `014b29b3ded752319654836a0f9f2738d96265621e09e70cc0145c22ea3f93df` |
-| `assets/aria/textures/entity/ember_v2.png` | 24,469 | 22,453 | `2b5ceac9510673e562e6b0962b3276b15cd44bc7681927b7cbca0c1a2cfc2c25` |
-| `lyra/model/lyra_v2.bbmodel` | 342,058 | — | `3dfe094321342b37563d444d86050ba6cdfa8afb3f7bde8244f0fc8036e50021` |
+| `assets/aria/textures/entity/ember_v2.png` | 24,458 | 22,455 | `30061da251bf6987f4d4001b6f5719b188b227c603685afb4319bc48dfc8d27a` |
+| `lyra/model/lyra_v2.bbmodel` | 342,038 | — | `c6b39ef318ae1356320dbd90c38daa16ff8b20caa530a3460ec3a3aecf3191ba` |
 | `assets/aria/entity_models/lyra_v2.json` | 132,284 | 35,162 | `1f33af824adba4ebbb19184505596d66be737fba14568e2e106de0ad3107cdad` |
-| `assets/aria/textures/entity/lyra_v2.png` | 29,957 | 27,611 | `fa03d004b3adaa66b621cde10a7c7ebdf09cac02bb94ccc9bf223acc295cc186` |
+| `assets/aria/textures/entity/lyra_v2.png` | 29,941 | 27,570 | `621a4f02485f4e4b40c41cd70e6e3811766b00f675fa88f3b5802f23f92f2201` |
 
 ## 3. Modular Toggles & Runtime Integration
 

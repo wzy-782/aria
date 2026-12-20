@@ -11,9 +11,9 @@
 
 | Artifact | Path | Size (bytes) | SHA-256 |
 |---|---|---:|---|
-| Editable Blockbench source (4.10, `free`, `box_uv: false`, embedded PNG) | `reports/w5-3d-models/lyra/model/lyra_v2.bbmodel` | 342,058 | `3dfe094321342b37563d444d86050ba6cdfa8afb3f7bde8244f0fc8036e50021` |
+| Editable Blockbench source (4.10, `free`, `box_uv: false`, embedded PNG) | `reports/w5-3d-models/lyra/model/lyra_v2.bbmodel` | 342,038 | `c6b39ef318ae1356320dbd90c38daa16ff8b20caa530a3460ec3a3aecf3191ba` |
 | Runtime JSON mesh (synced byte-identically to `mod/src/main/resources/assets/aria/entity_models/lyra_v2.json`) | `reports/w5-3d-models/lyra/model/lyra_v2.json` | 132,284 | `1f33af824adba4ebbb19184505596d66be737fba14568e2e106de0ad3107cdad` |
-| Original 512×512 RGBA atlas (synced byte-identically to `mod/src/main/resources/assets/aria/textures/entity/lyra_v2.png`) | `reports/w5-3d-models/lyra/textures/lyra_v2.png` | 29,957 | `fa03d004b3adaa66b621cde10a7c7ebdf09cac02bb94ccc9bf223acc295cc186` |
+| Original 512×512 RGBA atlas (synced byte-identically to `mod/src/main/resources/assets/aria/textures/entity/lyra_v2.png`) | `reports/w5-3d-models/lyra/textures/lyra_v2.png` | 29,941 | `621a4f02485f4e4b40c41cd70e6e3811766b00f675fa88f3b5802f23f92f2201` |
 
 - **Scripts:** `lyra_geometry.py`, `lyra_textures.py`, `lyra_poses.py`, `lyra_render_suite.py`, `build_lyra.py`.
 - **Validation report:** `reports/w5-3d-models/lyra/validation_report.json` (`passed: true`, `errors: []`, `warnings: []`).

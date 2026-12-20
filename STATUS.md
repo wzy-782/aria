@@ -1,6 +1,7 @@
 # Aria Project Status
 
 - **Last updated**: 2026-12-20
+- **Post-Wave 5 face texture pass** (base `d35f2646`): Removed the two nose-tip pixels on each v2 base face. The 3 embedded Blockbench atlases match the runtime PNGs; all other texels and mesh data are unchanged. Rebuilt with `build_<id>.py --stage full --sync-mod --ssaa 3`; 3/3 model validations and a pixel diff of all 30 expression renders passed. `./gradlew verifyJavaToolchain jar test --tests '*RiggedCompanionModelTest' --offline` passed (10/10). Next: inspect dialogue close-ups in an isolated client; the Wave 5 build numbers below refer to the original merge.
 - **Active Track**: **Pure-Java NeoForge `1.21.1` (`21.1.268`) Mod — Wave 5 (High-Fidelity 3D Companion Models) Complete; Ready for Live Playtest Acceptance**
 - **Git Baseline / Branch**: `w5/high-fidelity-3d-models` based on `origin/main` @ `b408693db65da2932ca0b186d8832f567612f39a` (tree `e9a24a9652ec61458cffeca2a9d22c3008318f30`, PR #51)
 - **Production Runtime**: Pure Java 21 (`mod/src/main/java/com/aria/companion/*`), zero Python / Node.js / local HTTP server prerequisites for players. Latest published tag remains `v0.1.0-wave3b-pre.1` (`d8cbd1d`); no Wave 3C, Wave 4, or Wave 5 release has been published yet.

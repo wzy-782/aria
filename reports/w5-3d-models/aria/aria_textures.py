@@ -201,8 +201,6 @@ def _paint_face_base(w: int, h: int) -> np.ndarray:
                 elif d2 <= 1.0:
                     out[y, x, :3] = cheek_outer
 
-    # Barely-there delicate warm nose-tip hint (keeps Aria's clean mature face from aria_head.png)
-    _fill_rgba(out, 23, 37, 25, 38, _hex("#F0B287"))
     return out
 
 

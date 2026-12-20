@@ -169,7 +169,7 @@ def _paint_goggle_lens(w: int, h: int) -> np.ndarray:
 
 
 def _paint_face_base(w: int, h: int) -> np.ndarray:
-    """48x48 base face: warm luminous peach skin, soft occlusion, subtle nose dot, crisp freckles.
+    """48x48 base face: warm luminous peach skin, soft occlusion, crisp freckles.
 
     head_core.north covers x=[+2.85..-2.85] (u=0..48), y=[28.9..23.0] (v=0..48).
     Eyes & mouth live on separate UV-switched cutout planes (face_eyes, face_mouth).
@@ -210,10 +210,6 @@ def _paint_face_base(w: int, h: int) -> np.ndarray:
     _fill_rgba(out, 6, 36, 13, 42, cheek_soft)
     _fill_rgba(out, w - 14, 37, w - 5, 41, cheek_soft)
     _fill_rgba(out, w - 13, 36, w - 6, 42, cheek_soft)
-
-    # Delicate tiny nose-tip shadow dot (matches ember_head.png!)
-    _fill_rgba(out, 23, 37, 25, 38, _hex("#E7A378"))
-    _fill_rgba(out, 24, 37, 25, 38, _hex("#DC9468"))
 
     # Signature crisp warm-tan voxel freckles (y=23.6..24.3 -> v=37..43, ember_head.png!)
     f_dk = _hex("#D28052")

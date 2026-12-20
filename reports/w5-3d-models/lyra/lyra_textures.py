@@ -235,8 +235,6 @@ def _paint_face_base(w: int, h: int) -> np.ndarray:
         _fill_rgba(out, cx0 + 1, 36, cx0 + 7, 42, cheek_outer)
         _fill_rgba(out, cx0 + 2, 38, cx0 + 6, 40, cheek_inner)
 
-    # Very delicate tiny nose-tip hint (even softer than Ember, matching lyra_head.png)
-    _fill_rgba(out, 23, 36, 25, 37, _hex("#F0BC98"))
     return out
 
 

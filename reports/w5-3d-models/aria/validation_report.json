@@ -15,10 +15,10 @@
       512,
       512
     ],
-    "texture_sha256": "63cef114b13a51ef211ab2ba184b29331d8ed57f0055a034196b87bdbe9b4506",
-    "texture_bytes": 29251,
+    "texture_sha256": "774e8fd6560a82218fc32b1015bf52c61a0f366edaa0a21c55ac4d7d982178b9",
+    "texture_bytes": 29237,
     "runtime_json_bytes": 117908,
-    "bbmodel_bytes": 311824,
+    "bbmodel_bytes": 311804,
     "used_uv_texels": 109840,
     "uv_utilization_pct": 41.9,
     "uv_overlaps": 0,
