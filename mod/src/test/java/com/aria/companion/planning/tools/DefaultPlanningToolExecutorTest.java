@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.aria.companion.inventory.SaveScopedExplorationService;
 import com.aria.companion.inventory.SaveScopedInventoryService;
 import com.aria.companion.protocol.CancellationToken;
+import com.aria.companion.protocol.CompletenessInfo;
 import com.aria.companion.protocol.ContainerIdentity;
+import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExplorationObservation;
 import com.aria.companion.protocol.ExplorationObservation.EncounterState;
@@ -13,6 +15,7 @@ import com.aria.companion.protocol.ExplorationObservation.ObservationKind;
 import com.aria.companion.protocol.ExplorationObservationPort;
 import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.ExternalKnowledgeLookupDescriptor;
+import com.aria.companion.protocol.ExternalKnowledgeLookupPort;
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort;
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.OperationKind;
 import com.aria.companion.protocol.ExternalKnowledgeRetrievalPort.RetrievalRequest;
@@ -57,6 +60,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -1172,6 +1176,562 @@ class DefaultPlanningToolExecutorTest {
         assertEquals("NO_RESULTS", plainNoResults.statusCode());
         assertTrue(plainNoResults.guardNotes().contains("external_no_results"));
         assertFalse(plainNoResults.guardNotes().contains("external_no_relevant_document"));
+    }
+
+    @Test
+    void localRecipeCacheRespectsPendingReloadAndFreshGenerationPublish() {
+        AtomicInteger recipeCalls = new AtomicInteger(0);
+        ModpackKnowledgePort countingKnowledge = new DelegatingKnowledgePort(knowledgeService) {
+            @Override
+            public void markReloadPending(long nextGeneration) {
+                knowledgeService.markReloadPending(nextGeneration);
+            }
+
+            @Override
+            public long requestedGeneration() {
+                return knowledgeService.requestedGeneration();
+            }
+
+            @Override
+            public long publishedGeneration() {
+                return knowledgeService.publishedGeneration();
+            }
+
+            @Override
+            public RecipeQueryResult findRecipes(String q, boolean inc, int max) {
+                recipeCalls.incrementAndGet();
+                return super.findRecipes(q, inc, max);
+            }
+        };
+        DefaultPlanningToolExecutor spyExec = new DefaultPlanningToolExecutor(
+                countingKnowledge, inventoryService, explorationService, lookupService,
+                visibilityPolicy, fakeExternalPort, PlanningLoopConfig.defaults(), clockMs::get);
+
+        // Gen 1 -> VERIFIED_CURRENT, and repeat call hits cache.
+        PlanningToolResult gen1 = spyExec.executeTool(
+                new PlanningToolRequest("rl1", PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        Map.of("item", "aetherweave:runic_lens"), "gen 1"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertTrue(gen1.success());
+        assertEquals(1, gen1.addedLocalEvidence().size());
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, gen1.addedLocalEvidence().get(0).status());
+        assertEquals("aetherweave:runic_lens_pack_override", gen1.addedLocalEvidence().get(0).data().get("recipe_id"));
+        assertEquals(1, recipeCalls.get());
+
+        PlanningToolResult gen1Cached = spyExec.executeTool(
+                new PlanningToolRequest("rl2", PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        Map.of("item", "aetherweave:runic_lens"), "gen 1 repeat"),
+                ctx(null, 1, 0),
+                CancellationToken.NONE);
+        assertTrue(gen1Cached.guardNotes().contains("deduplicated_cache_hit"));
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, gen1Cached.addedLocalEvidence().get(0).status());
+        assertEquals(1, recipeCalls.get());
+
+        // Pending reload for gen 2 -> must NOT serve cached VERIFIED_CURRENT.
+        knowledgeService.markReloadPending(2L);
+        assertEquals(2L, countingKnowledge.requestedGeneration());
+        assertEquals(1L, countingKnowledge.publishedGeneration());
+
+        PlanningToolResult pending = spyExec.executeTool(
+                new PlanningToolRequest("rl3", PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        Map.of("item", "aetherweave:runic_lens"), "during reload"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertFalse(pending.guardNotes().contains("deduplicated_cache_hit"),
+                "Pending reload must not return stale cached gen-1 recipe");
+        assertEquals(2, recipeCalls.get());
+        assertFalse(pending.addedLocalEvidence().isEmpty());
+        assertEquals(EvidenceStatus.INCOMPLETE, pending.addedLocalEvidence().get(0).status(),
+                "Pending reload must surface INCOMPLETE freshness");
+
+        // Publish gen 2 with updated recipe -> fresh VERIFIED_CURRENT, not cached INCOMPLETE.
+        RecipeRecord gen2Recipe = new RecipeRecord(
+                "aetherweave:runic_lens_gen2",
+                "minecraft:crafting_shaped",
+                "aetherweave",
+                "crafting",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(RecipeIngredientSpec.item(0, "mod_a:ember_shard", "Ember Shard", 2)),
+                List.of(RecipeOutputSpec.of("aetherweave:runic_lens", "Runic Lens", 1)),
+                true,
+                true,
+                List.of(),
+                "datapack_override_gen2");
+        knowledgeService.updateFromCapture(new RuntimeKnowledgeCapture(
+                2L,
+                clockMs.get(),
+                List.of(
+                        new ItemIdentity("mod_a:ember_shard", "mod_a", "ember_shard", "Ember Shard", "", List.of(), true),
+                        new ItemIdentity("aetherweave:runic_lens", "aetherweave", "runic_lens", "Runic Lens", "", List.of(), true)),
+                Map.of(),
+                List.of(gen2Recipe),
+                List.of(),
+                true,
+                List.of(),
+                List.of()));
+
+        PlanningToolResult gen2 = spyExec.executeTool(
+                new PlanningToolRequest("rl4", PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        Map.of("item", "aetherweave:runic_lens"), "gen 2"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertTrue(gen2.success());
+        assertFalse(gen2.guardNotes().contains("deduplicated_cache_hit"));
+        assertEquals(3, recipeCalls.get());
+        assertEquals(1, gen2.addedLocalEvidence().size());
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, gen2.addedLocalEvidence().get(0).status());
+        assertEquals("aetherweave:runic_lens_gen2", gen2.addedLocalEvidence().get(0).data().get("recipe_id"));
+    }
+
+    @Test
+    void localRecipeCacheDoesNotServeStaleResultAfterInvalidate() {
+        PlanningToolResult before = executor.executeTool(
+                new PlanningToolRequest("inv1", PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        Map.of("item", "aetherweave:runic_lens"), "before invalidate"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, before.addedLocalEvidence().get(0).status());
+
+        knowledgeService.invalidate("world_reload");
+        assertEquals(1L, knowledgeService.currentGeneration());
+        assertFalse(knowledgeService.getMetrics().indexReady());
+
+        PlanningToolResult after = executor.executeTool(
+                new PlanningToolRequest("inv2", PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        Map.of("item", "aetherweave:runic_lens"), "after invalidate"),
+                ctx(null, 1, 0),
+                CancellationToken.NONE);
+        assertFalse(after.guardNotes().contains("deduplicated_cache_hit"),
+                "Invalidated LocalModpackKnowledgeService must not return cached VERIFIED_CURRENT");
+        assertFalse(after.success());
+        assertEquals("INDEX_NOT_READY", after.statusCode());
+        assertEquals(EvidenceStatus.UNKNOWN, after.addedLocalEvidence().get(0).status());
+        assertTrue(after.addedLocalEvidence().get(0).unknownReason().contains("world_reload"));
+    }
+
+    @Test
+    void localRecipeCacheDoesNotServeStaleResultWhenStubMetricsFlipUnreadyAtSameGeneration() {
+        AtomicBoolean ready = new AtomicBoolean(true);
+        AtomicReference<String> reason = new AtomicReference<>("");
+        ModpackKnowledgePort stub = new DelegatingKnowledgePort(knowledgeService) {
+            @Override
+            public void invalidate(String invalidationReason) {
+                ready.set(false);
+                reason.set(invalidationReason);
+            }
+
+            @Override
+            public long currentGeneration() {
+                return 1L;
+            }
+
+            @Override
+            public long requestedGeneration() {
+                return 1L;
+            }
+
+            @Override
+            public long publishedGeneration() {
+                return 1L;
+            }
+
+            @Override
+            public KnowledgeMetrics getMetrics() {
+                return new KnowledgeMetrics(1L, ready.get(), 0L, 1, 0, 1, 1, 0, 0, Map.of(), reason.get());
+            }
+
+            @Override
+            public RecipeQueryResult findRecipes(String q, boolean inc, int max) {
+                if (!ready.get()) {
+                    return new RecipeQueryResult(
+                            DataFreshness.unknown("stub_index", reason.get()),
+                            CompletenessInfo.bounded(0, 0, List.of(reason.get()), List.of()),
+                            List.of(),
+                            List.of());
+                }
+                return super.findRecipes(q, inc, max);
+            }
+        };
+        DefaultPlanningToolExecutor stubExec = new DefaultPlanningToolExecutor(
+                stub, inventoryService, explorationService, lookupService,
+                visibilityPolicy, fakeExternalPort, PlanningLoopConfig.defaults(), clockMs::get);
+
+        PlanningToolResult before = stubExec.executeTool(
+                new PlanningToolRequest("st1", PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        Map.of("item", "aetherweave:runic_lens"), "ready"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, before.addedLocalEvidence().get(0).status());
+
+        stub.invalidate("world_reload");
+        PlanningToolResult afterFirst = stubExec.executeTool(
+                new PlanningToolRequest("st2", PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        Map.of("item", "aetherweave:runic_lens"), "world_reload"),
+                ctx(null, 1, 0),
+                CancellationToken.NONE);
+        assertFalse(afterFirst.guardNotes().contains("deduplicated_cache_hit"));
+        assertEquals(EvidenceStatus.UNKNOWN, afterFirst.addedLocalEvidence().get(0).status());
+        assertTrue(afterFirst.addedLocalEvidence().get(0).unknownReason().contains("world_reload"));
+
+        stub.invalidate("datapack_reload");
+        PlanningToolResult afterSecond = stubExec.executeTool(
+                new PlanningToolRequest("st3", PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        Map.of("item", "aetherweave:runic_lens"), "datapack_reload"),
+                ctx(null, 2, 0),
+                CancellationToken.NONE);
+        assertFalse(afterSecond.guardNotes().contains("deduplicated_cache_hit"));
+        assertEquals(EvidenceStatus.UNKNOWN, afterSecond.addedLocalEvidence().get(0).status());
+        assertTrue(afterSecond.addedLocalEvidence().get(0).unknownReason().contains("datapack_reload"));
+    }
+
+    @Test
+    void externalCacheKeyDistinguishesMaxDocsTwoThenOne() {
+        fakeExternalPort.addDefaultDocument(sampleExternalDoc("doc-1", "First excerpt"));
+        fakeExternalPort.addDefaultDocument(sampleExternalDoc("doc-2", "Second excerpt"));
+        fakeExternalPort.addDefaultDocument(sampleExternalDoc("doc-3", "Third excerpt"));
+
+        PlanningToolResult twoDocs = executor.executeTool(
+                new PlanningToolRequest("md1", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                        Map.of("mod_id", "aetherweave", "query", "attunement ritual", "max_docs", "2"), ""),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertEquals(2, twoDocs.addedExternalDocs().size());
+        assertEquals(1, fakeExternalPort.callCount());
+
+        PlanningToolResult oneDoc = executor.executeTool(
+                new PlanningToolRequest("md2", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                        Map.of("mod_id", "aetherweave", "query", "attunement ritual", "max_docs", "1"), ""),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertEquals(1, oneDoc.addedExternalDocs().size(),
+                "max_docs=1 must not return 2 docs from a cached max_docs=2 entry");
+        assertFalse(oneDoc.guardNotes().contains("external_cache_hit"));
+        assertEquals(2, fakeExternalPort.callCount());
+    }
+
+    @Test
+    void externalCacheKeyDistinguishesMaxDocsOneThenTwo() {
+        fakeExternalPort.addDefaultDocument(sampleExternalDoc("doc-1", "First excerpt"));
+        fakeExternalPort.addDefaultDocument(sampleExternalDoc("doc-2", "Second excerpt"));
+        fakeExternalPort.addDefaultDocument(sampleExternalDoc("doc-3", "Third excerpt"));
+
+        PlanningToolResult oneDoc = executor.executeTool(
+                new PlanningToolRequest("md3", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                        Map.of("mod_id", "aetherweave", "query", "starlight conduit", "max_docs", "1"), ""),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertEquals(1, oneDoc.addedExternalDocs().size());
+        assertEquals(1, fakeExternalPort.callCount());
+
+        PlanningToolResult twoDocs = executor.executeTool(
+                new PlanningToolRequest("md4", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                        Map.of("mod_id", "aetherweave", "query", "starlight conduit", "max_docs", "2"), ""),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertEquals(2, twoDocs.addedExternalDocs().size(),
+                "max_docs=2 must not return 1 doc from a cached max_docs=1 entry");
+        assertFalse(twoDocs.guardNotes().contains("external_cache_hit"));
+        assertEquals(2, fakeExternalPort.callCount());
+    }
+
+    @Test
+    void externalCacheKeyDistinguishesDescriptorRegistryIdAndCachesIdenticalRequest() {
+        fakeExternalPort.addRule(
+                req -> req.lookupDescriptorOrNull() != null
+                        && "aetherweave:runic_lens".equals(req.lookupDescriptorOrNull().registryId()),
+                List.of(sampleExternalDoc("doc-runic-lens", "Runic lens usage")));
+        fakeExternalPort.addRule(
+                req -> req.lookupDescriptorOrNull() != null
+                        && "aetherweave:star_conduit".equals(req.lookupDescriptorOrNull().registryId()),
+                List.of(sampleExternalDoc("doc-star-conduit", "Star conduit usage")));
+
+        PlanningToolResult lens = executor.executeTool(
+                new PlanningToolRequest("dr1", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                        Map.of("mod_id", "aetherweave", "query", "usage guide",
+                                "object_id", "aetherweave:runic_lens", "max_docs", "1"), ""),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertEquals("doc-runic-lens", lens.addedExternalDocs().get(0).docId());
+        assertEquals(1, fakeExternalPort.callCount());
+
+        // Identical request (same query, mod, max_docs, descriptor) must hit cache.
+        PlanningToolResult lensRepeat = executor.executeTool(
+                new PlanningToolRequest("dr2", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                        Map.of("mod_id", "aetherweave", "query", "usage guide",
+                                "object_id", "aetherweave:runic_lens", "max_docs", "1"), ""),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertEquals("doc-runic-lens", lensRepeat.addedExternalDocs().get(0).docId());
+        assertFalse(lensRepeat.externalCall());
+        assertTrue(lensRepeat.guardNotes().contains("external_cache_hit"));
+        assertEquals(1, fakeExternalPort.callCount());
+
+        // Different registryId with same query, mod, and max_docs must NOT collide.
+        PlanningToolResult conduit = executor.executeTool(
+                new PlanningToolRequest("dr3", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION,
+                        Map.of("mod_id", "aetherweave", "query", "usage guide",
+                                "object_id", "aetherweave:star_conduit", "max_docs", "1"), ""),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertFalse(conduit.guardNotes().contains("external_cache_hit"),
+                "Different descriptor registryId must not collide in external cache");
+        assertEquals(2, fakeExternalPort.callCount());
+        assertEquals("doc-star-conduit", conduit.addedExternalDocs().get(0).docId());
+    }
+
+    @Test
+    void externalCacheKeyDistinguishesDescriptorObjectType() {
+        fakeExternalPort.addRule(
+                req -> req.lookupDescriptorOrNull() != null
+                        && "aetherweave:attunement_altar".equals(req.lookupDescriptorOrNull().registryId())
+                        && "ITEM".equals(req.lookupDescriptorOrNull().objectType()),
+                List.of(sampleExternalDoc("doc-altar-item", "Altar item doc")));
+        fakeExternalPort.addRule(
+                req -> req.lookupDescriptorOrNull() != null
+                        && "aetherweave:attunement_altar".equals(req.lookupDescriptorOrNull().registryId())
+                        && "BLOCK".equals(req.lookupDescriptorOrNull().objectType()),
+                List.of(sampleExternalDoc("doc-altar-block", "Altar block doc")));
+
+        ModOwnershipResolution owner = knowledgeService.resolveObjectOwnership("aetherweave", "");
+        TurnGameContextCapture itemCtx = buildGameContext(
+                HeldItemSnapshot.emptyHand(),
+                MainHandCaptureResult.empty("minecraft:overworld", clockMs.get()),
+                List.of(),
+                null,
+                altarPerception(PerceivedObjectKind.ITEM, owner),
+                null, null, null);
+        TurnGameContextCapture blockCtx = buildGameContext(
+                HeldItemSnapshot.emptyHand(),
+                MainHandCaptureResult.empty("minecraft:overworld", clockMs.get()),
+                List.of(),
+                null,
+                altarPerception(PerceivedObjectKind.BLOCK, owner),
+                null, null, null);
+
+        Map<String, String> args = Map.of(
+                "mod_id", "aetherweave",
+                "query", "altar overview",
+                "object_id", "aetherweave:attunement_altar",
+                "max_docs", "1");
+
+        PlanningToolResult itemRes = executor.executeTool(
+                new PlanningToolRequest("ot1", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION, args, ""),
+                ctx(itemCtx, 0, 0),
+                CancellationToken.NONE);
+        assertEquals("ITEM", fakeExternalPort.lastRequest().orElseThrow().lookupDescriptorOrNull().objectType());
+        assertEquals("doc-altar-item", itemRes.addedExternalDocs().get(0).docId());
+        assertEquals(1, fakeExternalPort.callCount());
+
+        PlanningToolResult blockRes = executor.executeTool(
+                new PlanningToolRequest("ot2", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION, args, ""),
+                ctx(blockCtx, 0, 0),
+                CancellationToken.NONE);
+        assertFalse(blockRes.guardNotes().contains("external_cache_hit"),
+                "ITEM and BLOCK descriptors for the same registryId must not collide in external cache");
+        assertEquals(2, fakeExternalPort.callCount());
+        assertEquals("BLOCK", fakeExternalPort.lastRequest().orElseThrow().lookupDescriptorOrNull().objectType());
+        assertEquals("doc-altar-block", blockRes.addedExternalDocs().get(0).docId());
+
+        PlanningToolResult blockRepeat = executor.executeTool(
+                new PlanningToolRequest("ot3", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION, args, ""),
+                ctx(blockCtx, 0, 0),
+                CancellationToken.NONE);
+        assertTrue(blockRepeat.guardNotes().contains("external_cache_hit"));
+        assertEquals(2, fakeExternalPort.callCount());
+        assertEquals("doc-altar-block", blockRepeat.addedExternalDocs().get(0).docId());
+    }
+
+    @Test
+    void itemUsesCrossModLinksAndEmptyIncompleteRecipeRespectReloadFreshness() {
+        PlanningToolResult usesGen1 = executor.executeTool(
+                new PlanningToolRequest("iu1", PlanningToolRegistry.TOOL_QUERY_ITEM_USES,
+                        Map.of("item", "mod_b:focus_core"), "gen 1 uses"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, usesGen1.addedLocalEvidence().get(0).status());
+
+        // aetherweave:ancient_sigil has zero tags and zero usages.
+        PlanningToolResult linksGen1 = executor.executeTool(
+                new PlanningToolRequest("cm1", PlanningToolRegistry.TOOL_FIND_CROSS_MOD_LINKS,
+                        Map.of("item", "aetherweave:ancient_sigil"), "gen 1 tagless"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, linksGen1.addedLocalEvidence().get(0).status());
+
+        knowledgeService.markReloadPending(2L);
+        PlanningToolResult usesPending = executor.executeTool(
+                new PlanningToolRequest("iu2", PlanningToolRegistry.TOOL_QUERY_ITEM_USES,
+                        Map.of("item", "mod_b:focus_core"), "pending uses"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertFalse(usesPending.guardNotes().contains("deduplicated_cache_hit"));
+        assertEquals(EvidenceStatus.INCOMPLETE, usesPending.addedLocalEvidence().get(0).status());
+        assertTrue(usesPending.addedLocalEvidence().get(0).unknownReason().contains("index_rebuilding_pending_gen_2"));
+
+        PlanningToolResult linksPending = executor.executeTool(
+                new PlanningToolRequest("cm2", PlanningToolRegistry.TOOL_FIND_CROSS_MOD_LINKS,
+                        Map.of("item", "aetherweave:ancient_sigil"), "pending tagless"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertFalse(linksPending.guardNotes().contains("deduplicated_cache_hit"));
+        assertEquals(EvidenceStatus.INCOMPLETE, linksPending.addedLocalEvidence().get(0).status());
+        assertTrue(linksPending.addedLocalEvidence().get(0).unknownReason().contains("index_rebuilding_pending_gen_2"));
+
+        knowledgeService.invalidate("world_reload");
+        for (PlanningToolRequest req : List.of(
+                new PlanningToolRequest("iu3", PlanningToolRegistry.TOOL_QUERY_ITEM_USES,
+                        Map.of("item", "mod_b:focus_core"), "invalidated uses"),
+                new PlanningToolRequest("cm3", PlanningToolRegistry.TOOL_FIND_CROSS_MOD_LINKS,
+                        Map.of("item", "aetherweave:ancient_sigil"), "invalidated tagless"))) {
+            PlanningToolResult unready = executor.executeTool(req, ctx(null, 0, 0), CancellationToken.NONE);
+            assertFalse(unready.success());
+            assertEquals("INDEX_NOT_READY", unready.statusCode());
+            assertEquals(EvidenceStatus.UNKNOWN, unready.addedLocalEvidence().get(0).status());
+            assertTrue(unready.addedLocalEvidence().get(0).unknownReason().contains("world_reload"));
+        }
+
+        // Empty INCOMPLETE recipe result must NOT be cached even when req == pub.
+        loadFixtureModpack(3L, "1.4.2", "1.21.1");
+        AtomicInteger recipeCalls = new AtomicInteger(0);
+        ModpackKnowledgePort emptyIncompletePort = new DelegatingKnowledgePort(knowledgeService) {
+            @Override
+            public long requestedGeneration() {
+                return knowledgeService.requestedGeneration();
+            }
+
+            @Override
+            public long publishedGeneration() {
+                return knowledgeService.publishedGeneration();
+            }
+
+            @Override
+            public RecipeQueryResult findRecipes(String q, boolean inc, int max) {
+                recipeCalls.incrementAndGet();
+                return new RecipeQueryResult(
+                        DataFreshness.incomplete(clockMs.get(), "stub", "partial_capture"),
+                        CompletenessInfo.complete(0),
+                        List.of(),
+                        List.of());
+            }
+        };
+        assertEquals(emptyIncompletePort.publishedGeneration(), emptyIncompletePort.requestedGeneration());
+        DefaultPlanningToolExecutor stubExec = new DefaultPlanningToolExecutor(
+                emptyIncompletePort, inventoryService, explorationService, lookupService,
+                visibilityPolicy, fakeExternalPort, PlanningLoopConfig.defaults(), clockMs::get);
+
+        PlanningToolResult first = stubExec.executeTool(
+                new PlanningToolRequest("ei1", PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        Map.of("item", "aetherweave:ancient_sigil"), "empty incomplete 1"),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        PlanningToolResult second = stubExec.executeTool(
+                new PlanningToolRequest("ei2", PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        Map.of("item", "aetherweave:ancient_sigil"), "empty incomplete 2"),
+                ctx(null, 1, 0),
+                CancellationToken.NONE);
+        assertEquals(EvidenceStatus.INCOMPLETE, first.addedLocalEvidence().get(0).status());
+        assertEquals(EvidenceStatus.INCOMPLETE, second.addedLocalEvidence().get(0).status());
+        assertFalse(second.guardNotes().contains("deduplicated_cache_hit"));
+        assertEquals(2, recipeCalls.get());
+    }
+
+    @Test
+    void externalCacheKeyDistinguishesNullFromEmptyDescriptorAndScrubsPrivateDescriptorFields() throws Exception {
+        AtomicReference<ExternalKnowledgeLookupDescriptor> nextDescriptor = new AtomicReference<>(null);
+        ExternalKnowledgeLookupPort customLookup = new ExternalKnowledgeLookupPort() {
+            @Override
+            public Optional<ExternalKnowledgeLookupDescriptor> buildDescriptorForObject(PerceivedObjectSnapshot obj) {
+                return Optional.ofNullable(nextDescriptor.get());
+            }
+
+            @Override
+            public Optional<ExternalKnowledgeLookupDescriptor> buildDescriptorForMod(InstalledModMetadata mod) {
+                return Optional.ofNullable(nextDescriptor.get());
+            }
+
+            @Override
+            public List<ExternalKnowledgeLookupDescriptor> buildLookupDescriptorsForBundle(
+                    List<PerceivedObjectSnapshot> objects, String lookupHint, int maxDescriptors) {
+                return List.of();
+            }
+        };
+        DefaultPlanningToolExecutor customExec = new DefaultPlanningToolExecutor(
+                knowledgeService, inventoryService, explorationService, customLookup,
+                visibilityPolicy, fakeExternalPort, PlanningLoopConfig.defaults(), clockMs::get);
+
+        fakeExternalPort.addRule(
+                req -> req.lookupDescriptorOrNull() == null,
+                List.of(sampleExternalDoc("doc-null-desc", "No descriptor")));
+        fakeExternalPort.addRule(
+                req -> req.lookupDescriptorOrNull() != null,
+                List.of(sampleExternalDoc("doc-empty-desc", "Non-null descriptor")));
+
+        Map<String, String> args = Map.of("mod_id", "aetherweave", "query", "mod overview", "max_docs", "1");
+        PlanningToolResult nullRes = customExec.executeTool(
+                new PlanningToolRequest("nd1", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION, args, ""),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertNull(fakeExternalPort.lastRequest().orElseThrow().lookupDescriptorOrNull());
+        assertEquals("doc-null-desc", nullRes.addedExternalDocs().get(0).docId());
+        assertEquals(1, fakeExternalPort.callCount());
+
+        nextDescriptor.set(new ExternalKnowledgeLookupDescriptor(
+                "", "", "", "", "", "", "", "", "", "", List.of(), ""));
+        PlanningToolResult emptyRes = customExec.executeTool(
+                new PlanningToolRequest("nd2", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION, args, ""),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertFalse(emptyRes.guardNotes().contains("external_cache_hit"),
+                "Empty non-null descriptor must not collide with null descriptor");
+        assertNotNull(fakeExternalPort.lastRequest().orElseThrow().lookupDescriptorOrNull());
+        assertEquals("doc-empty-desc", emptyRes.addedExternalDocs().get(0).docId());
+        assertEquals(2, fakeExternalPort.callCount());
+
+        PlanningToolResult emptyRepeat = customExec.executeTool(
+                new PlanningToolRequest("nd3", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION, args, ""),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+        assertTrue(emptyRepeat.guardNotes().contains("external_cache_hit"));
+        assertEquals(2, fakeExternalPort.callCount());
+
+        // Private UUID, sessionId, and saveId inside a descriptor must not be retained in externalCache keys.
+        nextDescriptor.set(new ExternalKnowledgeLookupDescriptor(
+                "ITEM", "aetherweave:runic_lens", "aetherweave",
+                "Lens " + SESSION.playerUuid(), "", "aetherweave", "Aetherweave",
+                "1.4.2", "1.21.1", "neoforge",
+                List.of("https://docs.example.invalid/wiki?q=" + SESSION.saveId()),
+                "CONFIRMED", List.of(), "hint " + SESSION.sessionId(), true));
+        customExec.executeTool(
+                new PlanningToolRequest("nd4", PlanningToolRegistry.TOOL_LOOKUP_MOD_DOCUMENTATION, args, ""),
+                ctx(null, 0, 0),
+                CancellationToken.NONE);
+
+        java.lang.reflect.Field cacheField = DefaultPlanningToolExecutor.class.getDeclaredField("externalCache");
+        cacheField.setAccessible(true);
+        String keysDump = ((Map<?, ?>) cacheField.get(customExec)).keySet().toString().toLowerCase(Locale.ROOT);
+        assertFalse(keysDump.contains(SESSION.playerUuid().toLowerCase(Locale.ROOT)));
+        assertFalse(keysDump.contains(SESSION.sessionId().toLowerCase(Locale.ROOT)));
+        assertFalse(keysDump.contains(SESSION.saveId().toLowerCase(Locale.ROOT)));
+    }
+
+    private ExternalDocumentEvidence sampleExternalDoc(String docId, String excerpt) {
+        return new ExternalDocumentEvidence(
+                docId, "Aetherweave Docs", "https://docs.example.invalid/aetherweave/" + docId,
+                "Guide " + docId, "aetherweave", "1.4.2", "1.21.1",
+                excerpt, true, false, false, clockMs.get());
+    }
+
+    private static PerceivedObjectSnapshot altarPerception(PerceivedObjectKind kind, ModOwnershipResolution owner) {
+        return new PerceivedObjectSnapshot(
+                kind,
+                "aetherweave:attunement_altar",
+                "aetherweave",
+                "Attunement Altar",
+                "",
+                owner,
+                List.of("aetherweave:ritual_blocks"),
+                0, 0, 0, List.of(), Map.of(), "", "", null, null, "", EvidenceStatus.UNKNOWN, null, List.of());
     }
 
     // =========================================================================

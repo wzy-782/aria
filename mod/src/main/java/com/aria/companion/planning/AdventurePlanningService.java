@@ -289,15 +289,25 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
         String companionId = authoritativeCompanionId != null
                 ? authoritativeCompanionId
                 : PlanningCompanionId.ARIA.id();
+        String snapshotCompanionOverride = authoritativeCompanionId;
         boolean hasActiveProposals = false;
         boolean hasPriorGoals = false;
 
         if (memoryPort != null && session != null) {
-            PlanningMemoryPort.SavePlayerPlanningSnapshot snap = memoryPort.loadSnapshot(session);
-            if (snap != null) {
-                if (authoritativeCompanionId == null) {
-                    companionId = snap.preferences().companionId();
+            PlanningMemoryPort.SavePlayerPlanningSnapshot snap;
+            if (authoritativeCompanionId != null) {
+                snap = memoryPort.loadSnapshot(session, authoritativeCompanionId);
+            } else {
+                snap = memoryPort.loadSnapshot(session);
+                if (snap != null) {
+                    companionId = PlanningCompanionId.fromId(snap.preferences().companionId()).id();
+                    if (!PlanningCompanionId.ARIA.id().equals(companionId)) {
+                        snapshotCompanionOverride = companionId;
+                        snap = memoryPort.loadSnapshot(session, companionId);
+                    }
                 }
+            }
+            if (snap != null) {
                 hasActiveProposals = snap.activeSessionProposals() != null
                         && !snap.activeSessionProposals().displayedRoutes().isEmpty();
                 hasPriorGoals = !snap.activeAcceptedGoals().isEmpty() || !snap.pausedGoals().isEmpty();
@@ -321,7 +331,7 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                 budgetTracker,
                 explorationObservationPort,
                 externalKnowledgeLookupPort,
-                authoritativeCompanionId);
+                snapshotCompanionOverride);
 
         return planFromSnapshotInternal(snapshotInput, budgetTracker);
     }
@@ -349,7 +359,7 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
 
         boolean hasActiveProposals = memoryPort != null
                 && input.session() != null
-                && memoryPort.getSessionProposals(input.session())
+                && memoryPort.getSessionProposals(input.session(), input.companionId())
                 .map(s -> !s.displayedRoutes().isEmpty())
                 .orElse(false);
 
@@ -364,13 +374,16 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                 GoalLifecycleEvaluator.evaluate(input, ctx, intent, memoryPort, budgetTracker);
 
         List<String> citedIds = collectCitedEvidenceIds(ctx, decision);
+        PlanningCompanionId activeCompanion = PlanningCompanionId.fromId(input.companionId());
+        List<String> allowedObjectNames =
+                PlanningReplyFormatter.collectAllowedObjectNames(ctx, decision, activeCompanion);
         PlanningReplyFormatter.FormattedReply formatted =
-                PlanningReplyFormatter.format(input, ctx, decision);
+                PlanningReplyFormatter.format(input, ctx, decision, allowedObjectNames);
 
         List<PlanningEvidenceItem> boundedEvidence = new ArrayList<>(ctx.activeVisibleEvidence());
         List<InventoryAccountingRow> boundedAccounting = new ArrayList<>(ctx.inventoryAccounting());
-        PlanningCompanionId activeCompanion = PlanningCompanionId.fromId(input.companionId());
-        List<PlannedRouteCandidate> routes = sanitizeRoutes(decision.proposedRoutes(), activeCompanion);
+        List<PlannedRouteCandidate> routes =
+                sanitizeRoutes(decision.proposedRoutes(), activeCompanion, allowedObjectNames);
 
         enforceContextByteBudget(
                 boundedEvidence,
@@ -402,7 +415,7 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
 
         int expectedCloudCalls = decision.handleLocallyWithoutCloud() ? 0 : 1;
         String safeStep = PlanningReplyFormatter.sanitizeReply(
-                decision.immediateVerifiableStep(), PlanningCompanionId.fromId(input.companionId()));
+                decision.immediateVerifiableStep(), activeCompanion, allowedObjectNames);
         PlanningToolExecutorPort activeToolExecutor = this.toolExecutorPort;
         boolean externalAvailable = activeToolExecutor != null && activeToolExecutor.isExternalRetrievalAvailable();
 
@@ -572,7 +585,9 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
     }
 
     private static List<PlannedRouteCandidate> sanitizeRoutes(
-            List<PlannedRouteCandidate> rawRoutes, PlanningCompanionId activeCompanion) {
+            List<PlannedRouteCandidate> rawRoutes,
+            PlanningCompanionId activeCompanion,
+            List<String> allowedObjectNames) {
         if (rawRoutes == null || rawRoutes.isEmpty()) {
             return List.of();
         }
@@ -581,30 +596,34 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
             out.add(new PlannedRouteCandidate(
                     r.routeId(),
                     r.displayOrdinal(),
-                    PlanningReplyFormatter.sanitizeReply(r.title(), activeCompanion),
+                    PlanningReplyFormatter.sanitizeReply(r.title(), activeCompanion, allowedObjectNames),
                     r.orientation(),
-                    PlanningReplyFormatter.sanitizeReply(r.dailyGameplayBenefit(), activeCompanion),
-                    PlanningReplyFormatter.sanitizeReply(r.investmentAndRisk(), activeCompanion),
+                    PlanningReplyFormatter.sanitizeReply(
+                            r.dailyGameplayBenefit(), activeCompanion, allowedObjectNames),
+                    PlanningReplyFormatter.sanitizeReply(
+                            r.investmentAndRisk(), activeCompanion, allowedObjectNames),
                     r.targetItemsOrDevices(),
                     r.bypassedSteps().stream()
-                            .map(s -> PlanningReplyFormatter.sanitizeReply(s, activeCompanion))
+                            .map(s -> PlanningReplyFormatter.sanitizeReply(s, activeCompanion, allowedObjectNames))
                             .toList(),
                     r.remainingDependencies().stream()
-                            .map(s -> PlanningReplyFormatter.sanitizeReply(s, activeCompanion))
+                            .map(s -> PlanningReplyFormatter.sanitizeReply(s, activeCompanion, allowedObjectNames))
                             .toList(),
-                    PlanningReplyFormatter.sanitizeReply(r.immediateVerifiableStep(), activeCompanion),
+                    PlanningReplyFormatter.sanitizeReply(
+                            r.immediateVerifiableStep(), activeCompanion, allowedObjectNames),
                     r.feasibility(),
                     r.supportingEvidenceIds(),
                     r.estimatedMinutes(),
                     r.feasibleNow(),
-                    PlanningReplyFormatter.sanitizeReply(r.teachingBreakdownZh(), activeCompanion),
+                    PlanningReplyFormatter.sanitizeReply(
+                            r.teachingBreakdownZh(), activeCompanion, allowedObjectNames),
                     r.routeOrigin(),
                     r.objectiveKind(),
                     r.externalEvidenceRefs(),
                     r.confirmedAvailableResources(),
                     r.confirmedMissingResources(),
                     r.unknownPrerequisites().stream()
-                            .map(s -> PlanningReplyFormatter.sanitizeReply(s, activeCompanion))
+                            .map(s -> PlanningReplyFormatter.sanitizeReply(s, activeCompanion, allowedObjectNames))
                             .toList(),
                     r.verifiedClaims(),
                     r.evidenceProvenance()));

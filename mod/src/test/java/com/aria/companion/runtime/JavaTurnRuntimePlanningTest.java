@@ -2,6 +2,8 @@ package com.aria.companion.runtime;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.aria.companion.memory.FilePlanningMemoryStore;
+import com.aria.companion.planning.AdventurePlanningService;
 import com.aria.companion.planning.tools.PlanningToolRegistry;
 import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
 import com.aria.companion.protocol.AiRouteProposal;
@@ -20,6 +22,7 @@ import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.PendingMemoryMutation;
 import com.aria.companion.protocol.PersistedGoalRecord;
 import com.aria.companion.protocol.PlannedRouteCandidate;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningEvidenceItem;
 import com.aria.companion.protocol.PlanningGoalAction;
 import com.aria.companion.protocol.PlanningGoalStatus;
@@ -37,12 +40,15 @@ import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.SessionProposalState;
 import com.aria.companion.providers.OpenAiCompatibleCloudProvider;
 import com.aria.companion.providers.SessionCredentialStore;
+import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpServer;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +63,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class JavaTurnRuntimePlanningTest {
 
@@ -790,6 +797,120 @@ class JavaTurnRuntimePlanningTest {
             }
             mockServer.stop(0);
         }
+    }
+
+    @Test
+    void inFlightAriaPlanningTurnCommitsToAriaScopeWhenActiveCompanionSwitchesToEmber(@TempDir Path tempDir)
+            throws Exception {
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir);
+        AtomicReference<PlanningCompanionId> active = new AtomicReference<>(PlanningCompanionId.ARIA);
+        AdventurePlanningService planner = new AdventurePlanningService(
+                null, null, new DefaultInformationVisibilityPolicy(), store);
+        planner.setActiveCompanionPort(s -> active.get());
+
+        CountDownLatch ariaStarted = new CountDownLatch(1);
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> ariaDelayed = new CompletableFuture<>();
+        CountDownLatch emberStarted = new CountDownLatch(1);
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> emberDelayed = new CompletableFuture<>();
+
+        NativeModelProvider gatedProvider = liveProvider((req, token) -> switch (req.requestId()) {
+            case "req-inflight-aria" -> {
+                ariaStarted.countDown();
+                yield ariaDelayed;
+            }
+            case "req-inflight-ember" -> {
+                emberStarted.countDown();
+                yield emberDelayed;
+            }
+            default -> CompletableFuture.completedFuture(matchingReply(req, "正常规划建议", "java_live", 1));
+        });
+
+        runtime = JavaTurnRuntime.forLiveCloud(gatedProvider, 5_000L);
+        runtime.setPlanningMemoryPort(store);
+        runtime.setActiveCompanionPort(s -> active.get());
+
+        // Prepare and submit Aria's turn while active == ARIA, then switch to EMBER before completion.
+        PlanningTurnBundle ariaBundle = cloudProposalBundle(SESSION_A, "req-inflight-aria", "aria");
+        NativeTurnRequest ariaReq = planningReq("req-inflight-aria", SESSION_A, "接下来干嘛？", ariaBundle);
+        NativeTurnHandle ariaHandle = runtime.submitTurn(ariaReq);
+        assertTrue(ariaStarted.await(3, TimeUnit.SECONDS));
+
+        active.set(PlanningCompanionId.EMBER);
+        ariaDelayed.complete(matchingReply(ariaReq, ariaBundle.groundedReplyZh(), "java_live", 1));
+        AriaProtocolModels.CompanionReplyResponse ariaReply = ariaHandle.future().get(5, TimeUnit.SECONDS);
+        assertEquals("aria", ariaReply.planningResult.companionId());
+        assertEquals("req-inflight-aria", store.getSessionProposals(SESSION_A).orElseThrow().sourceRequestId());
+
+        // Ember must NOT receive Aria's in-flight proposals; Aria must still hold them.
+        PlanningTurnBundle emberCheck = planner.preparePlanningTurn(
+                "req-ember-check", SESSION_A, "第一个", null, null);
+        assertEquals(PlanningGoalAction.CLARIFY_ONLY, emberCheck.goalAction(),
+                "In-flight Aria planning turn must not commit proposals to Ember's scope");
+        assertNull(emberCheck.persistedGoalId());
+
+        active.set(PlanningCompanionId.ARIA);
+        PlanningTurnBundle ariaCheck = planner.preparePlanningTurn(
+                "req-aria-check", SESSION_A, "第一个", null, null);
+        assertEquals(PlanningGoalAction.PERSIST_SELECTED, ariaCheck.goalAction());
+        assertEquals("route-1", ariaCheck.persistedGoalId());
+
+        // Symmetric check: in-flight Ember turn with legacy-constructed mutation commits to Ember, not Aria.
+        active.set(PlanningCompanionId.EMBER);
+        PlanningTurnBundle emberBundle = cloudProposalBundle(SESSION_A, "req-inflight-ember", "ember");
+        NativeTurnRequest emberReq = planningReq("req-inflight-ember", SESSION_A, "接下来干嘛？", emberBundle);
+        NativeTurnHandle emberHandle = runtime.submitTurn(emberReq);
+        assertTrue(emberStarted.await(3, TimeUnit.SECONDS));
+
+        active.set(PlanningCompanionId.ARIA);
+        emberDelayed.complete(matchingReply(emberReq, emberBundle.groundedReplyZh(), "java_live", 1));
+        AriaProtocolModels.CompanionReplyResponse emberReply = emberHandle.future().get(5, TimeUnit.SECONDS);
+        assertEquals("ember", emberReply.planningResult.companionId());
+        assertEquals("req-inflight-aria", store.getSessionProposals(SESSION_A).orElseThrow().sourceRequestId(),
+                "In-flight Ember proposal must not overwrite Aria's proposals");
+
+        active.set(PlanningCompanionId.EMBER);
+        PlanningTurnBundle emberOwnCheck = planner.preparePlanningTurn(
+                "req-ember-own-check", SESSION_A, "第一个", null, null);
+        assertEquals(PlanningGoalAction.PERSIST_SELECTED, emberOwnCheck.goalAction());
+
+        // Ending the session clears proposals for both companions.
+        store.onSessionEnded(SESSION_A);
+        for (PlanningCompanionId companion : List.of(PlanningCompanionId.ARIA, PlanningCompanionId.EMBER)) {
+            active.set(companion);
+            PlanningTurnBundle cleared = planner.preparePlanningTurn(
+                    "req-cleared-" + companion.id(), SESSION_A, "第一个", null, null);
+            assertEquals(PlanningGoalAction.CLARIFY_ONLY, cleared.goalAction());
+        }
+    }
+
+    @Test
+    void commitsEmberLocalSelectionToEmberScopeWithoutWritingAriaStorage(@TempDir Path tempDir) throws Exception {
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir);
+        AtomicReference<PlanningCompanionId> active = new AtomicReference<>(PlanningCompanionId.EMBER);
+        AdventurePlanningService planner = new AdventurePlanningService(
+                null, null, new DefaultInformationVisibilityPolicy(), store);
+        planner.setActiveCompanionPort(s -> active.get());
+
+        runtime = JavaTurnRuntime.forLiveUnconfigured(5_000L);
+        runtime.setPlanningMemoryPort(store);
+        runtime.setActiveCompanionPort(s -> active.get());
+
+        PlanningTurnBundle emberSelect = localSelectionBundle(SESSION_A, "req-ember-local-iso", "ember", "route-2");
+        AriaProtocolModels.CompanionReplyResponse reply = runtime
+                .submitTurn(planningReq("req-ember-local-iso", SESSION_A, "我选第二个", emberSelect))
+                .future()
+                .get(5, TimeUnit.SECONDS);
+        assertEquals("route-2", reply.planningResult.persistedGoalId());
+
+        assertTrue(store.loadSnapshot(SESSION_A).activeAcceptedGoals().isEmpty(),
+                "Ember goal committed via JavaTurnRuntime must not leak into Aria's snapshot");
+        assertFalse(Files.exists(store.storageFileFor(SESSION_A).orElseThrow()),
+                "Ember goal must not write to Aria's storage file");
+
+        PlanningTurnBundle emberRecall = planner.preparePlanningTurn(
+                "req-ember-recall", SESSION_A, "刷完地牢后，我现在能干嘛？", null, null);
+        assertTrue(emberRecall.activeGoals().stream().anyMatch(g -> "route-2".equals(g.goalId())),
+                "Ember must recall her own committed goal");
     }
 
     private static PlanningTurnBundle localSelectionBundle(

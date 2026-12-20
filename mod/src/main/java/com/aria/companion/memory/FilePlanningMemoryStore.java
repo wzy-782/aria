@@ -1,6 +1,7 @@
 package com.aria.companion.memory;
 
 import com.aria.companion.protocol.PendingMemoryMutation;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningMemoryPort;
 import com.aria.companion.protocol.PlayerPreferenceProfile;
 import com.aria.companion.protocol.SessionContext;
@@ -45,8 +46,10 @@ import org.slf4j.LoggerFactory;
  */
 public final class FilePlanningMemoryStore implements PlanningMemoryPort {
     private static final Logger LOGGER = LoggerFactory.getLogger("aria.memory.planning");
+    private static final String DEFAULT_COMPANION_ID = PlanningCompanionId.ARIA.id();
     private static final int MAX_PREFIX_SAVE_LEN = 20;
     private static final int MAX_PREFIX_PLAYER_LEN = 16;
+    private static final int MAX_PREFIX_OWNER_LEN = 16;
 
     private final Path storageRootDir;
     private final Clock clock;
@@ -87,7 +90,17 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
      * @throws IllegalArgumentException if {@code saveId} or {@code playerUuid} is null or blank
      */
     public Optional<Path> storageFileFor(String saveId, String playerUuid) {
-        ScopeKey key = requireValidScopeKey(saveId, playerUuid);
+        return storageFileFor(saveId, playerUuid, DEFAULT_COMPANION_ID);
+    }
+
+    /**
+     * Derives the deterministic isolated JSON file path for a valid
+     * {@code (saveId, playerUuid, companionId)} scope.
+     *
+     * @throws IllegalArgumentException if {@code saveId} or {@code playerUuid} is null or blank
+     */
+    public Optional<Path> storageFileFor(String saveId, String playerUuid, String companionId) {
+        ScopeKey key = requireValidScopeKey(saveId, playerUuid, companionId);
         if (storageRootDir == null) {
             return Optional.empty();
         }
@@ -95,32 +108,45 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
     }
 
     public Optional<Path> storageFileFor(SessionContext session) {
+        return storageFileFor(session, DEFAULT_COMPANION_ID);
+    }
+
+    public Optional<Path> storageFileFor(SessionContext session, String companionId) {
         if (session == null) {
             throw new IllegalArgumentException("session must not be null");
         }
-        return storageFileFor(session.saveId(), session.playerUuid());
+        return storageFileFor(session.saveId(), session.playerUuid(), companionId);
     }
 
     @Override
     public SavePlayerPlanningSnapshot loadSnapshot(SessionContext session) {
+        return loadSnapshot(session, DEFAULT_COMPANION_ID);
+    }
+
+    @Override
+    public SavePlayerPlanningSnapshot loadSnapshot(SessionContext session, String companionId) {
+        String normalizedCompanion = PlanningCompanionId.fromId(companionId).id();
         if (!PlanPersistenceGuard.isValidScope(session)) {
             return new SavePlayerPlanningSnapshot(
                     "",
                     "",
-                    PlayerPreferenceProfile.empty("aria"),
+                    PlayerPreferenceProfile.empty(normalizedCompanion),
                     List.of(),
                     null,
                     null,
                     false,
                     PlanPersistenceGuard.REASON_INVALID_SESSION);
         }
-        ScopeKey scopeKey = ScopeKey.from(session);
+        ScopeKey scopeKey = ScopeKey.from(session, normalizedCompanion);
         LoadedDurable loaded;
         synchronized (lockFor(scopeKey)) {
             loaded = loadDurableLocked(scopeKey);
         }
+        HomeCoordinate home = DEFAULT_COMPANION_ID.equals(normalizedCompanion)
+                ? loaded.data().homeOrNull()
+                : readSharedHomeWithoutQuarantine(scopeKey.saveId(), scopeKey.playerUuid());
         SessionProposalState proposals = PlanPersistenceGuard.isValidFullSession(session)
-                ? sessionProposals.get(SessionProposalKey.from(session))
+                ? sessionProposals.get(SessionProposalKey.from(session, normalizedCompanion))
                 : null;
         return new SavePlayerPlanningSnapshot(
                 scopeKey.saveId(),
@@ -128,21 +154,32 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
                 loaded.data().preferences(),
                 loaded.data().persistedGoals(),
                 proposals,
-                loaded.data().homeOrNull(),
+                home,
                 loaded.recoveredFromCorruption(),
                 loaded.loadWarning());
     }
 
     @Override
     public Optional<SessionProposalState> getSessionProposals(SessionContext session) {
+        return getSessionProposals(session, DEFAULT_COMPANION_ID);
+    }
+
+    @Override
+    public Optional<SessionProposalState> getSessionProposals(SessionContext session, String companionId) {
         if (!PlanPersistenceGuard.isValidFullSession(session)) {
             return Optional.empty();
         }
-        return Optional.ofNullable(sessionProposals.get(SessionProposalKey.from(session)));
+        return Optional.ofNullable(sessionProposals.get(SessionProposalKey.from(session, companionId)));
     }
 
     @Override
     public void recordSessionProposals(SessionContext session, SessionProposalState proposals) {
+        recordSessionProposals(session, DEFAULT_COMPANION_ID, proposals);
+    }
+
+    @Override
+    public void recordSessionProposals(
+            SessionContext session, String companionId, SessionProposalState proposals) {
         if (!PlanPersistenceGuard.isValidFullSession(session) || proposals == null) {
             return;
         }
@@ -154,7 +191,7 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
                     session.playerUuid());
             return;
         }
-        SessionProposalKey key = SessionProposalKey.from(session);
+        SessionProposalKey key = SessionProposalKey.from(session, companionId);
         if (proposals.displayedRoutes().isEmpty()) {
             sessionProposals.remove(key);
         } else {
@@ -164,19 +201,33 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
 
     @Override
     public void clearSessionProposals(SessionContext session) {
+        clearSessionProposals(session, DEFAULT_COMPANION_ID);
+    }
+
+    @Override
+    public void clearSessionProposals(SessionContext session, String companionId) {
         if (!PlanPersistenceGuard.isValidFullSession(session)) {
             return;
         }
-        sessionProposals.remove(SessionProposalKey.from(session));
+        sessionProposals.remove(SessionProposalKey.from(session, companionId));
     }
 
     @Override
     public SelectionResolution resolvePlayerSelection(
             SessionContext session, String playerMessage, String explicitRouteIdOrNull) {
+        return resolvePlayerSelection(session, DEFAULT_COMPANION_ID, playerMessage, explicitRouteIdOrNull);
+    }
+
+    @Override
+    public SelectionResolution resolvePlayerSelection(
+            SessionContext session,
+            String companionId,
+            String playerMessage,
+            String explicitRouteIdOrNull) {
         if (!PlanPersistenceGuard.isValidFullSession(session)) {
             return SelectionResolution.noActiveProposals();
         }
-        SessionProposalState active = sessionProposals.get(SessionProposalKey.from(session));
+        SessionProposalState active = sessionProposals.get(SessionProposalKey.from(session, companionId));
         return ProposalSelectionResolver.resolve(active, playerMessage, explicitRouteIdOrNull);
     }
 
@@ -185,25 +236,35 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
             SessionContext session,
             PendingMemoryMutation mutation,
             boolean turnStillCurrentAndUninterrupted) {
-        if (!turnStillCurrentAndUninterrupted) {
-            return MemoryMutationOutcome.rejected(PlanPersistenceGuard.REASON_TURN_INTERRUPTED);
-        }
-        if (mutation == null) {
-            return MemoryMutationOutcome.rejected(PlanPersistenceGuard.REASON_MUTATION_NULL);
-        }
-        if (!PlanPersistenceGuard.isValidFullSession(session)) {
-            return MemoryMutationOutcome.rejected(PlanPersistenceGuard.REASON_INVALID_SESSION);
+        String targetCompanion = (mutation != null && !mutation.expectedCompanionId().isBlank())
+                ? mutation.expectedCompanionId()
+                : DEFAULT_COMPANION_ID;
+        return applyGuardedMutation(session, targetCompanion, mutation, turnStillCurrentAndUninterrupted);
+    }
+
+    @Override
+    public MemoryMutationOutcome applyGuardedMutation(
+            SessionContext session,
+            String companionId,
+            PendingMemoryMutation mutation,
+            boolean turnStillCurrentAndUninterrupted) {
+        String normalizedCompanion = PlanningCompanionId.fromId(companionId).id();
+        String scopeRejection = PlanPersistenceGuard.validateScopeBeforeLoad(
+                session, normalizedCompanion, mutation, turnStillCurrentAndUninterrupted);
+        if (scopeRejection != null) {
+            return MemoryMutationOutcome.rejected(scopeRejection);
         }
 
-        ScopeKey scopeKey = ScopeKey.from(session);
+        ScopeKey scopeKey = ScopeKey.from(session, normalizedCompanion);
         synchronized (lockFor(scopeKey)) {
-            PlanningMemoryCodec.DurableScopeData currentDurable = mutation.hasDurableMutation()
-                    ? loadDurableLocked(scopeKey).data()
-                    : PlanningMemoryCodec.DurableScopeData.empty();
+            LoadedDurable loaded = mutation.hasDurableMutation()
+                    ? loadDurableLocked(scopeKey)
+                    : new LoadedDurable(
+                            PlanningMemoryCodec.DurableScopeData.empty(normalizedCompanion), false, "", "");
 
             long nowMs = Math.max(1L, clock.millis());
             PlanPersistenceGuard.GuardDecision decision = PlanPersistenceGuard.evaluate(
-                    session, mutation, true, currentDurable, nowMs);
+                    session, normalizedCompanion, mutation, true, loaded.data(), nowMs);
 
             if (!decision.allowed()) {
                 return MemoryMutationOutcome.rejected(decision.rejectionReason());
@@ -211,19 +272,20 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
 
             if (decision.durableWriteNeeded()) {
                 try {
-                    saveDurableLocked(scopeKey, decision.nextDurable());
+                    saveDurableLocked(scopeKey, decision.nextDurable(), loaded.sanitizedLegacyOwnerMismatch());
                 } catch (IOException ex) {
                     LOGGER.warn(
-                            "Failed to persist guarded planning memory mutation for save={} player={}: {}",
+                            "Failed to persist guarded planning memory mutation for save={} player={} companion={}: {}",
                             scopeKey.saveId(),
                             scopeKey.playerUuid(),
+                            scopeKey.companionId(),
                             ex.getMessage());
                     return MemoryMutationOutcome.rejected("storage_write_failed");
                 }
             }
 
             if (decision.updateSessionProposals()) {
-                SessionProposalKey proposalKey = SessionProposalKey.from(session);
+                SessionProposalKey proposalKey = SessionProposalKey.from(session, normalizedCompanion);
                 SessionProposalState next = decision.nextSessionProposals();
                 if (next == null || next.displayedRoutes().isEmpty()) {
                     sessionProposals.remove(proposalKey);
@@ -238,7 +300,15 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
 
     @Override
     public void onSessionEnded(SessionContext session) {
-        clearSessionProposals(session);
+        if (!PlanPersistenceGuard.isValidFullSession(session)) {
+            return;
+        }
+        String saveId = session.saveId().trim();
+        String playerUuid = session.playerUuid().trim();
+        String sessionId = session.sessionId().trim();
+        sessionProposals.keySet().removeIf(key -> key.saveId().equals(saveId)
+                && key.playerUuid().equals(playerUuid)
+                && key.sessionId().equals(sessionId));
     }
 
     @Override
@@ -246,7 +316,7 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
         if (!PlanPersistenceGuard.isValidScope(session)) {
             return Optional.empty();
         }
-        ScopeKey scopeKey = ScopeKey.from(session);
+        ScopeKey scopeKey = ScopeKey.from(session, DEFAULT_COMPANION_ID);
         synchronized (lockFor(scopeKey)) {
             return Optional.ofNullable(loadDurableLocked(scopeKey).data().homeOrNull());
         }
@@ -258,9 +328,10 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
             LOGGER.warn("Rejected setHome call with blank or null (saveId, playerUuid) scope.");
             return;
         }
-        ScopeKey scopeKey = ScopeKey.from(session);
+        ScopeKey scopeKey = ScopeKey.from(session, DEFAULT_COMPANION_ID);
         synchronized (lockFor(scopeKey)) {
-            PlanningMemoryCodec.DurableScopeData current = loadDurableLocked(scopeKey).data();
+            LoadedDurable loaded = loadDurableLocked(scopeKey);
+            PlanningMemoryCodec.DurableScopeData current = loaded.data();
             long nowMs = Math.max(1L, clock.millis());
             PlanningMemoryCodec.DurableScopeData updated = new PlanningMemoryCodec.DurableScopeData(
                     current.preferences(),
@@ -268,7 +339,7 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
                     home,
                     Math.max(nowMs, current.updatedAtMs()));
             try {
-                saveDurableLocked(scopeKey, updated);
+                saveDurableLocked(scopeKey, updated, loaded.sanitizedLegacyOwnerMismatch());
             } catch (IOException ex) {
                 LOGGER.warn(
                         "Failed to persist home coordinate for save={} player={}: {}",
@@ -279,41 +350,85 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
         }
     }
 
+    private HomeCoordinate readSharedHomeWithoutQuarantine(String saveId, String playerUuid) {
+        ScopeKey ariaKey = new ScopeKey(saveId, playerUuid, DEFAULT_COMPANION_ID);
+        synchronized (lockFor(ariaKey)) {
+            if (storageRootDir == null) {
+                PlanningMemoryCodec.DurableScopeData existing = inMemoryDurable.get(ariaKey);
+                return existing == null ? null : existing.homeOrNull();
+            }
+            Path file = resolveScopePath(ariaKey);
+            if (!Files.isRegularFile(file)) {
+                return null;
+            }
+            try {
+                long size = Files.size(file);
+                if (size <= 0L || size > PlanningMemoryCodec.MAX_MEMORY_FILE_BYTES) {
+                    return null;
+                }
+                String raw = Files.readString(file, StandardCharsets.UTF_8);
+                return PlanningMemoryCodec.deserialize(
+                                raw, ariaKey.saveId(), ariaKey.playerUuid(), DEFAULT_COMPANION_ID)
+                        .data()
+                        .homeOrNull();
+            } catch (PlanningMemoryCodec.CorruptMemoryException | IOException ex) {
+                return null;
+            }
+        }
+    }
+
     private LoadedDurable loadDurableLocked(ScopeKey scopeKey) {
+        String companionId = scopeKey.companionId();
         if (storageRootDir == null) {
-            PlanningMemoryCodec.DurableScopeData existing =
-                    inMemoryDurable.getOrDefault(scopeKey, PlanningMemoryCodec.DurableScopeData.empty());
-            return new LoadedDurable(existing, false, "");
+            PlanningMemoryCodec.DurableScopeData existing = inMemoryDurable.getOrDefault(
+                    scopeKey, PlanningMemoryCodec.DurableScopeData.empty(companionId));
+            return new LoadedDurable(existing, false, "", "");
         }
         Path file = resolveScopePath(scopeKey);
         if (!Files.exists(file)) {
-            return new LoadedDurable(PlanningMemoryCodec.DurableScopeData.empty(), false, "");
+            return new LoadedDurable(PlanningMemoryCodec.DurableScopeData.empty(companionId), false, "", "");
         }
         try {
             if (!Files.isRegularFile(file)) {
                 String quarantineNote = quarantineCorruptFile(file, "not_a_regular_file");
-                return new LoadedDurable(PlanningMemoryCodec.DurableScopeData.empty(), true, quarantineNote);
+                return new LoadedDurable(
+                        PlanningMemoryCodec.DurableScopeData.empty(companionId), true, quarantineNote, "");
             }
             long size = Files.size(file);
             if (size <= 0L || size > PlanningMemoryCodec.MAX_MEMORY_FILE_BYTES) {
                 String reason = size <= 0L ? "empty_file" : "file_exceeds_max_size:" + size;
                 String quarantineNote = quarantineCorruptFile(file, reason);
-                return new LoadedDurable(PlanningMemoryCodec.DurableScopeData.empty(), true, quarantineNote);
+                return new LoadedDurable(
+                        PlanningMemoryCodec.DurableScopeData.empty(companionId), true, quarantineNote, "");
             }
             String raw = Files.readString(file, StandardCharsets.UTF_8);
-            PlanningMemoryCodec.DurableScopeData parsed =
-                    PlanningMemoryCodec.deserialize(raw, scopeKey.saveId(), scopeKey.playerUuid());
-            return new LoadedDurable(parsed, false, "");
+            PlanningMemoryCodec.DeserializeResult parsed = PlanningMemoryCodec.deserialize(
+                    raw, scopeKey.saveId(), scopeKey.playerUuid(), companionId);
+            if (parsed.hasLegacyOwnerMismatch()) {
+                String sanitizedOwner =
+                        sanitizePrefix(parsed.legacyOwnerMismatch(), MAX_PREFIX_OWNER_LEN, "unknown");
+                return new LoadedDurable(
+                        parsed.data(),
+                        false,
+                        "legacy_companion_scope_skipped:" + sanitizedOwner,
+                        sanitizedOwner);
+            }
+            return new LoadedDurable(parsed.data(), false, "", "");
         } catch (PlanningMemoryCodec.CorruptMemoryException ex) {
             String quarantineNote = quarantineCorruptFile(file, ex.getMessage());
-            return new LoadedDurable(PlanningMemoryCodec.DurableScopeData.empty(), true, quarantineNote);
+            return new LoadedDurable(
+                    PlanningMemoryCodec.DurableScopeData.empty(companionId), true, quarantineNote, "");
         } catch (IOException ex) {
             String quarantineNote = quarantineCorruptFile(file, "io_error:" + ex.getMessage());
-            return new LoadedDurable(PlanningMemoryCodec.DurableScopeData.empty(), true, quarantineNote);
+            return new LoadedDurable(
+                    PlanningMemoryCodec.DurableScopeData.empty(companionId), true, quarantineNote, "");
         }
     }
 
-    private void saveDurableLocked(ScopeKey scopeKey, PlanningMemoryCodec.DurableScopeData data) throws IOException {
+    private void saveDurableLocked(
+            ScopeKey scopeKey,
+            PlanningMemoryCodec.DurableScopeData data,
+            String sanitizedLegacyOwnerMismatch) throws IOException {
         if (storageRootDir == null) {
             inMemoryDurable.put(scopeKey, data);
             return;
@@ -323,7 +438,8 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
         if (parent != null) {
             Files.createDirectories(parent);
         }
-        String serialized = PlanningMemoryCodec.serialize(scopeKey.saveId(), scopeKey.playerUuid(), data);
+        String serialized = PlanningMemoryCodec.serialize(
+                scopeKey.saveId(), scopeKey.playerUuid(), scopeKey.companionId(), data);
         Path tmpFile = (parent == null ? Path.of(".") : parent)
                 .resolve(targetFile.getFileName().toString() + ".tmp." + UUID.randomUUID());
         boolean moved = false;
@@ -335,6 +451,11 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
                     channel.write(buf);
                 }
                 channel.force(true);
+            }
+            if (sanitizedLegacyOwnerMismatch != null
+                    && !sanitizedLegacyOwnerMismatch.isBlank()
+                    && Files.exists(targetFile)) {
+                backupLegacyFile(targetFile, sanitizedLegacyOwnerMismatch);
             }
             try {
                 Files.move(tmpFile, targetFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -351,6 +472,32 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
                 }
             }
         }
+    }
+
+    private void backupLegacyFile(Path targetFile, String legacyOwner) throws IOException {
+        String safeOwner = sanitizePrefix(legacyOwner, MAX_PREFIX_OWNER_LEN, "unknown");
+        long ts = Math.max(1L, clock.millis());
+        Path backupDir = targetFile.getParent() == null ? storageRootDir : targetFile.getParent();
+        String baseName = targetFile.getFileName().toString() + ".legacy-" + safeOwner + "-" + ts;
+        Path backupPath = resolveBackupPath(backupDir, targetFile, baseName);
+        if (Files.exists(backupPath)) {
+            String uniqueName = baseName + "-" + UUID.randomUUID().toString().substring(0, 8);
+            backupPath = resolveBackupPath(backupDir, targetFile, uniqueName);
+        }
+        Files.copy(targetFile, backupPath);
+        LOGGER.warn(
+                "Preserved legacy planning memory file {} -> {} before writing scoped data",
+                targetFile.getFileName(),
+                backupPath.getFileName());
+    }
+
+    private Path resolveBackupPath(Path backupDir, Path targetFile, String fileName) throws IOException {
+        Path resolved = backupDir.resolve(fileName).normalize();
+        if (!resolved.startsWith(storageRootDir)
+                || !Objects.equals(resolved.getParent(), targetFile.getParent())) {
+            throw new IOException("Derived legacy backup path escaped storageRootDir");
+        }
+        return resolved;
     }
 
     private String quarantineCorruptFile(Path corruptFile, String detail) {
@@ -400,7 +547,7 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
     }
 
     private Path resolveScopePath(ScopeKey scopeKey) {
-        String filename = deriveScopeFileName(scopeKey.saveId(), scopeKey.playerUuid());
+        String filename = deriveScopeFileName(scopeKey.saveId(), scopeKey.playerUuid(), scopeKey.companionId());
         Path resolved = storageRootDir.resolve(filename).normalize();
         if (!resolved.startsWith(storageRootDir)) {
             throw new IllegalStateException("Derived planning memory path escaped storageRootDir");
@@ -409,18 +556,26 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
     }
 
     static String deriveScopeFileName(String saveId, String playerUuid) {
-        ScopeKey key = requireValidScopeKey(saveId, playerUuid);
-        String savePrefix = sanitizePrefix(key.saveId(), MAX_PREFIX_SAVE_LEN, "save");
-        String playerPrefix = sanitizePrefix(key.playerUuid(), MAX_PREFIX_PLAYER_LEN, "player");
-        String hash = sha256Hex(key.saveId() + "\u0000" + key.playerUuid());
-        return "planning-" + savePrefix + "__" + playerPrefix + "__" + hash + ".json";
+        return deriveScopeFileName(saveId, playerUuid, DEFAULT_COMPANION_ID);
     }
 
-    private static ScopeKey requireValidScopeKey(String saveId, String playerUuid) {
+    static String deriveScopeFileName(String saveId, String playerUuid, String companionId) {
+        ScopeKey key = requireValidScopeKey(saveId, playerUuid, companionId);
+        String savePrefix = sanitizePrefix(key.saveId(), MAX_PREFIX_SAVE_LEN, "save");
+        String playerPrefix = sanitizePrefix(key.playerUuid(), MAX_PREFIX_PLAYER_LEN, "player");
+        if (DEFAULT_COMPANION_ID.equals(key.companionId())) {
+            String hash = sha256Hex(key.saveId() + "\u0000" + key.playerUuid());
+            return "planning-" + savePrefix + "__" + playerPrefix + "__" + hash + ".json";
+        }
+        String hash = sha256Hex(key.saveId() + "\u0000" + key.playerUuid() + "\u0000" + key.companionId());
+        return "planning-" + savePrefix + "__" + playerPrefix + "__" + key.companionId() + "__" + hash + ".json";
+    }
+
+    private static ScopeKey requireValidScopeKey(String saveId, String playerUuid, String companionId) {
         if (!PlanPersistenceGuard.isValidScope(saveId, playerUuid)) {
             throw new IllegalArgumentException("saveId and playerUuid must be non-blank");
         }
-        return new ScopeKey(saveId.trim(), playerUuid.trim());
+        return new ScopeKey(saveId.trim(), playerUuid.trim(), PlanningCompanionId.fromId(companionId).id());
     }
 
     private static String sanitizePrefix(String raw, int maxLen, String fallback) {
@@ -449,18 +604,25 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
     private record LoadedDurable(
             PlanningMemoryCodec.DurableScopeData data,
             boolean recoveredFromCorruption,
-            String loadWarning) {}
+            String loadWarning,
+            String sanitizedLegacyOwnerMismatch) {}
 
-    private record ScopeKey(String saveId, String playerUuid) {
-        static ScopeKey from(SessionContext session) {
-            return new ScopeKey(session.saveId().trim(), session.playerUuid().trim());
+    private record ScopeKey(String saveId, String playerUuid, String companionId) {
+        static ScopeKey from(SessionContext session, String companionId) {
+            return new ScopeKey(
+                    session.saveId().trim(),
+                    session.playerUuid().trim(),
+                    PlanningCompanionId.fromId(companionId).id());
         }
     }
 
-    private record SessionProposalKey(String saveId, String playerUuid, String sessionId) {
-        static SessionProposalKey from(SessionContext session) {
+    private record SessionProposalKey(String saveId, String playerUuid, String sessionId, String companionId) {
+        static SessionProposalKey from(SessionContext session, String companionId) {
             return new SessionProposalKey(
-                    session.saveId().trim(), session.playerUuid().trim(), session.sessionId().trim());
+                    session.saveId().trim(),
+                    session.playerUuid().trim(),
+                    session.sessionId().trim(),
+                    PlanningCompanionId.fromId(companionId).id());
         }
     }
 }

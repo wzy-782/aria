@@ -3,6 +3,7 @@ package com.aria.companion.planning.verification;
 import com.aria.companion.protocol.AggregatedItemCount;
 import com.aria.companion.protocol.AiRouteProposal;
 import com.aria.companion.protocol.ClaimVerificationStatus;
+import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExplorationObservation;
 import com.aria.companion.protocol.ExplorationObservationPort;
@@ -513,6 +514,7 @@ public final class ClaimVerificationEngine {
                         "unverified_local_condition"));
             }
         }
+        boolean hasProposalUnknownPrereqs = !allUnknownPrereqs.isEmpty();
         allUnknownPrereqs.addAll(derivedUnknownPrereqs);
 
         List<String> cleanPotentialDeps = new ArrayList<>();
@@ -571,12 +573,16 @@ public final class ClaimVerificationEngine {
         }
 
         // 12. Compute honest RouteFeasibilityState & feasibleNow (NEVER VERIFIED_CURRENT if unverified!)
-        boolean hasUnverifiedConditions = !allUnknownPrereqs.isEmpty()
+        boolean hasNonFreshnessUnknown = hasProposalUnknownPrereqs
                 || hasExternalGrounding
                 || hasExternalDocVersionCaveat
                 || hasCompletedUnknownObservation
+                || hasHistoricalOnly
+                || craftOutcome.hasOtherUnverifiedCraftCondition();
+        boolean hasUnverifiedConditions = !allUnknownPrereqs.isEmpty()
+                || hasNonFreshnessUnknown
                 || craftOutcome.requiresMachineOrRitual()
-                || hasHistoricalOnly;
+                || craftOutcome.recipeFreshnessStatus() != EvidenceStatus.VERIFIED_CURRENT;
 
         RouteFeasibilityState feasibility = computeHonestFeasibility(
                 craftOutcome,
@@ -584,7 +590,8 @@ public final class ClaimVerificationEngine {
                 allUnknownPrereqs,
                 hasExternalGrounding,
                 hasHistoricalOnly,
-                hasUnverifiedConditions);
+                hasUnverifiedConditions,
+                hasNonFreshnessUnknown);
 
         boolean feasibleNow = feasibility.readyToRunNowStatus() == EvidenceStatus.VERIFIED_CURRENT
                 && confirmedMissing.isEmpty()
@@ -666,6 +673,10 @@ public final class ClaimVerificationEngine {
     private record CraftVerificationOutcome(
             String hardRejectionReason,
             boolean anyLocalCraftVerified,
+            boolean hasLoadedRecipe,
+            EvidenceStatus recipeFreshnessStatus,
+            boolean hasIncompleteTagMembership,
+            boolean hasOtherUnverifiedCraftCondition,
             boolean corrected,
             boolean localOverrideApplied,
             String localOverrideSummaryZh,
@@ -675,7 +686,15 @@ public final class ClaimVerificationEngine {
             List<String> confirmedAvailableResources,
             List<String> confirmedMissingResources,
             List<String> resolvedTargetItems,
-            InventoryLookup inventoryLookup) {}
+            InventoryLookup inventoryLookup) {
+
+        static CraftVerificationOutcome rejected(String reason, InventoryLookup inventoryLookup) {
+            return new CraftVerificationOutcome(
+                    reason, false, false, EvidenceStatus.VERIFIED_CURRENT, false, false,
+                    false, false, "", false, false,
+                    RecipeSupportLevel.UNSUPPORTED, List.of(), List.of(), List.of(), inventoryLookup);
+        }
+    }
 
     private CraftVerificationOutcome verifyCraftAndRecipeClaims(
             AiRouteProposal proposal,
@@ -690,9 +709,14 @@ public final class ClaimVerificationEngine {
             Set<String> uncertainties,
             Set<String> derivedUnknownPrereqs) {
 
-        boolean indexReady = knowledgePort != null
-                && knowledgePort.getMetrics() != null
-                && knowledgePort.getMetrics().indexReady();
+        long pubBeforeAll = knowledgePort == null ? 0L : knowledgePort.publishedGeneration();
+        ModpackKnowledgePort.KnowledgeMetrics initialMetrics =
+                knowledgePort == null ? null : knowledgePort.getMetrics();
+        boolean indexReady = initialMetrics != null && initialMetrics.indexReady();
+        EvidenceStatus worstRecipeFreshness = EvidenceStatus.VERIFIED_CURRENT;
+        Set<String> freshnessReasons = new LinkedHashSet<>();
+        boolean hasIncompleteTagMembership = false;
+        boolean hasOtherUnverifiedCraftCondition = false;
 
         List<String> craftTargets = new ArrayList<>();
         for (String rawTarget : proposal.claimedCraftTargets()) {
@@ -717,8 +741,32 @@ public final class ClaimVerificationEngine {
                 String rid = rawRid.trim().toLowerCase(Locale.ROOT);
                 RecipeRecord rec = bundleRecipesById.get(rid);
                 if (rec != null && !rec.outputs().isEmpty() && rec.outputs().get(0).isItemOutput()) {
-                    craftTargets.add(rec.outputs().get(0).itemId());
-                } else if (indexReady && !isRecipeIdInActiveEvidence(rid, authoritative)) {
+                    String outId = rec.outputs().get(0).itemId();
+                    if (!craftTargets.contains(outId)) {
+                        craftTargets.add(outId);
+                    }
+                    continue;
+                }
+                PlanningEvidenceItem matchingEv = findRecipeEvidenceItem(rid, authoritative);
+                DataFreshness baseFreshness;
+                if (rec != null) {
+                    baseFreshness = knowledgeBundle.dataFreshness();
+                } else if (matchingEv != null && matchingEv.status() != EvidenceStatus.VERIFIED_CURRENT) {
+                    baseFreshness = new DataFreshness(
+                            matchingEv.status(),
+                            matchingEv.observedAtMs(),
+                            matchingEv.freshnessMs(),
+                            matchingEv.source(),
+                            matchingEv.unknownReason());
+                } else if (!indexReady && knowledgeBundle != null && matchingEv == null) {
+                    baseFreshness = knowledgeBundle.dataFreshness();
+                } else {
+                    baseFreshness = DataFreshness.verifiedCurrent(0L, "local_modpack_index");
+                }
+                DataFreshness ridFreshness = effectivePortFreshness(baseFreshness, pubBeforeAll);
+                if (rec == null && indexReady
+                        && ridFreshness.status() == EvidenceStatus.VERIFIED_CURRENT
+                        && matchingEv == null) {
                     claims.add(new VerifiedRouteClaim(
                             "Claimed recipe " + rid,
                             "recipe",
@@ -726,17 +774,31 @@ public final class ClaimVerificationEngine {
                             "",
                             "unknown_or_removed_recipe_id"));
                     notes.add("rejected_unknown_recipe_id:" + rid);
-                    return new CraftVerificationOutcome(
-                            "unsupported_or_removed_recipe_id:" + rid,
-                            false, false, false, "", false, false,
-                            RecipeSupportLevel.UNSUPPORTED, List.of(), List.of(), List.of(), baseInventory);
+                    return CraftVerificationOutcome.rejected(
+                            "unsupported_or_removed_recipe_id:" + rid, baseInventory);
+                }
+                if (ridFreshness.status() != EvidenceStatus.VERIFIED_CURRENT) {
+                    String reason = freshnessReason(ridFreshness);
+                    worstRecipeFreshness = worseFreshness(worstRecipeFreshness, ridFreshness.status());
+                    freshnessReasons.add(reason);
+                    String msg = "配方「" + rid + "」对应的本地配方索引当前非最新（" + reason + "），需待索引就绪后核实。";
+                    derivedUnknownPrereqs.add(msg);
+                    uncertainties.add(msg);
+                    notes.add("recipe_freshness_not_current:" + ridFreshness.status().name() + ":" + reason);
+                    claims.add(new VerifiedRouteClaim(
+                            "Claimed recipe " + rid,
+                            "recipe",
+                            ClaimVerificationStatus.UNKNOWN_PREREQUISITE,
+                            rid,
+                            reason));
                 }
             }
         }
 
         if (craftTargets.isEmpty()) {
             return new CraftVerificationOutcome(
-                    null, false, false, false, "", false, false,
+                    null, false, false, worstRecipeFreshness, false, false,
+                    false, false, "", false, false,
                     RecipeSupportLevel.SUPPORTED, List.of(), List.of(), List.of(), baseInventory);
         }
 
@@ -755,12 +817,30 @@ public final class ClaimVerificationEngine {
             }
         }
 
+        int craftClaimsStartIndex = claims.size();
         for (String targetId : craftTargets) {
-            Optional<ItemIdentity> localItem = findLocalItem(targetId, indexReady, knowledgeBundle, authoritative);
+            LocalItemLookup itemLookup = findLocalItem(targetId, indexReady, knowledgeBundle, authoritative);
+            Optional<ItemIdentity> localItem = itemLookup.item();
             String matchingDocId = findMatchingExternalDocId(targetId, sanitizedDocsById, verifiedExternalRefs);
 
-            // Hallucinated item check: absent from loaded registry AND no valid external doc match -> REJECTED
+            // Hallucinated item check: only hard-reject when the loaded registry lookup is current
             if (indexReady && localItem.isEmpty()) {
+                if (itemLookup.freshness().status() != EvidenceStatus.VERIFIED_CURRENT) {
+                    String reason = freshnessReason(itemLookup.freshness());
+                    worstRecipeFreshness = worseFreshness(worstRecipeFreshness, itemLookup.freshness().status());
+                    freshnessReasons.add(reason);
+                    String msg = "当前本地物品与配方索引非最新（" + reason + "），暂无法核实「" + targetId + "」。";
+                    derivedUnknownPrereqs.add(msg);
+                    uncertainties.add(msg);
+                    notes.add("recipe_freshness_not_current:" + itemLookup.freshness().status().name() + ":" + reason);
+                    claims.add(new VerifiedRouteClaim(
+                            "Craft target " + targetId,
+                            "craft_target",
+                            ClaimVerificationStatus.UNKNOWN_PREREQUISITE,
+                            matchingDocId,
+                            reason));
+                    continue;
+                }
                 if (matchingDocId.isEmpty()) {
                     claims.add(new VerifiedRouteClaim(
                             "Craft target " + targetId,
@@ -769,12 +849,10 @@ public final class ClaimVerificationEngine {
                             "",
                             "hallucinated_item_not_in_loaded_registry"));
                     notes.add("rejected_hallucinated_item:" + targetId);
-                    return new CraftVerificationOutcome(
-                            "hallucinated_item:" + targetId,
-                            false, false, false, "", false, false,
-                            RecipeSupportLevel.UNSUPPORTED, List.of(), List.of(), List.of(), baseInventory);
+                    return CraftVerificationOutcome.rejected("hallucinated_item:" + targetId, baseInventory);
                 }
                 // External doc mentions it, but not registered locally -> conditional caveat, never confirmed
+                hasOtherUnverifiedCraftCondition = true;
                 derivedUnknownPrereqs.add("物品「" + targetId + "」在当前已加载本地注册表中未找到，请核实模组版本或实际物品名。");
                 claims.add(new VerifiedRouteClaim(
                         "External target " + targetId + " not found in local registry",
@@ -788,11 +866,21 @@ public final class ClaimVerificationEngine {
             String resolvedId = localItem.map(ItemIdentity::itemId).orElse(targetId);
             resolvedTargetItems.add(resolvedId);
 
-            // Look up loaded local recipes
-            List<RecipeRecord> localRecipes = findLocalRecipesForTarget(resolvedId, indexReady, knowledgeBundle);
+            // Look up loaded local recipes preserving authoritative freshness
+            LocalRecipeLookup recipeLookup = findLocalRecipesForTarget(resolvedId, indexReady, knowledgeBundle);
+            List<RecipeRecord> localRecipes = recipeLookup.recipes();
+            DataFreshness targetFreshness = (indexReady || localItem.isPresent())
+                    ? combineFreshness(recipeLookup.freshness(), itemLookup.freshness())
+                    : recipeLookup.freshness();
+            boolean recipeCurrent = targetFreshness.status() == EvidenceStatus.VERIFIED_CURRENT;
+            String targetFreshnessReason = recipeCurrent ? "" : freshnessReason(targetFreshness);
+            if (!recipeCurrent) {
+                worstRecipeFreshness = worseFreshness(worstRecipeFreshness, targetFreshness.status());
+                freshnessReasons.add(targetFreshnessReason);
+            }
 
-            // Removed recipe check
-            if (indexReady && localRecipes.isEmpty()) {
+            // Removed recipe check (only authoritative when the recipe index is current)
+            if (indexReady && recipeCurrent && localRecipes.isEmpty()) {
                 // Check if external doc claimed a crafting recipe that was removed locally
                 boolean externalDocConflict = false;
                 for (ExternalDocumentSanitizer.SanitizedDocumentResult sdoc : sanitizedDocsById.values()) {
@@ -820,92 +908,145 @@ public final class ClaimVerificationEngine {
                 String reason = externalDocConflict
                         ? "local_recipe_removed_overrides_external_doc:" + resolvedId
                         : "recipe_removed_or_unavailable:" + resolvedId;
-                return new CraftVerificationOutcome(
-                        reason,
-                        false, false, false, "", false, false,
-                        RecipeSupportLevel.UNSUPPORTED, List.of(), List.of(), List.of(), baseInventory);
+                return CraftVerificationOutcome.rejected(reason, baseInventory);
             }
 
             if (localRecipes.isEmpty()) {
-                // Index not ready and bundle had no recipes -> treat as unknown prerequisite
-                derivedUnknownPrereqs.add("当前配方索引尚未就绪，需进游戏核实「" + resolvedId + "」的可用配方。");
+                // Index not ready / not current, or fallback bundle had no recipes -> treat as unknown prerequisite
+                String reason = recipeCurrent ? "recipe_index_not_ready" : targetFreshnessReason;
+                String msg = recipeCurrent
+                        ? "当前配方索引尚未就绪，需进游戏核实「" + resolvedId + "」的可用配方。"
+                        : "当前配方索引非最新（" + reason + "），需待索引就绪后核实「" + resolvedId + "」的可用配方。";
+                derivedUnknownPrereqs.add(msg);
+                if (recipeCurrent) {
+                    hasOtherUnverifiedCraftCondition = true;
+                } else {
+                    uncertainties.add(msg);
+                    notes.add("recipe_freshness_not_current:" + targetFreshness.status().name() + ":" + reason);
+                }
                 claims.add(new VerifiedRouteClaim(
                         "Recipe for " + resolvedId,
                         "recipe",
                         ClaimVerificationStatus.UNKNOWN_PREREQUISITE,
                         "",
-                        "recipe_index_not_ready"));
+                        reason));
                 continue;
             }
 
             // Pick best loaded local recipe (matching claimedRecipeId if valid; else datapack override / supported)
             RecipeRecord chosen = selectLocalRecipe(localRecipes, claimedRecipeIdSet);
-            if (!claimedRecipeIdSet.isEmpty() && !claimedRecipeIdSet.contains(chosen.recipeId())) {
-                corrected = true;
-                notes.add("local_recipe_overrides_claimed_recipe_id:" + chosen.recipeId());
-                claims.add(new VerifiedRouteClaim(
-                        "Claimed recipe IDs " + claimedRecipeIdSet + " replaced by loaded local recipe " + chosen.recipeId(),
-                        "recipe_override",
-                        ClaimVerificationStatus.CONTRADICTED_CLAIM,
-                        chosen.recipeId(),
-                        "local_recipe_overrides_claimed_recipe_id"));
-            }
-
-            // Check LOCAL_RUNTIME_WINS against external docs
             List<String> actualInputsSummary = ExternalDocumentSanitizer.summarizeRecipeInputs(chosen, knowledgePort);
-            boolean targetOverrodeDoc = false;
             List<ExternalDocumentSanitizer.SanitizedDocumentResult> docsToCheck =
                     prioritizeExternalDocs(sanitizedDocsById, verifiedExternalRefs);
-            for (ExternalDocumentSanitizer.SanitizedDocumentResult sdoc : docsToCheck) {
-                Optional<ExternalDocumentSanitizer.LocalRecipeConflict> conflict =
-                        ExternalDocumentSanitizer.detectRecipeConflictForTarget(
-                                sdoc.document(), resolvedId, localRecipes, knowledgePort);
-                if (conflict.isPresent()) {
-                    targetOverrodeDoc = true;
+
+            if (recipeCurrent) {
+                if (!claimedRecipeIdSet.isEmpty() && !claimedRecipeIdSet.contains(chosen.recipeId())) {
+                    corrected = true;
+                    notes.add("local_recipe_overrides_claimed_recipe_id:" + chosen.recipeId());
+                    claims.add(new VerifiedRouteClaim(
+                            "Claimed recipe IDs " + claimedRecipeIdSet + " replaced by loaded local recipe " + chosen.recipeId(),
+                            "recipe_override",
+                            ClaimVerificationStatus.CONTRADICTED_CLAIM,
+                            chosen.recipeId(),
+                            "local_recipe_overrides_claimed_recipe_id"));
+                }
+
+                // Check LOCAL_RUNTIME_WINS against external docs
+                boolean targetOverrodeDoc = false;
+                for (ExternalDocumentSanitizer.SanitizedDocumentResult sdoc : docsToCheck) {
+                    Optional<ExternalDocumentSanitizer.LocalRecipeConflict> conflict =
+                            ExternalDocumentSanitizer.detectRecipeConflictForTarget(
+                                    sdoc.document(), resolvedId, localRecipes, knowledgePort);
+                    if (conflict.isPresent()) {
+                        targetOverrodeDoc = true;
+                        corrected = true;
+                        localOverrideApplied = true;
+                        notes.add("local_recipe_overrides_external_doc");
+                        String summaryStr = String.join(" + ", actualInputsSummary);
+                        overrideSummaries.add(resolvedId + " 需 " + summaryStr);
+                        uncertainties.add("当前整合包中「" + resolvedId + "」的实际已加载配方与外部文档不一致，"
+                                + "已按本地运行时配方（LOCAL_RUNTIME_WINS）校正为：" + summaryStr + "。");
+                        claims.add(new VerifiedRouteClaim(
+                                conflict.get().detail(),
+                                "local_runtime_override",
+                                ClaimVerificationStatus.CONTRADICTED_CLAIM,
+                                chosen.recipeId(),
+                                "local_recipe_overrides_external_doc: " + summaryStr));
+                        break;
+                    }
+                }
+
+                // Also check if proposal itself contradicted a datapack-overridden local recipe even without external doc
+                if (!targetOverrodeDoc
+                        && (chosen.datapackModifiedOrAdded() || chosen.overridesVanilla())
+                        && proposalTextContradictsLocalRecipe(proposal, resolvedId, chosen, knowledgePort)) {
                     corrected = true;
                     localOverrideApplied = true;
                     notes.add("local_recipe_overrides_external_doc");
                     String summaryStr = String.join(" + ", actualInputsSummary);
                     overrideSummaries.add(resolvedId + " 需 " + summaryStr);
-                    uncertainties.add("当前整合包中「" + resolvedId + "」的实际已加载配方与外部文档不一致，"
-                            + "已按本地运行时配方（LOCAL_RUNTIME_WINS）校正为：" + summaryStr + "。");
+                    uncertainties.add("「" + resolvedId + "」在当前整合包中存在数据包改版配方，已按实际已加载配方校正为："
+                            + summaryStr + "。");
                     claims.add(new VerifiedRouteClaim(
-                            conflict.get().detail(),
+                            "Proposal recipe description conflicted with datapack recipe " + chosen.recipeId(),
                             "local_runtime_override",
                             ClaimVerificationStatus.CONTRADICTED_CLAIM,
                             chosen.recipeId(),
                             "local_recipe_overrides_external_doc: " + summaryStr));
-                    break;
                 }
-            }
-
-            // Also check if proposal itself contradicted a datapack-overridden local recipe even without external doc
-            if (!targetOverrodeDoc
-                    && (chosen.datapackModifiedOrAdded() || chosen.overridesVanilla())
-                    && proposalTextContradictsLocalRecipe(proposal, resolvedId, chosen, knowledgePort)) {
-                corrected = true;
-                localOverrideApplied = true;
-                notes.add("local_recipe_overrides_external_doc");
-                String summaryStr = String.join(" + ", actualInputsSummary);
-                overrideSummaries.add(resolvedId + " 需 " + summaryStr);
-                uncertainties.add("「" + resolvedId + "」在当前整合包中存在数据包改版配方，已按实际已加载配方校正为："
-                        + summaryStr + "。");
-                claims.add(new VerifiedRouteClaim(
-                        "Proposal recipe description conflicted with datapack recipe " + chosen.recipeId(),
-                        "local_runtime_override",
-                        ClaimVerificationStatus.CONTRADICTED_CLAIM,
-                        chosen.recipeId(),
-                        "local_recipe_overrides_external_doc: " + summaryStr));
+            } else {
+                if (!claimedRecipeIdSet.isEmpty() && !claimedRecipeIdSet.contains(chosen.recipeId())) {
+                    notes.add("recipe_override_deferred_not_current:" + chosen.recipeId());
+                    claims.add(new VerifiedRouteClaim(
+                            "Claimed recipe IDs " + claimedRecipeIdSet + " differ from non-current local recipe " + chosen.recipeId(),
+                            "recipe_override",
+                            ClaimVerificationStatus.UNKNOWN_PREREQUISITE,
+                            chosen.recipeId(),
+                            "recipe_override_unverified_while_not_current:" + targetFreshnessReason));
+                }
+                for (ExternalDocumentSanitizer.SanitizedDocumentResult sdoc : docsToCheck) {
+                    Optional<ExternalDocumentSanitizer.LocalRecipeConflict> conflict =
+                            ExternalDocumentSanitizer.detectRecipeConflictForTarget(
+                                    sdoc.document(), resolvedId, localRecipes, knowledgePort);
+                    if (conflict.isPresent()) {
+                        notes.add("local_recipe_conflict_deferred_not_current:" + chosen.recipeId());
+                        claims.add(new VerifiedRouteClaim(
+                                conflict.get().detail(),
+                                "local_runtime_override",
+                                ClaimVerificationStatus.UNKNOWN_PREREQUISITE,
+                                chosen.recipeId(),
+                                "local_recipe_conflict_unverified_while_not_current:" + targetFreshnessReason));
+                        break;
+                    }
+                }
             }
 
             selectedRecipes.add(chosen);
             worstSupport = worseSupport(worstSupport, chosen.supportLevel());
-            claims.add(new VerifiedRouteClaim(
-                    "Loaded local recipe " + chosen.recipeId() + " -> " + resolvedId,
-                    "recipe",
-                    ClaimVerificationStatus.CONFIRMED_LOCAL_FACT,
-                    chosen.recipeId(),
-                    String.join(", ", actualInputsSummary)));
+            if (recipeCurrent) {
+                claims.add(new VerifiedRouteClaim(
+                        "Loaded local recipe " + chosen.recipeId() + " -> " + resolvedId,
+                        "recipe",
+                        ClaimVerificationStatus.CONFIRMED_LOCAL_FACT,
+                        chosen.recipeId(),
+                        String.join(", ", actualInputsSummary)));
+            } else {
+                String claimNote = actualInputsSummary.isEmpty()
+                        ? targetFreshnessReason
+                        : targetFreshnessReason + "; " + String.join(", ", actualInputsSummary);
+                claims.add(new VerifiedRouteClaim(
+                        "Loaded local recipe " + chosen.recipeId() + " -> " + resolvedId
+                                + " (not current: " + targetFreshness.status().name() + ")",
+                        "recipe",
+                        ClaimVerificationStatus.UNKNOWN_PREREQUISITE,
+                        chosen.recipeId(),
+                        claimNote));
+                String msg = "配方「" + chosen.recipeId() + "」对应的本地配方索引当前非最新（"
+                        + targetFreshnessReason + "），需待索引就绪后核实。";
+                derivedUnknownPrereqs.add(msg);
+                uncertainties.add(msg);
+                notes.add("recipe_freshness_not_current:" + targetFreshness.status().name() + ":" + targetFreshnessReason);
+            }
 
             // Surface machine/process/unsupported mechanics honestly as UNKNOWN_PREREQUISITE
             if (isMachineOrNonStandardRecipe(chosen)) {
@@ -943,12 +1084,15 @@ public final class ClaimVerificationEngine {
 
         if (selectedRecipes.isEmpty()) {
             return new CraftVerificationOutcome(
-                    null, false, corrected, localOverrideApplied, String.join("；", overrideSummaries),
-                    requiresMachineOrRitual, false, worstSupport,
+                    null, false, false, worstRecipeFreshness, hasIncompleteTagMembership,
+                    hasOtherUnverifiedCraftCondition, corrected, localOverrideApplied,
+                    String.join("；", overrideSummaries), requiresMachineOrRitual, false, worstSupport,
                     List.of(), List.of(), resolvedTargetItems, baseInventory);
         }
 
         // Resolve ALL tag memberships & build unified inventory lookup across all recipe ingredients
+        boolean freshnessBeforeTagsCurrent = worstRecipeFreshness == EvidenceStatus.VERIFIED_CURRENT;
+        boolean tagReportedPendingReload = false;
         Map<String, Set<String>> resolvedTagMembers = new LinkedHashMap<>();
         Set<String> neededItemOrTagQueries = new LinkedHashSet<>();
         for (RecipeRecord recipe : selectedRecipes) {
@@ -957,7 +1101,19 @@ public final class ClaimVerificationEngine {
                     String normTag = ItemIdentity.normalizeTagId(ing.tagId());
                     neededItemOrTagQueries.add("#" + normTag);
                     if (!resolvedTagMembers.containsKey(normTag)) {
-                        Set<String> members = resolveTagMembersWithNote(normTag, derivedUnknownPrereqs, claims);
+                        TagResolutionOutcome tagOutcome =
+                                resolveTagMembersWithNote(normTag, derivedUnknownPrereqs, claims);
+                        if (tagOutcome.incomplete()) {
+                            hasIncompleteTagMembership = true;
+                            if (tagOutcome.pendingReload()) {
+                                tagReportedPendingReload = true;
+                                worstRecipeFreshness = worseFreshness(worstRecipeFreshness, EvidenceStatus.INCOMPLETE);
+                                freshnessReasons.add(tagOutcome.unknownReason());
+                            } else {
+                                hasOtherUnverifiedCraftCondition = true;
+                            }
+                        }
+                        Set<String> members = tagOutcome.members();
                         if (!ing.alternatives().isEmpty()) {
                             Set<String> union = new LinkedHashSet<>(members);
                             for (IngredientAlternative alt : ing.alternatives()) {
@@ -981,30 +1137,64 @@ public final class ClaimVerificationEngine {
             }
         }
 
+        // Re-check port freshness after tag lookups to catch reloads/invalidations racing mid-verification.
+        DataFreshness postCheck = effectivePortFreshness(
+                DataFreshness.verifiedCurrent(0L, "local_modpack_index"), pubBeforeAll);
+        boolean portBecameNonCurrent = postCheck.status() != EvidenceStatus.VERIFIED_CURRENT;
+        if (portBecameNonCurrent) {
+            worstRecipeFreshness = worseFreshness(worstRecipeFreshness, postCheck.status());
+            freshnessReasons.add(freshnessReason(postCheck));
+        }
+        if (portBecameNonCurrent || tagReportedPendingReload) {
+            String lateReason = portBecameNonCurrent
+                    ? freshnessReason(postCheck)
+                    : String.join(",", freshnessReasons);
+            downgradeConfirmedRecipeClaims(claims, craftClaimsStartIndex, lateReason);
+            corrected = false;
+            localOverrideApplied = false;
+            if (freshnessBeforeTagsCurrent) {
+                String msg = "本地配方索引在核验期间变为非最新（" + lateReason + "），需待索引就绪后重新核实。";
+                derivedUnknownPrereqs.add(msg);
+                uncertainties.add(msg);
+                notes.add("recipe_freshness_not_current:" + worstRecipeFreshness.name() + ":" + lateReason);
+            }
+        }
+
         InventoryLookup fullInventory = buildInventoryLookup(
                 authoritative, session, gameContext, neededItemOrTagQueries, resolvedTagMembers);
 
         // Evaluate all consumable slots jointly with DinicMaxFlow to prevent overlapping double-counting!
+        boolean allRecipesCurrent = worstRecipeFreshness == EvidenceStatus.VERIFIED_CURRENT;
+        String nonCurrentReason = allRecipesCurrent ? "" : String.join(",", freshnessReasons);
         List<String> confirmedAvail = new ArrayList<>();
         List<String> confirmedMissing = new ArrayList<>();
-        boolean hasHistoricalOnly = evaluateRecipesWithDinicMaxFlow(
+        FlowOutcome flowOutcome = evaluateRecipesWithDinicMaxFlow(
                 selectedRecipes,
                 resolvedTagMembers,
                 fullInventory,
+                allRecipesCurrent,
+                nonCurrentReason,
                 confirmedAvail,
                 confirmedMissing,
                 derivedUnknownPrereqs,
                 claims,
                 notes);
+        if (flowOutcome.hasOtherUnknownIngredient()) {
+            hasOtherUnverifiedCraftCondition = true;
+        }
 
         return new CraftVerificationOutcome(
                 null,
+                allRecipesCurrent,
                 true,
+                worstRecipeFreshness,
+                hasIncompleteTagMembership,
+                hasOtherUnverifiedCraftCondition,
                 corrected,
                 localOverrideApplied,
                 String.join("；", overrideSummaries),
                 requiresMachineOrRitual,
-                hasHistoricalOnly,
+                flowOutcome.hasHistoricalOnly(),
                 worstSupport,
                 confirmedAvail,
                 confirmedMissing,
@@ -1012,32 +1202,78 @@ public final class ClaimVerificationEngine {
                 fullInventory);
     }
 
-    private Set<String> resolveTagMembersWithNote(
+    private record TagResolutionOutcome(
+            Set<String> members, boolean incomplete, boolean pendingReload, String unknownReason) {}
+
+    private record FlowOutcome(boolean hasHistoricalOnly, boolean hasOtherUnknownIngredient) {}
+
+    private TagResolutionOutcome resolveTagMembersWithNote(
             String normTag, Set<String> derivedUnknownPrereqs, List<VerifiedRouteClaim> claims) {
         if (knowledgePort == null) {
-            return Set.of();
+            return new TagResolutionOutcome(Set.of(), false, false, "");
         }
         ModpackKnowledgePort.TagMembershipResolution res = knowledgePort.resolveCompleteTagMembership(normTag);
         if (res == null || !res.resolved()) {
-            derivedUnknownPrereqs.add("标签 #" + normTag + " 成员列表未完整解析，需进游戏核对可用替代材料。");
+            String reason = (res == null || res.unknownReason().isEmpty()) ? "unresolved_tag" : res.unknownReason();
+            boolean pending = reason.startsWith("index_rebuilding_pending_gen_");
+            derivedUnknownPrereqs.add("标签 #" + normTag + " 成员列表未完整解析（" + reason + "），需进游戏核对可用替代材料。");
             claims.add(new VerifiedRouteClaim(
                     "Tag #" + normTag + " unresolved",
                     "tag_membership",
                     ClaimVerificationStatus.UNKNOWN_PREREQUISITE,
                     "",
-                    res == null ? "unresolved_tag" : res.unknownReason()));
-            return Set.of();
+                    reason));
+            return new TagResolutionOutcome(Set.of(), true, pending, reason);
         }
         if (!res.complete()) {
-            derivedUnknownPrereqs.add("标签 #" + normTag + " 成员列表已截断（不完整），可能存在其他可用材料。");
+            String reason = res.unknownReason().isEmpty()
+                    ? "tag_membership_incomplete:" + normTag
+                    : res.unknownReason();
+            boolean pending = reason.startsWith("index_rebuilding_pending_gen_");
+            String msg = pending
+                    ? "标签 #" + normTag + " 成员列表在索引重建期间暂不完整（" + reason + "），需待索引就绪后核实。"
+                    : "标签 #" + normTag + " 成员列表不完整（" + reason + "），可能存在其他可用材料。";
+            derivedUnknownPrereqs.add(msg);
+            claims.add(new VerifiedRouteClaim(
+                    "Tag #" + normTag + " incomplete",
+                    "tag_membership",
+                    ClaimVerificationStatus.UNKNOWN_PREREQUISITE,
+                    "",
+                    reason));
+            return new TagResolutionOutcome(res.memberItemIds(), true, pending, reason);
         }
-        return res.memberItemIds();
+        return new TagResolutionOutcome(res.memberItemIds(), false, false, "");
     }
 
-    private boolean evaluateRecipesWithDinicMaxFlow(
+    private static void downgradeConfirmedRecipeClaims(
+            List<VerifiedRouteClaim> claims, int startIndex, String reason) {
+        for (int i = startIndex; i < claims.size(); i++) {
+            VerifiedRouteClaim existing = claims.get(i);
+            boolean isConfirmedRecipe = "recipe".equals(existing.claimKind())
+                    && existing.status() == ClaimVerificationStatus.CONFIRMED_LOCAL_FACT;
+            boolean isOverrideContradiction = ("recipe_override".equals(existing.claimKind())
+                    || "local_runtime_override".equals(existing.claimKind()))
+                    && existing.status() == ClaimVerificationStatus.CONTRADICTED_CLAIM;
+            if (isConfirmedRecipe || isOverrideContradiction) {
+                String note = existing.correctionOrNote().isEmpty()
+                        ? reason
+                        : reason + "; " + existing.correctionOrNote();
+                claims.set(i, new VerifiedRouteClaim(
+                        existing.claimText(),
+                        existing.claimKind(),
+                        ClaimVerificationStatus.UNKNOWN_PREREQUISITE,
+                        existing.evidenceRef(),
+                        note));
+            }
+        }
+    }
+
+    private FlowOutcome evaluateRecipesWithDinicMaxFlow(
             List<RecipeRecord> recipes,
             Map<String, Set<String>> resolvedTagMembers,
             InventoryLookup inventory,
+            boolean recipesCurrent,
+            String nonCurrentReason,
             List<String> confirmedAvailOut,
             List<String> confirmedMissingOut,
             Set<String> derivedUnknownPrereqs,
@@ -1049,6 +1285,10 @@ public final class ClaimVerificationEngine {
         List<ConsumableSlot> slots = new ArrayList<>();
         Set<String> candidateItemIds = new LinkedHashSet<>();
         boolean hasHistoricalOnly = false;
+        boolean hasOtherUnknownIngredient = false;
+        ClaimVerificationStatus ingredientClaimStatus = recipesCurrent
+                ? ClaimVerificationStatus.CONFIRMED_LOCAL_FACT
+                : ClaimVerificationStatus.UNKNOWN_PREREQUISITE;
 
         for (RecipeRecord recipe : recipes) {
             for (RecipeIngredientSpec ing : recipe.inputs()) {
@@ -1056,6 +1296,7 @@ public final class ClaimVerificationEngine {
                     continue;
                 }
                 if (ing.customOrUnsupported()) {
+                    hasOtherUnknownIngredient = true;
                     derivedUnknownPrereqs.add("配方「" + recipe.recipeId() + "」含自定义未解析原料（"
                             + (ing.unsupportedReason().isEmpty() ? ing.rawSummary() : ing.unsupportedReason()) + "）。");
                     claims.add(new VerifiedRouteClaim(
@@ -1067,6 +1308,7 @@ public final class ClaimVerificationEngine {
                     continue;
                 }
                 if (ing.isFluidOrChemical()) {
+                    hasOtherUnknownIngredient = true;
                     String label = ing.rawSummary().isEmpty()
                             ? (ing.exactAmount() + " " + ing.unit())
                             : ing.rawSummary();
@@ -1113,9 +1355,9 @@ public final class ClaimVerificationEngine {
                         claims.add(new VerifiedRouteClaim(
                                 "Tool/catalyst available: " + foundTool,
                                 "inventory_ingredients",
-                                ClaimVerificationStatus.CONFIRMED_LOCAL_FACT,
+                                ingredientClaimStatus,
                                 recipe.recipeId(),
-                                ""));
+                                recipesCurrent ? "" : nonCurrentReason));
                     } else {
                         addUnique(confirmedMissingOut, slotLabel + "（需要工具/催化剂 x1）");
                         if (historicalTool) {
@@ -1127,6 +1369,7 @@ public final class ClaimVerificationEngine {
                 }
 
                 if (eligible.isEmpty()) {
+                    hasOtherUnknownIngredient = true;
                     derivedUnknownPrereqs.add("配方「" + recipe.recipeId() + "」原料「" + slotLabel + "」未解析出具体可用物品。");
                     continue;
                 }
@@ -1137,7 +1380,7 @@ public final class ClaimVerificationEngine {
         }
 
         if (slots.isEmpty()) {
-            return hasHistoricalOnly;
+            return new FlowOutcome(hasHistoricalOnly, hasOtherUnknownIngredient);
         }
 
         // Build Dinic max-flow network: source -> available items -> consumable slots -> sink
@@ -1191,13 +1434,16 @@ public final class ClaimVerificationEngine {
         }
 
         if (matchedFlow >= totalDemand) {
+            String availSummary = String.join(", ", confirmedAvailOut);
             claims.add(new VerifiedRouteClaim(
-                    "All " + totalDemand + " consumable ingredient unit(s) verified available without double-counting",
+                    recipesCurrent
+                            ? "All " + totalDemand + " consumable ingredient unit(s) verified available without double-counting"
+                            : "All " + totalDemand + " consumable ingredient unit(s) matched against non-current recipe snapshot",
                     "inventory_ingredients",
-                    ClaimVerificationStatus.CONFIRMED_LOCAL_FACT,
+                    ingredientClaimStatus,
                     recipes.get(0).recipeId(),
-                    String.join(", ", confirmedAvailOut)));
-            return hasHistoricalOnly;
+                    recipesCurrent ? availSummary : combineReasons(nonCurrentReason, availSummary)));
+            return new FlowOutcome(hasHistoricalOnly, hasOtherUnknownIngredient);
         }
 
         // Check per-slot shortfall & detect overlapping contention (where individual slots appeared covered alone)
@@ -1233,14 +1479,16 @@ public final class ClaimVerificationEngine {
         if (overlapContentionDetected) {
             notes.add("overlapping_ingredient_contention");
         }
+        String shortfallTag = overlapContentionDetected ? "overlapping_ingredient_contention" : "material_shortfall";
         claims.add(new VerifiedRouteClaim(
-                "Verified ingredient shortfall: " + String.join("；", confirmedMissingOut),
+                (recipesCurrent ? "Verified ingredient shortfall: " : "Tentative ingredient shortfall (recipe not current): ")
+                        + String.join("；", confirmedMissingOut),
                 "inventory_ingredients",
-                ClaimVerificationStatus.CONFIRMED_LOCAL_FACT,
+                ingredientClaimStatus,
                 recipes.get(0).recipeId(),
-                overlapContentionDetected ? "overlapping_ingredient_contention" : "material_shortfall"));
+                recipesCurrent ? shortfallTag : combineReasons(nonCurrentReason, shortfallTag)));
 
-        return hasHistoricalOnly;
+        return new FlowOutcome(hasHistoricalOnly, hasOtherUnknownIngredient);
     }
 
     // -------------------------------------------------------------------------
@@ -1840,13 +2088,19 @@ public final class ClaimVerificationEngine {
     // Helpers
     // -------------------------------------------------------------------------
 
-    private Optional<ItemIdentity> findLocalItem(
+    private record LocalItemLookup(Optional<ItemIdentity> item, DataFreshness freshness) {}
+
+    private record LocalRecipeLookup(List<RecipeRecord> recipes, DataFreshness freshness) {}
+
+    private LocalItemLookup findLocalItem(
             String targetId,
             boolean indexReady,
             KnowledgeEvidenceBundle knowledgeBundle,
             PlanningTurnBundle authoritative) {
+        long pubBefore = knowledgePort == null ? 0L : knowledgePort.publishedGeneration();
         if (indexReady && knowledgePort != null) {
             ModpackKnowledgePort.ItemLookupResult res = knowledgePort.inspectItem(targetId, 8);
+            DataFreshness freshness = effectivePortFreshness(res == null ? null : res.freshness(), pubBefore);
             if (res != null) {
                 boolean hasColon = targetId.contains(":");
                 for (ItemIdentity item : res.items()) {
@@ -1854,26 +2108,29 @@ public final class ClaimVerificationEngine {
                         continue;
                     }
                     if (item.itemId().equalsIgnoreCase(targetId)) {
-                        return Optional.of(item);
+                        return new LocalItemLookup(Optional.of(item), freshness);
                     }
                     if (!hasColon && (item.path().equalsIgnoreCase(targetId)
                             || item.displayName().equalsIgnoreCase(targetId))) {
-                        return Optional.of(item);
+                        return new LocalItemLookup(Optional.of(item), freshness);
                     }
                 }
             }
-            return Optional.empty();
+            return new LocalItemLookup(Optional.empty(), freshness);
         }
         if (knowledgeBundle != null) {
+            DataFreshness bundleFreshness = effectivePortFreshness(knowledgeBundle.dataFreshness(), pubBefore);
             for (ItemIdentity item : knowledgeBundle.matchedItems()) {
                 if (item.registered() && item.itemId().equalsIgnoreCase(targetId)) {
-                    return Optional.of(item);
+                    return new LocalItemLookup(Optional.of(item), bundleFreshness);
                 }
             }
             for (RecipeRecord r : knowledgeBundle.recipes()) {
                 for (RecipeOutputSpec out : r.outputs()) {
                     if (out.isItemOutput() && out.itemId().equalsIgnoreCase(targetId)) {
-                        return Optional.of(new ItemIdentity(out.itemId(), "", "", out.displayName(), "", List.of(), true));
+                        return new LocalItemLookup(
+                                Optional.of(new ItemIdentity(out.itemId(), "", "", out.displayName(), "", List.of(), true)),
+                                bundleFreshness);
                     }
                 }
             }
@@ -1881,17 +2138,23 @@ public final class ClaimVerificationEngine {
         if (authoritative != null) {
             for (InventoryAccountingRow row : authoritative.inventoryAccounting()) {
                 if (row.itemId().equalsIgnoreCase(targetId)) {
-                    return Optional.of(new ItemIdentity(row.itemId(), "", "", row.itemId(), "", List.of(), true));
+                    return new LocalItemLookup(
+                            Optional.of(new ItemIdentity(row.itemId(), "", "", row.itemId(), "", List.of(), true)),
+                            DataFreshness.verifiedCurrent(0L, "inventory_accounting"));
                 }
             }
         }
-        return Optional.empty();
+        return new LocalItemLookup(
+                Optional.empty(),
+                effectivePortFreshness(DataFreshness.unknown("item_lookup", "recipe_index_not_ready"), pubBefore));
     }
 
-    private List<RecipeRecord> findLocalRecipesForTarget(
+    private LocalRecipeLookup findLocalRecipesForTarget(
             String resolvedItemId, boolean indexReady, KnowledgeEvidenceBundle knowledgeBundle) {
+        long pubBefore = knowledgePort == null ? 0L : knowledgePort.publishedGeneration();
         if (indexReady && knowledgePort != null) {
             ModpackKnowledgePort.RecipeQueryResult res = knowledgePort.findRecipes(resolvedItemId, true, 8);
+            DataFreshness freshness = effectivePortFreshness(res == null ? null : res.freshness(), pubBefore);
             if (res != null && !res.recipes().isEmpty()) {
                 List<RecipeRecord> exact = new ArrayList<>();
                 for (RecipeRecord r : res.recipes()) {
@@ -1901,20 +2164,129 @@ public final class ClaimVerificationEngine {
                         exact.add(r);
                     }
                 }
-                return exact.isEmpty() ? List.of() : List.copyOf(exact);
+                return new LocalRecipeLookup(exact.isEmpty() ? List.of() : List.copyOf(exact), freshness);
             }
-            return List.of();
+            return new LocalRecipeLookup(List.of(), freshness);
         }
         if (knowledgeBundle != null) {
+            DataFreshness freshness = effectivePortFreshness(knowledgeBundle.dataFreshness(), pubBefore);
             List<RecipeRecord> out = new ArrayList<>();
             for (RecipeRecord r : knowledgeBundle.recipes()) {
                 if (r.outputs().stream().anyMatch(o -> o.isItemOutput() && o.itemId().equalsIgnoreCase(resolvedItemId))) {
                     out.add(r);
                 }
             }
-            return List.copyOf(out);
+            return new LocalRecipeLookup(List.copyOf(out), freshness);
         }
-        return List.of();
+        return new LocalRecipeLookup(
+                List.of(),
+                effectivePortFreshness(DataFreshness.unknown("recipe_query", "recipe_index_not_ready"), pubBefore));
+    }
+
+    private DataFreshness effectivePortFreshness(DataFreshness base, long publishedBefore) {
+        DataFreshness safeBase = base == null
+                ? DataFreshness.unknown("local_modpack_index", "freshness_unspecified")
+                : base;
+        if (knowledgePort == null) {
+            return safeBase;
+        }
+        long pub = knowledgePort.publishedGeneration();
+        long cur = knowledgePort.currentGeneration();
+        ModpackKnowledgePort.KnowledgeMetrics metrics = knowledgePort.getMetrics();
+        long req = knowledgePort.requestedGeneration();
+        if (metrics != null && !metrics.indexReady()) {
+            String reason = metrics.invalidationReason();
+            if (reason.isEmpty()) {
+                reason = (safeBase.status() == EvidenceStatus.UNKNOWN && !safeBase.unknownReason().isEmpty())
+                        ? safeBase.unknownReason()
+                        : "index_not_ready";
+            }
+            return DataFreshness.unknown("local_modpack_index", reason);
+        }
+        long effectivePub = Math.min(publishedBefore, pub);
+        if (req > effectivePub || req > cur) {
+            if (safeBase.status() == EvidenceStatus.UNKNOWN) {
+                return safeBase;
+            }
+            String pendingReason = "index_rebuilding_pending_gen_" + req;
+            if (safeBase.status() == EvidenceStatus.INCOMPLETE
+                    && safeBase.unknownReason().contains(pendingReason)) {
+                return safeBase;
+            }
+            String reason = safeBase.status() == EvidenceStatus.INCOMPLETE
+                    ? combineReasons(safeBase.unknownReason(), pendingReason)
+                    : pendingReason;
+            String source = safeBase.source().isEmpty() ? "local_modpack_index" : safeBase.source();
+            return DataFreshness.incomplete(safeBase.observedAtMs(), source, reason);
+        }
+        return safeBase;
+    }
+
+    private static DataFreshness combineFreshness(DataFreshness a, DataFreshness b) {
+        if (a == null) {
+            return b == null ? DataFreshness.unknown("local_modpack_index", "freshness_unspecified") : b;
+        }
+        if (b == null) {
+            return a;
+        }
+        int rankA = freshnessRank(a.status());
+        int rankB = freshnessRank(b.status());
+        if (rankB > rankA) {
+            return b;
+        }
+        if (rankA > rankB) {
+            return a;
+        }
+        if (a.status() == EvidenceStatus.VERIFIED_CURRENT || b.unknownReason().isEmpty()
+                || a.unknownReason().equals(b.unknownReason())) {
+            return a;
+        }
+        return new DataFreshness(
+                a.status(),
+                a.observedAtMs() != null ? a.observedAtMs() : b.observedAtMs(),
+                a.freshnessMs(),
+                a.source().isEmpty() ? b.source() : a.source(),
+                combineReasons(a.unknownReason(), b.unknownReason()));
+    }
+
+    private static EvidenceStatus worseFreshness(EvidenceStatus a, EvidenceStatus b) {
+        EvidenceStatus safeA = a == null ? EvidenceStatus.UNKNOWN : a;
+        EvidenceStatus safeB = b == null ? EvidenceStatus.UNKNOWN : b;
+        return freshnessRank(safeB) > freshnessRank(safeA) ? safeB : safeA;
+    }
+
+    private static int freshnessRank(EvidenceStatus status) {
+        if (status == null) {
+            return 3;
+        }
+        return switch (status) {
+            case VERIFIED_CURRENT -> 0;
+            case HISTORICAL_OBSERVATION -> 1;
+            case INCOMPLETE -> 2;
+            case UNKNOWN -> 3;
+        };
+    }
+
+    private static String freshnessReason(DataFreshness freshness) {
+        if (freshness == null) {
+            return "freshness_unspecified";
+        }
+        if (!freshness.unknownReason().isEmpty()) {
+            return freshness.unknownReason();
+        }
+        return "recipe_index_" + freshness.status().name().toLowerCase(Locale.ROOT);
+    }
+
+    private static String combineReasons(String first, String second) {
+        String a = first == null ? "" : first.trim();
+        String b = second == null ? "" : second.trim();
+        if (a.isEmpty()) {
+            return b;
+        }
+        if (b.isEmpty() || a.equals(b) || a.contains(b)) {
+            return a;
+        }
+        return a + "," + b;
     }
 
     private static RecipeRecord selectLocalRecipe(List<RecipeRecord> localRecipes, Set<String> claimedRecipeIds) {
@@ -2037,9 +2409,13 @@ public final class ClaimVerificationEngine {
             Set<String> unknownPrereqs,
             boolean hasExternalGrounding,
             boolean hasHistoricalOnly,
-            boolean hasUnverifiedConditions) {
+            boolean hasUnverifiedConditions,
+            boolean hasNonFreshnessUnknown) {
 
-        boolean hasRecipe = craft.anyLocalCraftVerified();
+        EvidenceStatus recipeFreshness = craft.recipeFreshnessStatus() == null
+                ? EvidenceStatus.UNKNOWN
+                : craft.recipeFreshnessStatus();
+        boolean hasRecipe = craft.hasLoadedRecipe() && recipeFreshness != EvidenceStatus.UNKNOWN;
         EvidenceStatus materialsStatus;
         if (!confirmedMissing.isEmpty()) {
             materialsStatus = hasHistoricalOnly ? EvidenceStatus.HISTORICAL_OBSERVATION : EvidenceStatus.INCOMPLETE;
@@ -2047,13 +2423,34 @@ public final class ClaimVerificationEngine {
             materialsStatus = EvidenceStatus.HISTORICAL_OBSERVATION;
         } else if (hasRecipe) {
             materialsStatus = EvidenceStatus.VERIFIED_CURRENT;
+        } else if (recipeFreshness != EvidenceStatus.VERIFIED_CURRENT) {
+            materialsStatus = recipeFreshness;
         } else {
             materialsStatus = unknownPrereqs.isEmpty() && !hasExternalGrounding
                     ? EvidenceStatus.VERIFIED_CURRENT
                     : EvidenceStatus.UNKNOWN;
         }
+        if (craft.hasIncompleteTagMembership()) {
+            materialsStatus = worseFreshness(materialsStatus, EvidenceStatus.INCOMPLETE);
+        }
+        if (recipeFreshness != EvidenceStatus.VERIFIED_CURRENT) {
+            materialsStatus = worseFreshness(materialsStatus, recipeFreshness);
+        }
 
         if (craft.requiresMachineOrRitual()) {
+            if (recipeFreshness == EvidenceStatus.UNKNOWN) {
+                return new RouteFeasibilityState(
+                        false,
+                        craft.worstSupportLevel(),
+                        materialsStatus,
+                        EvidenceStatus.UNKNOWN,
+                        EvidenceStatus.UNKNOWN,
+                        EvidenceStatus.UNKNOWN,
+                        EvidenceStatus.UNKNOWN,
+                        true,
+                        true,
+                        false);
+            }
             return RouteFeasibilityState.machinePartial(
                     hasRecipe,
                     craft.worstSupportLevel(),
@@ -2066,16 +2463,27 @@ public final class ClaimVerificationEngine {
         }
 
         if (hasUnverifiedConditions || !confirmedMissing.isEmpty()) {
-            EvidenceStatus ready = !confirmedMissing.isEmpty()
-                    ? (hasHistoricalOnly ? EvidenceStatus.HISTORICAL_OBSERVATION : EvidenceStatus.INCOMPLETE)
-                    : EvidenceStatus.UNKNOWN;
+            EvidenceStatus ready;
+            if (recipeFreshness == EvidenceStatus.UNKNOWN) {
+                ready = EvidenceStatus.UNKNOWN;
+            } else if (!confirmedMissing.isEmpty()) {
+                EvidenceStatus baseReady = hasHistoricalOnly
+                        ? EvidenceStatus.HISTORICAL_OBSERVATION
+                        : EvidenceStatus.INCOMPLETE;
+                ready = worseFreshness(baseReady, recipeFreshness);
+            } else if (recipeFreshness != EvidenceStatus.VERIFIED_CURRENT && !hasNonFreshnessUnknown) {
+                ready = recipeFreshness;
+            } else {
+                ready = EvidenceStatus.UNKNOWN;
+            }
+            EvidenceStatus stationStatus = hasRecipe ? recipeFreshness : EvidenceStatus.UNKNOWN;
             return new RouteFeasibilityState(
                     hasRecipe,
                     hasRecipe ? craft.worstSupportLevel() : RecipeSupportLevel.SUPPORTED,
                     materialsStatus,
-                    hasRecipe ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.UNKNOWN,
-                    hasRecipe ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.UNKNOWN,
-                    hasRecipe ? EvidenceStatus.VERIFIED_CURRENT : EvidenceStatus.UNKNOWN,
+                    stationStatus,
+                    stationStatus,
+                    stationStatus,
                     ready,
                     false,
                     false,
@@ -2142,17 +2550,17 @@ public final class ClaimVerificationEngine {
         return map;
     }
 
-    private static boolean isRecipeIdInActiveEvidence(String recipeId, PlanningTurnBundle authoritative) {
+    private static PlanningEvidenceItem findRecipeEvidenceItem(String recipeId, PlanningTurnBundle authoritative) {
         if (authoritative == null) {
-            return false;
+            return null;
         }
         for (PlanningEvidenceItem ev : authoritative.activeEvidence()) {
             if (ev != null && !ev.untrusted()
                     && String.valueOf(ev.data()).toLowerCase(Locale.ROOT).contains(recipeId)) {
-                return true;
+                return ev;
             }
         }
-        return false;
+        return null;
     }
 
     private static ClaimVerificationStatus mapEvidenceStatus(EvidenceStatus status) {

@@ -39,6 +39,7 @@ final class PlanningMemoryCodec {
     private static final String FIELD_SCHEMA_VERSION = "schema_version";
     private static final String FIELD_SAVE_ID = "save_id";
     private static final String FIELD_PLAYER_UUID = "player_uuid";
+    private static final String FIELD_COMPANION_ID = "companion_id";
     private static final String FIELD_UPDATED_AT_MS = "updated_at_ms";
     private static final String FIELD_PREFERENCES = "preferences";
     private static final String FIELD_PERSISTED_GOALS = "persisted_goals";
@@ -59,7 +60,22 @@ final class PlanningMemoryCodec {
         }
 
         static DurableScopeData empty() {
-            return new DurableScopeData(PlayerPreferenceProfile.empty("aria"), List.of(), null, 0L);
+            return empty(PlanningCompanionId.ARIA.id());
+        }
+
+        static DurableScopeData empty(String companionId) {
+            String normalized = PlanningCompanionId.fromId(companionId).id();
+            return new DurableScopeData(PlayerPreferenceProfile.empty(normalized), List.of(), null, 0L);
+        }
+    }
+
+    record DeserializeResult(DurableScopeData data, String legacyOwnerMismatch) {
+        DeserializeResult {
+            legacyOwnerMismatch = legacyOwnerMismatch == null ? "" : legacyOwnerMismatch.trim();
+        }
+
+        boolean hasLegacyOwnerMismatch() {
+            return !legacyOwnerMismatch.isEmpty();
         }
     }
 
@@ -73,13 +89,15 @@ final class PlanningMemoryCodec {
         }
     }
 
-    static String serialize(String saveId, String playerUuid, DurableScopeData data) {
+    static String serialize(String saveId, String playerUuid, String companionId, DurableScopeData data) {
+        String normalizedCompanion = PlanningCompanionId.fromId(companionId).id();
         JsonObject root = new JsonObject();
         root.addProperty(FIELD_SCHEMA_VERSION, SCHEMA_VERSION);
         root.addProperty(FIELD_SAVE_ID, saveId);
         root.addProperty(FIELD_PLAYER_UUID, playerUuid);
+        root.addProperty(FIELD_COMPANION_ID, normalizedCompanion);
         root.addProperty(FIELD_UPDATED_AT_MS, data.updatedAtMs());
-        root.add(FIELD_PREFERENCES, serializePreferences(data.preferences()));
+        root.add(FIELD_PREFERENCES, serializePreferences(data.preferences(), normalizedCompanion));
         root.add(FIELD_PERSISTED_GOALS, serializeGoals(data.persistedGoals()));
         if (data.homeOrNull() != null) {
             root.add(FIELD_HOME, serializeHome(data.homeOrNull()));
@@ -89,8 +107,12 @@ final class PlanningMemoryCodec {
         return PRETTY_GSON.toJson(root) + "\n";
     }
 
-    static DurableScopeData deserialize(
-            String rawJson, String expectedSaveId, String expectedPlayerUuid) throws CorruptMemoryException {
+    static DeserializeResult deserialize(
+            String rawJson,
+            String expectedSaveId,
+            String expectedPlayerUuid,
+            String expectedCompanionId) throws CorruptMemoryException {
+        String normalizedExpectedCompanion = PlanningCompanionId.fromId(expectedCompanionId).id();
         if (rawJson == null || rawJson.isBlank()) {
             throw new CorruptMemoryException("memory_file_empty_or_truncated");
         }
@@ -123,16 +145,56 @@ final class PlanningMemoryCodec {
             }
         }
 
+        boolean hasTopLevelCompanion =
+                root.has(FIELD_COMPANION_ID) && !root.get(FIELD_COMPANION_ID).isJsonNull();
+        if (hasTopLevelCompanion) {
+            // Compare raw normalized string directly so unknown/tampered IDs do not fold to "aria".
+            String fileCompanionId = requireString(root, FIELD_COMPANION_ID).trim().toLowerCase(Locale.ROOT);
+            if (!fileCompanionId.equals(normalizedExpectedCompanion)) {
+                throw new CorruptMemoryException("companion_id_mismatch");
+            }
+        }
+
         long updatedAtMs = optionalExactLong(root, FIELD_UPDATED_AT_MS, 0L);
-        PlayerPreferenceProfile preferences = deserializePreferences(root.get(FIELD_PREFERENCES));
+        JsonElement prefsEl = root.get(FIELD_PREFERENCES);
+        String defaultPrefCompanion = hasTopLevelCompanion
+                ? normalizedExpectedCompanion
+                : PlanningCompanionId.ARIA.id();
+        PlayerPreferenceProfile preferences = deserializePreferences(prefsEl, defaultPrefCompanion);
         List<PersistedGoalRecord> goals = deserializeGoals(root.get(FIELD_PERSISTED_GOALS));
         PlanningMemoryPort.HomeCoordinate home = deserializeHome(root.get(FIELD_HOME));
 
-        return new DurableScopeData(preferences, goals, home, Math.max(0L, updatedAtMs));
+        if (!hasTopLevelCompanion) {
+            String rawLegacyOwner = extractRawLegacyPreferenceCompanion(prefsEl);
+            if (!rawLegacyOwner.equals(normalizedExpectedCompanion)) {
+                PlanningMemoryPort.HomeCoordinate preservedHome =
+                        PlanningCompanionId.ARIA.id().equals(normalizedExpectedCompanion) ? home : null;
+                DurableScopeData isolated = new DurableScopeData(
+                        PlayerPreferenceProfile.empty(normalizedExpectedCompanion),
+                        List.of(),
+                        preservedHome,
+                        0L);
+                return new DeserializeResult(isolated, rawLegacyOwner);
+            }
+        }
+
+        return new DeserializeResult(
+                new DurableScopeData(preferences, goals, home, Math.max(0L, updatedAtMs)), "");
     }
 
-    private static JsonObject serializePreferences(PlayerPreferenceProfile prefs) {
-        PlayerPreferenceProfile safe = prefs == null ? PlayerPreferenceProfile.empty("aria") : prefs;
+    private static String extractRawLegacyPreferenceCompanion(JsonElement prefsEl)
+            throws CorruptMemoryException {
+        if (prefsEl == null || prefsEl.isJsonNull()) {
+            return PlanningCompanionId.ARIA.id();
+        }
+        String raw = optionalString(prefsEl.getAsJsonObject(), FIELD_COMPANION_ID, "")
+                .trim()
+                .toLowerCase(Locale.ROOT);
+        return raw.isEmpty() ? PlanningCompanionId.ARIA.id() : raw;
+    }
+
+    private static JsonObject serializePreferences(PlayerPreferenceProfile prefs, String defaultCompanionId) {
+        PlayerPreferenceProfile safe = prefs == null ? PlayerPreferenceProfile.empty(defaultCompanionId) : prefs;
         JsonObject obj = new JsonObject();
         obj.addProperty("companion_id", safe.companionId());
         if (safe.timeLimitMinutes() != null) {
@@ -166,16 +228,20 @@ final class PlanningMemoryCodec {
         return obj;
     }
 
-    private static PlayerPreferenceProfile deserializePreferences(JsonElement el) throws CorruptMemoryException {
+    private static PlayerPreferenceProfile deserializePreferences(
+            JsonElement el, String defaultCompanionId) throws CorruptMemoryException {
+        String fallbackCompanion = PlanningCompanionId.fromId(defaultCompanionId).id();
         if (el == null || el.isJsonNull()) {
-            return PlayerPreferenceProfile.empty("aria");
+            return PlayerPreferenceProfile.empty(fallbackCompanion);
         }
         if (!el.isJsonObject()) {
             throw new CorruptMemoryException("preferences_must_be_object");
         }
         JsonObject obj = el.getAsJsonObject();
-        String companionRaw = optionalString(obj, "companion_id", "aria");
-        String companionId = PlanningCompanionId.fromId(companionRaw).id();
+        String companionRaw = optionalString(obj, FIELD_COMPANION_ID, fallbackCompanion);
+        String companionId = companionRaw.isBlank()
+                ? fallbackCompanion
+                : PlanningCompanionId.fromId(companionRaw).id();
 
         Integer timeLimitMinutes = null;
         if (obj.has("time_limit_minutes") && !obj.get("time_limit_minutes").isJsonNull()) {

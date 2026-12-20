@@ -6,6 +6,8 @@ import com.aria.companion.inventory.SaveScopedExplorationService;
 import com.aria.companion.inventory.SaveScopedInventoryService;
 import com.aria.companion.protocol.AiRouteProposal;
 import com.aria.companion.protocol.ClaimVerificationStatus;
+import com.aria.companion.protocol.CompletenessInfo;
+import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExplorationObservation;
 import com.aria.companion.protocol.ExternalDocumentEvidence;
@@ -13,9 +15,13 @@ import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.IngredientAlternative;
 import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.InventoryAccountingRow;
+import com.aria.companion.protocol.InventoryEvidenceSnapshot;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.ItemStackData;
+import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandCaptureResult;
+import com.aria.companion.protocol.ModOwnershipResolution;
+import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.PendingMemoryMutation;
 import com.aria.companion.protocol.PlannedRouteCandidate;
 import com.aria.companion.protocol.PlanningEvidenceItem;
@@ -41,6 +47,7 @@ import com.aria.companion.tools.LocalModpackKnowledgeService;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -974,6 +981,299 @@ class RouteProposalAdmissionValidatorTest {
         assertTrue(prefBatch.admittedRoutes().isEmpty());
         assertEquals("violates_explicit_player_preference:anti_factory",
                 prefBatch.perProposalResults().get(0).rejectionReason());
+    }
+
+    @Test
+    void downgradesRecipeFeasibilityDuringPendingReloadAndRestoresAfterGen2Publish() {
+        LocalModpackKnowledgeService knowledge = buildKnowledgeService();
+        RouteProposalAdmissionValidator validator = new RouteProposalAdmissionValidator(
+                knowledge, new SaveScopedInventoryService(), new SaveScopedExplorationService(),
+                new DefaultInformationVisibilityPolicy());
+        PlanningTurnBundle bundle = sunWandBundle();
+        AiRouteProposal proposal = sunWandProposal();
+
+        // Positive control: gen 1 VERIFIED_CURRENT.
+        RouteAdmissionValidatorPort.AdmissionBatch gen1 = validator.validateAndAdmit(
+                List.of(proposal), bundle, null, null, List.of());
+        assertEquals(1, gen1.admittedRoutes().size());
+        assertEquals(RouteAdmissionResult.Decision.ADMITTED_CONFIRMED, gen1.perProposalResults().get(0).decision());
+        assertTrue(gen1.admittedRoutes().get(0).feasibleNow());
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT,
+                gen1.admittedRoutes().get(0).feasibility().readyToRunNowStatus());
+
+        // Pending reload (gen 2) -> findRecipes returns INCOMPLETE (index_rebuilding_pending_gen_2).
+        knowledge.markReloadPending(2L);
+        assertEquals(EvidenceStatus.INCOMPLETE,
+                knowledge.findRecipes("starlight_arcana:sun_wand", true, 4).freshness().status());
+
+        RouteAdmissionValidatorPort.AdmissionBatch pending = validator.validateAndAdmit(
+                List.of(proposal), bundle, null, null, List.of());
+        assertRecipeDowngradedFromCurrent(pending, "index_rebuilding_pending_gen_2", false);
+
+        // Positive control: after gen 2 publishes, recipe is certified VERIFIED_CURRENT again.
+        RecipeRecord sunWandGen2 = new RecipeRecord(
+                "pack_override:sun_wand",
+                "minecraft:crafting_shaped",
+                "pack_override",
+                "Crafting",
+                RecipeSupportLevel.SUPPORTED,
+                List.of(
+                        RecipeIngredientSpec.item(0, "minecraft:emerald", "Emerald", 2),
+                        RecipeIngredientSpec.item(1, "minecraft:blaze_rod", "Blaze Rod", 1)),
+                List.of(RecipeOutputSpec.of("starlight_arcana:sun_wand", "Sun Wand", 1)),
+                true,
+                true,
+                List.of(),
+                "datapack_override");
+        knowledge.updateFromCapture(new RuntimeKnowledgeCapture(
+                2L,
+                20_000L,
+                List.of(
+                        new ItemIdentity("minecraft:emerald", "minecraft", "emerald", "Emerald", "", List.of(), true),
+                        new ItemIdentity("minecraft:blaze_rod", "minecraft", "blaze_rod", "Blaze Rod", "", List.of(), true),
+                        new ItemIdentity("starlight_arcana:sun_wand", "starlight_arcana", "sun_wand", "Sun Wand", "", List.of(), true)),
+                Map.of(),
+                List.of(sunWandGen2),
+                List.of(),
+                true,
+                List.of(),
+                List.of(
+                        InstalledModMetadata.minimal("minecraft", "Minecraft", "1.21.1", "1.21.1", "neoforge", true),
+                        InstalledModMetadata.minimal("starlight_arcana", "Starlight Arcana", "2.1.0", "1.21.1", "neoforge", true))));
+
+        RouteAdmissionValidatorPort.AdmissionBatch gen2 = validator.validateAndAdmit(
+                List.of(proposal), bundle, null, null, List.of());
+        assertEquals(1, gen2.admittedRoutes().size());
+        assertEquals(RouteAdmissionResult.Decision.ADMITTED_CONFIRMED, gen2.perProposalResults().get(0).decision());
+        assertTrue(gen2.admittedRoutes().get(0).feasibleNow());
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT,
+                gen2.admittedRoutes().get(0).feasibility().readyToRunNowStatus());
+    }
+
+    @Test
+    void downgradesRecipeFeasibilityWhenFindRecipesReturnsUnknownFreshness() {
+        LocalModpackKnowledgeService base = buildKnowledgeService();
+        ModpackKnowledgePort unknownFreshnessPort = new ForwardingKnowledgePort(base) {
+            @Override
+            public RecipeQueryResult findRecipes(String q, boolean inc, int max) {
+                RecipeQueryResult raw = super.findRecipes(q, inc, max);
+                return new RecipeQueryResult(
+                        DataFreshness.unknown("stub_index", "recipe_index_stale_unknown"),
+                        raw.completeness(),
+                        raw.recipes(),
+                        raw.unsupportedMechanics());
+            }
+        };
+        RouteProposalAdmissionValidator validator = new RouteProposalAdmissionValidator(
+                unknownFreshnessPort, new SaveScopedInventoryService(), new SaveScopedExplorationService(),
+                new DefaultInformationVisibilityPolicy());
+
+        RouteAdmissionValidatorPort.AdmissionBatch batch = validator.validateAndAdmit(
+                List.of(sunWandProposal()), sunWandBundle(), null, null, List.of());
+        assertRecipeDowngradedFromCurrent(batch, "recipe_index_stale_unknown", true);
+    }
+
+    @Test
+    void downgradesRecipeFeasibilityWhenRequestedGenerationExceedsPublishedDespiteCurrentResult() {
+        LocalModpackKnowledgeService base = buildKnowledgeService();
+        ModpackKnowledgePort laggingPort = new ForwardingKnowledgePort(base) {
+            @Override
+            public long requestedGeneration() {
+                return 2L;
+            }
+
+            @Override
+            public long publishedGeneration() {
+                return 1L;
+            }
+        };
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT,
+                laggingPort.findRecipes("starlight_arcana:sun_wand", true, 4).freshness().status());
+
+        RouteProposalAdmissionValidator validator = new RouteProposalAdmissionValidator(
+                laggingPort, new SaveScopedInventoryService(), new SaveScopedExplorationService(),
+                new DefaultInformationVisibilityPolicy());
+
+        RouteAdmissionValidatorPort.AdmissionBatch batch = validator.validateAndAdmit(
+                List.of(sunWandProposal()), sunWandBundle(), null, null, List.of());
+        assertRecipeDowngradedFromCurrent(batch, "pending", false);
+    }
+
+    @Test
+    void downgradesKnowledgeBundleFallbackWhenNonCurrentOrPortInvalidated() {
+        LocalModpackKnowledgeService knowledge = buildKnowledgeService();
+        RecipeRecord sunWandRecipe = knowledge.findRecipes("starlight_arcana:sun_wand", true, 1).recipes().get(0);
+        RouteProposalAdmissionValidator noPortValidator = new RouteProposalAdmissionValidator();
+
+        KnowledgeEvidenceBundle incompleteBundle = recipeOnlyBundle(
+                DataFreshness.incomplete(10_000L, "bundle", "bundle_partial_capture"), sunWandRecipe);
+        assertRecipeDowngradedFromCurrent(
+                noPortValidator.validateAndAdmit(List.of(sunWandProposal()), sunWandBundle(), null, incompleteBundle, List.of()),
+                "bundle_partial_capture",
+                false);
+
+        KnowledgeEvidenceBundle unspecifiedBundle = recipeOnlyBundle(null, sunWandRecipe);
+        assertRecipeDowngradedFromCurrent(
+                noPortValidator.validateAndAdmit(List.of(sunWandProposal()), sunWandBundle(), null, unspecifiedBundle, List.of()),
+                "freshness_unspecified",
+                true);
+
+        // Invalidated live port must override a stale VERIFIED_CURRENT fallback bundle.
+        knowledge.invalidate("world_reload");
+        RouteProposalAdmissionValidator invalidatedValidator = new RouteProposalAdmissionValidator(
+                knowledge, new SaveScopedInventoryService(), new SaveScopedExplorationService(),
+                new DefaultInformationVisibilityPolicy());
+        KnowledgeEvidenceBundle staleCurrentBundle = recipeOnlyBundle(
+                DataFreshness.verifiedCurrent(10_000L, "stale_bundle"), sunWandRecipe);
+        assertRecipeDowngradedFromCurrent(
+                invalidatedValidator.validateAndAdmit(
+                        List.of(sunWandProposal()), sunWandBundle(), null, staleCurrentBundle, List.of()),
+                "world_reload",
+                true);
+    }
+
+    @Test
+    void keepsNonCraftExplorationProposalConfirmedDuringPendingRecipeReload() {
+        LocalModpackKnowledgeService knowledge = buildKnowledgeService();
+        knowledge.markReloadPending(2L);
+        RouteProposalAdmissionValidator validator = new RouteProposalAdmissionValidator(
+                knowledge, new SaveScopedInventoryService(), new SaveScopedExplorationService(),
+                new DefaultInformationVisibilityPolicy());
+
+        PlanningEvidenceItem homeEv = new PlanningEvidenceItem(
+                "ev-home", "home_coords", EvidenceStatus.VERIFIED_CURRENT,
+                10_000L, 0L, "player_note", "玩家标记的家坐标 (100, 64, -200)", false, "", Map.of());
+        PlanningTurnBundle bundle = baseBundle(
+                List.of(homeEv), List.of(), PlayerPreferenceProfile.empty("aria"), List.of());
+        AiRouteProposal nonCraft = new AiRouteProposal(
+                "return-home-during-reload",
+                "先回基地 (100, 64, -200) 整理战利品",
+                "exploration",
+                RouteOrigin.AI_LOCAL_GROUNDED,
+                "回你先前标记的家整理背包。",
+                "回到 (100, 64, -200) 放下多余战利品。",
+                List.of("ev-home"),
+                List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(),
+                "confirmed",
+                5);
+
+        RouteAdmissionValidatorPort.AdmissionBatch batch = validator.validateAndAdmit(
+                List.of(nonCraft), bundle, null, null, List.of());
+        assertEquals(1, batch.admittedRoutes().size());
+        assertEquals(RouteAdmissionResult.Decision.ADMITTED_CONFIRMED, batch.perProposalResults().get(0).decision());
+        PlannedRouteCandidate route = batch.admittedRoutes().get(0);
+        assertTrue(route.feasibleNow());
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, route.feasibility().readyToRunNowStatus());
+        assertEquals(EvidenceStatus.VERIFIED_CURRENT, route.feasibility().materialsStatus());
+    }
+
+    private static KnowledgeEvidenceBundle recipeOnlyBundle(DataFreshness freshness, RecipeRecord recipe) {
+        return new KnowledgeEvidenceBundle(
+                "CRAFTING_RECIPE", "starlight_arcana:sun_wand", freshness, CompletenessInfo.complete(1),
+                List.of(), List.of(recipe), List.of(), List.of(), List.of(), List.of(), List.of(),
+                false, List.of(), List.of(), List.of());
+    }
+
+    private static PlanningTurnBundle sunWandBundle() {
+        PlanningEvidenceItem evInv = new PlanningEvidenceItem(
+                "ev-inv-wand", "carried_inventory", EvidenceStatus.VERIFIED_CURRENT,
+                10_000L, 0L, "inventory_awareness", "背包持有绿宝石与烈焰棒", false, "", Map.of());
+        return baseBundle(
+                List.of(evInv),
+                List.of(
+                        new InventoryAccountingRow("minecraft:emerald", "plain", 2, null, null, false, List.of()),
+                        new InventoryAccountingRow("minecraft:blaze_rod", "plain", 1, null, null, false, List.of())),
+                PlayerPreferenceProfile.empty("aria"),
+                List.of());
+    }
+
+    private static AiRouteProposal sunWandProposal() {
+        return new AiRouteProposal(
+                "craft-sun-wand",
+                "合成太阳法杖",
+                "crafting",
+                RouteOrigin.AI_LOCAL_GROUNDED,
+                "按当前已加载配方合成太阳法杖。",
+                "打开工作台合成 starlight_arcana:sun_wand。",
+                List.of("ev-inv-wand"),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of("starlight_arcana:sun_wand"),
+                List.of("pack_override:sun_wand"),
+                List.of(),
+                "confirmed",
+                5);
+    }
+
+    private static void assertRecipeDowngradedFromCurrent(
+            RouteAdmissionValidatorPort.AdmissionBatch batch,
+            String expectedReasonFragment,
+            boolean requireUnknownReady) {
+        assertEquals(1, batch.perProposalResults().size());
+        RouteAdmissionResult res = batch.perProposalResults().get(0);
+        assertEquals(RouteAdmissionResult.Decision.ADMITTED_CONDITIONAL, res.decision(),
+                "Non-current recipe must be downgraded to ADMITTED_CONDITIONAL: " + res);
+        PlannedRouteCandidate route = res.admittedCandidateOrNull();
+        assertNotNull(route);
+        assertFalse(route.feasibleNow(), "Non-current recipe must not be feasibleNow");
+        EvidenceStatus ready = route.feasibility().readyToRunNowStatus();
+        if (requireUnknownReady) {
+            assertEquals(EvidenceStatus.UNKNOWN, ready);
+        } else {
+            assertTrue(ready == EvidenceStatus.INCOMPLETE || ready == EvidenceStatus.UNKNOWN,
+                    "Expected INCOMPLETE or UNKNOWN readyToRunNowStatus, got " + ready);
+        }
+        assertNotEquals(EvidenceStatus.VERIFIED_CURRENT, route.feasibility().materialsStatus());
+        assertNotEquals(EvidenceStatus.VERIFIED_CURRENT, route.feasibility().machineHeldStatus());
+        assertNotEquals(EvidenceStatus.VERIFIED_CURRENT, route.feasibility().machinePlacedStatus());
+        assertNotEquals(EvidenceStatus.VERIFIED_CURRENT, route.feasibility().powerAvailableStatus());
+        assertTrue(
+                res.verifiedClaims().stream()
+                        .filter(c -> "recipe".equals(c.claimKind()))
+                        .noneMatch(c -> c.status() == ClaimVerificationStatus.CONFIRMED_LOCAL_FACT),
+                "Non-current recipe must not be recorded as CONFIRMED_LOCAL_FACT: " + res.verifiedClaims());
+
+        StringBuilder diagnostics = new StringBuilder();
+        route.unknownPrerequisites().forEach(s -> diagnostics.append(s).append('\n'));
+        res.admissionNotes().forEach(s -> diagnostics.append(s).append('\n'));
+        batch.additionalUncertainties().forEach(s -> diagnostics.append(s).append('\n'));
+        for (VerifiedRouteClaim claim : res.verifiedClaims()) {
+            diagnostics.append(claim.claimText()).append(' ').append(claim.correctionOrNote()).append('\n');
+        }
+        assertTrue(diagnostics.toString().contains(expectedReasonFragment),
+                "Expected clear reason containing '" + expectedReasonFragment + "' in:\n" + diagnostics);
+    }
+
+    private static class ForwardingKnowledgePort implements ModpackKnowledgePort {
+        private final ModpackKnowledgePort delegate;
+
+        ForwardingKnowledgePort(ModpackKnowledgePort delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override public void updateFromCapture(RuntimeKnowledgeCapture c) { delegate.updateFromCapture(c); }
+        @Override public void markReloadPending(long nextGen) { delegate.markReloadPending(nextGen); }
+        @Override public void invalidate(String reason) { delegate.invalidate(reason); }
+        @Override public long currentGeneration() { return delegate.currentGeneration(); }
+        @Override public long requestedGeneration() { return delegate.requestedGeneration(); }
+        @Override public long publishedGeneration() { return delegate.publishedGeneration(); }
+        @Override public TagMembershipResolution resolveCompleteTagMembership(String t) { return delegate.resolveCompleteTagMembership(t); }
+        @Override public ItemLookupResult inspectItem(String q, int max) { return delegate.inspectItem(q, max); }
+        @Override public RecipeQueryResult findRecipes(String q, boolean inc, int max) { return delegate.findRecipes(q, inc, max); }
+        @Override public UsageQueryResult findItemUses(String q, boolean inc, int max) { return delegate.findItemUses(q, inc, max); }
+        @Override public IngredientResolutionResult resolveIngredient(RecipeIngredientSpec i, int m) { return delegate.resolveIngredient(i, m); }
+        @Override public List<String> getRecipeInputsSummary(RecipeRecord r, int m) { return delegate.getRecipeInputsSummary(r, m); }
+        @Override public List<String> getRecipeOutputsSummary(RecipeRecord r, int m) { return delegate.getRecipeOutputsSummary(r, m); }
+        @Override public List<IngredientAlternative> getAvailableAlternatives(RecipeIngredientSpec i, InventoryEvidenceSnapshot inv, int m) { return delegate.getAvailableAlternatives(i, inv, m); }
+        @Override public List<String> resolveTagMembers(String t, int max) { return delegate.resolveTagMembers(t, max); }
+        @Override public KnowledgeMetrics getMetrics() { return delegate.getMetrics(); }
+        @Override public List<InstalledModMetadata> listInstalledMods() { return delegate.listInstalledMods(); }
+        @Override public Optional<InstalledModMetadata> findInstalledMod(String id) { return delegate.findInstalledMod(id); }
+        @Override public ModOwnershipResolution resolveObjectOwnership(String ns, String h) { return delegate.resolveObjectOwnership(ns, h); }
     }
 
     private static LocalModpackKnowledgeService buildKnowledgeService() {

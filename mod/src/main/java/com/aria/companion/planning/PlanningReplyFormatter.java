@@ -3,9 +3,15 @@ package com.aria.companion.planning;
 import com.aria.companion.protocol.PlannedRouteCandidate;
 import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningGoalAction;
+import com.aria.companion.protocol.PresentationTextGuard;
 import com.aria.companion.protocol.RouteFeasibilityState;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -21,10 +27,15 @@ import java.util.regex.Pattern;
  */
 final class PlanningReplyFormatter {
 
+    private static final int MAX_ALLOWED_OBJECT_NAMES = 64;
+
     private static final Pattern RAW_INTERNAL_TOKEN_RE = Pattern.compile(
             "(?i)\\b(?:ev-[a-z0-9_-]+|VERIFIED_CURRENT|HISTORICAL_OBSERVATION|UNSUPPORTED_NETWORK_STORAGE"
                     + "|CARRIED_HANDS_AND_EQUIPMENT|CARRIED_INVENTORY|VERIFIED_CONTAINER|HISTORICAL_CONTAINER"
                     + "|UNKNOWN_CONTAINER|COMPLETED_UNKNOWN|component_signature|PREFERENCE_PROVENANCE)\\b");
+
+    private static final Map<PlanningCompanionId, Pattern> OTHER_COMPANION_EN_PATTERNS =
+            buildOtherCompanionEnPatterns();
 
     private PlanningReplyFormatter() {}
 
@@ -32,6 +43,15 @@ final class PlanningReplyFormatter {
             PlanningSnapshotInput input,
             PlanningEvidenceAnalyzer.AnalyzedContext ctx,
             GoalLifecycleEvaluator.LifecycleDecision decision) {
+        PlanningCompanionId companion = PlanningCompanionId.fromId(input.companionId());
+        return format(input, ctx, decision, collectAllowedObjectNames(ctx, decision, companion));
+    }
+
+    static FormattedReply format(
+            PlanningSnapshotInput input,
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            GoalLifecycleEvaluator.LifecycleDecision decision,
+            Collection<String> allowedObjectNames) {
         PlanningCompanionId companion = PlanningCompanionId.fromId(input.companionId());
         StringBuilder sb = new StringBuilder();
 
@@ -121,8 +141,8 @@ final class PlanningReplyFormatter {
             sb.append("\n\n").append(companionClosingAsk(companion));
         }
 
-        String sanitizedReply = sanitizeReply(sb.toString(), companion);
-        String sanitizedBubble = sanitizeReply(buildBubble(companion, decision), companion);
+        String sanitizedReply = sanitizeReply(sb.toString(), companion, allowedObjectNames);
+        String sanitizedBubble = sanitizeReply(buildBubble(companion, decision), companion, allowedObjectNames);
         return new FormattedReply(sanitizedReply, sanitizedBubble);
     }
 
@@ -201,20 +221,171 @@ final class PlanningReplyFormatter {
     }
 
     /**
+     * Collects bounded, trusted in-world object names from analyzed context and route targets that
+     * contain a non-active companion token, for masking during {@link #sanitizeReply}.
+     *
+     * <p>Intentionally excludes free-form route/goal titles, player messages, and untrusted evidence
+     * so conversational phrases cannot mask real companion crossover.
+     */
+    static List<String> collectAllowedObjectNames(
+            PlanningEvidenceAnalyzer.AnalyzedContext ctx,
+            GoalLifecycleEvaluator.LifecycleDecision decision,
+            PlanningCompanionId activeCompanion) {
+        if (activeCompanion == null) {
+            return List.of();
+        }
+        Set<String> names = new LinkedHashSet<>();
+        if (ctx != null) {
+            for (PlanningEvidenceAnalyzer.ItemInfo item : ctx.itemsById().values()) {
+                if (item != null) {
+                    addIfCrossoverCandidate(names, item.displayName(), activeCompanion);
+                    addIfCrossoverCandidate(names, item.itemId(), activeCompanion);
+                }
+            }
+            for (PlanningEvidenceAnalyzer.PerceivedObjectFact obj : ctx.perceivedObjects()) {
+                if (obj != null) {
+                    addIfCrossoverCandidate(names, obj.displayName(), activeCompanion);
+                    addIfCrossoverCandidate(names, obj.label(), activeCompanion);
+                    addIfCrossoverCandidate(names, obj.registryId(), activeCompanion);
+                    addIfCrossoverCandidate(names, obj.modName(), activeCompanion);
+                }
+            }
+            for (PlanningEvidenceAnalyzer.ObservedExplorationFact obs : ctx.explorationObservations()) {
+                if (obs != null) {
+                    addIfCrossoverCandidate(names, obs.displayName(), activeCompanion);
+                    addIfCrossoverCandidate(names, obs.label(), activeCompanion);
+                    addIfCrossoverCandidate(names, obs.registryId(), activeCompanion);
+                }
+            }
+            for (PlanningEvidenceAnalyzer.ParsedRecipe recipe : ctx.recipes()) {
+                if (recipe == null) {
+                    continue;
+                }
+                addIfCrossoverCandidate(names, recipe.outputDisplayName(), activeCompanion);
+                addItemIdAndHumanized(names, recipe.outputItemId(), activeCompanion);
+                if (recipe.ingredients() != null) {
+                    for (PlanningEvidenceAnalyzer.ParsedIngredient ing : recipe.ingredients()) {
+                        if (ing != null) {
+                            addItemIdAndHumanized(names, ing.itemId(), activeCompanion);
+                        }
+                    }
+                }
+            }
+            for (PlanningEvidenceAnalyzer.InstalledModFact mod : ctx.installedMods()) {
+                if (mod != null) {
+                    addIfCrossoverCandidate(names, mod.displayName(), activeCompanion);
+                }
+            }
+            for (PlanningEvidenceAnalyzer.CrossModSynergyFact synergy : ctx.crossModSynergies()) {
+                if (synergy != null) {
+                    addIfCrossoverCandidate(names, synergy.sourceDisplayName(), activeCompanion);
+                    addIfCrossoverCandidate(names, synergy.outputDisplayName(), activeCompanion);
+                    addIfCrossoverCandidate(names, synergy.sourceItemId(), activeCompanion);
+                    addIfCrossoverCandidate(names, synergy.outputItemId(), activeCompanion);
+                }
+            }
+        }
+        if (decision != null && decision.proposedRoutes() != null) {
+            for (PlannedRouteCandidate route : decision.proposedRoutes()) {
+                if (route == null) {
+                    continue;
+                }
+                for (String target : route.targetItemsOrDevices()) {
+                    addItemIdAndHumanized(names, target, activeCompanion);
+                }
+            }
+        }
+        return names.isEmpty() ? List.of() : List.copyOf(names);
+    }
+
+    private static void addItemIdAndHumanized(
+            Set<String> names, String itemId, PlanningCompanionId activeCompanion) {
+        if (itemId == null || itemId.isBlank()) {
+            return;
+        }
+        addIfCrossoverCandidate(names, itemId, activeCompanion);
+        addIfCrossoverCandidate(names, PlanningEvidenceAnalyzer.humanizeItemId(itemId), activeCompanion);
+    }
+
+    private static void addIfCrossoverCandidate(
+            Set<String> names, String raw, PlanningCompanionId activeCompanion) {
+        if (raw == null || raw.isBlank() || names.size() >= MAX_ALLOWED_OBJECT_NAMES) {
+            return;
+        }
+        String trimmed = raw.trim();
+        if (PresentationTextGuard.findCompanionCrossover(trimmed, activeCompanion, List.of()) != null) {
+            names.add(trimmed);
+        }
+    }
+
+    /**
      * Defense-in-depth sanitizer ensuring zero cross-companion leakage and zero raw internal protocol tokens.
      */
     static String sanitizeReply(String raw, PlanningCompanionId activeCompanion) {
+        return sanitizeReply(raw, activeCompanion, List.of());
+    }
+
+    static String sanitizeReply(
+            String raw,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames) {
         if (raw == null || raw.isBlank()) {
             return "";
         }
         String cleaned = RAW_INTERNAL_TOKEN_RE.matcher(raw).replaceAll("内部记录");
-        for (String other : activeCompanion.otherCompanionIds()) {
-            Pattern otherPattern = Pattern.compile("(?i)\\b" + Pattern.quote(other) + "\\b");
-            cleaned = otherPattern.matcher(cleaned).replaceAll("同行伙伴");
-            String capitalized = other.substring(0, 1).toUpperCase(Locale.ROOT) + other.substring(1);
-            cleaned = cleaned.replace(capitalized, "同行伙伴");
+        if (activeCompanion == null) {
+            return cleaned.trim();
         }
-        return cleaned.trim();
+        Pattern otherPattern = OTHER_COMPANION_EN_PATTERNS.get(activeCompanion);
+        if (otherPattern == null) {
+            return cleaned.trim();
+        }
+        Matcher matcher = otherPattern.matcher(cleaned);
+        if (!matcher.find()) {
+            return cleaned.trim();
+        }
+        boolean[] protectedMask = PresentationTextGuard.findProtectedObjectNameMask(
+                cleaned, activeCompanion, allowedObjectNames);
+        StringBuilder out = new StringBuilder(cleaned.length());
+        int cursor = 0;
+        do {
+            if (overlapsProtected(protectedMask, matcher.start(), matcher.end())) {
+                continue;
+            }
+            out.append(cleaned, cursor, matcher.start()).append("同行伙伴");
+            cursor = matcher.end();
+        } while (matcher.find());
+        if (cursor == 0) {
+            return cleaned.trim();
+        }
+        out.append(cleaned, cursor, cleaned.length());
+        return out.toString().trim();
+    }
+
+    private static boolean overlapsProtected(boolean[] mask, int start, int end) {
+        for (int i = start; i < end && i < mask.length; i++) {
+            if (mask[i]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Map<PlanningCompanionId, Pattern> buildOtherCompanionEnPatterns() {
+        EnumMap<PlanningCompanionId, Pattern> map = new EnumMap<>(PlanningCompanionId.class);
+        for (PlanningCompanionId active : PlanningCompanionId.values()) {
+            StringBuilder regex = new StringBuilder();
+            for (String other : active.otherCompanionIds()) {
+                if (!regex.isEmpty()) {
+                    regex.append('|');
+                }
+                regex.append("(?i:(?<![a-zA-Z0-9_])")
+                        .append(Pattern.quote(other))
+                        .append("(?![a-zA-Z0-9_]))");
+            }
+            map.put(active, Pattern.compile(regex.toString()));
+        }
+        return map;
     }
 
     record FormattedReply(String replyZh, String bubbleZh) {}
