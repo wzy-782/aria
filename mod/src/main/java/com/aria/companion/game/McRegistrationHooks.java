@@ -12,6 +12,7 @@ import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CloudProviderConfig;
+import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.CredentialStorageMode;
 import com.aria.companion.protocol.DialogueActionPort;
@@ -26,6 +27,7 @@ import com.aria.companion.protocol.InventoryEvidenceSnapshot;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.PendingCompanionObservation;
 import com.aria.companion.protocol.PlanningToolExecutorPort;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeRecord;
@@ -299,14 +301,16 @@ public final class McRegistrationHooks {
     public static synchronized AriaBridgeService getOrCreateBridgeService() {
         if (bridgeService == null) {
             AriaConfig config = AriaConfig.fromEnvironment();
-            bridgeService = createBridgeService(
+            AriaBridgeService created = createBridgeService(
                     config,
                     getOrCreateCloudConfigManager(),
                     getOrCreateTurnEvidenceProvider(),
                     getOrCreateTurnPlanningProvider());
+            created.bindActiveCompanionPort(ActiveCompanionRegistry.port());
             if (rawUiCallback != null) {
-                bridgeService.setUiCallback(wrapUiCallback(rawUiCallback));
+                created.setUiCallback(wrapUiCallback(rawUiCallback));
             }
+            bridgeService = created;
         }
         return bridgeService;
     }
@@ -458,6 +462,10 @@ public final class McRegistrationHooks {
         }
     }
 
+    static DialogueUiCallback wrapUiCallbackForTest(DialogueUiCallback delegate) {
+        return wrapUiCallback(delegate);
+    }
+
     private static DialogueUiCallback wrapUiCallback(DialogueUiCallback delegate) {
         return new DialogueUiCallback() {
             @Override
@@ -496,6 +504,16 @@ public final class McRegistrationHooks {
                     listener.accept("", 0L);
                 }
                 delegate.onSessionChanged(newSession);
+            }
+
+            @Override
+            public void onAmbientObservation(PendingCompanionObservation observation) {
+                delegate.onAmbientObservation(observation);
+            }
+
+            @Override
+            public void onMoodChanged(CompanionMood mood, String source) {
+                delegate.onMoodChanged(mood, source);
             }
         };
     }

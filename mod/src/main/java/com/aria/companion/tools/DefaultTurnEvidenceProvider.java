@@ -83,6 +83,37 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
     private static final Pattern TRIVIAL_FROM_NUGGETS_PATTERN =
             Pattern.compile(".*_from_[a-z0-9_]+_nuggets$");
     private static final Pattern WHITESPACE_SPLIT_PATTERN = Pattern.compile("\\s+");
+    private static final Pattern SIGHT_HELD_ITEM_CUE_PATTERN = Pattern.compile(
+            "(?:手里|手上|手中|手头|主手|拿着|握着|手持)"
+                    + "|\\b(?:in\\s+(?:my\\s+|the\\s+)?(?:main\\s+)?hand|holding|held\\s+item|am\\s+i\\s+holding|i\\s*(?:'m|\\s+am)\\s+holding)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SIGHT_NON_SIGHT_GENERAL_CUE_PATTERN = Pattern.compile(
+            "\\bis\\s+it\\s+safe\\s+to\\b"
+                    + "|\\b(?:this|that|the)\\s+(?:mod|modpack|pack|place|area|region|biome|dimension|world|server|game|nether|end|overworld)\\b"
+                    + "|(?:这个|那个|这|那)(?:模组|整合包|地方|区域|附近|群系|维度|世界|游戏)"
+                    + "|哪个.*更"
+                    + "|有什么.*(?:生物|怪物)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SIGHT_WEAPON_OR_TOOL_CUE_PATTERN = Pattern.compile(
+            "(?:武器|剑|镐|斧|装备|工具)"
+                    + "|\\b(?:weapons?|swords?|pickaxes?|axes?|shovels?|hoes?|armor|tools?)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SIGHT_EXPLICIT_ENTITY_NOUN_PATTERN = Pattern.compile(
+            "(?:生物|怪物|动物|实体)"
+                    + "|\\b(?:creature|mob|entity|monster|animal|beast|critter|boss|npc)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SIGHT_DANGER_OR_STATE_CUE_PATTERN = Pattern.compile(
+            "(?:危险|安全|威胁|伤害|厉害|强吗|能打|打得过|攻击|敌意|敌对|主动|多少血|血量|生命值|属性|状态)"
+                    + "|\\b(?:dangerous|danger|threat|threatening|safe|harmful|deadly|hostile|aggressive|attack(?:ing)?|health|hp|status|stats)\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern SIGHT_DEICTIC_TARGET_PATTERN = Pattern.compile(
+            "\\b(?:this|that)\\s+(?:creature|mob|entity|monster|animal|beast|critter|boss|npc|guy|thing|target|block|machine|chest|spawner|object)\\b"
+                    + "|\\b(?:looking\\s+at|aiming\\s+at|pointing\\s+at|in\\s+front(?:\\s+of\\s+(?:me|us))?|ahead\\s+of\\s+(?:me|us)|under\\s+(?:my\\s+)?crosshair|pinned\\s+(?:target|creature|mob|entity|block))\\b"
+                    + "|(?:(?:这个|那个)\\s*(?:生物|怪物|怪|动物|实体|boss|方块|机器|装置|箱子|容器|目标|东西)"
+                    + "|(?:这只|那只|这头|那头|这条|那条|这台|那台|这块|那块|这东西|那东西)\\s*(?:生物|怪物|怪|动物|实体|boss|方块|机器|装置|箱子|容器|东西)?"
+                    + "|(?:面前|眼前|前面|正前方|准星|锁定|对准|看着|看向|盯着|瞄准).{0,8}(?:这个|那个|这只|那只|生物|怪物|怪|动物|实体|方块|机器|目标|它)"
+                    + "|(?:它|这个|那个)(?:危不危险|危险吗|安全吗|有敌意吗|会攻击吗|多少血|血量多少|状态怎么样))",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final String[] EXPLORATION_OR_ADVICE_MARKERS = {
         "what should i do next",
         "what to do next",
@@ -204,15 +235,25 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         QuestionAnalysis analysis = QuestionAnalyzer.analyze(playerMessage, knowledgePort);
         ObjectTargetingResolver.TargetingAnalysis targetingAnalysis =
                 ObjectTargetingResolver.analyze(playerMessage, knowledgePort);
-        boolean useTargetingFlow = shouldUseTargetingFlow(analysis, targetingAnalysis, playerMessage, ctx);
-        String bundleQueryKind = useTargetingFlow
-                ? targetingAnalysis.compatibleQueryKind()
-                : analysis.kind().name();
+        boolean sightDangerOrState = isSightTargetDangerOrStateQuestion(
+                playerMessage, analysis, targetingAnalysis);
+        boolean useTargetingFlow = !sightDangerOrState
+                && shouldUseTargetingFlow(analysis, targetingAnalysis, playerMessage, ctx);
+        String bundleQueryKind;
+        if (sightDangerOrState) {
+            bundleQueryKind = resolveSightDangerQueryKind(targetingAnalysis, ctx);
+        } else if (useTargetingFlow) {
+            bundleQueryKind = targetingAnalysis.compatibleQueryKind();
+        } else {
+            bundleQueryKind = analysis.kind().name();
+        }
 
         EvidenceAccumulator acc = new EvidenceAccumulator(bundleQueryKind, ctx.capturedAtMs());
         gatherProgression(session, playerMessage, ctx, acc);
 
-        if (useTargetingFlow) {
+        if (sightDangerOrState) {
+            resolveSightTargetDangerOrState(session, ctx, playerMessage, targetingAnalysis, acc);
+        } else if (useTargetingFlow) {
             resolveObjectTargeting(session, ctx, playerMessage, analysis, targetingAnalysis, acc);
         } else {
             switch (analysis.kind()) {
@@ -1236,7 +1277,14 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 }
                 acc.addPerceivedObject(enriched);
                 acc.resolvedSubjectId = enriched.registryId();
-                acc.markVerified(ctx.capturedAtMs(), "object_perception");
+                boolean isSightTarget =
+                        resolution.status() == ObjectTargetingResolver.ResolutionStatus.RESOLVED_SIGHT_TARGET;
+                boolean unverifiedPast = isSightTarget
+                        ? applyUnverifiedPinnedMarkersIfPresent(enriched, ctx, acc, true)
+                        : applyUnverifiedPinnedMarkersIfPresent(enriched, null, acc, true);
+                if (!unverifiedPast) {
+                    acc.markVerified(ctx.capturedAtMs(), "object_perception");
+                }
 
                 if (!resolution.clarificationPrompt().isEmpty()) {
                     acc.contextNotices.add(truncateNotice(resolution.clarificationPrompt()));
@@ -1292,8 +1340,12 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 for (PerceivedObjectSnapshot candidate : resolution.candidates()) {
                     PerceivedObjectSnapshot enriched = enrichSnapshotOwnership(candidate);
                     acc.addPerceivedObject(enriched);
-                    if (enriched != null && enriched.isValidTarget() && enriched.objectKind() == PerceivedObjectKind.ITEM) {
-                        lookupAndAttachItems(enriched.registryId(), 2, acc);
+                    if (enriched != null && enriched.isValidTarget()) {
+                        if (enriched.objectKind() != PerceivedObjectKind.ITEM) {
+                            applyUnverifiedPinnedMarkersIfPresent(enriched, ctx, acc, false);
+                        } else {
+                            lookupAndAttachItems(enriched.registryId(), 2, acc);
+                        }
                     }
                 }
                 acc.unknownReasons.addAll(resolution.unknownReasons());
@@ -1308,7 +1360,9 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                     acc.contextNotices.add(truncateNotice(resolution.clarificationPrompt()));
                 }
                 for (PerceivedObjectSnapshot candidate : resolution.candidates()) {
-                    acc.addPerceivedObject(enrichSnapshotOwnership(candidate));
+                    PerceivedObjectSnapshot enriched = enrichSnapshotOwnership(candidate);
+                    acc.addPerceivedObject(enriched);
+                    applyUnverifiedPinnedMarkersIfPresent(enriched, ctx, acc, false);
                 }
                 acc.unknownReasons.addAll(resolution.unknownReasons());
                 acc.hasUnknownSignal = true;
@@ -1346,9 +1400,251 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                                 : resolution.unknownReasons().get(0));
                 acc.forceUnknown(handMissing ? "main_hand_capture" : "crosshair_target", primary);
             }
-            case RESOLVED_EXPLICIT_SUBJECT, NOT_APPLICABLE -> resolveExplicitTargetSubject(
+            case RESOLVED_EXPLICIT_SUBJECT -> resolveExplicitTargetSubject(
                     session, ctx, playerMessage, analysis, targetingAnalysis, acc);
+            case NOT_APPLICABLE -> {
+                if (isSightTargetDangerOrStateQuestion(playerMessage, analysis, targetingAnalysis)) {
+                    resolveSightTargetDangerOrState(session, ctx, playerMessage, targetingAnalysis, acc);
+                } else {
+                    resolveExplicitTargetSubject(
+                            session, ctx, playerMessage, analysis, targetingAnalysis, acc);
+                }
+            }
         }
+    }
+
+    private boolean isSightTargetDangerOrStateQuestion(
+            String playerMessage,
+            QuestionAnalysis analysis,
+            ObjectTargetingResolver.TargetingAnalysis targetingAnalysis) {
+        if (playerMessage == null || playerMessage.isBlank() || analysis == null || targetingAnalysis == null) {
+            return false;
+        }
+        if (analysis.kind() != QuestionAnalysis.QueryKind.GENERAL_MODPACK
+                || targetingAnalysis.intent() != ObjectTargetingResolver.TargetingIntent.NON_TARGETING) {
+            return false;
+        }
+        if (isExplorationOrAdviceText(playerMessage)) {
+            return false;
+        }
+        if (SIGHT_HELD_ITEM_CUE_PATTERN.matcher(playerMessage).find()) {
+            return false;
+        }
+        if (SIGHT_NON_SIGHT_GENERAL_CUE_PATTERN.matcher(playerMessage).find()) {
+            return false;
+        }
+        String lower = playerMessage.toLowerCase(Locale.ROOT);
+        if (lower.contains(":")) {
+            return false;
+        }
+        String explicitSubject = analysis.explicitSubjectQuery();
+        if (!explicitSubject.isEmpty() && knowledgePort != null) {
+            try {
+                if (!knowledgePort.inspectItem(explicitSubject, 1).items().isEmpty()) {
+                    return false;
+                }
+            } catch (Throwable ignored) {
+                // Keep evaluating safely.
+            }
+        }
+        boolean hasWeaponOrToolCue = SIGHT_WEAPON_OR_TOOL_CUE_PATTERN.matcher(playerMessage).find();
+        boolean hasExplicitEntityNoun = SIGHT_EXPLICIT_ENTITY_NOUN_PATTERN.matcher(playerMessage).find();
+        if (hasWeaponOrToolCue && !hasExplicitEntityNoun) {
+            return false;
+        }
+        boolean hasDangerOrStateCue = SIGHT_DANGER_OR_STATE_CUE_PATTERN.matcher(playerMessage).find();
+        if (!hasDangerOrStateCue) {
+            return false;
+        }
+        return SIGHT_DEICTIC_TARGET_PATTERN.matcher(playerMessage).find();
+    }
+
+    private static String resolveSightDangerQueryKind(
+            ObjectTargetingResolver.TargetingAnalysis targetingAnalysis,
+            TurnGameContextCapture ctx) {
+        if (targetingAnalysis != null
+                && targetingAnalysis.expectedKind() == PerceivedObjectKind.ENTITY) {
+            return ObjectTargetingResolver.TargetingIntent.ENTITY_BEHAVIOR.name();
+        }
+        if (ctx != null
+                && ctx.targetedObjectPerception() != null
+                && ctx.targetedObjectPerception().objectKind() == PerceivedObjectKind.ENTITY) {
+            return ObjectTargetingResolver.TargetingIntent.ENTITY_BEHAVIOR.name();
+        }
+        return ObjectTargetingResolver.TargetingIntent.IDENTIFY_OBJECT.name();
+    }
+
+    private void resolveSightTargetDangerOrState(
+            SessionContext session,
+            TurnGameContextCapture ctx,
+            String playerMessage,
+            ObjectTargetingResolver.TargetingAnalysis targetingAnalysis,
+            EvidenceAccumulator acc) {
+        PerceivedObjectSnapshot target = ctx.targetedObjectPerception();
+        if (target == null) {
+            ObjectTargetingResolver.TargetingResolution sightFallback =
+                    ObjectTargetingResolver.resolve("What am I looking at?", ctx, knowledgePort);
+            if (sightFallback.status() == ObjectTargetingResolver.ResolutionStatus.RESOLVED_SIGHT_TARGET
+                    && sightFallback.primaryTarget() != null) {
+                target = sightFallback.primaryTarget();
+            }
+        }
+        if (target == null || !target.isValidTarget()) {
+            String primary = resolveUnavailableSightReason(target, ctx);
+            acc.resolvedSubjectId = "";
+            acc.unknownReasons.add(primary);
+            acc.forceUnknown("crosshair_target", primary);
+            if ("chunk_unloaded".equals(primary)) {
+                acc.contextNotices.add("准星或目标方向命中了未加载区块，无法识别目标或判断危险性（UNKNOWN）。");
+            } else {
+                acc.contextNotices.add(truncateNotice(
+                        "当前没有固定锁定目标，准星近距射线也未直接命中单一目标（UNKNOWN）；"
+                                + "若下方或请求中附带 nearby_entities_in_view，仅代表前方未锁定的候选实体，不能直接作为已确认的准星目标。"));
+            }
+            return;
+        }
+
+        PerceivedObjectSnapshot enriched = enrichSnapshotOwnership(target);
+        PerceivedObjectKind expected = targetingAnalysis == null
+                ? PerceivedObjectKind.UNKNOWN
+                : targetingAnalysis.expectedKind();
+        if (expected == PerceivedObjectKind.ENTITY && enriched.objectKind() != PerceivedObjectKind.ENTITY) {
+            acc.resolvedSubjectId = "";
+            acc.addPerceivedObject(enriched);
+            applyUnverifiedPinnedMarkersIfPresent(enriched, ctx, acc, false);
+            acc.unknownReasons.add("crosshair_target_is_not_entity");
+            acc.hasUnknownSignal = true;
+            acc.hasIncompleteSignal = true;
+            String label = enriched.displayName().isEmpty() ? enriched.registryId() : enriched.displayName();
+            acc.contextNotices.add(truncateNotice("当前锁定或对准的是「" + label + "」，并不是生物或实体。"));
+            return;
+        }
+        if (expected == PerceivedObjectKind.BLOCK && enriched.objectKind() != PerceivedObjectKind.BLOCK) {
+            acc.resolvedSubjectId = "";
+            acc.addPerceivedObject(enriched);
+            applyUnverifiedPinnedMarkersIfPresent(enriched, ctx, acc, false);
+            acc.unknownReasons.add("crosshair_target_is_not_block");
+            acc.hasUnknownSignal = true;
+            acc.hasIncompleteSignal = true;
+            String label = enriched.displayName().isEmpty() ? enriched.registryId() : enriched.displayName();
+            acc.contextNotices.add(truncateNotice("当前锁定或对准的是「" + label + "」，并不是方块。"));
+            return;
+        }
+
+        acc.addPerceivedObject(enriched);
+        acc.resolvedSubjectId = enriched.registryId();
+        boolean unverifiedPast = applyUnverifiedPinnedMarkersIfPresent(enriched, ctx, acc, true);
+        if (!unverifiedPast) {
+            acc.markVerified(ctx.capturedAtMs(), "object_perception");
+        }
+
+        ObjectTargetingResolver.TargetingAnalysis effectiveAnalysis =
+                enriched.objectKind() == PerceivedObjectKind.ENTITY
+                        ? new ObjectTargetingResolver.TargetingAnalysis(
+                                ObjectTargetingResolver.TargetingIntent.ENTITY_BEHAVIOR,
+                                ObjectTargetingResolver.TargetingScope.SIGHT_ONLY,
+                                PerceivedObjectKind.ENTITY,
+                                "",
+                                false,
+                                false,
+                                true,
+                                ObjectTargetingResolver.TargetingIntent.ENTITY_BEHAVIOR.name())
+                        : targetingAnalysis;
+        addOwnershipAndObjectNotices(enriched, effectiveAnalysis, acc);
+
+        if (enriched.unknownFields().contains("unopened_loot_container_restricted")) {
+            acc.unknownReasons.add("unopened_loot_container_restricted");
+            acc.hasIncompleteSignal = true;
+        }
+        ModOwnershipResolution owner = enriched.ownership();
+        if (owner != null && owner.confidence() == OwnershipConfidence.AMBIGUOUS) {
+            acc.unknownReasons.add("mod_ownership_ambiguous");
+            acc.hasIncompleteSignal = true;
+        } else if (owner != null && owner.confidence() == OwnershipConfidence.UNKNOWN) {
+            acc.unknownReasons.add("mod_ownership_unknown");
+            acc.hasIncompleteSignal = true;
+        }
+
+        if (enriched.objectKind() == PerceivedObjectKind.BLOCK) {
+            lookupAndAttachItems(enriched.registryId(), 4, acc);
+            ModpackKnowledgePort.RecipeQueryResult recipeRes = knowledgePort.findRecipes(
+                    enriched.registryId(), true, Math.min(4, KnowledgeEvidenceBundle.MAX_RECIPES));
+            if (!recipeRes.recipes().isEmpty()) {
+                absorbRecipeResult(recipeRes, acc);
+            }
+        }
+        attachExternalLookupIfHelpful(enriched, effectiveAnalysis, acc);
+    }
+
+    private static boolean applyUnverifiedPinnedMarkersIfPresent(
+            PerceivedObjectSnapshot target,
+            TurnGameContextCapture ctx,
+            EvidenceAccumulator acc,
+            boolean forceUnknownFreshness) {
+        LinkedHashSet<String> foundMarkers = new LinkedHashSet<>();
+        if (target != null) {
+            collectUnverifiedMarkers(target.unknownFields(), foundMarkers);
+        }
+        if (ctx != null) {
+            collectUnverifiedMarkers(ctx.unknownFields(), foundMarkers);
+        }
+        if (foundMarkers.isEmpty()) {
+            return false;
+        }
+        acc.unknownReasons.addAll(foundMarkers);
+        if (!foundMarkers.contains("pinned_target_unverified_now")) {
+            acc.unknownReasons.add("pinned_target_unverified_now");
+        }
+        if (!foundMarkers.contains("past_observation")) {
+            acc.unknownReasons.add("past_observation");
+        }
+        if (foundMarkers.contains("pinned_target_changed_or_removed")) {
+            acc.contextNotices.add("该锁定位置的目标当前已变更或被移除（pinned_target_changed_or_removed），当前实时状态为 UNKNOWN。");
+        } else {
+            acc.contextNotices.add("该锁定目标仅为稍早的过往观察（past_observation / pinned_target_unverified_now），当前实时状态、位置与威胁度为 UNKNOWN。");
+        }
+        acc.hasUnknownSignal = true;
+        acc.hasIncompleteSignal = true;
+        if (forceUnknownFreshness) {
+            String primary = foundMarkers.contains("pinned_target_changed_or_removed")
+                    ? "pinned_target_changed_or_removed"
+                    : "pinned_target_unverified_now";
+            acc.forceUnknown("pinned_target", primary);
+        }
+        return true;
+    }
+
+    private static void collectUnverifiedMarkers(List<String> unknownFields, Set<String> out) {
+        if (unknownFields == null || unknownFields.isEmpty()) {
+            return;
+        }
+        for (String field : unknownFields) {
+            if ("pinned_target_unverified_now".equals(field)
+                    || "past_observation".equals(field)
+                    || "pinned_target_changed_or_removed".equals(field)
+                    || "realtime_state_unknown".equals(field)) {
+                out.add(field);
+            }
+        }
+    }
+
+    private static String resolveUnavailableSightReason(
+            PerceivedObjectSnapshot target, TurnGameContextCapture ctx) {
+        if (target != null && !target.unknownFields().isEmpty()) {
+            return target.unknownFields().get(0);
+        }
+        if (ctx != null && ctx.unknownFields() != null) {
+            for (String field : ctx.unknownFields()) {
+                if ("chunk_unloaded".equals(field)
+                        || "companion_self_excluded".equals(field)
+                        || "player_target_excluded".equals(field)
+                        || "target_ray_ambiguous".equals(field)
+                        || "pinned_target_unverified_now".equals(field)) {
+                    return field;
+                }
+            }
+        }
+        return "no_crosshair_target";
     }
 
     private void resolveExplicitTargetSubject(

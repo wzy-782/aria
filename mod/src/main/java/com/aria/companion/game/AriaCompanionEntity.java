@@ -281,9 +281,13 @@ public final class AriaCompanionEntity extends PathfinderMob {
 
     public void setActiveCharacter(PlanningCompanionId character) {
         PlanningCompanionId safe = character == null ? PlanningCompanionId.ARIA : character;
+        PlanningCompanionId previous = getActiveCharacter();
         this.entityData.set(DATA_CHARACTER_ID, safe.id());
         this.setCustomName(Component.literal(safe.displayName()));
         this.setCustomNameVisible(true);
+        if (previous != null && previous != safe) {
+            clearDialogueStateOnSwitchOrDisconnect(true);
+        }
     }
 
     public String getOverheadBubbleText() {
@@ -415,6 +419,69 @@ public final class AriaCompanionEntity extends PathfinderMob {
         this.entityData.set(DATA_DIALOGUE_FOCUSED, focused);
         if (focused) {
             triggerLookAtPlayer(120);
+        }
+    }
+
+    /**
+     * Applies verified dialogue cues on the server thread while letting active combat override
+     * cosmetic mood, gesture, and look cues and never triggering autonomous movement.
+     */
+    public void applyVerifiedDialogueCues(
+            String moodOrNull,
+            boolean moodExplicit,
+            String gestureOrNull,
+            boolean lookAtWorldTarget,
+            double targetX,
+            double targetY,
+            double targetZ,
+            Entity targetEntityOrNull) {
+        if (this.level() == null || this.level().isClientSide) {
+            return;
+        }
+        if (isBusyInCombat()) {
+            return;
+        }
+        if (moodExplicit && moodOrNull != null && !moodOrNull.isBlank()) {
+            setMoodState(moodOrNull);
+        }
+        if (gestureOrNull != null && !gestureOrNull.isBlank()) {
+            String normalizedGesture = normalizeGestureId(gestureOrNull);
+            if (!GESTURE_NONE.equals(normalizedGesture)) {
+                triggerGesture(normalizedGesture, DEFAULT_GESTURE_DURATION_TICKS);
+            }
+        }
+        if (lookAtWorldTarget) {
+            if (targetEntityOrNull != null
+                    && targetEntityOrNull != this
+                    && targetEntityOrNull.isAlive()
+                    && !targetEntityOrNull.isRemoved()
+                    && targetEntityOrNull.level() == this.level()
+                    && isValidLookTargetCoord(
+                            targetEntityOrNull.getX(), targetEntityOrNull.getEyeY(), targetEntityOrNull.getZ())) {
+                lookAtEntityBriefly(targetEntityOrNull, DEFAULT_LOOK_TARGET_TICKS);
+            } else if (isValidLookTargetCoord(targetX, targetY, targetZ)) {
+                lookAtWorldPoint(targetX, targetY, targetZ, DEFAULT_LOOK_TARGET_TICKS);
+            }
+        }
+    }
+
+    /**
+     * Clears dialogue focus and look target on dialogue exit, disconnect, or character switch,
+     * and additionally resets bubble, gesture, and non-combat mood when switching characters or
+     * ending the session.
+     */
+    public void clearDialogueStateOnSwitchOrDisconnect(boolean clearMoodAndBubble) {
+        if (this.level() == null || this.level().isClientSide) {
+            return;
+        }
+        setDialogueFocused(false);
+        clearLookTarget();
+        if (clearMoodAndBubble) {
+            setOverheadBubble("", 0L);
+            triggerGesture(GESTURE_NONE, 0);
+            if (!isBusyInCombat()) {
+                setMoodState(MOOD_CALM);
+            }
         }
     }
 
@@ -606,6 +673,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 ? PlanningCompanionId.fromId(tag.getString(TAG_CHARACTER_ID))
                 : PlanningCompanionId.ARIA;
         setActiveCharacter(restoredCharacter);
+        setDialogueFocused(false);
         this.setPersistenceRequired();
     }
 

@@ -388,11 +388,20 @@ public final class SnapshotCapture {
      */
     public static TurnGameContextCapture captureTurnContextOnServerThread(
             ServerPlayer player, SessionContext session) {
-        return captureTurnContextOnServerThread(player, session, null);
+        return captureTurnContextOnServerThread(player, session, null, null, null);
     }
 
     public static TurnGameContextCapture captureTurnContextOnServerThread(
             ServerPlayer player, SessionContext session, ModpackKnowledgePort knowledgePortOrNull) {
+        return captureTurnContextOnServerThread(player, session, knowledgePortOrNull, null, null);
+    }
+
+    public static TurnGameContextCapture captureTurnContextOnServerThread(
+            ServerPlayer player,
+            SessionContext session,
+            ModpackKnowledgePort knowledgePort,
+            GenericObjectPerceptionCapture.OwnershipLookup ownershipLookupOrNull,
+            PinnedTargetReconciler.ReconciledPinnedTarget reconciledPin) {
         Objects.requireNonNull(player, "player");
         Objects.requireNonNull(session, "session");
         ServerLevel level = player.serverLevel();
@@ -408,7 +417,9 @@ public final class SnapshotCapture {
 
         MainHandCaptureResult mainHand = captureMainHandOnServerThread(player);
         GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup =
-                resolveTurnOwnershipLookup(knowledgePortOrNull);
+                ownershipLookupOrNull != null
+                        ? ownershipLookupOrNull
+                        : resolveTurnOwnershipLookup(knowledgePort);
         PerceivedObjectSnapshot heldItemPerception = null;
         if (mainHand.isPresent() && !mainHand.mainHandItem().empty()) {
             ItemStack mainStack = player.getMainHandItem();
@@ -461,88 +472,36 @@ public final class SnapshotCapture {
         ContainerIdentity targetContainerIdentity = null;
         PerceivedObjectSnapshot targetedObjectPerception = null;
 
-        try {
-            Vec3 eyePos = player.getEyePosition();
-            Vec3 lookVec = player.getViewVector(1.0F);
-            Vec3 endPos = eyePos.add(lookVec.scale(TARGET_REACH_BLOCKS));
-
-            boolean[] hitUnloaded = new boolean[] {false};
-            BlockHitResult blockHit = clipLoadedBlocksOnly(level, player, eyePos, endPos, hitUnloaded);
-            boolean blockedByTerrainOrBoundary = blockHit.getType() != HitResult.Type.MISS || hitUnloaded[0];
-            double maxEntityDistSqr = blockedByTerrainOrBoundary
-                    ? blockHit.getLocation().distanceToSqr(eyePos)
-                    : TARGET_REACH_BLOCKS * TARGET_REACH_BLOCKS;
-
-            AABB searchBox = player.getBoundingBox().expandTowards(lookVec.scale(TARGET_REACH_BLOCKS)).inflate(1.0D);
-            TargetEntityExclusion.RayResolution entityResolution = TargetEntityExclusion.resolveEntityAlongRay(
-                    level,
-                    player,
-                    eyePos,
-                    endPos,
-                    searchBox,
-                    maxEntityDistSqr,
-                    blockedByTerrainOrBoundary);
-
-            if (entityResolution.status() == TargetEntityExclusion.RayStatus.HIT) {
-                Entity entity = entityResolution.entity();
-                PerceivedObjectSnapshot perceived = GenericObjectPerceptionCapture.captureTargetedEntity(
-                        entity, ownershipLookup);
-                if (perceived != null && perceived.isValidTarget()) {
-                    ResourceLocation typeKey = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
-                    targetKind = "entity";
-                    targetId = typeKey == null ? "unknown" : truncate(typeKey.toString(), 160);
-                    targetDisplayName = sanitizeUntrustedInline(
-                            entity.getType().getDescription().getString(), 200);
-                    targetedObjectPerception = perceived;
-                } else {
-                    targetKind = "none";
-                    targetId = "";
-                    targetDisplayName = "";
-                    targetedObjectPerception = perceived != null
-                            ? perceived
-                            : PerceivedObjectSnapshot.unknown("target_excluded");
-                    if (perceived != null && !perceived.unknownFields().isEmpty()) {
-                        addUnknownField(unknownFields, perceived.unknownFields().get(0));
+        if (reconciledPin != null) {
+            targetKind = (reconciledPin.targetKind() == null || reconciledPin.targetKind().isBlank())
+                    ? "none"
+                    : reconciledPin.targetKind();
+            targetId = reconciledPin.targetId() == null ? "" : reconciledPin.targetId();
+            targetDisplayName = reconciledPin.targetDisplayName() == null ? "" : reconciledPin.targetDisplayName();
+            targetBlockX = reconciledPin.targetBlockX();
+            targetBlockY = reconciledPin.targetBlockY();
+            targetBlockZ = reconciledPin.targetBlockZ();
+            targetedObjectPerception = reconciledPin.perceptionSnapshot();
+            if (targetedObjectPerception != null) {
+                for (String field : targetedObjectPerception.unknownFields()) {
+                    if ("pinned_target_unverified_now".equals(field)
+                            || "past_observation".equals(field)
+                            || "realtime_state_unknown".equals(field)
+                            || "pinned_target_changed_or_removed".equals(field)
+                            || "chunk_unloaded".equals(field)
+                            || "unopened_loot_container_restricted".equals(field)) {
+                        addUnknownField(unknownFields, field);
                     }
                 }
-            } else if (entityResolution.status() == TargetEntityExclusion.RayStatus.EXCLUDED_COMPANION
-                    || entityResolution.status() == TargetEntityExclusion.RayStatus.EXCLUDED_PLAYER
-                    || entityResolution.status() == TargetEntityExclusion.RayStatus.AMBIGUOUS) {
-                targetKind = "none";
-                targetId = "";
-                targetDisplayName = "";
-                targetedObjectPerception = PerceivedObjectSnapshot.unknown(entityResolution.reason());
-                addUnknownField(unknownFields, entityResolution.reason());
-            } else if (hitUnloaded[0]) {
-                BlockPos unloadedPos = blockHit.getBlockPos();
-                targetKind = "block";
-                targetId = "unknown";
-                targetBlockX = unloadedPos.getX();
-                targetBlockY = unloadedPos.getY();
-                targetBlockZ = unloadedPos.getZ();
-                addUnknownField(unknownFields, "chunk_unloaded");
-                targetedObjectPerception = PerceivedObjectSnapshot.unknown("chunk_unloaded");
-            } else if (blockHit.getType() == HitResult.Type.BLOCK) {
-                BlockPos pos = blockHit.getBlockPos();
-                if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
-                    targetKind = "block";
-                    targetId = "unknown";
-                    targetBlockX = pos.getX();
-                    targetBlockY = pos.getY();
-                    targetBlockZ = pos.getZ();
-                    addUnknownField(unknownFields, "chunk_unloaded");
-                    targetedObjectPerception = PerceivedObjectSnapshot.unknown("chunk_unloaded");
-                } else {
+            }
+            if (reconciledPin.verifiedLive()
+                    && "block".equals(targetKind)
+                    && targetBlockX != null
+                    && targetBlockY != null
+                    && targetBlockZ != null) {
+                BlockPos pos = new BlockPos(targetBlockX, targetBlockY, targetBlockZ);
+                if (level.isInWorldBounds(pos) && level.isLoaded(pos)) {
                     BlockState state = level.getBlockState(pos);
-                    Block block = state.getBlock();
-                    ResourceLocation blockKey = BuiltInRegistries.BLOCK.getKey(block);
-                    targetKind = "block";
-                    targetId = blockKey == null ? "unknown" : truncate(blockKey.toString(), 160);
-                    targetDisplayName = sanitizeUntrustedInline(block.getName().getString(), 200);
-                    targetBlockX = pos.getX();
-                    targetBlockY = pos.getY();
-                    targetBlockZ = pos.getZ();
-
                     BlockEntity be = state.hasBlockEntity() ? level.getBlockEntity(pos) : null;
                     if (be != null && !be.isRemoved()) {
                         ContainerResolution resolution = resolveContainerAtBlock(
@@ -559,13 +518,115 @@ public final class SnapshotCapture {
                             addUnknownField(unknownFields, resolution.unsupportedNetworkReason());
                         }
                     }
-                    targetedObjectPerception = GenericObjectPerceptionCapture.captureTargetedBlock(
-                            level, pos, ownershipLookup);
                 }
             }
-        } catch (Exception ex) {
-            addUnknownField(unknownFields, "target");
-            targetedObjectPerception = PerceivedObjectSnapshot.unknown("target");
+        } else {
+            try {
+                Vec3 eyePos = player.getEyePosition();
+                Vec3 lookVec = player.getViewVector(1.0F);
+                Vec3 endPos = eyePos.add(lookVec.scale(TARGET_REACH_BLOCKS));
+
+                boolean[] hitUnloaded = new boolean[] {false};
+                BlockHitResult blockHit = clipLoadedBlocksOnly(level, player, eyePos, endPos, hitUnloaded);
+                boolean blockedByTerrainOrBoundary = blockHit.getType() != HitResult.Type.MISS || hitUnloaded[0];
+                double maxEntityDistSqr = blockedByTerrainOrBoundary
+                        ? blockHit.getLocation().distanceToSqr(eyePos)
+                        : TARGET_REACH_BLOCKS * TARGET_REACH_BLOCKS;
+
+                AABB searchBox = player.getBoundingBox().expandTowards(lookVec.scale(TARGET_REACH_BLOCKS)).inflate(1.0D);
+                TargetEntityExclusion.RayResolution entityResolution = TargetEntityExclusion.resolveEntityAlongRay(
+                        level,
+                        player,
+                        eyePos,
+                        endPos,
+                        searchBox,
+                        maxEntityDistSqr,
+                        blockedByTerrainOrBoundary);
+
+                if (entityResolution.status() == TargetEntityExclusion.RayStatus.HIT) {
+                    Entity entity = entityResolution.entity();
+                    PerceivedObjectSnapshot perceived = GenericObjectPerceptionCapture.captureTargetedEntity(
+                            entity, ownershipLookup);
+                    if (perceived != null && perceived.isValidTarget()) {
+                        ResourceLocation typeKey = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+                        targetKind = "entity";
+                        targetId = typeKey == null ? "unknown" : truncate(typeKey.toString(), 160);
+                        targetDisplayName = sanitizeUntrustedInline(
+                                entity.getType().getDescription().getString(), 200);
+                        targetedObjectPerception = perceived;
+                    } else {
+                        targetKind = "none";
+                        targetId = "";
+                        targetDisplayName = "";
+                        targetedObjectPerception = perceived != null
+                                ? perceived
+                                : PerceivedObjectSnapshot.unknown("target_excluded");
+                        if (perceived != null && !perceived.unknownFields().isEmpty()) {
+                            addUnknownField(unknownFields, perceived.unknownFields().get(0));
+                        }
+                    }
+                } else if (entityResolution.status() == TargetEntityExclusion.RayStatus.EXCLUDED_COMPANION
+                        || entityResolution.status() == TargetEntityExclusion.RayStatus.EXCLUDED_PLAYER
+                        || entityResolution.status() == TargetEntityExclusion.RayStatus.AMBIGUOUS) {
+                    targetKind = "none";
+                    targetId = "";
+                    targetDisplayName = "";
+                    targetedObjectPerception = PerceivedObjectSnapshot.unknown(entityResolution.reason());
+                    addUnknownField(unknownFields, entityResolution.reason());
+                } else if (hitUnloaded[0]) {
+                    BlockPos unloadedPos = blockHit.getBlockPos();
+                    targetKind = "block";
+                    targetId = "unknown";
+                    targetBlockX = unloadedPos.getX();
+                    targetBlockY = unloadedPos.getY();
+                    targetBlockZ = unloadedPos.getZ();
+                    addUnknownField(unknownFields, "chunk_unloaded");
+                    targetedObjectPerception = PerceivedObjectSnapshot.unknown("chunk_unloaded");
+                } else if (blockHit.getType() == HitResult.Type.BLOCK) {
+                    BlockPos pos = blockHit.getBlockPos();
+                    if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+                        targetKind = "block";
+                        targetId = "unknown";
+                        targetBlockX = pos.getX();
+                        targetBlockY = pos.getY();
+                        targetBlockZ = pos.getZ();
+                        addUnknownField(unknownFields, "chunk_unloaded");
+                        targetedObjectPerception = PerceivedObjectSnapshot.unknown("chunk_unloaded");
+                    } else {
+                        BlockState state = level.getBlockState(pos);
+                        Block block = state.getBlock();
+                        ResourceLocation blockKey = BuiltInRegistries.BLOCK.getKey(block);
+                        targetKind = "block";
+                        targetId = blockKey == null ? "unknown" : truncate(blockKey.toString(), 160);
+                        targetDisplayName = sanitizeUntrustedInline(block.getName().getString(), 200);
+                        targetBlockX = pos.getX();
+                        targetBlockY = pos.getY();
+                        targetBlockZ = pos.getZ();
+
+                        BlockEntity be = state.hasBlockEntity() ? level.getBlockEntity(pos) : null;
+                        if (be != null && !be.isRemoved()) {
+                            ContainerResolution resolution = resolveContainerAtBlock(
+                                    level, pos, state, be, session.saveId(), session.playerUuid());
+                            targetContainerIdentity = resolution.identity();
+                            if (resolution.unloadedPartner()) {
+                                addUnknownField(unknownFields, "chunk_unloaded");
+                            }
+                            if (resolution.unopenedLoot()) {
+                                // Never read getItem()/isEmpty() on an unopened RandomizableContainer!
+                                addUnknownField(unknownFields, "unopened_loot_container_restricted");
+                            }
+                            if (resolution.unsupportedNetworkReason() != null) {
+                                addUnknownField(unknownFields, resolution.unsupportedNetworkReason());
+                            }
+                        }
+                        targetedObjectPerception = GenericObjectPerceptionCapture.captureTargetedBlock(
+                                level, pos, ownershipLookup);
+                    }
+                }
+            } catch (Exception ex) {
+                addUnknownField(unknownFields, "target");
+                targetedObjectPerception = PerceivedObjectSnapshot.unknown("target");
+            }
         }
 
         String currentBiomeId = "";
@@ -612,7 +673,7 @@ public final class SnapshotCapture {
                 currentBiomeId);
     }
 
-    private static GenericObjectPerceptionCapture.OwnershipLookup resolveTurnOwnershipLookup(
+    static GenericObjectPerceptionCapture.OwnershipLookup resolveTurnOwnershipLookup(
             ModpackKnowledgePort knowledgePortOrNull) {
         if (knowledgePortOrNull != null) {
             try {

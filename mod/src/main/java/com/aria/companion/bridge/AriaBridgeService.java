@@ -1,8 +1,13 @@
 package com.aria.companion.bridge;
 
 import com.aria.companion.protocol.ActionAllowlist;
+import com.aria.companion.protocol.ActiveCompanionPort;
 import com.aria.companion.protocol.AllowedActionType;
+import com.aria.companion.protocol.AmbientReactionRequest;
+import com.aria.companion.protocol.AmbientReactionResult;
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.CompanionGesture;
+import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
@@ -13,6 +18,10 @@ import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnHandle;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.NativeTurnRuntimePort;
+import com.aria.companion.protocol.PendingCompanionObservation;
+import com.aria.companion.protocol.PerceivedObjectSnapshot;
+import com.aria.companion.protocol.PinnedCrosshairTarget;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningMemoryPort;
 import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.ProtocolConstants;
@@ -22,13 +31,18 @@ import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.TurnPlanningProvider;
 import com.aria.companion.runtime.JavaTurnRuntime;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -72,12 +86,30 @@ public final class AriaBridgeService implements DialogueActionPort {
     private final AtomicBoolean silentMode = new AtomicBoolean(false);
     private final AtomicBoolean eventFlushInFlight = new AtomicBoolean(false);
     private final AtomicBoolean shutdownFlag = new AtomicBoolean(false);
+    private final Set<String> deliveredObservationIds = Collections.synchronizedSet(new LinkedHashSet<>());
+    private final ConcurrentHashMap<String, CompanionMood> verifiedMoodByKey = new ConcurrentHashMap<>();
+    private final AtomicReference<PendingAmbientOrigin> lastAmbientOrigin = new AtomicReference<>(null);
+
+    private record PendingAmbientOrigin(
+            SessionContext session,
+            PlanningCompanionId companion,
+            String dimension,
+            CompanionMood baselineMood) {}
 
     private static final class ActiveTurn {
         final String requestId;
         final SessionContext session;
         final String playerMessage;
         final AllowedActionType directLocalAction;
+        final PinnedCrosshairTarget pinnedTarget;
+        final AtomicReference<PlanningCompanionId> startedCompanion =
+                new AtomicReference<>(PlanningCompanionId.ARIA);
+        final AtomicReference<CompanionMood> startedMood =
+                new AtomicReference<>(CompanionMood.CALM);
+        final AtomicReference<CompanionMood> pendingReplyMood =
+                new AtomicReference<>(null);
+        final AtomicReference<String> startedDimension =
+                new AtomicReference<>("");
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final AtomicBoolean timedOut = new AtomicBoolean(false);
         final AtomicBoolean nativeCancelDispatched = new AtomicBoolean(false);
@@ -91,11 +123,13 @@ public final class AriaBridgeService implements DialogueActionPort {
                 String requestId,
                 SessionContext session,
                 String playerMessage,
-                AllowedActionType directLocalAction) {
+                AllowedActionType directLocalAction,
+                PinnedCrosshairTarget pinnedTarget) {
             this.requestId = requestId;
             this.session = session;
             this.playerMessage = playerMessage;
             this.directLocalAction = directLocalAction;
+            this.pinnedTarget = pinnedTarget;
         }
     }
 
@@ -141,6 +175,12 @@ public final class AriaBridgeService implements DialogueActionPort {
         this.httpClient = httpClient;
         this.nativeRuntime = nativeRuntime;
         this.gameBridge = gameBridge == null ? GameThreadBridge.NO_OP : gameBridge;
+        if (this.nativeRuntime != null) {
+            this.nativeRuntime.setUiCallback(createRuntimeUiForwarder());
+            if (this.gameBridge != GameThreadBridge.NO_OP) {
+                this.nativeRuntime.setActiveCompanionPort(this.gameBridge::activeCompanion);
+            }
+        }
         this.uiExecutor = uiExecutor == null ? Runnable::run : uiExecutor;
         this.eventCoalescer = Objects.requireNonNull(eventCoalescer, "eventCoalescer");
         AtomicInteger threadIndex = new AtomicInteger(1);
@@ -186,7 +226,21 @@ public final class AriaBridgeService implements DialogueActionPort {
     }
 
     public void setGameBridge(GameThreadBridge gameBridge) {
-        this.gameBridge = gameBridge == null ? GameThreadBridge.NO_OP : gameBridge;
+        GameThreadBridge next = gameBridge == null ? GameThreadBridge.NO_OP : gameBridge;
+        this.gameBridge = next;
+        if (this.nativeRuntime != null && next != GameThreadBridge.NO_OP) {
+            this.nativeRuntime.setActiveCompanionPort(next::activeCompanion);
+        }
+    }
+
+    public void bindActiveCompanionPort(ActiveCompanionPort port) {
+        if (this.nativeRuntime != null && port != null) {
+            this.nativeRuntime.setActiveCompanionPort(port);
+        }
+    }
+
+    public boolean hasActiveTurnOrDispatch() {
+        return activeTurn.get() != null;
     }
 
     public void setUiCallback(DialogueUiCallback uiCallback) {
@@ -215,6 +269,9 @@ public final class AriaBridgeService implements DialogueActionPort {
         SessionContext previous = activeSession.get();
         cancelTurnInternal("session_rotated", false);
         eventCoalescer.clear();
+        clearDeliveredObservations();
+        verifiedMoodByKey.clear();
+        lastAmbientOrigin.set(null);
         activeSession.set(newSession);
         if (previous != null && !previous.equals(newSession)) {
             safeNotifyPlanningSessionEnded(previous);
@@ -235,14 +292,34 @@ public final class AriaBridgeService implements DialogueActionPort {
         cancelTurnInternal("session_ended", false);
         activeSession.set(null);
         eventCoalescer.clear();
+        clearDeliveredObservations();
+        verifiedMoodByKey.clear();
+        lastAmbientOrigin.set(null);
         if (previous != null) {
             safeNotifyPlanningSessionEnded(previous);
+            safeClearCompanionDialogueCues(previous);
         }
         if (nativeRuntime != null) {
             safeNotifyNativeSessionChanged(null);
         }
         notifyUi(cb -> cb.onSessionChanged(null));
         updateConnectionState(ConnectionState.DISCONNECTED, "已离开世界存档");
+    }
+
+    public void onCompanionCharacterSwitched(
+            SessionContext session, PlanningCompanionId previous, PlanningCompanionId next) {
+        if (session == null || previous == next) {
+            return;
+        }
+        SessionContext current = activeSession.get();
+        if (current != null && current.equals(session)) {
+            cancelTurnInternal("companion_switched", false);
+            clearDeliveredObservations();
+            lastAmbientOrigin.set(null);
+            CompanionMood nextMood = resolveVerifiedMoodOrRuntime(session, next);
+            notifyUi(cb -> cb.onMoodChanged(nextMood == null ? CompanionMood.CALM : nextMood, "character_switch"));
+        }
+        safeClearCompanionDialogueCues(session);
     }
 
     private void safeNotifyPlanningSessionEnded(SessionContext endedSession) {
@@ -296,6 +373,11 @@ public final class AriaBridgeService implements DialogueActionPort {
 
     @Override
     public String sendMessage(String text, boolean detailRequested) {
+        return sendMessage(text, detailRequested, null);
+    }
+
+    @Override
+    public String sendMessage(String text, boolean detailRequested, PinnedCrosshairTarget pinnedTarget) {
         String trimmed = text == null ? "" : text.trim();
         if (trimmed.isEmpty()) {
             return "";
@@ -327,7 +409,7 @@ public final class AriaBridgeService implements DialogueActionPort {
                 deliverLocalDirectReply(requestId, session, directAction, directOutcomeFuture);
                 return requestId;
             }
-            return sendMessageNative(requestId, session, trimmed, detailRequested);
+            return sendMessageNative(requestId, session, trimmed, detailRequested, pinnedTarget);
         }
 
         // If this is a direct local control AND backend is currently offline in backoff,
@@ -344,7 +426,7 @@ public final class AriaBridgeService implements DialogueActionPort {
             pendingDirectLocalOutcome.set(null);
         }
 
-        ActiveTurn turn = new ActiveTurn(requestId, session, trimmed, directAction);
+        ActiveTurn turn = new ActiveTurn(requestId, session, trimmed, directAction, pinnedTarget);
         activeTurn.set(turn);
         notifyUi(cb -> cb.onPendingChanged(true, requestId));
 
@@ -396,11 +478,233 @@ public final class AriaBridgeService implements DialogueActionPort {
     @Override
     public void setSilentMode(boolean silent) {
         silentMode.set(silent);
+        if (nativeRuntime != null) {
+            try {
+                nativeRuntime.setSilentMode(silent);
+            } catch (Throwable ex) {
+                LOGGER.debug("Native runtime setSilentMode failed cleanly: {}", ex.getMessage());
+            }
+        }
     }
 
     @Override
     public boolean isSilentMode() {
         return silentMode.get();
+    }
+
+    @Override
+    public void setDialogueFocused(boolean focused) {
+        if (shutdownFlag.get()) {
+            return;
+        }
+        SessionContext session = activeSession.get();
+        if (session == null) {
+            return;
+        }
+        GameThreadBridge bridge = this.gameBridge;
+        if (bridge == null || bridge == GameThreadBridge.NO_OP) {
+            return;
+        }
+        try {
+            bridge.setDialogueFocusedOnServerThread(session, focused);
+        } catch (Throwable ex) {
+            LOGGER.debug("setDialogueFocusedOnServerThread failed cleanly: {}", ex.getMessage());
+        }
+    }
+
+    @Override
+    public CompanionMood getCurrentMood() {
+        SessionContext session = activeSession.get();
+        if (nativeRuntime == null || session == null) {
+            return CompanionMood.CALM;
+        }
+        PlanningCompanionId companion = resolveActiveCompanion(this.gameBridge, session);
+        return resolveVerifiedMoodOrRuntime(session, companion);
+    }
+
+    private CompanionMood resolveVerifiedMoodOrRuntime(SessionContext session, PlanningCompanionId companion) {
+        if (session == null) {
+            return CompanionMood.CALM;
+        }
+        CompanionMood tracked = verifiedMoodByKey.get(moodKey(session, companion));
+        if (tracked != null) {
+            return tracked;
+        }
+        if (nativeRuntime == null) {
+            return CompanionMood.CALM;
+        }
+        try {
+            CompanionMood mood = nativeRuntime.currentMood(session);
+            return mood == null ? CompanionMood.CALM : mood;
+        } catch (Throwable ex) {
+            return CompanionMood.CALM;
+        }
+    }
+
+    private static String moodKey(SessionContext session, PlanningCompanionId companion) {
+        PlanningCompanionId safe = companion == null ? PlanningCompanionId.ARIA : companion;
+        return session.sessionId() + "|" + session.saveId() + "|" + session.playerUuid() + "|" + safe.id();
+    }
+
+    @Override
+    public Optional<PendingCompanionObservation> getPendingObservation() {
+        SessionContext session = activeSession.get();
+        if (nativeRuntime == null || session == null) {
+            return Optional.empty();
+        }
+        try {
+            Optional<PendingCompanionObservation> obs = nativeRuntime.peekPendingObservation(session);
+            return obs == null ? Optional.empty() : obs;
+        } catch (Throwable ex) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public boolean isCompanionBusyInCombat() {
+        SessionContext session = activeSession.get();
+        GameThreadBridge bridge = this.gameBridge;
+        if (session == null || bridge == null || bridge == GameThreadBridge.NO_OP) {
+            return false;
+        }
+        try {
+            return bridge.isCompanionBusyInCombat(session);
+        } catch (Throwable ex) {
+            return false;
+        }
+    }
+
+    public CompletableFuture<AmbientReactionResult> dispatchAmbientReaction(AmbientReactionRequest request) {
+        if (request == null
+                || shutdownFlag.get()
+                || nativeRuntime == null
+                || nativeRuntime.mode() != NativeRuntimeMode.JAVA_LIVE
+                || silentMode.get()
+                || hasActiveTurnOrDispatch()) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_MUTED));
+        }
+        SessionContext current = activeSession.get();
+        if (current == null || !current.equals(request.session())) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_OFFLINE));
+        }
+        GameThreadBridge bridge = this.gameBridge;
+        PlanningCompanionId reqCompanion = PlanningCompanionId.fromId(request.companionId());
+        String reqDim = normalizeDimension(request.dimension());
+
+        CompletableFuture<GameThreadBridge.CompanionPresenceResult> preCheckFuture;
+        if (bridge == null) {
+            preCheckFuture = CompletableFuture.completedFuture(null);
+        } else {
+            try {
+                preCheckFuture = bridge.checkCompanionPresenceAsync(request.session());
+            } catch (Throwable ex) {
+                LOGGER.debug("Pre-submit ambient presence check threw cleanly: {}", ex.getMessage());
+                preCheckFuture = null;
+            }
+        }
+        if (preCheckFuture == null) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_OFFLINE));
+        }
+
+        return preCheckFuture
+                .handle((prePresence, presErr) -> presErr != null ? null : prePresence)
+                .thenCompose(prePresence -> {
+                    if (shutdownFlag.get() || silentMode.get() || hasActiveTurnOrDispatch()) {
+                        return CompletableFuture.completedFuture(
+                                AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_MUTED));
+                    }
+                    SessionContext livePre = activeSession.get();
+                    if (livePre == null || !livePre.equals(request.session())) {
+                        return CompletableFuture.completedFuture(
+                                AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_OFFLINE));
+                    }
+                    if (prePresence == null
+                            || !prePresence.present()
+                            || prePresence.activeCompanion() != reqCompanion
+                            || !dimensionsMatch(reqDim, prePresence.dimension())) {
+                        return CompletableFuture.completedFuture(
+                                AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_OFFLINE));
+                    }
+
+                    String expectedDim = !reqDim.isEmpty() ? reqDim : normalizeDimension(prePresence.dimension());
+                    CompanionMood baselineMood = resolveVerifiedMoodOrRuntime(request.session(), reqCompanion);
+                    lastAmbientOrigin.set(new PendingAmbientOrigin(
+                            request.session(), reqCompanion, expectedDim, baselineMood));
+
+                    CompletableFuture<AmbientReactionResult> future;
+                    try {
+                        future = nativeRuntime.submitAmbientReaction(request);
+                    } catch (Throwable ex) {
+                        LOGGER.debug("submitAmbientReaction threw cleanly: {}", ex.getMessage());
+                        return CompletableFuture.completedFuture(AmbientReactionResult.error());
+                    }
+                    if (future == null) {
+                        return CompletableFuture.completedFuture(AmbientReactionResult.error());
+                    }
+                    future.whenComplete((result, err) -> {
+                        if (err != null || result == null || !result.isOk() || shutdownFlag.get() || silentMode.get()) {
+                            return;
+                        }
+                        SessionContext live = activeSession.get();
+                        if (live == null || !live.equals(request.session())) {
+                            return;
+                        }
+                        CompanionMood explicitMood = result.moodExplicit() ? result.mood() : null;
+                        CompanionGesture gesture = result.gesture() == null ? CompanionGesture.NONE : result.gesture();
+                        boolean shouldLook = result.lookAtTarget() && request.hasTargetPos();
+                        if (explicitMood == null && gesture == CompanionGesture.NONE && !shouldLook) {
+                            return;
+                        }
+                        GameThreadBridge deliveryBridge = this.gameBridge;
+                        if (deliveryBridge == null || deliveryBridge == GameThreadBridge.NO_OP) {
+                            return;
+                        }
+                        CompletableFuture<GameThreadBridge.CompanionPresenceResult> presenceFuture;
+                        try {
+                            presenceFuture = deliveryBridge.checkCompanionPresenceAsync(request.session());
+                        } catch (Throwable ex) {
+                            return;
+                        }
+                        if (presenceFuture == null) {
+                            return;
+                        }
+                        presenceFuture.whenComplete((presence, deliveryErr) -> {
+                            if (deliveryErr != null
+                                    || presence == null
+                                    || !presence.present()
+                                    || shutdownFlag.get()
+                                    || silentMode.get()
+                                    || !Objects.equals(activeSession.get(), request.session())
+                                    || presence.activeCompanion() != reqCompanion
+                                    || !dimensionsMatch(expectedDim, presence.dimension())) {
+                                return;
+                            }
+                            String cueExpectedDim = !expectedDim.isEmpty()
+                                    ? expectedDim
+                                    : normalizeDimension(presence.dimension());
+                            try {
+                                deliveryBridge.applyCompanionCuesOnServerThread(
+                                        request.session(),
+                                        explicitMood,
+                                        result.moodExplicit(),
+                                        gesture,
+                                        shouldLook,
+                                        request.targetId(),
+                                        request.hasTargetPos(),
+                                        request.targetPosX(),
+                                        request.targetPosY(),
+                                        request.targetPosZ(),
+                                        cueExpectedDim);
+                            } catch (Throwable ex) {
+                                LOGGER.debug("applyCompanionCuesOnServerThread failed cleanly: {}", ex.getMessage());
+                            }
+                        });
+                    });
+                    return future;
+                });
     }
 
     @Override
@@ -507,8 +811,12 @@ public final class AriaBridgeService implements DialogueActionPort {
     }
 
     private String sendMessageNative(
-            String requestId, SessionContext session, String trimmed, boolean detailRequested) {
-        ActiveTurn turn = new ActiveTurn(requestId, session, trimmed, null);
+            String requestId,
+            SessionContext session,
+            String trimmed,
+            boolean detailRequested,
+            PinnedCrosshairTarget pinnedTarget) {
+        ActiveTurn turn = new ActiveTurn(requestId, session, trimmed, null, pinnedTarget);
         activeTurn.set(turn);
         notifyUi(cb -> cb.onPendingChanged(true, requestId));
 
@@ -527,17 +835,23 @@ public final class AriaBridgeService implements DialogueActionPort {
         }
 
         GameThreadBridge bridge = this.gameBridge;
-        CompletableFuture<TurnGameContextCapture> captureFuture;
+        CompletableFuture<GameThreadBridge.TurnServerCaptureResult> captureFuture;
         try {
-            captureFuture = bridge.captureTurnContextAsync(session);
+            captureFuture = bridge.captureTurnContextForSendAsync(session, pinnedTarget);
             if (captureFuture == null) {
-                captureFuture = CompletableFuture.completedFuture(
-                        TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("capture_null")));
+                captureFuture = CompletableFuture.completedFuture(new GameThreadBridge.TurnServerCaptureResult(
+                        GameThreadBridge.CompanionPresenceResult.present(resolveActiveCompanion(bridge, session)),
+                        TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("capture_null")),
+                        null,
+                        List.of()));
             }
         } catch (Exception ex) {
             LOGGER.debug("Turn context capture threw synchronously: {}", ex.getMessage());
-            captureFuture = CompletableFuture.completedFuture(
-                    TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("main_hand_capture_error")));
+            captureFuture = CompletableFuture.completedFuture(new GameThreadBridge.TurnServerCaptureResult(
+                    GameThreadBridge.CompanionPresenceResult.present(resolveActiveCompanion(bridge, session)),
+                    TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("main_hand_capture_error")),
+                    null,
+                    List.of()));
         }
 
         turn.inFlightFuture = captureFuture;
@@ -547,14 +861,48 @@ public final class AriaBridgeService implements DialogueActionPort {
             return requestId;
         }
 
-        captureFuture.whenComplete((capture, captureErr) -> {
+        captureFuture.whenComplete((captureResult, captureErr) -> {
             if (!isTurnStillActive(turn)) {
                 return;
             }
-            TurnGameContextCapture effectiveCapture = (captureErr != null || capture == null)
-                    ? TurnGameContextCapture.fromMainHand(MainHandCaptureResult.unavailable("main_hand_capture_failed"))
-                    : capture;
-            dispatchTurnNative(turn, effectiveCapture, detailRequested);
+            if (captureErr == null
+                    && captureResult != null
+                    && captureResult.presence() != null
+                    && !captureResult.presence().present()) {
+                if (activeTurn.compareAndSet(turn, null)
+                        && turn.terminalDelivered.compareAndSet(false, true)) {
+                    cancelLifecycleTimeout(turn);
+                    notifyUi(cb -> cb.onPendingChanged(false, null));
+                    GameThreadBridge.CompanionPresenceResult sep = captureResult.presence();
+                    notifyUi(cb -> cb.onError(turn.requestId, sep.errorCode(), sep.userMessage()));
+                }
+                return;
+            }
+            PlanningCompanionId startCompanion =
+                    (captureResult != null && captureResult.presence() != null)
+                            ? captureResult.presence().activeCompanion()
+                            : resolveActiveCompanion(bridge, session);
+            turn.startedCompanion.set(startCompanion);
+            turn.startedMood.set(resolveVerifiedMoodOrRuntime(session, startCompanion));
+            String startedDim = (captureResult != null && captureResult.presence() != null)
+                    ? normalizeDimension(captureResult.presence().dimension())
+                    : "";
+            TurnGameContextCapture effectiveCapture =
+                    (captureErr != null || captureResult == null || captureResult.turnContext() == null)
+                            ? TurnGameContextCapture.fromMainHand(
+                                    MainHandCaptureResult.unavailable("main_hand_capture_failed"))
+                            : captureResult.turnContext();
+            if (startedDim.isEmpty() && effectiveCapture.mainHand() != null) {
+                startedDim = normalizeDimension(effectiveCapture.mainHand().dimension());
+            }
+            turn.startedDimension.set(startedDim);
+            PinnedCrosshairTarget reconciledPin =
+                    (captureErr != null || captureResult == null) ? null : captureResult.reconciledPinnedTarget();
+            List<PerceivedObjectSnapshot> nearbyEntities =
+                    (captureErr != null || captureResult == null)
+                            ? List.of()
+                            : captureResult.nearbyEntitiesInView();
+            dispatchTurnNative(turn, effectiveCapture, reconciledPin, nearbyEntities, detailRequested);
         });
         return requestId;
     }
@@ -595,20 +943,29 @@ public final class AriaBridgeService implements DialogueActionPort {
     }
 
     private void dispatchTurnNative(
-            ActiveTurn turn, TurnGameContextCapture gameContext, boolean detailRequested) {
+            ActiveTurn turn,
+            TurnGameContextCapture gameContext,
+            PinnedCrosshairTarget reconciledPinnedTarget,
+            List<PerceivedObjectSnapshot> nearbyEntitiesInView,
+            boolean detailRequested) {
         if (shutdownFlag.get() || !isTurnStillActive(turn)) {
             return;
         }
         MainHandCaptureResult capture = gameContext == null
                 ? MainHandCaptureResult.unavailable("main_hand_capture_failed")
                 : gameContext.mainHand();
-        NativeTurnRequest baseReq = NativeTurnRequest.fromCapture(
+        NativeTurnRequest initialBaseReq = NativeTurnRequest.fromCapture(
                         turn.requestId,
                         turn.session,
                         turn.playerMessage,
                         detailRequested,
                         capture)
-                .withGameContext(gameContext);
+                .withGameContext(gameContext)
+                .withPinnedTarget(reconciledPinnedTarget);
+        if (reconciledPinnedTarget == null && nearbyEntitiesInView != null && !nearbyEntitiesInView.isEmpty()) {
+            initialBaseReq = initialBaseReq.withNearbyEntitiesInView(nearbyEntitiesInView);
+        }
+        final NativeTurnRequest baseReq = initialBaseReq;
 
         try {
             backgroundExecutor.execute(() -> {
@@ -714,6 +1071,7 @@ public final class AriaBridgeService implements DialogueActionPort {
                 && currentSession.equals(turn.session)
                 && currentSession.matches(reply.sessionId, reply.saveId, reply.playerUuid);
         boolean matchesTurn = !turn.cancelled.get()
+                && !turn.timedOut.get()
                 && activeTurn.get() == turn
                 && Objects.equals(turn.requestId, reply.requestId);
 
@@ -724,34 +1082,133 @@ public final class AriaBridgeService implements DialogueActionPort {
                     reply.sessionId);
             return;
         }
-        if (!activeTurn.compareAndSet(turn, null)) {
-            return;
-        }
-        if (!turn.terminalDelivered.compareAndSet(false, true)) {
-            return;
-        }
-        cancelLifecycleTimeout(turn);
-        notifyUi(cb -> cb.onPendingChanged(false, null));
 
-        if (nativeRuntime.mode() == NativeRuntimeMode.JAVA_OFFLINE_TEST) {
-            updateConnectionState(ConnectionState.CONNECTED_FAKE, "纯 Java 离线测试模式（无外部后端）");
-        } else if ("java_live".equalsIgnoreCase(reply.mode) || "live".equalsIgnoreCase(reply.mode)) {
-            updateConnectionState(ConnectionState.CONNECTED_LIVE, "纯 Java 正式模式（已连接云端模型）");
-        } else {
-            updateConnectionState(ConnectionState.DEGRADED, "纯 Java 正式模式（J2 接入云端模型）");
-        }
-
-        validateAndApplyReplyAction(turn, reply);
-
-        if (!"silent".equalsIgnoreCase(reply.status) && !"cancelled".equalsIgnoreCase(reply.status)) {
-            notifyUi(cb -> cb.onReplyReceived(reply));
-            if (reply.overheadBubble != null && !reply.overheadBubble.isBlank()) {
-                String speaker = (reply.speaker == null || reply.speaker.isBlank()) ? "Aria" : reply.speaker;
-                String bubble = truncate(reply.overheadBubble.trim(), 64);
-                notifyUi(cb -> cb.onOverheadBubble(speaker, bubble, DEFAULT_BUBBLE_DURATION_MS));
-                gameBridge.showOverheadBubbleOnCompanion(turn.session, bubble, DEFAULT_BUBBLE_DURATION_MS);
+        GameThreadBridge bridge = this.gameBridge;
+        CompletableFuture<GameThreadBridge.CompanionPresenceResult> presenceFuture;
+        try {
+            presenceFuture = bridge.checkCompanionPresenceAsync(turn.session);
+            if (presenceFuture == null) {
+                presenceFuture = CompletableFuture.completedFuture(
+                        GameThreadBridge.CompanionPresenceResult.present(resolveActiveCompanion(bridge, turn.session)));
             }
+        } catch (Throwable ex) {
+            presenceFuture = CompletableFuture.completedFuture(
+                    GameThreadBridge.CompanionPresenceResult.present(resolveActiveCompanion(bridge, turn.session)));
         }
+
+        presenceFuture.whenComplete((presence, presErr) -> {
+            if (shutdownFlag.get() || turn.cancelled.get() || turn.timedOut.get()) {
+                return;
+            }
+            SessionContext liveSession = activeSession.get();
+            if (liveSession == null
+                    || !liveSession.equals(turn.session)
+                    || !liveSession.matches(reply.sessionId, reply.saveId, reply.playerUuid)) {
+                return;
+            }
+            if (!activeTurn.compareAndSet(turn, null)) {
+                return;
+            }
+            if (!turn.terminalDelivered.compareAndSet(false, true)) {
+                return;
+            }
+            cancelLifecycleTimeout(turn);
+            notifyUi(cb -> cb.onPendingChanged(false, null));
+
+            if (presErr == null && presence != null && !presence.present()) {
+                verifiedMoodByKey.putIfAbsent(
+                        moodKey(turn.session, turn.startedCompanion.get()),
+                        turn.startedMood.get() == null ? CompanionMood.CALM : turn.startedMood.get());
+                turn.pendingReplyMood.set(null);
+                notifyUi(cb -> cb.onError(turn.requestId, presence.errorCode(), presence.userMessage()));
+                return;
+            }
+            if (presErr == null
+                    && presence != null
+                    && presence.activeCompanion() != turn.startedCompanion.get()) {
+                verifiedMoodByKey.putIfAbsent(
+                        moodKey(turn.session, turn.startedCompanion.get()),
+                        turn.startedMood.get() == null ? CompanionMood.CALM : turn.startedMood.get());
+                turn.pendingReplyMood.set(null);
+                LOGGER.debug("Discarded mid-turn reply after companion switch ({} -> {})",
+                        turn.startedCompanion.get(), presence.activeCompanion());
+                return;
+            }
+            String startDim = normalizeDimension(turn.startedDimension.get());
+            String deliveryDim = (presErr == null && presence != null)
+                    ? normalizeDimension(presence.dimension())
+                    : "";
+            if (!dimensionsMatch(startDim, deliveryDim)) {
+                verifiedMoodByKey.putIfAbsent(
+                        moodKey(turn.session, turn.startedCompanion.get()),
+                        turn.startedMood.get() == null ? CompanionMood.CALM : turn.startedMood.get());
+                turn.pendingReplyMood.set(null);
+                LOGGER.debug("Discarded mid-turn reply after dimension change ({} -> {})", startDim, deliveryDim);
+                return;
+            }
+
+            if (nativeRuntime.mode() == NativeRuntimeMode.JAVA_OFFLINE_TEST) {
+                updateConnectionState(ConnectionState.CONNECTED_FAKE, "纯 Java 离线测试模式（无外部后端）");
+            } else if ("java_live".equalsIgnoreCase(reply.mode) || "live".equalsIgnoreCase(reply.mode)) {
+                updateConnectionState(ConnectionState.CONNECTED_LIVE, "纯 Java 正式模式（已连接云端模型）");
+            } else if ("ok".equalsIgnoreCase(reply.status)
+                    && ("java_local_planning".equalsIgnoreCase(reply.mode)
+                            || "local_command".equalsIgnoreCase(reply.mode))) {
+                // Keep existing connectionState unchanged on ok local planning / local control replies (P2 #1).
+            } else {
+                updateConnectionState(ConnectionState.DEGRADED, "纯 Java 正式模式（J2 接入云端模型）");
+            }
+
+            validateAndApplyReplyAction(turn, reply);
+
+            if ("ok".equalsIgnoreCase(reply.status)) {
+                CompanionMood explicitMood =
+                        reply.moodExplicit ? CompanionMood.tryFromId(reply.mood).orElse(null) : null;
+                CompanionMood deferredReplyMood = turn.pendingReplyMood.getAndSet(null);
+                CompanionMood prevVerified =
+                        resolveVerifiedMoodOrRuntime(turn.session, turn.startedCompanion.get());
+                CompanionMood nextVerifiedMood = deferredReplyMood != null
+                        ? deferredReplyMood
+                        : (explicitMood != null && explicitMood != prevVerified ? explicitMood : null);
+                if (nextVerifiedMood != null) {
+                    verifiedMoodByKey.put(moodKey(turn.session, turn.startedCompanion.get()), nextVerifiedMood);
+                    notifyUi(cb -> cb.onMoodChanged(nextVerifiedMood, "reply"));
+                }
+
+                CompanionGesture gesture = CompanionGesture.fromId(reply.gesture);
+                if (explicitMood != null || (gesture != null && gesture != CompanionGesture.NONE)) {
+                    String expectedCueDim = !deliveryDim.isEmpty() ? deliveryDim : startDim;
+                    try {
+                        bridge.applyCompanionCuesOnServerThread(
+                                turn.session,
+                                explicitMood,
+                                reply.moodExplicit,
+                                gesture,
+                                false,
+                                "",
+                                false,
+                                0.0D,
+                                0.0D,
+                                0.0D,
+                                expectedCueDim);
+                    } catch (Throwable ex) {
+                        LOGGER.debug("applyCompanionCuesOnServerThread failed cleanly: {}", ex.getMessage());
+                    }
+                }
+            } else {
+                turn.pendingReplyMood.set(null);
+            }
+
+            if (!"silent".equalsIgnoreCase(reply.status) && !"cancelled".equalsIgnoreCase(reply.status)) {
+                notifyUi(cb -> cb.onReplyReceived(reply));
+                if (reply.overheadBubble != null && !reply.overheadBubble.isBlank()) {
+                    String speaker = (reply.speaker == null || reply.speaker.isBlank()) ? "Aria" : reply.speaker;
+                    String bubble = truncate(reply.overheadBubble.trim(), 64);
+                    notifyUi(cb -> cb.onOverheadBubble(speaker, bubble, DEFAULT_BUBBLE_DURATION_MS));
+                    bridge.showOverheadBubbleOnCompanion(turn.session, bubble, DEFAULT_BUBBLE_DURATION_MS);
+                }
+            }
+        });
     }
 
     private void handleNativeTurnFailure(ActiveTurn turn, Throwable rawErr) {
@@ -1163,6 +1620,7 @@ public final class AriaBridgeService implements DialogueActionPort {
             return;
         }
         GameThreadBridge bridge = this.gameBridge;
+        PlanningCompanionId companionAtIssue = resolveActiveCompanion(bridge, session);
         CompletableFuture<GameThreadBridge.ApplyOutcome> effectiveFuture = outcomeFuture != null
                 ? outcomeFuture
                 : CompletableFuture.completedFuture(GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE);
@@ -1180,6 +1638,10 @@ public final class AriaBridgeService implements DialogueActionPort {
                 return;
             }
             if (!isDirectLocalSessionCurrent(bridge, session)) {
+                return;
+            }
+            PlanningCompanionId currentCompanion = resolveActiveCompanion(bridge, session);
+            if (outcome == GameThreadBridge.ApplyOutcome.APPLIED && currentCompanion != companionAtIssue) {
                 return;
             }
 
@@ -1220,9 +1682,11 @@ public final class AriaBridgeService implements DialogueActionPort {
             localReply.action.reason = nativeRuntime != null
                     ? "Executed locally on game thread without model inference."
                     : "Executed locally without backend.";
+            localReply.actionAppliedVerified = true;
 
             notifyUi(cb -> {
-                if (!isDirectLocalSessionCurrent(bridge, session)) {
+                if (!isDirectLocalSessionCurrent(bridge, session)
+                        || resolveActiveCompanion(bridge, session) != companionAtIssue) {
                     return;
                 }
                 cb.onReplyReceived(localReply);
@@ -1291,7 +1755,7 @@ public final class AriaBridgeService implements DialogueActionPort {
             case NONE -> "该指令";
         };
         return "当前附近没有已召唤的 " + name + "，本次“" + actionLabel
-                + "”指令未生效。请先按 J 或输入 /aria summon 呼唤 " + name + "。";
+                + "”指令未生效。请先按召唤按键或输入 /aria summon 呼唤 " + name + "。";
     }
 
     private CompletableFuture<GameThreadBridge.ApplyOutcome> applyDirectLocalActionAsync(
@@ -1321,8 +1785,13 @@ public final class AriaBridgeService implements DialogueActionPort {
                         outcomeFuture.complete(GameThreadBridge.ApplyOutcome.REJECTED_STALE);
                         return;
                     }
+                    PlanningCompanionId companionBefore = resolveActiveCompanion(bridge, session);
                     GameThreadBridge.ApplyOutcome applied =
                             bridge.applyCompanionActionOnServerThread(session, action, reason);
+                    if (applied == GameThreadBridge.ApplyOutcome.APPLIED
+                            && resolveActiveCompanion(bridge, session) != companionBefore) {
+                        applied = GameThreadBridge.ApplyOutcome.REJECTED_STALE;
+                    }
                     outcomeFuture.complete(
                             applied == null ? GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE : applied);
                 } catch (Throwable ex) {
@@ -1508,6 +1977,225 @@ public final class AriaBridgeService implements DialogueActionPort {
             depth++;
         }
         return current;
+    }
+
+    private DialogueUiCallback createRuntimeUiForwarder() {
+        return new DialogueUiCallback() {
+            @Override
+            public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse response) {}
+
+            @Override
+            public void onError(String requestId, String errorCode, String userMessage) {}
+
+            @Override
+            public void onPendingChanged(boolean pending, String activeRequestId) {}
+
+            @Override
+            public void onConnectionStateChanged(ConnectionState state, String detail) {}
+
+            @Override
+            public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {}
+
+            @Override
+            public void onSessionChanged(SessionContext newSession) {}
+
+            @Override
+            public void onAmbientObservation(PendingCompanionObservation observation) {
+                if (shutdownFlag.get() || observation == null || silentMode.get()) {
+                    return;
+                }
+                SessionContext session = activeSession.get();
+                long nowMs = System.currentTimeMillis();
+                if (session == null || observation.isExpired(nowMs)) {
+                    return;
+                }
+                String obsId = observation.observationId();
+                if (obsId != null && !obsId.isBlank() && hasDeliveredObservation(obsId)) {
+                    return;
+                }
+                GameThreadBridge bridge = gameBridge;
+                PlanningCompanionId expectedCompanion = resolveActiveCompanion(bridge, session);
+                PendingAmbientOrigin origin = lastAmbientOrigin.get();
+                String expectedDim = (origin != null
+                        && Objects.equals(origin.session(), session)
+                        && origin.companion() == expectedCompanion)
+                        ? origin.dimension()
+                        : "";
+                CompletableFuture<GameThreadBridge.CompanionPresenceResult> presenceFuture =
+                        (bridge == null || bridge == GameThreadBridge.NO_OP)
+                                ? CompletableFuture.completedFuture(
+                                        GameThreadBridge.CompanionPresenceResult.present(expectedCompanion, expectedDim))
+                                : safeCheckCompanionPresenceAsync(bridge, session);
+                if (presenceFuture == null) {
+                    return;
+                }
+                presenceFuture.whenComplete((presence, err) -> {
+                    if (err != null
+                            || presence == null
+                            || !presence.present()
+                            || presence.activeCompanion() != expectedCompanion
+                            || !dimensionsMatch(expectedDim, presence.dimension())
+                            || shutdownFlag.get()
+                            || silentMode.get()
+                            || !Objects.equals(activeSession.get(), session)
+                            || resolveActiveCompanion(this.gameBridgeSnapshot(), session) != expectedCompanion
+                            || observation.isExpired(System.currentTimeMillis())) {
+                        return;
+                    }
+                    if (!claimObservationDelivery(obsId)) {
+                        return;
+                    }
+                    notifyUi(cb -> cb.onAmbientObservation(observation));
+                });
+            }
+
+            private GameThreadBridge gameBridgeSnapshot() {
+                return gameBridge;
+            }
+
+            @Override
+            public void onMoodChanged(CompanionMood mood, String source) {
+                if (shutdownFlag.get() || mood == null) {
+                    return;
+                }
+                boolean isAmbient = "ambient".equalsIgnoreCase(source);
+                boolean isReply = "reply".equalsIgnoreCase(source);
+                if (isAmbient && silentMode.get()) {
+                    return;
+                }
+                SessionContext session = activeSession.get();
+                if (session == null) {
+                    return;
+                }
+                if (isReply) {
+                    ActiveTurn inFlight = activeTurn.get();
+                    if (inFlight != null
+                            && Objects.equals(inFlight.session, session)
+                            && !inFlight.cancelled.get()
+                            && !inFlight.timedOut.get()) {
+                        inFlight.pendingReplyMood.set(mood);
+                    }
+                    return;
+                }
+                if (!isAmbient) {
+                    notifyUi(cb -> {
+                        if (Objects.equals(activeSession.get(), session)) {
+                            cb.onMoodChanged(mood, source);
+                        }
+                    });
+                    return;
+                }
+                GameThreadBridge bridge = gameBridge;
+                PlanningCompanionId expectedCompanion = resolveActiveCompanion(bridge, session);
+                PendingAmbientOrigin origin = lastAmbientOrigin.get();
+                String expectedDim = (origin != null
+                        && Objects.equals(origin.session(), session)
+                        && origin.companion() == expectedCompanion)
+                        ? origin.dimension()
+                        : "";
+                CompanionMood priorVerifiedMood = verifiedMoodByKey.get(moodKey(session, expectedCompanion));
+                CompanionMood baselineToPreserve = priorVerifiedMood != null
+                        ? priorVerifiedMood
+                        : ((origin != null
+                                && Objects.equals(origin.session(), session)
+                                && origin.companion() == expectedCompanion
+                                && origin.baselineMood() != null)
+                                ? origin.baselineMood()
+                                : CompanionMood.CALM);
+
+                CompletableFuture<GameThreadBridge.CompanionPresenceResult> presenceFuture =
+                        (bridge == null || bridge == GameThreadBridge.NO_OP)
+                                ? CompletableFuture.completedFuture(
+                                        GameThreadBridge.CompanionPresenceResult.present(expectedCompanion, expectedDim))
+                                : safeCheckCompanionPresenceAsync(bridge, session);
+                if (presenceFuture == null) {
+                    verifiedMoodByKey.putIfAbsent(moodKey(session, expectedCompanion), baselineToPreserve);
+                    return;
+                }
+                presenceFuture.whenComplete((presence, err) -> {
+                    if (err != null
+                            || presence == null
+                            || !presence.present()
+                            || presence.activeCompanion() != expectedCompanion
+                            || !dimensionsMatch(expectedDim, presence.dimension())
+                            || shutdownFlag.get()
+                            || silentMode.get()
+                            || !Objects.equals(activeSession.get(), session)
+                            || resolveActiveCompanion(this.gameBridgeSnapshot(), session) != expectedCompanion) {
+                        verifiedMoodByKey.putIfAbsent(moodKey(session, expectedCompanion), baselineToPreserve);
+                        return;
+                    }
+                    verifiedMoodByKey.put(moodKey(session, expectedCompanion), mood);
+                    notifyUi(cb -> cb.onMoodChanged(mood, source));
+                });
+            }
+        };
+    }
+
+    private static CompletableFuture<GameThreadBridge.CompanionPresenceResult> safeCheckCompanionPresenceAsync(
+            GameThreadBridge bridge, SessionContext session) {
+        try {
+            return bridge.checkCompanionPresenceAsync(session);
+        } catch (Throwable ex) {
+            return null;
+        }
+    }
+
+    private static String normalizeDimension(String dimension) {
+        if (dimension == null || dimension.isBlank()) {
+            return "";
+        }
+        return dimension.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean dimensionsMatch(String expectedDim, String actualDim) {
+        String exp = normalizeDimension(expectedDim);
+        String act = normalizeDimension(actualDim);
+        return exp.isEmpty() || act.isEmpty() || exp.equals(act);
+    }
+
+    private boolean hasDeliveredObservation(String observationId) {
+        if (observationId == null || observationId.isBlank()) {
+            return false;
+        }
+        synchronized (deliveredObservationIds) {
+            return deliveredObservationIds.contains(observationId);
+        }
+    }
+
+    private boolean claimObservationDelivery(String observationId) {
+        if (observationId == null || observationId.isBlank()) {
+            return true;
+        }
+        synchronized (deliveredObservationIds) {
+            if (deliveredObservationIds.contains(observationId)) {
+                return false;
+            }
+            if (deliveredObservationIds.size() >= 128) {
+                String oldest = deliveredObservationIds.iterator().next();
+                deliveredObservationIds.remove(oldest);
+            }
+            deliveredObservationIds.add(observationId);
+            return true;
+        }
+    }
+
+    private void clearDeliveredObservations() {
+        synchronized (deliveredObservationIds) {
+            deliveredObservationIds.clear();
+        }
+    }
+
+    private void safeClearCompanionDialogueCues(SessionContext session) {
+        GameThreadBridge bridge = this.gameBridge;
+        if (session == null || bridge == null || bridge == GameThreadBridge.NO_OP) {
+            return;
+        }
+        try {
+            bridge.clearCompanionDialogueCuesOnServerThread(session);
+        } catch (Throwable ex) {
+            LOGGER.debug("clearCompanionDialogueCuesOnServerThread failed cleanly: {}", ex.getMessage());
+        }
     }
 
     private static String truncate(String s, int maxLen) {
