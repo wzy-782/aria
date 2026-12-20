@@ -15,6 +15,8 @@ import com.aria.companion.protocol.NativeTurnHandle;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.runtime.JavaTurnRuntime;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpServer;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -23,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -300,5 +303,58 @@ class CloudConfigManagerTest {
         assertFalse(staleResult.success());
         assertEquals(ConnectionState.CONNECTED_LIVE, manager.currentConnectionState(),
                 "Stale test result from prior credential revision must NEVER overwrite newer credential");
+    }
+
+    @Test
+    void loadsWave3cOmittedDefaultsRoundTripsAndClampsMaxOutputTokensWithExactFiveJsonKeys() throws Exception {
+        Path omittedPath = tempDir.resolve("omitted-defaults.json");
+        Files.writeString(omittedPath, """
+                {
+                  "provider_preset": "openai",
+                  "base_url": "https://api.openai.com/v1",
+                  "model_id": "gpt-6-luna"
+                }
+                """, StandardCharsets.UTF_8);
+
+        manager = new CloudConfigManager(NativeRuntimeMode.JAVA_LIVE, omittedPath);
+        assertEquals(45_000, manager.currentConfig().timeoutMs());
+        assertEquals(2_048, manager.currentConfig().maxOutputTokens());
+        assertEquals("gpt-6-luna", manager.currentConfig().modelId());
+        manager.shutdown();
+
+        Path maxPath = tempDir.resolve("max-tokens.json");
+        manager = new CloudConfigManager(NativeRuntimeMode.JAVA_LIVE, maxPath);
+        CloudProviderConfig maxCfg = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI, "https://api.openai.com/v1", "gpt-6-luna", 45_000, 16_384);
+        manager.saveConfiguration(maxCfg, null, false);
+
+        JsonObject persisted = JsonParser.parseString(Files.readString(maxPath, StandardCharsets.UTF_8))
+                .getAsJsonObject();
+        assertEquals(
+                Set.of("provider_preset", "base_url", "model_id", "timeout_ms", "max_output_tokens"),
+                persisted.keySet(),
+                "aria-cloud.json must retain the exact 5 non-secret keys");
+        assertEquals(45_000, persisted.get("timeout_ms").getAsInt());
+        assertEquals(16_384, persisted.get("max_output_tokens").getAsInt());
+        manager.shutdown();
+
+        manager = new CloudConfigManager(NativeRuntimeMode.JAVA_LIVE, maxPath);
+        assertEquals(16_384, manager.currentConfig().maxOutputTokens());
+        assertEquals(45_000, manager.currentConfig().timeoutMs());
+        manager.shutdown();
+
+        Path overMaxPath = tempDir.resolve("over-max.json");
+        Files.writeString(overMaxPath, """
+                {
+                  "provider_preset": "openai",
+                  "base_url": "https://api.openai.com/v1",
+                  "model_id": "gpt-6-luna",
+                  "timeout_ms": 999999,
+                  "max_output_tokens": 32768
+                }
+                """, StandardCharsets.UTF_8);
+        manager = new CloudConfigManager(NativeRuntimeMode.JAVA_LIVE, overMaxPath);
+        assertEquals(120_000, manager.currentConfig().timeoutMs());
+        assertEquals(16_384, manager.currentConfig().maxOutputTokens());
     }
 }

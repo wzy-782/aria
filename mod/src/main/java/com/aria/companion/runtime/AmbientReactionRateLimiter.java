@@ -4,6 +4,8 @@ import com.aria.companion.protocol.AmbientReactionResult;
 import com.aria.companion.protocol.SessionContext;
 import java.util.ArrayDeque;
 import java.util.Iterator;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
@@ -26,6 +28,11 @@ public final class AmbientReactionRateLimiter {
     public static final int DEFAULT_MAX_CALLS_PER_HOUR = 18;
     public static final int HARD_MAX_CALLS_PER_HOUR = 24;
     public static final long ONE_HOUR_MS = 3_600_000L;
+    private static final long HIGH_AFTER_LOW_COOLDOWN_MS = 25_000L;
+    private static final Set<String> HIGH_PRIORITY_CATEGORIES =
+            Set.of("structure_or_landmark", "combat_aftermath");
+    private static final Set<String> LOW_PRIORITY_CATEGORIES =
+            Set.of("biome_or_dimension", "weather_or_nightfall");
 
     private final long minCooldownMs;
     private final int maxCallsPerHour;
@@ -63,16 +70,28 @@ public final class AmbientReactionRateLimiter {
      * actually made.
      */
     public Permit tryAcquire(SessionContext session) {
+        return tryAcquire(session, null);
+    }
+
+    /**
+     * Checks shared cooldown (with a shortened {@code Math.min(minCooldownMs, 25_000L)} cooldown
+     * when a high-priority event immediately follows a low-priority event) and rolling 1-hour
+     * limits for a non-null {@code session}. If allowed, reserves a call slot immediately and
+     * returns an allowed {@link Permit} supporting rollback via {@link Permit#release()}.
+     */
+    public Permit tryAcquire(SessionContext session, String eventCategory) {
         if (session == null) {
             return Permit.denied(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED);
         }
+        String normalizedCategory = normalizeCategory(eventCategory);
         synchronized (lock) {
             long nowMs = clockMs.getAsLong();
             pruneExpired(nowMs);
 
             if (!calls.isEmpty()) {
-                long lastCallMs = calls.peekLast().timestampMs;
-                if (minCooldownMs > 0L && (nowMs - lastCallMs) < minCooldownMs) {
+                CallRecord lastCall = calls.peekLast();
+                long effectiveCooldownMs = resolveCooldownMs(lastCall.eventCategory(), normalizedCategory);
+                if (effectiveCooldownMs > 0L && (nowMs - lastCall.timestampMs()) < effectiveCooldownMs) {
                     return Permit.denied(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED);
                 }
             }
@@ -81,10 +100,22 @@ public final class AmbientReactionRateLimiter {
                 return Permit.denied(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED);
             }
 
-            CallRecord record = new CallRecord(permitSeq.incrementAndGet(), nowMs);
+            CallRecord record = new CallRecord(permitSeq.incrementAndGet(), nowMs, normalizedCategory);
             calls.addLast(record);
             return Permit.granted(this, record);
         }
+    }
+
+    private long resolveCooldownMs(String previousCategory, String nextCategory) {
+        if (HIGH_PRIORITY_CATEGORIES.contains(nextCategory)
+                && LOW_PRIORITY_CATEGORIES.contains(previousCategory)) {
+            return Math.min(minCooldownMs, HIGH_AFTER_LOW_COOLDOWN_MS);
+        }
+        return minCooldownMs;
+    }
+
+    private static String normalizeCategory(String eventCategory) {
+        return eventCategory == null ? "" : eventCategory.trim().toLowerCase(Locale.ROOT);
     }
 
     /**
@@ -139,7 +170,7 @@ public final class AmbientReactionRateLimiter {
         return count;
     }
 
-    private record CallRecord(long permitId, long timestampMs) {}
+    private record CallRecord(long permitId, long timestampMs, String eventCategory) {}
 
     /**
      * Outcome of a rate-limiter check, carrying rollback support via {@link #release()}.

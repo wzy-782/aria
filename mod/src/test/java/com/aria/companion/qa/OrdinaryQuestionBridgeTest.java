@@ -221,7 +221,7 @@ class OrdinaryQuestionBridgeTest {
 
         assertEquals(1, stack.capturedBodies.size());
         String sysPrompt = extractSystemPrompt(stack.capturedBodies.get(0));
-        assertTrue(sysPrompt.startsWith("你是 Minecraft 冒险旅伴 Ember，"),
+        assertTrue(sysPrompt.startsWith("你是 Ember，"),
                 "AriaBridgeService.dispatchTurnNative must propagate companionId 'ember' into system prompt: " + sysPrompt);
         assertEquals("Ember", reply.speaker, "Ordinary reply speaker must be Ember");
         assertEquals(List.of("Ember"), stack.uiBubbleSpeakers, "Overhead bubble speaker must also be Ember");

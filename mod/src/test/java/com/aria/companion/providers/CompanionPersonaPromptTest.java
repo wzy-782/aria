@@ -59,8 +59,10 @@ import org.junit.jupiter.api.Test;
  */
 class CompanionPersonaPromptTest {
 
-    private static final int MAX_PERSONA_UTF8_BYTES = 2_200;
+    private static final int MAX_PERSONA_UTF8_BYTES = 8_000;
     private static final int MIN_PERSONA_UTF8_BYTES = 400;
+    private static final int MIN_WAVE3C_PERSONA_UTF8_BYTES = 4_500;
+    private static final int MAX_ORDINARY_SYSTEM_UTF8_BYTES = 11_000;
     private static final int MAX_AMBIENT_IDENTITY_UTF8_BYTES = 240;
 
     private static final SessionContext SESSION =
@@ -236,19 +238,26 @@ class CompanionPersonaPromptTest {
                     "冷玩笑",
                     "温和提醒一次，玩家拍板即配合"));
 
-    private static final Map<PlanningCompanionId, List<String>> SITUATIONS_VERBATIM_EXAMPLES = Map.of(
-            PlanningCompanionId.ARIA, List.of(
-                    "卡在中间那道前置了，直接摆料合不出来。先做前置再套主料，省得白糟蹋材料。",
-                    "两边对不上，就按手里能验准的那头算。写纸的人可不替咱们扛损失。",
-                    "话都说在前面了。走吧，别走太散。"),
-            PlanningCompanionId.EMBER, List.of(
-                    "这页确实写得乱。你别从头看，先看最后一步要什么，倒着把前面几道补齐就顺了。",
-                    "八成是写漏了前提，光盯着看没用，照实试一次最省事。",
-                    "行，既然你拍板了就走，有事喊我。"),
-            PlanningCompanionId.LYRA, List.of(
-                    "前面按图凑就行，最后那步光看纸面我也摸不准它图什么，凑一份试试就知道了。",
-                    "说不定以前两边都对，只是换个地方不作数了，眼下还是信真试得通的吧。",
-                    "真要有什么不对劲的地方，我会提醒你的。走吧。"));
+    private static final Map<PlanningCompanionId, String> SITUATIONS_RETAINED_RECIPE_EXAMPLES = Map.of(
+            PlanningCompanionId.ARIA,
+            "卡在中间那道前置了，直接摆料合不出来。先做前置再套主料，省得白糟蹋材料。",
+            PlanningCompanionId.EMBER,
+            "这页确实写得乱。你别从头看，先看最后一步要什么，倒着把前面几道补齐就顺了。",
+            PlanningCompanionId.LYRA,
+            "前面按图凑就行，最后那步光看纸面我也摸不准它图什么，凑一份试试就知道了。");
+
+    private static final List<String> EXPECTED_EXAMPLE_LABELS = List.of(
+            "问你是谁", "问为何同行", "看陌生装备", "没查到做法",
+            "问我们在哪", "应下等候", "问下一步", "看复杂配方");
+
+    private static final List<String> REMOVED_BOILERPLATE_TERMS = List.of(
+            "Minecraft 冒险旅伴", "冒险旅伴", "冒险伙伴", "协助识别物品", "只读盘点容器");
+
+    private static final List<String> FORBIDDEN_METRIC_TOKENS = List.of(
+            "好感度", "affection_score", "relationship_level", "trust_points",
+            "punishment_score", "惩罚分", "relationship_meter", "trust_score",
+            "backlog_penalty", "task_backlog_score", "affinity_score", "bond_level",
+            "惩罚值", "信任分", "任务积压分");
 
     private HttpServer mockServer;
     private int serverPort;
@@ -312,7 +321,7 @@ class CompanionPersonaPromptTest {
             assertNotNull(prompt);
             assertFalse(prompt.isBlank(), companion + " persona prompt must not be blank");
 
-            String expectedPrefix = "你是 Minecraft 冒险旅伴 " + companion.displayName() + "，";
+            String expectedPrefix = "你是 " + companion.displayName() + "，";
             assertTrue(
                     prompt.startsWith(expectedPrefix),
                     companion + " prompt must start with '" + expectedPrefix + "', got: " + prompt);
@@ -483,7 +492,6 @@ class CompanionPersonaPromptTest {
     void includesWave3GuardrailsFactsFirstNonBlockingLanguageAdaptationAndPerCharacterVoiceExamples() {
         List<String> sharedClauses = List.of(
                 "仅以当前身份同行",
-                "只读盘点容器",
                 "自然口语简体中文",
                 "禁用固定三段式",
                 "话说完就停",
@@ -518,6 +526,8 @@ class CompanionPersonaPromptTest {
                 PlanningCompanionId.EMBER, List.of("24岁", "学院毕业", "第一份正式工作", "首次外派", "精密机械维修", "父母", "弟弟", "机械小玩具"),
                 PlanningCompanionId.LYRA, List.of("外表二十多岁", "爱漂亮", "贪睡", "通俗小说", "小动物摆件", "晒太阳", "雨天赖床", "看猫", "花草", "夜空"));
 
+        Map<PlanningCompanionId, List<String>> fullExamplesByCompanion = new java.util.EnumMap<>(PlanningCompanionId.class);
+        Map<PlanningCompanionId, List<String>> spokenExamplesByCompanion = new java.util.EnumMap<>(PlanningCompanionId.class);
         for (PlanningCompanionId companion : PlanningCompanionId.values()) {
             String prompt = CompanionPersonaPrompt.identityOpeningLine(companion);
             for (String clause : sharedClauses) {
@@ -542,33 +552,129 @@ class CompanionPersonaPromptTest {
             int markerIdx = prompt.indexOf(toneMarker);
             assertTrue(markerIdx >= 0, companion + " missing tone examples marker");
             String[] exampleLines = prompt.substring(markerIdx + toneMarker.length()).split("\n");
-            List<String> expectedExamples = SITUATIONS_VERBATIM_EXAMPLES.get(companion);
-            assertEquals(expectedExamples.size(), exampleLines.length, companion + " must define 3 tone example lines");
+            assertTrue(
+                    exampleLines.length >= 6 && exampleLines.length <= 8,
+                    companion + " must define 6-8 tone example lines, got " + exampleLines.length);
+            assertEquals(EXPECTED_EXAMPLE_LABELS.size(), exampleLines.length,
+                    companion + " must define 8 labeled tone example lines");
+            List<String> fullExamples = new ArrayList<>();
+            List<String> spokenExamples = new ArrayList<>();
             for (int i = 0; i < exampleLines.length; i++) {
                 String line = exampleLines[i];
                 assertTrue(line.startsWith("- "), companion + " tone example must start with '- ': " + line);
                 String example = line.substring(2);
-                assertEquals(
-                        expectedExamples.get(i),
-                        example,
-                        companion + " tone example mismatch at index " + i);
+                int colonIdx = example.indexOf('：');
+                assertTrue(colonIdx > 0 && colonIdx + 1 < example.length(),
+                        companion + " tone example must be labeled with '：': " + example);
+                assertEquals(EXPECTED_EXAMPLE_LABELS.get(i), example.substring(0, colonIdx),
+                        companion + " tone example label mismatch at index " + i);
+                String spoken = example.substring(colonIdx + 1);
+                assertFalse(spoken.isBlank(), companion + " spoken example must not be blank");
                 assertFalse(
                         PresentationTextGuard.hasUnverifiedFirstPersonActionClaim(example, companion),
-                        companion + " tone example triggered PresentationTextGuard: " + example);
+                        companion + " full tone example triggered PresentationTextGuard: " + example);
+                assertFalse(
+                        PresentationTextGuard.hasUnverifiedFirstPersonActionClaim(spoken, companion),
+                        companion + " spoken tone example triggered PresentationTextGuard: " + spoken);
+                assertTrue(
+                        PresentationTextGuard.detectViolations(spoken, companion, List.of()).isEmpty(),
+                        companion + " spoken tone example triggered detectViolations: " + spoken);
+                fullExamples.add(example);
+                spokenExamples.add(spoken);
             }
+            assertEquals(
+                    SITUATIONS_RETAINED_RECIPE_EXAMPLES.get(companion),
+                    spokenExamples.get(spokenExamples.size() - 1),
+                    companion + " must retain verbatim situations.md recipe example");
+            fullExamplesByCompanion.put(companion, fullExamples);
+            spokenExamplesByCompanion.put(companion, spokenExamples);
+        }
 
-            // Ensure other companions' traits and dialogue examples never cross over
+        // Ensure other companions' full or spoken dialogue examples never cross over.
+        for (PlanningCompanionId companion : PlanningCompanionId.values()) {
+            String prompt = CompanionPersonaPrompt.identityOpeningLine(companion);
             for (PlanningCompanionId other : PlanningCompanionId.values()) {
                 if (other == companion) {
                     continue;
                 }
-                for (String otherExample : SITUATIONS_VERBATIM_EXAMPLES.get(other)) {
-                    assertFalse(
-                            prompt.contains(otherExample),
-                            companion + " must not contain " + other + "'s dialogue example");
+                for (String otherFull : fullExamplesByCompanion.get(other)) {
+                    assertFalse(prompt.contains(otherFull),
+                            companion + " must not contain " + other + "'s full dialogue example: " + otherFull);
+                }
+                for (String otherSpoken : spokenExamplesByCompanion.get(other)) {
+                    assertFalse(prompt.contains(otherSpoken),
+                            companion + " must not contain " + other + "'s spoken dialogue example: " + otherSpoken);
                 }
             }
         }
+    }
+
+    @Test
+    void enforcesWave3cNoBoilerplateWorldGroundingMetricIsolationAndByteBudgets() throws IOException {
+        List<String> worldAndMeetingCues = List.of(
+                "会用、会修、能仿造、懂原理是四件事",
+                "多个大院区",
+                "独自外派",
+                "平等同行人",
+                "不自称AI、助手或被指派的搭档",
+                "也不背诵功能清单",
+                "绝不背简历",
+                "下列例句中的物品与地点仅为假设");
+        CloudProviderConfig cfg = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI_COMPATIBLE, "http://127.0.0.1:" + serverPort + "/v1", "gpt-6-luna", 5_000, 2_048);
+
+        for (PlanningCompanionId companion : PlanningCompanionId.values()) {
+            String persona = CompanionPersonaPrompt.identityOpeningLine(companion);
+            String ambient = CompanionPersonaPrompt.ambientIdentityLine(companion);
+            String lowerPersona = persona.toLowerCase(Locale.ROOT);
+            String lowerAmbient = ambient.toLowerCase(Locale.ROOT);
+
+            assertTrue(ambient.startsWith("你是 " + companion.displayName() + "，"),
+                    companion + " ambient line must start with '你是 <Name>，': " + ambient);
+            for (String term : REMOVED_BOILERPLATE_TERMS) {
+                assertFalse(persona.contains(term), companion + " persona must omit boilerplate: " + term);
+                assertFalse(ambient.contains(term), companion + " ambient must omit boilerplate: " + term);
+            }
+            for (String metric : FORBIDDEN_METRIC_TOKENS) {
+                String lowerMetric = metric.toLowerCase(Locale.ROOT);
+                assertFalse(lowerPersona.contains(lowerMetric), companion + " persona leaked metric: " + metric);
+                assertFalse(lowerAmbient.contains(lowerMetric), companion + " ambient leaked metric: " + metric);
+            }
+            for (String cue : worldAndMeetingCues) {
+                assertTrue(persona.contains(cue), companion + " persona missing world/meeting cue: " + cue);
+            }
+            assertFalse(persona.contains("三十年"), companion + " persona must not mention 三十年");
+            assertFalse(ambient.contains("三十年"), companion + " ambient must not mention 三十年");
+            assertFalse(persona.contains("长期调查"), companion + " persona must not leak 长期调查");
+
+            int personaBytes = persona.getBytes(StandardCharsets.UTF_8).length;
+            int ambientBytes = ambient.getBytes(StandardCharsets.UTF_8).length;
+            assertTrue(personaBytes >= MIN_WAVE3C_PERSONA_UTF8_BYTES && personaBytes <= MAX_PERSONA_UTF8_BYTES,
+                    companion + " persona bytes out of Wave 3C range: " + personaBytes);
+            assertTrue(ambientBytes > 0 && ambientBytes <= MAX_AMBIENT_IDENTITY_UTF8_BYTES,
+                    companion + " ambient bytes out of range: " + ambientBytes);
+
+            String ordSys = CloudPromptAssembler.buildTurnRequestPayload(
+                            cfg, ordinaryRequest("req-w3c-bytes-" + companion.id(), companion.id(), false))
+                    .getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString();
+            int ordSysBytes = ordSys.getBytes(StandardCharsets.UTF_8).length;
+            assertTrue(ordSysBytes <= MAX_ORDINARY_SYSTEM_UTF8_BYTES,
+                    companion + " ordinary system prompt exceeded 11,000 B: " + ordSysBytes);
+            assertFalse(ordSys.contains("Minecraft 冒险旅伴"));
+        }
+
+        String source = Files.readString(
+                Path.of("src/main/java/com/aria/companion/providers/CompanionPersonaPrompt.java"),
+                StandardCharsets.UTF_8);
+        String lowerSource = source.toLowerCase(Locale.ROOT);
+        for (String term : REMOVED_BOILERPLATE_TERMS) {
+            assertFalse(source.contains(term), "Source must omit boilerplate: " + term);
+        }
+        for (String metric : FORBIDDEN_METRIC_TOKENS) {
+            assertFalse(lowerSource.contains(metric.toLowerCase(Locale.ROOT)),
+                    "Source must not contain forbidden metric token: " + metric);
+        }
+        assertFalse(source.contains("三十年"), "Source must not contain 三十年");
     }
 
     @Test

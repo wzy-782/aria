@@ -29,7 +29,7 @@ public record NativeTurnRequest(
         List<PerceivedObjectSnapshot> nearbyEntitiesInView) {
 
     public static final int MAX_CONVERSATION_HISTORY_ENTRIES = 16;
-    public static final int MAX_NEARBY_ENTITIES_IN_VIEW = 5;
+    public static final int MAX_NEARBY_ENTITIES_IN_VIEW = 8;
 
     public NativeTurnRequest {
         if (requestId == null || requestId.isBlank()) {
