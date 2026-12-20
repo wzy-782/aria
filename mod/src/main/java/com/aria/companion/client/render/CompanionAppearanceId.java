@@ -18,7 +18,11 @@ public enum CompanionAppearanceId {
     EMBER(
             "ember",
             ResourceLocation.fromNamespaceAndPath(
-                    ProtocolConstants.MOD_ID, "textures/entity/ember_field.png"));
+                    ProtocolConstants.MOD_ID, "textures/entity/ember_field.png")),
+    LYRA(
+            "lyra",
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "textures/entity/lyra_companion.png"));
 
     private final String id;
     private final ResourceLocation textureLocation;
@@ -50,8 +54,9 @@ public enum CompanionAppearanceId {
             return null;
         }
         return switch (normalized) {
-            case "aria" -> ARIA;
+            case "aria", "艾莉娅" -> ARIA;
             case "ember", "艾姆柏" -> EMBER;
+            case "lyra", "莉拉" -> LYRA;
             default -> null;
         };
     }

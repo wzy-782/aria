@@ -579,12 +579,18 @@ class EmberCompanionRendererTest {
         assertEquals("aria:textures/entity/aria_companion.png", CompanionAppearanceId.ARIA.textureLocation().toString());
         assertEquals("ember", CompanionAppearanceId.EMBER.id());
         assertEquals("aria:textures/entity/ember_field.png", CompanionAppearanceId.EMBER.textureLocation().toString());
+        assertEquals("lyra", CompanionAppearanceId.LYRA.id());
+        assertEquals("aria:textures/entity/lyra_companion.png", CompanionAppearanceId.LYRA.textureLocation().toString());
 
         assertEquals(CompanionAppearanceId.ARIA, CompanionAppearanceId.fromToken("aria"));
         assertEquals(CompanionAppearanceId.ARIA, CompanionAppearanceId.fromToken("  ARIA  "));
+        assertEquals(CompanionAppearanceId.ARIA, CompanionAppearanceId.fromToken("艾莉娅"));
         assertEquals(CompanionAppearanceId.EMBER, CompanionAppearanceId.fromToken("ember"));
         assertEquals(CompanionAppearanceId.EMBER, CompanionAppearanceId.fromToken(" Ember "));
         assertEquals(CompanionAppearanceId.EMBER, CompanionAppearanceId.fromToken("艾姆柏"));
+        assertEquals(CompanionAppearanceId.LYRA, CompanionAppearanceId.fromToken("lyra"));
+        assertEquals(CompanionAppearanceId.LYRA, CompanionAppearanceId.fromToken(" Lyra "));
+        assertEquals(CompanionAppearanceId.LYRA, CompanionAppearanceId.fromToken("莉拉"));
         assertNull(CompanionAppearanceId.fromToken(null));
         assertNull(CompanionAppearanceId.fromToken(""));
         assertNull(CompanionAppearanceId.fromToken("   "));
@@ -617,7 +623,7 @@ class EmberCompanionRendererTest {
                 CompanionAppearanceId.EMBER,
                 CompanionAppearanceResolver.resolve(PlanningCompanionId.EMBER, null, "unknown_token"));
         assertEquals(
-                CompanionAppearanceId.ARIA,
+                CompanionAppearanceId.LYRA,
                 CompanionAppearanceResolver.resolve(PlanningCompanionId.LYRA, null, "unknown_token"));
         assertEquals(
                 CompanionAppearanceId.EMBER,
@@ -626,7 +632,7 @@ class EmberCompanionRendererTest {
                 CompanionAppearanceId.ARIA,
                 CompanionAppearanceResolver.resolve("aria", null, "unknown_token"));
 
-        // Priority 3: Entity character id (EMBER -> EMBER; ARIA and LYRA -> ARIA).
+        // Priority 3: Entity character id (EMBER -> EMBER; LYRA -> LYRA; ARIA/null -> ARIA).
         assertEquals(
                 CompanionAppearanceId.EMBER,
                 CompanionAppearanceResolver.resolve(PlanningCompanionId.EMBER, null, null));
@@ -634,7 +640,7 @@ class EmberCompanionRendererTest {
                 CompanionAppearanceId.ARIA,
                 CompanionAppearanceResolver.resolve(PlanningCompanionId.ARIA, null, null));
         assertEquals(
-                CompanionAppearanceId.ARIA,
+                CompanionAppearanceId.LYRA,
                 CompanionAppearanceResolver.resolve(PlanningCompanionId.LYRA, null, null));
         assertEquals(
                 CompanionAppearanceId.ARIA,
@@ -645,14 +651,19 @@ class EmberCompanionRendererTest {
                     CompanionAppearanceResolver.resolve(emberCharacterId, null, null),
                     "Expected EMBER for character id: " + emberCharacterId);
         }
+        for (String lyraCharacterId : List.of("lyra", "Lyra", "LYRA", "  lyra  ")) {
+            assertEquals(
+                    CompanionAppearanceId.LYRA,
+                    CompanionAppearanceResolver.resolve(lyraCharacterId, null, null),
+                    "Expected LYRA for character id: " + lyraCharacterId);
+        }
 
-        // Priority 4: Non-EMBER ids, legacy custom-name strings, and edge cases cleanly fall back to ARIA.
+        // Priority 4: ARIA, legacy custom-name strings, and edge cases cleanly fall back to ARIA.
         for (String fallbackCharacterId : Arrays.asList(
                 null,
                 "",
                 "   ",
                 "aria",
-                "lyra",
                 "Ember 艾姆柏",
                 "艾姆柏",
                 " [Ember] ",

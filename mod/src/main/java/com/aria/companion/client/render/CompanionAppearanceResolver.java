@@ -6,15 +6,16 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
 /**
- * Client-only resolver that selects which companion appearance (Aria vs. Ember) to render
+ * Client-only resolver that selects which companion appearance (Aria, Ember, or Lyra) to render
  * without modifying server-owned entity state.
  *
  * <p>Resolution priority:
  * <ol>
  *   <li>Explicit runtime override via {@link #setActiveAppearance(CompanionAppearanceId)}</li>
- *   <li>JVM system property {@code -Daria.client.companionAppearance=aria|ember}</li>
+ *   <li>JVM system property {@code -Daria.client.companionAppearance=aria|ember|lyra}</li>
  *   <li>Synced entity character id ({@link PlanningCompanionId#EMBER} -&gt; {@link CompanionAppearanceId#EMBER};
- *       {@link PlanningCompanionId#LYRA} and {@link PlanningCompanionId#ARIA} -&gt; {@link CompanionAppearanceId#ARIA})</li>
+ *       {@link PlanningCompanionId#LYRA} -&gt; {@link CompanionAppearanceId#LYRA};
+ *       {@link PlanningCompanionId#ARIA} -&gt; {@link CompanionAppearanceId#ARIA})</li>
  *   <li>Default fallback: {@link CompanionAppearanceId#ARIA}</li>
  * </ol>
  */
@@ -57,6 +58,9 @@ public final class CompanionAppearanceResolver {
         }
         if (characterId == PlanningCompanionId.EMBER) {
             return CompanionAppearanceId.EMBER;
+        }
+        if (characterId == PlanningCompanionId.LYRA) {
+            return CompanionAppearanceId.LYRA;
         }
         return CompanionAppearanceId.ARIA;
     }
