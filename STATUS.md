@@ -1,13 +1,66 @@
 # Aria Project Status
 
-- **Last updated**: 2026-12-18
-- **Active Track**: **Pure-Java NeoForge `1.21.1` (`21.1.268`) Mod — Wave 2 (Teams A–H) Integrated on `main`, Legacy Python Backend Removed**
-- **Git Baseline / Branch**: Branch `chore/remove-legacy-python-backend` based on `origin/main` @ `2c7ab57f0c3692c83faf40706eaaaf1d7c7c3d98`
-- **Production Runtime**: Pure Java 21 (`mod/src/main/java/com/aria/companion/*`), zero Python / Node.js / local HTTP server prerequisites for players. Legacy Python sidecar (`backend/`, `eval/`, `qa/`, legacy startup scripts, `pyproject.toml`, `requirements.lock`) removed on this cleanup branch and preserved in Git history.
+- **Last updated**: 2026-12-20
+- **Active Track**: **Pure-Java NeoForge `1.21.1` (`21.1.268`) Mod — Wave 4 (4A/4B/4C) Complete; Ready for Live Playtest Acceptance**
+- **Git Baseline / Branch**: `w4c/docs-and-voice-pack-guide` (docs-only) based on `origin/main` @ `aa656ed8e1241abaa3fb48a2c6bebdc564ec5752` (tree `cd0d2c3549d683c4b21573033e2f6fac48f9a69c`, PR #50)
+- **Production Runtime**: Pure Java 21 (`mod/src/main/java/com/aria/companion/*`), zero Python / Node.js / local HTTP server prerequisites for players. Latest published tag remains `v0.1.0-wave3b-pre.1` (`d8cbd1d`); no Wave 3C or Wave 4 release has been published yet.
 
 ---
 
-## Current Integrated State (`main` @ `2c7ab57f` + Legacy Python Cleanup)
+## Current Integrated State (Wave 3A–4C, `main` @ `aa656ed8`)
+
+### Merged Milestones (PRs #25–#50 + Wave 4C)
+- **Wave 2 cleanup & Wave 3A–3B (PRs #25–#41)**: Legacy Python removal (`#25`, `efb9333`, `v0.1.0-wave2-pre.1`); procedural animation & 24-event `AriaSounds` voice hook + vanilla player hurt/death sounds (`#26`); v1 narrative retirement & v2 `narrative/` canon/letters (`#27`, `#29`, `#32`); combat interaction guard & stay-threat feedback (`#28`, `#33`); clean target & subject-first evidence (`#30`, `#31`); pre-dispatch reload freshness (`#34`); split-view in-world dialogue UI, camera framing & crosshair pinning (`#35`, `#40`); living dialogue brain, mood/narration & persona/manual prompt (`#36`, `#38`); W3 continuity acceptance suite (`#37`); isolation/cache fixes (`#39`); event-driven ambient observations, 48-block presence guard & nearby cone (`#41`, `d8cbd1d`, `v0.1.0-wave3b-pre.1`).
+- **Wave 3C — Post-playtest fixes (PRs #42–#44)**:
+  - `#42` (`aff28bf`): Settings `免打扰`, `输出上限`, and `超时` controls; single `跟随中`/`停留中`/`待命中` toggle button; 20-block `CrosshairPinCapture` with LOS and occlusion; `V`/`G` keybinds.
+  - `#43` (`bc0dcab`): `QuestionAnalyzer` & `ObjectTargetingResolver` fixes; localized biome/structure/time/weather notice; 360° 20-block nearby entity capture (max 8); structure-entry & visible-spawner ambient triggers; `SilentModeSettings` (`aria-preferences.json`); server-confirmed `actionAppliedVerified`; front-flank LOS `summonOrRecall` & `> 8`-block `lerpTo` snap; `/aria status` coords/distance.
+  - `#44` (`ecddfda`): `gpt-6-luna` default (`DEFAULT_MAX_OUTPUT_TOKENS=2048`, `MAX=16384`, `DEFAULT_TIMEOUT_MS=45000`), `max_completion_tokens` + `reasoning_effort` with single targeted HTTP `400` compatibility retry & LRU cache; person-first `CompanionPersonaPrompt`; natural-language `FOLLOW`/`STAY` with bounded `PresentationTextGuard`; 25 s high-priority ambient cooldown after low-priority notice.
+- **Wave 4A — Core feature tracks (PRs #45–#48)**:
+  - `#45` (`cec7e0f`, T4): `OpenAiCompatibleCloudProvider` attempt-2 value/range HTTP `400` handling; `QuestionAnalyzer`/`ObjectTargetingResolver` edge cases; dropped deprecated `bus=` (0 compiler warnings); scrubbed local paths in `docs/`; unset all 7 opt-in/API-key env vars in `scripts/run_tests.{sh,ps1}`.
+  - `#46` (`f677940`, T3): Reversible first-pass 64×64 `PLAYER_SLIM` skins for Aria and Lyra (`CompanionAppearanceId.LYRA`, stdlib-only deterministic `generate_skins.py`, turnaround preview PNG); Ember retains her custom 3D model.
+  - `#47` (`12c4a1d`, T2): 6-slot companion equipment panel (`aria:companion_equipment`, `aria:open_companion_equipment`), per-`(owner, character)` `AriaWorldData` persistence, keep-on-death zero-drop, Curse of Binding removable, in-place wear/break sync, anti-dupe, Shift+right-click + dialogue「装备」button, `VISUAL_ARMOR_SUPPRESSED = true` preserved.
+  - `#48` (`335a488`, T1): Save/player/companion-scoped durable shared memory, strict attribution provenance (`WITNESSED_JOINTLY` / `PLAYER_REPORTED` / `UNSEEN`), hardened linear-time PII/secret/coordinate filter, witnessed respawn count, monotonic `game_time`, mid-turn cancel/separation rollback, `aria:` menu-namespace skip in `SnapshotCapture`, and scoped `b04` `cooking_pot` raycast fix (12 `*.request.json` goldens updated strictly in `messages[0].content`).
+- **Wave 4B — Integration & companion selection (PRs #49–#50)**:
+  - `#49` (`60b643a`, 4B-1): Silent-background `companion_equipment` in `userContext` (zero `messages[0]`/golden changes, split-secret scrubbing); `/aria memory` (`status`/`export`/`reset`/`reset confirm`, preserving shared `home` in `aria`'s file, cancelling matching in-flight turn, blocking stale rollback across clear) and `/aria equipment`; one-time first-join hint; exact-match local `先别主动说话` / `可以主动说话了`; additive `PresentationTextGuard.hasUnsupportedActionAssertion(String, AllowedActionType)` for authorized pending `FOLLOW`/`STAY` bubbles (cleared on unapplied/non-`ok` replies); `NOTE_ACTION_SCHEDULE_FAILED`, `switchCompanionCharacter`, `onCompanionModeChanged`, and fail-closed `lastObservedAtMs` `UNSEEN_ITEM` check with departure snapshots.
+  - `#50` (`aa656ed`, 4B-2): Layer-1A `CompanionSelectScreen` (exact `Module 2.2` copy, strict 1A ban test, single `@OnlyIn(Dist.CLIENT)` class, accessible from `AriaSettingsScreen` header「旅伴」button, `SettingsViewState.reopen()`, `ScreenEvent.Opening` cancel/redirect guards, interrupted-test status clear) and bounded C2S `aria:select_companion` payload (strict ID parse, same-character no-op); aligned `ambient_inference_note` (dropped unemitted weather mention, added `24/h` hard cap); `zh_cn`/`en_us` `150/150` parity; expanded `CrosshairPinCapture` tests.
+- **Wave 4C — Documentation & voice-pack guide (this PR, docs-only; `mod/` untouched)**: Updated `README.md`, `TESTING.md`, and `STATUS.md`; added `docs/voice_resource_pack.md` (24 `aria:voice.*` keys, `pack_format: 34`); added historical-note header to `docs/openai_models.md`.
+
+### Verified Commands on `aa656ed8` (JDK `21.0.13.1+2-LTS`, All 7 Opt-In/API-Key Env Vars Unset)
+- `cd mod && ./gradlew verifyJavaToolchain test build --rerun-tasks --offline --no-build-cache --no-daemon` -> **123 suites, 1,236 total: 1,233 passed, 0 failed, 3 opt-in skipped**; **0 compiler warnings**; JAR `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar` (`2,532,422` bytes, `697` entries: `663` classes, major `65`, `8` non-class resources, `0` client leaks, `0` unexpected entries).
+- `cd mod && ./gradlew runGameTestServer --offline --no-build-cache --no-daemon` (cold-world, 15 fixture JARs / 22 loaded mods, 2/2 consecutive runs) -> **84 / 84 required GameTests passed** (`21.79 s` and `21.41 s`; `g02` East `{2, 1}`, `passiveHits=0`, `bodyBytes=18039`; 0 unexpected Aria WARN/ERROR — only the 1 intentional `ar.me.shared` WARN/run from `wave4b_int_02` and vanilla first-boot missing `server.properties`).
+- `cd mod && ARIA_W3_CONTINUITY_STRICT=true ./gradlew test --tests '*W3Continuity*' --offline --no-build-cache --no-daemon` -> **13 / 13 PASS** (`W3ContinuityAcceptanceTest` `8/8`, `W3ContinuityScorerTest` `28/28`).
+- `PYTHONDONTWRITEBYTECODE=1 python3 reports/c-letters/validate_letters.py --json` -> **PASS** (`17` materials: `11` base + `6` additions, `0` errors, `1` warning for absent `input/`).
+- `PYTHONDONTWRITEBYTECODE=1 bash reports/d-planning/eval/run_validation.sh --strict-stage2` -> **19 tests OK, ALL VALIDATION CHECKS PASSED**.
+- `PYTHONDONTWRITEBYTECODE=1 python3 reports/d-acceptance/runner/acceptance_runner.py self-check` -> **PASS** (`overall_passed=True`, `failures=0`).
+- `bash reports/h-benchmark/bench/run_bench.sh --self-test` -> **7 / 7 PASS**.
+- `bash -n scripts/run_tests.sh` -> **PASS** (`scripts/run_tests.ps1` reviewed statically; `pwsh` not installed).
+
+### Key Decisions & Invariants
+- Strictly one active physical companion at a time (Aria, Ember, Lyra); equal gameplay-assistant capability across all three.
+- Rejected (not built): gift-giving, numeric affection/trust gauges, forced romance, RPG main quest / custom worldgen / 24 endings, simultaneous multi-companion party, cloud TTS, and Level-3 autonomous mining/building/resource spending.
+- System-prompt UTF-8 cap is `11,000 B` (`aria=10,224`, `ember=10,352`, `lyra=10,390`; with `PENDING_OBSERVATION_SYSTEM_RULE`, `lyra=10,942 B`, `58 B` headroom). `PlanningToolRegistry` stays locked at `11` tools; `NativeTurnRuntimePort.defaultTimeoutMs()` stays `28,000 ms`.
+- No on-demand lore tool was added (`CompanionPersonaPrompt` already holds public world docs and Layer 1A/1B; remaining `narrative/` files are Layer 3 or delivery-gated). `CompanionPersonaPrompt`'s `"河湾"` wording is retained as verbatim canon from `narrative/characters/aria/README.md`.
+
+### Unverified Boundaries & Items Held for Owner Decision
+- **Unverified (offline/headless only)**: live Minecraft `1.21.1` graphical client rendering/input (skins, `CompanionEquipmentScreen`, `CompanionSelectScreen`, `AriaSettingsScreen`, live Netty C2S packets, voice resource-pack playback, Chinese IME), live cloud LLM playtest (`gpt-6-luna` / OpenAI-compatible), Windows `pwsh` execution of `scripts/run_tests.ps1`, and dedicated-server multiplayer UX. Under `--rerun-tasks`, `:downloadAssets` still logs fetching Mojang asset index `17.json` metadata despite `--offline`.
+- **Held for owner decision / external assets**:
+  1. Whether to publish `v0.1.0-wave4-pre.1` (and/or `v0.1.0-wave3c-pre.1`).
+  2. In-world letter-delivery mechanic (`narrative/decisions.md`, `narrative/world/expeditions.md`; 17 indexed materials stay gated).
+  3. Licensed `.ogg` voice audio assets (24-event hook ready; `curious`/`alert`/`worried` registered and reserved, not yet auto-triggered).
+  4. Review of Aria/Lyra first-pass 64×64 slim skins, final 3D custom models, and optional `AriaCompanionClientRenderer.scale` alignment (`0.9375F` is currently applied only to Ember; `1.0F` for Aria/Lyra).
+  5. Optional Curios companion slots (no Curios Maven dependency; many Curios/Artifacts items are player-only).
+  6. Optional vanilla-`Mob` combat durability wear and shield-blocking AI (currently only syncing is wired).
+  7. Optional `weather_or_nightfall` ambient trigger and Level-2 daily idle behaviors.
+  8. Optional OpenAI `/v1/responses` and Anthropic native Messages API support.
+  9. Optional armor-visibility toggle (`VISUAL_ARMOR_SUPPRESSED = true` is the current canon default).
+  10. Romance, permadeath, and departure mechanics.
+  11. Loosening `RecipeFilterPolicy` for unknown third-party `isSpecial()` mods (134 unsupported in the 22-mod fixture remain intentional pending real modpack failures).
+  12. Weird Gloop operator permission for `minecraft.wiki` / `zh.minecraft.wiki` before broad public distribution, and optional `V`/`G` default keybind preference (e.g. unbinding `G`).
+- **Next runnable step**: Drop `aria-neoforge-1.21.1-0.1.0.jar` into an isolated NeoForge `1.21.1` test instance (if reusing an old `config/aria-cloud.json`, set `输出上限` to `2048` and `超时` to `45 秒` for `gpt-6-luna`), run the live playtest, and decide whether to publish `v0.1.0-wave4-pre.1`.
+
+---
+
+## Archived Wave 2 State (`main` @ `2c7ab57f` + Legacy Python Cleanup)
 
 ### Wave 2 Merged Deliverables (PRs #10–#24)
 - **Team A (Planning)**: Dynamic AI-driven adventure planning (`AdventurePlanningService`, open-ended route proposals, evidence verification, save-scoped goal persistence).

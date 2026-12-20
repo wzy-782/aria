@@ -2,7 +2,7 @@
 
 This document describes Aria's pure-Java automated verification tiers, standalone developer evaluation/benchmark harnesses, exact reproduction commands for Linux and Windows 11, and honest unverified boundaries.
 
-All default automated commands explicitly unset `ARIA_LLM_API_KEY` and execute **zero paid cloud API calls** and **zero live public-internet requests**.
+All default automated commands explicitly unset the 7 opt-in and API-key environment variables (`ARIA_W3_CONTINUITY_STRICT`, `ARIA_LIVE_EVAL`, `ARIA_LLM_API_KEY`, `ARIA_UPDATE_GOLDENS`, `ARIA_EXTERNAL_LIVE_SMOKE`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`) and execute **zero paid cloud API calls** and **zero live LLM/external-knowledge requests**. (Note: under `--rerun-tasks`, NeoFormRuntime's `:downloadAssets` task may still log fetching Mojang asset index `17.json` metadata even when `--offline` is passed.)
 
 > **Historical Note**: The legacy Python FastAPI sidecar (`backend/`), legacy Python evaluation harness (`eval/`), and legacy Python QA suites (`qa/`) were removed after the pure-Java NeoForge `1.21.1` migration completed. They remain available in Git history if needed for historical reference.
 
@@ -12,15 +12,19 @@ All default automated commands explicitly unset `ARIA_LLM_API_KEY` and execute *
 
 | Tier | Scope | Environment | Proves | Does **Not** Prove |
 |---|---|---|---|---|
-| **L1/L2 Java JUnit 5** | Protocol contracts, cloud provider & redaction (local loopback mock HTTP only), generic modpack perception, recipe/machine extraction, save-scoped inventory & visibility filtering, AI-driven adventure planning & verifier, character personality injection, companion behavior commands, production external knowledge retrieval (SSRF/TLS/privacy/cache with loopback stubs) | Gradle `8.14.2` + JDK `21` (`./gradlew verifyJavaToolchain test`) | Logic correctness, schema/privacy/security invariants, bounded payloads, zero unintended network calls, zero auto-retries | Real graphical Minecraft client or real cloud LLM intelligence |
-| **L3 Headless NeoForge GameTestServer** | `39` real `@GameTest` scenarios running inside NeoForge `1.21.1` (`21.1.268`) with **22 isolated real third-party mods** (`create`, `mekanism`, `artifacts`, `curios`, `apotheosis`, `farmersdelight`, `jei`, etc.) | Real Minecraft `1.21.1` headless server JVM (`./gradlew runGameTestServer`) | Real registry/tag/recipe/datapack reload behavior, exploration observation hooks, planning integration, companion entity movement/combat/feedback, external knowledge runtime wiring, zero `RuntimeDistCleaner` leaks | OpenGL client rendering, Chinese IME composition, or real cloud model answers |
-| **JAR Isolation & Build** | Distributable mod JAR (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`) | `./gradlew verifyJavaToolchain test build` | Java 21 bytecode (`major=65`), zero GameTest/third-party mod/secret/Python artifacts bundled | Live desktop playtest |
-| **Team D Planning Evaluator (Standalone)** | Two-layer semantic route-equivalence & adversarial planning validator (`reports/d-planning/eval/`, `reports/d-acceptance/`) | System `python3` (stdlib only, no `.venv`) | Evaluator self-consistency, zero oracle leakage, offline fixture & adversarial suite gates | Real cloud LLM planning quality (requires opt-in live model export) |
-| **Team H Performance Benchmark (Standalone)** | Capture/index/query benchmark harness self-test (`reports/h-benchmark/`) | System `python3` (stdlib only, no `.venv`) + `bash` | Harness reproducibility, regression check math, clean report generation | Full real-world client FPS under arbitrary modpacks |
+| **L1/L2 Java JUnit 5** | `123` suites / `1,236` tests (`1,233` passed, `3` opt-in skipped): protocol contracts, cloud provider & redaction (local loopback mock HTTP only), generic modpack perception, recipe/machine extraction, save-scoped inventory & visibility filtering, AI-driven adventure planning & verifier, durable shared memory & privacy filtering, persona injection, companion equipment/selection UI & network contracts, and external knowledge retrieval (SSRF/TLS/privacy/cache with loopback stubs) | Gradle `8.14.2` + JDK `21` (`./gradlew verifyJavaToolchain test`) | Logic correctness, schema/privacy/security invariants, bounded payloads, zero unintended network calls, and at most one targeted HTTP `400` parameter-compatibility retry (no retries on other errors) | Real graphical Minecraft client, real Netty transport, or real cloud LLM intelligence |
+| **Strict W3 Continuity Gate (Opt-in, Offline)** | `13` deterministic continuity scenarios (`w3c-01`–`w3c-13`; `W3ContinuityAcceptanceTest` `8/8`, `W3ContinuityScorerTest` `28/28`) covering agreed plans, withdrawals, separation/reunion attribution, respawn tracking, scope isolation, PII exclusion, and unapplied-action truth | JDK `21` + `ARIA_W3_CONTINUITY_STRICT=true` (zero paid calls) | Production shared-memory, attribution, and rollback wiring satisfies all `13/13` offline acceptance cases | Natural phrasing or recall quality of a live cloud LLM |
+| **L3 Headless NeoForge GameTestServer** | `84` real `@GameTest` scenarios running inside NeoForge `1.21.1` (`21.1.268`) with **15 isolated fixture JARs** (**22 loaded mods**, including `create`, `mekanism`, `artifacts`, `curios`, `apotheosis`, `farmersdelight`, `jei`, etc.) | Real Minecraft `1.21.1` headless server JVM (`./gradlew runGameTestServer`) | Real registry/tag/recipe/datapack reload behavior, exploration & ambient hooks, planning integration, companion movement/combat/summon/equipment/selection, `/aria memory` & `/aria equipment`, shared-memory persistence, external knowledge wiring, zero `RuntimeDistCleaner` leaks | OpenGL client rendering, live client-to-server Netty packets, Chinese IME composition, or real cloud model answers |
+| **JAR Isolation & Build** | Distributable mod JAR (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`) | `./gradlew verifyJavaToolchain test build` | Java 21 bytecode (`major=65`), `663` classes, `8` non-class resources, zero GameTest/third-party mod/secret/Python artifacts or common-side client leaks | Live desktop playtest |
+| **Narrative Letters Validator (Standalone)** | Schema, dual-root resolution, DAG acyclicity, per-save visibility, and prose bounds for `17` indexed materials (`11` base + `6` additions; `reports/c-letters/validate_letters.py`) | System `python3` (stdlib only, no `.venv`) | Structural consistency of indexed correspondence and curio samples | In-game letter delivery (not yet implemented) |
+| **Team D Planning Evaluator (Standalone)** | Two-layer semantic route-equivalence & adversarial planning validator (`reports/d-planning/eval/`, `reports/d-acceptance/`) | System `python3` (stdlib only, no `.venv`) | Evaluator self-consistency (`19` validator unit tests), zero oracle leakage, offline fixture & adversarial suite gates | Real cloud LLM planning quality (requires opt-in live model export) |
+| **Team H Performance Benchmark (Standalone)** | Capture/index/query benchmark harness self-test (`reports/h-benchmark/`) | System `python3` (stdlib only, no `.venv`) + `bash` | Harness reproducibility (`7/7` check groups), regression check math, clean report generation | Full real-world client FPS under arbitrary modpacks |
 
 ---
 
 ## 2. Quick One-Command Runners
+
+Both `scripts/run_tests.sh` and `scripts/run_tests.ps1` unset all 7 opt-in and API-key environment variables before invoking Gradle.
 
 ### Linux / Headless CI
 
@@ -28,10 +32,10 @@ All default automated commands explicitly unset `ARIA_LLM_API_KEY` and execute *
 # Default: Java 21 toolchain check + all JUnit 5 tests (0 paid calls)
 ./scripts/run_tests.sh
 
-# Include distributable JAR build + 22-mod headless NeoForge 1.21.1 GameTestServer
+# Include distributable JAR build + headless NeoForge 1.21.1 GameTestServer (15 fixture JARs / 22 loaded mods)
 ./scripts/run_tests.sh --build --gametest
 
-# On a fresh checkout, add --download-mods to fetch isolated GameTest mods into gitignored mod/.gametest_mods/
+# On a fresh checkout, add --download-mods to fetch the 15 isolated fixture JARs into gitignored mod/.gametest_mods/
 ./scripts/run_tests.sh --build --download-mods --gametest
 ```
 
@@ -41,7 +45,7 @@ All default automated commands explicitly unset `ARIA_LLM_API_KEY` and execute *
 # Default: Java 21 toolchain check + all JUnit 5 tests (0 paid calls)
 .\scripts\run_tests.ps1
 
-# Include JAR build + isolated 22-mod download + NeoForge 1.21.1 GameTestServer
+# Include JAR build + isolated 15-JAR fixture download + NeoForge 1.21.1 GameTestServer
 .\scripts\run_tests.ps1 -Build -DownloadGameTestMods -IncludeGameTest
 ```
 
@@ -53,32 +57,54 @@ All default automated commands explicitly unset `ARIA_LLM_API_KEY` and execute *
 
 ```bash
 cd mod
-env -u ARIA_LLM_API_KEY ./gradlew verifyJavaToolchain test build --rerun-tasks --no-build-cache --no-daemon
+env -u ARIA_W3_CONTINUITY_STRICT -u ARIA_LIVE_EVAL -u ARIA_LLM_API_KEY \
+    -u ARIA_UPDATE_GOLDENS -u ARIA_EXTERNAL_LIVE_SMOKE \
+    -u OPENAI_API_KEY -u DEEPSEEK_API_KEY \
+    ./gradlew verifyJavaToolchain test build --rerun-tasks --offline --no-build-cache --no-daemon
 ```
 
 > **Note on JDK 21**: `mod/build.gradle` enforces `options.release = 21` and fails fast via `verifyJavaToolchain` if invoked under an older JDK. On Linux dev hosts, set `JAVA_HOME=$PWD/../.tools/jdk-21` if a local Temurin JDK 21 is installed there.
 
-Two tests in the JUnit suite are explicitly **opt-in** and skipped by default when live flags/credentials are unset:
-- `ExternalKnowledgeLiveSmokeTest` (live public-internet external retrieval smoke test)
-- `DPlanningLiveModelEvalExportTest` (live cloud-model planning export)
+Three tests in the JUnit suite are explicitly **opt-in** and skipped by default:
+- `W3ContinuityAcceptanceTest.strictContinuityAcceptanceGateIfOptedIn` — offline strict continuity gate (`ARIA_W3_CONTINUITY_STRICT=true`; zero paid calls).
+- `DPlanningLiveModelEvalExportTest.exportLiveModelDPlanningRunIfOptedIn` — live cloud-model planning export (`ARIA_LIVE_EVAL=1` plus non-blank `ARIA_LIVE_EVAL_BASE_URL`, `ARIA_LIVE_EVAL_MODEL`, and `ARIA_LIVE_EVAL_API_KEY`).
+- `ExternalKnowledgeLiveSmokeTest.liveAcceptanceSuite4aThrough4f` — live public-internet external retrieval smoke test (`-Daria.externalKnowledge.liveSmoke=true`).
 
-### Headless NeoForge `1.21.1` GameTestServer (22 Real Mods)
+### Strict W3 Continuity Gate (Offline, Zero Paid Calls)
 
-1. Download or verify isolated NeoForge `1.21.1` test mods into gitignored `mod/.gametest_mods/` (never committed to Git or bundled into Aria's JAR; upstream licenses recorded in `reports/gametest/mod_inventory.json`):
+```bash
+cd mod
+env -u ARIA_LIVE_EVAL -u ARIA_LLM_API_KEY -u ARIA_UPDATE_GOLDENS \
+    -u ARIA_EXTERNAL_LIVE_SMOKE -u OPENAI_API_KEY -u DEEPSEEK_API_KEY \
+    ARIA_W3_CONTINUITY_STRICT=true \
+    ./gradlew test --tests '*W3Continuity*' --offline --no-build-cache --no-daemon
+```
+
+### Headless NeoForge `1.21.1` GameTestServer (15 Fixture JARs / 22 Loaded Mods)
+
+1. Download or verify the 15 isolated NeoForge `1.21.1` fixture JARs in gitignored `mod/.gametest_mods/` (never committed to Git or bundled into Aria's JAR; upstream licenses and SHA-256 digests are recorded in `reports/gametest/mod_inventory.json`):
    ```bash
    python3 scripts/setup_gametest_mods.py
    # Or verify existing downloads without redownloading:
    python3 scripts/setup_gametest_mods.py --verify-only
    ```
-2. Run the headless NeoForge `1.21.1` (`21.1.268`) GameTestServer:
+2. Run a cold-world headless NeoForge `1.21.1` (`21.1.268`) GameTestServer (clearing the prior test world and `aria-preferences.json` first):
    ```bash
    cd mod
-   env -u ARIA_LLM_API_KEY ./gradlew runGameTestServer --no-build-cache --no-daemon
+   rm -rf run-gametest/world run-gametest/config/aria-preferences.json
+   env -u ARIA_W3_CONTINUITY_STRICT -u ARIA_LIVE_EVAL -u ARIA_LLM_API_KEY \
+       -u ARIA_UPDATE_GOLDENS -u ARIA_EXTERNAL_LIVE_SMOKE \
+       -u OPENAI_API_KEY -u DEEPSEEK_API_KEY \
+       ./gradlew runGameTestServer --offline --no-build-cache --no-daemon
    ```
+   > **Expected log lines**: On a fresh `run-gametest/` directory, vanilla logs one `Failed to load properties from file: server.properties` error. Each run also logs one intentional `ar.me.shared` `WARN` (`Failed to clear shared memory for aria: ...`) from `wave4b_int_02`'s partial-failure `/aria memory reset confirm` test against a temporary directory. Running `test` and `runGameTestServer` refreshes tracked report files (`reports/a-planning/run/manifest.json`, `reports/gametest/*`); restore them before committing unrelated changes.
 
 ### Standalone Developer Harnesses (Stdlib Python 3, Zero `.venv`)
 
 ```bash
+# Narrative correspondence & curio validator (17 indexed materials)
+PYTHONDONTWRITEBYTECODE=1 python3 reports/c-letters/validate_letters.py --json
+
 # Team D planning validator & acceptance self-check
 PYTHONDONTWRITEBYTECODE=1 bash reports/d-planning/eval/run_validation.sh --strict-stage2
 PYTHONDONTWRITEBYTECODE=1 python3 reports/d-acceptance/runner/acceptance_runner.py self-check
@@ -93,6 +119,7 @@ bash reports/h-benchmark/bench/run_bench.sh --self-test
 
 Automated tests do **not** replace real desktop playtesting. The following remain explicitly unverified until tested interactively:
 
-1. **Live Graphical Minecraft `1.21.1` Client**: OpenGL rendering of Aria / Ember (custom renderer) / Lyra, `AriaSettingsScreen` masked key paste & GUI scaling, right-click companion panel, and Chinese IME composition (Microsoft Pinyin / Rime).
-2. **Real Cloud LLM End-to-End Playtest**: Naturalness, cross-mod reasoning quality, latency, and token cost with an actual player-supplied OpenAI-compatible API key in a live world.
-3. **External Documentation Operator Policy**: Obtaining explicit Weird Gloop operator permission before enabling automated `minecraft.wiki` / `zh.minecraft.wiki` lookups in a public release.
+1. **Live Graphical Minecraft `1.21.1` Client**: OpenGL rendering of Aria and Lyra (first-pass 64×64 slim skins) and Ember (custom 3D model/renderer), `AriaSettingsScreen` masked key paste & GUI scaling, `CompanionEquipmentScreen` (including preview-box rendering and Shift+right-click), `CompanionSelectScreen`, live Netty C2S packet transport, custom voice resource-pack playback, and Chinese IME composition (Microsoft Pinyin / Rime).
+2. **Real Cloud LLM End-to-End Playtest**: Naturalness, cross-mod reasoning quality, natural-language `FOLLOW`/`STAY`, durable-memory recall, respawn tone, latency, and token cost with an actual player-supplied OpenAI-compatible API key (e.g. `gpt-6-luna`) in a live world.
+3. **Windows PowerShell Execution**: `scripts/run_tests.ps1` was reviewed statically on Linux (no `pwsh` runtime installed on the verification host); `scripts/run_tests.sh` was syntax-checked with `bash -n`.
+4. **External Documentation Operator Policy**: Obtaining explicit Weird Gloop operator permission before enabling automated `minecraft.wiki` / `zh.minecraft.wiki` lookups in a broad public release.

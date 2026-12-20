@@ -1,8 +1,10 @@
 # OpenAI Target Models & API Integration Reference (`docs/openai_models.md`)
 
+> **Historical Note (2026-12-20)**: This document reflects the `2026-12-15` audit written for the legacy Python sidecar. `backend/aria/providers/model_catalog.py`, `OpenAIResponsesProvider`, and `aria.budget` were removed during the pure-Java NeoForge `1.21.1` migration (PR #25) and remain available only in Git history. For the current pure-Java provider behavior, see [`OpenAiCompatibleCloudProvider.java`](../mod/src/main/java/com/aria/companion/providers/OpenAiCompatibleCloudProvider.java) and [`docs/integrations.md` §9](integrations.md#9-wave-3c-openai-compatible-chat-completions-protocol-update). The current Java runtime uses `POST {baseUrl}/chat/completions` (default OpenAI model `gpt-6-luna`, `max_completion_tokens`, `reasoning_effort`, and at most one targeted HTTP `400` parameter-compatibility retry) and emits no native `tools`, `tool_choice`, `temperature`, or `top_p` fields (tool calls use prompt-level JSON `tool_requests`); `/v1/responses` is not currently implemented in Java. The historical pricing and reference tables below are retained unchanged for provenance.
+
 - **Verification Date**: `2026-12-15`
 - **Owner**: `@provider` (OpenAI Integration Engineer)
-- **Code Source of Truth**: [`backend/aria/providers/model_catalog.py`](../backend/aria/providers/model_catalog.py)
+- **Historical Code Source of Truth (removed in PR #25)**: `backend/aria/providers/model_catalog.py` (replaced in pure Java by [`OpenAiCompatibleCloudProvider.java`](../mod/src/main/java/com/aria/companion/providers/OpenAiCompatibleCloudProvider.java))
 - **Live Execution Status**: **Zero paid live API calls executed during documentation audit** (`ARIA_LLM_API_KEY` unset; all provider tests use mocked `httpx.MockTransport`).
 
 This document strictly distinguishes **Documented (Official OpenAI Docs)** facts from **Simulated / Mock-Verified** provider behavior and **Unverified / Live-Dependent** boundaries.
