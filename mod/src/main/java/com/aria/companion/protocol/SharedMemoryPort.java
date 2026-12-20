@@ -143,10 +143,12 @@ public interface SharedMemoryPort {
             String previousPendingProposal,
             int previousPendingTurnsLeft,
             String nextPendingProposal,
-            int nextPendingTurnsLeft) {
+            int nextPendingTurnsLeft,
+            List<SharedMemoryEntry> removedEntries,
+            DepartureState nextDeparture) {
 
         public static final TurnUndoToken NONE = new TurnUndoToken(
-                "", "", "", "", "", 0L, false, null, List.of(), false, null, 0, null, 0);
+                "", "", "", "", "", 0L, false, null, List.of(), false, null, 0, null, 0, List.of(), null);
 
         public TurnUndoToken {
             saveId = saveId == null ? "" : saveId;
@@ -155,6 +157,7 @@ public interface SharedMemoryPort {
             companionId = companionId == null ? "" : companionId;
             requestId = requestId == null ? "" : requestId;
             addedEntryIds = addedEntryIds == null ? List.of() : List.copyOf(addedEntryIds);
+            removedEntries = removedEntries == null ? List.of() : List.copyOf(removedEntries);
         }
 
         public boolean hasEffect() {

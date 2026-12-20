@@ -15,14 +15,16 @@ import java.util.regex.Pattern;
 /**
  * General deterministic bilingual (Simplified Chinese and English) extractor and bounded recall
  * selector for conversational shared memory. Contains no scenario-specific names or fixtures.
+ * All pattern checks operate on whitespace-collapsed text with bounded/possessive quantifiers.
  */
 final class SharedMemoryExtractor {
 
     private static final long RECENT_RESPAWN_RECALL_WINDOW_MS = 120_000L;
     private static final int ESTIMATED_ENTRY_JSON_OVERHEAD_BYTES = 110;
+    private static final int TRAILING_QUESTION_WINDOW_CHARS = 200;
 
     private static final Pattern HEDGED_WISH_PATTERN = Pattern.compile(
-            "改天|哪天|有空再|以后再说|再说(?:吧|了)?(?:$|[。！？!?.，,；;\\s])|先不管|暂时不管|先别管|"
+            "改天|哪天|有空再|以后再说|再说(?:吧|了)?(?:$|[。！？!?.，,；; ])|先不管|暂时不管|先别管|"
                     + "顺路|也许|或许|可能吧|说不定|随便说说|瞎想|只是想想|不急着|还不确定|不一定|没想好|"
                     + "再考虑|看情况|有机会再|真想去|"
                     + "(?i)\\b(?:maybe someday|someday|maybe later|one day maybe|if we ever|"
@@ -40,32 +42,60 @@ final class SharedMemoryExtractor {
 
     private static final Pattern WITHDRAWAL_PATTERN = Pattern.compile(
             "不去了|不做了|不做这个了|不想去了|不用去了|别去了|先不去了|不打算去了|"
-                    + "(?<![打计估预清划结盘核推])算了|(?<!不要|别|没|不)取消|改主意|不用记了|别记了|忘掉|作废|撤销|"
+                    + "(?<![打计估预清划结盘核推暗失合换折演测运心口胜总])算了|"
+                    + "(?<!不要|别|没|不)取消|改主意|不用记了|别记了|忘掉|作废|撤销|"
                     + "放弃(?:这个|那个|之前|当前)?(?:计划|打算|约定|目标|行程)|"
-                    + "(?i)\\b(?:never\\s*mind|(?<!don't\\s)(?<!do not\\s)(?<!not\\s)cancel"
-                    + "(?:\\s+(?:that|the|our|this|current))?|scrap\\s+(?:that|the|our|this)|"
-                    + "forget\\s+(?:that|about\\s+(?:that|the|our|going))|"
-                    + "drop\\s+(?:that|the|our)\\s+(?:plan|trip|idea|outing)|"
-                    + "changed?\\s+my\\s+mind|not\\s+going\\s+anymore|let'?s\\s+not\\s+go|"
-                    + "don'?t\\s+(?:bother|remember|keep)\\s+(?:that|it|the\\s+plan)|"
-                    + "call\\s+off\\s+(?:the|our|that)|scratch\\s+(?:that|the\\s+plan))\\b");
+                    + "(?i)\\b(?:never ?mind|(?<!don't )(?<!do not )(?<!not )cancel"
+                    + "(?: (?:that|the|our|this|current))?|scrap (?:that|the|our|this)|"
+                    + "forget (?:that|about (?:that|the|our|going))|"
+                    + "drop (?:that|the|our) (?:plan|trip|idea|outing)|"
+                    + "changed? my mind|not going anymore|let'?s not go|"
+                    + "don'?t (?:bother|remember|keep) (?:that|it|the plan)|"
+                    + "call off (?:the|our|that)|scratch (?:that|the plan))\\b");
+
+    private static final Pattern EXPLICIT_PLAN_WITHDRAWAL_PATTERN = Pattern.compile(
+            "不去了|不做了|不做这个了|不想去了|不用去了|别去了|先不去了|不打算去了|"
+                    + "(?<!不要|别|没|不)取消(?:当前|这个|那个|之前的?|我们的?|咱们的?)?"
+                    + "(?:计划|目标|约定|行程|打算|出游|吧|了|$)|"
+                    + "改主意|不用记了|别记了|作废|撤销|"
+                    + "(?:忘掉|放弃)(?:这个|那个|之前的?|当前的?|我们的?|咱们的?)?(?:计划|打算|约定|目标|行程)|"
+                    + "(?i)\\b(?:(?<!don't )(?<!do not )(?<!not )cancel (?:that\\b|"
+                    + "(?:(?:that|the|our|this|current) )?(?:plan|trip|outing|excursion|goal|idea))|"
+                    + "scrap (?:that|the|our|this)(?: (?:plan|trip|outing|excursion|goal|idea))?|"
+                    + "forget (?:that|about (?:that|the|our)) (?:plan|trip|outing|excursion|goal|idea)|"
+                    + "forget about going|"
+                    + "drop (?:that|the|our) (?:plan|trip|idea|outing|excursion)|"
+                    + "changed? my mind|not going anymore|let'?s not go|"
+                    + "don'?t (?:bother|remember|keep) (?:that|it|the plan)|"
+                    + "call off (?:the|our|that)(?: (?:plan|trip|outing|excursion))?|"
+                    + "scratch (?:that|the plan))\\b");
 
     private static final Pattern ZH_CORRECTION_PATTERN = Pattern.compile(
             "(?:改成|改为|改去|换成|还是去)([^。！？!?；;]{2,80})");
     private static final Pattern EN_CORRECTION_LEADING_PATTERN = Pattern.compile(
-            "(?i)\\binstead[,\\s]+((?:let'?s|we'?ll|we should)\\s+[^.!?;]{3,120})");
+            "(?i)\\binstead[, ]{1,4}((?:let'?s|we'?ll|we should) [^.!?;]{3,120})");
     private static final Pattern EN_CORRECTION_TRAILING_PATTERN = Pattern.compile(
-            "(?i)\\b((?:let'?s|we'?ll|we should)\\s+[^.!?;]{3,120}?)\\s+instead\\b");
+            "(?i)\\b((?:let'?s|we'?ll|we should) [^.!?;]{3,120}?) instead\\b");
 
     private static final Pattern PLAN_COMPLETION_PATTERN = Pattern.compile(
             "(?:已经|都|刚|总算|终于)?(?:去过了|逛完了|探完了|转完了|走完了|去完回来了)|"
                     + "(?:这个|那个|之前的?|我们的?|咱们的?)(?:计划|约定|行程|出游)(?:已经)?"
                     + "(?:完成了|搞定了|做完了|实现了|结束了)|"
-                    + "(?i)\\b(?:we\\s+(?:already\\s+)?(?:went\\s+there|visited|checked\\s+it\\s+out|"
-                    + "completed\\s+(?:the|our|that)\\s+(?:plan|trip|outing|excursion))|"
-                    + "(?:that|the|our)\\s+(?:plan|trip|outing|excursion)\\s+is\\s+"
-                    + "(?:done|complete|completed|finished)|already\\s+been\\s+to|"
-                    + "finished\\s+(?:the|our|that)\\s+(?:trip|outing|excursion|plan))\\b");
+                    + "(?i)\\b(?:we (?:already )?(?:went there|visited|checked it out|"
+                    + "completed (?:the|our|that) (?:plan|trip|outing|excursion))|"
+                    + "(?:that|the|our) (?:plan|trip|outing|excursion) is "
+                    + "(?:done|complete|completed|finished)|already been to|"
+                    + "finished (?:the|our|that) (?:trip|outing|excursion|plan))\\b");
+
+    private static final Pattern EXPLICIT_PLAN_COMPLETION_PATTERN = Pattern.compile(
+            "(?:这个|那个|之前的?|我们的?|咱们的?)(?:计划|约定|行程|出游)(?:已经)?"
+                    + "(?:完成了|搞定了|做完了|实现了|结束了)|"
+                    + "(?:我们|咱们)(?:已经)?去完回来了|"
+                    + "(?i)\\b(?:we (?:already )?(?:went there|checked it out|"
+                    + "completed (?:the|our|that) (?:plan|trip|outing|excursion))|"
+                    + "(?:that|the|our) (?:plan|trip|outing|excursion) is "
+                    + "(?:done|complete|completed|finished)|"
+                    + "finished (?:the|our|that) (?:trip|outing|excursion|plan))\\b");
 
     private static final Pattern STRONG_COMMITMENT_PATTERN = Pattern.compile(
             "说定了|就这么说定|就这么定了|约好了|一言为定|定下来了|帮我记着|记下来|"
@@ -74,23 +104,23 @@ final class SharedMemoryExtractor {
 
     private static final Pattern CONFIRMATION_PATTERN = Pattern.compile(
             "说定了|就这么说定|就这么办|就这么定|约好了|定下来了|一言为定|成交|就按这个来|"
-                    + "(?:好啊|好的|好|行|嗯)[，,。！!\\s]*(?:那就|就这么|到时候(?:一起)?去)|"
+                    + "(?:好啊|好的|好|行|嗯)[，,。！! ]{0,4}(?:那就|就这么|到时候(?:一起)?去)|"
                     + "记下来|记一下|帮我记着|别忘了(?:咱们|我们)|"
                     + "(?i)\\b(?:sounds like a plan|let'?s do that|let'?s do it|it'?s a deal|"
                     + "agreed|count me in|that'?s settled|we'?re set|settled on that|"
-                    + "let'?s lock that in|(?:definitely|yes|yeah|sure|okay|ok)[,.!]?\\s*let'?s|"
+                    + "let'?s lock that in|(?:definitely|yes|yeah|sure|okay|ok)[,.!]? ?let'?s|"
                     + "remember (?:that )?we(?:'re| will| are going to))\\b");
 
     private static final Pattern TRAILING_QUESTION_ZH = Pattern.compile(
-            "[，,。；;\\s]+(?:你觉得[^。！？!?]*|你看[^。！？!?]*|怎么样|好不好|行不行|可以吗|"
-                    + "下一步怎么[^。！？!?]*|接下来怎么[^。！？!?]*|帮我推荐[^。！？!?]*)[？?]?$");
+            "(?<![，,。；;\\s])[，,。；;\\s]++(?:你觉得[^。！？!?]*+|你看[^。！？!?]*+|怎么样|好不好|行不行|可以吗|"
+                    + "下一步怎么[^。！？!?]*+|接下来怎么[^。！？!?]*+|帮我推荐[^。！？!?]*+)[？?]?$");
     private static final Pattern TRAILING_QUESTION_EN = Pattern.compile(
-            "(?i)[.,;?!\\s]+(?:what (?:should|do you think)[^.?!]*|how does that sound|"
-                    + "sound good|shall we|would you like to|any thoughts)[^.?!]*[?]?$");
+            "(?i)(?<![.,;?!\\s])[.,;?!\\s]++(?:what (?:should|do you think)[^.?!]*+|how does that sound|"
+                    + "sound good|shall we|would you like to|any thoughts)[?]?$");
 
     private static final Pattern GENERIC_QUESTION_PATTERN = Pattern.compile(
-            "怎么安排|能做什么|做什么好|推荐一条|定下什么|定过什么|有什么.*(?:计划|目标|安排|备忘)|"
-                    + "记着什么|算探完了|"
+            "怎么安排|能做什么|做什么好|推荐一条|定下什么|定过什么|有什么.{0,40}(?:计划|目标|安排|备忘)|"
+                    + "记着什么|"
                     + "(?i)\\b(?:what should|what can we|do we have any|did we set|recommend a)\\b");
 
     private static final Pattern PROPOSAL_PATTERN = Pattern.compile(
@@ -100,31 +130,37 @@ final class SharedMemoryExtractor {
                     + ".{0,12}(?:去|往|探|逛|转|出发|造|建|修|找|挑战)|"
                     + "(?:说定了|约好了|就这么定了).{0,12}(?:去|往|探|逛|转|出发|造|建|修|找)|"
                     + "(?i)\\b(?:once|after|when|as soon as)\\b.{2,80}"
-                    + "\\b(?:let'?s|we(?:'ll| should| can| will| are going to))\\s+"
+                    + "\\b(?:let'?s|we(?:'ll| should| can| will| are going to)) "
                     + "(?:go|head|visit|explore|check out|plan|take a trip|travel|hike|trek|venture|"
                     + "build|make|set out|stop by|swing by|look at)\\b|"
-                    + "(?i)\\b(?:let'?s|we(?:'ll| should| are going to))\\s+"
+                    + "(?i)\\b(?:let'?s|we(?:'ll| should| are going to)) "
                     + "(?:plan (?:an?|to)|go (?:to|out to|visit|explore|check)|"
                     + "head (?:to|out to|over to)|visit|explore|check out|take a trip to|"
                     + "travel to|venture (?:to|out to)|set out for|stop by)\\b.{2,80}");
 
     private static final Pattern ANAPHORIC_ONLY_PROPOSAL = Pattern.compile(
             "去(?:那儿|那里|那边)(?:转转|看看|逛逛)?$|"
-                    + "(?i)\\b(?:let'?s|we'?ll)\\s+(?:go|head)\\s+(?:there|over there)\\b");
+                    + "(?i)\\b(?:let'?s|we'?ll) (?:go|head) (?:there|over there)\\b");
 
     private static final Pattern WITNESS_QUESTION_PATTERN = Pattern.compile(
             "你(?:都|刚才|刚刚|也|当时)?看[到见]了[吗吧么]|你(?:当时)?在场吗|"
                     + "(?i)\\b(?:did you see (?:that|it|the)|you saw (?:that|it|all of that))\\b");
 
-    private static final Pattern EXPLICIT_SOLO_RETURN_PATTERN = Pattern.compile(
-            "(?:刚|刚刚|刚才)?从.{1,30}回来|"
-                    + "我(?:自己|一个人|独自)(?:刚才|刚刚|之前|去|在).{1,30}"
-                    + "(?:遇到|遇见|碰到|看到|看见|发现|撞见|被|差点|死了|倒了|掉进|捡到|找到|打)|"
+    private static final Pattern EXPLICIT_SOLO_CUE_PATTERN = Pattern.compile(
+            "我(?:自己|一个人|独自)(?:刚才|刚刚|之前|去|在|从).{1,30}"
+                    + "(?:回来|遇到|遇见|碰到|看到|看见|发现|撞见|被|差点|死了|倒了|掉进|捡到|找到|打)|"
                     + "你不在(?:的?时候)?|"
-                    + "(?i)\\b(?:just got back from|got back from|came back from|returned from|"
-                    + "while you were (?:away|waiting|staying|at camp|back)|"
+                    + "(?i)\\b(?:while you were (?:away|waiting|staying|at camp|back)|"
                     + "when i went (?:alone|solo|by myself)|"
+                    + "(?:just )?(?:got back|came back|returned) (?:alone|solo|by myself)|"
                     + "on my own i (?:saw|found|ran into|fought|got))\\b");
+
+    private static final Pattern BARE_RETURN_PATTERN = Pattern.compile(
+            "(?:刚|刚刚|刚才)?从.{1,30}回来|"
+                    + "(?i)\\b(?:just got back from|got back from|came back from|returned from)\\b");
+
+    private static final Pattern FIRST_PERSON_PLURAL_PATTERN = Pattern.compile(
+            "我们|咱们|(?i)\\bwe\\b");
 
     private static final Pattern INCIDENT_VERB_PATTERN = Pattern.compile(
             "看到|看见|遇到|遇见|碰到|撞见|发现|遭遇|差点|被|找到|捡到|挖到|翻到|死了|挂了|阵亡|重生|伏击|偷袭|围住|"
@@ -134,7 +170,7 @@ final class SharedMemoryExtractor {
     private static final Pattern PAST_ENCOUNTER_PATTERN = Pattern.compile(
             "(?:刚才|刚刚|刚|之前|路上|在.{1,20}(?:里|下|底|边|中|上|洞|谷|林|河|海|矿|地|处)).{0,16}"
                     + "(?:遇到|遇见|碰到|撞见|看到|看见|发现|遭遇|伏击|偷袭|围住|"
-                    + "被.{1,10}(?:打|围|追|炸|咬|射|杀|埋伏)|差点|没游回来|没跑掉|摔死|挂了|阵亡|重生|"
+                    + "被.{1,10}(?:打|围|追|炸|咬|射|杀|埋伏)|差点|没跑掉|摔死|挂了|阵亡|重生|"
                     + "捡到|找到|挖到|翻到|打赢|打倒)|"
                     + "(?i)\\b(?:i (?:just )?(?:saw|spotted|found|ran into|bumped into|encountered|"
                     + "discovered|fought|got ambushed|was ambushed|nearly died|almost died|"
@@ -142,10 +178,10 @@ final class SharedMemoryExtractor {
                     + "ran into (?:a|an|some)|ambushed by|almost got (?:killed|surrounded|trapped))\\b");
 
     private static final Pattern COMPLETION_OR_OPEN_NEXT_PATTERN = Pattern.compile(
-            "修好了|封好了|做完了|装好了|建好了|盖好了|搭好了|弄好了|搞定了|完成了|收尾了|完工了|铺齐|"
+            "修好了|封好了|做完了|装好了|建好了|盖好了|搭好了|弄好了|搞定了|完成了|收尾了|完工了|"
                     + "建完|修完|装完|忙完了|总算.{0,8}好了|终于.{0,8}好了|下一步|接下来|去哪|去什么地方|"
-                    + "干什么|做什么|还有什么.*(?:计划|打算|约定|安排|备忘|目标)|"
-                    + "之前.*(?:说好|约好|约定|计划|打算|定过|定下)|记着什么|有什么安排|"
+                    + "干什么|做什么|还有什么.{0,40}(?:计划|打算|约定|安排|备忘|目标)|"
+                    + "之前.{0,40}(?:说好|约好|约定|计划|打算|定过|定下)|记着什么|有什么安排|"
                     + "(?i)\\b(?:finished|all done|just done|is done|is ready|are ready|wrapped up|"
                     + "completed|finally built|finally fixed|set up|what(?:'s| is) next|next step|"
                     + "where should we (?:go|head)|what should we do|any plans|"
@@ -156,7 +192,7 @@ final class SharedMemoryExtractor {
                     + "(?i)\\b(?:respawn(?:ed)?|died|came back to life|back from the dead|"
                     + "woke up at (?:my )?bed|got killed)\\b");
 
-    private static final Pattern ASCII_WORD_PATTERN = Pattern.compile("[a-z0-9]{2,}");
+    private static final Pattern ASCII_WORD_PATTERN = Pattern.compile("[a-z0-9]{2,}+");
 
     private static final Set<String> EN_STOPWORDS = Set.of(
             "the", "and", "for", "that", "this", "with", "from", "have", "has", "had", "are", "was",
@@ -178,38 +214,47 @@ final class SharedMemoryExtractor {
     private SharedMemoryExtractor() {}
 
     static boolean isHedgedOrIdleWish(String msg) {
-        if (msg == null || msg.isBlank()) {
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        if (norm.isEmpty()) {
             return false;
         }
-        return HEDGED_WISH_PATTERN.matcher(msg).find() && !STRONG_COMMITMENT_PATTERN.matcher(msg).find();
+        return HEDGED_WISH_PATTERN.matcher(norm).find() && !STRONG_COMMITMENT_PATTERN.matcher(norm).find();
     }
 
     static boolean isSoloDepartureLine(String msg) {
-        return msg != null && !msg.isBlank() && SOLO_DEPARTURE_PATTERN.matcher(msg).find();
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        return !norm.isEmpty() && SOLO_DEPARTURE_PATTERN.matcher(norm).find();
     }
 
     static boolean isWithdrawal(String msg) {
-        return msg != null && !msg.isBlank() && WITHDRAWAL_PATTERN.matcher(msg).find();
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        return !norm.isEmpty() && WITHDRAWAL_PATTERN.matcher(norm).find();
+    }
+
+    static boolean isExplicitPlanWithdrawal(String msg) {
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        return !norm.isEmpty() && EXPLICIT_PLAN_WITHDRAWAL_PATTERN.matcher(norm).find();
     }
 
     static String extractCorrectionClause(String msg) {
-        if (msg == null || msg.isBlank()) {
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        if (norm.isEmpty()) {
             return "";
         }
         String candidate = "";
-        Matcher zh = ZH_CORRECTION_PATTERN.matcher(msg);
+        Matcher zh = ZH_CORRECTION_PATTERN.matcher(norm);
         if (zh.find()) {
             String full = zh.group(0);
             candidate = full.startsWith("改去") || full.startsWith("还是去")
                     ? "去" + zh.group(1).trim()
                     : zh.group(1).trim();
-            candidate = candidate.replaceFirst("[吧啦呀呢啊]+$", "").trim();
+            candidate = stripTrailingChars(candidate, "吧啦呀呢啊 ");
         } else {
-            Matcher enLead = EN_CORRECTION_LEADING_PATTERN.matcher(msg);
+            Matcher enLead = EN_CORRECTION_LEADING_PATTERN.matcher(norm);
             if (enLead.find()) {
                 candidate = enLead.group(1).trim();
             } else {
-                Matcher enTrail = EN_CORRECTION_TRAILING_PATTERN.matcher(msg);
+                Matcher enTrail = EN_CORRECTION_TRAILING_PATTERN.matcher(norm);
                 if (enTrail.find()) {
                     candidate = enTrail.group(1).trim();
                 }
@@ -222,36 +267,46 @@ final class SharedMemoryExtractor {
     }
 
     static boolean isPlanCompletion(String msg) {
-        if (msg == null || msg.isBlank() || isQuestion(msg)) {
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        if (norm.isEmpty() || isQuestion(norm)) {
             return false;
         }
-        return PLAN_COMPLETION_PATTERN.matcher(msg).find();
+        return PLAN_COMPLETION_PATTERN.matcher(norm).find();
+    }
+
+    static boolean isExplicitPlanCompletion(String msg) {
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        if (norm.isEmpty() || isQuestion(norm)) {
+            return false;
+        }
+        return EXPLICIT_PLAN_COMPLETION_PATTERN.matcher(norm).find();
     }
 
     static boolean isConfirmation(String msg) {
-        if (msg == null || msg.isBlank() || isQuestion(msg) || isWithdrawal(msg) || isHedgedOrIdleWish(msg)) {
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        if (norm.isEmpty() || isQuestion(norm) || isWithdrawal(norm) || isHedgedOrIdleWish(norm)) {
             return false;
         }
-        return CONFIRMATION_PATTERN.matcher(msg).find();
+        return CONFIRMATION_PATTERN.matcher(norm).find();
     }
 
     static boolean hasStrongCommitment(String msg) {
-        if (msg == null || msg.isBlank() || isQuestion(msg) || isWithdrawal(msg) || isSoloDepartureLine(msg)) {
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        if (norm.isEmpty() || isQuestion(norm) || isWithdrawal(norm) || isSoloDepartureLine(norm)) {
             return false;
         }
-        return STRONG_COMMITMENT_PATTERN.matcher(msg).find();
+        return STRONG_COMMITMENT_PATTERN.matcher(norm).find();
     }
 
     static String extractProposal(String msg) {
-        if (msg == null || msg.isBlank()
-                || isHedgedOrIdleWish(msg)
-                || isWithdrawal(msg)
-                || isSoloDepartureLine(msg)) {
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        if (norm.isEmpty()
+                || isHedgedOrIdleWish(norm)
+                || isWithdrawal(norm)
+                || isSoloDepartureLine(norm)) {
             return "";
         }
-        String trimmed = msg.trim();
-        trimmed = TRAILING_QUESTION_ZH.matcher(trimmed).replaceFirst("").trim();
-        trimmed = TRAILING_QUESTION_EN.matcher(trimmed).replaceFirst("").trim();
+        String trimmed = stripTrailingQuestion(norm);
         if (trimmed.isEmpty() || GENERIC_QUESTION_PATTERN.matcher(trimmed).find()) {
             return "";
         }
@@ -261,8 +316,8 @@ final class SharedMemoryExtractor {
         if (!PROPOSAL_PATTERN.matcher(trimmed).find()) {
             return "";
         }
-        String cleaned = trimmed.replaceFirst("[，,。；;！!]+$", "").trim();
-        if (ANAPHORIC_ONLY_PROPOSAL.matcher(cleaned).find()) {
+        String cleaned = stripTrailingChars(trimmed, "，,。；;！! ");
+        if (cleaned.isEmpty() || ANAPHORIC_ONLY_PROPOSAL.matcher(cleaned).find()) {
             return "";
         }
         return SharedMemoryPrivacyFilter.sanitizeForStorage(cleaned, SharedMemoryEntry.MAX_SUMMARY_CHARS);
@@ -273,35 +328,43 @@ final class SharedMemoryExtractor {
             boolean wasSeparatedOrStay,
             boolean currentlyStay,
             boolean hasRecentWitnessedEncounter) {
-        if (msg == null || msg.isBlank()
-                || isSoloDepartureLine(msg)
-                || WITNESS_QUESTION_PATTERN.matcher(msg).find()
-                || SharedMemoryPrivacyFilter.containsPrivateOrUnsafeContent(msg)) {
+        if (msg == null || msg.isEmpty() || SharedMemoryPrivacyFilter.containsPrivateOrUnsafeContent(msg)) {
             return "";
         }
-        boolean explicitSoloReturn = EXPLICIT_SOLO_RETURN_PATTERN.matcher(msg).find();
-        if (!currentlyStay && hasRecentWitnessedEncounter && !explicitSoloReturn) {
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        if (norm.isEmpty()
+                || SOLO_DEPARTURE_PATTERN.matcher(norm).find()
+                || WITNESS_QUESTION_PATTERN.matcher(norm).find()) {
             return "";
         }
-        boolean pastEncounter = PAST_ENCOUNTER_PATTERN.matcher(msg).find();
+        boolean explicitSolo = EXPLICIT_SOLO_CUE_PATTERN.matcher(norm).find();
+        if (!currentlyStay && hasRecentWitnessedEncounter && !explicitSolo) {
+            return "";
+        }
+        boolean bareReturn = wasSeparatedOrStay
+                && !FIRST_PERSON_PLURAL_PATTERN.matcher(norm).find()
+                && BARE_RETURN_PATTERN.matcher(norm).find();
+        boolean pastEncounter = PAST_ENCOUNTER_PATTERN.matcher(norm).find();
         boolean matched;
-        if (explicitSoloReturn) {
-            matched = pastEncounter || INCIDENT_VERB_PATTERN.matcher(msg).find();
+        if (explicitSolo || bareReturn) {
+            matched = pastEncounter || INCIDENT_VERB_PATTERN.matcher(norm).find();
         } else {
-            matched = wasSeparatedOrStay && pastEncounter && !isQuestion(msg);
+            matched = wasSeparatedOrStay && pastEncounter && !isQuestion(norm);
         }
         if (!matched) {
             return "";
         }
-        return SharedMemoryPrivacyFilter.sanitizeForStorage(msg, SharedMemoryEntry.MAX_SUMMARY_CHARS);
+        return SharedMemoryPrivacyFilter.sanitizeForStorage(norm, SharedMemoryEntry.MAX_SUMMARY_CHARS);
     }
 
     static boolean isCompletionOrOpenNextCue(String msg) {
-        return msg != null && !msg.isBlank() && COMPLETION_OR_OPEN_NEXT_PATTERN.matcher(msg).find();
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        return !norm.isEmpty() && COMPLETION_OR_OPEN_NEXT_PATTERN.matcher(norm).find();
     }
 
     static boolean isRespawnCue(String msg) {
-        return msg != null && !msg.isBlank() && RESPAWN_CUE_PATTERN.matcher(msg).find();
+        String norm = SharedMemoryPrivacyFilter.normalizeForInspection(msg);
+        return !norm.isEmpty() && RESPAWN_CUE_PATTERN.matcher(norm).find();
     }
 
     static boolean isQuestion(String msg) {
@@ -309,7 +372,31 @@ final class SharedMemoryExtractor {
         if (t.endsWith("?") || t.endsWith("？")) {
             return true;
         }
-        return t.endsWith("吗") || t.endsWith("么") || t.endsWith("了吗") || t.endsWith("了么");
+        return t.endsWith("吗") || t.endsWith("么");
+    }
+
+    private static String stripTrailingQuestion(String norm) {
+        String prefix = "";
+        String tail = norm;
+        if (norm.length() > TRAILING_QUESTION_WINDOW_CHARS) {
+            int split = norm.length() - TRAILING_QUESTION_WINDOW_CHARS;
+            if (Character.isLowSurrogate(norm.charAt(split))) {
+                split++;
+            }
+            prefix = norm.substring(0, split);
+            tail = norm.substring(split);
+        }
+        tail = stripTrailingChars(TRAILING_QUESTION_ZH.matcher(tail).replaceFirst(""), " ");
+        tail = stripTrailingChars(TRAILING_QUESTION_EN.matcher(tail).replaceFirst(""), " ");
+        return prefix.isEmpty() ? tail.trim() : (prefix + tail).trim();
+    }
+
+    private static String stripTrailingChars(String text, String chars) {
+        int end = text.length();
+        while (end > 0 && chars.indexOf(text.charAt(end - 1)) >= 0) {
+            end--;
+        }
+        return end == text.length() ? text : text.substring(0, end);
     }
 
     static Set<String> tokenize(String text) {
@@ -381,9 +468,10 @@ final class SharedMemoryExtractor {
             return List.copyOf(selected);
         }
 
-        Set<String> queryTokens = tokenize(playerMessage);
-        boolean completionOrNext = isCompletionOrOpenNextCue(playerMessage);
-        boolean respawnCue = isRespawnCue(playerMessage);
+        String normMsg = SharedMemoryPrivacyFilter.normalizeForInspection(playerMessage);
+        Set<String> queryTokens = tokenize(normMsg);
+        boolean completionOrNext = isCompletionOrOpenNextCue(normMsg);
+        boolean respawnCue = isRespawnCue(normMsg);
         String normalizedHeld = heldItemId == null ? "" : heldItemId.trim().toLowerCase(Locale.ROOT);
         String currentUnseenId = currentUnseenItem == null ? "" : currentUnseenItem.itemId();
 

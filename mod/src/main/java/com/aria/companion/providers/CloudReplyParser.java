@@ -74,6 +74,8 @@ public final class CloudReplyParser {
     private static final int MAX_PROPOSED_AI_ROUTES_PARSED = 4;
     private static final int MAX_TOOL_REQUESTS_PARSED = 4;
     private static final int MAX_MEMORY_UPDATES_PARSED = 4;
+    private static final int MAX_INSPECTED_MEMORY_UPDATES = 16;
+    private static final int MAX_RAW_MEMORY_UPDATE_CHARS = 1_024;
     private static final int MAX_IMMEDIATE_STEP_CHARS = 240;
     private static final int MAX_OBSERVATION_ID_CHARS = 64;
     static final int MAX_NARRATION_CHARS = 36;
@@ -749,10 +751,12 @@ public final class CloudReplyParser {
         }
         List<MemoryUpdateProposal> out = new ArrayList<>();
         boolean forgedNoted = false;
+        int inspected = 0;
         for (JsonElement item : el.getAsJsonArray()) {
-            if (out.size() >= MAX_MEMORY_UPDATES_PARSED) {
+            if (out.size() >= MAX_MEMORY_UPDATES_PARSED || inspected >= MAX_INSPECTED_MEMORY_UPDATES) {
                 break;
             }
+            inspected++;
             if (item == null || !item.isJsonObject()) {
                 continue;
             }
@@ -776,29 +780,54 @@ public final class CloudReplyParser {
             if (summaryEl == null || !summaryEl.isJsonPrimitive() || !summaryEl.getAsJsonPrimitive().isString()) {
                 continue;
             }
-            String redactedSummary = SecretRedactor.redact(summaryEl.getAsString(), apiKey);
+            String rawSummary = summaryEl.getAsString();
+            if (rawSummary.length() > MAX_RAW_MEMORY_UPDATE_CHARS) {
+                continue;
+            }
+            String normSummary = redactAndNormalizeMemoryField(rawSummary, apiKey);
+            if (normSummary == null) {
+                continue;
+            }
             String cleanCue = "";
             JsonElement cueEl = obj.get("cue");
             if (cueEl != null && !cueEl.isJsonNull()) {
                 if (!cueEl.isJsonPrimitive() || !cueEl.getAsJsonPrimitive().isString()) {
                     continue;
                 }
-                String redactedCue = SecretRedactor.redact(cueEl.getAsString(), apiKey);
-                if (!redactedCue.isBlank()
-                        && SharedMemoryPrivacyFilter.containsPrivateOrUnsafeContent(redactedCue)) {
+                String rawCue = cueEl.getAsString();
+                if (rawCue.length() > MAX_RAW_MEMORY_UPDATE_CHARS) {
+                    continue;
+                }
+                String normCue = redactAndNormalizeMemoryField(rawCue, apiKey);
+                if (normCue == null) {
+                    continue;
+                }
+                if (!normCue.isEmpty()
+                        && SharedMemoryPrivacyFilter.containsPrivateOrUnsafeContent(normCue)) {
                     continue;
                 }
                 cleanCue = SharedMemoryPrivacyFilter.sanitizeForStorage(
-                        redactedCue, SharedMemoryEntry.MAX_CUE_CHARS);
+                        normCue, SharedMemoryEntry.MAX_CUE_CHARS);
             }
             String cleanSummary = SharedMemoryPrivacyFilter.sanitizeForStorage(
-                    redactedSummary, SharedMemoryEntry.MAX_SUMMARY_CHARS);
+                    normSummary, SharedMemoryEntry.MAX_SUMMARY_CHARS);
             if (cleanSummary.isEmpty()) {
                 continue;
             }
             out.add(new MemoryUpdateProposal(op, cleanSummary, cleanCue));
         }
         return out.isEmpty() ? List.of() : List.copyOf(out);
+    }
+
+    private static String redactAndNormalizeMemoryField(String raw, String apiKey) {
+        if (!SecretRedactor.redact(raw, apiKey).equals(raw)) {
+            return null;
+        }
+        String normalized = SharedMemoryPrivacyFilter.normalizeForInspection(raw);
+        if (!SecretRedactor.redact(normalized, apiKey).equals(normalized)) {
+            return null;
+        }
+        return normalized;
     }
 
     private static boolean attemptsForgedWitnessedAttribution(JsonObject obj) {

@@ -768,7 +768,25 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 return;
             }
             clearSessionScopedStateExceptLocked(null);
-            recentTurnUndos.clear();
+            // Retain only bounded (<= 16) durable shared-memory undo tokens across shutdown so
+            // replies already past activeTurn that drop during shutdown still revert disk writes.
+            recentTurnUndos.entrySet().removeIf(entry -> {
+                TurnUndoSnapshot snap = entry.getValue();
+                return snap == null
+                        || snap.sharedMemoryPort() == null
+                        || snap.sharedMemoryUndo() == null
+                        || !snap.sharedMemoryUndo().durableChanged();
+            });
+            recentTurnUndos.replaceAll((ignored, snap) -> new TurnUndoSnapshot(
+                    snap.scopeKey(),
+                    snap.sessionSwitchEpoch(),
+                    null,
+                    false,
+                    null,
+                    0L,
+                    null,
+                    snap.sharedMemoryPort(),
+                    snap.sharedMemoryUndo()));
             turnsToCancel = new ArrayList<>(inFlight.values());
             ambientsToCancel = new ArrayList<>(inFlightAmbient);
         }
@@ -1851,14 +1869,34 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         }
 
         turn.cleanupResourcesAfterClaimedSuccess();
-        commitPlanningMutationAfterSuccess(turn, verifiedReply);
-        recordTurnOutcomeAfterSuccess(
-                turn,
-                effectiveRequest,
-                verifiedReply,
-                effectiveFallback,
-                effectiveTimeoutFallback);
-        turn.completeExternalFuture(verifiedReply);
+        boolean completed = false;
+        Throwable postClaimFailure = null;
+        try {
+            commitPlanningMutationAfterSuccess(turn, verifiedReply);
+            recordTurnOutcomeAfterSuccess(
+                    turn,
+                    effectiveRequest,
+                    verifiedReply,
+                    effectiveFallback,
+                    effectiveTimeoutFallback);
+            completed = turn.completeExternalFuture(verifiedReply);
+        } catch (Throwable t) {
+            postClaimFailure = t;
+            LOGGER.warn("Post-claim completion failed for request {}: {}",
+                    turn.requestId(), SecretRedactor.redactThrowable(t));
+        } finally {
+            if (postClaimFailure != null) {
+                try {
+                    rollbackTurn(turn.session(), turn.requestId());
+                } finally {
+                    turn.failExternalFutureIfPending(postClaimFailure);
+                }
+            } else if (!completed) {
+                if (turn.externalFuture.isDone() || !turn.completeExternalFuture(verifiedReply)) {
+                    rollbackTurn(turn.session(), turn.requestId());
+                }
+            }
+        }
     }
 
     private void recordTurnOutcomeAfterSuccess(
@@ -1884,21 +1922,22 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 && sharedMem != null
                 && sharedMem != SharedMemoryPort.NONE
                 && !shutdown.get()
-                && !isStaleForSession(turn)) {
-            boolean hasExternalDocs = (effectiveRequest.toolContext() != null
-                            && (!effectiveRequest.toolContext().externalDocuments().isEmpty()
-                                    || effectiveRequest.toolContext().externalRetrievalsExecuted() > 0))
-                    || !resolveRetrievedExternalDocuments(effectiveRequest, verifiedReply).isEmpty();
-            boolean allowModelUpdates = !isPlanningActive(effectiveRequest)
-                    && !isFallback
-                    && !hasExternalDocs
-                    && !verifiedReply.rejectedStructuredAction
-                    && !verifiedReply.narrationInjectionDetected
-                    && !PresentationTextGuard.hasPromptInjection(verifiedReply.dialogue);
-            List<ExplorationObservation> observations = effectiveRequest.knowledgeEvidence() == null
-                    ? List.of()
-                    : effectiveRequest.knowledgeEvidence().explorationObservations();
+                && !isStaleForSession(turn)
+                && !turn.isExternalFutureCancelled()) {
             try {
+                boolean hasExternalDocs = (effectiveRequest.toolContext() != null
+                                && (!effectiveRequest.toolContext().externalDocuments().isEmpty()
+                                        || effectiveRequest.toolContext().externalRetrievalsExecuted() > 0))
+                        || !resolveRetrievedExternalDocuments(effectiveRequest, verifiedReply).isEmpty();
+                boolean allowModelUpdates = !isPlanningActive(effectiveRequest)
+                        && !isFallback
+                        && !hasExternalDocs
+                        && !verifiedReply.rejectedStructuredAction
+                        && !verifiedReply.narrationInjectionDetected
+                        && !PresentationTextGuard.hasPromptInjection(verifiedReply.dialogue);
+                List<ExplorationObservation> observations = effectiveRequest.knowledgeEvidence() == null
+                        ? List.of()
+                        : effectiveRequest.knowledgeEvidence().explorationObservations();
                 sharedMemoryUndo = sharedMem.commitTurn(new SharedMemoryPort.TurnCommitInput(
                         session,
                         companionId,
@@ -1916,80 +1955,90 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         }
         CompanionMood moodChangedTo = null;
         boolean shouldNotifyMood = false;
-        boolean rollbackStaleMemory = false;
-        synchronized (sessionStateLock) {
-            if (shutdown.get() || isStaleForSession(turn)) {
-                rollbackStaleMemory = sharedMemoryUndo != null && sharedMemoryUndo.hasEffect();
-            } else {
-                long nowMs = currentTimeMs();
-                ConversationHistoryStore.ExchangeUndo historyUndo = null;
-                if (!isTimeoutFallback) {
-                    String speaker = (verifiedReply.speaker == null || verifiedReply.speaker.isBlank())
-                            ? PlanningCompanionId.fromId(companionId).displayName()
-                            : verifiedReply.speaker;
-                    historyUndo = historyStore.recordExchangeWithUndo(
-                            session,
-                            companionId,
-                            effectiveRequest.playerMessage(),
-                            speaker,
-                            verifiedReply.dialogue,
-                            verifiedReply.narration,
-                            nowMs);
-                }
+        boolean hasMemoryUndo = sharedMemoryUndo != null && sharedMemoryUndo.hasEffect();
+        boolean memoryUndoRegistered = false;
+        boolean clearSharedSessionOnRollback = false;
+        try {
+            synchronized (sessionStateLock) {
+                boolean sessionEndedOrStale = shutdown.get() || isStaleForSession(turn);
+                if (sessionEndedOrStale || turn.isExternalFutureCancelled()) {
+                    clearSharedSessionOnRollback = sessionEndedOrStale;
+                } else {
+                    long nowMs = currentTimeMs();
+                    ConversationHistoryStore.ExchangeUndo historyUndo = null;
+                    if (!isTimeoutFallback) {
+                        String speaker = (verifiedReply.speaker == null || verifiedReply.speaker.isBlank())
+                                ? PlanningCompanionId.fromId(companionId).displayName()
+                                : verifiedReply.speaker;
+                        historyUndo = historyStore.recordExchangeWithUndo(
+                                session,
+                                companionId,
+                                effectiveRequest.playerMessage(),
+                                speaker,
+                                verifiedReply.dialogue,
+                                verifiedReply.narration,
+                                nowMs);
+                    }
 
-                boolean moodUpdated = false;
-                CompanionMood previousMoodForUndo = null;
-                long moodRevision = 0L;
-                if (!isTimeoutFallback && verifiedReply.moodExplicit) {
-                    Optional<CompanionMood> parsedMood = CompanionMood.tryFromId(verifiedReply.mood);
-                    if (parsedMood.isPresent()) {
-                        CompanionMood nextMood = parsedMood.get();
-                        CompanionMood previousMood = sessionMoods.put(key, nextMood);
-                        moodRevision = sessionMoodRevisions.merge(key, 1L, Long::sum);
-                        moodUpdated = true;
-                        previousMoodForUndo = previousMood;
-                        CompanionMood effectivePrev = previousMood == null ? CompanionMood.CALM : previousMood;
-                        if (effectivePrev != nextMood) {
-                            moodChangedTo = nextMood;
-                            shouldNotifyMood = this.activeCompanionPort != null
-                                    || Objects.equals(trackedActiveCompanionId(session), companionId);
+                    boolean moodUpdated = false;
+                    CompanionMood previousMoodForUndo = null;
+                    long moodRevision = 0L;
+                    if (!isTimeoutFallback && verifiedReply.moodExplicit) {
+                        Optional<CompanionMood> parsedMood = CompanionMood.tryFromId(verifiedReply.mood);
+                        if (parsedMood.isPresent()) {
+                            CompanionMood nextMood = parsedMood.get();
+                            CompanionMood previousMood = sessionMoods.put(key, nextMood);
+                            moodRevision = sessionMoodRevisions.merge(key, 1L, Long::sum);
+                            moodUpdated = true;
+                            previousMoodForUndo = previousMood;
+                            CompanionMood effectivePrev = previousMood == null ? CompanionMood.CALM : previousMood;
+                            if (effectivePrev != nextMood) {
+                                moodChangedTo = nextMood;
+                                shouldNotifyMood = this.activeCompanionPort != null
+                                        || Objects.equals(trackedActiveCompanionId(session), companionId);
+                            }
                         }
                     }
-                }
 
-                PendingCompanionObservation consumedObservation = null;
-                if (!isFallback) {
-                    PendingCompanionObservation supplied = effectiveRequest.pendingObservation();
-                    if (matchesSuppliedObservationId(supplied, verifiedReply.addressedObservationId)) {
-                        consumedObservation = consumePendingObservationIfMatching(key, supplied);
+                    PendingCompanionObservation consumedObservation = null;
+                    if (!isFallback) {
+                        PendingCompanionObservation supplied = effectiveRequest.pendingObservation();
+                        if (matchesSuppliedObservationId(supplied, verifiedReply.addressedObservationId)) {
+                            consumedObservation = consumePendingObservationIfMatching(key, supplied);
+                        }
+                    }
+
+                    if (historyUndo != null || moodUpdated || consumedObservation != null || hasMemoryUndo) {
+                        recentTurnUndos.put(
+                                new TurnUndoKey(session, turn.requestId()),
+                                new TurnUndoSnapshot(
+                                        key,
+                                        sessionSwitchEpoch.get(),
+                                        historyUndo,
+                                        moodUpdated,
+                                        previousMoodForUndo,
+                                        moodRevision,
+                                        consumedObservation,
+                                        hasMemoryUndo ? sharedMem : null,
+                                        hasMemoryUndo ? sharedMemoryUndo : SharedMemoryPort.TurnUndoToken.NONE));
+                        memoryUndoRegistered = hasMemoryUndo;
                     }
                 }
-
-                boolean hasMemoryUndo = sharedMemoryUndo != null && sharedMemoryUndo.hasEffect();
-                if (historyUndo != null || moodUpdated || consumedObservation != null || hasMemoryUndo) {
-                    recentTurnUndos.put(
-                            new TurnUndoKey(session, turn.requestId()),
-                            new TurnUndoSnapshot(
-                                    key,
-                                    sessionSwitchEpoch.get(),
-                                    historyUndo,
-                                    moodUpdated,
-                                    previousMoodForUndo,
-                                    moodRevision,
-                                    consumedObservation,
-                                    hasMemoryUndo ? sharedMem : null,
-                                    hasMemoryUndo ? sharedMemoryUndo : SharedMemoryPort.TurnUndoToken.NONE));
+            }
+        } finally {
+            if (hasMemoryUndo && !memoryUndoRegistered) {
+                try {
+                    sharedMem.rollbackTurn(sharedMemoryUndo);
+                    if (clearSharedSessionOnRollback) {
+                        sharedMem.onSessionEnded(session);
+                    }
+                } catch (Throwable ex) {
+                    LOGGER.debug("SharedMemoryPort stale rollback failed cleanly: {}",
+                            SecretRedactor.redact(ex.getMessage()));
                 }
             }
         }
-        if (rollbackStaleMemory) {
-            try {
-                sharedMem.rollbackTurn(sharedMemoryUndo);
-                sharedMem.onSessionEnded(session);
-            } catch (Throwable ex) {
-                LOGGER.debug("SharedMemoryPort stale rollback failed cleanly: {}",
-                        SecretRedactor.redact(ex.getMessage()));
-            }
+        if (hasMemoryUndo && !memoryUndoRegistered) {
             return;
         }
         if (shouldNotifyMood && moodChangedTo != null
@@ -3260,8 +3309,21 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             cleanupResources(false, false);
         }
 
-        void completeExternalFuture(AriaProtocolModels.CompanionReplyResponse reply) {
-            externalFuture.complete(reply);
+        boolean isExternalFutureCancelled() {
+            return externalFuture.isCancelled();
+        }
+
+        boolean completeExternalFuture(AriaProtocolModels.CompanionReplyResponse reply) {
+            return externalFuture.complete(reply);
+        }
+
+        void failExternalFutureIfPending(Throwable cause) {
+            if (!externalFuture.isDone()) {
+                NativeTurnException ex = cause instanceof NativeTurnException nte
+                        ? nte
+                        : new NativeTurnException("provider_error", "处理回复时发生意外错误，请稍后重试。", true);
+                externalFuture.completeExceptionally(ex);
+            }
         }
 
         void failWith(NativeTurnException exception, String tokenReason) {

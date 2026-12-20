@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudProviderConfig;
 import com.aria.companion.protocol.CloudProviderPreset;
+import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.CompletenessInfo;
 import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.ExplorationObservation;
@@ -15,6 +16,7 @@ import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.MemoryAttribution;
 import com.aria.companion.protocol.MemoryUpdateProposal;
 import com.aria.companion.protocol.NativeTurnRequest;
+import com.aria.companion.protocol.PendingCompanionObservation;
 import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningGoalAction;
 import com.aria.companion.protocol.PlanningTurnBundle;
@@ -40,6 +42,10 @@ class Wave4MemoryPromptAndParserTest {
 
     @Test
     void systemPromptStaysWithin11000ByteCapForAllCompanions() {
+        PendingCompanionObservation pending = new PendingCompanionObservation(
+                "obs-1", PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK,
+                "demo:lantern", "Lantern", "前方", 0, 0, 0, false,
+                "有盏陌生灯笼", "前方有盏灯笼", CompanionMood.CURIOUS, 1_000L, 61_000L);
         for (PlanningCompanionId companion : PlanningCompanionId.values()) {
             NativeTurnRequest req = baseRequest("你好").withCompanionId(companion.id());
             JsonObject payload = CloudPromptAssembler.buildTurnRequestPayload(CFG, req);
@@ -50,6 +56,16 @@ class Wave4MemoryPromptAndParserTest {
             assertTrue(sys.contains("recalled_memories"));
             assertTrue(sys.contains("WITNESSED_JOINTLY"));
             assertTrue(sys.contains("witnessed_respawn_count"));
+
+            JsonObject withPendingPayload = CloudPromptAssembler.buildTurnRequestPayload(
+                    CFG, req.withPendingObservation(pending));
+            String sysWithPending = withPendingPayload.getAsJsonArray("messages")
+                    .get(0).getAsJsonObject().get("content").getAsString();
+            int pendingBytes = sysWithPending.getBytes(StandardCharsets.UTF_8).length;
+            System.out.println("WAVE4_ORDINARY_PLUS_PENDING_SYS_BYTES " + companion.id() + "=" + pendingBytes);
+            assertTrue(pendingBytes > bytes, companion + " expected pending observation system rule");
+            assertTrue(pendingBytes <= 11_000,
+                    companion + " system prompt + pending observation rule exceeded 11,000 B: " + pendingBytes);
         }
     }
 
@@ -211,6 +227,71 @@ class Wave4MemoryPromptAndParserTest {
         CloudReplyParser.ParsedCompletion toolParsed =
                 CloudReplyParser.parseCompletionResponse(wrapCompletion(withTool), "m", apiKey);
         assertNull(CloudReplyParser.toCompanionReplyResponse(ordinary, toolParsed, apiKey).memoryUpdates);
+    }
+
+    @Test
+    void parserCapsMemoryUpdatesInspectionAndLengthAndRejectsSplitCustomApiKey() {
+        String customKey = "myCustomToken99";
+
+        // Raw summary / cue > 1,024 chars rejected; 1,024-char safe summary accepted (truncated).
+        JsonArray lengthArr = new JsonArray();
+        lengthArr.add(memoryUpdateObj("add_plan", "去" + "塔".repeat(1_024), null));
+        lengthArr.add(memoryUpdateObj("add_plan", "去北塔", "桥".repeat(1_025)));
+        lengthArr.add(memoryUpdateObj("add_plan", "去" + "松".repeat(1_023), null));
+        CloudReplyParser.ParsedCompletion lenParsed =
+                CloudReplyParser.parseCompletionResponse(wrapMemoryUpdates(lengthArr), "m", customKey);
+        assertEquals(1, lenParsed.memoryUpdates.size());
+        assertEquals(SharedMemoryEntry.MAX_SUMMARY_CHARS, lenParsed.memoryUpdates.get(0).summary().length());
+
+        // > 16 inspected elements cap: 16 invalid + 17th valid -> empty; 15 invalid + 16th valid -> 1.
+        JsonArray seventeen = new JsonArray();
+        for (int i = 0; i < 16; i++) {
+            seventeen.add(memoryUpdateObj("unknown_op", "无效", null));
+        }
+        seventeen.add(memoryUpdateObj("add_plan", "去第十七塔", null));
+        assertTrue(CloudReplyParser.parseCompletionResponse(wrapMemoryUpdates(seventeen), "m", customKey)
+                .memoryUpdates.isEmpty());
+
+        JsonArray sixteen = new JsonArray();
+        for (int i = 0; i < 15; i++) {
+            sixteen.add(memoryUpdateObj("unknown_op", "无效", null));
+        }
+        sixteen.add(memoryUpdateObj("add_plan", "去第十六塔", null));
+        CloudReplyParser.ParsedCompletion sixteenParsed =
+                CloudReplyParser.parseCompletionResponse(wrapMemoryUpdates(sixteen), "m", customKey);
+        assertEquals(1, sixteenParsed.memoryUpdates.size());
+        assertEquals("去第十六塔", sixteenParsed.memoryUpdates.get(0).summary());
+
+        // Custom non-prefixed apiKey split with zero-width or §a, plus §a/ZWSP PII, rejected.
+        JsonArray splitArr = new JsonArray();
+        splitArr.add(memoryUpdateObj("add_plan", "去北塔 myCustom\u200BToken99", null));
+        splitArr.add(memoryUpdateObj("add_plan", "去北塔 myCustom\u00A7aToken99", null));
+        splitArr.add(memoryUpdateObj("add_plan", "去北塔", "myCustom\u200BToken99"));
+        splitArr.add(memoryUpdateObj("add_plan", "去北塔", "myCustom\u00A7aToken99"));
+        splitArr.add(memoryUpdateObj("add_plan", "联系 13800\u00A7a138000", null));
+        splitArr.add(memoryUpdateObj("add_plan", "明天去医\u200B院", null));
+        splitArr.add(memoryUpdateObj("add_plan", "去白桦码头", "桥修好"));
+        CloudReplyParser.ParsedCompletion splitParsed =
+                CloudReplyParser.parseCompletionResponse(wrapMemoryUpdates(splitArr), "m", customKey);
+        assertEquals(1, splitParsed.memoryUpdates.size());
+        assertEquals("去白桦码头", splitParsed.memoryUpdates.get(0).summary());
+    }
+
+    private static JsonObject memoryUpdateObj(String op, String summary, String cue) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("op", op);
+        obj.addProperty("summary", summary);
+        if (cue != null) {
+            obj.addProperty("cue", cue);
+        }
+        return obj;
+    }
+
+    private static String wrapMemoryUpdates(JsonArray updates) {
+        JsonObject body = new JsonObject();
+        body.addProperty("dialogue", "好。");
+        body.add("memory_updates", updates);
+        return wrapCompletion(body.toString());
     }
 
     private static NativeTurnRequest baseRequest(String message) {

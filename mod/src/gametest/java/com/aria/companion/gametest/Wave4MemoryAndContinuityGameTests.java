@@ -347,13 +347,17 @@ public final class Wave4MemoryAndContinuityGameTests {
             worldData.setCompanionMode(player.getUUID(), AriaCompanionMode.STAY);
             httpCalls.set(0);
 
-            // 1. Witnessed death + End-conquered respawn must NOT increment.
+            // 1. Witnessed death + End-conquered respawn must NOT increment and clears pending death.
             localBus.post(new LivingDeathEvent(player, level.damageSources().generic()));
             localBus.post(new PlayerEvent.PlayerRespawnEvent(player, true));
             helper.assertTrue(sharedStore.loadSnapshot(activeSession, "lyra").witnessedRespawnCount() == 0,
                     "isEndConquered=true must not increment witnessed_respawn_count");
+            localBus.post(new PlayerEvent.PlayerRespawnEvent(player, false));
+            helper.assertTrue(sharedStore.loadSnapshot(activeSession, "lyra").witnessedRespawnCount() == 0,
+                    "isEndConquered=true must clear pending witnessed death");
 
-            // 2. Real respawn increments once for lyra with WITNESSED_JOINTLY, not for aria.
+            // 2. Fresh witnessed death + real respawn increments once for lyra with WITNESSED_JOINTLY, not for aria.
+            localBus.post(new LivingDeathEvent(player, level.damageSources().generic()));
             localBus.post(new PlayerEvent.PlayerRespawnEvent(player, false));
             ScopeSnapshot afterFirst = sharedStore.loadSnapshot(activeSession, "lyra");
             helper.assertTrue(afterFirst.witnessedRespawnCount() == 1,

@@ -59,6 +59,7 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
     private final ConcurrentHashMap<ScopeKey, SharedMemoryCodec.DurableData> inMemoryDurable =
             new ConcurrentHashMap<>();
     private final ConcurrentHashMap<ScopeKey, Long> scopeRevisions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<ScopeKey, Boolean> activeDepartureCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<ProposalKey, PendingProposal> pendingProposals =
             new ConcurrentHashMap<>();
 
@@ -137,7 +138,7 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
         long worldDay = gameContext == null ? -1L : gameContext.worldDay();
         String mode = gameContext == null ? "" : gameContext.companionMode();
         boolean currentlyStay = "STAY".equals(mode);
-        boolean currentlyFollow = "FOLLOW".equals(mode);
+        boolean isReunionMode = !currentlyStay && !mode.isEmpty();
         DepartureState activeDeparture = data.activeDeparture();
         boolean wasSeparatedOrStay = currentlyStay || activeDeparture != null;
         boolean hasRecentWitnessed = hasRecentWitnessedEncounter(
@@ -164,7 +165,7 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
         SharedMemoryEntry departureNote = null;
         if (activeDeparture != null
                 && !activeDeparture.departureNote().isEmpty()
-                && (currentlyFollow || currentUnseen != null || currentReport != null)) {
+                && (isReunionMode || currentUnseen != null || currentReport != null)) {
             departureNote = new SharedMemoryEntry(
                     "turn-departure",
                     SharedMemoryEntry.Kind.DEPARTURE_NOTE,
@@ -201,50 +202,81 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
                 ? ProposalKey.from(session, normalizedCompanion)
                 : null;
 
+        // Run stateless privacy screening and bilingual extraction outside the scope lock.
+        long nowMs = input.capturedAtMs() > 0L ? input.capturedAtMs() : Math.max(1L, clock.millis());
+        TurnGameContextCapture gameContext = input.gameContext();
+        long worldDay = gameContext == null ? -1L : gameContext.worldDay();
+        String mode = gameContext == null ? "" : gameContext.companionMode();
+        boolean currentlyStay = "STAY".equals(mode);
+        boolean isReunionMode = !currentlyStay && !mode.isEmpty();
+        boolean hasRecentWitnessed = hasRecentWitnessedEncounter(
+                input.witnessedObservations(), normalizedCompanion, nowMs);
+        List<String> knownIdsForStay = currentlyStay ? collectKnownItemIds(gameContext) : List.of();
+
+        String rawMsg = input.playerMessage();
+        boolean msgHasPii = SharedMemoryPrivacyFilter.containsPrivateOrUnsafeContent(rawMsg);
+        String normMsg = msgHasPii ? "" : SharedMemoryPrivacyFilter.normalizeForInspection(rawMsg);
+        boolean msgHedged = !msgHasPii && SharedMemoryExtractor.isHedgedOrIdleWish(normMsg);
+        String departureNoteCandidate = (currentlyStay && !msgHasPii
+                        && SharedMemoryExtractor.isSoloDepartureLine(normMsg))
+                ? SharedMemoryPrivacyFilter.sanitizeForStorage(normMsg, MAX_DEPARTURE_NOTE_CHARS)
+                : "";
+
+        boolean isWithdrawal = !msgHasPii && SharedMemoryExtractor.isWithdrawal(normMsg);
+        boolean isExplicitWithdrawal = isWithdrawal && SharedMemoryExtractor.isExplicitPlanWithdrawal(normMsg);
+        String correction = isWithdrawal ? SharedMemoryExtractor.extractCorrectionClause(normMsg) : "";
+        boolean isPlanCompletion = !msgHasPii && !isWithdrawal && SharedMemoryExtractor.isPlanCompletion(normMsg);
+        boolean isExplicitCompletion = isPlanCompletion && SharedMemoryExtractor.isExplicitPlanCompletion(normMsg);
+        Set<String> msgTokens = (isWithdrawal || isPlanCompletion)
+                ? SharedMemoryExtractor.tokenize(normMsg)
+                : Set.of();
+        boolean isConfirmation = !msgHasPii && !isWithdrawal && !isPlanCompletion
+                && SharedMemoryExtractor.isConfirmation(normMsg);
+        String confirmationCue = isConfirmation
+                ? SharedMemoryPrivacyFilter.sanitizeForStorage(normMsg, SharedMemoryEntry.MAX_CUE_CHARS)
+                : "";
+        String proposal = (!msgHasPii && !isWithdrawal && !isPlanCompletion)
+                ? SharedMemoryExtractor.extractProposal(normMsg)
+                : "";
+        boolean hasStrongCommitment = !proposal.isEmpty() && SharedMemoryExtractor.hasStrongCommitment(normMsg);
+
+        String reportIfSeparated = msgHasPii
+                ? ""
+                : SharedMemoryExtractor.extractPlayerReportedIncident(
+                        normMsg, true, currentlyStay, hasRecentWitnessed);
+        String reportIfNotSeparated = (msgHasPii || currentlyStay || reportIfSeparated.isEmpty())
+                ? ""
+                : SharedMemoryExtractor.extractPlayerReportedIncident(
+                        normMsg, false, false, hasRecentWitnessed);
+
+        List<PreparedModelUpdate> preparedUpdates = prepareModelUpdates(
+                input, msgHasPii, msgHedged, currentlyStay, hasRecentWitnessed);
+
         synchronized (lockFor(scopeKey)) {
             SharedMemoryCodec.DurableData current = loadDurableLocked(scopeKey).data();
             PendingProposal prevPending = proposalKey == null ? null : pendingProposals.get(proposalKey);
             PendingProposal nextPending = prevPending;
 
-            long nowMs = input.capturedAtMs() > 0L ? input.capturedAtMs() : Math.max(1L, clock.millis());
-            TurnGameContextCapture gameContext = input.gameContext();
-            long worldDay = gameContext == null ? -1L : gameContext.worldDay();
-            String mode = gameContext == null ? "" : gameContext.companionMode();
-            boolean currentlyStay = "STAY".equals(mode);
-            boolean currentlyFollow = "FOLLOW".equals(mode);
-            String msg = input.playerMessage();
-            boolean msgHasPii = SharedMemoryPrivacyFilter.containsPrivateOrUnsafeContent(msg);
-            boolean msgHedged = !msgHasPii && SharedMemoryExtractor.isHedgedOrIdleWish(msg);
-
             DepartureState currentDeparture = current.activeDeparture();
             DepartureState nextDeparture = currentDeparture;
             boolean wasSeparatedOrStay = currentlyStay || currentDeparture != null;
-            boolean hasRecentWitnessed = hasRecentWitnessedEncounter(
-                    input.witnessedObservations(), normalizedCompanion, nowMs);
 
             List<SharedMemoryEntry> nextEntries = new ArrayList<>(current.entries());
             List<String> addedEntryIds = new ArrayList<>();
+            List<SharedMemoryEntry> removedEntries = new ArrayList<>();
 
             // 1. Departure / reunion tracking (only writes when actually in STAY or separated).
             if (currentDeparture == null && currentlyStay) {
-                List<String> knownIds = collectKnownItemIds(gameContext);
-                String note = (!msgHasPii && SharedMemoryExtractor.isSoloDepartureLine(msg))
-                        ? SharedMemoryPrivacyFilter.sanitizeForStorage(msg, MAX_DEPARTURE_NOTE_CHARS)
-                        : "";
-                nextDeparture = new DepartureState(knownIds, note, worldDay, nowMs);
+                nextDeparture = new DepartureState(knownIdsForStay, departureNoteCandidate, worldDay, nowMs);
             } else if (currentDeparture != null) {
                 if (currentlyStay
                         && currentDeparture.departureNote().isEmpty()
-                        && !msgHasPii
-                        && SharedMemoryExtractor.isSoloDepartureLine(msg)) {
-                    String note = SharedMemoryPrivacyFilter.sanitizeForStorage(msg, MAX_DEPARTURE_NOTE_CHARS);
-                    if (!note.isEmpty()) {
-                        nextDeparture = new DepartureState(
-                                currentDeparture.knownItemIds(),
-                                note,
-                                currentDeparture.departedWorldDay(),
-                                currentDeparture.departedAtMs());
-                    }
+                        && !departureNoteCandidate.isEmpty()) {
+                    nextDeparture = new DepartureState(
+                            currentDeparture.knownItemIds(),
+                            departureNoteCandidate,
+                            currentDeparture.departedWorldDay(),
+                            currentDeparture.departedAtMs());
                 }
                 SharedMemoryEntry unseen = detectUnseenHeldItem(
                         currentDeparture,
@@ -258,7 +290,7 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
                     nextEntries.add(unseen);
                     addedEntryIds.add(unseen.id());
                 }
-                if (currentlyFollow) {
+                if (isReunionMode) {
                     nextDeparture = null;
                 }
             }
@@ -269,89 +301,58 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
             if (msgHasPii) {
                 // Never persist any clause from a message containing real-life PII or secrets.
                 nextPending = decayPending(prevPending);
-            } else if (SharedMemoryExtractor.isWithdrawal(msg)) {
-                removeMatchingPlans(nextEntries, msg, true);
+            } else if (isWithdrawal) {
+                boolean allowFallback = prevPending == null && isExplicitWithdrawal;
+                removeMatchingPlans(nextEntries, msgTokens, allowFallback, removedEntries);
                 nextPending = null;
-                String correction = SharedMemoryExtractor.extractCorrectionClause(msg);
                 if (!correction.isEmpty()) {
                     addedPlanThisTurn = addPlanIfAbsent(nextEntries, addedEntryIds, correction, "", worldDay, nowMs);
                 }
-            } else if (SharedMemoryExtractor.isPlanCompletion(msg)) {
-                removeMatchingPlans(nextEntries, msg, true);
+            } else if (isPlanCompletion) {
+                removeMatchingPlans(nextEntries, msgTokens, isExplicitCompletion, removedEntries);
                 nextPending = decayPending(prevPending);
-            } else if (prevPending != null && SharedMemoryExtractor.isConfirmation(msg)) {
-                String cue = SharedMemoryPrivacyFilter.sanitizeForStorage(msg, SharedMemoryEntry.MAX_CUE_CHARS);
+            } else if (prevPending != null && isConfirmation) {
                 addedPlanThisTurn = addPlanIfAbsent(
-                        nextEntries, addedEntryIds, prevPending.summary(), cue, worldDay, nowMs);
+                        nextEntries, addedEntryIds, prevPending.summary(), confirmationCue, worldDay, nowMs);
                 nextPending = null;
-            } else {
-                String proposal = SharedMemoryExtractor.extractProposal(msg);
-                if (!proposal.isEmpty()) {
-                    if (SharedMemoryExtractor.hasStrongCommitment(msg)) {
-                        addedPlanThisTurn = addPlanIfAbsent(
-                                nextEntries, addedEntryIds, proposal, "", worldDay, nowMs);
-                        nextPending = null;
-                    } else {
-                        nextPending = new PendingProposal(proposal, PENDING_PROPOSAL_TTL_TURNS);
-                    }
+            } else if (!proposal.isEmpty()) {
+                if (hasStrongCommitment) {
+                    addedPlanThisTurn = addPlanIfAbsent(
+                            nextEntries, addedEntryIds, proposal, "", worldDay, nowMs);
+                    nextPending = null;
                 } else {
-                    nextPending = decayPending(prevPending);
+                    nextPending = new PendingProposal(proposal, PENDING_PROPOSAL_TTL_TURNS);
                 }
+            } else {
+                nextPending = decayPending(prevPending);
             }
 
-            if (!msgHasPii) {
-                String report = SharedMemoryExtractor.extractPlayerReportedIncident(
-                        msg, wasSeparatedOrStay, currentlyStay, hasRecentWitnessed);
-                if (!report.isEmpty()) {
-                    addedReportThisTurn = addReportedIfAbsent(
-                            nextEntries, addedEntryIds, report, worldDay, nowMs);
-                }
+            String report = wasSeparatedOrStay ? reportIfSeparated : reportIfNotSeparated;
+            if (!report.isEmpty()) {
+                addedReportThisTurn = addReportedIfAbsent(
+                        nextEntries, addedEntryIds, report, worldDay, nowMs);
             }
 
             // 3. Optional validated model memory_updates (never WITNESSED_JOINTLY).
-            if (input.allowModelUpdates() && !input.modelUpdates().isEmpty()) {
-                for (MemoryUpdateProposal update : input.modelUpdates()) {
-                    if (update == null) {
-                        continue;
-                    }
-                    switch (update.op()) {
-                        case ADD_PLAN -> {
-                            if (msgHasPii || msgHedged || addedPlanThisTurn) {
-                                continue;
-                            }
-                            if (!update.cue().isEmpty()
-                                    && SharedMemoryPrivacyFilter.containsPrivateOrUnsafeContent(update.cue())) {
-                                continue;
-                            }
-                            String summary = SharedMemoryPrivacyFilter.sanitizeForStorage(
-                                    update.summary(), SharedMemoryEntry.MAX_SUMMARY_CHARS);
-                            String cue = SharedMemoryPrivacyFilter.sanitizeForStorage(
-                                    update.cue(), SharedMemoryEntry.MAX_CUE_CHARS);
-                            if (!summary.isEmpty()) {
-                                if (addPlanIfAbsent(nextEntries, addedEntryIds, summary, cue, worldDay, nowMs)) {
-                                    addedPlanThisTurn = true;
-                                    nextPending = null;
-                                }
-                            }
-                        }
-                        case ADD_REPORTED -> {
-                            if (msgHasPii || addedReportThisTurn || (!currentlyStay && hasRecentWitnessed)) {
-                                continue;
-                            }
-                            String summary = SharedMemoryPrivacyFilter.sanitizeForStorage(
-                                    update.summary(), SharedMemoryEntry.MAX_SUMMARY_CHARS);
-                            if (!summary.isEmpty()) {
-                                if (addReportedIfAbsent(nextEntries, addedEntryIds, summary, worldDay, nowMs)) {
-                                    addedReportThisTurn = true;
-                                }
-                            }
-                        }
-                        case WITHDRAW_PLAN, COMPLETE_PLAN -> {
-                            if (!update.summary().isBlank()) {
-                                removeMatchingPlans(nextEntries, update.summary(), false);
-                            }
+            for (PreparedModelUpdate update : preparedUpdates) {
+                switch (update.op()) {
+                    case ADD_PLAN -> {
+                        if (!addedPlanThisTurn
+                                && addPlanIfAbsent(nextEntries, addedEntryIds,
+                                        update.summary(), update.cue(), worldDay, nowMs)) {
+                            addedPlanThisTurn = true;
+                            nextPending = null;
                         }
                     }
+                    case ADD_REPORTED -> {
+                        if (!addedReportThisTurn
+                                && addReportedIfAbsent(nextEntries, addedEntryIds,
+                                        update.summary(), worldDay, nowMs)) {
+                            addedReportThisTurn = true;
+                        }
+                    }
+                    case WITHDRAW_PLAN, COMPLETE_PLAN ->
+                            removeMatchingPlans(nextEntries, update.queryTokens(), false, removedEntries);
                 }
             }
 
@@ -403,7 +404,9 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
                     prevPending == null ? null : prevPending.summary(),
                     prevPending == null ? 0 : prevPending.turnsLeft(),
                     nextPending == null ? null : nextPending.summary(),
-                    nextPending == null ? 0 : nextPending.turnsLeft());
+                    nextPending == null ? 0 : nextPending.turnsLeft(),
+                    durableChanged ? removedEntries : List.of(),
+                    durableChanged ? nextDeparture : null);
         }
     }
 
@@ -430,23 +433,55 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
                                 prev.updatedAtMs());
                         writeOrDeleteLocked(scopeKey, restored);
                         scopeRevisions.put(scopeKey, currentRev + 1L);
-                    } else if (!token.addedEntryIds().isEmpty()) {
-                        SharedMemoryCodec.DurableData current = loadDurableLocked(scopeKey).data();
-                        Set<String> toRemove = Set.copyOf(token.addedEntryIds());
-                        List<SharedMemoryEntry> filtered = new ArrayList<>(current.entries().size());
-                        for (SharedMemoryEntry entry : current.entries()) {
-                            if (!toRemove.contains(entry.id())) {
-                                filtered.add(entry);
+                    } else {
+                        DepartureState prevDeparture = token.previousSnapshot() == null
+                                ? null
+                                : token.previousSnapshot().activeDeparture();
+                        boolean departureChanged = token.previousSnapshot() != null
+                                && !Objects.equals(prevDeparture, token.nextDeparture());
+                        if (!token.addedEntryIds().isEmpty()
+                                || !token.removedEntries().isEmpty()
+                                || departureChanged) {
+                            SharedMemoryCodec.DurableData current = loadDurableLocked(scopeKey).data();
+                            Set<String> toRemove = token.addedEntryIds().isEmpty()
+                                    ? Set.of()
+                                    : Set.copyOf(token.addedEntryIds());
+                            List<SharedMemoryEntry> updatedEntries = new ArrayList<>(current.entries().size());
+                            Set<String> presentIds = new LinkedHashSet<>();
+                            boolean changed = false;
+                            for (SharedMemoryEntry entry : current.entries()) {
+                                if (toRemove.contains(entry.id())) {
+                                    changed = true;
+                                } else {
+                                    updatedEntries.add(entry);
+                                    presentIds.add(entry.id());
+                                }
                             }
-                        }
-                        if (filtered.size() != current.entries().size()) {
-                            SharedMemoryCodec.DurableData updated = new SharedMemoryCodec.DurableData(
-                                    current.witnessedRespawnCount(),
-                                    current.activeDeparture(),
-                                    filtered,
-                                    Math.max(current.updatedAtMs(), clock.millis()));
-                            writeOrDeleteLocked(scopeKey, updated);
-                            scopeRevisions.put(scopeKey, currentRev + 1L);
+                            for (SharedMemoryEntry removed : token.removedEntries()) {
+                                if (removed != null
+                                        && !toRemove.contains(removed.id())
+                                        && !presentIds.contains(removed.id())
+                                        && updatedEntries.size() < MAX_ENTRIES_PER_SCOPE) {
+                                    updatedEntries.add(removed);
+                                    presentIds.add(removed.id());
+                                    changed = true;
+                                }
+                            }
+                            DepartureState updatedDeparture = current.activeDeparture();
+                            if (departureChanged
+                                    && Objects.equals(current.activeDeparture(), token.nextDeparture())) {
+                                updatedDeparture = prevDeparture;
+                                changed = true;
+                            }
+                            if (changed) {
+                                SharedMemoryCodec.DurableData updated = new SharedMemoryCodec.DurableData(
+                                        current.witnessedRespawnCount(),
+                                        updatedDeparture,
+                                        updatedEntries,
+                                        Math.max(current.updatedAtMs(), clock.millis()));
+                                writeOrDeleteLocked(scopeKey, updated);
+                                scopeRevisions.put(scopeKey, currentRev + 1L);
+                            }
                         }
                     }
                 } catch (IOException ex) {
@@ -486,14 +521,22 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
             return false;
         }
         ScopeKey scopeKey = ScopeKey.from(session, normalizeCompanionId(companionId));
+        if (Boolean.TRUE.equals(activeDepartureCache.get(scopeKey))) {
+            return false;
+        }
+        String cleanNote = (departureNote == null || departureNote.isBlank())
+                ? ""
+                : SharedMemoryPrivacyFilter.sanitizeForStorage(departureNote, MAX_DEPARTURE_NOTE_CHARS);
         synchronized (lockFor(scopeKey)) {
+            if (Boolean.TRUE.equals(activeDepartureCache.get(scopeKey))) {
+                return false;
+            }
             SharedMemoryCodec.DurableData current = loadDurableLocked(scopeKey).data();
             if (current.activeDeparture() != null) {
                 return false;
             }
             long effectiveNow = nowMs > 0L ? nowMs : Math.max(1L, clock.millis());
             long worldDay = gameTimeTicks < 0L ? -1L : gameTimeTicks / TurnGameContextCapture.TICKS_PER_WORLD_DAY;
-            String cleanNote = SharedMemoryPrivacyFilter.sanitizeForStorage(departureNote, MAX_DEPARTURE_NOTE_CHARS);
             DepartureState dep = new DepartureState(knownItemIds, cleanNote, worldDay, effectiveNow);
             SharedMemoryCodec.DurableData next = new SharedMemoryCodec.DurableData(
                     current.witnessedRespawnCount(),
@@ -647,9 +690,66 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
         return true;
     }
 
+    private static List<PreparedModelUpdate> prepareModelUpdates(
+            TurnCommitInput input,
+            boolean msgHasPii,
+            boolean msgHedged,
+            boolean currentlyStay,
+            boolean hasRecentWitnessed) {
+        if (!input.allowModelUpdates() || input.modelUpdates().isEmpty()) {
+            return List.of();
+        }
+        List<PreparedModelUpdate> prepared = new ArrayList<>(input.modelUpdates().size());
+        for (MemoryUpdateProposal update : input.modelUpdates()) {
+            if (update == null) {
+                continue;
+            }
+            switch (update.op()) {
+                case ADD_PLAN -> {
+                    if (msgHasPii || msgHedged) {
+                        continue;
+                    }
+                    if (!update.cue().isEmpty()
+                            && SharedMemoryPrivacyFilter.containsPrivateOrUnsafeContent(update.cue())) {
+                        continue;
+                    }
+                    String summary = SharedMemoryPrivacyFilter.sanitizeForStorage(
+                            update.summary(), SharedMemoryEntry.MAX_SUMMARY_CHARS);
+                    String cue = SharedMemoryPrivacyFilter.sanitizeForStorage(
+                            update.cue(), SharedMemoryEntry.MAX_CUE_CHARS);
+                    if (!summary.isEmpty()) {
+                        prepared.add(new PreparedModelUpdate(update.op(), summary, cue, Set.of()));
+                    }
+                }
+                case ADD_REPORTED -> {
+                    if (msgHasPii || (!currentlyStay && hasRecentWitnessed)) {
+                        continue;
+                    }
+                    String summary = SharedMemoryPrivacyFilter.sanitizeForStorage(
+                            update.summary(), SharedMemoryEntry.MAX_SUMMARY_CHARS);
+                    if (!summary.isEmpty()) {
+                        prepared.add(new PreparedModelUpdate(update.op(), summary, "", Set.of()));
+                    }
+                }
+                case WITHDRAW_PLAN, COMPLETE_PLAN -> {
+                    if (!update.summary().isBlank()) {
+                        Set<String> tokens = SharedMemoryExtractor.tokenize(
+                                SharedMemoryPrivacyFilter.normalizeForInspection(update.summary()));
+                        if (!tokens.isEmpty()) {
+                            prepared.add(new PreparedModelUpdate(update.op(), "", "", tokens));
+                        }
+                    }
+                }
+            }
+        }
+        return prepared;
+    }
+
     private static void removeMatchingPlans(
-            List<SharedMemoryEntry> entries, String query, boolean fallbackToLatest) {
-        Set<String> queryTokens = SharedMemoryExtractor.tokenize(query);
+            List<SharedMemoryEntry> entries,
+            Set<String> queryTokens,
+            boolean fallbackToLatest,
+            List<SharedMemoryEntry> removedOut) {
         int bestScore = 0;
         int latestPlanIdx = -1;
         List<Integer> bestIndices = new ArrayList<>();
@@ -670,11 +770,14 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
             }
         }
         if (bestScore > 0) {
+            for (int idx : bestIndices) {
+                removedOut.add(entries.get(idx));
+            }
             for (int i = bestIndices.size() - 1; i >= 0; i--) {
                 entries.remove((int) bestIndices.get(i));
             }
         } else if (fallbackToLatest && latestPlanIdx >= 0) {
-            entries.remove(latestPlanIdx);
+            removedOut.add(entries.remove(latestPlanIdx));
         }
     }
 
@@ -855,6 +958,12 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
     }
 
     private LoadedDurable loadDurableLocked(ScopeKey scopeKey) {
+        LoadedDurable loaded = readDurableLocked(scopeKey);
+        activeDepartureCache.put(scopeKey, loaded.data().activeDeparture() != null);
+        return loaded;
+    }
+
+    private LoadedDurable readDurableLocked(ScopeKey scopeKey) {
         if (storageRootDir == null) {
             return new LoadedDurable(
                     inMemoryDurable.getOrDefault(scopeKey, SharedMemoryCodec.DurableData.EMPTY), false, "");
@@ -889,11 +998,13 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
             } else {
                 inMemoryDurable.put(scopeKey, data);
             }
+            activeDepartureCache.put(scopeKey, !data.isEmpty() && data.activeDeparture() != null);
             return;
         }
         Path targetFile = resolveScopePath(scopeKey);
         if (data.isEmpty()) {
             Files.deleteIfExists(targetFile);
+            activeDepartureCache.put(scopeKey, Boolean.FALSE);
             return;
         }
         Path parent = targetFile.getParent();
@@ -920,6 +1031,7 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
                 Files.move(tmpFile, targetFile, StandardCopyOption.REPLACE_EXISTING);
             }
             moved = true;
+            activeDepartureCache.put(scopeKey, data.activeDeparture() != null);
         } finally {
             if (!moved) {
                 try {
@@ -1028,6 +1140,9 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
             SharedMemoryCodec.DurableData data, boolean recoveredFromCorruption, String loadWarning) {}
 
     private record PendingProposal(String summary, int turnsLeft) {}
+
+    private record PreparedModelUpdate(
+            MemoryUpdateProposal.Op op, String summary, String cue, Set<String> queryTokens) {}
 
     private record ScopeKey(String saveId, String playerUuid, String companionId) {
         static ScopeKey from(SessionContext session, String normalizedCompanionId) {

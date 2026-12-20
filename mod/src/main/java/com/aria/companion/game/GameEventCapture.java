@@ -30,6 +30,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -257,7 +258,7 @@ public final class GameEventCapture {
         gameEventBus.addListener(this::onPlayerChangedDimension);
         gameEventBus.addListener(this::onPlayerRespawn);
         gameEventBus.addListener(this::onItemPickupPost);
-        gameEventBus.addListener(this::onLivingDeath);
+        gameEventBus.addListener(EventPriority.LOWEST, this::onLivingDeath);
         gameEventBus.addListener(this::onContainerOpen);
         gameEventBus.addListener(this::onContainerClose);
         gameEventBus.addListener(EventPriority.LOWEST, this::onBlockBreak);
@@ -726,7 +727,9 @@ public final class GameEventCapture {
         busyInCombatByPlayer.put(player.getUUID(), false);
         ambientTracker.clearCombatState(player.getUUID());
         ambientTracker.recordLoginBaselineStructures(player);
-        if (!event.isEndConquered()) {
+        if (event.isEndConquered()) {
+            pendingWitnessedDeaths.remove(player.getUUID());
+        } else {
             consumePendingWitnessedDeathOnRespawn(player, server);
         }
         if (server == null) {
@@ -1529,7 +1532,8 @@ public final class GameEventCapture {
         if (Boolean.TRUE.equals(previous)
                 && !presence.present()
                 && (presence.status() == CompanionPresencePolicy.PresenceStatus.TOO_FAR
-                        || presence.status() == CompanionPresencePolicy.PresenceStatus.WRONG_DIMENSION)) {
+                        || presence.status() == CompanionPresencePolicy.PresenceStatus.WRONG_DIMENSION
+                        || presence.status() == CompanionPresencePolicy.PresenceStatus.UNLOADED_CHUNK)) {
             recordDepartureIfAbsentForPlayer(player, session, presence.activeCharacter().id());
         }
     }
@@ -1555,7 +1559,7 @@ public final class GameEventCapture {
             return List.of();
         }
         int size = player.getInventory().getContainerSize();
-        List<String> ids = new ArrayList<>(Math.min(size, SharedMemoryPort.MAX_KNOWN_ITEM_IDS));
+        Set<String> ids = new LinkedHashSet<>(Math.min(size, SharedMemoryPort.MAX_KNOWN_ITEM_IDS));
         for (int i = 0; i < size && ids.size() < SharedMemoryPort.MAX_KNOWN_ITEM_IDS; i++) {
             ItemStack stack = player.getInventory().getItem(i);
             if (stack == null || stack.isEmpty()) {
@@ -1566,7 +1570,7 @@ public final class GameEventCapture {
                 ids.add(key.toString());
             }
         }
-        return ids;
+        return ids.isEmpty() ? List.of() : List.copyOf(ids);
     }
 
     private static long safeGameTimeTicks(ServerPlayer player) {
