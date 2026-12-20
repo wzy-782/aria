@@ -4,31 +4,66 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Save-scoped and player-scoped persistence port for J4 goals, explicit player preferences,
+ * Save-, player-, and companion-scoped persistence port for J4 goals, explicit player preferences,
  * rejections, minimal home coordinates, and ephemeral in-session route proposals.
  *
- * <p>Implementations MUST strictly isolate data by {@code (saveId, playerUuid)} and MUST NEVER
- * persist unconfirmed proposals, inferred preferences, or full chat logs.
+ * <p>Implementations MUST strictly isolate goals, preferences, rejections, and ephemeral proposals
+ * by {@code (saveId, playerUuid, companionId)} (with minimal home coordinates shared per
+ * {@code (saveId, playerUuid)}), and MUST NEVER persist unconfirmed proposals, inferred
+ * preferences, or full chat logs.
  */
 public interface PlanningMemoryPort {
 
     SavePlayerPlanningSnapshot loadSnapshot(SessionContext session);
 
+    default SavePlayerPlanningSnapshot loadSnapshot(SessionContext session, String companionId) {
+        return loadSnapshot(session);
+    }
+
     Optional<SessionProposalState> getSessionProposals(SessionContext session);
+
+    default Optional<SessionProposalState> getSessionProposals(SessionContext session, String companionId) {
+        return getSessionProposals(session);
+    }
 
     void recordSessionProposals(SessionContext session, SessionProposalState proposals);
 
+    default void recordSessionProposals(
+            SessionContext session, String companionId, SessionProposalState proposals) {
+        recordSessionProposals(session, proposals);
+    }
+
     void clearSessionProposals(SessionContext session);
+
+    default void clearSessionProposals(SessionContext session, String companionId) {
+        clearSessionProposals(session);
+    }
 
     SelectionResolution resolvePlayerSelection(
             SessionContext session,
             String playerMessage,
             String explicitRouteIdOrNull);
 
+    default SelectionResolution resolvePlayerSelection(
+            SessionContext session,
+            String companionId,
+            String playerMessage,
+            String explicitRouteIdOrNull) {
+        return resolvePlayerSelection(session, playerMessage, explicitRouteIdOrNull);
+    }
+
     MemoryMutationOutcome applyGuardedMutation(
             SessionContext session,
             PendingMemoryMutation mutation,
             boolean turnStillCurrentAndUninterrupted);
+
+    default MemoryMutationOutcome applyGuardedMutation(
+            SessionContext session,
+            String companionId,
+            PendingMemoryMutation mutation,
+            boolean turnStillCurrentAndUninterrupted) {
+        return applyGuardedMutation(session, mutation, turnStillCurrentAndUninterrupted);
+    }
 
     void onSessionEnded(SessionContext session);
 

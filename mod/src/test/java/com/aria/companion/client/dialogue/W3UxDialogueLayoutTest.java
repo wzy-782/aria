@@ -14,6 +14,7 @@ import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.CredentialStorageMode;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.PinnedCrosshairTarget;
 import com.aria.companion.protocol.SessionContext;
 import com.google.gson.stream.JsonReader;
 import com.mojang.blaze3d.font.GlyphInfo;
@@ -966,9 +967,9 @@ class W3UxDialogueLayoutTest {
 
     // --- Layout assertion helpers ---
 
-    private record NamedRect(String name, Rect rect) {}
+    record NamedRect(String name, Rect rect) {}
 
-    private static String centerProtectionViolation(Rect panel, int w, int h) {
+    static String centerProtectionViolation(Rect panel, int w, int h) {
         int minPanelX = w / 2 + Math.min(20, Math.max(16, w / 20));
         Rect crosshair = new Rect((w - 15) / 2, (h - 15) / 2, 15, 15);
         boolean containsDouble = panel.contains(w / 2.0, h / 2.0);
@@ -985,7 +986,7 @@ class W3UxDialogueLayoutTest {
                 + " expected panel.x>=" + minPanelX;
     }
 
-    private static void collectButtonFitIssue(Button btn, Font font, List<String> issues) {
+    static void collectButtonFitIssue(Button btn, Font font, List<String> issues) {
         String label = btn.getMessage().getString();
         int minW = font.width(label) + 4;
         if (btn.getWidth() < minW || btn.getHeight() < 14) {
@@ -994,7 +995,7 @@ class W3UxDialogueLayoutTest {
         }
     }
 
-    private static void assertUnframedScreenProtectsCenter(
+    static void assertUnframedScreenProtectsCenter(
             AriaDialogueScreen screen, DialogueCameraController camera, int w, int h, String ctx) throws Exception {
         assertFalse(camera.isActive(), ctx + " camera must be inactive");
         assertFalse(screen.isPauseScreen(), ctx + " must not pause game");
@@ -1012,11 +1013,17 @@ class W3UxDialogueLayoutTest {
         assertNull(violation, ctx + ": " + violation);
     }
 
-    private static void assertSupportedLayoutInvariants(
+    static void assertSupportedLayoutInvariants(
             DialogueSplitLayout layout, int w, int h, boolean showOnboarding, String ctx) {
+        assertSupportedLayoutInvariants(layout, w, h, showOnboarding, false, ctx);
+    }
+
+    static void assertSupportedLayoutInvariants(
+            DialogueSplitLayout layout, int w, int h, boolean showOnboarding, boolean showPinChip, String ctx) {
         assertEquals(w, layout.screenWidth(), ctx);
         assertEquals(h, layout.screenHeight(), ctx);
         assertEquals(showOnboarding, layout.showOnboarding(), ctx);
+        assertEquals(showPinChip, layout.showPinChip(), ctx);
 
         Rect panel = layout.panel();
         Rect viewport = layout.worldViewport();
@@ -1045,6 +1052,11 @@ class W3UxDialogueLayoutTest {
                 assertEquals(Rect.EMPTY, nr.rect(), ctx + " " + nr.name() + " must be EMPTY when hidden");
                 continue;
             }
+            boolean isPin = nr.name().startsWith("pin");
+            if (isPin && !showPinChip) {
+                assertEquals(Rect.EMPTY, nr.rect(), ctx + " " + nr.name() + " must be EMPTY when hidden");
+                continue;
+            }
             assertFalse(nr.rect().isEmpty(), ctx + " " + nr.name() + " must be non-empty");
             assertNonNegativeNoOverflow(nr.rect(), ctx + " " + nr.name());
             assertStrictlyInside(nr.rect(), panel, ctx + " " + nr.name());
@@ -1066,16 +1078,37 @@ class W3UxDialogueLayoutTest {
             }
         }
 
+        if (showPinChip) {
+            assertStrictlyInside(layout.pinText(), layout.pinChip(), ctx + " pinText");
+            assertStrictlyInside(layout.pinClearButton(), layout.pinChip(), ctx + " pinClearButton");
+            assertFalse(
+                    layout.pinText().overlaps(layout.pinClearButton()),
+                    ctx + " pinText overlaps pinClearButton");
+            if (showOnboarding) {
+                assertFalse(
+                        layout.pinChip().overlaps(layout.onboardingStrip()),
+                        ctx + " pinChip overlaps onboardingStrip");
+            }
+            for (NamedRect nr : leafRegions(layout)) {
+                if (!nr.name().startsWith("pin")) {
+                    assertFalse(
+                            layout.pinChip().overlaps(nr.rect()),
+                            ctx + " pinChip overlaps " + nr.name());
+                }
+            }
+        }
+
         assertPairwiseDisjoint(leafRegions(layout), ctx);
     }
 
-    private static List<NamedRect> allPanelRegions(DialogueSplitLayout l) {
+    static List<NamedRect> allPanelRegions(DialogueSplitLayout l) {
         List<NamedRect> list = new ArrayList<>(leafRegions(l));
         list.add(new NamedRect("onboardingStrip", l.onboardingStrip()));
+        list.add(new NamedRect("pinChip", l.pinChip()));
         return list;
     }
 
-    private static List<NamedRect> leafRegions(DialogueSplitLayout l) {
+    static List<NamedRect> leafRegions(DialogueSplitLayout l) {
         return List.of(
                 new NamedRect("headerTitle", l.headerTitle()),
                 new NamedRect("settingsButton", l.settingsButton()),
@@ -1090,19 +1123,21 @@ class W3UxDialogueLayoutTest {
                 new NamedRect("stayButton", l.stayButton()),
                 new NamedRect("summonButton", l.summonButton()),
                 new NamedRect("muteButton", l.muteButton()),
+                new NamedRect("pinText", l.pinText()),
+                new NamedRect("pinClearButton", l.pinClearButton()),
                 new NamedRect("inputBox", l.inputBox()),
                 new NamedRect("detailButton", l.detailButton()),
                 new NamedRect("cancelButton", l.cancelButton()),
                 new NamedRect("sendButton", l.sendButton()));
     }
 
-    private static void assertNonNegativeNoOverflow(Rect r, String ctx) {
+    static void assertNonNegativeNoOverflow(Rect r, String ctx) {
         assertTrue(r.x() >= 0 && r.y() >= 0 && r.width() >= 0 && r.height() >= 0, ctx + " negative: " + r);
         assertEquals((long) r.x() + r.width(), r.right(), ctx + " right() overflow: " + r);
         assertEquals((long) r.y() + r.height(), r.bottom(), ctx + " bottom() overflow: " + r);
     }
 
-    private static void assertStrictlyInside(Rect inner, Rect outer, String ctx) {
+    static void assertStrictlyInside(Rect inner, Rect outer, String ctx) {
         assertTrue(
                 inner.x() > outer.x()
                         && inner.y() > outer.y()
@@ -1111,7 +1146,7 @@ class W3UxDialogueLayoutTest {
                 ctx + " expected " + inner + " strictly inside " + outer);
     }
 
-    private static void assertInsideOrEqual(Rect inner, Rect outer, String ctx) {
+    static void assertInsideOrEqual(Rect inner, Rect outer, String ctx) {
         assertTrue(
                 inner.x() >= outer.x()
                         && inner.y() >= outer.y()
@@ -1120,7 +1155,7 @@ class W3UxDialogueLayoutTest {
                 ctx + " expected " + inner + " inside " + outer);
     }
 
-    private static void assertPairwiseDisjoint(List<NamedRect> rects, String ctx) {
+    static void assertPairwiseDisjoint(List<NamedRect> rects, String ctx) {
         for (int i = 0; i < rects.size(); i++) {
             NamedRect a = rects.get(i);
             if (a.rect().isEmpty()) {
@@ -1151,7 +1186,8 @@ class W3UxDialogueLayoutTest {
                 visible.add(new NamedRect(widget.getMessage().getString(), r));
             }
         }
-        assertEquals(layout.showOnboarding() ? 11 : 10, visible.size(), ctx + " visible widget count");
+        int expectedVisible = 10 + (layout.showOnboarding() ? 1 : 0) + (layout.showPinChip() ? 1 : 0);
+        assertEquals(expectedVisible, visible.size(), ctx + " visible widget count");
         assertPairwiseDisjoint(visible, ctx + " visible widgets");
 
         assertEquals(layout.settingsButton(), widgetRect(findButtonByKey(screen, "screen.aria.dialogue.settings")), ctx);
@@ -1165,6 +1201,11 @@ class W3UxDialogueLayoutTest {
         assertEquals(layout.summonButton(), widgetRect(findButtonByKey(screen, "screen.aria.dialogue.summon")), ctx);
         Button mute = findButtonByAnyKey(screen, "screen.aria.dialogue.mute_short", "screen.aria.dialogue.unmute_short");
         assertEquals(layout.muteButton(), widgetRect(mute), ctx);
+        Button pinClear = screen.getPinClearButton();
+        assertNotNull(pinClear, ctx + " pinClearButton must exist");
+        assertEquals(layout.showPinChip(), pinClear.visible, ctx + " pinClearButton.visible");
+        assertEquals(layout.showPinChip(), pinClear.active, ctx + " pinClearButton.active");
+        assertEquals(layout.pinClearButton(), widgetRect(pinClear), ctx + " pinClearButton bounds");
         assertEquals(layout.inputBox(), widgetRect(findSingleEditBox(screen)), ctx);
         Button detail = findButtonByAnyKey(screen, "screen.aria.dialogue.detail_off", "screen.aria.dialogue.detail_on");
         assertEquals(layout.detailButton(), widgetRect(detail), ctx);
@@ -1275,7 +1316,8 @@ class W3UxDialogueLayoutTest {
                         && "screen.aria.dialogue.close".equals(tc.getKey())) {
                     return button;
                 }
-                if ("×".equals(button.getMessage().getString())) {
+                if ("×".equals(button.getMessage().getString())
+                        && !(screen instanceof AriaDialogueScreen ds && button == ds.getPinClearButton())) {
                     return button;
                 }
             }
@@ -1345,10 +1387,16 @@ class W3UxDialogueLayoutTest {
 
     static void resetGlobalClientState() {
         UxClientHooks.getViewState().setChangeListener(null);
+        UxClientHooks.setAmbientMessageSinkForTesting(null);
+        UxClientHooks.releaseDialogueFocus(true);
         UxClientHooks.bindActionPort(null);
         UxClientHooks.bindCloudConfigPort(null);
         UxClientHooks.onClientLoggingOut(null);
+        UxClientHooks.getViewState().clearPinnedTarget();
+        UxClientHooks.getViewState().syncSilentMode(false);
         UxClientHooks.getViewState().onConnectionStateChanged(ConnectionState.OFFLINE, "");
+        AriaClientKeybinds.OPEN_DIALOGUE_KEY.setKey(AriaClientKeybinds.OPEN_DIALOGUE_KEY.getDefaultKey());
+        AriaClientKeybinds.SUMMON_OR_CALL_KEY.setKey(AriaClientKeybinds.SUMMON_OR_CALL_KEY.getDefaultKey());
         CompanionClientPoseState.clear();
         ActiveCompanionRegistry.clearAll();
         ExternalKnowledgeSettings.resetSharedForTesting();
@@ -1540,7 +1588,11 @@ class W3UxDialogueLayoutTest {
         }
     }
 
-    record DrawnText(String text, int x, int y, boolean scissored) {}
+    record DrawnText(String text, int x, int y, boolean scissored, int color, boolean dropShadow) {
+        DrawnText(String text, int x, int y, boolean scissored) {
+            this(text, x, y, scissored, 0, false);
+        }
+    }
 
     /**
      * Headless {@link GuiGraphics} recorder. {@code GuiGraphics(Minecraft, BufferSource)} only reads
@@ -1614,14 +1666,19 @@ class W3UxDialogueLayoutTest {
         @Override
         public int drawString(Font font, String text, int x, int y, int color, boolean dropShadow) {
             if (text != null) {
-                drawnTexts.add(new DrawnText(text, x, y, scissorDepth > 0));
+                drawnTexts.add(new DrawnText(text, x, y, scissorDepth > 0, color, dropShadow));
             }
             return x + (font != null && text != null ? font.width(text) : 0);
         }
     }
 
     static final class FakeActionPort implements DialogueActionPort {
-        record SentMessage(String text, boolean detailRequested, String requestId) {}
+        record SentMessage(
+                String text, boolean detailRequested, String requestId, PinnedCrosshairTarget pinnedTarget) {
+            SentMessage(String text, boolean detailRequested, String requestId) {
+                this(text, detailRequested, requestId, null);
+            }
+        }
 
         ConnectionState connectionState;
         SessionContext session;
@@ -1629,12 +1686,16 @@ class W3UxDialogueLayoutTest {
         boolean localControlResult = true;
         boolean summonResult = true;
         boolean summonThrows = false;
+        boolean focusThrows = false;
         int sendSeq = 0;
         int sendCalls = 0;
+        int twoArgSendCalls = 0;
+        int threeArgSendCalls = 0;
         int cancelCalls = 0;
         int summonCalls = 0;
         final List<SentMessage> sentMessages = new ArrayList<>();
         final List<AllowedActionType> localControls = new ArrayList<>();
+        final List<Boolean> focusCalls = new ArrayList<>();
         BiFunction<String, Boolean, String> sendHandler;
 
         FakeActionPort(ConnectionState connectionState, SessionContext session) {
@@ -1645,9 +1706,27 @@ class W3UxDialogueLayoutTest {
         @Override
         public String sendMessage(String text, boolean detailRequested) {
             sendCalls++;
+            twoArgSendCalls++;
             String reqId = sendHandler != null ? sendHandler.apply(text, detailRequested) : ("req-" + (++sendSeq));
-            sentMessages.add(new SentMessage(text, detailRequested, reqId));
+            sentMessages.add(new SentMessage(text, detailRequested, reqId, null));
             return reqId;
+        }
+
+        @Override
+        public String sendMessage(String text, boolean detailRequested, PinnedCrosshairTarget pinnedTarget) {
+            sendCalls++;
+            threeArgSendCalls++;
+            String reqId = sendHandler != null ? sendHandler.apply(text, detailRequested) : ("req-" + (++sendSeq));
+            sentMessages.add(new SentMessage(text, detailRequested, reqId, pinnedTarget));
+            return reqId;
+        }
+
+        @Override
+        public void setDialogueFocused(boolean focused) {
+            focusCalls.add(focused);
+            if (focusThrows) {
+                throw new IllegalStateException("simulated focus failure");
+            }
         }
 
         @Override

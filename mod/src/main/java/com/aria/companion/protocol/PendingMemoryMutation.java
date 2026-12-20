@@ -19,7 +19,8 @@ public record PendingMemoryMutation(
         String pauseReason,
         PlayerPreferenceProfile.RejectedSuggestionRecord rejectionToRecord,
         PlayerPreferenceProfile explicitPreferenceUpdate,
-        boolean explicitPlayerConfirmed) {
+        boolean explicitPlayerConfirmed,
+        String expectedCompanionId) {
 
     public PendingMemoryMutation {
         expectedSessionId = expectedSessionId == null ? "" : expectedSessionId.trim();
@@ -29,6 +30,61 @@ public record PendingMemoryMutation(
         goalMutationAction = goalMutationAction == null ? PlanningGoalAction.NONE : goalMutationAction;
         goalIdToPause = goalIdToPause == null ? "" : goalIdToPause.trim();
         pauseReason = pauseReason == null ? "" : pauseReason.trim();
+        expectedCompanionId = (expectedCompanionId == null || expectedCompanionId.isBlank())
+                ? ""
+                : PlanningCompanionId.fromId(expectedCompanionId).id();
+    }
+
+    public PendingMemoryMutation(
+            String expectedSessionId,
+            String expectedSaveId,
+            String expectedPlayerUuid,
+            String sourceRequestId,
+            boolean updateSessionProposals,
+            SessionProposalState nextSessionProposals,
+            PlanningGoalAction goalMutationAction,
+            PersistedGoalRecord goalToUpsert,
+            boolean replaceActiveGoalConfirmed,
+            String goalIdToPause,
+            String pauseReason,
+            PlayerPreferenceProfile.RejectedSuggestionRecord rejectionToRecord,
+            PlayerPreferenceProfile explicitPreferenceUpdate,
+            boolean explicitPlayerConfirmed) {
+        this(
+                expectedSessionId,
+                expectedSaveId,
+                expectedPlayerUuid,
+                sourceRequestId,
+                updateSessionProposals,
+                nextSessionProposals,
+                goalMutationAction,
+                goalToUpsert,
+                replaceActiveGoalConfirmed,
+                goalIdToPause,
+                pauseReason,
+                rejectionToRecord,
+                explicitPreferenceUpdate,
+                explicitPlayerConfirmed,
+                "");
+    }
+
+    public PendingMemoryMutation withExpectedCompanionId(String companionId) {
+        return new PendingMemoryMutation(
+                expectedSessionId,
+                expectedSaveId,
+                expectedPlayerUuid,
+                sourceRequestId,
+                updateSessionProposals,
+                nextSessionProposals,
+                goalMutationAction,
+                goalToUpsert,
+                replaceActiveGoalConfirmed,
+                goalIdToPause,
+                pauseReason,
+                rejectionToRecord,
+                explicitPreferenceUpdate,
+                explicitPlayerConfirmed,
+                companionId);
     }
 
     public boolean hasDurableMutation() {

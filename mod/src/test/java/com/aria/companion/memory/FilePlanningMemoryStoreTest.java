@@ -1504,6 +1504,442 @@ class FilePlanningMemoryStoreTest {
         }
     }
 
+    @Test
+    void persistsTopLevelCompanionIdForDefaultAriaScope() throws Exception {
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SessionContext s = session("sess-cid-1", "save-cid-1", "player-cid-1");
+
+        MemoryMutationOutcome outcome = store.applyGuardedMutation(
+                s,
+                PendingMemoryMutation.confirmSelectedGoal(
+                        s, "req-cid-1", acceptedGoal("goal-aria-shield", "route-shield", "制作铁盾牌"), false),
+                true);
+        assertTrue(outcome.applied());
+        assertTrue(outcome.durableWritePerformed());
+
+        Path file = store.storageFileFor(s).orElseThrow();
+        JsonObject root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+        assertTrue(root.has("companion_id") && !root.get("companion_id").isJsonNull(),
+                "Saved planning memory JSON must include top-level companion_id");
+        assertEquals("aria", root.get("companion_id").getAsString());
+    }
+
+    @Test
+    void rejectsTamperedTopLevelCompanionIdFailClosed() throws Exception {
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        for (String tamperedId : List.of("ember", "unknown_bot")) {
+            SessionContext s = session("sess-tamper-" + tamperedId, "save-tamper-" + tamperedId, "player-tamper");
+            Path file = store.storageFileFor(s).orElseThrow();
+            String tamperedJson = """
+                    {
+                      "schema_version": 1,
+                      "save_id": "%s",
+                      "player_uuid": "player-tamper",
+                      "companion_id": "%s",
+                      "updated_at_ms": 1765800000100,
+                      "preferences": {
+                        "companion_id": "aria"
+                      },
+                      "persisted_goals": [
+                        {
+                          "goal_id": "goal-tampered",
+                          "route_id": "route-tampered",
+                          "title": "不应泄露的目标",
+                          "status": "accepted",
+                          "selected_by_player": true
+                        }
+                      ]
+                    }
+                    """.formatted(s.saveId(), tamperedId);
+            Files.writeString(file, tamperedJson, StandardCharsets.UTF_8);
+
+            SavePlayerPlanningSnapshot snap = store.loadSnapshot(s);
+            assertTrue(snap.persistedGoals().isEmpty(),
+                    "Tampered top-level companion_id=" + tamperedId + " must not load goals for Aria");
+            assertTrue(snap.activeAcceptedGoals().isEmpty());
+            assertTrue(snap.recoveredFromCorruption(),
+                    "Tampered top-level companion_id=" + tamperedId + " must be rejected fail-closed");
+            assertFalse(snap.loadWarning().isBlank());
+        }
+    }
+
+    @Test
+    void legacyFileWithEmberPreferenceDoesNotLeakGoalsToAriaAndStaysIntactOnDisk() throws Exception {
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SessionContext legacySession = session("sess-legacy-ember", "save-legacy-ember", "player-legacy-ember");
+        Path legacyFile = store.storageFileFor(legacySession).orElseThrow();
+        String legacyEmberJson = """
+                {
+                  "schema_version": 1,
+                  "save_id": "save-legacy-ember",
+                  "player_uuid": "player-legacy-ember",
+                  "updated_at_ms": 1765800000100,
+                  "preferences": {
+                    "companion_id": "ember",
+                    "time_limit_minutes": 20,
+                    "stated_preferences": ["偏好近战推进"],
+                    "rejected_suggestions": [
+                      {
+                        "suggestion": "搭建复杂产线",
+                        "reason": "太耗时",
+                        "route_id": "route-factory",
+                        "rejected_at_ms": 1765800000050
+                      }
+                    ],
+                    "familiarity": [
+                      {
+                        "domain": "create",
+                        "level": "beginner",
+                        "source": "player_stated"
+                      }
+                    ],
+                    "preference_provenance": "player_stated"
+                  },
+                  "persisted_goals": [
+                    {
+                      "goal_id": "goal-legacy-ember",
+                      "route_id": "route-ember-1",
+                      "title": "Ember 旧档目标",
+                      "status": "accepted",
+                      "selected_by_player": true
+                    }
+                  ],
+                  "home": {
+                    "dimension": "minecraft:overworld",
+                    "x": 10,
+                    "y": 64,
+                    "z": -20
+                  }
+                }
+                """;
+        Files.writeString(legacyFile, legacyEmberJson, StandardCharsets.UTF_8);
+
+        SavePlayerPlanningSnapshot snap = store.loadSnapshot(legacySession);
+        assertTrue(snap.persistedGoals().isEmpty(), "Legacy ember goals must not leak to Aria");
+        assertTrue(snap.activeAcceptedGoals().isEmpty());
+        assertTrue(snap.preferences().statedPreferences().isEmpty(),
+                "Legacy ember stated preferences must not leak to Aria");
+        assertTrue(snap.preferences().rejectedSuggestions().isEmpty(),
+                "Legacy ember rejected suggestions must not leak to Aria");
+        assertTrue(snap.preferences().familiarity().isEmpty(),
+                "Legacy ember familiarity must not leak to Aria");
+        assertFalse(snap.recoveredFromCorruption(), "Legacy ember file must not be treated as corrupt");
+        assertTrue(Files.exists(legacyFile), "Legacy ember file must remain on disk");
+        assertEquals(legacyEmberJson, Files.readString(legacyFile, StandardCharsets.UTF_8),
+                "Legacy ember file must remain intact on disk");
+        assertEquals(0, countCorruptFiles(tempDir), "Legacy ember file must not be quarantined");
+    }
+
+    @Test
+    void storageFileForCompanionOverloadsAreDeterministicIsolatedAndTraversalSafe() {
+        FilePlanningMemoryStore store1 = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        FilePlanningMemoryStore store2 = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        Path root = tempDir.toAbsolutePath().normalize();
+        SessionContext s = session("sess-path", "save-path", "player-path");
+
+        Path legacy = store1.storageFileFor(s).orElseThrow();
+        assertEquals(legacy, store1.storageFileFor(s.saveId(), s.playerUuid()).orElseThrow());
+        for (String ariaAlias : java.util.Arrays.asList("aria", "ARIA", "", "   ", null)) {
+            assertEquals(legacy, store1.storageFileFor(s, ariaAlias).orElseThrow());
+            assertEquals(legacy, store1.storageFileFor(s.saveId(), s.playerUuid(), ariaAlias).orElseThrow());
+        }
+
+        Path ember = store1.storageFileFor(s, "ember").orElseThrow();
+        Path lyra = store1.storageFileFor(s, "lyra").orElseThrow();
+        assertEquals(ember, store2.storageFileFor(s.saveId(), s.playerUuid(), "EMBER").orElseThrow());
+        assertEquals(lyra, store2.storageFileFor(s.saveId(), s.playerUuid(), "lyra").orElseThrow());
+        assertNotEquals(legacy, ember);
+        assertNotEquals(legacy, lyra);
+        assertNotEquals(ember, lyra);
+        for (Path p : List.of(legacy, ember, lyra)) {
+            assertEquals(root, p.toAbsolutePath().normalize().getParent());
+        }
+
+        for (String cid : List.of("ember", "lyra", "../../ember", "..\\..\\lyra")) {
+            Path traversal = store1.storageFileFor("../../etc/passwd", "..\\..\\evil", cid).orElseThrow();
+            assertEquals(root, traversal.toAbsolutePath().normalize().getParent());
+            String name = traversal.getFileName().toString();
+            assertFalse(name.contains("..") || name.contains("/") || name.contains("\\"), name);
+        }
+
+        assertTrue(FilePlanningMemoryStore.inMemory(FIXED_CLOCK).storageFileFor(s, "ember").isEmpty());
+    }
+
+    @Test
+    void isolatesGoalsPreferencesRejectionsAndProposalsAcrossAllThreeCompanionsAndRejectsMismatch() throws Exception {
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SessionContext s = session("sess-3c", "save-3c", "player-3c");
+        SessionContext otherSession = session("sess-3c-other", "save-3c", "player-3c");
+
+        // Ephemeral proposals scoped across aria, ember, lyra.
+        for (String cid : List.of("aria", "ember", "lyra")) {
+            store.recordSessionProposals(s, cid, new SessionProposalState(
+                    s.sessionId(), s.saveId(), s.playerUuid(), "req-p-" + cid, 100L,
+                    List.of(route("route-" + cid, 1, "路线-" + cid))));
+        }
+        store.recordSessionProposals(otherSession, "ember", new SessionProposalState(
+                otherSession.sessionId(), otherSession.saveId(), otherSession.playerUuid(), "req-other", 100L,
+                List.of(route("route-other", 1, "其他会话路线"))));
+
+        for (String cid : List.of("aria", "ember", "lyra")) {
+            SelectionResolution res = store.resolvePlayerSelection(s, cid, "第一个", null);
+            assertTrue(res.isMatched());
+            assertEquals("route-" + cid, res.matchedRoute().routeId());
+        }
+        store.clearSessionProposals(s, "ember");
+        assertTrue(store.getSessionProposals(s, "ember").isEmpty());
+        assertTrue(store.getSessionProposals(s, "aria").isPresent());
+        assertTrue(store.getSessionProposals(s, "lyra").isPresent());
+
+        store.recordSessionProposals(s, "ember", new SessionProposalState(
+                s.sessionId(), s.saveId(), s.playerUuid(), "req-p-ember-2", 120L,
+                List.of(route("route-ember-2", 1, "路线-ember-2"))));
+        store.onSessionEnded(s);
+        for (String cid : List.of("aria", "ember", "lyra")) {
+            assertTrue(store.getSessionProposals(s, cid).isEmpty(), "Expected cleared proposals for " + cid);
+        }
+        assertTrue(store.getSessionProposals(otherSession, "ember").isPresent());
+
+        // Durable goals, statedPreferences, and rejectedSuggestions isolated across companions.
+        PendingMemoryMutation ariaMut = new PendingMemoryMutation(
+                s.sessionId(), s.saveId(), s.playerUuid(), "req-aria-save",
+                false, null, PlanningGoalAction.PERSIST_SELECTED,
+                acceptedGoal("goal-aria-only", "route-aria", "Aria 专属目标"), false, "", "",
+                new PlayerPreferenceProfile.RejectedSuggestionRecord("建铁厂", "太吵", "r-iron", 200L),
+                new PlayerPreferenceProfile("aria", null, List.of("喜欢探索遗迹"), List.of(), List.of(),
+                        PlayerPreferenceProfile.PROVENANCE_PLAYER_STATED),
+                true).withExpectedCompanionId("aria");
+        PendingMemoryMutation emberMut = new PendingMemoryMutation(
+                s.sessionId(), s.saveId(), s.playerUuid(), "req-ember-save",
+                false, null, PlanningGoalAction.PERSIST_SELECTED,
+                acceptedGoal("goal-ember-only", "route-ember", "Ember 专属目标"), false, "", "",
+                new PlayerPreferenceProfile.RejectedSuggestionRecord("种田", "太慢", "r-farm", 210L),
+                new PlayerPreferenceProfile("ember", null, List.of("喜欢近战"), List.of(), List.of(),
+                        PlayerPreferenceProfile.PROVENANCE_PLAYER_STATED),
+                true).withExpectedCompanionId("ember");
+        assertTrue(store.applyGuardedMutation(s, "aria", ariaMut, true).applied());
+        assertTrue(store.applyGuardedMutation(s, "ember", emberMut, true).applied());
+
+        Path emberFile = store.storageFileFor(s, "ember").orElseThrow();
+        String emberRaw = Files.readString(emberFile, StandardCharsets.UTF_8);
+        JsonObject emberJson = JsonParser.parseString(emberRaw).getAsJsonObject();
+        assertEquals("ember", emberJson.get("companion_id").getAsString());
+        assertFalse(emberRaw.contains("goal-aria-only"));
+        assertFalse(emberRaw.contains("喜欢探索遗迹"));
+        assertFalse(emberRaw.contains("建铁厂"));
+
+        FilePlanningMemoryStore reloaded = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SavePlayerPlanningSnapshot ariaSnap = reloaded.loadSnapshot(s, "aria");
+        SavePlayerPlanningSnapshot emberSnap = reloaded.loadSnapshot(s, "ember");
+        SavePlayerPlanningSnapshot lyraSnap = reloaded.loadSnapshot(s, "lyra");
+        assertEquals(List.of("goal-aria-only"), ariaSnap.activeAcceptedGoals().stream().map(PersistedGoalRecord::goalId).toList());
+        assertEquals(List.of("喜欢探索遗迹"), ariaSnap.preferences().statedPreferences());
+        assertEquals(List.of("建铁厂"), ariaSnap.preferences().rejectedSuggestions().stream()
+                .map(PlayerPreferenceProfile.RejectedSuggestionRecord::suggestion).toList());
+        assertEquals(List.of("goal-ember-only"), emberSnap.activeAcceptedGoals().stream().map(PersistedGoalRecord::goalId).toList());
+        assertEquals(List.of("喜欢近战"), emberSnap.preferences().statedPreferences());
+        assertEquals(List.of("种田"), emberSnap.preferences().rejectedSuggestions().stream()
+                .map(PlayerPreferenceProfile.RejectedSuggestionRecord::suggestion).toList());
+        assertTrue(lyraSnap.persistedGoals().isEmpty());
+        assertTrue(lyraSnap.preferences().statedPreferences().isEmpty());
+        assertTrue(lyraSnap.preferences().rejectedSuggestions().isEmpty());
+        assertFalse(Files.exists(reloaded.storageFileFor(s, "lyra").orElseThrow()));
+
+        // 3-arg applyGuardedMutation routes by non-blank expectedCompanionId.
+        MemoryMutationOutcome lyraOut = reloaded.applyGuardedMutation(
+                s,
+                PendingMemoryMutation.confirmSelectedGoal(
+                                s, "req-lyra-save", acceptedGoal("goal-lyra-only", "route-lyra", "Lyra 目标"), false)
+                        .withExpectedCompanionId("lyra"),
+                true);
+        assertTrue(lyraOut.applied());
+        assertEquals(List.of("goal-lyra-only"),
+                reloaded.loadSnapshot(s, "lyra").activeAcceptedGoals().stream().map(PersistedGoalRecord::goalId).toList());
+        assertEquals(List.of("goal-aria-only"),
+                reloaded.loadSnapshot(s, "aria").activeAcceptedGoals().stream().map(PersistedGoalRecord::goalId).toList());
+
+        // expectedCompanionId mismatch -> companion_mismatch with 0 disk reads/writes and 0 proposal writes.
+        SessionContext sMismatch = session("sess-mm", "save-mm", "player-mm");
+        Path corruptAriaFile = reloaded.storageFileFor(sMismatch, "aria").orElseThrow();
+        Path absentEmberFile = reloaded.storageFileFor(sMismatch, "ember").orElseThrow();
+        Files.writeString(corruptAriaFile, "{not-json", StandardCharsets.UTF_8);
+        SessionProposalState mmProps = new SessionProposalState(
+                sMismatch.sessionId(), sMismatch.saveId(), sMismatch.playerUuid(), "req-mm", 300L,
+                List.of(route("route-mm", 1, "不应写入")));
+        PendingMemoryMutation mismatch = new PendingMemoryMutation(
+                sMismatch.sessionId(), sMismatch.saveId(), sMismatch.playerUuid(), "req-mm",
+                true, mmProps, PlanningGoalAction.PERSIST_SELECTED,
+                acceptedGoal("goal-mm", "route-mm", "不应写入"), false, "", "",
+                null, null, true).withExpectedCompanionId("ember");
+
+        MemoryMutationOutcome mmOut = reloaded.applyGuardedMutation(sMismatch, "aria", mismatch, true);
+        assertFalse(mmOut.applied());
+        assertFalse(mmOut.durableWritePerformed());
+        assertEquals(PlanPersistenceGuard.REASON_COMPANION_MISMATCH, mmOut.rejectionReason());
+        assertEquals("companion_mismatch", mmOut.rejectionReason());
+        assertTrue(Files.exists(corruptAriaFile), "Corrupt target file must not be read or quarantined on mismatch");
+        assertEquals("{not-json", Files.readString(corruptAriaFile, StandardCharsets.UTF_8));
+        assertFalse(Files.exists(absentEmberFile));
+        assertEquals(0, countCorruptFiles(tempDir));
+        assertTrue(reloaded.getSessionProposals(sMismatch, "aria").isEmpty());
+        assertTrue(reloaded.getSessionProposals(sMismatch, "ember").isEmpty());
+    }
+
+    @Test
+    void legacyFileWithAriaOrOmittedCompanionLoadsForAriaWithoutLeakingToEmber() throws Exception {
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        List<String> prefBlocks = List.of(
+                "\"companion_id\": \"aria\", \"stated_preferences\": [\"偏好盾牌\"]",
+                "\"stated_preferences\": [\"偏好盾牌\"]");
+        for (int i = 0; i < prefBlocks.size(); i++) {
+            SessionContext s = session("sess-leg-" + i, "save-leg-" + i, "player-leg");
+            Path file = store.storageFileFor(s, "aria").orElseThrow();
+            String json = """
+                    {
+                      "schema_version": 1,
+                      "save_id": "%s",
+                      "player_uuid": "player-leg",
+                      "preferences": { %s },
+                      "persisted_goals": [
+                        {
+                          "goal_id": "goal-leg-%d",
+                          "title": "旧档盾牌",
+                          "status": "accepted",
+                          "selected_by_player": true
+                        }
+                      ]
+                    }
+                    """.formatted(s.saveId(), prefBlocks.get(i), i);
+            Files.writeString(file, json, StandardCharsets.UTF_8);
+
+            SavePlayerPlanningSnapshot ariaSnap = store.loadSnapshot(s, "aria");
+            assertFalse(ariaSnap.recoveredFromCorruption());
+            assertEquals("", ariaSnap.loadWarning());
+            assertEquals(List.of("goal-leg-" + i),
+                    ariaSnap.activeAcceptedGoals().stream().map(PersistedGoalRecord::goalId).toList());
+            assertEquals(json, Files.readString(file, StandardCharsets.UTF_8));
+
+            SavePlayerPlanningSnapshot emberSnap = store.loadSnapshot(s, "ember");
+            assertFalse(emberSnap.recoveredFromCorruption());
+            assertEquals("", emberSnap.loadWarning());
+            assertTrue(emberSnap.persistedGoals().isEmpty());
+            assertTrue(emberSnap.preferences().statedPreferences().isEmpty());
+        }
+        assertEquals(0, countCorruptFiles(tempDir));
+    }
+
+    @Test
+    void legacyMismatchedOwnerFileIsBackedUpSafelyOnSubsequentAriaWrite() throws Exception {
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        Path root = tempDir.toAbsolutePath().normalize();
+        HomeCoordinate expectedHome = new HomeCoordinate("minecraft:overworld", 12, 65, -34);
+        List<List<String>> cases = List.of(
+                List.of("ember", "ember"),
+                List.of("../../evil_owner", "evil_owner"));
+
+        for (List<String> entry : cases) {
+            String rawOwner = entry.get(0);
+            String sanitizedOwner = entry.get(1);
+            SessionContext s = session("sess-bk-" + sanitizedOwner, "save-bk-" + sanitizedOwner, "player-bk");
+            Path ariaFile = store.storageFileFor(s, "aria").orElseThrow();
+            String legacyJson = """
+                    {
+                      "schema_version": 1,
+                      "save_id": "%s",
+                      "player_uuid": "player-bk",
+                      "preferences": { "companion_id": "%s" },
+                      "persisted_goals": [
+                        {
+                          "goal_id": "goal-legacy-%s",
+                          "title": "旧档异角色目标",
+                          "status": "accepted",
+                          "selected_by_player": true
+                        }
+                      ],
+                      "home": { "dimension": "minecraft:overworld", "x": 12, "y": 65, "z": -34 }
+                    }
+                    """.formatted(s.saveId(), rawOwner, sanitizedOwner);
+            byte[] originalBytes = legacyJson.getBytes(StandardCharsets.UTF_8);
+            Files.write(ariaFile, originalBytes);
+
+            SavePlayerPlanningSnapshot before = store.loadSnapshot(s, "aria");
+            assertFalse(before.recoveredFromCorruption());
+            assertEquals("legacy_companion_scope_skipped:" + sanitizedOwner, before.loadWarning());
+            assertTrue(before.persistedGoals().isEmpty());
+            assertEquals(expectedHome, before.homeOrNull());
+
+            MemoryMutationOutcome writeOut = store.applyGuardedMutation(
+                    s,
+                    "aria",
+                    PendingMemoryMutation.confirmSelectedGoal(
+                            s, "req-bk-" + sanitizedOwner,
+                            acceptedGoal("goal-new-aria", "route-shield", "新 Aria 目标"), false),
+                    true);
+            assertTrue(writeOut.applied() && writeOut.durableWritePerformed());
+
+            String expectedPrefix = ariaFile.getFileName().toString() + ".legacy-" + sanitizedOwner + "-";
+            List<Path> backups;
+            try (Stream<Path> files = Files.list(tempDir)) {
+                backups = files.filter(p -> p.getFileName().toString().startsWith(expectedPrefix)).toList();
+            }
+            assertEquals(1, backups.size(), "Expected one legacy backup for " + rawOwner);
+            Path backup = backups.get(0);
+            assertEquals(root, backup.toAbsolutePath().normalize().getParent());
+            assertArrayEquals(originalBytes, Files.readAllBytes(backup));
+
+            SavePlayerPlanningSnapshot after = store.loadSnapshot(s, "aria");
+            assertEquals("", after.loadWarning());
+            assertEquals(List.of("goal-new-aria"),
+                    after.activeAcceptedGoals().stream().map(PersistedGoalRecord::goalId).toList());
+            assertEquals(expectedHome, after.homeOrNull());
+            JsonObject written = JsonParser.parseString(Files.readString(ariaFile, StandardCharsets.UTF_8)).getAsJsonObject();
+            assertEquals("aria", written.get("companion_id").getAsString());
+        }
+        assertEquals(0, countCorruptFiles(tempDir));
+    }
+
+    @Test
+    void sharedHomeIsVisibleToEmberWithoutLeakingGoalsOrQuarantiningCorruptAriaFile() throws Exception {
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir, FIXED_CLOCK);
+        SessionContext s = session("sess-home", "save-home", "player-home");
+        HomeCoordinate home = new HomeCoordinate("minecraft:overworld", 42, 70, -84);
+
+        assertTrue(store.applyGuardedMutation(
+                        s, "aria",
+                        PendingMemoryMutation.confirmSelectedGoal(
+                                s, "req-home-aria", acceptedGoal("goal-aria-home", "route-shield", "Aria 目标"), false),
+                        true)
+                .applied());
+        store.setHome(s, home);
+        assertEquals(Optional.of(home), store.getHome(s));
+
+        SavePlayerPlanningSnapshot emberSnap = store.loadSnapshot(s, "ember");
+        assertEquals(home, emberSnap.homeOrNull());
+        assertTrue(emberSnap.persistedGoals().isEmpty());
+        assertFalse(emberSnap.recoveredFromCorruption());
+
+        // Corrupt aria file must NOT be quarantined when loading ember's snapshot.
+        SessionContext sCorrupt = session("sess-home-c", "save-home-c", "player-home-c");
+        assertTrue(store.applyGuardedMutation(
+                        sCorrupt, "ember",
+                        PendingMemoryMutation.confirmSelectedGoal(
+                                sCorrupt, "req-home-ember", acceptedGoal("goal-ember-ok", "route-e", "Ember 目标"), false),
+                        true)
+                .applied());
+        Path corruptAria = store.storageFileFor(sCorrupt, "aria").orElseThrow();
+        Files.writeString(corruptAria, "{corrupt-aria", StandardCharsets.UTF_8);
+
+        SavePlayerPlanningSnapshot emberWithCorruptAria = store.loadSnapshot(sCorrupt, "ember");
+        assertFalse(emberWithCorruptAria.recoveredFromCorruption());
+        assertEquals("", emberWithCorruptAria.loadWarning());
+        assertNull(emberWithCorruptAria.homeOrNull());
+        assertEquals(List.of("goal-ember-ok"),
+                emberWithCorruptAria.activeAcceptedGoals().stream().map(PersistedGoalRecord::goalId).toList());
+        assertTrue(Files.exists(corruptAria));
+        assertEquals("{corrupt-aria", Files.readString(corruptAria, StandardCharsets.UTF_8));
+        assertEquals(0, countCorruptFiles(tempDir));
+    }
+
     private static int countCorruptFiles(Path dir) throws Exception {
         try (Stream<Path> files = Files.list(dir)) {
             return (int) files.filter(p -> p.getFileName().toString().contains(".corrupt-")).count();

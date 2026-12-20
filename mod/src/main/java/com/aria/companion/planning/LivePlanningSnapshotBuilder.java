@@ -153,16 +153,34 @@ final class LivePlanningSnapshotBuilder {
                 ? gameContext.capturedAtMs()
                 : clockMillis.getAsLong();
 
-        PlanningMemoryPort.SavePlayerPlanningSnapshot memSnapshot =
-                (memoryPort != null && session != null) ? memoryPort.loadSnapshot(session) : null;
-        PlayerPreferenceProfile prefs = memSnapshot != null
-                ? memSnapshot.preferences()
-                : PlayerPreferenceProfile.empty("aria");
         String authoritativeCompanionId = resolveAuthoritativeCompanionId(
                 authoritativeCompanionIdOverride, this.activeCompanionPort, session);
-        if (authoritativeCompanionId != null && !authoritativeCompanionId.equals(prefs.companionId())) {
+        String effectiveCompanionId = authoritativeCompanionId;
+        PlanningMemoryPort.SavePlayerPlanningSnapshot memSnapshot = null;
+        if (memoryPort != null && session != null) {
+            if (authoritativeCompanionId != null) {
+                memSnapshot = memoryPort.loadSnapshot(session, authoritativeCompanionId);
+            } else {
+                memSnapshot = memoryPort.loadSnapshot(session);
+                if (memSnapshot != null) {
+                    String legacyCompanionId =
+                            PlanningCompanionId.fromId(memSnapshot.preferences().companionId()).id();
+                    if (!PlanningCompanionId.ARIA.id().equals(legacyCompanionId)) {
+                        effectiveCompanionId = legacyCompanionId;
+                        memSnapshot = memoryPort.loadSnapshot(session, legacyCompanionId);
+                    }
+                }
+            }
+        }
+        String fallbackCompanionId = effectiveCompanionId != null
+                ? effectiveCompanionId
+                : PlanningCompanionId.ARIA.id();
+        PlayerPreferenceProfile prefs = memSnapshot != null
+                ? memSnapshot.preferences()
+                : PlayerPreferenceProfile.empty(fallbackCompanionId);
+        if (effectiveCompanionId != null && !effectiveCompanionId.equals(prefs.companionId())) {
             prefs = new PlayerPreferenceProfile(
-                    authoritativeCompanionId,
+                    effectiveCompanionId,
                     prefs.timeLimitMinutes(),
                     prefs.statedPreferences(),
                     prefs.rejectedSuggestions(),

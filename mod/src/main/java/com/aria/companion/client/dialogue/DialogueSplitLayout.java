@@ -32,7 +32,11 @@ public record DialogueSplitLayout(
         Rect inputBox,
         Rect detailButton,
         Rect cancelButton,
-        Rect sendButton) {
+        Rect sendButton,
+        boolean showPinChip,
+        Rect pinChip,
+        Rect pinText,
+        Rect pinClearButton) {
 
     private static final int COMPACT_PANEL_WIDTH_THRESHOLD = 230;
     private static final int NARROW_PANEL_WIDTH_THRESHOLD = 188;
@@ -96,16 +100,37 @@ public record DialogueSplitLayout(
     }
 
     public static DialogueSplitLayout compute(int screenWidth, int screenHeight, boolean showOnboarding) {
+        return compute(screenWidth, screenHeight, showOnboarding, false);
+    }
+
+    public static DialogueSplitLayout compute(
+            int screenWidth, int screenHeight, boolean showOnboarding, boolean showPinChip) {
         boolean compact = isCompact(screenWidth, screenHeight);
         int defaultSettingsLabelWidth = compact ? 24 : 32;
         int defaultCloseLabelWidth = compact ? 6 : 28;
-        return compute(screenWidth, screenHeight, showOnboarding, defaultSettingsLabelWidth, defaultCloseLabelWidth);
+        return compute(
+                screenWidth,
+                screenHeight,
+                showOnboarding,
+                showPinChip,
+                defaultSettingsLabelWidth,
+                defaultCloseLabelWidth);
     }
 
     public static DialogueSplitLayout compute(
             int screenWidth,
             int screenHeight,
             boolean showOnboarding,
+            int settingsLabelWidth,
+            int closeLabelWidth) {
+        return compute(screenWidth, screenHeight, showOnboarding, false, settingsLabelWidth, closeLabelWidth);
+    }
+
+    public static DialogueSplitLayout compute(
+            int screenWidth,
+            int screenHeight,
+            boolean showOnboarding,
+            boolean showPinChip,
             int settingsLabelWidth,
             int closeLabelWidth) {
         int safeW = Math.max(0, screenWidth);
@@ -125,7 +150,8 @@ public record DialogueSplitLayout(
                     Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
                     Rect.EMPTY, Rect.EMPTY,
                     Rect.EMPTY, Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
-                    Rect.EMPTY, Rect.EMPTY, Rect.EMPTY, Rect.EMPTY);
+                    Rect.EMPTY, Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
+                    showPinChip, Rect.EMPTY, Rect.EMPTY, Rect.EMPTY);
         }
 
         Rect worldViewport = safeRect(0, 0, panel.x(), safeH);
@@ -163,6 +189,8 @@ public record DialogueSplitLayout(
         int gapBetweenQuickRows = narrow ? 2 : 0;
         int quickRow2H = narrow ? 14 : 0;
         int gapAfterQuick = narrow ? 2 : (tightHeight ? 3 : 4);
+        int pinChipH = showPinChip ? ((narrow || tightHeight) ? 16 : 18) : 0;
+        int gapAfterPin = showPinChip ? (narrow ? 2 : (tightHeight ? 2 : 3)) : 0;
         int inputH = narrow ? 16 : (tightHeight ? 18 : 20);
         int gapAfterInput = narrow ? 2 : (tightHeight ? 3 : 4);
         int actionH = narrow ? 14 : (tightHeight ? 16 : 18);
@@ -171,6 +199,7 @@ public record DialogueSplitLayout(
                 + gapDivider + onboardingH + gapAfterOnboarding
                 + gapBeforeBanner + bannerH + gapAfterBanner
                 + quickH + gapBetweenQuickRows + quickRow2H + gapAfterQuick
+                + pinChipH + gapAfterPin
                 + inputH + gapAfterInput + actionH;
 
         if (innerH < fixedH) {
@@ -190,6 +219,8 @@ public record DialogueSplitLayout(
             gapBetweenQuickRows = scaleDown(gapBetweenQuickRows, innerH, fixedH);
             quickRow2H = scaleDown(quickRow2H, innerH, fixedH);
             gapAfterQuick = scaleDown(gapAfterQuick, innerH, fixedH);
+            pinChipH = scaleDown(pinChipH, innerH, fixedH);
+            gapAfterPin = scaleDown(gapAfterPin, innerH, fixedH);
             inputH = scaleDown(inputH, innerH, fixedH);
             gapAfterInput = scaleDown(gapAfterInput, innerH, fixedH);
             actionH = scaleDown(actionH, innerH, fixedH);
@@ -345,6 +376,45 @@ public record DialogueSplitLayout(
         int inputY = actionY - gapAfterInput - inputH;
         Rect inputBox = clipRect(innerX, inputY, innerW, inputH, innerRight, innerBottom);
 
+        // Optional pinned-target chip directly above the input box.
+        Rect pinChip = Rect.EMPTY;
+        Rect pinText = Rect.EMPTY;
+        Rect pinClearButton = Rect.EMPTY;
+        int quickBottomAnchor = inputY;
+        if (showPinChip) {
+            int pinY = inputY - gapAfterPin - pinChipH;
+            quickBottomAnchor = pinY;
+            if (pinChipH > 0 && innerW > 0) {
+                pinChip = clipRect(innerX, pinY, innerW, pinChipH, innerRight, innerBottom);
+                if (!pinChip.isEmpty()) {
+                    int chipPadLeft = pinChip.width() > 20 ? 3 : (pinChip.width() > 2 ? 1 : 0);
+                    int chipPadRight = pinChip.width() > 2 ? 1 : 0;
+                    int chipPadY = pinChip.height() > 2 ? 1 : 0;
+                    int chipInnerX = pinChip.x() + chipPadLeft;
+                    int chipInnerY = pinChip.y() + chipPadY;
+                    int chipInnerW = Math.max(0, pinChip.width() - chipPadLeft - chipPadRight);
+                    int chipInnerH = Math.max(0, pinChip.height() - chipPadY * 2);
+                    int chipInnerRight = chipInnerX + chipInnerW;
+                    int chipInnerBottom = chipInnerY + chipInnerH;
+                    int chipGap = chipInnerW > 6 ? 2 : 0;
+                    int clearBtnH = chipInnerH;
+                    int clearBtnW = Math.min(chipInnerW, clearBtnH);
+                    if (clearBtnW + chipGap + 12 > chipInnerW) {
+                        clearBtnW = Math.min(clearBtnH, Math.max(0, (chipInnerW - chipGap) / 2));
+                    }
+                    int textW = Math.max(0, chipInnerW - clearBtnW - chipGap);
+                    pinText = clipRect(chipInnerX, chipInnerY, textW, chipInnerH, chipInnerRight, chipInnerBottom);
+                    pinClearButton = clipRect(
+                            chipInnerX + textW + chipGap,
+                            chipInnerY,
+                            clearBtnW,
+                            clearBtnH,
+                            chipInnerRight,
+                            chipInnerBottom);
+                }
+            }
+        }
+
         // Quick local controls (2 rows including detail toggle on narrow panels; 1 row otherwise).
         int quickGap = innerW < 20 ? 0 : (compact ? 2 : 4);
         int quickY;
@@ -353,7 +423,7 @@ public record DialogueSplitLayout(
         Rect summonButton;
         Rect muteButton;
         if (narrow) {
-            int quickRow2Y = inputY - gapAfterQuick - quickRow2H;
+            int quickRow2Y = quickBottomAnchor - gapAfterQuick - quickRow2H;
             int row2Avail = Math.max(0, innerW - quickGap);
             int muteW = (row2Avail * 42) / 100;
             int detailW = row2Avail - muteW;
@@ -372,7 +442,7 @@ public record DialogueSplitLayout(
             stayButton = clipRect(stayX, quickY, stayW, quickH, innerRight, innerBottom);
             summonButton = clipRect(summonX, quickY, summonW, quickH, innerRight, innerBottom);
         } else {
-            quickY = inputY - gapAfterQuick - quickH;
+            quickY = quickBottomAnchor - gapAfterQuick - quickH;
             int quickAvail = Math.max(0, innerW - quickGap * 3);
             int followW = (quickAvail * 25) / 100;
             int stayW = (quickAvail * 22) / 100;
@@ -418,7 +488,11 @@ public record DialogueSplitLayout(
                 inputBox,
                 detailButton,
                 cancelButton,
-                sendButton);
+                sendButton,
+                showPinChip,
+                pinChip,
+                pinText,
+                pinClearButton);
     }
 
     private static PanelMetrics computePanelMetrics(int safeW, int safeH) {

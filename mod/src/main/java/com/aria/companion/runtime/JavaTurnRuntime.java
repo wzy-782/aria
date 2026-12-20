@@ -1964,8 +1964,9 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             return;
         }
         try {
+            String targetCompanionId = PlanningCompanionId.fromId(verifiedBundle.companionId()).id();
             PlanningMemoryPort.MemoryMutationOutcome outcome =
-                    memoryPort.applyGuardedMutation(turn.session(), mutation, true);
+                    memoryPort.applyGuardedMutation(turn.session(), targetCompanionId, mutation, true);
             if (outcome != null && !outcome.applied()) {
                 String reason = outcome.rejectionReason().isBlank() ? "rejected" : outcome.rejectionReason();
                 recordMemoryMutationRejection(verifiedReply, verifiedBundle, mutation, "memory_mutation_rejected:" + reason);

@@ -3,14 +3,18 @@ package com.aria.companion.client.dialogue;
 import com.aria.companion.client.dialogue.DialogueSplitLayout.Rect;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.CloudConnectionTestResult;
+import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.PinnedCrosshairTarget;
+import com.aria.companion.protocol.SessionContext;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -33,6 +37,7 @@ import org.lwjgl.glfw.GLFW;
 @OnlyIn(Dist.CLIENT)
 public final class AriaDialogueScreen extends Screen {
     private static final int LINE_HEIGHT = 11;
+    static final int NARRATION_LINE_HEIGHT = 10;
     private static final int DEFAULT_FONT_LINE_HEIGHT = 9;
     private static final int FALLBACK_CHAR_UNIT_PX = 5;
     private static final int ENTRY_GAP = 6;
@@ -44,9 +49,13 @@ public final class AriaDialogueScreen extends Screen {
     private static final int COLOR_HISTORY_BG = 0xCC0F141B;
     private static final int COLOR_ONBOARDING_BG = 0xCC262118;
     private static final int COLOR_ONBOARDING_BORDER = 0xFF8A6A2F;
+    private static final int COLOR_PIN_BG = 0xCC182230;
+    private static final int COLOR_PIN_BORDER = 0xFF4A6B8A;
+    private static final int COLOR_PIN_TEXT = 0xFFCBD5E1;
     private static final int COLOR_TITLE = 0xFFF2F5F8;
     private static final int COLOR_TEXT_MAIN = 0xFFE6EDF3;
     private static final int COLOR_TEXT_MUTED = 0xFF98A6B8;
+    static final int COLOR_TEXT_NARRATION = 0xFF8E9BAE;
     private static final int COLOR_SPEAKER_ARIA = 0xFF7DD3FC;
     private static final int COLOR_SPEAKER_PLAYER = 0xFFA7F3D0;
     private static final int COLOR_SPEAKER_SYSTEM = 0xFFFCD34D;
@@ -73,6 +82,7 @@ public final class AriaDialogueScreen extends Screen {
     private Button stayButton;
     private Button summonButton;
     private Button muteButton;
+    private Button pinClearButton;
     private Button detailButton;
     private Button cancelButton;
     private Button sendButton;
@@ -81,6 +91,7 @@ public final class AriaDialogueScreen extends Screen {
     private DialogueViewState.OnboardingState onboardingState = DialogueViewState.OnboardingState.NONE;
     private CompanionHudSnapshot companionSnapshot = CompanionHudSnapshot.absentDefault();
     private String lastOnboardingTooltipText = null;
+    private String lastPinClearTooltipText = null;
     private String lastPlaceholderSpeaker = null;
     private int lastPlaceholderInnerWidth = -1;
 
@@ -91,12 +102,20 @@ public final class AriaDialogueScreen extends Screen {
     private boolean enterHeld = false;
     private boolean syncingInputBox = false;
     private boolean refreshingContext = false;
+    private boolean historyRebuildPending = false;
     private boolean attached = false;
+    private boolean transitioningToSettings = false;
+    private boolean inPersonFocusEligible;
+    private boolean dialogueFocusHeld = false;
+    private SessionContext focusSession = null;
+    private long focusSessionGeneration = -1L;
+    private String focusCompanionId = null;
+    private long focusLifecycleEpoch = -1L;
     private List<RenderedLine> cachedLines = List.of();
     private int lastLayoutTextWidth = -1;
 
     @OnlyIn(Dist.CLIENT)
-    private record RenderedLine(String text, int color, boolean isHeader) {}
+    private record RenderedLine(String text, int color, boolean isHeader, boolean compact) {}
 
     public AriaDialogueScreen(DialogueViewState viewState, DialogueActionPort actionPort) {
         this(viewState, actionPort, DialogueOpenOrigin.KEYBOARD);
@@ -130,6 +149,7 @@ public final class AriaDialogueScreen extends Screen {
         this.snapshotSupplier = snapshotSupplier;
         this.openSettingsAction = openSettingsAction != null ? openSettingsAction : screen -> {};
         this.cameraController = cameraController;
+        this.inPersonFocusEligible = (this.openOrigin == DialogueOpenOrigin.IN_PERSON);
         this.layout = DialogueSplitLayout.compute(0, 0, false);
     }
 
@@ -151,6 +171,48 @@ public final class AriaDialogueScreen extends Screen {
 
     CompanionHudSnapshot getCompanionSnapshot() {
         return this.companionSnapshot;
+    }
+
+    Button getPinClearButton() {
+        return this.pinClearButton;
+    }
+
+    String getPinChipLabelText() {
+        String safeLabel = resolvePinSafeLabel();
+        if (safeLabel.isEmpty()) {
+            return "";
+        }
+        return Component.translatableWithFallback("screen.aria.dialogue.pin_chip", "目标：%s", safeLabel)
+                .getString();
+    }
+
+    void markFocusInvalidated() {
+        this.dialogueFocusHeld = false;
+        this.inPersonFocusEligible = false;
+    }
+
+    void onSettingsAbandoned() {
+        this.transitioningToSettings = false;
+        this.inPersonFocusEligible = false;
+        if (this.dialogueFocusHeld) {
+            releaseInPersonFocus(true);
+        }
+        if (viewState.isChangeListener(null)) {
+            viewState.clearPinnedTarget();
+        }
+    }
+
+    void ensureInPersonFocus() {
+        if (this.openOrigin != DialogueOpenOrigin.IN_PERSON || this.dialogueFocusHeld) {
+            return;
+        }
+        if (!this.attached) {
+            syncCompanionSnapshot(false);
+            if (this.focusLifecycleEpoch < 0L) {
+                captureInitialFocusAnchor();
+            }
+        }
+        updateDialogueFocus();
     }
 
     int getScrollOffset() {
@@ -211,6 +273,13 @@ public final class AriaDialogueScreen extends Screen {
                     .getString();
         }
         if (!viewState.getStatusNotice().isBlank()) {
+            if (viewState.isLocalControlUnavailableNotice()) {
+                return Component.translatableWithFallback(
+                                "screen.aria.dialogue.local_control_unavailable",
+                                viewState.getStatusNotice().replace("%", "%%"),
+                                AriaClientKeybinds.getSummonKeyLabel())
+                        .getString();
+            }
             return viewState.getStatusNotice();
         }
         if (viewState.isSilentMode()) {
@@ -226,6 +295,10 @@ public final class AriaDialogueScreen extends Screen {
     }
 
     static String formatCompanionStatusText(CompanionHudSnapshot snapshot) {
+        return formatCompanionStatusText(snapshot, null);
+    }
+
+    static String formatCompanionStatusText(CompanionHudSnapshot snapshot, CompanionMood fallbackMood) {
         if (snapshot == null || !snapshot.present()) {
             return Component.translatableWithFallback(
                             "screen.aria.dialogue.status_absent", "未在附近 · 可点「呼唤」")
@@ -252,18 +325,44 @@ public final class AriaDialogueScreen extends Screen {
             parts.add(modeLabel);
         }
         String moodLabel = formatMoodLabel(snapshot.moodId());
+        if ((moodLabel == null || moodLabel.isEmpty()) && fallbackMood != null) {
+            moodLabel = formatMoodLabel(fallbackMood.id());
+        }
         if (moodLabel != null && !moodLabel.isEmpty()) {
             parts.add(moodLabel);
         }
         return String.join(" · ", parts);
     }
 
+    static String formatVerifiedActionReceipt(String speaker, AllowedActionType action) {
+        if (action == null) {
+            return "";
+        }
+        String sanitized = OverheadBubbleState.sanitizeSingleLine(speaker);
+        String safeSpeaker = sanitized.isEmpty() ? "Aria" : sanitized;
+        return switch (action) {
+            case FOLLOW -> Component.translatableWithFallback(
+                            "screen.aria.dialogue.receipt_follow", "%s 开始跟随", safeSpeaker)
+                    .getString();
+            case STAY -> Component.translatableWithFallback(
+                            "screen.aria.dialogue.receipt_stay", "%s 留在原地，不再跟随", safeSpeaker)
+                    .getString();
+            case LOOK_AT_PLAYER -> Component.translatableWithFallback(
+                            "screen.aria.dialogue.receipt_look_at_player", "%s 看向了你", safeSpeaker)
+                    .getString();
+            default -> "";
+        };
+    }
+
     @Override
     protected void init() {
         super.init();
+        this.transitioningToSettings = false;
         this.enterHeld = false;
         this.attached = false;
+        this.historyRebuildPending = false;
         this.lastOnboardingTooltipText = null;
+        this.lastPinClearTooltipText = null;
         this.lastPlaceholderSpeaker = null;
         this.lastPlaceholderInnerWidth = -1;
         viewState.clearChangeListener(this.stateListener);
@@ -278,9 +377,13 @@ public final class AriaDialogueScreen extends Screen {
         }
 
         syncCompanionSnapshot(true);
+        if (this.openOrigin == DialogueOpenOrigin.IN_PERSON && this.focusLifecycleEpoch < 0L) {
+            captureInitialFocusAnchor();
+        }
         this.onboardingState = DialogueViewState.resolveOnboardingState(cloudPort, viewState.getConnectionState());
         boolean showOnboarding = this.onboardingState != DialogueViewState.OnboardingState.NONE;
-        this.layout = computeCurrentLayout(showOnboarding);
+        boolean showPinChip = hasValidPinnedTarget();
+        this.layout = computeCurrentLayout(showOnboarding, showPinChip);
 
         Rect settingsRect = this.layout.settingsButton();
         this.settingsButton = this.addRenderableWidget(
@@ -331,7 +434,15 @@ public final class AriaDialogueScreen extends Screen {
         this.muteButton = this.addRenderableWidget(
                 Button.builder(getMuteButtonLabel(), btn -> handleToggleMute())
                         .bounds(muteRect.x(), muteRect.y(), muteRect.width(), muteRect.height())
+                        .tooltip(Tooltip.create(Component.translatableWithFallback(
+                                "screen.aria.dialogue.mute_tooltip",
+                                "切换免打扰：开启后暂停环境观察及对应云端调用，仅回复主动提问（等同 /aria mute）。")))
                         .build());
+
+        Rect pinClearRect = this.layout.pinClearButton();
+        this.pinClearButton = Button.builder(Component.literal("×"), btn -> handleClearPin())
+                .bounds(pinClearRect.x(), pinClearRect.y(), pinClearRect.width(), pinClearRect.height())
+                .build();
 
         Rect inputRect = this.layout.inputBox();
         Component placeholder = placeholderComponent(resolveSpeakerName());
@@ -361,8 +472,10 @@ public final class AriaDialogueScreen extends Screen {
                 .build();
         if (!detailRect.isEmpty() && detailRect.y() < inputRect.y()) {
             this.addRenderableWidget(this.detailButton);
+            this.addRenderableWidget(this.pinClearButton);
             this.addRenderableWidget(this.inputBox);
         } else {
+            this.addRenderableWidget(this.pinClearButton);
             this.addRenderableWidget(this.inputBox);
             this.addRenderableWidget(this.detailButton);
         }
@@ -389,6 +502,7 @@ public final class AriaDialogueScreen extends Screen {
         rebuildWrappedHistory(true);
         refreshControlStates();
         this.setFocused(this.inputBox);
+        updateDialogueFocus();
     }
 
     @Override
@@ -414,12 +528,20 @@ public final class AriaDialogueScreen extends Screen {
         super.tick();
         this.tickCounter++;
         boolean layoutChanged = refreshDynamicContext();
+        boolean switched = this.historyRebuildPending;
+        this.historyRebuildPending = false;
         if (layoutChanged) {
             applyLayoutToWidgets();
+        }
+        if (switched) {
+            this.stickToBottom = true;
+            rebuildWrappedHistory(true);
+        } else if (layoutChanged) {
             rebuildWrappedHistory(this.stickToBottom);
         }
         updateInputPlaceholder();
         refreshControlStates();
+        updateDialogueFocus();
     }
 
     @Override
@@ -436,12 +558,18 @@ public final class AriaDialogueScreen extends Screen {
     @Override
     public void onClose() {
         boolean wasAttached = this.attached;
+        this.transitioningToSettings = false;
         this.enterHeld = false;
         this.attached = false;
         if (wasAttached) {
             persistDraftFromInputBox();
         }
+        boolean wasCurrent = viewState.isChangeListener(this.stateListener);
         viewState.clearChangeListener(this.stateListener);
+        if (wasCurrent) {
+            viewState.clearPinnedTarget();
+        }
+        releaseInPersonFocus(true);
         if (this.cameraController != null) {
             this.cameraController.onScreenClosed(this);
         }
@@ -458,7 +586,12 @@ public final class AriaDialogueScreen extends Screen {
         if (wasAttached) {
             persistDraftFromInputBox();
         }
+        boolean wasCurrent = viewState.isChangeListener(this.stateListener);
         viewState.clearChangeListener(this.stateListener);
+        if (wasCurrent && !this.transitioningToSettings) {
+            viewState.clearPinnedTarget();
+        }
+        releaseInPersonFocus(!this.transitioningToSettings);
         if (this.cameraController != null) {
             this.cameraController.onScreenClosed(this);
         }
@@ -562,6 +695,12 @@ public final class AriaDialogueScreen extends Screen {
             guiGraphics.fill(history.x(), history.y(), history.right(), history.bottom(), COLOR_HISTORY_BG);
             guiGraphics.renderOutline(history.x(), history.y(), history.width(), history.height(), COLOR_DIVIDER);
         }
+
+        Rect pinChip = this.layout.pinChip();
+        if (this.layout.showPinChip() && !pinChip.isEmpty()) {
+            guiGraphics.fill(pinChip.x(), pinChip.y(), pinChip.right(), pinChip.bottom(), COLOR_PIN_BG);
+            guiGraphics.renderOutline(pinChip.x(), pinChip.y(), pinChip.width(), pinChip.height(), COLOR_PIN_BORDER);
+        }
     }
 
     @Override
@@ -575,6 +714,7 @@ public final class AriaDialogueScreen extends Screen {
         renderOnboardingText(guiGraphics);
         renderHistory(guiGraphics);
         renderStatusBanner(guiGraphics);
+        renderPinChipText(guiGraphics);
     }
 
     private void renderHeader(GuiGraphics guiGraphics) {
@@ -596,7 +736,8 @@ public final class AriaDialogueScreen extends Screen {
         int lineH = fontLineHeight();
         Rect rowRect = this.layout.statusRow();
         if (!rowRect.isEmpty()) {
-            String statusText = formatCompanionStatusText(this.companionSnapshot);
+            String statusText = formatCompanionStatusText(
+                    this.companionSnapshot, viewState.getCallbackMood().orElse(null));
             String fittedStatus = fitSingleLine(statusText, rowRect.width());
             if (!fittedStatus.isEmpty()) {
                 int color = (this.companionSnapshot != null && this.companionSnapshot.present())
@@ -690,10 +831,11 @@ public final class AriaDialogueScreen extends Screen {
         } else {
             int y = history.y() + 6 - this.scrollOffset;
             for (RenderedLine line : this.cachedLines) {
-                if (y + LINE_HEIGHT >= history.y() && y <= history.bottom() && !line.text().isEmpty()) {
+                int step = lineHeightOf(line);
+                if (y + step >= history.y() && y <= history.bottom() && !line.text().isEmpty()) {
                     guiGraphics.drawString(this.font, line.text(), textAreaX, y, line.color(), line.isHeader());
                 }
-                y += line.text().isEmpty() ? ENTRY_GAP : LINE_HEIGHT;
+                y += step;
             }
         }
         guiGraphics.disableScissor();
@@ -758,49 +900,207 @@ public final class AriaDialogueScreen extends Screen {
         guiGraphics.disableScissor();
     }
 
-    private DialogueSplitLayout computeCurrentLayout(boolean showOnboarding) {
+    private void renderPinChipText(GuiGraphics guiGraphics) {
+        if (!this.layout.showPinChip()) {
+            return;
+        }
+        Rect textRect = this.layout.pinText();
+        if (textRect.isEmpty()) {
+            return;
+        }
+        String label = getPinChipLabelText();
+        if (label.isEmpty()) {
+            return;
+        }
+        String fitted = fitSingleLine(label, textRect.width());
+        if (fitted.isEmpty()) {
+            return;
+        }
+        int textY = textRect.y() + Math.max(0, (textRect.height() - fontLineHeight()) / 2);
+        guiGraphics.enableScissor(textRect.x(), textRect.y(), textRect.right(), textRect.bottom());
+        guiGraphics.drawString(this.font, fitted, textRect.x(), textY, COLOR_PIN_TEXT, false);
+        guiGraphics.disableScissor();
+    }
+
+    private DialogueSplitLayout computeCurrentLayout(boolean showOnboarding, boolean showPinChip) {
         boolean compact = DialogueSplitLayout.isCompact(this.width, this.height);
         int settingsLabelW = measureComponentWidth(settingsTextComponent());
         int closeLabelW = measureComponentWidth(getCloseButtonLabel(compact));
-        return DialogueSplitLayout.compute(this.width, this.height, showOnboarding, settingsLabelW, closeLabelW);
+        return DialogueSplitLayout.compute(
+                this.width, this.height, showOnboarding, showPinChip, settingsLabelW, closeLabelW);
     }
 
     private boolean refreshDynamicContext() {
-        syncCompanionSnapshot(false);
+        if (syncCompanionSnapshot(false)) {
+            this.historyRebuildPending = true;
+        }
+        if (this.actionPort != null) {
+            boolean prev = this.refreshingContext;
+            this.refreshingContext = true;
+            try {
+                viewState.syncSilentMode(this.actionPort.isSilentMode());
+            } catch (RuntimeException ignored) {
+                // Keep last known silentMode if port query fails.
+            } finally {
+                this.refreshingContext = prev;
+            }
+        }
         DialogueViewState.OnboardingState nextOnboarding = DialogueViewState.resolveOnboardingState(
                 this.cloudPortSupplier.get(), viewState.getConnectionState());
         this.onboardingState = nextOnboarding;
         boolean showOnboarding = nextOnboarding != DialogueViewState.OnboardingState.NONE;
+        boolean showPinChip = hasValidPinnedTarget();
         int safeW = Math.max(0, this.width);
         int safeH = Math.max(0, this.height);
         if (this.layout == null
                 || this.layout.showOnboarding() != showOnboarding
+                || this.layout.showPinChip() != showPinChip
                 || this.layout.screenWidth() != safeW
                 || this.layout.screenHeight() != safeH) {
-            this.layout = computeCurrentLayout(showOnboarding);
+            this.layout = computeCurrentLayout(showOnboarding, showPinChip);
             return true;
         }
         return false;
     }
 
-    private void syncCompanionSnapshot(boolean forceSpeakerSync) {
+    private boolean syncCompanionSnapshot(boolean forceSpeakerSync) {
         if (this.snapshotSupplier == null) {
-            this.companionSnapshot = CompanionHudSnapshot.absent("aria", viewState.getActiveSpeakerName());
-            return;
+            String activeId = viewState.getActiveCompanionId();
+            this.companionSnapshot = CompanionHudSnapshot.absent(
+                    activeId != null ? activeId : "aria", viewState.getActiveSpeakerName());
+            return false;
         }
         CompanionHudSnapshot supplied = this.snapshotSupplier.get();
-        CompanionHudSnapshot next = supplied != null ? supplied : CompanionHudSnapshot.absentDefault();
-        boolean snapshotChanged = !Objects.equals(this.companionSnapshot, next);
-        this.companionSnapshot = next;
-        if ((forceSpeakerSync || snapshotChanged)
-                && !Objects.equals(viewState.getActiveSpeakerName(), next.displayName())) {
-            boolean prev = this.refreshingContext;
-            this.refreshingContext = true;
-            try {
-                viewState.setActiveSpeakerName(next.displayName());
-            } finally {
-                this.refreshingContext = prev;
+        if (supplied == null) {
+            String activeId = viewState.getActiveCompanionId();
+            CompanionHudSnapshot next = activeId != null
+                    ? CompanionHudSnapshot.absent(activeId, viewState.getActiveSpeakerName())
+                    : CompanionHudSnapshot.absentDefault();
+            boolean snapshotChanged = !Objects.equals(this.companionSnapshot, next);
+            this.companionSnapshot = next;
+            if ((forceSpeakerSync || snapshotChanged)
+                    && !Objects.equals(viewState.getActiveSpeakerName(), next.displayName())) {
+                boolean prev = this.refreshingContext;
+                this.refreshingContext = true;
+                try {
+                    viewState.setActiveSpeakerName(next.displayName());
+                } finally {
+                    this.refreshingContext = prev;
+                }
             }
+            return false;
+        }
+
+        CompanionHudSnapshot next = supplied;
+        boolean switched = false;
+        boolean preserveActiveSpeaker = false;
+        boolean prev = this.refreshingContext;
+        this.refreshingContext = true;
+        try {
+            if (next.present() || !"aria".equals(next.characterId())) {
+                switched = viewState.setActiveCompanionId(next.characterId());
+            } else {
+                // Transient absentDefault() must not wipe a non-aria companion's scope or speaker name.
+                String activeId = viewState.getActiveCompanionId();
+                if (activeId != null && !"aria".equals(activeId)) {
+                    preserveActiveSpeaker = true;
+                }
+            }
+            boolean snapshotChanged = !Objects.equals(this.companionSnapshot, next);
+            this.companionSnapshot = next;
+            if (!preserveActiveSpeaker
+                    && (forceSpeakerSync || snapshotChanged || switched)
+                    && !Objects.equals(viewState.getActiveSpeakerName(), next.displayName())) {
+                viewState.setActiveSpeakerName(next.displayName());
+            }
+        } finally {
+            this.refreshingContext = prev;
+        }
+        if (switched && this.focusLifecycleEpoch >= 0L) {
+            releaseInPersonFocus(true);
+        }
+        return switched;
+    }
+
+    private boolean hasValidPinnedTarget() {
+        return viewState.getPinnedTarget().filter(PinnedCrosshairTarget::isValid).isPresent();
+    }
+
+    private String resolvePinSafeLabel() {
+        Optional<PinnedCrosshairTarget> pinned = viewState.getPinnedTarget();
+        if (pinned.isEmpty() || !pinned.get().isValid()) {
+            return "";
+        }
+        // Only surface the sanitized display name; never coordinates, registry ID, summary hint, or NBT.
+        String safeLabel = DialogueViewState.redactSingleLine(pinned.get().displayName());
+        if (safeLabel.isBlank()) {
+            return Component.translatableWithFallback("screen.aria.dialogue.pin_unknown_target", "未知目标")
+                    .getString();
+        }
+        return safeLabel;
+    }
+
+    private void captureInitialFocusAnchor() {
+        this.focusSession = viewState.getCurrentSession().orElse(null);
+        this.focusSessionGeneration = viewState.getSessionGeneration();
+        this.focusCompanionId = viewState.getActiveCompanionId();
+        this.focusLifecycleEpoch = UxClientHooks.getFocusInvalidationEpoch();
+    }
+
+    private boolean canHoldInPersonFocus() {
+        if (this.openOrigin != DialogueOpenOrigin.IN_PERSON
+                || !this.inPersonFocusEligible
+                || this.transitioningToSettings
+                || this.actionPort == null
+                || viewState.isSessionEnded()
+                || this.companionSnapshot == null
+                || !this.companionSnapshot.present()
+                || this.companionSnapshot.busyInCombat()) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null) {
+            return mc.player != null && mc.level != null && mc.player.isAlive() && !mc.player.isRemoved();
+        }
+        return true;
+    }
+
+    private void updateDialogueFocus() {
+        if (this.openOrigin != DialogueOpenOrigin.IN_PERSON) {
+            return;
+        }
+        SessionContext currentSession = viewState.getCurrentSession().orElse(null);
+        String currentCompanionId = viewState.getActiveCompanionId();
+        if (this.focusLifecycleEpoch < 0L
+                || this.focusLifecycleEpoch != UxClientHooks.getFocusInvalidationEpoch()
+                || this.focusSessionGeneration != viewState.getSessionGeneration()
+                || !Objects.equals(this.focusSession, currentSession)
+                || (this.focusCompanionId != null && !Objects.equals(this.focusCompanionId, currentCompanionId))
+                || viewState.isSessionEnded()) {
+            this.inPersonFocusEligible = false;
+        } else if (this.focusCompanionId == null && currentCompanionId != null) {
+            this.focusCompanionId = currentCompanionId;
+        }
+        if (this.dialogueFocusHeld && !UxClientHooks.isDialogueFocused()) {
+            this.dialogueFocusHeld = false;
+        }
+        boolean wantFocus = canHoldInPersonFocus();
+        if (this.dialogueFocusHeld != wantFocus) {
+            this.dialogueFocusHeld = wantFocus;
+            UxClientHooks.setDialogueFocus(this, this.actionPort, wantFocus);
+        }
+    }
+
+    private void releaseInPersonFocus(boolean invalidate) {
+        if (this.openOrigin != DialogueOpenOrigin.IN_PERSON) {
+            return;
+        }
+        if (invalidate) {
+            this.inPersonFocusEligible = false;
+        }
+        if (this.dialogueFocusHeld) {
+            this.dialogueFocusHeld = false;
+            UxClientHooks.setDialogueFocus(this, this.actionPort, false);
         }
     }
 
@@ -819,6 +1119,7 @@ public final class AriaDialogueScreen extends Screen {
         applyBounds(this.stayButton, this.layout.stayButton());
         applyBounds(this.summonButton, this.layout.summonButton());
         applyBounds(this.muteButton, this.layout.muteButton());
+        applyBounds(this.pinClearButton, this.layout.pinClearButton());
         // Update EditBox bounds in-place instead of recreating it so IME state and cursor stay intact.
         applyBounds(this.inputBox, this.layout.inputBox());
         applyBounds(this.detailButton, this.layout.detailButton());
@@ -964,10 +1265,31 @@ public final class AriaDialogueScreen extends Screen {
     private void handleOpenSettings() {
         this.enterHeld = false;
         persistDraftFromInputBox();
+        this.transitioningToSettings = true;
+        releaseInPersonFocus(false);
         if (this.cameraController != null) {
             this.cameraController.onSettingsOpened(this);
         }
         this.openSettingsAction.accept(this);
+    }
+
+    private void handleClearPin() {
+        viewState.clearPinnedTarget();
+        boolean layoutChanged = refreshDynamicContext();
+        boolean switched = this.historyRebuildPending;
+        this.historyRebuildPending = false;
+        if (layoutChanged) {
+            applyLayoutToWidgets();
+        }
+        if (switched) {
+            this.stickToBottom = true;
+            rebuildWrappedHistory(true);
+        } else if (layoutChanged) {
+            rebuildWrappedHistory(this.stickToBottom);
+        }
+        updateInputPlaceholder();
+        refreshControlStates();
+        focusInputBoxIfNeeded();
     }
 
     private void handleSend() {
@@ -1055,12 +1377,22 @@ public final class AriaDialogueScreen extends Screen {
         }
         syncInputBoxFromViewState();
         boolean layoutChanged = refreshDynamicContext();
+        boolean switched = this.historyRebuildPending;
+        this.historyRebuildPending = false;
         if (layoutChanged) {
             applyLayoutToWidgets();
         }
+        if (switched) {
+            this.stickToBottom = true;
+        }
         updateInputPlaceholder();
-        rebuildWrappedHistory(this.stickToBottom);
+        rebuildWrappedHistory(switched || this.stickToBottom);
         refreshControlStates();
+        updateDialogueFocus();
+    }
+
+    private static int lineHeightOf(RenderedLine line) {
+        return line.text().isEmpty() ? ENTRY_GAP : (line.compact() ? NARRATION_LINE_HEIGHT : LINE_HEIGHT);
     }
 
     private void rebuildWrappedHistory(boolean snapToBottomIfSticky) {
@@ -1072,34 +1404,56 @@ public final class AriaDialogueScreen extends Screen {
         List<DialogueViewState.DialogueEntry> entries = viewState.getEntries();
         for (int i = 0; i < entries.size(); i++) {
             DialogueViewState.DialogueEntry entry = entries.get(i);
-            int speakerColor = switch (entry.role()) {
-                case ARIA -> COLOR_SPEAKER_ARIA;
-                case PLAYER -> COLOR_SPEAKER_PLAYER;
-                case SYSTEM -> COLOR_SPEAKER_SYSTEM;
-                case ERROR -> COLOR_SPEAKER_ERROR;
-            };
-            int bodyColor = entry.role() == DialogueViewState.EntryRole.ERROR
-                    ? COLOR_SPEAKER_ERROR
-                    : (entry.role() == DialogueViewState.EntryRole.SYSTEM ? COLOR_TEXT_MUTED : COLOR_TEXT_MAIN);
+            if (entry.role() == DialogueViewState.EntryRole.NARRATION) {
+                for (String w : DialogueViewState.wrapText(entry.text(), textAreaW, this::measureTextWidth)) {
+                    lines.add(new RenderedLine(w, COLOR_TEXT_NARRATION, false, true));
+                }
+            } else if (entry.role() == DialogueViewState.EntryRole.ACTION_RECEIPT) {
+                String receipt = formatVerifiedActionReceipt(entry.speaker(), entry.verifiedAction());
+                if (!receipt.isEmpty()) {
+                    for (String w : DialogueViewState.wrapText(receipt, textAreaW, this::measureTextWidth)) {
+                        lines.add(new RenderedLine(w, COLOR_TEXT_NARRATION, false, true));
+                    }
+                }
+            } else {
+                int speakerColor = switch (entry.role()) {
+                    case ARIA -> COLOR_SPEAKER_ARIA;
+                    case PLAYER -> COLOR_SPEAKER_PLAYER;
+                    case SYSTEM -> COLOR_SPEAKER_SYSTEM;
+                    case ERROR -> COLOR_SPEAKER_ERROR;
+                    case NARRATION, ACTION_RECEIPT -> COLOR_TEXT_NARRATION;
+                };
+                int bodyColor = entry.role() == DialogueViewState.EntryRole.ERROR
+                        ? COLOR_SPEAKER_ERROR
+                        : (entry.role() == DialogueViewState.EntryRole.SYSTEM ? COLOR_TEXT_MUTED : COLOR_TEXT_MAIN);
 
-            String header = entry.speaker() + "：";
-            for (String headerLine : DialogueViewState.wrapText(header, textAreaW, this::measureTextWidth)) {
-                lines.add(new RenderedLine(headerLine, speakerColor, true));
-            }
+                String header = entry.speaker() + "：";
+                for (String headerLine : DialogueViewState.wrapText(header, textAreaW, this::measureTextWidth)) {
+                    lines.add(new RenderedLine(headerLine, speakerColor, true, false));
+                }
 
-            List<String> wrapped = DialogueViewState.wrapText(entry.text(), textAreaW, this::measureTextWidth);
-            for (String w : wrapped) {
-                lines.add(new RenderedLine(w, bodyColor, false));
+                List<String> wrapped = DialogueViewState.wrapText(entry.text(), textAreaW, this::measureTextWidth);
+                for (String w : wrapped) {
+                    lines.add(new RenderedLine(w, bodyColor, false, false));
+                }
+                if (entry.role() == DialogueViewState.EntryRole.ARIA && entry.verifiedAction() != null) {
+                    String receipt = formatVerifiedActionReceipt(entry.speaker(), entry.verifiedAction());
+                    if (!receipt.isEmpty()) {
+                        for (String w : DialogueViewState.wrapText(receipt, textAreaW, this::measureTextWidth)) {
+                            lines.add(new RenderedLine(w, COLOR_TEXT_NARRATION, false, true));
+                        }
+                    }
+                }
             }
             if (i + 1 < entries.size()) {
-                lines.add(new RenderedLine("", COLOR_TEXT_MAIN, false));
+                lines.add(new RenderedLine("", COLOR_TEXT_MAIN, false, false));
             }
         }
         this.cachedLines = lines;
 
         int totalHeight = lines.isEmpty() ? 0 : 12;
         for (RenderedLine line : lines) {
-            totalHeight += line.text().isEmpty() ? ENTRY_GAP : LINE_HEIGHT;
+            totalHeight += lineHeightOf(line);
         }
         int viewportH = Math.max(1, history.height());
         this.maxScroll = Math.max(0, totalHeight - viewportH);
@@ -1143,6 +1497,33 @@ public final class AriaDialogueScreen extends Screen {
                         tooltipText != null ? Tooltip.create(Component.literal(tooltipText)) : null);
             }
             if (!show && this.getFocused() == this.onboardingButton) {
+                focusInputBoxIfNeeded();
+            }
+        }
+        if (this.pinClearButton != null) {
+            boolean showPin = this.layout != null
+                    && this.layout.showPinChip()
+                    && !this.layout.pinClearButton().isEmpty()
+                    && hasValidPinnedTarget();
+            this.pinClearButton.visible = showPin;
+            this.pinClearButton.active = showPin;
+            Component tooltipComponent = null;
+            String tooltipText = null;
+            if (showPin) {
+                tooltipComponent = Component.translatableWithFallback(
+                        "screen.aria.dialogue.pin_clear", "移除目标：%s", resolvePinSafeLabel());
+                tooltipText = tooltipComponent.getString();
+                if (tooltipText.isEmpty()) {
+                    tooltipText = null;
+                    tooltipComponent = null;
+                }
+            }
+            if (!Objects.equals(tooltipText, this.lastPinClearTooltipText)) {
+                this.lastPinClearTooltipText = tooltipText;
+                this.pinClearButton.setTooltip(
+                        tooltipComponent != null ? Tooltip.create(tooltipComponent) : null);
+            }
+            if (!showPin && this.getFocused() == this.pinClearButton) {
                 focusInputBoxIfNeeded();
             }
         }

@@ -2,6 +2,7 @@ package com.aria.companion.memory;
 
 import com.aria.companion.protocol.PendingMemoryMutation;
 import com.aria.companion.protocol.PersistedGoalRecord;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningGoalAction;
 import com.aria.companion.protocol.PlanningGoalStatus;
 import com.aria.companion.protocol.PlayerPreferenceProfile;
@@ -28,6 +29,7 @@ public final class PlanPersistenceGuard {
     public static final String REASON_INVALID_SESSION = "invalid_session_scope";
     public static final String REASON_INVALID_EXPECTED_SCOPE = "invalid_expected_scope";
     public static final String REASON_SESSION_MISMATCH = "session_scope_mismatch";
+    public static final String REASON_COMPANION_MISMATCH = "companion_mismatch";
     public static final String REASON_PROPOSAL_SCOPE_MISMATCH = "proposal_scope_mismatch";
     public static final String REASON_UNEXPECTED_GOAL_UPSERT = "unexpected_goal_upsert_for_action";
     public static final String REASON_EXPLICIT_CONFIRMATION_REQUIRED = "explicit_player_confirmation_required";
@@ -76,30 +78,62 @@ public final class PlanPersistenceGuard {
         }
     }
 
+    static String validateScopeBeforeLoad(
+            SessionContext session,
+            String targetCompanionId,
+            PendingMemoryMutation mutation,
+            boolean turnStillCurrentAndUninterrupted) {
+        if (!turnStillCurrentAndUninterrupted) {
+            return REASON_TURN_INTERRUPTED;
+        }
+        if (mutation == null) {
+            return REASON_MUTATION_NULL;
+        }
+        if (!isValidFullSession(session)) {
+            return REASON_INVALID_SESSION;
+        }
+        if (isBlank(mutation.expectedSessionId())
+                || isBlank(mutation.expectedSaveId())
+                || isBlank(mutation.expectedPlayerUuid())) {
+            return REASON_INVALID_EXPECTED_SCOPE;
+        }
+        if (!session.matches(
+                mutation.expectedSessionId(), mutation.expectedSaveId(), mutation.expectedPlayerUuid())) {
+            return REASON_SESSION_MISMATCH;
+        }
+        String normalizedCompanion = PlanningCompanionId.fromId(targetCompanionId).id();
+        if (!isBlank(mutation.expectedCompanionId())
+                && !mutation.expectedCompanionId().trim().toLowerCase(Locale.ROOT).equals(normalizedCompanion)) {
+            return REASON_COMPANION_MISMATCH;
+        }
+        return null;
+    }
+
     static GuardDecision evaluate(
             SessionContext session,
             PendingMemoryMutation mutation,
             boolean turnStillCurrentAndUninterrupted,
             PlanningMemoryCodec.DurableScopeData currentDurable,
             long nowMs) {
-        if (!turnStillCurrentAndUninterrupted) {
-            return GuardDecision.reject(REASON_TURN_INTERRUPTED);
+        String targetCompanion = (mutation != null && !isBlank(mutation.expectedCompanionId()))
+                ? mutation.expectedCompanionId()
+                : PlanningCompanionId.ARIA.id();
+        return evaluate(session, targetCompanion, mutation, turnStillCurrentAndUninterrupted, currentDurable, nowMs);
+    }
+
+    static GuardDecision evaluate(
+            SessionContext session,
+            String targetCompanionId,
+            PendingMemoryMutation mutation,
+            boolean turnStillCurrentAndUninterrupted,
+            PlanningMemoryCodec.DurableScopeData currentDurable,
+            long nowMs) {
+        String scopeRejection = validateScopeBeforeLoad(
+                session, targetCompanionId, mutation, turnStillCurrentAndUninterrupted);
+        if (scopeRejection != null) {
+            return GuardDecision.reject(scopeRejection);
         }
-        if (mutation == null) {
-            return GuardDecision.reject(REASON_MUTATION_NULL);
-        }
-        if (!isValidFullSession(session)) {
-            return GuardDecision.reject(REASON_INVALID_SESSION);
-        }
-        if (isBlank(mutation.expectedSessionId())
-                || isBlank(mutation.expectedSaveId())
-                || isBlank(mutation.expectedPlayerUuid())) {
-            return GuardDecision.reject(REASON_INVALID_EXPECTED_SCOPE);
-        }
-        if (!session.matches(
-                mutation.expectedSessionId(), mutation.expectedSaveId(), mutation.expectedPlayerUuid())) {
-            return GuardDecision.reject(REASON_SESSION_MISMATCH);
-        }
+        String normalizedCompanion = PlanningCompanionId.fromId(targetCompanionId).id();
 
         if (mutation.updateSessionProposals()
                 && mutation.nextSessionProposals() != null
@@ -125,8 +159,9 @@ public final class PlanPersistenceGuard {
             return GuardDecision.reject(REASON_EXPLICIT_CONFIRMATION_REQUIRED);
         }
 
-        PlanningMemoryCodec.DurableScopeData base =
-                currentDurable == null ? PlanningMemoryCodec.DurableScopeData.empty() : currentDurable;
+        PlanningMemoryCodec.DurableScopeData base = currentDurable == null
+                ? PlanningMemoryCodec.DurableScopeData.empty(normalizedCompanion)
+                : currentDurable;
         PlayerPreferenceProfile nextPrefs = base.preferences();
         List<PersistedGoalRecord> nextGoals = new ArrayList<>(base.persistedGoals());
         String persistedGoalId = null;
@@ -153,7 +188,7 @@ public final class PlanPersistenceGuard {
             if (rejection.suggestion().isBlank() && rejection.routeId().isBlank()) {
                 return GuardDecision.reject(REASON_EMPTY_REJECTION_RECORD);
             }
-            nextPrefs = appendRejection(nextPrefs, rejection, nowMs);
+            nextPrefs = appendRejection(nextPrefs, rejection, nowMs, normalizedCompanion);
         }
 
         // 3. Validate and apply goal lifecycle transitions.
@@ -422,8 +457,11 @@ public final class PlanPersistenceGuard {
     private static PlayerPreferenceProfile appendRejection(
             PlayerPreferenceProfile existing,
             PlayerPreferenceProfile.RejectedSuggestionRecord incoming,
-            long nowMs) {
-        PlayerPreferenceProfile base = existing == null ? PlayerPreferenceProfile.empty("aria") : existing;
+            long nowMs,
+            String defaultCompanionId) {
+        PlayerPreferenceProfile base = existing == null
+                ? PlayerPreferenceProfile.empty(defaultCompanionId)
+                : existing;
         long rejectedAt = incoming.rejectedAtMs() > 0L ? incoming.rejectedAtMs() : Math.max(1L, nowMs);
         PlayerPreferenceProfile.RejectedSuggestionRecord normalized =
                 new PlayerPreferenceProfile.RejectedSuggestionRecord(

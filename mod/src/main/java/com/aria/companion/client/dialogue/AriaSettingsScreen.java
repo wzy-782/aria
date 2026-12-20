@@ -17,6 +17,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
 
 /**
  * Native vanilla-style Simplified Chinese cloud LLM settings screen (NeoForge 1.21.1).
@@ -30,6 +32,7 @@ import net.minecraft.util.FormattedCharSequence;
  *       or screen removal.</li>
  * </ul>
  */
+@OnlyIn(Dist.CLIENT)
 public final class AriaSettingsScreen extends Screen {
     private static final int PAD = 10;
     private static final int ROW_HEIGHT = 18;
@@ -85,10 +88,12 @@ public final class AriaSettingsScreen extends Screen {
     private int infoBottom;
 
     private boolean syncingWidgets = false;
+    private boolean returningToParent = false;
     private int tickCounter = 0;
     private int infoScrollOffset = 0;
     private int infoMaxScroll = 0;
 
+    @OnlyIn(Dist.CLIENT)
     private record InfoLine(String text, int color, boolean shadow) {}
 
     public AriaSettingsScreen(Screen parentScreen, CloudConfigPort cloudConfigPort) {
@@ -102,6 +107,7 @@ public final class AriaSettingsScreen extends Screen {
     @Override
     protected void init() {
         super.init();
+        this.returningToParent = false;
         computeLayout();
 
         int buttonRowY = panelY + panelH - 26;
@@ -244,6 +250,7 @@ public final class AriaSettingsScreen extends Screen {
 
     @Override
     public void onClose() {
+        this.returningToParent = true;
         disposeAndClearInput();
         if (this.minecraft != null) {
             this.minecraft.setScreen(this.parentScreen);
@@ -253,6 +260,9 @@ public final class AriaSettingsScreen extends Screen {
     @Override
     public void removed() {
         disposeAndClearInput();
+        if (!this.returningToParent && this.parentScreen instanceof AriaDialogueScreen parent) {
+            parent.onSettingsAbandoned();
+        }
         super.removed();
     }
 
@@ -400,6 +410,15 @@ public final class AriaSettingsScreen extends Screen {
         }
     }
 
+    List<String> getInfoLineTexts() {
+        List<InfoLine> lines = buildInfoLines(Math.max(60, this.innerW - 14 - SCROLLBAR_WIDTH));
+        List<String> out = new ArrayList<>(lines.size());
+        for (InfoLine line : lines) {
+            out.add(line.text());
+        }
+        return List.copyOf(out);
+    }
+
     private List<InfoLine> buildInfoLines(int maxWidth) {
         List<InfoLine> out = new ArrayList<>();
 
@@ -430,6 +449,11 @@ public final class AriaSettingsScreen extends Screen {
                 : (viewState.isEndpointChangedWarning() ? COLOR_WARNING : COLOR_TEXT_MUTED);
         appendWrappedInfo(out, viewState.getCredentialStatusSummaryZh(), maxWidth, credColor, false);
 
+        String ambientInferenceNote = Component.translatableWithFallback(
+                "screen.aria.settings.ambient_inference_note",
+                viewState.getAmbientInferenceDisclosureZh()).getString();
+        appendWrappedInfo(out, ambientInferenceNote, maxWidth, COLOR_LABEL, false);
+
         String storagePolicy = (viewState.getCredentialStorageMode() == CredentialStorageMode.SESSION_ONLY)
                 ? Component.translatableWithFallback(
                         "screen.aria.settings.storage_session_only",
@@ -447,7 +471,10 @@ public final class AriaSettingsScreen extends Screen {
 
     private void appendWrappedInfo(
             List<InfoLine> out, String text, int maxWidth, int color, boolean shadow) {
-        for (String wrapped : DialogueViewState.wrapText(text, maxWidth, this.font::width)) {
+        List<String> wrappedLines = this.font != null
+                ? DialogueViewState.wrapText(text, maxWidth, this.font::width)
+                : DialogueViewState.wrapText(text, maxWidth, s -> DialogueViewState.cjkVisualWidth(s) * 5);
+        for (String wrapped : wrappedLines) {
             out.add(new InfoLine(wrapped, color, shadow));
         }
     }
