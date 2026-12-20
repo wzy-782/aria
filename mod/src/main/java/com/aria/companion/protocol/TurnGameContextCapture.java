@@ -1,5 +1,6 @@
 package com.aria.companion.protocol;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -35,14 +36,37 @@ public record TurnGameContextCapture(
         String timeOfDay,
         String weather,
         long gameTimeTicks,
-        String companionMode) {
+        String companionMode,
+        List<CompanionEquipmentEntry> companionEquipment) {
 
     public static final long TICKS_PER_WORLD_DAY = 24_000L;
+    public static final int MAX_COMPANION_EQUIPMENT = 6;
     private static final int MAX_BIOME_DISPLAY_NAME_CHARS = 96;
     private static final int MAX_STRUCTURE_NAME_CHARS = 96;
     private static final int MAX_STRUCTURE_NAMES = 3;
     private static final int MAX_TIME_OR_WEATHER_CHARS = 32;
     private static final int MAX_COMPANION_MODE_CHARS = 24;
+    private static final int MAX_EQUIPMENT_SLOT_CHARS = 16;
+    private static final int MAX_EQUIPMENT_ITEM_ID_CHARS = 160;
+    private static final int MAX_EQUIPMENT_DISPLAY_NAME_CHARS = 120;
+
+    public record CompanionEquipmentEntry(
+            String slot,
+            String itemId,
+            String displayName,
+            int count,
+            int durabilityRemaining,
+            int maxDamage) {
+
+        public CompanionEquipmentEntry {
+            slot = InstalledModMetadata.sanitizeToken(slot, MAX_EQUIPMENT_SLOT_CHARS).toLowerCase(Locale.ROOT);
+            itemId = InstalledModMetadata.sanitizeToken(itemId, MAX_EQUIPMENT_ITEM_ID_CHARS).toLowerCase(Locale.ROOT);
+            displayName = InstalledModMetadata.sanitizeInline(displayName, MAX_EQUIPMENT_DISPLAY_NAME_CHARS);
+            count = Math.max(1, count);
+            maxDamage = Math.max(0, maxDamage);
+            durabilityRemaining = maxDamage > 0 ? Math.clamp(durabilityRemaining, 0, maxDamage) : 0;
+        }
+    }
 
     public TurnGameContextCapture(
             MainHandCaptureResult mainHand,
@@ -183,6 +207,61 @@ public record TurnGameContextCapture(
                 "");
     }
 
+    public TurnGameContextCapture(
+            MainHandCaptureResult mainHand,
+            ItemStackData offHandItem,
+            List<ItemStackData> equipmentAndAccessories,
+            List<ItemStackData> carriedInventory,
+            EvidenceStatus carriedStatus,
+            String targetKind,
+            String targetId,
+            String targetDisplayName,
+            Integer targetBlockX,
+            Integer targetBlockY,
+            Integer targetBlockZ,
+            ContainerIdentity targetContainerIdentity,
+            ObservedContainerRecord openContainerNow,
+            long capturedAtMs,
+            String dimension,
+            List<String> unknownFields,
+            PerceivedObjectSnapshot heldItemPerception,
+            PerceivedObjectSnapshot targetedObjectPerception,
+            String currentBiomeId,
+            String currentBiomeDisplayName,
+            List<String> currentStructureNames,
+            String timeOfDay,
+            String weather,
+            long gameTimeTicks,
+            String companionMode) {
+        this(
+                mainHand,
+                offHandItem,
+                equipmentAndAccessories,
+                carriedInventory,
+                carriedStatus,
+                targetKind,
+                targetId,
+                targetDisplayName,
+                targetBlockX,
+                targetBlockY,
+                targetBlockZ,
+                targetContainerIdentity,
+                openContainerNow,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                heldItemPerception,
+                targetedObjectPerception,
+                currentBiomeId,
+                currentBiomeDisplayName,
+                currentStructureNames,
+                timeOfDay,
+                weather,
+                gameTimeTicks,
+                companionMode,
+                List.of());
+    }
+
     public TurnGameContextCapture {
         mainHand = mainHand == null ? MainHandCaptureResult.unavailable("main_hand_null") : mainHand;
         equipmentAndAccessories = equipmentAndAccessories == null ? List.of() : List.copyOf(equipmentAndAccessories);
@@ -202,6 +281,7 @@ public record TurnGameContextCapture(
         gameTimeTicks = gameTimeTicks < 0L ? -1L : gameTimeTicks;
         companionMode = InstalledModMetadata.sanitizeToken(companionMode, MAX_COMPANION_MODE_CHARS)
                 .toUpperCase(Locale.ROOT);
+        companionEquipment = sanitizeCompanionEquipment(companionEquipment);
     }
 
     public long worldDay() {
@@ -237,7 +317,8 @@ public record TurnGameContextCapture(
                 timeOfDay,
                 weather,
                 gameTimeTicks,
-                companionMode);
+                companionMode,
+                companionEquipment);
     }
 
     public TurnGameContextCapture withLocationContext(
@@ -270,7 +351,8 @@ public record TurnGameContextCapture(
                 timeOfDay,
                 weather,
                 gameTimeTicks,
-                companionMode);
+                companionMode,
+                companionEquipment);
     }
 
     public TurnGameContextCapture withWorldClockAndMode(long nextGameTimeTicks, String nextCompanionMode) {
@@ -299,7 +381,56 @@ public record TurnGameContextCapture(
                 timeOfDay,
                 weather,
                 nextGameTimeTicks,
-                nextCompanionMode);
+                nextCompanionMode,
+                companionEquipment);
+    }
+
+    public TurnGameContextCapture withCompanionEquipment(List<CompanionEquipmentEntry> nextCompanionEquipment) {
+        return new TurnGameContextCapture(
+                mainHand,
+                offHandItem,
+                equipmentAndAccessories,
+                carriedInventory,
+                carriedStatus,
+                targetKind,
+                targetId,
+                targetDisplayName,
+                targetBlockX,
+                targetBlockY,
+                targetBlockZ,
+                targetContainerIdentity,
+                openContainerNow,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                heldItemPerception,
+                targetedObjectPerception,
+                currentBiomeId,
+                currentBiomeDisplayName,
+                currentStructureNames,
+                timeOfDay,
+                weather,
+                gameTimeTicks,
+                companionMode,
+                nextCompanionEquipment);
+    }
+
+    private static List<CompanionEquipmentEntry> sanitizeCompanionEquipment(List<CompanionEquipmentEntry> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        List<CompanionEquipmentEntry> out = new ArrayList<>(Math.min(raw.size(), MAX_COMPANION_EQUIPMENT));
+        for (CompanionEquipmentEntry entry : raw) {
+            if (entry == null || entry.slot().isEmpty() || entry.itemId().isEmpty()
+                    || "minecraft:air".equals(entry.itemId())) {
+                continue;
+            }
+            out.add(entry);
+            if (out.size() >= MAX_COMPANION_EQUIPMENT) {
+                break;
+            }
+        }
+        return out.isEmpty() ? List.of() : List.copyOf(out);
     }
 
     private static List<String> sanitizeStructureNames(List<String> raw) {

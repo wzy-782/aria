@@ -2,6 +2,7 @@ package com.aria.companion.game;
 
 import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.GameThreadBridge;
+import com.aria.companion.memory.ScopedMemoryExporter;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AmbientReactionResult;
 import com.aria.companion.protocol.AriaProtocolModels;
@@ -9,6 +10,7 @@ import com.aria.companion.protocol.CompanionGesture;
 import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.ContainerIdentity;
 import com.aria.companion.protocol.EvidenceStatus;
+import com.aria.companion.protocol.ExplorationObservation;
 import com.aria.companion.protocol.ExplorationObservationPort;
 import com.aria.companion.protocol.InventoryAwarenessPort;
 import com.aria.companion.protocol.ItemStackData;
@@ -20,12 +22,16 @@ import com.aria.companion.protocol.PerceivedObjectKind;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.PinnedCrosshairTarget;
 import com.aria.companion.protocol.PlanningCompanionId;
+import com.aria.companion.protocol.PlanningMemoryPort;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.SharedMemoryEntry;
 import com.aria.companion.protocol.SharedMemoryPort;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -130,6 +136,8 @@ public final class GameEventCapture {
     private volatile ExplorationObservationPort explorationObservationPort;
     private volatile ExplorationObservationRecorder explorationRecorder;
     private volatile SharedMemoryPort sharedMemoryPort;
+    private volatile PlanningMemoryPort planningMemoryPort;
+    private volatile Path memoryExportDir;
     private volatile Consumer<RuntimeKnowledgeCapture> knowledgeCaptureListener;
     private volatile RuntimeKnowledgeCapture latestKnowledgeCapture;
     private volatile RecipeManager lastCapturedRecipeManager;
@@ -198,6 +206,22 @@ public final class GameEventCapture {
 
     public SharedMemoryPort getSharedMemoryPort() {
         return resolveSharedMemoryPort();
+    }
+
+    public void setPlanningMemoryPort(PlanningMemoryPort planningMemoryPort) {
+        this.planningMemoryPort = planningMemoryPort;
+    }
+
+    public PlanningMemoryPort getPlanningMemoryPort() {
+        return resolvePlanningMemoryPort();
+    }
+
+    public void setMemoryExportDir(Path memoryExportDir) {
+        this.memoryExportDir = memoryExportDir;
+    }
+
+    public Path getMemoryExportDir() {
+        return resolveMemoryExportDir();
     }
 
     /**
@@ -598,11 +622,21 @@ public final class GameEventCapture {
             existing.get().setCompanionMode(worldData.getCompanionMode(player.getUUID()));
         } else if (worldData.getCompanionUuid(player.getUUID()).isEmpty()) {
             try {
+                String characterName = worldData.getActiveCharacter(player.getUUID()).displayName();
                 AriaCompanionEntity.SummonResult result = AriaCompanionEntity.summonOrRecall(player);
-                if (!result.safeSpotFound()) {
+                if (result.safeSpotFound()) {
+                    player.sendSystemMessage(Component.translatableWithFallback(
+                            "message.aria.first_join_hint",
+                            "%s 已在附近。右键对话，Shift+右键打开装备，按 V 指物快问，按 G 呼唤；可在设置或用 /aria character 切换旅伴。",
+                            characterName));
+                } else {
                     LOGGER.info(
                             "Initial Aria summon deferred: no safe landing spot near player {}",
                             player.getGameProfile().getName());
+                    player.sendSystemMessage(Component.translatableWithFallback(
+                            "message.aria.first_join_no_safe_spot",
+                            "周围暂时没有安全落脚点，%s 尚未出现；请移到开阔平地后按 G 或输入 /aria summon 呼唤。",
+                            characterName));
                 }
             } catch (Exception ex) {
                 LOGGER.warn("Initial safe Aria summon skipped: {}", ex.getMessage());
@@ -1194,6 +1228,17 @@ public final class GameEventCapture {
                                 .then(Commands.literal("on").executes(ctx -> executeMute(ctx.getSource(), Boolean.TRUE)))
                                 .then(Commands.literal("off").executes(ctx -> executeMute(ctx.getSource(), Boolean.FALSE))))
                         .then(Commands.literal("status").executes(ctx -> executeStatus(ctx.getSource())))
+                        .then(Commands.literal("equipment").executes(ctx -> executeEquipment(ctx.getSource())))
+                        .then(Commands.literal("memory")
+                                .executes(ctx -> executeMemoryStatus(ctx.getSource()))
+                                .then(Commands.literal("status")
+                                        .executes(ctx -> executeMemoryStatus(ctx.getSource())))
+                                .then(Commands.literal("export")
+                                        .executes(ctx -> executeMemoryExport(ctx.getSource())))
+                                .then(Commands.literal("reset")
+                                        .executes(ctx -> executeMemoryResetPrompt(ctx.getSource()))
+                                        .then(Commands.literal("confirm")
+                                                .executes(ctx -> executeMemoryResetConfirm(ctx.getSource())))))
                         .then(Commands.literal("character")
                                 .executes(ctx -> executeCharacterShow(ctx.getSource()))
                                 .then(Commands.literal("aria")
@@ -1406,6 +1451,193 @@ public final class GameEventCapture {
         return 1;
     }
 
+    private int executeEquipment(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
+            return 0;
+        }
+        return AriaCompanionEntity.openEquipmentMenuFor(player) ? 1 : 0;
+    }
+
+    private int executeMemoryStatus(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
+            return 0;
+        }
+        MinecraftServer server = player.serverLevel().getServer();
+        AriaWorldData worldData = AriaWorldData.get(server);
+        SessionContext session = resolveStrictMemorySession(player, worldData);
+        if (session == null) {
+            return 0;
+        }
+        PlanningCompanionId companion = worldData.getActiveCharacter(player.getUUID());
+        SharedMemoryPort.ScopeSnapshot sharedSnap = resolveSharedMemoryPort().loadSnapshot(session, companion.id());
+        int agreedPlans = 0;
+        int playerReported = 0;
+        int unseenItems = 0;
+        int witnessedRespawns = 0;
+        if (sharedSnap != null) {
+            witnessedRespawns = sharedSnap.witnessedRespawnCount();
+            for (SharedMemoryEntry entry : sharedSnap.entries()) {
+                if (entry == null) {
+                    continue;
+                }
+                switch (entry.kind()) {
+                    case AGREED_PLAN -> agreedPlans++;
+                    case PLAYER_REPORTED -> playerReported++;
+                    case UNSEEN_ITEM -> unseenItems++;
+                    default -> {}
+                }
+            }
+        }
+        PlanningMemoryPort planningMem = resolvePlanningMemoryPort();
+        PlanningMemoryPort.SavePlayerPlanningSnapshot planningSnap =
+                planningMem == null ? null : planningMem.loadSnapshot(session, companion.id());
+        int activeGoals = planningSnap == null ? 0 : planningSnap.activeAcceptedGoals().size();
+        int totalGoals = planningSnap == null ? 0 : planningSnap.persistedGoals().size();
+        player.sendSystemMessage(Component.translatableWithFallback(
+                "message.aria.memory_status",
+                "%s 记忆概览：约定计划 %s · 玩家转述 %s · 未目睹物品 %s · 目睹重生 %s · 规划目标 %s/%s（进行中/总计）。",
+                companion.displayName(),
+                agreedPlans,
+                playerReported,
+                unseenItems,
+                witnessedRespawns,
+                activeGoals,
+                totalGoals));
+        return 1;
+    }
+
+    private int executeMemoryExport(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
+            return 0;
+        }
+        MinecraftServer server = player.serverLevel().getServer();
+        AriaWorldData worldData = AriaWorldData.get(server);
+        PlanningCompanionId companion = worldData.getActiveCharacter(player.getUUID());
+        SessionContext session = resolveStrictMemorySession(player, worldData);
+        if (session == null) {
+            player.sendSystemMessage(Component.translatableWithFallback(
+                    "message.aria.memory_export_failed",
+                    "导出 %s 的记忆失败，请检查本地存储空间或日志。",
+                    companion.displayName()));
+            return 0;
+        }
+        try {
+            SharedMemoryPort.ScopeSnapshot sharedSnap =
+                    resolveSharedMemoryPort().loadSnapshot(session, companion.id());
+            PlanningMemoryPort planningMem = resolvePlanningMemoryPort();
+            PlanningMemoryPort.SavePlayerPlanningSnapshot planningSnap =
+                    planningMem == null ? null : planningMem.loadSnapshot(session, companion.id());
+            ScopedMemoryExporter.ExportResult result = ScopedMemoryExporter.export(
+                    resolveMemoryExportDir(), session, companion.id(), sharedSnap, planningSnap);
+            player.sendSystemMessage(Component.translatableWithFallback(
+                    "message.aria.memory_exported",
+                    "已导出 %s 在当前存档的记忆至 %s。",
+                    companion.displayName(),
+                    result.relativePath()));
+            return 1;
+        } catch (IOException | RuntimeException ex) {
+            LOGGER.warn("Failed to export scoped memory for {}: {}",
+                    companion.id(), ex.getClass().getSimpleName());
+            player.sendSystemMessage(Component.translatableWithFallback(
+                    "message.aria.memory_export_failed",
+                    "导出 %s 的记忆失败，请检查本地存储空间或日志。",
+                    companion.displayName()));
+            return 0;
+        }
+    }
+
+    private int executeMemoryResetPrompt(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
+            return 0;
+        }
+        MinecraftServer server = player.serverLevel().getServer();
+        PlanningCompanionId companion = AriaWorldData.get(server).getActiveCharacter(player.getUUID());
+        player.sendSystemMessage(Component.translatableWithFallback(
+                "message.aria.memory_reset_prompt",
+                "即将清除 %s 在当前存档的共同记忆、规划目标与偏好（装备、其他旅伴与其他存档不受影响）。如确认，请输入 /aria memory reset confirm。",
+                companion.displayName()));
+        return 1;
+    }
+
+    private int executeMemoryResetConfirm(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
+            return 0;
+        }
+        MinecraftServer server = player.serverLevel().getServer();
+        AriaWorldData worldData = AriaWorldData.get(server);
+        PlanningCompanionId companion = worldData.getActiveCharacter(player.getUUID());
+        SessionContext session = resolveStrictMemorySession(player, worldData);
+        SharedMemoryPort sharedMem = resolveSharedMemoryPort();
+        PlanningMemoryPort planningMem = resolvePlanningMemoryPort();
+        boolean hasShared = sharedMem != null && sharedMem != SharedMemoryPort.NONE;
+        boolean hasPlanning = planningMem != null;
+        if (session == null || (!hasShared && !hasPlanning)) {
+            player.sendSystemMessage(Component.translatableWithFallback(
+                    "message.aria.memory_reset_failed",
+                    "清除 %s 的记忆时未能完全成功，部分或全部数据可能未移除，请检查日志。",
+                    companion.displayName()));
+            return 0;
+        }
+        if (Objects.equals(bridgeService.getActiveSession().orElse(null), session)) {
+            bridgeService.cancelActiveRequest();
+        }
+        boolean sharedOk = true;
+        if (hasShared) {
+            try {
+                sharedOk = sharedMem.clearScope(session, companion.id());
+            } catch (Throwable ex) {
+                LOGGER.warn("SharedMemoryPort.clearScope failed for {}: {}",
+                        companion.id(), ex.getClass().getSimpleName());
+                sharedOk = false;
+            }
+        }
+        boolean planningOk = true;
+        if (hasPlanning) {
+            try {
+                planningOk = planningMem.clearScope(session, companion.id());
+            } catch (Throwable ex) {
+                LOGGER.warn("PlanningMemoryPort.clearScope failed for {}: {}",
+                        companion.id(), ex.getClass().getSimpleName());
+                planningOk = false;
+            }
+        }
+        if (!sharedOk || !planningOk) {
+            player.sendSystemMessage(Component.translatableWithFallback(
+                    "message.aria.memory_reset_failed",
+                    "清除 %s 的记忆时未能完全成功，部分或全部数据可能未移除，请检查日志。",
+                    companion.displayName()));
+            return 0;
+        }
+        player.sendSystemMessage(Component.translatableWithFallback(
+                "message.aria.memory_reset_done",
+                "已清除 %s 在当前存档的共同记忆、规划目标与偏好（装备、其他旅伴与其他存档已保留）。",
+                companion.displayName()));
+        return 1;
+    }
+
+    private SessionContext resolveStrictMemorySession(ServerPlayer player, AriaWorldData worldData) {
+        SessionContext existing = resolvePlayerSession(player);
+        if (existing != null && existing.saveId() != null && !existing.saveId().isBlank()) {
+            return existing;
+        }
+        String saveId = worldData == null ? "" : worldData.getSaveId();
+        if (saveId == null || saveId.isBlank()) {
+            return null;
+        }
+        String playerUuidStr = player.getUUID().toString();
+        return new SessionContext("sess-" + playerUuidStr, saveId.trim(), playerUuidStr);
+    }
+
     private int executeCharacterSet(
             CommandSourceStack source, com.aria.companion.protocol.PlanningCompanionId targetCharacter) {
         ServerPlayer player = source.getPlayer();
@@ -1413,9 +1645,20 @@ public final class GameEventCapture {
             source.sendFailure(Component.literal("此命令只能由玩家执行。"));
             return 0;
         }
-        com.aria.companion.protocol.PlanningCompanionId chosen = targetCharacter == null
-                ? com.aria.companion.protocol.PlanningCompanionId.ARIA
-                : targetCharacter;
+        PlanningCompanionId chosen = targetCharacter == null ? PlanningCompanionId.ARIA : targetCharacter;
+        return switchCompanionCharacter(player, chosen) ? 1 : 0;
+    }
+
+    /**
+     * Switches {@code player}'s active companion character on the server thread, updating
+     * persisted world data, {@link ActiveCompanionRegistry}, the live companion entity (if any),
+     * and bridge/ambient session state.
+     */
+    public boolean switchCompanionCharacter(ServerPlayer player, PlanningCompanionId targetCharacter) {
+        if (player == null || player.isRemoved() || targetCharacter == null) {
+            return false;
+        }
+        PlanningCompanionId chosen = targetCharacter;
         MinecraftServer server = player.serverLevel().getServer();
         AriaWorldData worldData = AriaWorldData.get(server);
         PlanningCompanionId previous = worldData.getActiveCharacter(player.getUUID());
@@ -1442,7 +1685,7 @@ public final class GameEventCapture {
                 bridgeService.onCompanionCharacterSwitched(session, previous, chosen);
             }
         }
-        return 1;
+        return true;
     }
 
     private record PendingWitnessedDeath(String saveId, String companionId) {}
@@ -1454,6 +1697,16 @@ public final class GameEventCapture {
         }
         SharedMemoryPort fromBridge = bridgeService.getSharedMemoryPort();
         return fromBridge == null ? SharedMemoryPort.NONE : fromBridge;
+    }
+
+    private PlanningMemoryPort resolvePlanningMemoryPort() {
+        PlanningMemoryPort explicit = this.planningMemoryPort;
+        return explicit != null ? explicit : bridgeService.getPlanningMemoryPort();
+    }
+
+    private Path resolveMemoryExportDir() {
+        Path explicit = this.memoryExportDir;
+        return explicit != null ? explicit : McRegistrationHooks.resolveMemoryExportDir();
     }
 
     private SessionContext resolvePlayerSession(ServerPlayer player) {
@@ -1545,13 +1798,49 @@ public final class GameEventCapture {
             return;
         }
         try {
-            List<String> knownItemIds = collectCarriedItemIds(player);
+            List<String> knownItemIds = mergeWitnessedItemIds(
+                    collectCarriedItemIds(player), this.explorationObservationPort, session, companionId);
             long gameTimeTicks = safeGameTimeTicks(player);
             sharedMem.recordDepartureIfAbsent(
                     session, companionId, knownItemIds, "", gameTimeTicks, System.currentTimeMillis());
         } catch (Throwable ex) {
             LOGGER.debug("Failed to record departure snapshot cleanly: {}", ex.getMessage());
         }
+    }
+
+    static List<String> mergeWitnessedItemIds(
+            List<String> carriedItemIds,
+            ExplorationObservationPort expPort,
+            SessionContext session,
+            String companionId) {
+        // Keep carried items first so witnessed observations never evict them at MAX_KNOWN_ITEM_IDS.
+        Set<String> ids = new LinkedHashSet<>();
+        if (carriedItemIds != null) {
+            ids.addAll(SharedMemoryPort.DepartureState.normalizeItemIds(carriedItemIds));
+        }
+        if (expPort != null && session != null && ids.size() < SharedMemoryPort.MAX_KNOWN_ITEM_IDS) {
+            List<ExplorationObservation> itemObs = expPort.getVisibleObservations(
+                    session,
+                    ExplorationObservation.ObservationKind.ITEM_OBSERVED,
+                    SharedMemoryPort.MAX_KNOWN_ITEM_IDS);
+            if (itemObs != null) {
+                for (ExplorationObservation obs : itemObs) {
+                    if (ids.size() >= SharedMemoryPort.MAX_KNOWN_ITEM_IDS) {
+                        break;
+                    }
+                    if (obs == null
+                            || obs.kind() != ExplorationObservation.ObservationKind.ITEM_OBSERVED
+                            || !obs.wasWitnessedBy(companionId)) {
+                        continue;
+                    }
+                    String regId = obs.registryId().trim().toLowerCase(Locale.ROOT);
+                    if (!regId.isEmpty() && !"minecraft:air".equals(regId)) {
+                        ids.add(regId);
+                    }
+                }
+            }
+        }
+        return ids.isEmpty() ? List.of() : SharedMemoryPort.DepartureState.normalizeItemIds(new ArrayList<>(ids));
     }
 
     private static List<String> collectCarriedItemIds(ServerPlayer player) {

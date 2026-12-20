@@ -59,6 +59,7 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
     private final ConcurrentHashMap<ScopeKey, SharedMemoryCodec.DurableData> inMemoryDurable =
             new ConcurrentHashMap<>();
     private final ConcurrentHashMap<ScopeKey, Long> scopeRevisions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<ScopeKey, Long> clearedAtRevisions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<ScopeKey, Boolean> activeDepartureCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<ProposalKey, PendingProposal> pendingProposals =
             new ConcurrentHashMap<>();
@@ -211,7 +212,9 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
         boolean isReunionMode = !currentlyStay && !mode.isEmpty();
         boolean hasRecentWitnessed = hasRecentWitnessedEncounter(
                 input.witnessedObservations(), normalizedCompanion, nowMs);
-        List<String> knownIdsForStay = currentlyStay ? collectKnownItemIds(gameContext) : List.of();
+        List<String> knownIdsForStay = currentlyStay
+                ? collectKnownItemIds(gameContext, input.witnessedObservations(), normalizedCompanion)
+                : List.of();
 
         String rawMsg = input.playerMessage();
         boolean msgHasPii = SharedMemoryPrivacyFilter.containsPrivateOrUnsafeContent(rawMsg);
@@ -421,6 +424,11 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
                 token.playerUuid().trim(),
                 normalizeCompanionId(token.companionId()));
         synchronized (lockFor(scopeKey)) {
+            // Block stale pre-clear tokens from restoring durable state, removed entries, or pending proposals.
+            long clearedAt = clearedAtRevisions.getOrDefault(scopeKey, 0L);
+            if (clearedAt > 0L && token.revision() < clearedAt) {
+                return;
+            }
             if (token.durableChanged()) {
                 long currentRev = scopeRevisions.getOrDefault(scopeKey, 0L);
                 try {
@@ -620,6 +628,32 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
                 k.saveId().equals(saveId)
                         && k.playerUuid().equals(playerUuid)
                         && (sessionId.isEmpty() || k.sessionId().equals(sessionId)));
+    }
+
+    @Override
+    public boolean clearScope(SessionContext session, String companionId) {
+        if (!PlanPersistenceGuard.isValidScope(session)) {
+            return false;
+        }
+        ScopeKey scopeKey = ScopeKey.from(session, normalizeCompanionId(companionId));
+        synchronized (lockFor(scopeKey)) {
+            try {
+                writeOrDeleteLocked(scopeKey, SharedMemoryCodec.DurableData.EMPTY);
+            } catch (IOException ex) {
+                LOGGER.warn("Failed to clear shared memory for {}: {}", scopeKey.companionId(), ex.getMessage());
+                return false;
+            }
+            inMemoryDurable.remove(scopeKey);
+            activeDepartureCache.remove(scopeKey);
+            pendingProposals.keySet().removeIf(k ->
+                    k.saveId().equals(scopeKey.saveId())
+                            && k.playerUuid().equals(scopeKey.playerUuid())
+                            && k.companionId().equals(scopeKey.companionId()));
+            long nextRev = scopeRevisions.getOrDefault(scopeKey, 0L) + 1L;
+            scopeRevisions.put(scopeKey, nextRev);
+            clearedAtRevisions.put(scopeKey, nextRev);
+            return true;
+        }
     }
 
     private static PendingProposal decayPending(PendingProposal prev) {
@@ -919,7 +953,9 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
                     || !obs.wasWitnessedBy(companionId)) {
                 continue;
             }
-            if (departedAtMs <= 0L || (obs.firstObservedAtMs() > 0L && obs.firstObservedAtMs() < departedAtMs)) {
+            // ExplorationObservation enforces lastObservedAtMs >= firstObservedAtMs; checking lastObservedAtMs
+            // prevents a merged pre-departure (solo/other-companion) + reunion row from suppressing UNSEEN_ITEM.
+            if (departedAtMs <= 0L || (obs.lastObservedAtMs() > 0L && obs.lastObservedAtMs() < departedAtMs)) {
                 return true;
             }
         }
@@ -933,25 +969,40 @@ public final class FileSharedMemoryStore implements SharedMemoryPort {
         return gameContext.mainHand().mainHandItem().itemId();
     }
 
-    private static List<String> collectKnownItemIds(TurnGameContextCapture gameContext) {
-        if (gameContext == null) {
+    private static List<String> collectKnownItemIds(
+            TurnGameContextCapture gameContext,
+            List<ExplorationObservation> witnessedObservations,
+            String companionId) {
+        if (gameContext == null && (witnessedObservations == null || witnessedObservations.isEmpty())) {
             return List.of();
         }
         Set<String> ids = new LinkedHashSet<>();
-        if (gameContext.mainHand() != null && gameContext.mainHand().isPresent()) {
-            ids.add(gameContext.mainHand().mainHandItem().itemId());
-        }
-        if (gameContext.offHandItem() != null && !gameContext.offHandItem().isEmpty()) {
-            ids.add(gameContext.offHandItem().itemId());
-        }
-        for (ItemStackData stack : gameContext.equipmentAndAccessories()) {
-            if (stack != null && !stack.isEmpty()) {
-                ids.add(stack.itemId());
+        if (gameContext != null) {
+            if (gameContext.mainHand() != null && gameContext.mainHand().isPresent()) {
+                ids.add(gameContext.mainHand().mainHandItem().itemId());
+            }
+            if (gameContext.offHandItem() != null && !gameContext.offHandItem().isEmpty()) {
+                ids.add(gameContext.offHandItem().itemId());
+            }
+            for (ItemStackData stack : gameContext.equipmentAndAccessories()) {
+                if (stack != null && !stack.isEmpty()) {
+                    ids.add(stack.itemId());
+                }
+            }
+            for (ItemStackData stack : gameContext.carriedInventory()) {
+                if (stack != null && !stack.isEmpty()) {
+                    ids.add(stack.itemId());
+                }
             }
         }
-        for (ItemStackData stack : gameContext.carriedInventory()) {
-            if (stack != null && !stack.isEmpty()) {
-                ids.add(stack.itemId());
+        if (witnessedObservations != null && !witnessedObservations.isEmpty()) {
+            for (ExplorationObservation obs : witnessedObservations) {
+                if (obs != null
+                        && obs.kind() == ExplorationObservation.ObservationKind.ITEM_OBSERVED
+                        && obs.wasWitnessedBy(companionId)
+                        && !obs.registryId().isBlank()) {
+                    ids.add(obs.registryId());
+                }
             }
         }
         return DepartureState.normalizeItemIds(new ArrayList<>(ids));

@@ -637,6 +637,31 @@ public final class DialogueViewState implements DialogueUiCallback {
             return SubmitOutcome.LOCAL_CONTROL_UNAVAILABLE;
         }
 
+        // Exact-match silent-mode commands execute locally even while pending or offline.
+        Optional<Boolean> directSilent = ActionAllowlist.detectDirectSilentModeCommand(trimmed);
+        if (directSilent.isPresent()) {
+            if (port == null) {
+                this.statusNotice = "本地同伴控制暂不可用。";
+                this.lastLocalControlUnavailableNotice = null;
+                notifyChanged();
+                return SubmitOutcome.LOCAL_CONTROL_UNAVAILABLE;
+            }
+            boolean target = directSilent.get();
+            this.silentMode = target;
+            try {
+                port.setSilentMode(target);
+            } catch (RuntimeException ignored) {
+                // Keep UI state consistent even if backend sync is temporarily unavailable.
+            }
+            appendEntry(EntryRole.PLAYER, "你", trimmed, "", "local");
+            this.statusNotice = formatSilentModeNotice(target);
+            this.lastLocalControlUnavailableNotice = null;
+            appendEntry(EntryRole.SYSTEM, "系统", this.statusNotice, "", "");
+            this.draftInput = "";
+            notifyChanged();
+            return SubmitOutcome.LOCAL_CONTROL_HANDLED;
+        }
+
         if (pending) {
             this.statusNotice = "上一条提问还在处理中，请稍候或先取消。";
             notifyChanged();
@@ -764,13 +789,17 @@ public final class DialogueViewState implements DialogueUiCallback {
                 // Keep UI state consistent even if backend sync is temporarily unavailable.
             }
         }
-        this.statusNotice = next
-                ? "已开启免打扰：" + this.activeSpeakerName + " 仅在你主动提问时回复。"
-                : "已关闭免打扰：已解除环境观察暂停。";
+        this.statusNotice = formatSilentModeNotice(next);
         this.lastLocalControlUnavailableNotice = null;
         appendEntry(EntryRole.SYSTEM, "系统", this.statusNotice, "", "");
         notifyChanged();
         return next;
+    }
+
+    private String formatSilentModeNotice(boolean silent) {
+        return silent
+                ? "已开启免打扰：" + this.activeSpeakerName + " 仅在你主动提问时回复。"
+                : "已关闭免打扰：已解除环境观察暂停。";
     }
 
     public void addLocalNotice(String message) {
@@ -1100,6 +1129,17 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
         if (this.callbackMood != mood) {
             this.callbackMood = mood;
+            notifyChanged();
+        }
+    }
+
+    @Override
+    public void onCompanionModeChanged(AllowedActionType mode) {
+        if (this.sessionEnded) {
+            return;
+        }
+        if (mode == AllowedActionType.FOLLOW || mode == AllowedActionType.STAY) {
+            this.lastVerifiedModeAction = mode;
             notifyChanged();
         }
     }

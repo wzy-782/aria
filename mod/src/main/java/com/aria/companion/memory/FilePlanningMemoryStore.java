@@ -12,6 +12,7 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -309,6 +310,101 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
         sessionProposals.keySet().removeIf(key -> key.saveId().equals(saveId)
                 && key.playerUuid().equals(playerUuid)
                 && key.sessionId().equals(sessionId));
+    }
+
+    @Override
+    public boolean clearScope(SessionContext session, String companionId) {
+        if (!PlanPersistenceGuard.isValidScope(session)) {
+            return false;
+        }
+        String normalizedCompanion = PlanningCompanionId.fromId(companionId).id();
+        ScopeKey scopeKey = ScopeKey.from(session, normalizedCompanion);
+        synchronized (lockFor(scopeKey)) {
+            try {
+                if (storageRootDir == null) {
+                    PlanningMemoryCodec.DurableScopeData existing = inMemoryDurable.get(scopeKey);
+                    if (existing != null && existing.homeOrNull() != null) {
+                        inMemoryDurable.put(scopeKey, preservedHomeData(normalizedCompanion, existing));
+                    } else {
+                        inMemoryDurable.remove(scopeKey);
+                    }
+                } else if (!DEFAULT_COMPANION_ID.equals(normalizedCompanion)) {
+                    // Non-aria scopes never hold the shared home; delete directly without quarantining.
+                    Files.deleteIfExists(resolveScopePath(scopeKey));
+                    inMemoryDurable.remove(scopeKey);
+                } else if (!clearAriaDiskScopeLocked(scopeKey, normalizedCompanion)) {
+                    return false;
+                }
+            } catch (IOException ex) {
+                LOGGER.warn(
+                        "Failed to clear planning memory for save={} player={} companion={}: {}",
+                        scopeKey.saveId(),
+                        scopeKey.playerUuid(),
+                        scopeKey.companionId(),
+                        ex.getMessage());
+                return false;
+            }
+            sessionProposals.keySet().removeIf(key -> key.saveId().equals(scopeKey.saveId())
+                    && key.playerUuid().equals(scopeKey.playerUuid())
+                    && key.companionId().equals(scopeKey.companionId()));
+            return true;
+        }
+    }
+
+    private boolean clearAriaDiskScopeLocked(ScopeKey scopeKey, String normalizedCompanion) throws IOException {
+        Path targetFile = resolveScopePath(scopeKey);
+        if (!Files.exists(targetFile, LinkOption.NOFOLLOW_LINKS)) {
+            inMemoryDurable.remove(scopeKey);
+            return true;
+        }
+        if (!Files.isRegularFile(targetFile, LinkOption.NOFOLLOW_LINKS)) {
+            LOGGER.warn(
+                    "Refusing to clear non-regular planning memory path for save={} player={} companion={}",
+                    scopeKey.saveId(),
+                    scopeKey.playerUuid(),
+                    scopeKey.companionId());
+            return false;
+        }
+        long size = Files.size(targetFile);
+        if (size <= 0L || size > PlanningMemoryCodec.MAX_MEMORY_FILE_BYTES) {
+            Files.deleteIfExists(targetFile);
+            inMemoryDurable.remove(scopeKey);
+            return true;
+        }
+        // Let IOException propagate without quarantining so a transient read error never drops shared home.
+        String raw = Files.readString(targetFile, StandardCharsets.UTF_8);
+        try {
+            PlanningMemoryCodec.DeserializeResult parsed = PlanningMemoryCodec.deserialize(
+                    raw, scopeKey.saveId(), scopeKey.playerUuid(), normalizedCompanion);
+            String sanitizedLegacyOwner = parsed.hasLegacyOwnerMismatch()
+                    ? sanitizePrefix(parsed.legacyOwnerMismatch(), MAX_PREFIX_OWNER_LEN, "unknown")
+                    : "";
+            PlanningMemoryCodec.DurableScopeData current = parsed.data();
+            if (current.homeOrNull() != null) {
+                // Shared (saveId, playerUuid) home coordinates live in aria's scope file; keep them intact.
+                saveDurableLocked(scopeKey, preservedHomeData(normalizedCompanion, current), sanitizedLegacyOwner);
+            } else {
+                if (!sanitizedLegacyOwner.isBlank()) {
+                    backupLegacyFile(targetFile, sanitizedLegacyOwner);
+                }
+                Files.deleteIfExists(targetFile);
+                inMemoryDurable.remove(scopeKey);
+            }
+        } catch (PlanningMemoryCodec.CorruptMemoryException ex) {
+            Files.deleteIfExists(targetFile);
+            inMemoryDurable.remove(scopeKey);
+        }
+        return true;
+    }
+
+    private PlanningMemoryCodec.DurableScopeData preservedHomeData(
+            String normalizedCompanion, PlanningMemoryCodec.DurableScopeData current) {
+        long nowMs = Math.max(1L, clock.millis());
+        return new PlanningMemoryCodec.DurableScopeData(
+                PlayerPreferenceProfile.empty(normalizedCompanion),
+                List.of(),
+                current.homeOrNull(),
+                Math.max(nowMs, current.updatedAtMs()));
     }
 
     @Override

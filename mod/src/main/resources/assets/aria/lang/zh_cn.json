@@ -127,5 +127,13 @@
   "screen.aria.equipment.slot.mainhand": "主手",
   "screen.aria.equipment.slot.offhand": "副手",
   "message.aria.equipment_too_far": "%s 离你太远了，请靠近到 8 格以内再打开装备。",
-  "message.aria.equipment_unavailable": "同伴当前不在附近，请先使用 /aria summon 呼唤。"
+  "message.aria.equipment_unavailable": "同伴当前不在附近，请先使用 /aria summon 呼唤。",
+  "message.aria.first_join_hint": "%s 已在附近。右键对话，Shift+右键打开装备，按 V 指物快问，按 G 呼唤；可在设置或用 /aria character 切换旅伴。",
+  "message.aria.first_join_no_safe_spot": "周围暂时没有安全落脚点，%s 尚未出现；请移到开阔平地后按 G 或输入 /aria summon 呼唤。",
+  "message.aria.memory_status": "%s 记忆概览：约定计划 %s · 玩家转述 %s · 未目睹物品 %s · 目睹重生 %s · 规划目标 %s/%s（进行中/总计）。",
+  "message.aria.memory_exported": "已导出 %s 在当前存档的记忆至 %s。",
+  "message.aria.memory_export_failed": "导出 %s 的记忆失败，请检查本地存储空间或日志。",
+  "message.aria.memory_reset_prompt": "即将清除 %s 在当前存档的共同记忆、规划目标与偏好（装备、其他旅伴与其他存档不受影响）。如确认，请输入 /aria memory reset confirm。",
+  "message.aria.memory_reset_done": "已清除 %s 在当前存档的共同记忆、规划目标与偏好（装备、其他旅伴与其他存档已保留）。",
+  "message.aria.memory_reset_failed": "清除 %s 的记忆时未能完全成功，部分或全部数据可能未移除，请检查日志。"
 }

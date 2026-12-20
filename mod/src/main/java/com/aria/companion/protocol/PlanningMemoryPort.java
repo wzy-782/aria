@@ -67,6 +67,10 @@ public interface PlanningMemoryPort {
 
     void onSessionEnded(SessionContext session);
 
+    default boolean clearScope(SessionContext session, String companionId) {
+        return false;
+    }
+
     Optional<HomeCoordinate> getHome(SessionContext session);
 
     void setHome(SessionContext session, HomeCoordinate home);

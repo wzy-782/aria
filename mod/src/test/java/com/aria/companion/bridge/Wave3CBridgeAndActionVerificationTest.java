@@ -611,7 +611,7 @@ class Wave3CBridgeAndActionVerificationTest {
             assertFalse(deliveredReplies.get(0).dialogue.contains("等待服务端确认超时"));
         }
 
-        // 6. Throwing runOnServerThread for STAY -> 0 apply calls, NONE, "同伴当前不在场" note
+        // 6. Throwing runOnServerThread for STAY -> 0 apply calls, NONE, "服务端调度失败" note
         deliveredReplies.clear();
         bridge.appliedActions.clear();
         bridge.throwOnRunServerThread.set(true);
@@ -624,8 +624,166 @@ class Wave3CBridgeAndActionVerificationTest {
         assertTrue(bridge.appliedActions.isEmpty());
         assertFalse(deliveredReplies.get(0).actionAppliedVerified);
         assertEquals("NONE", deliveredReplies.get(0).action.type);
-        assertTrue(deliveredReplies.get(0).dialogue.contains("同伴当前不在场"),
-                "Throwing runOnServerThread must append absent note: " + deliveredReplies.get(0).dialogue);
+        assertTrue(deliveredReplies.get(0).dialogue.contains("服务端调度失败"),
+                "Throwing runOnServerThread must append schedule-failed note: " + deliveredReplies.get(0).dialogue);
+        assertFalse(deliveredReplies.get(0).dialogue.contains("同伴当前不在场"),
+                "Throwing runOnServerThread must not claim companion is absent: " + deliveredReplies.get(0).dialogue);
+    }
+
+    @Test
+    void nativeFollowAppliedEndToEndAndScheduleFailureNote() throws Exception {
+        ControllableActionBridge bridge = new ControllableActionBridge();
+        bridge.queueServerTasks.set(true);
+        AtomicReference<String> nextAction = new AtomicReference<>(AllowedActionType.FOLLOW.name());
+        AtomicReference<String> nextStatus = new AtomicReference<>("ok");
+        AtomicReference<String> nextBubble = new AtomicReference<>("我继续跟随");
+
+        NativeTurnRuntimePort stubRuntime = new NativeTurnRuntimePort() {
+            @Override
+            public NativeRuntimeMode mode() {
+                return NativeRuntimeMode.JAVA_LIVE;
+            }
+
+            @Override
+            public NativeTurnHandle submitTurn(NativeTurnRequest req) {
+                AriaProtocolModels.CompanionReplyResponse reply = new AriaProtocolModels.CompanionReplyResponse();
+                reply.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+                reply.requestId = req.requestId();
+                reply.sessionId = req.session().sessionId();
+                reply.saveId = req.session().saveId();
+                reply.playerUuid = req.session().playerUuid();
+                reply.status = nextStatus.get();
+                reply.mode = "java_live";
+                reply.dialogue = "好，我这就跟上。";
+                reply.overheadBubble = nextBubble.get();
+                reply.action = new AriaProtocolModels.AllowedAction();
+                reply.action.type = nextAction.get();
+                reply.action.reason = "follow_e2e_test";
+                return new SimpleHandle(req.requestId(), req.session(), CompletableFuture.completedFuture(reply));
+            }
+
+            @Override
+            public boolean cancel(String requestId, String reason) {
+                return false;
+            }
+
+            @Override
+            public void onSessionChanged(SessionContext newSessionOrNull) {}
+
+            @Override
+            public void shutdown() {}
+        };
+
+        List<AriaProtocolModels.CompanionReplyResponse> deliveredReplies = new CopyOnWriteArrayList<>();
+        List<String> deliveredBubbles = new CopyOnWriteArrayList<>();
+        AtomicReference<List<AllowedActionType>> appliedAtDelivery = new AtomicReference<>(List.of());
+        AtomicReference<CountDownLatch> replyLatch = new AtomicReference<>(new CountDownLatch(1));
+
+        AriaBridgeService service = new AriaBridgeService(stubRuntime, bridge, Runnable::run);
+        services.add(service);
+        service.setUiCallback(new DialogueUiCallback() {
+            @Override
+            public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply) {
+                appliedAtDelivery.set(List.copyOf(bridge.appliedActions));
+                deliveredReplies.add(reply);
+                replyLatch.get().countDown();
+            }
+
+            @Override
+            public void onError(String requestId, String errorCode, String userMessage) {}
+
+            @Override
+            public void onPendingChanged(boolean pending, String requestId) {}
+
+            @Override
+            public void onConnectionStateChanged(ConnectionState state, String detail) {}
+
+            @Override
+            public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {
+                deliveredBubbles.add(bubbleText);
+            }
+
+            @Override
+            public void onSessionChanged(SessionContext newSession) {}
+        });
+        service.onSessionStarted(SESSION);
+
+        // 1. FOLLOW APPLIED end-to-end: applied on server thread before onReplyReceived fires.
+        bridge.nextOutcome.set(GameThreadBridge.ApplyOutcome.APPLIED);
+        service.sendNativeMessageBypassingDirectLocalForTest("跟我来");
+        awaitCondition(() -> bridge.queuedServerTasks.size() == 1, 3_000L);
+        assertTrue(deliveredReplies.isEmpty(), "FOLLOW reply must wait until server thread applies action");
+        assertTrue(bridge.appliedActions.isEmpty());
+
+        bridge.queuedServerTasks.poll().run();
+        assertTrue(replyLatch.get().await(3, TimeUnit.SECONDS));
+        assertEquals(1, deliveredReplies.size());
+        assertEquals(List.of(AllowedActionType.FOLLOW), bridge.appliedActions);
+        assertEquals(List.of(AllowedActionType.FOLLOW), appliedAtDelivery.get(),
+                "FOLLOW must be applied before onReplyReceived is delivered");
+        assertTrue(deliveredReplies.get(0).actionAppliedVerified);
+        assertEquals("FOLLOW", deliveredReplies.get(0).action.type);
+        assertEquals("我继续跟随", deliveredReplies.get(0).overheadBubble);
+        awaitCondition(() -> deliveredBubbles.size() == 1, 1_000L);
+        assertEquals(List.of("我继续跟随"), deliveredBubbles);
+        assertFalse(deliveredReplies.get(0).dialogue.contains(AriaBridgeService.NOTE_ACTION_SCHEDULE_FAILED));
+
+        // 2. FOLLOW when runOnServerThread throws -> exact NOTE_ACTION_SCHEDULE_FAILED and movement bubble cleared.
+        deliveredReplies.clear();
+        deliveredBubbles.clear();
+        bridge.appliedActions.clear();
+        bridge.queueServerTasks.set(false);
+        bridge.throwOnRunServerThread.set(true);
+        replyLatch.set(new CountDownLatch(1));
+        service.sendNativeMessageBypassingDirectLocalForTest("跟我来");
+        assertTrue(replyLatch.get().await(3, TimeUnit.SECONDS));
+        assertEquals(1, deliveredReplies.size());
+        assertTrue(bridge.appliedActions.isEmpty());
+        assertFalse(deliveredReplies.get(0).actionAppliedVerified);
+        assertEquals("NONE", deliveredReplies.get(0).action.type);
+        assertNull(deliveredReplies.get(0).overheadBubble);
+        assertTrue(deliveredBubbles.isEmpty());
+        assertTrue(deliveredReplies.get(0).dialogue.contains(AriaBridgeService.NOTE_ACTION_SCHEDULE_FAILED),
+                "Expected NOTE_ACTION_SCHEDULE_FAILED, got: " + deliveredReplies.get(0).dialogue);
+        assertFalse(deliveredReplies.get(0).dialogue.contains("同伴当前不在场"),
+                "Schedule failure must not claim companion is absent: " + deliveredReplies.get(0).dialogue);
+
+        // 3. STAY FAILED_UNAVAILABLE clears movement bubble; benign bubble on failed FOLLOW is preserved.
+        bridge.throwOnRunServerThread.set(false);
+        bridge.nextOutcome.set(GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE);
+        deliveredReplies.clear();
+        deliveredBubbles.clear();
+        nextAction.set(AllowedActionType.STAY.name());
+        nextBubble.set("我留在这儿等你");
+        replyLatch.set(new CountDownLatch(1));
+        service.sendNativeMessageBypassingDirectLocalForTest("留在这里");
+        assertTrue(replyLatch.get().await(3, TimeUnit.SECONDS));
+        assertNull(deliveredReplies.get(0).overheadBubble);
+        assertTrue(deliveredBubbles.isEmpty());
+
+        deliveredReplies.clear();
+        deliveredBubbles.clear();
+        nextAction.set(AllowedActionType.FOLLOW.name());
+        nextBubble.set("好的");
+        replyLatch.set(new CountDownLatch(1));
+        service.sendNativeMessageBypassingDirectLocalForTest("跟我来");
+        assertTrue(replyLatch.get().await(3, TimeUnit.SECONDS));
+        assertEquals("好的", deliveredReplies.get(0).overheadBubble);
+        awaitCondition(() -> deliveredBubbles.size() == 1, 1_000L);
+        assertEquals(List.of("好的"), deliveredBubbles);
+
+        // 4. Non-ok reply status clears movement bubble as well.
+        deliveredReplies.clear();
+        deliveredBubbles.clear();
+        nextStatus.set("degraded");
+        nextAction.set(AllowedActionType.STAY.name());
+        nextBubble.set("我留在这儿等你");
+        replyLatch.set(new CountDownLatch(1));
+        service.sendNativeMessageBypassingDirectLocalForTest("留在这里");
+        assertTrue(replyLatch.get().await(3, TimeUnit.SECONDS));
+        assertEquals("NONE", deliveredReplies.get(0).action.type);
+        assertNull(deliveredReplies.get(0).overheadBubble);
+        assertTrue(deliveredBubbles.isEmpty());
     }
 
     private static void awaitCondition(BooleanSupplier condition, long timeoutMs) throws InterruptedException {

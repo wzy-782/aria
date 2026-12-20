@@ -1,5 +1,6 @@
 package com.aria.companion.game;
 
+import com.aria.companion.memory.SharedMemoryPrivacyFilter;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.ContainerIdentity;
 import com.aria.companion.protocol.EvidenceStatus;
@@ -12,6 +13,7 @@ import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import com.google.common.collect.Multimap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
@@ -40,7 +42,6 @@ import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.locale.Language;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -678,6 +679,8 @@ public final class SnapshotCapture {
         } catch (Throwable ignored) {
             companionMode = "";
         }
+        List<TurnGameContextCapture.CompanionEquipmentEntry> companionEquipment =
+                captureCompanionEquipment(server, level, player);
 
         return new TurnGameContextCapture(
                 mainHand,
@@ -704,27 +707,77 @@ public final class SnapshotCapture {
                         currentStructureNames,
                         timeOfDay,
                         weather)
-                .withWorldClockAndMode(gameTimeTicks, companionMode);
+                .withWorldClockAndMode(gameTimeTicks, companionMode)
+                .withCompanionEquipment(companionEquipment);
+    }
+
+    private static List<TurnGameContextCapture.CompanionEquipmentEntry> captureCompanionEquipment(
+            MinecraftServer server, ServerLevel level, ServerPlayer player) {
+        try {
+            if (server == null || server.overworld() == null || level == null || player == null) {
+                return List.of();
+            }
+            AriaWorldData worldData = AriaWorldData.get(server);
+            UUID ownerUuid = player.getUUID();
+            PlanningCompanionId activeCharacter = worldData.getActiveCharacter(ownerUuid);
+            AriaCompanionEntity liveCompanion = null;
+            Optional<UUID> companionUuid = worldData.getCompanionUuid(ownerUuid);
+            if (companionUuid.isPresent()) {
+                Entity entity = level.getEntity(companionUuid.get());
+                if (entity instanceof AriaCompanionEntity candidate
+                        && candidate.isAlive()
+                        && !candidate.isRemoved()
+                        && candidate.getOwnerUuid().map(ownerUuid::equals).orElse(false)
+                        && candidate.getActiveCharacter() == activeCharacter) {
+                    liveCompanion = candidate;
+                }
+            }
+            Map<EquipmentSlot, ItemStack> fallback = null;
+            if (liveCompanion == null) {
+                if (!worldData.hasCompanionEquipment(ownerUuid, activeCharacter)) {
+                    return List.of();
+                }
+                fallback = worldData.getCompanionEquipment(ownerUuid, activeCharacter);
+            }
+            List<TurnGameContextCapture.CompanionEquipmentEntry> entries =
+                    new ArrayList<>(AriaWorldData.COMPANION_EQUIPMENT_SLOTS.size());
+            for (EquipmentSlot slot : AriaWorldData.COMPANION_EQUIPMENT_SLOTS) {
+                ItemStack stack = liveCompanion != null ? liveCompanion.getItemBySlot(slot) : fallback.get(slot);
+                if (stack == null || stack.isEmpty()) {
+                    continue;
+                }
+                ResourceLocation itemKey = BuiltInRegistries.ITEM.getKey(stack.getItem());
+                String itemId = itemKey == null ? "" : itemKey.toString();
+                if (itemId.isEmpty() || "minecraft:air".equals(itemId)) {
+                    continue;
+                }
+                String rawName;
+                try {
+                    rawName = stack.getHoverName().getString();
+                } catch (Throwable ignored) {
+                    rawName = "";
+                }
+                String displayName = sanitizeCompanionEquipmentDisplayName(rawName, itemId);
+                int maxDamage = stack.isDamageableItem() ? Math.max(0, stack.getMaxDamage()) : 0;
+                int durabilityRemaining = maxDamage > 0 ? Math.max(0, maxDamage - stack.getDamageValue()) : 0;
+                entries.add(new TurnGameContextCapture.CompanionEquipmentEntry(
+                        slot.getName(), itemId, displayName, stack.getCount(), durabilityRemaining, maxDamage));
+            }
+            return entries.isEmpty() ? List.of() : List.copyOf(entries);
+        } catch (Throwable ignored) {
+            return List.of();
+        }
+    }
+
+    static String sanitizeCompanionEquipmentDisplayName(String rawName, String fallbackItemId) {
+        String scrubbed = SharedMemoryPrivacyFilter.redactAndScrubDisplayName(rawName);
+        String clean = sanitizeUntrustedInline(scrubbed, 120);
+        return clean.isEmpty() ? (fallbackItemId == null ? "" : fallbackItemId) : clean;
     }
 
     private static String resolveLocalizedBiomeDisplayName(String biomeId) {
         if (biomeId == null || biomeId.isBlank()) {
             return "";
-        }
-        int colon = biomeId.indexOf(':');
-        String ns = colon > 0 ? biomeId.substring(0, colon) : "minecraft";
-        String path = colon > 0 ? biomeId.substring(colon + 1) : biomeId;
-        String key = "biome." + ns + "." + path.replace('/', '.');
-        try {
-            Language lang = Language.getInstance();
-            if (lang != null && lang.has(key)) {
-                String localized = sanitizeUntrustedInline(lang.getOrDefault(key, ""), 96);
-                if (!localized.isEmpty()) {
-                    return localized;
-                }
-            }
-        } catch (Throwable ignored) {
-            // Fall through safely when Language is unavailable in isolated tests.
         }
         return sanitizeUntrustedInline(
                 ExplorationObservationRecorder.resolveLocalizedFallback("biome", biomeId), 96);

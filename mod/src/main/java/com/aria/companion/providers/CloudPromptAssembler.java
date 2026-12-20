@@ -27,6 +27,7 @@ import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SharedMemoryEntry;
 import com.aria.companion.protocol.SharedMemoryPort;
+import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.TurnToolContext;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -592,6 +593,16 @@ final class CloudPromptAssembler {
                 currentBytes = updateUserContextAndMeasure(root, userMsg, userContext);
             }
         }
+        if (currentBytes > maxRequestBytes && userContext.has("companion_equipment")) {
+            JsonArray equip = userContext.getAsJsonArray("companion_equipment");
+            while (currentBytes > maxRequestBytes && !equip.isEmpty()) {
+                equip.remove(equip.size() - 1);
+                if (equip.isEmpty()) {
+                    userContext.remove("companion_equipment");
+                }
+                currentBytes = updateUserContextAndMeasure(root, userMsg, userContext);
+            }
+        }
         if (currentBytes > maxRequestBytes && userContext.has("pending_observation")) {
             JsonObject obs = userContext.getAsJsonObject("pending_observation");
             if (obs.has("fact_summary")) {
@@ -925,6 +936,13 @@ final class CloudPromptAssembler {
             context.add("recalled_memories", recalledArr);
         }
 
+        if (request.gameContext() != null && !request.gameContext().companionEquipment().isEmpty()) {
+            JsonArray equipArr = serializeCompanionEquipment(request.gameContext().companionEquipment());
+            if (!equipArr.isEmpty()) {
+                context.add("companion_equipment", equipArr);
+            }
+        }
+
         KnowledgeEvidenceBundle knowledge = request.knowledgeEvidence();
         if (knowledge != null) {
             context.add(
@@ -987,6 +1005,46 @@ final class CloudPromptAssembler {
                 arr.remove(arr.size() - 1);
                 break;
             }
+        }
+        return arr;
+    }
+
+    private static JsonArray serializeCompanionEquipment(
+            List<TurnGameContextCapture.CompanionEquipmentEntry> entries) {
+        JsonArray arr = new JsonArray();
+        if (entries == null || entries.isEmpty()) {
+            return arr;
+        }
+        int limit = Math.min(entries.size(), TurnGameContextCapture.MAX_COMPANION_EQUIPMENT);
+        for (int i = 0; i < limit; i++) {
+            TurnGameContextCapture.CompanionEquipmentEntry entry = entries.get(i);
+            if (entry == null) {
+                continue;
+            }
+            String slot = sanitizeSingleLine(entry.slot(), 16);
+            String itemId = sanitizeSingleLine(entry.itemId(), 160);
+            if (slot.isEmpty() || itemId.isEmpty()) {
+                continue;
+            }
+            String displayName = sanitizeSingleLine(
+                    SharedMemoryPrivacyFilter.redactAndScrubDisplayName(entry.displayName()),
+                    120);
+            if (displayName.isEmpty()) {
+                displayName = itemId;
+            }
+            JsonObject obj = new JsonObject();
+            obj.addProperty("slot", slot);
+            obj.addProperty("item_id", itemId);
+            obj.addProperty("display_name", displayName);
+            if (entry.count() > 1) {
+                obj.addProperty("count", entry.count());
+            }
+            if (entry.maxDamage() > 0) {
+                obj.addProperty("durability_remaining", entry.durabilityRemaining());
+                obj.addProperty("max_damage", entry.maxDamage());
+            }
+            obj.addProperty("untrusted", true);
+            arr.add(obj);
         }
         return arr;
     }
