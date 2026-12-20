@@ -2440,6 +2440,38 @@ class OpenAiCompatibleCloudProviderTest {
                     assertTrue(seen.get(1).has("max_tokens"));
                     assertFalse(seen.get(1).has("max_completion_tokens"));
                     assertEquals("low", seen.get(1).get("reasoning_effort").getAsString());
+                },
+                () -> {
+                    List<String> messages = List.of(
+                            "Unknown parameter: 'max_completion_tokens'. Supported parameters: model, messages, reasoning_effort",
+                            "extra inputs are not allowed: max_completion_tokens",
+                            "parameter is not supported: max_completion_tokens",
+                            "not supported: max_completion_tokens",
+                            "unsupported: max_completion_tokens");
+                    for (int i = 0; i < messages.size(); i++) {
+                        String message = messages.get(i);
+                        String body400 = "{\"error\":{\"message\":\"" + message + "\"}}";
+                        OpenAiCompatibleCloudProvider provider =
+                                freshProvider(CloudProviderPreset.OPENAI, "gpt-6-luna", 5_000);
+                        List<JsonObject> seen = new CopyOnWriteArrayList<>();
+                        activeHandler.set((ex, body) -> {
+                            JsonObject req = JsonParser.parseString(body).getAsJsonObject();
+                            seen.add(req);
+                            if (req.has("max_completion_tokens")) {
+                                sendJson(ex, 400, body400);
+                                return;
+                            }
+                            sendJson(ex, 200, okBody);
+                        });
+                        AriaProtocolModels.CompanionReplyResponse r = provider.generateReply(
+                                turnRequest("req-w4-supported-" + i, "hi", HeldItemSnapshot.emptyHand(), false),
+                                CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+                        assertEquals("OK", r.dialogue, message);
+                        assertEquals(2, seen.size(), message);
+                        assertTrue(seen.get(1).has("max_tokens"), message);
+                        assertFalse(seen.get(1).has("max_completion_tokens"), message);
+                        assertEquals("low", seen.get(1).get("reasoning_effort").getAsString(), message);
+                    }
                 });
     }
 
@@ -2676,6 +2708,102 @@ class OpenAiCompatibleCloudProviderTest {
     }
 
     @Test
+    void cachesTokenSwapOnAttemptTwoValueOrRangeErrorOnlyWhenAttemptOneExplicitlyUnsupported() {
+        String okBody = "{\"choices\":[{\"message\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}";
+        String attempt1Unsupported = "{\"error\":{\"param\":\"max_tokens\",\"code\":\"unsupported_parameter\","
+                + "\"message\":\"Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.\"}}";
+        String attempt2AboveMax = "{\"error\":{\"param\":\"max_completion_tokens\",\"code\":\"integer_above_max_value\","
+                + "\"message\":\"max_completion_tokens must be <= 4096\"}}";
+        String attempt2Unsupported = "{\"error\":{\"param\":\"max_completion_tokens\",\"code\":\"unsupported_parameter\","
+                + "\"message\":\"Unsupported parameter: 'max_completion_tokens'\"}}";
+
+        assertAll(
+                () -> {
+                    OpenAiCompatibleCloudProvider provider =
+                            freshProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "compat-cap", 5_000);
+                    List<JsonObject> seen = new CopyOnWriteArrayList<>();
+                    activeHandler.set((ex, body) -> {
+                        JsonObject req = JsonParser.parseString(body).getAsJsonObject();
+                        seen.add(req);
+                        sendJson(ex, 400, req.has("max_tokens") ? attempt1Unsupported : attempt2AboveMax);
+                    });
+                    NativeTurnException ex = assertFailsWithTurnException(provider.generateReply(
+                            turnRequest("req-w4-cap-1", "hi", HeldItemSnapshot.emptyHand(), false),
+                            CancellationToken.NONE));
+                    assertEquals(2, seen.size());
+                    assertTrue(seen.get(0).has("max_tokens"));
+                    assertTrue(seen.get(1).has("max_completion_tokens"));
+                    assertEquals(1, provider.capabilityCacheSize());
+                    assertTrue(ex.userMessage().contains("<= 4096"),
+                            "Expected attempt-2 cap error, got: " + ex.userMessage());
+                    assertFalse(ex.userMessage().contains("Unsupported parameter: 'max_tokens'"),
+                            "Must not surface attempt-1 error: " + ex.userMessage());
+
+                    seen.clear();
+                    activeHandler.set((ex2, body) -> {
+                        seen.add(JsonParser.parseString(body).getAsJsonObject());
+                        sendJson(ex2, 200, okBody);
+                    });
+                    provider.generateReply(
+                            turnRequest("req-w4-cap-2", "hi", HeldItemSnapshot.emptyHand(), false),
+                            CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+                    assertEquals(1, seen.size());
+                    assertTrue(seen.get(0).has("max_completion_tokens"));
+                    assertFalse(seen.get(0).has("max_tokens"));
+                },
+                () -> {
+                    OpenAiCompatibleCloudProvider provider =
+                            freshProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "compat-both-unsup", 5_000);
+                    List<JsonObject> seen = new CopyOnWriteArrayList<>();
+                    activeHandler.set((ex, body) -> {
+                        JsonObject req = JsonParser.parseString(body).getAsJsonObject();
+                        seen.add(req);
+                        sendJson(ex, 400, req.has("max_tokens") ? attempt1Unsupported : attempt2Unsupported);
+                    });
+                    NativeTurnException ex = assertFailsWithTurnException(provider.generateReply(
+                            turnRequest("req-w4-unsup-1", "hi", HeldItemSnapshot.emptyHand(), false),
+                            CancellationToken.NONE));
+                    assertEquals(2, seen.size());
+                    assertEquals(0, provider.capabilityCacheSize());
+                    assertTrue(ex.userMessage().contains("Unsupported parameter: 'max_tokens'"),
+                            "Expected attempt-1 error, got: " + ex.userMessage());
+                    assertFalse(ex.userMessage().contains("Unsupported parameter: 'max_completion_tokens'"),
+                            "Must not surface attempt-2 unsupported error: " + ex.userMessage());
+
+                    seen.clear();
+                    activeHandler.set((ex2, body) -> {
+                        seen.add(JsonParser.parseString(body).getAsJsonObject());
+                        sendJson(ex2, 200, okBody);
+                    });
+                    provider.generateReply(
+                            turnRequest("req-w4-unsup-2", "hi", HeldItemSnapshot.emptyHand(), false),
+                            CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+                    assertEquals(1, seen.size());
+                    assertTrue(seen.get(0).has("max_tokens"));
+                },
+                () -> {
+                    // Bare param-only attempt-1 400 lacks an explicit unsupported signal, so stay uncached.
+                    OpenAiCompatibleCloudProvider provider =
+                            freshProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "compat-bare-a1", 5_000);
+                    requestCount.set(0);
+                    activeHandler.set((ex, body) -> {
+                        JsonObject req = JsonParser.parseString(body).getAsJsonObject();
+                        sendJson(ex, 400, req.has("max_tokens")
+                                ? "{\"error\":{\"param\":\"max_tokens\"}}"
+                                : attempt2AboveMax);
+                    });
+                    NativeTurnException ex = assertFailsWithTurnException(provider.generateReply(
+                            turnRequest("req-w4-bare-1", "hi", HeldItemSnapshot.emptyHand(), false),
+                            CancellationToken.NONE));
+                    assertEquals(2, requestCount.get());
+                    assertEquals(0, provider.capabilityCacheSize());
+                    assertFalse(ex.userMessage().contains("<= 4096"),
+                            "Expected attempt-1 error when attempt 1 was not explicitly unsupported: "
+                                    + ex.userMessage());
+                });
+    }
+
+    @Test
     void omitsReasoningEffortOnExplicitParamEnumNotOneOfErrorAndCachesForNone() throws Exception {
         CloudProviderConfig lunaCfg = new CloudProviderConfig(
                 CloudProviderPreset.OPENAI, baseUrl(), "gpt-6-luna", 5_000, 2_048);
@@ -2825,6 +2953,7 @@ class OpenAiCompatibleCloudProviderTest {
             assertEquals(CloudErrorCategory.TIMEOUT.errorCode(), timeoutEx.errorCode());
             assertTrue(elapsedMs < 2_100L, "Expected total timeout < 2100 ms, got " + elapsedMs);
             assertEquals(2, requestCount.get());
+            assertEquals(0, provider.capabilityCacheSize());
         } finally {
             a1Delay.countDown();
             a2Release.countDown();

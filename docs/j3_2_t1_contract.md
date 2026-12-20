@@ -1,6 +1,6 @@
 # Aria J3.2-T1 Contract — Native Recipe Compatibility Expansion & Knowledge Integration (`v1.5.2-java-j3.2-t1`)
 
-- **Status**: **FROZEN FOR J3.2-T1** (extends [docs/j3_contract.md](file:///home/wangziyi_google_com/aria/docs/j3_contract.md) `v1.5.1-java-j3.1` backward-compatibly).
+- **Status**: **FROZEN FOR J3.2-T1** (extends [docs/j3_contract.md](j3_contract.md) `v1.5.1-java-j3.1` backward-compatibly).
 - **Selected Architecture (Path A)**: Native MC 1.21.1 + NeoForge 21.1.268 `RecipeManager` + corrected `isSpecial()` filtering + registry-aware `Recipe.CODEC` bounded structured extraction + zero mandatory third-party mod dependencies.
 - **Applies To**: Branch `b-compatibility/j3.2-t1` (Coordinator + Workers `codec`, `machines-t1`, `integration`, `qa`).
 

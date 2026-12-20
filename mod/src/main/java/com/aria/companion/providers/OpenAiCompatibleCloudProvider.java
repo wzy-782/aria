@@ -100,7 +100,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
     private static final int MAX_ERROR_DETAIL_CHARS = 240;
     private static final Set<String> KNOWN_REASONING_EFFORTS = Set.of("none", "low", "medium");
     private static final Pattern ALLOWED_LIST_PATTERN =
-            Pattern.compile("\\ballowed(?:\\s+(?:parameters|params|fields|keys))?\\s*:");
+            Pattern.compile("\\b(?:allowed|supported)(?:\\s+(?:parameters|params|fields|keys))?\\s*:");
 
     private static final AtomicInteger POOL_COUNTER = new AtomicInteger(1);
 
@@ -574,8 +574,20 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 || code.contains("unsupported");
     }
 
+    private static boolean isValueOrRangeError(ParsedHttpError error) {
+        String code = error.code();
+        String msg = error.msg();
+        return code.equals("unsupported_value")
+                || code.contains("above_max")
+                || code.contains("below_min")
+                || code.contains("invalid_value")
+                || code.contains("out_of_range")
+                || msg.contains("unsupported value")
+                || msg.contains("invalid value");
+    }
+
     private static String stripTrailingAllowedList(String lowerMsg) {
-        if (lowerMsg.isEmpty() || !lowerMsg.contains("allowed")) {
+        if (lowerMsg.isEmpty() || (!lowerMsg.contains("allowed") && !lowerMsg.contains("supported"))) {
             return lowerMsg;
         }
         Matcher matcher = ALLOWED_LIST_PATTERN.matcher(lowerMsg);
@@ -612,13 +624,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             return null;
         }
 
-        boolean isValueOrRangeError = code.equals("unsupported_value")
-                || code.contains("above_max")
-                || code.contains("below_min")
-                || code.contains("invalid_value")
-                || code.contains("out_of_range")
-                || msg.contains("unsupported value")
-                || msg.contains("invalid value");
+        boolean isValueOrRangeError = isValueOrRangeError(error);
         boolean hasUnsupportedSignal = hasUnsupportedSignal(msg, code);
 
         String maxTokens = CloudPromptAssembler.PARAM_MAX_TOKENS;
@@ -772,7 +778,6 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 apiKey,
                 initialRequestBytes,
                 token,
-                true,
                 bodyText -> responseParser.parse(bodyText, 0));
         activeAttemptRef.set(firstAttempt);
         if (outerFuture.isCancelled() || token.isCancelled()) {
@@ -843,7 +848,6 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                         apiKey,
                         retryBytes,
                         token,
-                        true,
                         bodyText -> responseParser.parse(bodyText, 1));
                 activeAttemptRef.set(secondAttempt);
                 if (outerFuture.isCancelled() || token.isCancelled()) {
@@ -921,6 +925,18 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             String originalParam = initialOptions.useMaxCompletionTokens()
                     ? CloudPromptAssembler.PARAM_MAX_COMPLETION_TOKENS
                     : CloudPromptAssembler.PARAM_MAX_TOKENS;
+            if (retryErr400.param().equals(swappedParam) && isValueOrRangeError(retryErr400)) {
+                ParsedHttpError initialErr400 = parseHttpError(initialBadRequestBody);
+                boolean initialExplicitUnsupported = initialErr400.code().equals("unsupported_parameter")
+                        || (initialErr400.param().equals(originalParam)
+                                && hasUnsupportedSignal(initialErr400.msg(), initialErr400.code())
+                                && !isValueOrRangeError(initialErr400));
+                if (initialExplicitUnsupported) {
+                    recordCapabilityAdaptation(config, adaptation);
+                    failWithHttp400(outerFuture, retryBadBody, apiKey, safeEndpoint);
+                    return;
+                }
+            }
             String retryPrimaryMsg = stripTrailingAllowedList(retryErr400.msg());
             boolean retryHasUnsupported = hasUnsupportedSignal(retryPrimaryMsg, retryErr400.code());
             boolean rejectsSwappedTokenParam =
@@ -971,7 +987,6 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             String apiKey,
             byte[] requestBytes,
             CancellationToken token,
-            boolean allowBadRequestAdaptation,
             ResponseBodyParser<T> responseParser) {
         if (shutdown.get()) {
             return CompletableFuture.failedFuture(CloudErrorCategory.CANCELLED.toException(
@@ -1108,7 +1123,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 String bodyText = new String(bodyBytes, StandardCharsets.UTF_8);
                 int status = response.statusCode();
                 if (status < 200 || status >= 300) {
-                    if (status == 400 && allowBadRequestAdaptation) {
+                    if (status == 400) {
                         closeQuietly(activeStream.getAndSet(null));
                         ScheduledFuture<?> task = deadlineTaskRef.getAndSet(null);
                         if (task != null) {

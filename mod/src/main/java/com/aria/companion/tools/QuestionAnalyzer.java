@@ -31,6 +31,9 @@ final class QuestionAnalyzer {
     private static final Pattern EN_HAND_ANCHOR_PATTERN = Pattern.compile(
             "(?i)\\b(?:in\\s+my\\s+(?:main\\s+)?hand|holding|held)\\b");
 
+    // Word boundary avoids matching "this villager" as a village location query.
+    private static final Pattern EN_THIS_VILLAGE_PATTERN = Pattern.compile("\\bthis village\\b");
+
     private static final Pattern CLAUSE_SPLIT_PATTERN = Pattern.compile("[，,；;。!！?？]+");
 
     private static final Pattern WHITESPACE_SPLIT_PATTERN = Pattern.compile("\\s+");
@@ -174,10 +177,11 @@ final class QuestionAnalyzer {
         if (asksUsesToo) {
             return QuestionAnalysis.QueryKind.ITEM_USES;
         }
-        boolean locationWord = !hasHandAnchor && containsAny(
+        boolean locationWord = !hasHandAnchor && (containsAny(
                 lower,
                 "地方", "群系", "生物群系", "区域", "维度", "世界", "结构", "建筑", "村子", "村庄",
-                "place", "biome", "area", "region", "dimension", "world", "structure", "building");
+                "place", "biome", "area", "region", "dimension", "world", "structure", "building")
+                || isLocationPlaceQuestion(lower));
         if (!locationWord && containsAny(
                 lower,
                 "what is this", "这是什么", "这个是什么", "这是啥", "这个是啥", "手里是什么", "手里是啥", "手上是啥")) {
@@ -196,6 +200,7 @@ final class QuestionAnalyzer {
                 "what is this place", "what's this place", "what biome", "which biome",
                 "what structure", "what dimension", "what world",
                 "this place", "this area", "this region", "this biome",
+                "this structure", "this building", "this dimension",
                 "我们在哪", "我在哪", "现在在哪", "这是哪", "这里在哪",
                 "这是什么地方", "这是啥地方", "这个地方", "这地方", "那个地方", "那地方",
                 "我们在什么地方", "我在什么地方",
@@ -204,7 +209,8 @@ final class QuestionAnalyzer {
                 "这是什么结构", "这个结构", "什么结构", "在什么结构", "哪个结构",
                 "这是什么建筑", "这个建筑", "什么建筑",
                 "这是什么维度", "这个维度", "什么维度", "在哪个维度",
-                "这是什么村子", "这个村子", "这是什么村庄", "这个村庄");
+                "这是什么村子", "这个村子", "这是什么村庄", "这个村庄")
+                || EN_THIS_VILLAGE_PATTERN.matcher(lower).find();
     }
 
     private static String extractSubject(

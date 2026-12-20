@@ -78,11 +78,11 @@ All J1/J2/J3/J3.1/J3.2-T1 constructors and method signatures remain strictly pre
 
 ---
 
-## 4. Worker Ownership (Branch `a-planning/first-playable`, Worktree `/home/wangziyi_google_com/A-Planning/repo`)
+## 4. Worker Ownership (Branch `a-planning/first-playable`, Worktree `<worktree>`)
 
 | Role | Worker Name | Exclusive Write Scope | Forbidden Scope |
 |---|---|---|---|
-| **Lead** | `coordinator` | `STATUS.md`, `docs/j4_contract.md`, `protocol/*`, `AriaBridgeService.java`, `McRegistrationHooks.java`, `mod/src/gametest/*`, `reports/a-planning/{HANDOFF.md,REVIEW.md}` | B's `game/recipe/*` & knowledge index, D's `reports/d-planning/*`, E–H dirs, `/home/wangziyi_google_com/aria` |
+| **Lead** | `coordinator` | `STATUS.md`, `docs/j4_contract.md`, `protocol/*`, `AriaBridgeService.java`, `McRegistrationHooks.java`, `mod/src/gametest/*`, `reports/a-planning/{HANDOFF.md,REVIEW.md}` | B's `game/recipe/*` & knowledge index, D's `reports/d-planning/*`, E–H dirs, `<repo>` |
 | **PLAN** | `plan-a` | `mod/src/main/java/com/aria/companion/planning/**`, `mod/src/test/java/com/aria/companion/planning/**` | All other packages & docs |
 | **MEMORY** | `memory-a` | `mod/src/main/java/com/aria/companion/memory/**`, `mod/src/test/java/com/aria/companion/memory/**` | All other packages & docs |
 | **RUNTIME** | `runtime-a` | `mod/src/main/java/com/aria/companion/runtime/**`, `mod/src/main/java/com/aria/companion/providers/{OpenAiCompatibleCloudProvider,OfflineTestModelProvider}.java`, matching tests in `test/.../{runtime,providers}/` | `protocol/*`, `planning/*`, `memory/*`, `tools/*`, `inventory/*`, `game/*`, `STATUS.md` |

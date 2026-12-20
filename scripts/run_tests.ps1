@@ -19,10 +19,26 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 
-$PreviousApiKey = $env:ARIA_LLM_API_KEY
-Remove-Item Env:ARIA_LLM_API_KEY -ErrorAction SilentlyContinue
+$ClearedEnvVars = @(
+    "ARIA_W3_CONTINUITY_STRICT",
+    "ARIA_LIVE_EVAL",
+    "ARIA_LLM_API_KEY",
+    "ARIA_UPDATE_GOLDENS",
+    "ARIA_EXTERNAL_LIVE_SMOKE",
+    "OPENAI_API_KEY",
+    "DEEPSEEK_API_KEY"
+)
+$PreviousEnv = @{}
 
 try {
+    foreach ($Name in $ClearedEnvVars) {
+        $Existing = Get-Item -Path "Env:$Name" -ErrorAction SilentlyContinue
+        if ($null -ne $Existing) {
+            $PreviousEnv[$Name] = $Existing.Value
+            Remove-Item -Path "Env:$Name" -ErrorAction SilentlyContinue
+        }
+    }
+
     $GradleTasks = @("verifyJavaToolchain", "test")
     if ($Build) {
         $GradleTasks += "build"
@@ -63,7 +79,9 @@ try {
 
     Write-Host "`n[Aria] Requested pure-Java test tiers passed (0 paid cloud API calls executed)." -ForegroundColor Green
 } finally {
-    if ($null -ne $PreviousApiKey) {
-        $env:ARIA_LLM_API_KEY = $PreviousApiKey
+    foreach ($Name in $ClearedEnvVars) {
+        if ($PreviousEnv.ContainsKey($Name)) {
+            Set-Item -Path "Env:$Name" -Value $PreviousEnv[$Name]
+        }
     }
 }

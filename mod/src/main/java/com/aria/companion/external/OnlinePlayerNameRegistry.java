@@ -18,7 +18,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
  *
  * <p>Strictly common/dedicated-server safe: zero client-only imports and zero static-init I/O.
  */
-@EventBusSubscriber(modid = ProtocolConstants.MOD_ID, bus = EventBusSubscriber.Bus.GAME)
+@EventBusSubscriber(modid = ProtocolConstants.MOD_ID)
 public final class OnlinePlayerNameRegistry {
 
     private static final ConcurrentHashMap<String, String> ONLINE_PLAYERS = new ConcurrentHashMap<>();

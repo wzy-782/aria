@@ -299,7 +299,10 @@ class Wave3CSubjectAndLocationEvidenceTest {
                 .withLocationContext("樱花树林", List.of("村庄"), "正午", "晴朗");
 
         // 1. Place / biome queries resolve cleanly as location queries (never HELD_ITEM / ENTITY / SIGHT_ONLY block)
-        for (String locQuery : List.of("这个地方是什么", "what is this place", "这个生物群系是什么")) {
+        for (String locQuery : List.of(
+                "这个地方是什么", "what is this place", "这个生物群系是什么",
+                "what is this structure", "what is this building",
+                "what is this dimension", "what is this village")) {
             QuestionAnalysis qAnalysis = QuestionAnalyzer.analyze(locQuery, knowledge);
             assertEquals(QuestionAnalysis.QueryKind.GENERAL_MODPACK, qAnalysis.kind(),
                     () -> "Location query must not classify as HELD_ITEM: " + locQuery);
@@ -325,6 +328,36 @@ class Wave3CSubjectAndLocationEvidenceTest {
             assertTrue(bundle.contextNotices().stream().anyMatch(n -> n.startsWith("当前所在：")),
                     () -> "Expected current location notice for: " + locQuery + ", got " + bundle.contextNotices());
         }
+
+        // 1b. "this villager" must not be swallowed by "this village", and typed entity/block queries inside
+        // location-worded phrases still target the sighted object.
+        assertFalse(QuestionAnalyzer.isLocationPlaceQuestion("what is this villager"));
+        assertEquals(TargetingIntent.IDENTIFY_OBJECT,
+                ObjectTargetingResolver.analyze("what is this villager", knowledge).intent());
+
+        TargetingAnalysis placeCreature = ObjectTargetingResolver.analyze("这个地方的这只生物是什么", knowledge);
+        assertEquals(TargetingIntent.IDENTIFY_OBJECT, placeCreature.intent());
+        assertEquals(TargetingScope.SIGHT_ONLY, placeCreature.scope());
+        assertEquals(PerceivedObjectKind.ENTITY, placeCreature.expectedKind());
+        PerceivedObjectSnapshot sheepSnap = entitySnapshot("minecraft:sheep", "羊");
+        TargetingResolution placeCreatureRes = ObjectTargetingResolver.resolve(
+                "这个地方的这只生物是什么",
+                bareContext("entity", "minecraft:sheep", List.of(), heldSwordSnap, sheepSnap),
+                knowledge);
+        assertEquals(ResolutionStatus.RESOLVED_SIGHT_TARGET, placeCreatureRes.status());
+        assertEquals("minecraft:sheep", placeCreatureRes.primaryTarget().registryId());
+
+        TargetingAnalysis structureBlock = ObjectTargetingResolver.analyze("这个结构方块是什么", knowledge);
+        assertEquals(TargetingIntent.IDENTIFY_OBJECT, structureBlock.intent());
+        assertEquals(TargetingScope.SIGHT_ONLY, structureBlock.scope());
+        assertEquals(PerceivedObjectKind.BLOCK, structureBlock.expectedKind());
+        PerceivedObjectSnapshot structureBlockSnap = blockSnapshot("minecraft:structure_block", "结构方块");
+        TargetingResolution structureBlockRes = ObjectTargetingResolver.resolve(
+                "这个结构方块是什么",
+                bareContext("block", "minecraft:structure_block", List.of(), heldSwordSnap, structureBlockSnap),
+                knowledge);
+        assertEquals(ResolutionStatus.RESOLVED_SIGHT_TARGET, structureBlockRes.status());
+        assertEquals("minecraft:structure_block", structureBlockRes.primaryTarget().registryId());
 
         // 2. Compound Chinese nouns ("物品展示框", "工具台") stay intact even with "这个..." prefix
         List<String[]> compoundCases = List.of(
@@ -370,6 +403,10 @@ class Wave3CSubjectAndLocationEvidenceTest {
         assertTrue(stayBundle.recipes().isEmpty());
 
         // 5. "How do I craft a mythical sword?" preserves "mythical sword" without falling back to registered swords
+        var swordHit = knowledge.inspectItem("sword", 1);
+        assertFalse(swordHit.items().isEmpty());
+        assertTrue(KnowledgeTextNormalizer.scoreItemMatch("sword", swordHit.items().get(0)) >= 700,
+                "Expected registered English sword to score >= 700 for sub-phrase 'sword'");
         QuestionAnalysis mythicalAnalysis = QuestionAnalyzer.analyze("How do I craft a mythical sword?", knowledge);
         assertEquals(QuestionAnalysis.QueryKind.CRAFTING_RECIPE, mythicalAnalysis.kind());
         assertEquals("mythical sword", mythicalAnalysis.explicitSubjectQuery());
@@ -393,6 +430,7 @@ class Wave3CSubjectAndLocationEvidenceTest {
     private LocalModpackKnowledgeService buildKnowledge() {
         List<ItemIdentity> items = List.of(
                 new ItemIdentity("minecraft:iron_sword", "minecraft", "iron_sword", "铁剑", "", List.of(), true),
+                new ItemIdentity("minecraft:diamond_sword", "minecraft", "diamond_sword", "Diamond Sword", "", List.of(), true),
                 new ItemIdentity("minecraft:diamond_pickaxe", "minecraft", "diamond_pickaxe", "钻石镐", "", List.of(), true),
                 new ItemIdentity("arcane:starweave_robe", "arcane", "starweave_robe", "星织法袍", "", List.of(), true),
                 new ItemIdentity("minecraft:iron_ingot", "minecraft", "iron_ingot", "铁锭", "", List.of(), true),
