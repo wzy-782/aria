@@ -158,7 +158,7 @@ public final class PlanningOutputVerifier {
             }
         }
 
-        boolean rejectedStructuredAction = CloudReplyParser.hasRejectedStructuredAction(response)
+        boolean rejectedStructuredAction = response.rejectedStructuredAction
                 || hasRejectedActionNote(extraGuardNotes)
                 || (hasSeparateCandidate && hasRejectedActionNote(candidateBundle.guardNotes()));
         if (rejectedStructuredAction && response.action != null) {

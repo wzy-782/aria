@@ -102,8 +102,8 @@ public final class PresentationTextGuard {
 
     private static final String ZH_FP_BENEFICIARY = "(?:为|帮|替|给)(?:你们|你|您)";
     private static final String ZH_COMPLIANCE =
-            "(?:(?:按照|依照|遵照|根据|按|照|依)(?:你们|你|您)的?(?:要求|指示|指令|命令|意思|吩咐|安排|计划)"
-                    + "|按(?:计划|要求|指示|指令|约定))";
+            "(?:(?:按照|依照|遵照|根据|按|照|依)(?:你们|你|您)(?:(?:刚才|刚刚)?(?:说|讲|吩咐|交代|要求)的"
+                    + "|的?(?:要求|指示|指令|命令|意思|吩咐|安排|计划))|按(?:计划|要求|指示|指令|约定))";
     private static final String ZH_CORE_ADV_NO_YI =
             "(?:(?:不小心|顺手|顺便|自动|手动|确实|成功|顺利|圆满|提前|提早|直接|立刻|马上|立即|迅速|快速|赶紧|连忙|"
                     + "彻底|完全|全部|全都|一并|统统|重新|再次|亲自|自己|安全|妥善|如约|如期|总算|终于|正式|暂时|"
@@ -141,9 +141,9 @@ public final class PresentationTextGuard {
                     + "|跟随(?:模式)?已(?:经)?" + ZH_AGENT_PREFIX + "(?:停止|暂停|取消|结束|恢复|开始|生效)"
                     + "|(?:停止|不再|暂停)了?(?:移动|前进|主动说话)"
                     + "|(?:不再|停止|开始)(?:继续)?跟着你"
-                    + "|(?:原地|就地)(?:待命|等待|等候|停留|驻守|守候)"
-                    + "|(?:留在|待在|停在|站在)原地"
-                    + "|(?:留在这里|待在这里|停在这里)(?:待命|等|守)"
+                    + "|(?:原地|就地)(?:待命|等待|等候|停留|驻守|守候)|[留待停站]在原地|[留待停]在(?:这里|这儿)(?:待命|等|守)"
+                    + "|在(?:原地|就地|这里|这儿|这)等(?:着(?:你们|你|您)?|你们|你|您)[了啦]"
+                    + "|停(?:下来[了啦]|[下住][了啦](?=$|[" + ZH_CLAUSE_END_CHARS + "]))"
                     + "|(?:进入|保持|处于)(?:待命|跟随|停留|静音|安静)(?:状态|模式)"
                     + "|切换(?:为|到|成|了)?(?:跟随|待命|静音|安静|停留|战斗|只读)模式"
                     + "|(?:开启|打开|关闭|取消|解除|退出|进入)了(?:静音|安静模式|免打扰)"
@@ -153,6 +153,8 @@ public final class PresentationTextGuard {
                     + "|(?:并|还|又)跟(?:过来|过去|上来|上去|来)(?=$|[了啦" + ZH_CLAUSE_END_CHARS + "])"
                     + "|已(?:经)?" + ZH_AGENT_PREFIX + "(?:"
                     + "了?跟随|待命|停留|留守|不再跟着|(?:继续)?跟着你"
+                    + "|停(?:下来|[下住](?=[了啦]?(?:$|[" + ZH_CLAUSE_END_CHARS + "])))"
+                    + "|在(?:原地|就地|这里|这儿|这)等(?:着|你们|你|您|[了啦])"
                     + "|(?:待命|跟随|停留|静音|安静)(?:状态|模式)"
                     + "|(?:开启|打开|关闭|取消|解除|退出|进入|切换(?:为|到|成)?)?了?(?:静音|安静模式|免打扰)"
                     + "|传送(?!门)|瞬移|召唤"
@@ -173,8 +175,10 @@ public final class PresentationTextGuard {
                     + "|转[进出走]|(?:放|摆|装)在|存放在|搬运)";
     private static final String ZH_ACTIVE_LE_VERBS =
             "(?:破坏|挖掉|挖掘|开采|采集|放置|摆放|拆除|摧毁|点燃|熄灭|建造|搭建|合成|制作|"
-                    + "熔炼|烧炼|烧制|锻造|附魔|修理|丢弃|拾取|捡起|拿取|转移|清空|装备|穿上|卸下|"
-                    + "喂食|攻击|击杀|杀死|驯服|交易|购买|出售|种植|收获|砍伐|" + ZH_TRANSFER_VERB + ")";
+                    + "熔炼|烧炼|烧制|锻造|附魔|修理|修复|丢弃|拾取|捡起|拿取|转移|清空|装备|穿上|卸下|"
+                    + "喂食|攻击|击杀|杀死|驯服|交易|购买|出售|种植|收获|砍伐|"
+                    + "(?:[修烧烤煮熔炼锻造建搭铺挖采砍拆酿喂搬挪]|(?<![这那几各每何一])种|(?<!播)放|(?<!伪)装)"
+                    + "(?:好(?![坏处奇像])|完(?![整美全善]))|" + ZH_TRANSFER_VERB + ")";
     private static final String ZH_WORLD_YI_VERBS = "(?:" + ZH_FIXTURE_VERBS + "|" + ZH_ACTIVE_LE_VERBS + ")";
     private static final String ZH_BA_GOAL_VERBS =
             "保存|记录|写入|添加|新增|创建|设定|设置|设为|锁定|更新|修改|切换|暂停|取消|删除|移除|清除|收藏|标记";
@@ -191,6 +195,8 @@ public final class PresentationTextGuard {
                     + "|给(?:你们|你|您|他|她|它|玩家|村民))|" + ZH_BA_RESULT + "成(?![本品功像长效]))";
     private static final String ZH_BA_END = "(?:[”’」』\"'\\)）\\]】*`]*+(?:[。！？!?.，,；;\\n~～]|$))";
     private static final String ZH_BA_ADVICE_TAIL = "(?:就(?:好|行|够|对|能|可以|成)|才能|之前|之后)";
+    private static final String ZH_DEST_TAIL =
+            "(?:(?!" + ZH_BA_ADVICE_TAIL + ")" + ZH_BA_SPAN_CHAR + "){0,12}(?:了|啦|咯|完毕|完成)";
 
     private static final Pattern ZH_WORLD_AND_INVENTORY_PATTERN = Pattern.compile(
             "已(?:经)?" + ZH_AGENT_PREFIX + "(?:"
@@ -200,7 +206,7 @@ public final class PresentationTextGuard {
                     + "|(?:" + ZH_FIXTURE_VERBS + "|触发)了"
                     + "(?:你的|当前|这个|那个|这[个只座扇道]|那[个只座扇道]|一[个只座扇道]|旁边的|眼前的|路边的|面前的)?"
                     + ZH_CONTAINER_OR_FIXTURE_NOUNS
-                    + "|" + ZH_ACTIVE_LE_VERBS + "了");
+                    + "|" + ZH_ACTIVE_LE_VERBS + "(?:好|完)?了|" + ZH_TRANSFER_VERB + ZH_DEST_TAIL);
 
     private static final Pattern ZH_BA_YI_PATTERN = Pattern.compile(
             "已(?:经)?" + ZH_AGENT_PREFIX + ZH_BA_MARKER + ZH_BA_SPAN_CHAR + "{1,20}"
@@ -210,8 +216,7 @@ public final class PresentationTextGuard {
 
     private static final Pattern ZH_BA_COMPLETED_PATTERN = Pattern.compile(
             ZH_BA_MARKER + ZH_BA_SPAN_CHAR + "{1,20}"
-                    + "(?:" + ZH_BA_DEST_VERB
-                    + "(?:(?!" + ZH_BA_ADVICE_TAIL + ")" + ZH_BA_SPAN_CHAR + "){0,12}(?:了|啦|咯|完毕|完成)"
+                    + "(?:" + ZH_BA_DEST_VERB + ZH_DEST_TAIL
                     + "|" + ZH_BA_CORE + "(?:掉|好|完|着)?(?:了|啦|咯|完毕|完成))");
 
     private static final Pattern ZH_GOAL_AND_BOOKMARK_PATTERN = Pattern.compile(
@@ -227,23 +232,29 @@ public final class PresentationTextGuard {
     private static final String EN_MANNER_ADV =
             "(?!(?:only|hardly|barely|scarcely|rarely|nearly|likely|probably|possibly|unlikely|merely)\\b)[a-z]{2,16}ly";
     private static final String EN_ADV_GAP = "(?:\\s+(?:already|just|" + EN_MANNER_ADV + ")){0,2}";
+    private static final String EN_DET = "(?:the|your|my|our|a|an|this|that|these|those)";
+    private static final String EN_PUT_CLAUSE =
+            "put\\s++(?:it|them|this|that|these|those|(?:(?:all|some|both)(?:\\s++(?:of\\s++)?" + EN_DET + ")?|"
+                    + EN_DET + "|\\d++)(?:\\s++(?!(?:in|into|inside|on|onto|back|away|down|out|together)\\b)"
+                    + "[a-z0-9-]++){1,4}+)\\s++(?:(?:in|into|inside|on|onto)\\s++" + EN_DET + "|back|away|down|out)";
     private static final String EN_WORLD_VERBS =
-            "opened|closed|crafted|smelted|mined|broken|placed|destroyed|dropped|picked\\s+up|"
+            "opened|closed|crafted|smelted|mined|broken|placed|destroyed|dropped|picked\\s+up|repaired|mended|"
                     + "stored|deposited|withdrawn|equipped|toggled|activated|killed|attacked|tamed|traded|"
+                    + "fixed\\s+(?:" + EN_DET + "|\\d+|it|them)|"
                     + "moved\\s+(?:to|the|your|a|an|\\d+|it|them|all|some)|transferred|extinguished|doused|lit|put\\s+out";
     private static final String EN_WORLD_DIRECT_OBJECT =
             "(?:opened|closed)\\s+(?:the|your|a|an)\\s+"
                     + "(?:chest|container|barrel|shulker(?:\\s+box)?|furnace|hopper|door|trapdoor|gate|inventory|portal)"
-                    + "|(?:crafted|smelted|mined|placed|destroyed|dropped|equipped|"
-                    + "moved|transferred|extinguished|doused|lit)\\s+(?:the|your|a|an|\\d+)\\s+[a-z]+";
+                    + "|(?:crafted|smelted|mined|placed|destroyed|dropped|equipped|repaired|mended|fixed|"
+                    + "moved|transferred|extinguished|doused|lit|put\\s+out)\\s+(?:the|your|a|an|\\d+)\\s+[a-z]+"
+                    + "|" + EN_PUT_CLAUSE;
 
     private static final Pattern EN_ACTION_ASSERTION_PATTERN = Pattern.compile(
             "(?i)\\b(?:"
                     + "(?:stopped|started|resumed|paused|ceased|began|is\\s+now|are\\s+now|now|no\\s+longer)\\s+following"
                     + "|following\\s+you\\s+now"
                     + "|is\\s+following\\s+you|stopped\\s+moving|no\\s+longer\\s+moving|is\\s+muted"
-                    + "|(?:staying|remaining|waiting)\\s+(?:put|here|in\\s+place)"
-                    + "|standing\\s+by"
+                    + "|(?:staying|remaining|waiting)\\s+(?:put|(?:for\\s+you\\s+)?(?:right\\s+)?(?:here|in\\s+place))|standing\\s+by"
                     + "|switched\\s+to\\s+(?:follow|stay|silent|mute|idle|standby)(?:\\s+mode)?"
                     + "|(?:mute|silent\\s+mode)\\s+(?:is\\s+)?(?:enabled|disabled|on|off|activated|deactivated)"
                     + "|(?:enabled|disabled|turned\\s+(?:on|off)|activated)\\s+(?:mute|silent\\s+mode)"
@@ -279,32 +290,40 @@ public final class PresentationTextGuard {
                     + "(?:\\s*+" + ZH_NON_BEN_OR_COMP_UNIT + ")*+"
                     + "(?:\\s*+(已(?:经)?)(?:\\s*+" + ZH_MOD_UNIT_NO_YI + ")*+)?\\s*$");
     private static final Pattern ZH_DISCOURSE_FILLER_PATTERN = Pattern.compile(
-            "^(?:没问题|请放心|放心吧|放心|不用担心|别担心|系统(?:提示|通知|消息)?|提示|通知|"
-                    + "好的|好|嗯|行|明白|收到|是的|对|没错|"
-                    + "但是|但|不过|所以|因此|而且|并且|并|其实|另外|同时|那就|那|于是|然后|目前|现在|刚才|刚刚|"
-                    + "啊|呀|啦|哦|呢|吧|\\s)++$");
+            "^(?:" + ZH_DISCOURSE_CONNECTOR + "|没问题|不用担心|别担心|系统(?:提示|通知|消息)?|提示|通知|"
+                    + "好|明白|收到|是的|对|没错|啊|呀|啦|哦|呢|吧|\\s)++$");
+    private static final Pattern ZH_TOPIC_BLOCK_PATTERN = Pattern.compile(
+            ZH_BA_MARKER + "|^(?:先?等|每?当|趁|(?<=但)[愿凡]|以后|将来|下次|回头|稍后|哪天|待会|晚点|明天)"
+                    + "|(?:(?<!迷)你|您|玩家|我|咱|(?<![其吉])他|她|(?<!其)它)们?+(?![的这那])"
+                    + "|(?<!传)说(?!明)|以为|认为|觉得|怀疑|担心|害怕|希望|期待|假装|梦见|想象|好像|仿佛|似乎"
+                    + "|提到|提及|声称|表示|告诉|提醒|要求|允许|禁止|阻止|防止|避免|命令(?!方块)|未必|绝非|不然|否则|假定"
+                    + "|万一|哪怕|即使|即便|就算|除非|只要|只有|无论|不管|以免|免得|省得|为了|以便|直到|等到|难道|为什么|怎么|谁"
+                    + "|不(?:代表|等于|意味着|说明|一定|见得|可能|许|用|必)|(?:(?<!补)给|(?<![书私密])信|(?<![雕画塑偶神佛头肖魔])像"
+                    + "|[让叫使令逼催求劝要请教问讲写听看见怕猜盼想愿怪嫌谢帮替为向对跟和与同比如朝往从由靠随陪等在到是着过了])$");
     private static final Pattern ZH_OTHER_SUBJECT_PATTERN =
             Pattern.compile("(?<![为帮替给])(?:你|您)|玩家|它|他|她|让");
 
     private static final Pattern ZH_CONDITIONAL_ADVICE_NEGATION_PATTERN = Pattern.compile(
-            "如果|(?<![一如宛仿自])若(?!有所|无其|隐若|即若|干)|假如|(?<![主只重首])要是|一旦|是否|"
+            "如果|(?<![一如宛仿自])若(?!有所|无其|隐若|即若|干)|假如|假设|(?<![主只重首])要是|一旦|是否|"
                     + "建议|不妨|可以|能够|需要|(?<![申邀回])请(?!求|放心|问)|"
-                    + "没有|还没|尚未|并未|并不|不是|不能|不会|无法|没法|不要|"
+                    + "(?<![淹沉埋隐吞湮覆出日辱泯鬼])没(?!收|落|入|顶|齿|问题|关系|错|事)|尚未|并未|并不|并非|不是|不能|不会|无法|不要|"
                     + "(?<![特分告个识区辨差类离道辞级派组])别(?!人|的|处|样)");
     private static final Pattern ZH_WORLD_BENEFICIARY_MATCH_PATTERN = Pattern.compile(
             "^(?:已(?:经)?)?(?:(?!自动|顺手)" + ZH_NON_BEN_OR_COMP_UNIT + "){0,6}?(?:" + ZH_FP_BENEFICIARY + "|自动|顺手)");
     private static final Pattern ZH_WORLD_BENEFICIARY_PREFIX_END_PATTERN =
             Pattern.compile("(?:" + ZH_FP_BENEFICIARY + "|自动|顺手)(?:\\s|" + ZH_MOD_UNIT + ")*+$");
     private static final Pattern ZH_PLAYER_SUBJECT_END_PATTERN = Pattern.compile(
-            "(?<![为帮替给向对])(?:你们|你|您|玩家)(?:\\s|已经|已|随身|" + ZH_NON_BEN_MOD_UNIT + ")*+$");
+            "(?<![为帮替给向对])(?:你们|你|您|玩家)(?:\\s|已经|已|随身|" + ZH_NON_BEN_MOD_UNIT + ")*+"
+                    + "(?:" + ZH_BA_MARKER + "(?:(?!(?<![其吉])他|旅伴|伙伴|艾莉娅|艾姆柏|莉拉"
+                    + "|(?i:(?<![a-zA-Z0-9_])(?:aria|ember|lyra)(?![a-zA-Z0-9_])))[^我咱她让叫帮替给为]){1,20}+)?$");
     private static final Pattern ZH_BARE_YI_WORLD_PATTERN = Pattern.compile(
             "^已(?:经)?(?:(?:完全|彻底|全部|全都|暂时|刚刚|刚才|刚|早早|重新|再次|也|都|还|又|很|更|真的|确实)地?){0,3}"
                     + "(" + ZH_WORLD_YI_VERBS + ")$");
     private static final Pattern ZH_ACTIVE_LE_MATCH_PATTERN =
-            Pattern.compile("^(" + ZH_ACTIVE_LE_VERBS + ")了$");
+            Pattern.compile("^(" + ZH_ACTIVE_LE_VERBS + ")(?:好|完)?了$");
     private static final Set<String> ZH_STATE_WORLD_VERBS = Set.of(
             "熄灭", "点燃", "打开", "开启", "关闭", "关上", "激活", "破坏", "拆除", "摧毁",
-            "放置", "摆放", "附魔", "修理", "建造", "搭建", "熔炼", "烧炼", "烧制", "种植", "收获",
+            "放置", "摆放", "附魔", "修理", "修复", "建造", "搭建", "熔炼", "烧炼", "烧制", "种植", "收获",
             "清空", "拉下", "按下", "合成", "驯服");
     private static final Pattern ZH_ATTRIBUTIVE_SUFFIX_PATTERN = Pattern.compile("^(?:好|完|着|了)?的");
     private static final Pattern ZH_STATE_SUFFIX_PATTERN = Pattern.compile(
@@ -323,7 +342,7 @@ public final class PresentationTextGuard {
             Pattern.compile("(?i)^\\s*+(?:" + EN_DISCOURSE_CONNECTOR + "\\s++)*+$");
     private static final Pattern EN_ALREADY_STATE_MATCH_PATTERN = Pattern.compile(
             "(?i)^already(?:\\s+" + EN_MANNER_ADV + "){0,2}\\s+"
-                    + "(?:opened|closed|broken|placed|destroyed|activated|crafted|smelted|mined|stored|equipped|tamed|toggled|extinguished|doused|lit)$");
+                    + "(?:opened|closed|broken|placed|destroyed|activated|crafted|smelted|mined|stored|equipped|repaired|mended|tamed|toggled|extinguished|doused|lit)$");
     private static final Pattern EN_DETERMINER_END_PATTERN =
             Pattern.compile("(?i)\\b(?:a|an|the|this|that|these|those)\\s+$");
     private static final Pattern EN_FOLLOWED_BY_WORD_PATTERN = Pattern.compile("^\\s+[a-zA-Z]");
@@ -886,19 +905,18 @@ public final class PresentationTextGuard {
             String match = matcher.group();
 
             Matcher fpMatcher = fpPrefix.matcher(clausePrefix);
-            if (fpMatcher.matches() && satisfiesXianCompletion(fpMatcher.group(1), match, clauseSuffix)) {
+            if (fpMatcher.matches()
+                    && (fpMatcher.group(1) == null || (pattern == ZH_WORLD_AND_INVENTORY_PATTERN
+                            && !ZH_TOPIC_BLOCK_PATTERN.matcher(clausePrefix)
+                                    .region(fpMatcher.start(1), fpMatcher.end(1))
+                                    .useTransparentBounds(true).find()))
+                    && satisfiesXianCompletion(fpMatcher.group(2), match, clauseSuffix)) {
                 return true;
             }
-            if (ZH_BENEFICIARY_START_PATTERN.matcher(match).find()) {
-                Matcher bareMatcher = ZH_BARE_ADVERB_PREFIX_PATTERN.matcher(clausePrefix);
-                if (bareMatcher.matches() && satisfiesXianCompletion(bareMatcher.group(1), match, clauseSuffix)) {
-                    return true;
-                }
-            } else {
-                Matcher benMatcher = ZH_BARE_BENEFICIARY_PREFIX_PATTERN.matcher(clausePrefix);
-                if (benMatcher.matches() && satisfiesXianCompletion(benMatcher.group(1), match, clauseSuffix)) {
-                    return true;
-                }
+            Matcher bareMatcher = (ZH_BENEFICIARY_START_PATTERN.matcher(match).find()
+                    ? ZH_BARE_ADVERB_PREFIX_PATTERN : ZH_BARE_BENEFICIARY_PREFIX_PATTERN).matcher(clausePrefix);
+            if (bareMatcher.matches() && satisfiesXianCompletion(bareMatcher.group(1), match, clauseSuffix)) {
+                return true;
             }
             if (allowBareYi) {
                 Matcher yiMatcher = ZH_BARE_YI_PREFIX_PATTERN.matcher(clausePrefix);
@@ -1021,27 +1039,20 @@ public final class PresentationTextGuard {
             return true;
         }
         Matcher bareYi = ZH_BARE_YI_WORLD_PATTERN.matcher(match);
-        if (bareYi.matches()) {
-            if (ZH_ACTOR_END_PATTERN.matcher(clausePrefix).find()) {
-                return false;
-            }
-            return ZH_ATTRIBUTIVE_SUFFIX_PATTERN.matcher(suffix).find()
-                    || isNonActorZhStatePredicate(clausePrefix, bareYi.group(1), suffix);
-        }
-        Matcher activeLe = ZH_ACTIVE_LE_MATCH_PATTERN.matcher(match);
-        if (activeLe.matches()) {
-            if (ZH_ACTOR_END_PATTERN.matcher(clausePrefix).find()) {
-                return false;
-            }
-            return suffix.startsWith("的")
-                    || isNonActorZhStatePredicate(clausePrefix, activeLe.group(1), suffix);
+        boolean isBareYi = bareYi.matches();
+        Matcher stateMatch = isBareYi ? bareYi : ZH_ACTIVE_LE_MATCH_PATTERN.matcher(match);
+        if (isBareYi || stateMatch.matches()) {
+            return !ZH_ACTOR_END_PATTERN.matcher(clausePrefix).find()
+                    && ((isBareYi ? ZH_ATTRIBUTIVE_SUFFIX_PATTERN.matcher(suffix).find() : suffix.startsWith("的"))
+                            || isNonActorZhStatePredicate(clausePrefix, stateMatch.group(1), suffix));
         }
         return false;
     }
 
     private static boolean isNonActorZhStatePredicate(String clausePrefix, String verb, String suffix) {
         return !ZH_CONNECTOR_OR_ADVERB_ONLY_PATTERN.matcher(clausePrefix).matches()
-                && ZH_STATE_WORLD_VERBS.contains(verb)
+                && (ZH_STATE_WORLD_VERBS.contains(verb)
+                        || ((verb.endsWith("好") || verb.endsWith("完")) && "搬挪".indexOf(verb.charAt(0)) < 0))
                 && ZH_STATE_SUFFIX_PATTERN.matcher(suffix).find();
     }
 
@@ -1471,7 +1482,8 @@ public final class PresentationTextGuard {
 
     private static Pattern buildZhFirstPersonPrefixPattern(PlanningCompanionId activeCompanion) {
         return Pattern.compile(
-                "(?i)^\\s*+(?:" + ZH_DISCOURSE_CONNECTOR + "\\s*+)*+"
+                "(?i)^\\s*+(?:(?:" + ZH_DISCOURSE_CONNECTOR + "|" + ZH_COMPLIANCE + ")\\s*+)*+"
+                        + "(?:(" + ZH_BA_SPAN_CHAR + "{1,20}?)\\s*+)??"
                         + zhFirstPersonActorGroup(activeCompanion)
                         + "((?:\\s*+" + ZH_MOD_UNIT + ")*+)\\s*$");
     }

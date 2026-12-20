@@ -37,7 +37,6 @@ import com.google.gson.JsonPrimitive;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -46,7 +45,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -78,20 +76,11 @@ public final class CloudReplyParser {
     private static final Map<PlanningCompanionId, Pattern> ACTIVE_COMPANION_PREFIX_PATTERNS =
             buildActiveCompanionPrefixPatterns();
 
-    // shortcut: identity-keyed weak set preserves golden case1 and avoids editing AriaProtocolModels;
-    // move to a transient boolean field on CompanionReplyResponse when protocol scope opens.
-    private static final Set<AriaProtocolModels.CompanionReplyResponse> REJECTED_ACTION_REPLIES =
-            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-
     private CloudReplyParser() {}
 
     public static boolean isRejectedActionNote(String note) {
         return note != null
                 && (note.startsWith(NOTE_ACTION_IGNORED_PREFIX) || NOTE_COMMAND_IGNORED.equals(note));
-    }
-
-    public static boolean hasRejectedStructuredAction(AriaProtocolModels.CompanionReplyResponse response) {
-        return response != null && REJECTED_ACTION_REPLIES.contains(response);
     }
 
     static ParsedCompletion parseCompletionResponse(String bodyText, String fallbackModelId, String apiKey) {
@@ -1085,7 +1074,7 @@ public final class CloudReplyParser {
 
         for (String note : parsed.parseGuardNotes) {
             if (isRejectedActionNote(note)) {
-                REJECTED_ACTION_REPLIES.add(response);
+                response.rejectedStructuredAction = true;
                 break;
             }
         }

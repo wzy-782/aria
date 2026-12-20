@@ -345,6 +345,8 @@ public final class AriaProtocolModels {
         public transient String addressedObservationId;
         public AllowedAction action = new AllowedAction();
         public transient boolean actionAppliedVerified;
+        /** True when the parser ignored a disallowed structured action or command (never read from wire JSON). */
+        public transient boolean rejectedStructuredAction;
         @SerializedName("proposed_goal_changes")
         public List<GoalChangeProposal> proposedGoalChanges = new ArrayList<>();
         public List<EvidenceRef> evidence = new ArrayList<>();

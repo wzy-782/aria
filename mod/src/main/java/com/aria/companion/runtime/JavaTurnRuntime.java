@@ -37,7 +37,6 @@ import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RouteAdmissionValidatorPort;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnToolContext;
-import com.aria.companion.providers.CloudReplyParser;
 import com.aria.companion.providers.OfflineTestModelProvider;
 import com.aria.companion.providers.SecretRedactor;
 import com.aria.companion.runtime.ConversationHistoryStore.SessionCompanionKey;
@@ -2320,7 +2319,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         if (reply == null) {
             return false;
         }
-        if (CloudReplyParser.hasRejectedStructuredAction(reply)) {
+        if (reply.rejectedStructuredAction) {
             return true;
         }
         if (reply.action == null) {

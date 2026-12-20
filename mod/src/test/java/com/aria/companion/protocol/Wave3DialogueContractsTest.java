@@ -1112,6 +1112,145 @@ class Wave3DialogueContractsTest {
         assertAll(checks);
     }
 
+    @Test
+    void presentationTextGuardTopicFrontedResultativeStayAndPutClaims() {
+        List<String> rejectedBoth = List.of(
+                "铜锭我已经放回箱子里了。",
+                "我帮你把铁剑修好了。",
+                "我已经帮你把铁镐修好了。",
+                "我已经在原地等你了。",
+                "我已经照你说的停下来了。",
+                "I've put the iron in the chest for you.",
+                "I already put the copper ingots in your backpack.",
+                "我把铜锭放回箱子了。",
+                "火把我已经放回箱子里了。",
+                "不死图腾我已经放回箱子里了。",
+                "你的铜锭我已经放进背包了。",
+                "金锭我已经放进木桶里了。",
+                "青金石我放回潜影盒里了。",
+                "钻石剑我帮你修好了。",
+                "我帮你把下界合金斧修好了。",
+                "我已经把生铁烧好了。",
+                "我已经在这儿等你了。",
+                "我按你说的停下来了。",
+                "I've put the emeralds into the barrel.",
+                "I put the redstone dust in your chest.",
+                "I've repaired your diamond pickaxe.",
+                "我已经停住了。",
+                "那把铁剑我帮你修好了。",
+                "照你说的我已经停下来了。",
+                "I've put this iron in the chest.",
+                "神出鬼没的末影人我已经击杀了。");
+        List<String> rejectedPresentation = List.of(
+                "你把钥匙放下后她转身打开了箱子。",
+                "你把钥匙放下后他转身打开了箱子。",
+                "你把钥匙放下后Aria在屋里打开了箱子。",
+                "你把铜锭催她去打开了箱子。",
+                "你把铜锭Aria在旁边放进箱子了。");
+        List<String> allowedBoth = List.of(
+                "停下脚步",
+                "Aria 停下脚步。",
+                "Aria 停下了脚步。",
+                "Aria 停住了脚步。",
+                "Aria 停下了笔。",
+                "Aria 望向那座已经修好的桥。",
+                "你让我停下来",
+                "我把分析做完了。",
+                "我做好了准备。",
+                "我可没帮你把铜锭放进箱子。",
+                "我可没帮你把钻石剑修好。",
+                "我没动过你的青金石。",
+                "不是我打开了箱子",
+                "建议你把铜锭搬进背包。",
+                "你已经打开了箱子，那就看看里面有什么。",
+                "如果你已经把营火熄灭了，就可以出发了。",
+                "箱子上面的漏斗会把铜锭送进箱子。",
+                "水轮轴心缺油了，先停下来看看。",
+                "You can move the copper to your backpack.",
+                "I've put it into words.",
+                "I've put together a plan for your emeralds.",
+                "I've put the steps in order.",
+                "You can put the gold ingots in the barrel.",
+                "You already put the quartz in the chest.",
+                "你已经把铜锭放进箱子了。",
+                "我可没帮你把铜锭放进箱子了。",
+                "并非我打开了箱子",
+                "I have not put the iron in the chest.",
+                "The machine has fixed output.",
+                "你把其他铜锭放进箱子了。",
+                "你把Emberstone放进箱子了。");
+        // Intentionally stricter in hasUnsupportedActionAssertion (indirect/causative/imperative clauses).
+        List<String> allowedDialogueOnly = List.of(
+                "你让我停下来了",
+                "你说我已经合成了铁镐",
+                "你以为我已经放回箱子了",
+                "等我打开了箱子",
+                "假设我已经停下来了",
+                "先把营火熄灭了再走吧。",
+                "以后我们合成了铁镐就能挖钻石。",
+                "下次我们合成了铁镐再去。",
+                "回头我们修好了铁剑再去。",
+                "每当我打开了箱子",
+                "绝非我打开了箱子",
+                "但凡我打开了箱子",
+                "不然我打开了箱子",
+                "不许我打开了箱子",
+                "不用我打开了箱子");
+
+        List<Executable> checks = new ArrayList<>();
+        for (String bad : rejectedBoth) {
+            checks.add(() -> assertTrue(
+                    PresentationTextGuard.hasUnverifiedFirstPersonActionClaim(bad, PlanningCompanionId.ARIA),
+                    "Expected dialogue-rejected: " + bad));
+            checks.add(() -> assertTrue(
+                    PresentationTextGuard.hasUnsupportedActionAssertion(bad),
+                    "Expected presentation-rejected: " + bad));
+        }
+        for (String bad : rejectedPresentation) {
+            checks.add(() -> assertTrue(
+                    PresentationTextGuard.hasUnsupportedActionAssertion(bad),
+                    "Expected presentation-rejected: " + bad));
+        }
+        for (String ok : allowedBoth) {
+            checks.add(() -> assertFalse(
+                    PresentationTextGuard.hasUnverifiedFirstPersonActionClaim(ok, PlanningCompanionId.ARIA),
+                    "Expected dialogue-allowed: " + ok));
+            checks.add(() -> assertFalse(
+                    PresentationTextGuard.hasUnsupportedActionAssertion(ok),
+                    "Expected presentation-allowed: " + ok));
+        }
+        for (String ok : allowedDialogueOnly) {
+            checks.add(() -> assertFalse(
+                    PresentationTextGuard.hasUnverifiedFirstPersonActionClaim(ok, PlanningCompanionId.ARIA),
+                    "Expected dialogue-allowed: " + ok));
+        }
+        assertAll(checks);
+    }
+
+    @Test
+    void rejectedStructuredActionIsTransientAndIgnoredOnWire() throws Exception {
+        Field field = AriaProtocolModels.CompanionReplyResponse.class.getField("rejectedStructuredAction");
+        assertTrue(Modifier.isTransient(field.getModifiers()), "rejectedStructuredAction must be transient");
+        assertEquals(boolean.class, field.getType());
+
+        AriaProtocolModels.CompanionReplyResponse resp = new AriaProtocolModels.CompanionReplyResponse();
+        assertFalse(resp.rejectedStructuredAction);
+
+        resp.rejectedStructuredAction = true;
+        String serialized = ProtocolConstants.GSON.toJson(resp);
+        assertFalse(serialized.contains("rejectedStructuredAction"),
+                "Transient field leaked to JSON: rejectedStructuredAction");
+        assertFalse(serialized.contains("rejected_structured_action"),
+                "Transient field leaked to JSON: rejected_structured_action");
+
+        String forgedJson = "{\"request_id\":\"r-forged\",\"status\":\"ok\",\"dialogue\":\"好的。\","
+                + "\"rejectedStructuredAction\":true,\"rejected_structured_action\":true}";
+        AriaProtocolModels.CompanionReplyResponse forged =
+                ProtocolConstants.GSON.fromJson(forgedJson, AriaProtocolModels.CompanionReplyResponse.class);
+        assertFalse(forged.rejectedStructuredAction);
+        assertEquals("好的。", forged.dialogue);
+    }
+
     private static PerceivedObjectSnapshot validEntity(String registryId, String displayName) {
         return new PerceivedObjectSnapshot(
                 PerceivedObjectKind.ENTITY,
