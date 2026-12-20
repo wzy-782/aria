@@ -2,6 +2,7 @@ package com.aria.companion.planning;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -46,6 +47,10 @@ import com.aria.companion.protocol.SessionProposalState;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
 import com.aria.companion.tools.LocalModpackKnowledgeService;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -56,6 +61,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -2158,6 +2164,264 @@ class AdventurePlanningServiceTest {
                 .orElseThrow();
         assertTrue(pressRoute.dailyGameplayBenefit().contains("压制成板材"));
         assertTrue(pressRoute.remainingDependencies().stream().anyMatch(d -> d.contains("置物台或传送带")));
+    }
+
+    @Test
+    void isolatesSessionProposalsBetweenAriaAndEmberAndClearsBothOnSessionEnd(@TempDir Path tempDir) {
+        LocalModpackKnowledgeService knowledge = buildDefaultKnowledge();
+        DefaultInformationVisibilityPolicy vis = new DefaultInformationVisibilityPolicy();
+        SaveScopedInventoryService inv = new SaveScopedInventoryService(() -> NOW_MS, vis);
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir);
+        AtomicReference<PlanningCompanionId> active = new AtomicReference<>(PlanningCompanionId.ARIA);
+        AdventurePlanningService service =
+                new AdventurePlanningService(knowledge, inv, vis, store, () -> NOW_MS, 12, 12, 3, 12_288);
+        service.setActiveCompanionPort(s -> active.get());
+
+        TurnGameContextCapture lootCtx = basicCarriedContext(List.of(
+                ItemStackData.of("artifacts:running_shoes", "疾跑鞋", 1, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:copper_ingot", "铜锭", 2, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:oak_planks", "橡木木板", 4, 0, 0, List.of(), Map.of())));
+        TurnGameContextCapture pressCtx = basicCarriedContext(List.of(
+                ItemStackData.of("create:mechanical_press", "动力辊压机", 1, 0, 0, List.of(), Map.of())));
+
+        // Aria records proposals in SESSION.
+        PlanningTurnBundle ariaPropose = service.preparePlanningTurn(
+                "req-iso-aria-prop", SESSION, "刷完地牢后，我现在能干嘛？", lootCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals(PlanningGoalAction.PROPOSE_ONLY, ariaPropose.goalAction());
+        assertFalse(ariaPropose.proposedRoutes().isEmpty());
+        String ariaFirstRouteId = ariaPropose.proposedRoutes().get(0).routeId();
+        assertTrue(store.applyGuardedMutation(SESSION, ariaPropose.pendingMutation(), true).applied());
+
+        // Switch to Ember in the same session -> Ember must not see or select Aria's proposal.
+        active.set(PlanningCompanionId.EMBER);
+        PlanningTurnBundle emberSelectAria = service.preparePlanningTurn(
+                "req-iso-ember-sel-aria", SESSION, "第一个", lootCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals("ember", emberSelectAria.companionId());
+        assertEquals(PlanningGoalAction.CLARIFY_ONLY, emberSelectAria.goalAction(),
+                "Ember must not select Aria's session proposal");
+        assertNull(emberSelectAria.persistedGoalId());
+        assertTrue(emberSelectAria.pendingMutation() == null || !emberSelectAria.pendingMutation().hasDurableMutation());
+
+        // Ember records her own distinct proposals without clobbering Aria's.
+        PlanningTurnBundle emberPropose = service.preparePlanningTurn(
+                "req-iso-ember-prop", SESSION, "我刚捡到一台动力辊压机，接下来该怎么办？", pressCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals(PlanningGoalAction.PROPOSE_ONLY, emberPropose.goalAction());
+        assertFalse(emberPropose.proposedRoutes().isEmpty());
+        String emberFirstRouteId = emberPropose.proposedRoutes().get(0).routeId();
+        assertNotEquals(ariaFirstRouteId, emberFirstRouteId);
+        assertTrue(store.applyGuardedMutation(SESSION, emberPropose.pendingMutation(), true).applied());
+
+        active.set(PlanningCompanionId.ARIA);
+        PlanningTurnBundle ariaPreview = service.preparePlanningTurn(
+                "req-iso-aria-preview", SESSION, "第一个", lootCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals(PlanningGoalAction.PERSIST_SELECTED, ariaPreview.goalAction());
+        assertEquals(ariaFirstRouteId, ariaPreview.persistedGoalId());
+
+        active.set(PlanningCompanionId.EMBER);
+        PlanningTurnBundle emberPreview = service.preparePlanningTurn(
+                "req-iso-ember-preview", SESSION, "第一个", pressCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals(PlanningGoalAction.PERSIST_SELECTED, emberPreview.goalAction());
+        assertEquals(emberFirstRouteId, emberPreview.persistedGoalId());
+
+        // Ending the session must clear ephemeral proposals for both Aria and Ember.
+        store.onSessionEnded(SESSION);
+        for (PlanningCompanionId companion : List.of(PlanningCompanionId.ARIA, PlanningCompanionId.EMBER)) {
+            active.set(companion);
+            PlanningTurnBundle afterEnd = service.preparePlanningTurn(
+                    "req-iso-end-" + companion.id(), SESSION, "第一个", lootCtx, emptyBundle("GENERAL_MODPACK"));
+            assertEquals(PlanningGoalAction.CLARIFY_ONLY, afterEnd.goalAction(),
+                    "onSessionEnded must clear proposals for " + companion.id());
+            assertNull(afterEnd.persistedGoalId());
+        }
+    }
+
+    @Test
+    void isolatesPersistedGoalsAcrossCompanionsRestartAndSaves(@TempDir Path tempDir) throws Exception {
+        LocalModpackKnowledgeService knowledge = buildDefaultKnowledge();
+        DefaultInformationVisibilityPolicy vis = new DefaultInformationVisibilityPolicy();
+        SaveScopedInventoryService inv = new SaveScopedInventoryService(() -> NOW_MS, vis);
+        FilePlanningMemoryStore store = new FilePlanningMemoryStore(tempDir);
+        AtomicReference<PlanningCompanionId> active = new AtomicReference<>(PlanningCompanionId.ARIA);
+        AdventurePlanningService service =
+                new AdventurePlanningService(knowledge, inv, vis, store, () -> NOW_MS, 12, 12, 3, 12_288);
+        service.setActiveCompanionPort(s -> active.get());
+
+        TurnGameContextCapture lootCtx = basicCarriedContext(List.of(
+                ItemStackData.of("artifacts:running_shoes", "疾跑鞋", 1, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:iron_ingot", "铁锭", 4, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:copper_ingot", "铜锭", 2, 0, 0, List.of(), Map.of()),
+                ItemStackData.of("minecraft:oak_planks", "橡木木板", 4, 0, 0, List.of(), Map.of())));
+        TurnGameContextCapture pressCtx = basicCarriedContext(List.of(
+                ItemStackData.of("create:mechanical_press", "动力辊压机", 1, 0, 0, List.of(), Map.of())));
+
+        // Aria proposes and selects a goal.
+        PlanningTurnBundle ariaPropose = service.preparePlanningTurn(
+                "req-giso-1", SESSION, "刷完地牢后，我现在能干嘛？", lootCtx, emptyBundle("GENERAL_MODPACK"));
+        assertTrue(store.applyGuardedMutation(SESSION, ariaPropose.pendingMutation(), true).applied());
+        PlanningTurnBundle ariaSelect = service.preparePlanningTurn(
+                "req-giso-2", SESSION, "第一个", lootCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals(PlanningGoalAction.PERSIST_SELECTED, ariaSelect.goalAction());
+        String ariaGoalId = ariaSelect.persistedGoalId();
+        String ariaGoalTitle = ariaSelect.pendingMutation().goalToUpsert().title();
+        PlanningMemoryPort.MemoryMutationOutcome ariaSave =
+                store.applyGuardedMutation(SESSION, ariaSelect.pendingMutation(), true);
+        assertTrue(ariaSave.applied() && ariaSave.durableWritePerformed());
+
+        // Switch to Ember -> empty activeGoals and zero mention of Aria's goal.
+        active.set(PlanningCompanionId.EMBER);
+        PlanningTurnBundle emberPlan = service.preparePlanningTurn(
+                "req-giso-3", SESSION, "我刚捡到一台动力辊压机，接下来该怎么办？", pressCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals("ember", emberPlan.companionId());
+        assertTrue(emberPlan.activeGoals().isEmpty(), "Ember must not inherit Aria's persisted goal");
+        assertFalse(emberPlan.groundedReplyZh().contains(ariaGoalTitle),
+                "Ember's grounded reply must not mention Aria's goal: " + emberPlan.groundedReplyZh());
+        assertFalse(emberPlan.groundedReplyZh().contains("不覆盖原目标"));
+        PlanningMemoryPort.MemoryMutationOutcome emberPropSave =
+                store.applyGuardedMutation(SESSION, emberPlan.pendingMutation(), true);
+        assertTrue(emberPropSave.applied());
+        assertFalse(emberPropSave.durableWritePerformed());
+
+        // Aria's disk file carries top-level companion_id = "aria".
+        Path ariaFile = store.storageFileFor(SESSION).orElseThrow();
+        JsonObject ariaRoot = JsonParser.parseString(Files.readString(ariaFile, StandardCharsets.UTF_8)).getAsJsonObject();
+        assertTrue(ariaRoot.has("companion_id") && !ariaRoot.get("companion_id").isJsonNull());
+        assertEquals("aria", ariaRoot.get("companion_id").getAsString());
+
+        // Restart with a fresh FilePlanningMemoryStore and new session.
+        SessionContext restarted = new SessionContext("sess-giso-2", SESSION.saveId(), SESSION.playerUuid());
+        FilePlanningMemoryStore restartedStore = new FilePlanningMemoryStore(tempDir);
+        AdventurePlanningService restartedService =
+                new AdventurePlanningService(knowledge, inv, vis, restartedStore, () -> NOW_MS + 60_000L, 12, 12, 3, 12_288);
+        restartedService.setActiveCompanionPort(s -> active.get());
+
+        active.set(PlanningCompanionId.ARIA);
+        PlanningTurnBundle ariaAfterRestart = restartedService.preparePlanningTurn(
+                "req-giso-4", restarted, "我刚捡到一台动力辊压机，接下来该怎么办？", pressCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals(1, ariaAfterRestart.activeGoals().size());
+        assertEquals(ariaGoalId, ariaAfterRestart.activeGoals().get(0).goalId());
+        assertTrue(ariaAfterRestart.groundedReplyZh().contains(ariaGoalTitle));
+
+        active.set(PlanningCompanionId.EMBER);
+        PlanningTurnBundle emberAfterRestart = restartedService.preparePlanningTurn(
+                "req-giso-5", restarted, "我刚捡到一台动力辊压机，接下来该怎么办？", pressCtx, emptyBundle("GENERAL_MODPACK"));
+        assertTrue(emberAfterRestart.activeGoals().isEmpty(), "Ember must still see empty goals after restart");
+        assertFalse(emberAfterRestart.groundedReplyZh().contains(ariaGoalTitle));
+
+        // Cross-save isolation: saveB sees empty goals for Aria as well.
+        SessionContext saveB = new SessionContext("sess-giso-b", "save-beta", SESSION.playerUuid());
+        active.set(PlanningCompanionId.ARIA);
+        PlanningTurnBundle saveBPlan = restartedService.preparePlanningTurn(
+                "req-giso-6", saveB, "我刚捡到一台动力辊压机，接下来该怎么办？", pressCtx, emptyBundle("GENERAL_MODPACK"));
+        assertTrue(saveBPlan.activeGoals().isEmpty(), "saveB must not see save-alpha's goal");
+
+        // Ember subsequently accepting her own goal must not overwrite Aria's persisted goal across reload.
+        active.set(PlanningCompanionId.EMBER);
+        assertTrue(restartedStore.applyGuardedMutation(restarted, emberAfterRestart.pendingMutation(), true).applied());
+        PlanningTurnBundle emberSelect = restartedService.preparePlanningTurn(
+                "req-giso-7", restarted, "第一个", pressCtx, emptyBundle("GENERAL_MODPACK"));
+        assertEquals(PlanningGoalAction.PERSIST_SELECTED, emberSelect.goalAction());
+        String emberGoalId = emberSelect.persistedGoalId();
+        assertNotEquals(ariaGoalId, emberGoalId);
+        assertTrue(restartedStore.applyGuardedMutation(restarted, emberSelect.pendingMutation(), true).applied());
+
+        FilePlanningMemoryStore thirdStore = new FilePlanningMemoryStore(tempDir);
+        List<PersistedGoalRecord> ariaGoals = thirdStore.loadSnapshot(restarted).activeAcceptedGoals();
+        assertEquals(1, ariaGoals.size());
+        assertEquals(ariaGoalId, ariaGoals.get(0).goalId());
+    }
+
+    @Test
+    void sanitizeReplyPreservesCompoundObjectNamesWhileSanitizingStandaloneOtherCompanion() {
+        assertEquals(
+                "同行伙伴 建议你先去挖矿。",
+                PlanningReplyFormatter.sanitizeReply("Ember 建议你先去挖矿。", PlanningCompanionId.ARIA));
+        assertEquals(
+                "需要 emberforge:sunsteel_ingot 才能合成。",
+                PlanningReplyFormatter.sanitizeReply("需要 emberforge:sunsteel_ingot 才能合成。", PlanningCompanionId.ARIA));
+        assertEquals(
+                "先看看 Emberstone 矿石。",
+                PlanningReplyFormatter.sanitizeReply("先看看 Emberstone 矿石。", PlanningCompanionId.ARIA));
+    }
+
+    @Test
+    void planFromSnapshotPreservesVisibleEmberLanternAndEmberstoneInGroundedReply() {
+        AdventurePlanningService planner = new AdventurePlanningService(
+                buildDefaultKnowledge(),
+                new SaveScopedInventoryService(new DefaultInformationVisibilityPolicy()),
+                new DefaultInformationVisibilityPolicy(),
+                new StubPlanningMemoryPort("aria"));
+
+        PlanningTurnBundle bundle = planner.planFromSnapshot(new PlanningSnapshotInput(
+                "req-ember-item-names",
+                SESSION,
+                "刷完地牢后，我现在能干嘛？",
+                "aria",
+                PlayerPreferenceProfile.empty("aria"),
+                "",
+                List.of(new PlanningEvidenceItem(
+                        "ev-carried-ember-items",
+                        "carried_inventory",
+                        EvidenceStatus.VERIFIED_CURRENT,
+                        NOW_MS,
+                        0L,
+                        "live",
+                        "Carried Ember Lantern and Emberstone",
+                        false,
+                        "",
+                        Map.of("items", List.of(
+                                Map.of("item_id", "artifacts:ember_lantern", "display_name", "Ember Lantern", "count", 1),
+                                Map.of("item_id", "artifacts:emberstone", "display_name", "Emberstone", "count", 1))))),
+                List.of(),
+                false,
+                EvidenceStatus.VERIFIED_CURRENT,
+                List.of(),
+                List.of(),
+                PlanningSnapshotInput.ExplicitDecisionDelta.none(),
+                List.of(),
+                NOW_MS,
+                PlanningQueryBudget.empty()));
+
+        assertFalse(bundle.groundedReplyZh().contains("同行伙伴 Lantern"),
+                "Ember Lantern must not be mangled in groundedReplyZh: " + bundle.groundedReplyZh());
+        assertTrue(bundle.groundedReplyZh().contains("Ember Lantern"),
+                "Expected Ember Lantern preserved in groundedReplyZh: " + bundle.groundedReplyZh());
+        assertFalse(bundle.groundedReplyZh().contains("同行伙伴stone"),
+                "Emberstone must not be mangled in groundedReplyZh: " + bundle.groundedReplyZh());
+        assertTrue(bundle.groundedReplyZh().contains("Emberstone"),
+                "Expected Emberstone preserved in groundedReplyZh: " + bundle.groundedReplyZh());
+        assertTrue(bundle.proposedRoutes().stream().anyMatch(r -> r.title().contains("Ember Lantern")),
+                "Expected Ember Lantern preserved in proposed route title: " + bundle.proposedRoutes());
+        assertFalse(bundle.immediateVerifiableStep().contains("同行伙伴"),
+                "Expected object name preserved in immediateVerifiableStep: " + bundle.immediateVerifiableStep());
+    }
+
+    @Test
+    void sanitizeReplyThreeArgPreservesAllowedObjectNamesWhileSanitizingUnmaskedCompanions() {
+        assertEquals(
+                "同行伙伴 说先看 Ember Lantern，再看 Emberstone，别问 同行伙伴。",
+                PlanningReplyFormatter.sanitizeReply(
+                        "Ember 说先看 Ember Lantern，再看 Emberstone，别问 Lyra。",
+                        PlanningCompanionId.ARIA,
+                        List.of("Ember Lantern")));
+        assertEquals(
+                "同行伙伴说先看Ember Lantern。",
+                PlanningReplyFormatter.sanitizeReply(
+                        "Ember说先看Ember Lantern。",
+                        PlanningCompanionId.ARIA,
+                        List.of("Ember Lantern")));
+        assertEquals(
+                "先看 同行伙伴 Lantern。",
+                PlanningReplyFormatter.sanitizeReply(
+                        "先看 Ember Lantern。",
+                        PlanningCompanionId.ARIA,
+                        List.of()));
+        assertEquals(
+                "同行伙伴 说你好。",
+                PlanningReplyFormatter.sanitizeReply(
+                        "Ember 说你好。",
+                        PlanningCompanionId.ARIA,
+                        List.of("Ember")));
     }
 
     // ---- Test fixtures & helpers ----

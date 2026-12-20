@@ -65,7 +65,8 @@ import java.util.regex.Pattern;
  *       ({@code TOOL_BUDGET_EXCEEDED}), and external retrieval caps
  *       ({@code EXTERNAL_RETRIEVAL_BUDGET_EXCEEDED}).</li>
  *   <li>Deduplicates repeated identical local and external queries through bounded short-lived
- *       caches; external caching keys on {@code (operationKind, query, modId, modVersion, mcVersion)}.</li>
+ *       caches; external caching keys on {@code (operationKind, query, modId, modVersion, mcVersion,
+ *       maxDocuments, descriptor, backendId)}.</li>
  *   <li>Actively scrubs external queries of UUIDs, coordinates, seeds, filesystem paths, API keys,
  *       player names, and inventory/NBT dumps BEFORE calling Team F's {@link ExternalKnowledgeRetrievalPort},
  *       and NEVER passes full inventories, world snapshots, save IDs, or player UUIDs outward.</li>
@@ -91,6 +92,8 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
     private static final int MAX_USAGE_RESULTS = 8;
     private static final int MAX_CROSS_MOD_TAGS_SCAN = 8;
     private static final int MAX_CROSS_MOD_LINKS = 8;
+    private static final int MAX_CACHE_URL_CHARS = 240;
+    private static final String GUARD_NOTE_LOCAL_INDEX_NOT_CURRENT_PREFIX = "local_index_not_current:";
 
     // External privacy-scrubbing patterns
     private static final Pattern UUID_PATTERN = Pattern.compile(
@@ -184,6 +187,9 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     return size() > MAX_LOCAL_CACHE_ENTRIES;
                 }
             });
+    // Guarded by localCache intrinsic lock to keep state transitions atomic with get/put/clear.
+    private KnowledgeCacheState lastKnowledgeState;
+    private long localCacheEpoch;
 
     private final Map<ExternalCacheKey, CachedToolOutcome> externalCache = Collections.synchronizedMap(
             new LinkedHashMap<>(32, 0.75f, true) {
@@ -253,7 +259,10 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
     }
 
     public void clearCaches() {
-        localCache.clear();
+        synchronized (localCache) {
+            localCache.clear();
+            localCacheEpoch++;
+        }
         externalCache.clear();
     }
 
@@ -326,10 +335,18 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
             return externalResult;
         }
 
-        // 5. Local tool deduplication cache lookup
-        String localCacheKey = buildLocalCacheKey(spec.name(), request, context);
+        // 5. Local tool deduplication cache lookup (bypassed while knowledge index is rebuilding or unready)
+        KnowledgeCacheState beforeState = captureKnowledgeCacheState();
+        String localCacheKey = buildLocalCacheKey(spec.name(), request, context, beforeState);
         long nowMs = nowMillis();
-        PlanningToolResult cached = getCachedLocal(localCacheKey, callId, nowMs);
+        long epochBefore;
+        PlanningToolResult cached = null;
+        synchronized (localCache) {
+            epochBefore = observeKnowledgeStateLocked(beforeState);
+            if (epochBefore >= 0L) {
+                cached = getCachedLocal(localCacheKey, callId, nowMs);
+            }
+        }
         if (cached != null) {
             if (isCancelled(cancellationToken)) {
                 return cancelledResult(callId, spec.name(), cancellationToken, true);
@@ -355,8 +372,13 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
             return cancelledResult(callId, spec.name(), cancellationToken, true);
         }
 
-        if (shouldCacheLocalResult(result)) {
-            localCache.put(localCacheKey, new CachedToolOutcome(result, nowMs));
+        KnowledgeCacheState afterState = captureKnowledgeCacheState();
+        boolean cacheableResult = epochBefore >= 0L && shouldCacheLocalResult(result);
+        synchronized (localCache) {
+            long epochAfter = observeKnowledgeStateLocked(afterState);
+            if (cacheableResult && epochAfter == epochBefore && beforeState.equals(afterState)) {
+                localCache.put(localCacheKey, new CachedToolOutcome(result, nowMs));
+            }
         }
         return result;
     }
@@ -1143,36 +1165,39 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         boolean includePartial = parseBooleanArg(request.arg("include_partial"), true);
         int maxResults = parseBoundedIntArg(request.arg("max_results"), 4, 1, MAX_RECIPE_RESULTS);
 
+        long pubBefore = knowledgePort.publishedGeneration();
         ModpackKnowledgePort.RecipeQueryResult result = knowledgePort.findRecipes(query, includePartial, maxResults);
-        DataFreshness freshness = result.freshness();
+        DataFreshness freshness = effectivePortFreshness(result == null ? null : result.freshness(), pubBefore);
 
-        if (freshness.status() == EvidenceStatus.UNKNOWN) {
-            PlanningEvidenceItem ev = new PlanningEvidenceItem(
-                    "ev-tool-recipe-unready-" + slug(query),
-                    "recipe_lookup",
-                    EvidenceStatus.UNKNOWN,
-                    null,
-                    null,
-                    "DefaultPlanningToolExecutor.query_recipe",
-                    "本地配方索引当前不可用（" + freshness.unknownReason() + "），无法验证 " + query + " 的配方。",
-                    false,
-                    freshness.unknownReason(),
-                    Map.of("query", query, "index_status", "UNKNOWN"));
-            return new PlanningToolResult(
+        if (result == null || freshness.status() == EvidenceStatus.UNKNOWN) {
+            return indexNotReadyResult(
                     callId,
                     PlanningToolRegistry.TOOL_QUERY_RECIPE,
-                    false,
-                    false,
-                    "INDEX_NOT_READY",
-                    ev.summary(),
-                    List.of(ev),
-                    List.of(),
-                    List.of("local_recipe_index_unready"));
+                    "ev-tool-recipe-unready-" + slug(query),
+                    "recipe_lookup",
+                    query,
+                    freshness.unknownReason(),
+                    "本地配方索引当前不可用（" + freshness.unknownReason() + "），无法验证 " + query + " 的配方。");
         }
 
         if (result.recipes().isEmpty()) {
             ModpackKnowledgePort.ItemLookupResult itemCheck = knowledgePort.inspectItem(query, 2);
-            boolean itemRegistered = !itemCheck.items().isEmpty();
+            freshness = combineFreshness(
+                    freshness,
+                    effectivePortFreshness(itemCheck == null ? null : itemCheck.freshness(), pubBefore));
+            if (freshness.status() == EvidenceStatus.UNKNOWN) {
+                return indexNotReadyResult(
+                        callId,
+                        PlanningToolRegistry.TOOL_QUERY_RECIPE,
+                        "ev-tool-recipe-unready-" + slug(query),
+                        "recipe_lookup",
+                        query,
+                        freshness.unknownReason(),
+                        "本地配方索引当前不可用（" + freshness.unknownReason() + "），无法验证 " + query + " 的配方。");
+            }
+            boolean itemRegistered = itemCheck != null && !itemCheck.items().isEmpty();
+            boolean isCurrent = freshness.status() == EvidenceStatus.VERIFIED_CURRENT;
+            String baseReason = itemRegistered ? "no_loaded_recipe_in_pack" : "item_not_in_local_registry";
             String msg = itemRegistered
                     ? "当前整合包运行时未找到 " + query + " 的可合成/加工配方（可能被数据包移除、仅可通过探索/掉落获取，或属于未解析机制）。"
                     : "当前整合包注册表中未找到物品 " + query + "，且无任何已加载配方。";
@@ -1181,16 +1206,22 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     "recipe_absence",
                     freshness.status(),
                     freshness.observedAtMs() == null ? nowMs : freshness.observedAtMs(),
-                    0L,
+                    isCurrent ? Long.valueOf(0L) : freshness.freshnessMs(),
                     "DefaultPlanningToolExecutor.query_recipe",
                     msg,
                     false,
-                    itemRegistered ? "no_loaded_recipe_in_pack" : "item_not_in_local_registry",
+                    isCurrent ? baseReason : combineReasons(baseReason, freshness.unknownReason()),
                     Map.of(
                             "query", query,
                             "item_registered", itemRegistered,
                             "recipe_count", 0,
                             "local_runtime_wins", true));
+            List<String> emptyNotes = new ArrayList<>();
+            emptyNotes.add("local_runtime_wins");
+            emptyNotes.add(itemRegistered ? "no_loaded_recipe" : "item_unregistered");
+            if (!isCurrent) {
+                emptyNotes.add(GUARD_NOTE_LOCAL_INDEX_NOT_CURRENT_PREFIX + freshness.status().name());
+            }
             return new PlanningToolResult(
                     callId,
                     PlanningToolRegistry.TOOL_QUERY_RECIPE,
@@ -1200,13 +1231,17 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     msg,
                     List.of(ev),
                     List.of(),
-                    List.of("local_runtime_wins", itemRegistered ? "no_loaded_recipe" : "item_unregistered"));
+                    List.copyOf(emptyNotes));
         }
 
+        boolean isCurrent = freshness.status() == EvidenceStatus.VERIFIED_CURRENT;
         List<PlanningEvidenceItem> evidence = new ArrayList<>();
         List<String> summaryParts = new ArrayList<>();
         List<String> guardNotes = new ArrayList<>();
         guardNotes.add("local_runtime_wins");
+        if (!isCurrent) {
+            guardNotes.add(GUARD_NOTE_LOCAL_INDEX_NOT_CURRENT_PREFIX + freshness.status().name());
+        }
 
         for (int i = 0; i < result.recipes().size(); i++) {
             RecipeRecord recipe = result.recipes().get(i);
@@ -1269,18 +1304,19 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
             }
             summaryParts.add(line);
 
+            String supportReason = recipe.supportLevel() == RecipeSupportLevel.SUPPORTED
+                    ? ""
+                    : "recipe_support_" + recipe.supportLevel().name().toLowerCase(Locale.ROOT);
             evidence.add(new PlanningEvidenceItem(
                     "ev-tool-recipe-" + slug(recipe.recipeId()),
                     "recipe_lookup",
                     evStatus,
                     freshness.observedAtMs() == null ? nowMs : freshness.observedAtMs(),
-                    0L,
+                    isCurrent ? Long.valueOf(0L) : freshness.freshnessMs(),
                     "DefaultPlanningToolExecutor.query_recipe",
                     line,
                     false,
-                    recipe.supportLevel() == RecipeSupportLevel.SUPPORTED
-                            ? ""
-                            : "recipe_support_" + recipe.supportLevel().name().toLowerCase(Locale.ROOT),
+                    isCurrent ? supportReason : combineReasons(supportReason, freshness.unknownReason()),
                     data));
         }
 
@@ -1328,22 +1364,22 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         boolean includePartial = parseBooleanArg(request.arg("include_partial"), true);
         int maxResults = parseBoundedIntArg(request.arg("max_results"), 6, 1, MAX_USAGE_RESULTS);
 
+        long pubBefore = knowledgePort.publishedGeneration();
         ModpackKnowledgePort.UsageQueryResult result = knowledgePort.findItemUses(query, includePartial, maxResults);
-        DataFreshness freshness = result.freshness();
+        DataFreshness freshness = effectivePortFreshness(result == null ? null : result.freshness(), pubBefore);
 
-        if (freshness.status() == EvidenceStatus.UNKNOWN) {
-            return new PlanningToolResult(
+        if (result == null || freshness.status() == EvidenceStatus.UNKNOWN) {
+            return indexNotReadyResult(
                     callId,
                     PlanningToolRegistry.TOOL_QUERY_ITEM_USES,
-                    false,
-                    false,
-                    "INDEX_NOT_READY",
-                    "本地配方索引当前不可用（" + freshness.unknownReason() + "），无法查询 " + query + " 的用途。",
-                    List.of(),
-                    List.of(),
-                    List.of("local_recipe_index_unready"));
+                    "ev-tool-uses-unready-" + slug(query),
+                    "item_uses",
+                    query,
+                    freshness.unknownReason(),
+                    "本地配方索引当前不可用（" + freshness.unknownReason() + "），无法查询 " + query + " 的用途。");
         }
 
+        boolean isCurrent = freshness.status() == EvidenceStatus.VERIFIED_CURRENT;
         if (result.usages().isEmpty()) {
             String msg = "当前已加载整合包中未发现 " + query + " 作为配方原料或催化剂的用途（可能用于方块交互、特殊机制或当前无配方引用）。";
             PlanningEvidenceItem ev = new PlanningEvidenceItem(
@@ -1351,12 +1387,16 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     "item_uses",
                     freshness.status(),
                     freshness.observedAtMs() == null ? nowMs : freshness.observedAtMs(),
-                    0L,
+                    isCurrent ? Long.valueOf(0L) : freshness.freshnessMs(),
                     "DefaultPlanningToolExecutor.query_item_uses",
                     msg,
                     false,
-                    "no_loaded_recipe_usages",
+                    isCurrent ? "no_loaded_recipe_usages"
+                            : combineReasons("no_loaded_recipe_usages", freshness.unknownReason()),
                     Map.of("query", query, "usage_count", 0));
+            List<String> emptyNotes = isCurrent
+                    ? List.of()
+                    : List.of(GUARD_NOTE_LOCAL_INDEX_NOT_CURRENT_PREFIX + freshness.status().name());
             return new PlanningToolResult(
                     callId,
                     PlanningToolRegistry.TOOL_QUERY_ITEM_USES,
@@ -1366,7 +1406,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     msg,
                     List.of(ev),
                     List.of(),
-                    List.of());
+                    emptyNotes);
         }
 
         String sourceNs = extractNamespaceIfPresent(query);
@@ -1401,27 +1441,32 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     + " -> " + String.join(",", outLabels);
             summaryParts.add(line);
 
+            String supportReason = usage.supportLevel() == RecipeSupportLevel.SUPPORTED
+                    ? ""
+                    : "usage_support_" + usage.supportLevel().name().toLowerCase(Locale.ROOT);
             evidence.add(new PlanningEvidenceItem(
                     "ev-tool-use-" + slug(usage.recipeId()),
                     "item_uses",
                     mapRecipeSupportToEvidenceStatus(usage.supportLevel(), freshness.status()),
                     freshness.observedAtMs() == null ? nowMs : freshness.observedAtMs(),
-                    0L,
+                    isCurrent ? Long.valueOf(0L) : freshness.freshnessMs(),
                     "DefaultPlanningToolExecutor.query_item_uses",
                     line,
                     false,
-                    usage.supportLevel() == RecipeSupportLevel.SUPPORTED
-                            ? ""
-                            : "usage_support_" + usage.supportLevel().name().toLowerCase(Locale.ROOT),
+                    isCurrent ? supportReason : combineReasons(supportReason, freshness.unknownReason()),
                     data));
         }
 
         String summary = query + " 的已加载用途（" + result.usages().size() + " 条"
                 + (crossModNamespaces.isEmpty() ? "" : "，涉及跨模组：" + String.join(",", crossModNamespaces))
                 + "）：" + String.join("；", summaryParts);
-        List<String> notes = crossModNamespaces.isEmpty()
-                ? List.of()
-                : List.of("cross_mod_usages_found:" + String.join(",", crossModNamespaces));
+        List<String> notes = new ArrayList<>();
+        if (!crossModNamespaces.isEmpty()) {
+            notes.add("cross_mod_usages_found:" + String.join(",", crossModNamespaces));
+        }
+        if (!isCurrent) {
+            notes.add(GUARD_NOTE_LOCAL_INDEX_NOT_CURRENT_PREFIX + freshness.status().name());
+        }
 
         return new PlanningToolResult(
                 callId,
@@ -1599,24 +1644,26 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     List.of("missing_cross_mod_query"));
         }
 
+        long pubBefore = knowledgePort.publishedGeneration();
         ModpackKnowledgePort.KnowledgeMetrics metrics = knowledgePort.getMetrics();
         if (metrics != null && !metrics.indexReady()) {
-            return new PlanningToolResult(
+            String reason = metrics.invalidationReason().isEmpty() ? "index_not_ready" : metrics.invalidationReason();
+            return indexNotReadyResult(
                     callId,
                     PlanningToolRegistry.TOOL_FIND_CROSS_MOD_LINKS,
-                    false,
-                    false,
-                    "INDEX_NOT_READY",
-                    "本地配方与标签索引尚未就绪（" + metrics.invalidationReason() + "），无法检索跨模组关联。",
-                    List.of(),
-                    List.of(),
-                    List.of("local_recipe_index_unready"));
+                    "ev-tool-crossmod-unready-" + slug(rawQuery),
+                    "cross_mod_link",
+                    rawQuery,
+                    reason,
+                    "本地配方与标签索引尚未就绪（" + reason + "），无法检索跨模组关联。");
         }
 
         boolean queryIsTag = rawQuery.startsWith("#");
         String canonicalSourceId = rawQuery.toLowerCase(Locale.ROOT);
         String sourceNamespace = "";
         LinkedHashSet<String> candidateTags = new LinkedHashSet<>();
+        DataFreshness overallFreshness = DataFreshness.verifiedCurrent(nowMs, "local_modpack_index");
+        LinkedHashSet<String> freshnessReasons = new LinkedHashSet<>();
 
         if (queryIsTag) {
             String normTag = ItemIdentity.normalizeTagId(rawQuery);
@@ -1626,15 +1673,23 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
             }
         } else {
             ModpackKnowledgePort.ItemLookupResult lookup = knowledgePort.inspectItem(rawQuery, 3);
+            DataFreshness lookupFreshness = effectivePortFreshness(
+                    lookup == null ? null : lookup.freshness(), pubBefore);
+            overallFreshness = combineFreshness(overallFreshness, lookupFreshness);
+            if (lookupFreshness.status() != EvidenceStatus.VERIFIED_CURRENT
+                    && !lookupFreshness.unknownReason().isEmpty()) {
+                freshnessReasons.add(lookupFreshness.unknownReason());
+            }
+            List<ItemIdentity> lookupItems = lookup == null ? List.of() : lookup.items();
             ItemIdentity primary = null;
-            for (ItemIdentity item : lookup.items()) {
+            for (ItemIdentity item : lookupItems) {
                 if (item.itemId().equalsIgnoreCase(rawQuery)) {
                     primary = item;
                     break;
                 }
             }
-            if (primary == null && !lookup.items().isEmpty()) {
-                primary = lookup.items().get(0);
+            if (primary == null && !lookupItems.isEmpty()) {
+                primary = lookupItems.get(0);
             }
             if (primary != null) {
                 canonicalSourceId = primary.itemId();
@@ -1703,7 +1758,14 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
 
             // Query recipes consuming #tag
             ModpackKnowledgePort.UsageQueryResult tagUses = knowledgePort.findItemUses("#" + tag, true, MAX_USAGE_RESULTS);
-            for (ItemUsageEntry use : tagUses.usages()) {
+            DataFreshness tagUsesFreshness = effectivePortFreshness(
+                    tagUses == null ? null : tagUses.freshness(), pubBefore);
+            overallFreshness = combineFreshness(overallFreshness, tagUsesFreshness);
+            if (tagUsesFreshness.status() != EvidenceStatus.VERIFIED_CURRENT
+                    && !tagUsesFreshness.unknownReason().isEmpty()) {
+                freshnessReasons.add(tagUsesFreshness.unknownReason());
+            }
+            for (ItemUsageEntry use : (tagUses == null ? List.<ItemUsageEntry>of() : tagUses.usages())) {
                 Set<String> targetNamespaces = extractUsageTargetNamespaces(use);
                 boolean crossesNamespace = queryIsTag
                         ? (!targetNamespaces.isEmpty() && (!tagMemberNamespaces.isEmpty()
@@ -1726,7 +1788,14 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         if (!queryIsTag) {
             ModpackKnowledgePort.UsageQueryResult directUses = knowledgePort.findItemUses(
                     canonicalSourceId, true, MAX_USAGE_RESULTS);
-            for (ItemUsageEntry use : directUses.usages()) {
+            DataFreshness directFreshness = effectivePortFreshness(
+                    directUses == null ? null : directUses.freshness(), pubBefore);
+            overallFreshness = combineFreshness(overallFreshness, directFreshness);
+            if (directFreshness.status() != EvidenceStatus.VERIFIED_CURRENT
+                    && !directFreshness.unknownReason().isEmpty()) {
+                freshnessReasons.add(directFreshness.unknownReason());
+            }
+            for (ItemUsageEntry use : (directUses == null ? List.<ItemUsageEntry>of() : directUses.usages())) {
                 Set<String> targetNamespaces = extractUsageTargetNamespaces(use);
                 if (!sourceNamespace.isEmpty() && hasNamespaceDifferentFrom(targetNamespaces, sourceNamespace)
                         && crossModUsageByRecipe.size() < MAX_CROSS_MOD_LINKS) {
@@ -1756,9 +1825,34 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
             data.put("incomplete_tag_reasons", incompleteTagReasons);
         }
 
+        DataFreshness postFreshness = effectivePortFreshness(overallFreshness, pubBefore);
+        overallFreshness = combineFreshness(overallFreshness, postFreshness);
+        if (postFreshness.status() != EvidenceStatus.VERIFIED_CURRENT
+                && !postFreshness.unknownReason().isEmpty()) {
+            freshnessReasons.add(postFreshness.unknownReason());
+        }
+        if (overallFreshness.status() == EvidenceStatus.UNKNOWN) {
+            String reason = overallFreshness.unknownReason().isEmpty()
+                    ? "index_not_ready"
+                    : overallFreshness.unknownReason();
+            return indexNotReadyResult(
+                    callId,
+                    PlanningToolRegistry.TOOL_FIND_CROSS_MOD_LINKS,
+                    "ev-tool-crossmod-unready-" + slug(canonicalSourceId),
+                    "cross_mod_link",
+                    canonicalSourceId,
+                    reason,
+                    "本地配方与标签索引尚未就绪（" + reason + "），无法检索跨模组关联。");
+        }
+
+        boolean indexCurrent = overallFreshness.status() == EvidenceStatus.VERIFIED_CURRENT;
         EvidenceStatus evStatus = incompleteTagReasons.isEmpty()
-                ? EvidenceStatus.VERIFIED_CURRENT
-                : EvidenceStatus.INCOMPLETE;
+                ? overallFreshness.status()
+                : worseStatus(overallFreshness.status(), EvidenceStatus.INCOMPLETE);
+        LinkedHashSet<String> combinedReasons = new LinkedHashSet<>(incompleteTagReasons);
+        combinedReasons.addAll(freshnessReasons);
+        String combinedReasonStr = combinedReasons.isEmpty() ? "" : String.join(",", combinedReasons);
+        Long freshnessMs = indexCurrent ? Long.valueOf(0L) : overallFreshness.freshnessMs();
 
         if (!foundAnyCrossMod) {
             String msg = "未在已加载的标签与配方索引中发现 " + canonicalSourceId + " 的跨模组关联。";
@@ -1767,12 +1861,15 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     "cross_mod_link",
                     evStatus,
                     nowMs,
-                    0L,
+                    freshnessMs,
                     "DefaultPlanningToolExecutor.find_cross_mod_links",
                     msg,
                     false,
-                    incompleteTagReasons.isEmpty() ? "" : String.join(",", incompleteTagReasons),
+                    combinedReasonStr,
                     data);
+            List<String> emptyNotes = indexCurrent
+                    ? List.of()
+                    : List.of(GUARD_NOTE_LOCAL_INDEX_NOT_CURRENT_PREFIX + overallFreshness.status().name());
             return new PlanningToolResult(
                     callId,
                     PlanningToolRegistry.TOOL_FIND_CROSS_MOD_LINKS,
@@ -1782,7 +1879,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     msg,
                     List.of(ev),
                     List.of(),
-                    List.of());
+                    emptyNotes);
         }
 
         StringBuilder summary = new StringBuilder();
@@ -1814,13 +1911,18 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                 "cross_mod_link",
                 evStatus,
                 nowMs,
-                0L,
+                freshnessMs,
                 "DefaultPlanningToolExecutor.find_cross_mod_links",
                 summary.toString(),
                 false,
-                incompleteTagReasons.isEmpty() ? "" : String.join(",", incompleteTagReasons),
+                combinedReasonStr,
                 data);
 
+        List<String> crossModNotes = new ArrayList<>();
+        crossModNotes.add("cross_mod_links_discovered:" + String.join(",", linkedNamespaces));
+        if (!indexCurrent) {
+            crossModNotes.add(GUARD_NOTE_LOCAL_INDEX_NOT_CURRENT_PREFIX + overallFreshness.status().name());
+        }
         return new PlanningToolResult(
                 callId,
                 PlanningToolRegistry.TOOL_FIND_CROSS_MOD_LINKS,
@@ -1830,7 +1932,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                 summary.toString(),
                 List.of(ev),
                 List.of(),
-                List.of("cross_mod_links_discovered:" + String.join(",", linkedNamespaces)));
+                List.copyOf(crossModNotes));
     }
 
     // =========================================================================
@@ -1893,21 +1995,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                     List.of("external_query_empty_after_privacy_scrub"));
         }
 
-        // 3. Check bounded external doc cache honoring (operationKind, query, modId, modVersion, mcVersion)
-        ExternalCacheKey cacheKey = new ExternalCacheKey(
-                opKind,
-                sanitizedQuery.toLowerCase(Locale.ROOT),
-                resolvedModId,
-                versionHints.modVersion(),
-                versionHints.minecraftVersion(),
-                safeBackendId());
-        long nowMs = nowMillis();
-        PlanningToolResult cached = getCachedExternal(cacheKey, callId, nowMs);
-        if (cached != null) {
-            return cached;
-        }
-
-        // 4. Construct strictly privacy-safe RetrievalRequest (NEVER passing full inventories, world snapshots, save IDs, or player UUIDs)
+        // 3. Construct strictly privacy-safe RetrievalRequest (NEVER passing full inventories, world snapshots, save IDs, or player UUIDs)
         ExternalKnowledgeRetrievalPort.RetrievalRequest retrievalRequest =
                 new ExternalKnowledgeRetrievalPort.RetrievalRequest(
                         opKind,
@@ -1916,6 +2004,22 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
                         versionHints.modVersion(),
                         versionHints.minecraftVersion(),
                         maxDocs);
+
+        // 4. Check bounded external doc cache honoring (operationKind, query, modId, modVersion, mcVersion, maxDocuments, descriptor, backendId)
+        ExternalCacheKey cacheKey = new ExternalCacheKey(
+                retrievalRequest.operationKind(),
+                retrievalRequest.sanitizedQuery().toLowerCase(Locale.ROOT),
+                resolvedModId,
+                retrievalRequest.installedModVersionHint(),
+                retrievalRequest.minecraftVersionHint(),
+                retrievalRequest.maxDocuments(),
+                DescriptorCacheKey.from(retrievalRequest.lookupDescriptorOrNull(), context),
+                safeBackendId());
+        long nowMs = nowMillis();
+        PlanningToolResult cached = getCachedExternal(cacheKey, callId, nowMs);
+        if (cached != null) {
+            return cached;
+        }
 
         ExternalKnowledgeRetrievalPort.RetrievalResponse response;
         try {
@@ -2017,7 +2121,11 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         }
 
         // 5. Post-retrieval untrusted prompt-injection sanitization & version-mismatch detection
-        int docCap = Math.min(response.documents().size(), ExternalKnowledgeRetrievalPort.RetrievalRequest.MAX_DOCUMENTS_CAP);
+        int docCap = Math.min(
+                response.documents().size(),
+                Math.min(
+                        ExternalKnowledgeRetrievalPort.RetrievalRequest.MAX_DOCUMENTS_CAP,
+                        retrievalRequest.maxDocuments()));
         List<ExternalDocumentEvidence> sanitizedDocs = new ArrayList<>(docCap);
         List<String> titleSummaries = new ArrayList<>(docCap);
         boolean anyInjectionStripped = false;
@@ -2080,6 +2188,10 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
      * handing it to Team F's {@link ExternalKnowledgeRetrievalPort}.
      */
     static ScrubOutcome scrubExternalQuery(String rawQuery, ExecutionContext context) {
+        return scrubExternalText(rawQuery, context, ExternalKnowledgeRetrievalPort.RetrievalRequest.MAX_QUERY_CHARS);
+    }
+
+    private static ScrubOutcome scrubExternalText(String rawQuery, ExecutionContext context, int maxChars) {
         if (rawQuery == null || rawQuery.isBlank()) {
             return new ScrubOutcome("", false);
         }
@@ -2124,7 +2236,7 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
 
         // Remove leftover empty punctuation artifacts
         cleaned = cleaned.replaceAll("\\s*[,;]\\s*(?=[,;]|$)", " ");
-        cleaned = InstalledModMetadata.sanitizeInline(cleaned, ExternalKnowledgeRetrievalPort.RetrievalRequest.MAX_QUERY_CHARS);
+        cleaned = InstalledModMetadata.sanitizeInline(cleaned, maxChars);
         cleaned = cleaned.replaceAll("^[\\s,;:\\-]+|[\\s,;:\\-]+$", "").trim();
 
         boolean changed = !cleaned.equals(original);
@@ -2620,7 +2732,183 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
     // Cache Helpers
     // =========================================================================
 
-    private String buildLocalCacheKey(String toolName, PlanningToolRequest request, ExecutionContext context) {
+    private KnowledgeCacheState captureKnowledgeCacheState() {
+        if (knowledgePort == null) {
+            return KnowledgeCacheState.NO_PORT;
+        }
+        // Read published/current/metrics before requested so a concurrent markReloadPending is not missed.
+        long pub = knowledgePort.publishedGeneration();
+        long cur = knowledgePort.currentGeneration();
+        ModpackKnowledgePort.KnowledgeMetrics metrics = knowledgePort.getMetrics();
+        long req = knowledgePort.requestedGeneration();
+        if (metrics == null) {
+            return new KnowledgeCacheState(
+                    true, cur, pub, req, false, -1L, true, "", 0, 0, 0, 0, 0, 0, 0L);
+        }
+        return new KnowledgeCacheState(
+                true,
+                cur,
+                pub,
+                req,
+                true,
+                metrics.generation(),
+                metrics.indexReady(),
+                metrics.invalidationReason(),
+                metrics.indexedItemCount(),
+                metrics.indexedTagCount(),
+                metrics.indexedRecipeCount(),
+                metrics.supportedRecipeCount(),
+                metrics.partialRecipeCount(),
+                metrics.unsupportedRecipeCount(),
+                metrics.lastBuildDurationMs());
+    }
+
+    private long observeKnowledgeStateLocked(KnowledgeCacheState state) {
+        if (!state.isStableCurrent()) {
+            localCache.clear();
+            localCacheEpoch++;
+            lastKnowledgeState = state;
+            return -1L;
+        }
+        if (lastKnowledgeState != null && !lastKnowledgeState.equals(state)) {
+            localCache.clear();
+            localCacheEpoch++;
+        }
+        lastKnowledgeState = state;
+        return localCacheEpoch;
+    }
+
+    private DataFreshness effectivePortFreshness(DataFreshness base, long publishedBefore) {
+        DataFreshness safeBase = base == null
+                ? DataFreshness.unknown("local_modpack_index", "freshness_unspecified")
+                : base;
+        if (knowledgePort == null) {
+            return safeBase;
+        }
+        long pub = knowledgePort.publishedGeneration();
+        long cur = knowledgePort.currentGeneration();
+        ModpackKnowledgePort.KnowledgeMetrics metrics = knowledgePort.getMetrics();
+        long req = knowledgePort.requestedGeneration();
+        if (metrics != null && !metrics.indexReady()) {
+            String reason = metrics.invalidationReason();
+            if (reason.isEmpty()) {
+                reason = (safeBase.status() == EvidenceStatus.UNKNOWN && !safeBase.unknownReason().isEmpty())
+                        ? safeBase.unknownReason()
+                        : "index_not_ready";
+            }
+            return DataFreshness.unknown("local_modpack_index", reason);
+        }
+        long effectivePub = Math.min(publishedBefore, pub);
+        if (req > effectivePub || req > cur) {
+            if (safeBase.status() == EvidenceStatus.UNKNOWN) {
+                return safeBase;
+            }
+            String pendingReason = "index_rebuilding_pending_gen_" + req;
+            if (safeBase.status() == EvidenceStatus.INCOMPLETE
+                    && safeBase.unknownReason().contains(pendingReason)) {
+                return safeBase;
+            }
+            String reason = safeBase.status() == EvidenceStatus.INCOMPLETE
+                    ? combineReasons(safeBase.unknownReason(), pendingReason)
+                    : pendingReason;
+            String source = safeBase.source().isEmpty() ? "local_modpack_index" : safeBase.source();
+            return DataFreshness.incomplete(safeBase.observedAtMs(), source, reason);
+        }
+        return safeBase;
+    }
+
+    private static DataFreshness combineFreshness(DataFreshness a, DataFreshness b) {
+        if (a == null) {
+            return b == null ? DataFreshness.unknown("local_modpack_index", "freshness_unspecified") : b;
+        }
+        if (b == null) {
+            return a;
+        }
+        int rankA = freshnessRank(a.status());
+        int rankB = freshnessRank(b.status());
+        if (rankB > rankA) {
+            return b;
+        }
+        if (rankA > rankB) {
+            return a;
+        }
+        if (a.status() == EvidenceStatus.VERIFIED_CURRENT || b.unknownReason().isEmpty()
+                || a.unknownReason().equals(b.unknownReason())) {
+            return a;
+        }
+        return new DataFreshness(
+                a.status(),
+                a.observedAtMs() != null ? a.observedAtMs() : b.observedAtMs(),
+                a.freshnessMs(),
+                a.source().isEmpty() ? b.source() : a.source(),
+                combineReasons(a.unknownReason(), b.unknownReason()));
+    }
+
+    private static EvidenceStatus worseStatus(EvidenceStatus a, EvidenceStatus b) {
+        return freshnessRank(b) > freshnessRank(a) ? b : a;
+    }
+
+    private static int freshnessRank(EvidenceStatus status) {
+        if (status == null) {
+            return 3;
+        }
+        return switch (status) {
+            case VERIFIED_CURRENT -> 0;
+            case HISTORICAL_OBSERVATION -> 1;
+            case INCOMPLETE -> 2;
+            case UNKNOWN -> 3;
+        };
+    }
+
+    private static String combineReasons(String first, String second) {
+        String a = first == null ? "" : first.trim();
+        String b = second == null ? "" : second.trim();
+        if (a.isEmpty()) {
+            return b;
+        }
+        if (b.isEmpty() || a.equals(b) || a.contains(b)) {
+            return a;
+        }
+        return a + "," + b;
+    }
+
+    private static PlanningToolResult indexNotReadyResult(
+            String callId,
+            String toolName,
+            String evidenceId,
+            String kind,
+            String query,
+            String unknownReason,
+            String summary) {
+        String safeReason = (unknownReason == null || unknownReason.isBlank()) ? "index_not_ready" : unknownReason;
+        PlanningEvidenceItem ev = new PlanningEvidenceItem(
+                evidenceId,
+                kind,
+                EvidenceStatus.UNKNOWN,
+                null,
+                null,
+                "DefaultPlanningToolExecutor." + toolName,
+                summary,
+                false,
+                safeReason,
+                Map.of("query", query, "index_status", "UNKNOWN"));
+        return new PlanningToolResult(
+                callId,
+                toolName,
+                false,
+                false,
+                "INDEX_NOT_READY",
+                summary,
+                List.of(ev),
+                List.of(),
+                List.of("local_recipe_index_unready"));
+    }
+
+    private String buildLocalCacheKey(
+            String toolName,
+            PlanningToolRequest request,
+            ExecutionContext context,
+            KnowledgeCacheState knowledgeState) {
         StringBuilder sb = new StringBuilder(160);
         sb.append(toolName).append('|');
         TreeMap<String, String> sortedArgs = new TreeMap<>();
@@ -2634,7 +2922,12 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         } else {
             sb.append("no-session");
         }
-        sb.append("|kgen=").append(knowledgePort == null ? -1L : knowledgePort.currentGeneration());
+        sb.append("|kgen=").append(knowledgeState.currentGeneration())
+                .append("|kpub=").append(knowledgeState.publishedGeneration())
+                .append("|kreq=").append(knowledgeState.requestedGeneration())
+                .append("|kmgen=").append(knowledgeState.metricsGeneration())
+                .append("|kready=").append(knowledgeState.metricsPresent() ? knowledgeState.indexReady() : "na")
+                .append("|kreason=").append(knowledgeState.invalidationReason());
 
         TurnGameContextCapture gameCtx = context == null ? null : context.gameContext();
         if (gameCtx != null) {
@@ -2706,11 +2999,25 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
     }
 
     private static boolean shouldCacheLocalResult(PlanningToolResult result) {
-        if (result == null) {
+        if (result == null
+                || !result.success()
+                || PlanningToolRegistry.STATUS_CANCELLED.equals(result.statusCode())) {
             return false;
         }
-        return result.success()
-                && !PlanningToolRegistry.STATUS_CANCELLED.equals(result.statusCode());
+        for (String note : result.guardNotes()) {
+            if (note != null && (note.startsWith(GUARD_NOTE_LOCAL_INDEX_NOT_CURRENT_PREFIX)
+                    || note.startsWith("tag_membership_incomplete:")
+                    || note.startsWith("unresolved_tag:")
+                    || "local_recipe_index_unready".equals(note))) {
+                return false;
+            }
+        }
+        for (PlanningEvidenceItem item : result.addedLocalEvidence()) {
+            if (item == null || item.status() != EvidenceStatus.VERIFIED_CURRENT) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // =========================================================================
@@ -2989,6 +3296,9 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
         if (supportLevel == RecipeSupportLevel.PARTIAL || indexStatus == EvidenceStatus.INCOMPLETE) {
             return EvidenceStatus.INCOMPLETE;
         }
+        if (indexStatus == EvidenceStatus.HISTORICAL_OBSERVATION) {
+            return EvidenceStatus.HISTORICAL_OBSERVATION;
+        }
         return EvidenceStatus.VERIFIED_CURRENT;
     }
 
@@ -3031,12 +3341,116 @@ public final class DefaultPlanningToolExecutor implements PlanningToolExecutorPo
 
     record VersionHints(String modVersion, String minecraftVersion) {}
 
+    private record KnowledgeCacheState(
+            boolean portPresent,
+            long currentGeneration,
+            long publishedGeneration,
+            long requestedGeneration,
+            boolean metricsPresent,
+            long metricsGeneration,
+            boolean indexReady,
+            String invalidationReason,
+            int indexedItemCount,
+            int indexedTagCount,
+            int indexedRecipeCount,
+            int supportedRecipeCount,
+            int partialRecipeCount,
+            int unsupportedRecipeCount,
+            long lastBuildDurationMs) {
+
+        static final KnowledgeCacheState NO_PORT = new KnowledgeCacheState(
+                false, -1L, -1L, -1L, false, -1L, true, "", 0, 0, 0, 0, 0, 0, 0L);
+
+        boolean isStableCurrent() {
+            if (!portPresent) {
+                return true;
+            }
+            if (requestedGeneration > publishedGeneration || requestedGeneration > currentGeneration) {
+                return false;
+            }
+            return !metricsPresent
+                    || (indexReady
+                    && metricsGeneration == currentGeneration
+                    && requestedGeneration <= metricsGeneration);
+        }
+    }
+
+    private record DescriptorCacheKey(
+            String objectType,
+            String registryId,
+            String namespace,
+            String displayName,
+            String translationKey,
+            String modId,
+            String modName,
+            String loader,
+            List<String> declaredUrls,
+            List<String> publicTags,
+            String lookupHint) {
+
+        static DescriptorCacheKey from(ExternalKnowledgeLookupDescriptor descriptor, ExecutionContext context) {
+            if (descriptor == null) {
+                return null;
+            }
+            String safeDisplay = ("ENTITY".equals(descriptor.objectType())
+                    && "minecraft:player".equals(descriptor.registryId()))
+                    ? "player"
+                    : scrubCacheField(descriptor.displayName(), context);
+            List<String> safeUrls = new ArrayList<>(descriptor.declaredUrls().size());
+            for (String rawUrl : descriptor.declaredUrls()) {
+                if (rawUrl == null || rawUrl.isBlank()) {
+                    continue;
+                }
+                safeUrls.add(scrubCacheUrl(rawUrl, context));
+            }
+            List<String> safeTags = new ArrayList<>(descriptor.publicTags().size());
+            for (String rawTag : descriptor.publicTags()) {
+                if (rawTag == null || rawTag.isBlank()) {
+                    continue;
+                }
+                safeTags.add(scrubCacheField(rawTag, context));
+            }
+            return new DescriptorCacheKey(
+                    descriptor.objectType(),
+                    scrubCacheField(descriptor.registryId(), context),
+                    scrubCacheField(descriptor.namespace(), context),
+                    safeDisplay,
+                    scrubCacheField(descriptor.translationKey(), context),
+                    scrubCacheField(descriptor.modId(), context),
+                    scrubCacheField(descriptor.modName(), context),
+                    scrubCacheField(descriptor.loader(), context),
+                    List.copyOf(safeUrls),
+                    List.copyOf(safeTags),
+                    scrubCacheField(descriptor.lookupHint(), context));
+        }
+
+        private static String scrubCacheField(String raw, ExecutionContext context) {
+            if (raw == null || raw.isBlank()) {
+                return "";
+            }
+            ScrubOutcome outcome = scrubExternalQuery(raw, context);
+            String normalized = outcome.text().toLowerCase(Locale.ROOT);
+            return outcome.scrubbed() ? normalized + "|[scrubbed]" : normalized;
+        }
+
+        private static String scrubCacheUrl(String rawUrl, ExecutionContext context) {
+            String safe = InstalledModMetadata.sanitizePublicHttpUrl(rawUrl);
+            if (safe.isEmpty()) {
+                return "[redacted]";
+            }
+            ScrubOutcome outcome = scrubExternalText(safe, context, MAX_CACHE_URL_CHARS);
+            return outcome.scrubbed() ? "[redacted]" : safe;
+        }
+    }
+
     private record ExternalCacheKey(
             ExternalKnowledgeRetrievalPort.OperationKind operationKind,
             String normalizedQuery,
             String modId,
             String modVersion,
             String minecraftVersion,
+            int maxDocuments,
+            DescriptorCacheKey descriptor,
             String backendId) {}
 
     private record CachedToolOutcome(PlanningToolResult result, long storedAtMs) {}

@@ -86,6 +86,7 @@ final class GoalLifecycleEvaluator {
                         input.requestId(),
                         input.nowMs(),
                         gen.routes()))
+                .withExpectedCompanionId(input.companionId())
                 : null;
 
         String immediateStep = gen.routes().get(0).immediateVerifiableStep();
@@ -135,7 +136,7 @@ final class GoalLifecycleEvaluator {
 
         // Guard 2: Resolve strictly against active in-session proposals via PlanningMemoryPort
         PlanningMemoryPort.SelectionResolution resolution = resolveAgainstMemory(
-                memoryPort, input.session(), input.playerMessage(), delta);
+                memoryPort, input.session(), input.companionId(), input.playerMessage(), delta);
 
         if (!resolution.isMatched()) {
             String clarifyMsg = switch (resolution.status()) {
@@ -215,6 +216,7 @@ final class GoalLifecycleEvaluator {
         PendingMemoryMutation mutation = input.session() != null
                 ? PendingMemoryMutation.confirmSelectedGoal(
                 input.session(), input.requestId(), confirmed, replaceConfirmed)
+                .withExpectedCompanionId(input.companionId())
                 : null;
 
         String summary = "已按你的选择记下当前目标：「" + chosen.title() + "」。"
@@ -258,6 +260,7 @@ final class GoalLifecycleEvaluator {
         String pauseReason = input.playerMessage().isBlank() ? "player_requested_pause" : input.playerMessage();
         PendingMemoryMutation mutation = input.session() != null
                 ? PendingMemoryMutation.pauseGoal(input.session(), input.requestId(), target.goalId(), pauseReason)
+                .withExpectedCompanionId(input.companionId())
                 : null;
 
         String msg = "已为你暂停目标「" + target.title() + "」，原进度记录会保留，不会丢失。等你什么时候想继续或改走别的路线，随时告诉我。";
@@ -355,6 +358,7 @@ final class GoalLifecycleEvaluator {
                         rejectionRecord,
                         null,
                         true)
+                        .withExpectedCompanionId(input.companionId())
                 : null;
 
         notes.add("player_cancelled_goal:" + target.goalId());
@@ -515,6 +519,7 @@ final class GoalLifecycleEvaluator {
         PendingMemoryMutation mutation = input.session() != null
                 ? PendingMemoryMutation.recordRejectionAndProposals(
                 input.session(), input.requestId(), rejectionRecord, nextProposals)
+                .withExpectedCompanionId(input.companionId())
                 : null;
 
         String step = gen.routes().isEmpty()
@@ -553,7 +558,8 @@ final class GoalLifecycleEvaluator {
         List<PlannedRouteCandidate> routesToExplain = new ArrayList<>(gen.routes());
         // If no fresh routes from snapshot, check active session proposals and enrich them with plain teaching
         if (routesToExplain.isEmpty() && memoryPort != null && input.session() != null) {
-            Optional<SessionProposalState> existing = memoryPort.getSessionProposals(input.session());
+            Optional<SessionProposalState> existing =
+                    memoryPort.getSessionProposals(input.session(), input.companionId());
             if (existing.isPresent()) {
                 for (PlannedRouteCandidate r : existing.get().displayedRoutes()) {
                     String breakdown = r.teachingBreakdownZh().isEmpty()
@@ -630,6 +636,7 @@ final class GoalLifecycleEvaluator {
                         input.requestId(),
                         input.nowMs(),
                         gen.routes()))
+                .withExpectedCompanionId(input.companionId())
                 : null;
 
         String step;
@@ -880,6 +887,7 @@ final class GoalLifecycleEvaluator {
     private static PlanningMemoryPort.SelectionResolution resolveAgainstMemory(
             PlanningMemoryPort memoryPort,
             SessionContext session,
+            String companionId,
             String playerMessage,
             PlanningSnapshotInput.ExplicitDecisionDelta delta) {
         if (memoryPort == null || session == null) {
@@ -887,21 +895,21 @@ final class GoalLifecycleEvaluator {
         }
         String explicitRouteId = delta != null ? delta.selectedRouteId() : null;
         PlanningMemoryPort.SelectionResolution res =
-                memoryPort.resolvePlayerSelection(session, playerMessage, explicitRouteId);
+                memoryPort.resolvePlayerSelection(session, companionId, playerMessage, explicitRouteId);
         if (res.isMatched()) {
             return res;
         }
         // Fallback 1: if explicitRouteId was an external slug, retry resolving playerMessage ordinal/title
         if (explicitRouteId != null && !explicitRouteId.isBlank()) {
             PlanningMemoryPort.SelectionResolution byMsg =
-                    memoryPort.resolvePlayerSelection(session, playerMessage, null);
+                    memoryPort.resolvePlayerSelection(session, companionId, playerMessage, null);
             if (byMsg.isMatched()) {
                 return byMsg;
             }
         }
         // Fallback 2: if explicitConfirmation==true and active proposals exist, attempt unique token match
         if (delta != null && delta.explicitConfirmation() && explicitRouteId != null && !explicitRouteId.isBlank()) {
-            Optional<SessionProposalState> proposals = memoryPort.getSessionProposals(session);
+            Optional<SessionProposalState> proposals = memoryPort.getSessionProposals(session, companionId);
             if (proposals.isPresent() && !proposals.get().displayedRoutes().isEmpty()) {
                 PlannedRouteCandidate uniqueMatch = findUniqueSemanticMatch(
                         explicitRouteId, proposals.get().displayedRoutes());
@@ -1005,7 +1013,8 @@ final class GoalLifecycleEvaluator {
             return "建厂/工业产线路线";
         }
         if (memoryPort != null && input.session() != null) {
-            Optional<SessionProposalState> proposals = memoryPort.getSessionProposals(input.session());
+            Optional<SessionProposalState> proposals =
+                    memoryPort.getSessionProposals(input.session(), input.companionId());
             if (proposals.isPresent() && !proposals.get().displayedRoutes().isEmpty()) {
                 for (PlannedRouteCandidate r : proposals.get().displayedRoutes()) {
                     if (lower.contains(r.title().toLowerCase(Locale.ROOT))
@@ -1026,7 +1035,8 @@ final class GoalLifecycleEvaluator {
             return delta.selectedRouteId();
         }
         if (memoryPort != null && input.session() != null) {
-            Optional<SessionProposalState> proposals = memoryPort.getSessionProposals(input.session());
+            Optional<SessionProposalState> proposals =
+                    memoryPort.getSessionProposals(input.session(), input.companionId());
             if (proposals.isPresent()) {
                 String lower = input.playerMessage().toLowerCase(Locale.ROOT);
                 for (PlannedRouteCandidate r : proposals.get().displayedRoutes()) {

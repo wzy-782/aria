@@ -743,7 +743,7 @@ class AiDrivenPlanningCoreTest {
         // Verify ALL 3 companion personalities accept valid player selections without refusal
         for (String companion : List.of("aria", "ember", "lyra")) {
             FilePlanningMemoryStore compStore = FilePlanningMemoryStore.inMemory();
-            compStore.recordSessionProposals(SESSION, new SessionProposalState(
+            compStore.recordSessionProposals(SESSION, companion, new SessionProposalState(
                     SESSION.sessionId(), SESSION.saveId(), SESSION.playerUuid(),
                     "req-prop-" + companion, NOW_MS, List.of(aiMagicRoute, aiRuinRoute)));
             AdventurePlanningService svc = new AdventurePlanningService(knowledge, inv, vis, compStore);
