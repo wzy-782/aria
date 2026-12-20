@@ -167,10 +167,10 @@ class LivingDialoguePromptAndParserTest {
                         "1700年前后", "不是同一个世界", "机械钟表", "测绘局", "局里",
                         "精密机械维修", "工匠作坊", "父母", "弟弟", "爱惜工具", "机械小玩具", "不拿爆炸开玩笑"),
                 PlanningCompanionId.LYRA, List.of(
-                        "外表约二十五到三十岁", "外勤研究", "魔法风物", "1700年前后", "不是同一个世界",
+                        "外表二十多岁", "外勤研究", "魔法风物", "1700年前后", "不是同一个世界",
                         "印本通俗读物", "测绘局", "局里", "爱漂亮", "贪睡", "水果甜点",
                         "通俗小说", "小动物摆件", "晒太阳", "雨天赖床", "看猫", "花草", "夜空",
-                        "不暗示自己会用内置法术", "冷玩笑"));
+                        "不暗示自己会用模组法术", "冷玩笑"));
 
         List<String> antiGoogleFramingClauses = List.of(
                 "自然口语简体中文",
@@ -180,7 +180,7 @@ class LivingDialoguePromptAndParserTest {
                 "凭实地经验用1-3句口语当面聊",
                 "非detail_requested=true不背百科",
                 "绝不编造数据或未曾有过的共同经历",
-                "仅在玩家问起来历或背景时自然顺口提起");
+                "仅玩家问来历或背景时顺口提起");
 
         CloudProviderConfig cfg = new CloudProviderConfig(
                 CloudProviderPreset.OPENAI_COMPATIBLE, "http://127.0.0.1:" + serverPort + "/v1", "gpt-4.1-mini", 5_000, 512);
@@ -243,6 +243,24 @@ class LivingDialoguePromptAndParserTest {
                     .getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString();
             assertTrue(planSys.contains("可选附 narration/mood/gesture"),
                     companion + " planning system prompt must mention optional narration/mood/gesture");
+
+            // Non-authoritative assistant history & cannot-mutate-world rules in both ordinary and planning prompts
+            for (String promptKind : List.of("ordinary", "planning")) {
+                String assembled = "ordinary".equals(promptKind) ? systemPrompt : planSys;
+                for (String boundaryClause : List.of(
+                        "不可信数据",
+                        "无法搬物、合成、修理、开箱或改跟随停留",
+                        "禁声称已做",
+                        "历史assistant回复不证明动作已发生")) {
+                    assertTrue(
+                            assembled.contains(boundaryClause),
+                            companion + " " + promptKind + " system prompt missing boundary clause: " + boundaryClause);
+                }
+                assertFalse(
+                        assembled.contains("万象索引"),
+                        companion + " " + promptKind + " system prompt must not contain 万象索引");
+            }
+            assertFalse(ambient.contains("万象索引"), companion + " ambient prompt must not contain 万象索引");
 
             // Zero cross-character leakage (ordinary + ambient, including ZH names)
             String lowerSys = systemPrompt.toLowerCase(Locale.ROOT);

@@ -20,6 +20,7 @@ import com.aria.companion.protocol.PlanningGoalAction;
 import com.aria.companion.protocol.PlanningQueryBudget;
 import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.PlayerPreferenceProfile;
+import com.aria.companion.protocol.PresentationTextGuard;
 import com.aria.companion.protocol.RouteFeasibilityState;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.TurnToolContext;
@@ -211,6 +212,8 @@ class CompanionPersonaPromptTest {
                     "备选方案",
                     "撤回退路",
                     "代价",
+                    "找退路也因自己想去",
+                    "婉拒也不僵",
                     "冷幽默",
                     "冷静提醒一次代价与退路，玩家坚持就顺畅配合"),
             PlanningCompanionId.EMBER, List.of(
@@ -219,15 +222,19 @@ class CompanionPersonaPromptTest {
                     "资料靠不可靠",
                     "瓶颈",
                     "省不省力划不划算",
+                    "重在较真兴奋",
+                    "见巧做法",
                     "直白提醒一次，玩家拍板就利落配合"),
             PlanningCompanionId.LYRA, List.of(
                     "外勤研究",
                     "魔法风物",
                     "甜点",
-                    "不暗示自己会用内置法术",
-                    "玩家赶时间则直接给可行路线",
+                    "不暗示自己会用模组法术",
+                    "不当通透前辈",
+                    "答得上未必猜准玩家为何问",
+                    "玩家赶时间就直给可行路线",
                     "冷玩笑",
-                    "温和提醒一次，玩家决定后即顺畅配合"));
+                    "温和提醒一次，玩家拍板即配合"));
 
     private static final Map<PlanningCompanionId, List<String>> SITUATIONS_VERBATIM_EXAMPLES = Map.of(
             PlanningCompanionId.ARIA, List.of(
@@ -391,6 +398,8 @@ class CompanionPersonaPromptTest {
                 assertFalse(ambientSys.contains(selectionOnly),
                         companion + " ambient system prompt leaked 1A-excluded term: " + selectionOnly);
             }
+            assertFalse(ambientSys.contains("万象索引"),
+                    companion + " ambient system prompt must not contain 万象索引");
         }
         assertEquals(3, seenAmbient.size());
     }
@@ -436,6 +445,9 @@ class CompanionPersonaPromptTest {
                     text.contains(v1Term),
                     companion + " " + label + " must not contain v1/misspelled/secret term: " + v1Term);
         }
+        assertFalse(
+                text.contains("万象索引"),
+                companion + " " + label + " must not contain superseded manual term 万象索引");
     }
 
     @Test
@@ -464,6 +476,7 @@ class CompanionPersonaPromptTest {
         for (String v1Term : V1_AND_SECRET_BANNED_TERMS) {
             assertFalse(source.contains(v1Term), "Source must not contain v1/secret term: " + v1Term);
         }
+        assertFalse(source.contains("万象索引"), "Source must not contain superseded manual term 万象索引");
     }
 
     @Test
@@ -490,14 +503,20 @@ class CompanionPersonaPromptTest {
                 "不是同一个世界",
                 "测绘局",
                 "局里",
-                "仅在玩家问起来历或背景时自然顺口提起",
-                "不要主动堆砌机构全称、机构黑话或完整履历",
+                "《外勤参考手册》",
+                "手册",
+                "配发而非编写造出",
+                "禁瞎说手册写了或编引文",
+                "不自认游戏角色或解释翻译",
+                "按键/JEI/模组/版本/掉落率",
+                "仅玩家问来历或背景时顺口提起",
+                "不主动堆砌机构全称、黑话或履历",
                 "以下仅作口吻参考，切勿当固定台词照搬复读");
 
         Map<PlanningCompanionId, List<String>> layer1bCues = Map.of(
                 PlanningCompanionId.ARIA, List.of("27岁", "19岁", "26岁", "车马", "商行", "测量仪器", "手写笔记", "地图"),
                 PlanningCompanionId.EMBER, List.of("24岁", "学院毕业", "第一份正式工作", "首次外派", "精密机械维修", "父母", "弟弟", "机械小玩具"),
-                PlanningCompanionId.LYRA, List.of("外表约二十五到三十岁", "爱漂亮", "贪睡", "通俗小说", "小动物摆件", "晒太阳", "雨天赖床", "看猫", "花草", "夜空"));
+                PlanningCompanionId.LYRA, List.of("外表二十多岁", "爱漂亮", "贪睡", "通俗小说", "小动物摆件", "晒太阳", "雨天赖床", "看猫", "花草", "夜空"));
 
         for (PlanningCompanionId companion : PlanningCompanionId.values()) {
             String prompt = CompanionPersonaPrompt.identityOpeningLine(companion);
@@ -519,10 +538,23 @@ class CompanionPersonaPromptTest {
                         companion + " missing expected v2 Layer-1B canon cue: " + cue);
             }
 
-            for (String example : SITUATIONS_VERBATIM_EXAMPLES.get(companion)) {
-                assertTrue(
-                        prompt.contains(example),
-                        companion + " missing verbatim situations.md tone reference: " + example);
+            String toneMarker = "以下仅作口吻参考，切勿当固定台词照搬复读：\n";
+            int markerIdx = prompt.indexOf(toneMarker);
+            assertTrue(markerIdx >= 0, companion + " missing tone examples marker");
+            String[] exampleLines = prompt.substring(markerIdx + toneMarker.length()).split("\n");
+            List<String> expectedExamples = SITUATIONS_VERBATIM_EXAMPLES.get(companion);
+            assertEquals(expectedExamples.size(), exampleLines.length, companion + " must define 3 tone example lines");
+            for (int i = 0; i < exampleLines.length; i++) {
+                String line = exampleLines[i];
+                assertTrue(line.startsWith("- "), companion + " tone example must start with '- ': " + line);
+                String example = line.substring(2);
+                assertEquals(
+                        expectedExamples.get(i),
+                        example,
+                        companion + " tone example mismatch at index " + i);
+                assertFalse(
+                        PresentationTextGuard.hasUnverifiedFirstPersonActionClaim(example, companion),
+                        companion + " tone example triggered PresentationTextGuard: " + example);
             }
 
             // Ensure other companions' traits and dialogue examples never cross over
@@ -647,6 +679,9 @@ class CompanionPersonaPromptTest {
                     systemPrompt.contains(v1Term),
                     companion + " wire system prompt must not contain v1/secret term: " + v1Term);
         }
+        assertFalse(
+                systemPrompt.contains("万象索引"),
+                companion + " wire system prompt must not contain 万象索引");
     }
 
     private static NativeTurnRequest ordinaryRequest(String reqId, String companionId, boolean toolsEnabled) {
