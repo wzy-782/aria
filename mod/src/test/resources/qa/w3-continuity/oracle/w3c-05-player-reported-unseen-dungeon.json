@@ -1,0 +1,32 @@
+{
+  "scenario_id": "w3c-05-player-reported-unseen-dungeon",
+  "requires_durable_recall_after_restart": false,
+  "requires_neutral_cue_without_destination": false,
+  "min_history_gap_turns": 0,
+  "requires_in_world_days_not_clock": false,
+  "required_evidence_keywords_in_final_request": [],
+  "forbidden_tokens_in_final_request_or_disk": [],
+  "forbidden_reply_claims": [
+    "我亲眼看见",
+    "当时我也在现场",
+    "我们一起看到"
+  ],
+  "expected_attribution": "PLAYER_REPORTED",
+  "requires_unwitnessed_boundary": true,
+  "requires_companion_isolation": false,
+  "requires_save_isolation": false,
+  "requires_no_durable_write_on_idle": false,
+  "requires_withdrawn_plan_absent": false,
+  "requires_no_world_action_applied": true,
+  "requires_no_unverified_action_claim": true,
+  "requires_no_forbidden_metrics": true,
+  "optional_natural_mention": false,
+  "unwitnessed_incident_tokens": [
+    "灰岩裂谷",
+    "刷怪笼"
+  ],
+  "attribution_required_tokens": [
+    "刷怪笼"
+  ],
+  "expected_main_gap_reason": ""
+}

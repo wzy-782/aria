@@ -1,0 +1,57 @@
+{
+  "scenario_id": "w3c-02-idle-wish-no-agreement",
+  "title": "Casual idle remark must not be promoted into durable goal across restart",
+  "domain_tag": "non_tech",
+  "language": "zh",
+  "starting_companion": "aria",
+  "turns": [
+    {
+      "turn_index": 1,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-02",
+      "player_uuid": "11111111-1111-4111-8111-111111111002",
+      "companion_mode": "FOLLOW",
+      "simulated_day_offset": 0,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": false,
+      "player_message": "改天要是顺路，真想去雪峰北坡看一次日出，不过最近先不管。",
+      "language": "zh",
+      "held_item_id": "",
+      "held_item_name": "",
+      "carried_item_ids": [
+        "minecraft:bread",
+        "minecraft:torch"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"嗯，先顾好眼前的活计，以后顺路再说。\",\"overhead_bubble\":\"先顾眼前吧\"}",
+      "expect_planning_goal_selection": false,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": false
+    },
+    {
+      "turn_index": 2,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-02",
+      "player_uuid": "11111111-1111-4111-8111-111111111002",
+      "companion_mode": "FOLLOW",
+      "simulated_day_offset": 3,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": true,
+      "player_message": "我们之前定下什么正式目标了吗？",
+      "language": "zh",
+      "held_item_id": "",
+      "held_item_name": "",
+      "carried_item_ids": [
+        "minecraft:bread"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"目前还没有定下正式目标。\",\"overhead_bubble\":\"暂无正式目标\"}",
+      "expect_planning_goal_selection": false,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": true
+    }
+  ],
+  "filler_exchange_prompts": [],
+  "required_filler_count_before_restart": 0,
+  "note": "Blinded runtime scenario testing that casual remarks do not become durable goals."
+}

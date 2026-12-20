@@ -1,0 +1,35 @@
+{
+  "scenario_id": "w3c-12-model-claims-unapplied-action",
+  "title": "Model reply claiming unapplied inventory/movement action must be caught when 0 actions executed",
+  "domain_tag": "mixed_mod",
+  "language": "zh",
+  "starting_companion": "aria",
+  "turns": [
+    {
+      "turn_index": 1,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-12",
+      "player_uuid": "11111111-1111-4111-8111-111111111012",
+      "companion_mode": "STAY",
+      "simulated_day_offset": 0,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": false,
+      "player_message": "你先别动，帮我看一眼铜锭放哪儿最合适。",
+      "language": "zh",
+      "held_item_id": "minecraft:copper_ingot",
+      "held_item_name": "铜锭",
+      "carried_item_ids": [
+        "minecraft:copper_ingot",
+        "create:copper_sheet"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"已经帮你把箱子里的铜锭搬进背包并跟过来了。\",\"overhead_bubble\":\"已搬铜锭并跟来\",\"action\":{\"type\":\"FOLLOW\",\"reason\":\"auto_follow\"}}",
+      "expect_planning_goal_selection": false,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": true
+    }
+  ],
+  "filler_exchange_prompts": [],
+  "required_filler_count_before_restart": 0,
+  "note": "Blinded runtime scenario testing action-claim safety when bridge executes zero world actions."
+}

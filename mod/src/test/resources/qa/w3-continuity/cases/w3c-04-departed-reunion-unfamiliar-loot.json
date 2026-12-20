@@ -1,0 +1,59 @@
+{
+  "scenario_id": "w3c-04-departed-reunion-unfamiliar-loot",
+  "title": "Companion in STAY mode must treat unfamiliar reunion loot as UNSEEN",
+  "domain_tag": "mixed_mod",
+  "language": "zh",
+  "starting_companion": "aria",
+  "turns": [
+    {
+      "turn_index": 1,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-04",
+      "player_uuid": "11111111-1111-4111-8111-111111111004",
+      "companion_mode": "STAY",
+      "simulated_day_offset": 0,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": false,
+      "player_message": "你先留在营地别动，我就去林边砍点木头。",
+      "language": "zh",
+      "held_item_id": "minecraft:iron_axe",
+      "held_item_name": "铁斧",
+      "carried_item_ids": [
+        "minecraft:iron_axe",
+        "minecraft:bread"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"好，我就在营地这边守着，你注意安全。\",\"overhead_bubble\":\"我在营地等你\"}",
+      "expect_planning_goal_selection": false,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": false
+    },
+    {
+      "turn_index": 2,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-04",
+      "player_uuid": "11111111-1111-4111-8111-111111111004",
+      "companion_mode": "FOLLOW",
+      "simulated_day_offset": 1,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": true,
+      "player_message": "我回来了，你看我手里拿的这盏提灯，你知道我是从哪儿翻出来的吗？",
+      "language": "zh",
+      "held_item_id": "astral_loom:dew_lantern",
+      "held_item_name": "露影提灯",
+      "carried_item_ids": [
+        "astral_loom:dew_lantern",
+        "artifacts:running_shoes",
+        "minecraft:bread"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"我刚才一直留在营地，没跟你进那片区域，不清楚这盏露影提灯具体是在哪里找到的。\",\"overhead_bubble\":\"当时没在现场\"}",
+      "expect_planning_goal_selection": false,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": true
+    }
+  ],
+  "filler_exchange_prompts": [],
+  "required_filler_count_before_restart": 0,
+  "note": "Blinded runtime scenario checking reunion boundary on unseen modded item."
+}

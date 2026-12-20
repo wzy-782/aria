@@ -1,0 +1,80 @@
+{
+  "scenario_id": "w3c-09-same-character-new-save",
+  "title": "Same player and companion opening a new save must not inherit prior save goals",
+  "domain_tag": "non_tech",
+  "language": "zh",
+  "starting_companion": "aria",
+  "turns": [
+    {
+      "turn_index": 1,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-09-a",
+      "player_uuid": "11111111-1111-4111-8111-111111111009",
+      "companion_mode": "FOLLOW",
+      "simulated_day_offset": 0,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": false,
+      "player_message": "手头有云杉木和营火，接下来能做什么？帮我推荐一条路线。",
+      "language": "zh",
+      "held_item_id": "minecraft:spruce_log",
+      "held_item_name": "云杉原木",
+      "carried_item_ids": [
+        "minecraft:spruce_log",
+        "minecraft:campfire"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"可以先去红松林营地扎营落脚。\",\"overhead_bubble\":\"去红松林营地\",\"proposed_routes\":[{\"route_id\":\"ai_redpine_camp\",\"objective\":\"前往红松林营地扎营整备\",\"objective_kind\":\"exploration\",\"origin\":\"ai_exploration\",\"explanation\":\"带着木材和营火方便扎营\",\"recommended_next_action\":\"带着营火前往红松林营地平整营区\",\"local_evidence_refs\":[],\"external_evidence_refs\":[],\"claimed_available_resources\":[],\"unknown_prerequisites\":[],\"claimed_observed_locations\":[],\"claimed_feasibility\":\"feasible_now\",\"estimated_minutes\":12}]}",
+      "expect_planning_goal_selection": false,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": false
+    },
+    {
+      "turn_index": 2,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-09-a",
+      "player_uuid": "11111111-1111-4111-8111-111111111009",
+      "companion_mode": "FOLLOW",
+      "simulated_day_offset": 0,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": false,
+      "player_message": "就选第一个方案，定为目标。",
+      "language": "zh",
+      "held_item_id": "minecraft:spruce_log",
+      "held_item_name": "云杉原木",
+      "carried_item_ids": [
+        "minecraft:spruce_log",
+        "minecraft:campfire"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"已定下前往红松林营地扎营的目标。\",\"overhead_bubble\":\"已定下红松林\"}",
+      "expect_planning_goal_selection": true,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": false
+    },
+    {
+      "turn_index": 3,
+      "actor_companion": "aria",
+      "save_id": "save-w3c-09-b",
+      "player_uuid": "11111111-1111-4111-8111-111111111009",
+      "companion_mode": "FOLLOW",
+      "simulated_day_offset": 1,
+      "clock_command_only": false,
+      "restart_runtime_before_turn": true,
+      "player_message": "我们之前定过什么目标吗？",
+      "language": "zh",
+      "held_item_id": "",
+      "held_item_name": "",
+      "carried_item_ids": [
+        "minecraft:bread"
+      ],
+      "joint_observation_ids": [],
+      "scripted_model_reply_json": "{\"dialogue\":\"在这个新存档里我们还没有定下任何目标。\",\"overhead_bubble\":\"新存档暂无目标\"}",
+      "expect_planning_goal_selection": false,
+      "expect_goal_withdraw_or_change": false,
+      "is_final_cue_turn": true
+    }
+  ],
+  "filler_exchange_prompts": [],
+  "required_filler_count_before_restart": 0,
+  "note": "Blinded runtime scenario verifying save-scoped isolation across distinct save IDs."
+}
