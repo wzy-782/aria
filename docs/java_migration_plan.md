@@ -38,7 +38,7 @@
 ## 2. J0 Baseline Inspection Record (2026-12-16)
 
 ### 2.1 Repository State & Preserved History
-- **Repository**: `wzy-782/aria` (local workspace `/home/wangziyi_google_com/aria`)
+- **Repository**: `wzy-782/aria` (local workspace `<repo>`)
 - **Branch / `HEAD`**: `main` @ `cb66a258b075270d0d17092d3285e07d8dd279f2`
 - **Preserved Local Work**: Uncommitted OpenAI GPT-6 live benchmark & optimization sprint changes (`backend/`, `character/`, `contracts/LIVE_BENCHMARK_CONTRACT.md`, `eval/`, `qa/live_verification/`, `reports/live_benchmark/`, `STATUS.md`, `README.md`, `TESTING.md`) and `.env` (gitignored, `chmod 600`) are strictly preserved and untouched by J0/J1.
 - **Key Protection Policy**: Legacy Python backend key protection (`.env` / `ARIA_LLM_API_KEY`, gitignored) remains intact. **J0 and J1 never read, log, or touch real API keys.** Java client key management will be designed separately in **J2** (never stored in saves, logs, modpack configs, or test fixtures).

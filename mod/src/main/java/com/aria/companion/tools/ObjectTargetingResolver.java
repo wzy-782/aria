@@ -169,7 +169,7 @@ public final class ObjectTargetingResolver {
 
         boolean locationQuestion = !hasHandAnchor && QuestionAnalyzer.isLocationPlaceQuestion(lower);
         PerceivedObjectKind expectedKind = detectExpectedKind(lower, hasHandAnchor, hasExplicitSightAnchor);
-        boolean asksIdentify = !locationQuestion
+        boolean asksIdentify = (!locationQuestion || expectedKind != PerceivedObjectKind.UNKNOWN)
                 && hasIdentifyCue(clean, lower, hasAnyDeictic, hasNearbyLocationCue(lower), expectedKind, knowledgePort);
 
         if (locationQuestion && !asksModOwnership && !asksBehavior && expectedKind == PerceivedObjectKind.UNKNOWN) {
