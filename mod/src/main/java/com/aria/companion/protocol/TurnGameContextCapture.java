@@ -2,6 +2,7 @@ package com.aria.companion.protocol;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -32,12 +33,16 @@ public record TurnGameContextCapture(
         String currentBiomeDisplayName,
         List<String> currentStructureNames,
         String timeOfDay,
-        String weather) {
+        String weather,
+        long gameTimeTicks,
+        String companionMode) {
 
+    public static final long TICKS_PER_WORLD_DAY = 24_000L;
     private static final int MAX_BIOME_DISPLAY_NAME_CHARS = 96;
     private static final int MAX_STRUCTURE_NAME_CHARS = 96;
     private static final int MAX_STRUCTURE_NAMES = 3;
     private static final int MAX_TIME_OR_WEATHER_CHARS = 32;
+    private static final int MAX_COMPANION_MODE_CHARS = 24;
 
     public TurnGameContextCapture(
             MainHandCaptureResult mainHand,
@@ -121,6 +126,60 @@ public record TurnGameContextCapture(
                 "",
                 List.of(),
                 "",
+                "",
+                -1L,
+                "");
+    }
+
+    public TurnGameContextCapture(
+            MainHandCaptureResult mainHand,
+            ItemStackData offHandItem,
+            List<ItemStackData> equipmentAndAccessories,
+            List<ItemStackData> carriedInventory,
+            EvidenceStatus carriedStatus,
+            String targetKind,
+            String targetId,
+            String targetDisplayName,
+            Integer targetBlockX,
+            Integer targetBlockY,
+            Integer targetBlockZ,
+            ContainerIdentity targetContainerIdentity,
+            ObservedContainerRecord openContainerNow,
+            long capturedAtMs,
+            String dimension,
+            List<String> unknownFields,
+            PerceivedObjectSnapshot heldItemPerception,
+            PerceivedObjectSnapshot targetedObjectPerception,
+            String currentBiomeId,
+            String currentBiomeDisplayName,
+            List<String> currentStructureNames,
+            String timeOfDay,
+            String weather) {
+        this(
+                mainHand,
+                offHandItem,
+                equipmentAndAccessories,
+                carriedInventory,
+                carriedStatus,
+                targetKind,
+                targetId,
+                targetDisplayName,
+                targetBlockX,
+                targetBlockY,
+                targetBlockZ,
+                targetContainerIdentity,
+                openContainerNow,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                heldItemPerception,
+                targetedObjectPerception,
+                currentBiomeId,
+                currentBiomeDisplayName,
+                currentStructureNames,
+                timeOfDay,
+                weather,
+                -1L,
                 "");
     }
 
@@ -140,6 +199,13 @@ public record TurnGameContextCapture(
         currentStructureNames = sanitizeStructureNames(currentStructureNames);
         timeOfDay = sanitizeLocationInline(timeOfDay, MAX_TIME_OR_WEATHER_CHARS);
         weather = sanitizeLocationInline(weather, MAX_TIME_OR_WEATHER_CHARS);
+        gameTimeTicks = gameTimeTicks < 0L ? -1L : gameTimeTicks;
+        companionMode = InstalledModMetadata.sanitizeToken(companionMode, MAX_COMPANION_MODE_CHARS)
+                .toUpperCase(Locale.ROOT);
+    }
+
+    public long worldDay() {
+        return gameTimeTicks < 0L ? -1L : gameTimeTicks / TICKS_PER_WORLD_DAY;
     }
 
     public TurnGameContextCapture withPerceptions(
@@ -169,7 +235,9 @@ public record TurnGameContextCapture(
                 currentBiomeDisplayName,
                 currentStructureNames,
                 timeOfDay,
-                weather);
+                weather,
+                gameTimeTicks,
+                companionMode);
     }
 
     public TurnGameContextCapture withLocationContext(
@@ -200,7 +268,38 @@ public record TurnGameContextCapture(
                 currentBiomeDisplayName,
                 currentStructureNames,
                 timeOfDay,
-                weather);
+                weather,
+                gameTimeTicks,
+                companionMode);
+    }
+
+    public TurnGameContextCapture withWorldClockAndMode(long nextGameTimeTicks, String nextCompanionMode) {
+        return new TurnGameContextCapture(
+                mainHand,
+                offHandItem,
+                equipmentAndAccessories,
+                carriedInventory,
+                carriedStatus,
+                targetKind,
+                targetId,
+                targetDisplayName,
+                targetBlockX,
+                targetBlockY,
+                targetBlockZ,
+                targetContainerIdentity,
+                openContainerNow,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                heldItemPerception,
+                targetedObjectPerception,
+                currentBiomeId,
+                currentBiomeDisplayName,
+                currentStructureNames,
+                timeOfDay,
+                weather,
+                nextGameTimeTicks,
+                nextCompanionMode);
     }
 
     private static List<String> sanitizeStructureNames(List<String> raw) {

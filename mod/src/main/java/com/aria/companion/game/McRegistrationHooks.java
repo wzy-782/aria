@@ -7,6 +7,7 @@ import com.aria.companion.bridge.SilentModeSettings;
 import com.aria.companion.inventory.SaveScopedExplorationService;
 import com.aria.companion.inventory.SaveScopedInventoryService;
 import com.aria.companion.memory.FilePlanningMemoryStore;
+import com.aria.companion.memory.FileSharedMemoryStore;
 import com.aria.companion.planning.AdventurePlanningService;
 import com.aria.companion.planning.tools.DefaultPlanningToolExecutor;
 import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
@@ -72,6 +73,7 @@ public final class McRegistrationHooks {
     private static volatile ExplorationObservationPort explorationService;
     private static volatile TurnEvidenceProvider turnEvidenceProvider;
     private static volatile FilePlanningMemoryStore planningMemoryStore;
+    private static volatile FileSharedMemoryStore sharedMemoryStore;
     private static volatile ExternalKnowledgeRetrievalPort externalKnowledgeRetrievalPort =
             com.aria.companion.external.RouteBExternalKnowledgeService.createProductionDefault();
     private static volatile PlanningToolExecutorPort planningToolExecutor;
@@ -100,6 +102,7 @@ public final class McRegistrationHooks {
         capture.setInventoryAwarenessPort(getOrCreateInventoryService());
         capture.setModpackKnowledgePort(new AsyncIndexingKnowledgePort(getOrCreateKnowledgeService()));
         capture.setExplorationObservationPort(getOrCreateExplorationService());
+        capture.setSharedMemoryPort(service.getSharedMemoryPort());
         capture.register(gameEventBus);
         eventCapture = capture;
     }
@@ -158,6 +161,11 @@ public final class McRegistrationHooks {
         }
         if (planningProvider != null && planningProvider != TurnPlanningProvider.NONE) {
             service.setTurnPlanningProvider(planningProvider);
+            if (config.runtimeMode().isNativeJava()
+                    && planningProvider.memoryPort() instanceof FilePlanningMemoryStore fileStore) {
+                fileStore.storageRootDir().ifPresent(
+                        root -> service.setSharedMemoryPort(FileSharedMemoryStore.underPlanningMemoryDir(root)));
+            }
         }
         return service;
     }
@@ -217,6 +225,16 @@ public final class McRegistrationHooks {
             planningMemoryStore = new FilePlanningMemoryStore(resolvePlanningMemoryDir());
         }
         return planningMemoryStore;
+    }
+
+    public static synchronized FileSharedMemoryStore getOrCreateSharedMemoryStore() {
+        if (sharedMemoryStore == null) {
+            Path root = getOrCreatePlanningMemoryStore()
+                    .storageRootDir()
+                    .orElseGet(McRegistrationHooks::resolvePlanningMemoryDir);
+            sharedMemoryStore = FileSharedMemoryStore.underPlanningMemoryDir(root);
+        }
+        return sharedMemoryStore;
     }
 
     /**
@@ -307,6 +325,9 @@ public final class McRegistrationHooks {
                     getOrCreateCloudConfigManager(),
                     getOrCreateTurnEvidenceProvider(),
                     getOrCreateTurnPlanningProvider());
+            if (config.runtimeMode().isNativeJava()) {
+                created.setSharedMemoryPort(getOrCreateSharedMemoryStore());
+            }
             created.bindActiveCompanionPort(ActiveCompanionRegistry.port());
             created.configureSilentModePersistence(new SilentModeSettings());
             if (rawUiCallback != null) {

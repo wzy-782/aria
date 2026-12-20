@@ -26,10 +26,13 @@ public record NativeTurnRequest(
         CompanionMood currentMood,
         PendingCompanionObservation pendingObservation,
         PinnedCrosshairTarget pinnedTarget,
-        List<PerceivedObjectSnapshot> nearbyEntitiesInView) {
+        List<PerceivedObjectSnapshot> nearbyEntitiesInView,
+        List<SharedMemoryEntry> recalledMemories,
+        int witnessedRespawnCount) {
 
     public static final int MAX_CONVERSATION_HISTORY_ENTRIES = 16;
     public static final int MAX_NEARBY_ENTITIES_IN_VIEW = 8;
+    public static final int MAX_RECALLED_MEMORIES = 8;
 
     public NativeTurnRequest {
         if (requestId == null || requestId.isBlank()) {
@@ -59,6 +62,52 @@ public record NativeTurnRequest(
         conversationHistory = boundHistory(conversationHistory);
         currentMood = currentMood == null ? CompanionMood.CALM : currentMood;
         nearbyEntitiesInView = boundNearbyEntities(nearbyEntitiesInView);
+        recalledMemories = boundRecalledMemories(recalledMemories);
+        witnessedRespawnCount = Math.max(0, witnessedRespawnCount);
+    }
+
+    public NativeTurnRequest(
+            String requestId,
+            SessionContext session,
+            String playerMessage,
+            boolean detailRequested,
+            MainHandState mainHandState,
+            HeldItemSnapshot mainHandItem,
+            long capturedAtMs,
+            String dimension,
+            List<String> unknownFields,
+            KnowledgeEvidenceBundle knowledgeEvidence,
+            PlanningTurnBundle planningContext,
+            TurnGameContextCapture gameContext,
+            String companionId,
+            TurnToolContext toolContext,
+            List<ConversationHistoryEntry> conversationHistory,
+            CompanionMood currentMood,
+            PendingCompanionObservation pendingObservation,
+            PinnedCrosshairTarget pinnedTarget,
+            List<PerceivedObjectSnapshot> nearbyEntitiesInView) {
+        this(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                gameContext,
+                companionId,
+                toolContext,
+                conversationHistory,
+                currentMood,
+                pendingObservation,
+                pinnedTarget,
+                nearbyEntitiesInView,
+                List.of(),
+                0);
     }
 
     public NativeTurnRequest(
@@ -250,7 +299,9 @@ public record NativeTurnRequest(
                 currentMood,
                 pendingObservation,
                 pinnedTarget,
-                nearbyEntitiesInView);
+                nearbyEntitiesInView,
+                recalledMemories,
+                witnessedRespawnCount);
     }
 
     public NativeTurnRequest withPlanningContext(PlanningTurnBundle planning) {
@@ -273,7 +324,9 @@ public record NativeTurnRequest(
                 currentMood,
                 pendingObservation,
                 pinnedTarget,
-                nearbyEntitiesInView);
+                nearbyEntitiesInView,
+                recalledMemories,
+                witnessedRespawnCount);
     }
 
     public NativeTurnRequest withGameContext(TurnGameContextCapture capture) {
@@ -296,7 +349,9 @@ public record NativeTurnRequest(
                 currentMood,
                 pendingObservation,
                 pinnedTarget,
-                nearbyEntitiesInView);
+                nearbyEntitiesInView,
+                recalledMemories,
+                witnessedRespawnCount);
     }
 
     public NativeTurnRequest withCompanionId(String nextCompanionId) {
@@ -319,7 +374,9 @@ public record NativeTurnRequest(
                 currentMood,
                 pendingObservation,
                 pinnedTarget,
-                nearbyEntitiesInView);
+                nearbyEntitiesInView,
+                recalledMemories,
+                witnessedRespawnCount);
     }
 
     public NativeTurnRequest withToolContext(TurnToolContext nextToolContext) {
@@ -342,7 +399,9 @@ public record NativeTurnRequest(
                 currentMood,
                 pendingObservation,
                 pinnedTarget,
-                nearbyEntitiesInView);
+                nearbyEntitiesInView,
+                recalledMemories,
+                witnessedRespawnCount);
     }
 
     public NativeTurnRequest withConversationHistory(List<ConversationHistoryEntry> nextHistory) {
@@ -365,7 +424,9 @@ public record NativeTurnRequest(
                 currentMood,
                 pendingObservation,
                 pinnedTarget,
-                nearbyEntitiesInView);
+                nearbyEntitiesInView,
+                recalledMemories,
+                witnessedRespawnCount);
     }
 
     public NativeTurnRequest withCurrentMood(CompanionMood nextMood) {
@@ -388,7 +449,9 @@ public record NativeTurnRequest(
                 nextMood,
                 pendingObservation,
                 pinnedTarget,
-                nearbyEntitiesInView);
+                nearbyEntitiesInView,
+                recalledMemories,
+                witnessedRespawnCount);
     }
 
     public NativeTurnRequest withPendingObservation(PendingCompanionObservation nextObservation) {
@@ -411,7 +474,9 @@ public record NativeTurnRequest(
                 currentMood,
                 nextObservation,
                 pinnedTarget,
-                nearbyEntitiesInView);
+                nearbyEntitiesInView,
+                recalledMemories,
+                witnessedRespawnCount);
     }
 
     public NativeTurnRequest withPinnedTarget(PinnedCrosshairTarget nextPinnedTarget) {
@@ -434,7 +499,9 @@ public record NativeTurnRequest(
                 currentMood,
                 pendingObservation,
                 nextPinnedTarget,
-                nearbyEntitiesInView);
+                nearbyEntitiesInView,
+                recalledMemories,
+                witnessedRespawnCount);
     }
 
     public NativeTurnRequest withNearbyEntitiesInView(List<PerceivedObjectSnapshot> nextNearbyEntities) {
@@ -457,7 +524,35 @@ public record NativeTurnRequest(
                 currentMood,
                 pendingObservation,
                 pinnedTarget,
-                nextNearbyEntities);
+                nextNearbyEntities,
+                recalledMemories,
+                witnessedRespawnCount);
+    }
+
+    public NativeTurnRequest withSharedMemoryContext(
+            List<SharedMemoryEntry> nextRecalledMemories, int nextWitnessedRespawnCount) {
+        return new NativeTurnRequest(
+                requestId,
+                session,
+                playerMessage,
+                detailRequested,
+                mainHandState,
+                mainHandItem,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                knowledgeEvidence,
+                planningContext,
+                gameContext,
+                companionId,
+                toolContext,
+                conversationHistory,
+                currentMood,
+                pendingObservation,
+                pinnedTarget,
+                nearbyEntitiesInView,
+                nextRecalledMemories,
+                nextWitnessedRespawnCount);
     }
 
     public String resolvedCompanionId() {
@@ -517,6 +612,22 @@ public record NativeTurnRequest(
             if (snap != null && snap.isValidTarget()) {
                 filtered.add(snap);
                 if (filtered.size() >= MAX_NEARBY_ENTITIES_IN_VIEW) {
+                    break;
+                }
+            }
+        }
+        return List.copyOf(filtered);
+    }
+
+    private static List<SharedMemoryEntry> boundRecalledMemories(List<SharedMemoryEntry> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        List<SharedMemoryEntry> filtered = new ArrayList<>(Math.min(raw.size(), MAX_RECALLED_MEMORIES));
+        for (SharedMemoryEntry entry : raw) {
+            if (entry != null && !entry.summary().isEmpty()) {
+                filtered.add(entry);
+                if (filtered.size() >= MAX_RECALLED_MEMORIES) {
                     break;
                 }
             }

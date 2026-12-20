@@ -26,6 +26,7 @@ import com.aria.companion.protocol.PlanningMemoryPort;
 import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.SharedMemoryPort;
 import com.aria.companion.protocol.TurnEvidenceProvider;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import com.aria.companion.protocol.TurnPlanningProvider;
@@ -85,6 +86,7 @@ public final class AriaBridgeService implements DialogueActionPort {
     private volatile Executor uiExecutor;
     private volatile TurnEvidenceProvider turnEvidenceProvider = TurnEvidenceProvider.NONE;
     private volatile TurnPlanningProvider turnPlanningProvider = TurnPlanningProvider.NONE;
+    private volatile SharedMemoryPort sharedMemoryPort = SharedMemoryPort.NONE;
     private volatile SilentModeSettings silentModeSettings;
     private volatile long actionApplySafetyTimeoutMs = ACTION_APPLY_SAFETY_TIMEOUT_MS;
 
@@ -283,6 +285,17 @@ public final class AriaBridgeService implements DialogueActionPort {
         }
     }
 
+    public void setSharedMemoryPort(SharedMemoryPort sharedMemoryPort) {
+        this.sharedMemoryPort = sharedMemoryPort == null ? SharedMemoryPort.NONE : sharedMemoryPort;
+        if (this.nativeRuntime instanceof JavaTurnRuntime jtr) {
+            jtr.setSharedMemoryPort(this.sharedMemoryPort);
+        }
+    }
+
+    public SharedMemoryPort getSharedMemoryPort() {
+        return this.sharedMemoryPort;
+    }
+
     public void onSessionStarted(SessionContext newSession) {
         Objects.requireNonNull(newSession, "newSession");
         SessionContext previous = activeSession.get();
@@ -348,17 +361,39 @@ public final class AriaBridgeService implements DialogueActionPort {
     }
 
     private void safeNotifyPlanningSessionEnded(SessionContext endedSession) {
+        if (endedSession == null) {
+            return;
+        }
         TurnPlanningProvider provider = this.turnPlanningProvider;
-        if (provider == null || endedSession == null) {
+        if (provider != null) {
+            try {
+                PlanningMemoryPort mem = provider.memoryPort();
+                if (mem != null) {
+                    mem.onSessionEnded(endedSession);
+                }
+            } catch (Throwable ex) {
+                LOGGER.debug("PlanningMemoryPort.onSessionEnded failed cleanly: {}", ex.getMessage());
+            }
+        }
+        SharedMemoryPort sharedMem = this.sharedMemoryPort;
+        if (sharedMem != null && sharedMem != SharedMemoryPort.NONE) {
+            try {
+                sharedMem.onSessionEnded(endedSession);
+            } catch (Throwable ex) {
+                LOGGER.debug("SharedMemoryPort.onSessionEnded failed cleanly: {}", ex.getMessage());
+            }
+        }
+    }
+
+    private void safeRollbackNativeTurn(ActiveTurn turn) {
+        if (turn == null || !turn.nativeTurn || nativeRuntime == null || turn.session == null) {
             return;
         }
         try {
-            PlanningMemoryPort mem = provider.memoryPort();
-            if (mem != null) {
-                mem.onSessionEnded(endedSession);
-            }
+            nativeRuntime.rollbackTurn(turn.session, turn.requestId);
         } catch (Throwable ex) {
-            LOGGER.debug("PlanningMemoryPort.onSessionEnded failed cleanly: {}", ex.getMessage());
+            LOGGER.debug("NativeTurnRuntimePort.rollbackTurn failed cleanly for {}: {}",
+                    turn.requestId, ex.getMessage());
         }
     }
 
@@ -954,7 +989,7 @@ public final class AriaBridgeService implements DialogueActionPort {
         }
 
         turn.inFlightFuture = captureFuture;
-        if (turn.cancelled.get() || turn.timedOut.get()) {
+        if (turn.cancelled.get() || turn.timedOut.get() || activeTurn.get() != turn) {
             cancelLifecycleTimeout(turn);
             captureFuture.cancel(true);
             return requestId;
@@ -1007,13 +1042,16 @@ public final class AriaBridgeService implements DialogueActionPort {
     }
 
     private void handleNativeLifecycleTimeout(ActiveTurn turn) {
-        if (turn.cancelled.get() || !turn.timedOut.compareAndSet(false, true)) {
+        if (turn.cancelled.get() || turn.timedOut.get()) {
             return;
         }
-        cancelLifecycleTimeout(turn);
         if (!activeTurn.compareAndSet(turn, null)) {
             return;
         }
+        if (!turn.timedOut.compareAndSet(false, true)) {
+            return;
+        }
+        cancelLifecycleTimeout(turn);
         if (!turn.terminalDelivered.compareAndSet(false, true)) {
             return;
         }
@@ -1022,6 +1060,7 @@ public final class AriaBridgeService implements DialogueActionPort {
         if (future != null) {
             future.cancel(true);
         }
+        safeRollbackNativeTurn(turn);
         SessionContext currentSession = activeSession.get();
         if (currentSession == null || !currentSession.equals(turn.session)) {
             notifyUi(cb -> cb.onPendingChanged(false, null));
@@ -1139,6 +1178,7 @@ public final class AriaBridgeService implements DialogueActionPort {
                             : turn.cancelReason;
                     cancelNativeHandleOnce(turn, reason);
                     replyFuture.cancel(true);
+                    safeRollbackNativeTurn(turn);
                     return;
                 }
 
@@ -1175,6 +1215,7 @@ public final class AriaBridgeService implements DialogueActionPort {
                 && Objects.equals(turn.requestId, reply.requestId);
 
         if (!matchesSession || !matchesTurn) {
+            safeRollbackNativeTurn(turn);
             LOGGER.debug(
                     "Discarded stale native Aria reply (req={}, replySession={})",
                     reply.requestId,
@@ -1197,26 +1238,31 @@ public final class AriaBridgeService implements DialogueActionPort {
 
         presenceFuture.whenComplete((presence, presErr) -> {
             if (shutdownFlag.get() || turn.cancelled.get() || turn.timedOut.get()) {
+                safeRollbackNativeTurn(turn);
                 return;
             }
             SessionContext liveSession = activeSession.get();
             if (liveSession == null
                     || !liveSession.equals(turn.session)
                     || !liveSession.matches(reply.sessionId, reply.saveId, reply.playerUuid)) {
+                safeRollbackNativeTurn(turn);
                 return;
             }
             if (!activeTurn.compareAndSet(turn, null)) {
+                safeRollbackNativeTurn(turn);
                 return;
             }
             if (!turn.terminalDelivered.compareAndSet(false, true)) {
+                safeRollbackNativeTurn(turn);
                 return;
             }
             cancelLifecycleTimeout(turn);
-            notifyUi(cb -> cb.onPendingChanged(false, null));
 
             if (presErr == null && presence != null && !presence.present()) {
                 preserveStartedMoodIfAbsent(turn);
                 turn.pendingReplyMood.set(null);
+                safeRollbackNativeTurn(turn);
+                notifyUi(cb -> cb.onPendingChanged(false, null));
                 notifyUi(cb -> cb.onError(turn.requestId, presence.errorCode(), presence.userMessage()));
                 return;
             }
@@ -1225,6 +1271,8 @@ public final class AriaBridgeService implements DialogueActionPort {
                     && presence.activeCompanion() != turn.startedCompanion.get()) {
                 preserveStartedMoodIfAbsent(turn);
                 turn.pendingReplyMood.set(null);
+                safeRollbackNativeTurn(turn);
+                notifyUi(cb -> cb.onPendingChanged(false, null));
                 LOGGER.debug("Discarded mid-turn reply after companion switch ({} -> {})",
                         turn.startedCompanion.get(), presence.activeCompanion());
                 return;
@@ -1236,9 +1284,12 @@ public final class AriaBridgeService implements DialogueActionPort {
             if (!dimensionsMatch(startDim, deliveryDim)) {
                 preserveStartedMoodIfAbsent(turn);
                 turn.pendingReplyMood.set(null);
+                safeRollbackNativeTurn(turn);
+                notifyUi(cb -> cb.onPendingChanged(false, null));
                 LOGGER.debug("Discarded mid-turn reply after dimension change ({} -> {})", startDim, deliveryDim);
                 return;
             }
+            notifyUi(cb -> cb.onPendingChanged(false, null));
 
             if (nativeRuntime.mode() == NativeRuntimeMode.JAVA_OFFLINE_TEST) {
                 updateConnectionState(ConnectionState.CONNECTED_FAKE, "纯 Java 离线测试模式（无外部后端）");
@@ -1266,8 +1317,9 @@ public final class AriaBridgeService implements DialogueActionPort {
             GameThreadBridge bridge,
             String startDim,
             String deliveryDim) {
-        if (shutdownFlag.get() || turn.cancelled.get() || turn.timedOut.get()) {
+        if (shutdownFlag.get() || turn.cancelled.get()) {
             turn.pendingReplyMood.set(null);
+            safeRollbackNativeTurn(turn);
             return;
         }
         if ("ok".equalsIgnoreCase(reply.status)) {
@@ -1658,9 +1710,10 @@ public final class AriaBridgeService implements DialogueActionPort {
                     return;
                 }
                 cancelScheduledTask(safetyTimeoutRef.get());
-                if (shutdownFlag.get() || turn.cancelled.get() || turn.timedOut.get()) {
+                if (shutdownFlag.get() || turn.cancelled.get()) {
                     preserveStartedMoodIfAbsent(turn);
                     turn.pendingReplyMood.set(null);
+                    safeRollbackNativeTurn(turn);
                     submitActionResultAsync(
                             actionId,
                             reply.requestId,
@@ -1691,6 +1744,7 @@ public final class AriaBridgeService implements DialogueActionPort {
                         reply.action.type = AllowedActionType.NONE.name();
                         preserveStartedMoodIfAbsent(turn);
                         turn.pendingReplyMood.set(null);
+                        safeRollbackNativeTurn(turn);
                         submitActionResultAsync(
                                 actionId,
                                 reply.requestId,
@@ -1708,6 +1762,7 @@ public final class AriaBridgeService implements DialogueActionPort {
                                             normalizeDimension(presence.dimension())))) {
                         preserveStartedMoodIfAbsent(turn);
                         turn.pendingReplyMood.set(null);
+                        safeRollbackNativeTurn(turn);
                         submitActionResultAsync(
                                 actionId,
                                 reply.requestId,
@@ -1722,9 +1777,10 @@ public final class AriaBridgeService implements DialogueActionPort {
                 GameThreadBridge.ApplyOutcome outcome = executeCompanionActionSafely(
                         bridge, turn, parsedAction, reason);
 
-                if (shutdownFlag.get() || turn.cancelled.get() || turn.timedOut.get()) {
+                if (shutdownFlag.get() || turn.cancelled.get()) {
                     preserveStartedMoodIfAbsent(turn);
                     turn.pendingReplyMood.set(null);
+                    safeRollbackNativeTurn(turn);
                     submitActionResultAsync(
                             actionId,
                             reply.requestId,
@@ -1779,7 +1835,7 @@ public final class AriaBridgeService implements DialogueActionPort {
         }
 
         long safetyTimeoutMs = Math.max(1L, this.actionApplySafetyTimeoutMs);
-        if (!delivered.get() && !shutdownFlag.get() && !turn.cancelled.get() && !turn.timedOut.get()) {
+        if (!delivered.get() && !shutdownFlag.get() && !turn.cancelled.get()) {
             try {
                 ScheduledFuture<?> timeoutTask = lifecycleTimeoutScheduler.schedule(() -> {
                     if (!delivered.compareAndSet(false, true)) {
@@ -1846,7 +1902,6 @@ public final class AriaBridgeService implements DialogueActionPort {
         if (outcome == GameThreadBridge.ApplyOutcome.APPLIED
                 && (shutdownFlag.get()
                         || turn.cancelled.get()
-                        || turn.timedOut.get()
                         || !isReplyActionSessionCurrent(bridge, turn))) {
             return GameThreadBridge.ApplyOutcome.REJECTED_STALE;
         }
@@ -1869,7 +1924,6 @@ public final class AriaBridgeService implements DialogueActionPort {
                 || isReplyActionSessionCurrent(bridge, turn);
         boolean current = !shutdownFlag.get()
                 && !turn.cancelled.get()
-                && !turn.timedOut.get()
                 && Objects.equals(activeSession.get(), turn.session)
                 && turn.startedSwitchSeq == characterSwitchSeq.get()
                 && turn.startedTurnSeq == turnDispatchSeq.get()
@@ -1887,6 +1941,7 @@ public final class AriaBridgeService implements DialogueActionPort {
         if (!current) {
             preserveStartedMoodIfAbsent(turn);
             turn.pendingReplyMood.set(null);
+            safeRollbackNativeTurn(turn);
             return;
         }
         if (effectiveOutcome == GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE) {
@@ -2241,6 +2296,7 @@ public final class AriaBridgeService implements DialogueActionPort {
             if (future != null) {
                 future.cancel(true);
             }
+            safeRollbackNativeTurn(existing);
             notifyUi(cb -> cb.onPendingChanged(false, null));
             return true;
         }

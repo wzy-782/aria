@@ -8,6 +8,7 @@ import static com.aria.companion.providers.CloudTextSanitizer.sanitizeUntrustedP
 import static com.aria.companion.providers.CloudTextSanitizer.stripMarkdownCodeFence;
 import static com.aria.companion.providers.CloudTextSanitizer.stripThinkBlocks;
 
+import com.aria.companion.memory.SharedMemoryPrivacyFilter;
 import com.aria.companion.protocol.ActionAllowlist;
 import com.aria.companion.protocol.AiRouteProposal;
 import com.aria.companion.protocol.AllowedActionType;
@@ -19,6 +20,8 @@ import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandState;
+import com.aria.companion.protocol.MemoryAttribution;
+import com.aria.companion.protocol.MemoryUpdateProposal;
 import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.PendingCompanionObservation;
@@ -30,6 +33,7 @@ import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.PresentationTextGuard;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RouteOrigin;
+import com.aria.companion.protocol.SharedMemoryEntry;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -58,6 +62,8 @@ public final class CloudReplyParser {
 
     public static final String NOTE_ACTION_IGNORED_PREFIX = "model_json_action_ignored:";
     public static final String NOTE_COMMAND_IGNORED = "model_json_command_ignored";
+    public static final String NOTE_MEMORY_UPDATE_FORGED_ATTRIBUTION_IGNORED =
+            "memory_update_forged_attribution_ignored";
     static final String EMPTY_RESPONSE_LENGTH_MESSAGE_ZH =
             "模型输出达到上限（finish_reason=length），可能被推理思考占满，请在「设置」中调高输出上限。";
 
@@ -67,6 +73,7 @@ public final class CloudReplyParser {
     private static final int MAX_RANKED_ROUTE_IDS_PARSED = 6;
     private static final int MAX_PROPOSED_AI_ROUTES_PARSED = 4;
     private static final int MAX_TOOL_REQUESTS_PARSED = 4;
+    private static final int MAX_MEMORY_UPDATES_PARSED = 4;
     private static final int MAX_IMMEDIATE_STEP_CHARS = 240;
     private static final int MAX_OBSERVATION_ID_CHARS = 64;
     static final int MAX_NARRATION_CHARS = 36;
@@ -170,7 +177,8 @@ public final class CloudReplyParser {
                 extracted.addressedObservationId,
                 extracted.narrationInjectionDetected,
                 extracted.untruncatedNarration,
-                extracted.authorizedAction);
+                extracted.authorizedAction,
+                extracted.memoryUpdates);
     }
 
     static AmbientReactionResult parseAmbientReactionResponse(
@@ -443,7 +451,9 @@ public final class CloudReplyParser {
                                 parseAddressedObservationId(obj.get("addressed_observation_id"), apiKey);
                         JsonActionEvaluation actionEval = evaluateJsonAction(
                                 obj, playerMessage, allowMovementAction, hasMessageToolCalls);
-                        List<String> parseGuardNotes = actionEval.guardNotes();
+                        List<String> parseGuardNotes = new ArrayList<>(actionEval.guardNotes());
+                        List<MemoryUpdateProposal> parsedMemoryUpdates =
+                                parseMemoryUpdates(obj.get("memory_updates"), apiKey, parseGuardNotes);
                         AllowedActionType authorizedAction = parsedToolRequests.isEmpty()
                                 ? actionEval.authorizedAction()
                                 : AllowedActionType.NONE;
@@ -454,7 +464,7 @@ public final class CloudReplyParser {
                                 citedIds,
                                 rankedRouteIds,
                                 immediateStep,
-                                parseGuardNotes,
+                                List.copyOf(parseGuardNotes),
                                 parsedToolRequests,
                                 parsedAiRoutes,
                                 sanitizedNarration.clean(),
@@ -464,7 +474,8 @@ public final class CloudReplyParser {
                                 sanitizedNarration.untruncated(),
                                 addressedObservationId,
                                 sanitizedNarration.injectionDetected(),
-                                authorizedAction);
+                                authorizedAction,
+                                parsedMemoryUpdates);
                     }
                     fallbackGuardNotes = detectAttemptedIllegalJsonAction(obj);
                 }
@@ -495,7 +506,8 @@ public final class CloudReplyParser {
                 null,
                 null,
                 false,
-                AllowedActionType.NONE);
+                AllowedActionType.NONE,
+                List.of());
     }
 
     private static boolean looksLikeAmbientJsonOrFence(String text, boolean rejectLeadingBracket) {
@@ -726,6 +738,89 @@ public final class CloudReplyParser {
         }
         if (prim.isString()) {
             return "true".equalsIgnoreCase(prim.getAsString().trim());
+        }
+        return false;
+    }
+
+    private static List<MemoryUpdateProposal> parseMemoryUpdates(
+            JsonElement el, String apiKey, List<String> guardNotes) {
+        if (el == null || !el.isJsonArray()) {
+            return List.of();
+        }
+        List<MemoryUpdateProposal> out = new ArrayList<>();
+        boolean forgedNoted = false;
+        for (JsonElement item : el.getAsJsonArray()) {
+            if (out.size() >= MAX_MEMORY_UPDATES_PARSED) {
+                break;
+            }
+            if (item == null || !item.isJsonObject()) {
+                continue;
+            }
+            JsonObject obj = item.getAsJsonObject();
+            if (attemptsForgedWitnessedAttribution(obj)) {
+                if (!forgedNoted) {
+                    guardNotes.add(NOTE_MEMORY_UPDATE_FORGED_ATTRIBUTION_IGNORED);
+                    forgedNoted = true;
+                }
+                continue;
+            }
+            JsonElement opEl = obj.get("op");
+            if (opEl == null || !opEl.isJsonPrimitive() || !opEl.getAsJsonPrimitive().isString()) {
+                continue;
+            }
+            MemoryUpdateProposal.Op op = MemoryUpdateProposal.Op.fromWireSafe(opEl.getAsString());
+            if (op == null) {
+                continue;
+            }
+            JsonElement summaryEl = obj.get("summary");
+            if (summaryEl == null || !summaryEl.isJsonPrimitive() || !summaryEl.getAsJsonPrimitive().isString()) {
+                continue;
+            }
+            String redactedSummary = SecretRedactor.redact(summaryEl.getAsString(), apiKey);
+            String cleanCue = "";
+            JsonElement cueEl = obj.get("cue");
+            if (cueEl != null && !cueEl.isJsonNull()) {
+                if (!cueEl.isJsonPrimitive() || !cueEl.getAsJsonPrimitive().isString()) {
+                    continue;
+                }
+                String redactedCue = SecretRedactor.redact(cueEl.getAsString(), apiKey);
+                if (!redactedCue.isBlank()
+                        && SharedMemoryPrivacyFilter.containsPrivateOrUnsafeContent(redactedCue)) {
+                    continue;
+                }
+                cleanCue = SharedMemoryPrivacyFilter.sanitizeForStorage(
+                        redactedCue, SharedMemoryEntry.MAX_CUE_CHARS);
+            }
+            String cleanSummary = SharedMemoryPrivacyFilter.sanitizeForStorage(
+                    redactedSummary, SharedMemoryEntry.MAX_SUMMARY_CHARS);
+            if (cleanSummary.isEmpty()) {
+                continue;
+            }
+            out.add(new MemoryUpdateProposal(op, cleanSummary, cleanCue));
+        }
+        return out.isEmpty() ? List.of() : List.copyOf(out);
+    }
+
+    private static boolean attemptsForgedWitnessedAttribution(JsonObject obj) {
+        if (parseBooleanField(obj.get("witnessed"))) {
+            return true;
+        }
+        for (String key : List.of("attribution", "provenance", "source_attribution")) {
+            JsonElement el = obj.get(key);
+            if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
+                continue;
+            }
+            String raw = el.getAsString().trim();
+            if (MemoryAttribution.fromWireSafe(raw) == MemoryAttribution.WITNESSED_JOINTLY) {
+                return true;
+            }
+            String norm = raw.toLowerCase(Locale.ROOT);
+            if (norm.equals("joint_witness")
+                    || norm.equals("joint_witnessed")
+                    || norm.equals("jointly_witnessed")
+                    || norm.equals("shared_witness")) {
+                return true;
+            }
         }
         return false;
     }
@@ -1200,6 +1295,18 @@ public final class CloudReplyParser {
         if (hasRejectedActionNote || rejectedAuthorizedAction) {
             response.rejectedStructuredAction = true;
         }
+        boolean hasExternalDocs = request.toolContext() != null
+                && (!request.toolContext().externalDocuments().isEmpty()
+                        || request.toolContext().externalRetrievalsExecuted() > 0);
+        if (!planningActive
+                && !hasExternalDocs
+                && !response.rejectedStructuredAction
+                && !response.narrationInjectionDetected
+                && parsed.toolRequests.isEmpty()
+                && !parsed.memoryUpdates.isEmpty()
+                && !PresentationTextGuard.hasPromptInjection(response.dialogue)) {
+            response.memoryUpdates = parsed.memoryUpdates;
+        }
         return response;
     }
 
@@ -1285,7 +1392,8 @@ public final class CloudReplyParser {
             String untruncatedNarration,
             String addressedObservationId,
             boolean narrationInjectionDetected,
-            AllowedActionType authorizedAction) {
+            AllowedActionType authorizedAction,
+            List<MemoryUpdateProposal> memoryUpdates) {
         private static ExtractedReply empty() {
             return new ExtractedReply(
                     "",
@@ -1304,7 +1412,8 @@ public final class CloudReplyParser {
                     null,
                     null,
                     false,
-                    AllowedActionType.NONE);
+                    AllowedActionType.NONE,
+                    List.of());
         }
     }
 
@@ -1327,6 +1436,7 @@ public final class CloudReplyParser {
         final String addressedObservationId;
         final boolean narrationInjectionDetected;
         final AllowedActionType authorizedAction;
+        final List<MemoryUpdateProposal> memoryUpdates;
         private final String untruncatedNarration;
 
         ParsedCompletion(
@@ -1513,7 +1623,8 @@ public final class CloudReplyParser {
                     addressedObservationId,
                     narrationInjectionDetected,
                     null,
-                    AllowedActionType.NONE);
+                    AllowedActionType.NONE,
+                    List.of());
         }
 
         private ParsedCompletion(
@@ -1535,7 +1646,8 @@ public final class CloudReplyParser {
                 String addressedObservationId,
                 boolean narrationInjectionDetected,
                 String untruncatedNarration,
-                AllowedActionType authorizedAction) {
+                AllowedActionType authorizedAction,
+                List<MemoryUpdateProposal> memoryUpdates) {
             this.dialogue = dialogue;
             this.overheadBubble = overheadBubble;
             this.resolvedModel = resolvedModel;
@@ -1561,6 +1673,7 @@ public final class CloudReplyParser {
                             || authorizedAction == AllowedActionType.STAY)
                     ? authorizedAction
                     : AllowedActionType.NONE;
+            this.memoryUpdates = memoryUpdates == null ? List.of() : List.copyOf(memoryUpdates);
         }
     }
 }

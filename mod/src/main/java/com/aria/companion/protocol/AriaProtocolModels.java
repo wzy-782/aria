@@ -363,6 +363,8 @@ public final class AriaProtocolModels {
         public transient PlanningTurnBundle planningResult;
         public transient List<PlanningToolRequest> requestedPlanningTools;
         public transient List<AiRouteProposal> proposedAiRoutes;
+        /** Optional validated, untrusted memory-update proposals (never read from wire JSON). */
+        public transient List<MemoryUpdateProposal> memoryUpdates;
     }
 
     public static final class ActionResultReport {

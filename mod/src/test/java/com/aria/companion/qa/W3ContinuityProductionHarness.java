@@ -4,6 +4,7 @@ import com.aria.companion.AriaConfig;
 import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.GameThreadBridge;
 import com.aria.companion.game.ActiveCompanionRegistry;
+import com.aria.companion.game.AriaExplorationSavedData;
 import com.aria.companion.game.McRegistrationHooks;
 import com.aria.companion.inventory.SaveScopedExplorationService;
 import com.aria.companion.inventory.SaveScopedInventoryService;
@@ -30,6 +31,7 @@ import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.ItemIdentity;
 import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.MainHandCaptureResult;
+import com.aria.companion.protocol.MemoryAttribution;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.PerceivedObjectKind;
@@ -89,6 +91,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
 
 /**
  * Production-stack harness for the Wave 3 companion continuity and reunion acceptance suite.
@@ -118,12 +122,15 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
     private final Path rootDir;
     private final Path memoryDir;
     private final Path cloudConfigPath;
+    private final Path explorationNbtPath;
 
     private final HttpServer httpServer;
     private final ExecutorService httpExecutor;
     private final String endpointBaseUrl;
 
     private final AtomicLong clockMs = new AtomicLong(BASE_CLOCK_MS);
+    private final AtomicLong gameTimeTicks = new AtomicLong(0L);
+    private volatile boolean lastExplorationReloadSucceeded = false;
     private final AtomicReference<String> nextAssistantContent = new AtomicReference<>(DEFAULT_FILLER_JSON);
     private final AtomicInteger turnHttpRoundCounter = new AtomicInteger(0);
     private final List<CapturedHttpCall> currentTurnHttpCalls = new CopyOnWriteArrayList<>();
@@ -186,6 +193,7 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
         Files.createDirectories(this.rootDir);
         this.memoryDir = this.rootDir.resolve("memory");
         this.cloudConfigPath = this.rootDir.resolve("cloud-config.json");
+        this.explorationNbtPath = this.rootDir.resolve("exploration.nbt");
 
         ActiveCompanionRegistry.clearAll();
 
@@ -251,8 +259,56 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
         if (closed) {
             throw new IllegalStateException("Harness is already closed");
         }
+        boolean wroteExplorationNbt = persistExplorationToNbt();
         shutdownRuntimeComponents();
         startFreshRuntimeStack();
+        this.lastExplorationReloadSucceeded = wroteExplorationNbt && reloadExplorationFromNbt();
+    }
+
+    private boolean persistExplorationToNbt() {
+        SaveScopedExplorationService current = this.explorationService;
+        if (current == null) {
+            return false;
+        }
+        try {
+            List<SaveScopedExplorationService.ScopedObservationBatch> batches = current.exportAllScopes();
+            if (batches.isEmpty()) {
+                Files.deleteIfExists(explorationNbtPath);
+                return false;
+            }
+            AriaExplorationSavedData savedData = new AriaExplorationSavedData();
+            savedData.importAllScopes(batches);
+            CompoundTag tag = savedData.save(new CompoundTag(), null);
+            NbtIo.write(tag, explorationNbtPath);
+            return true;
+        } catch (Throwable ex) {
+            return false;
+        }
+    }
+
+    private boolean reloadExplorationFromNbt() {
+        SaveScopedExplorationService target = this.explorationService;
+        if (target == null || !Files.isRegularFile(explorationNbtPath)) {
+            return false;
+        }
+        try {
+            CompoundTag tag = NbtIo.read(explorationNbtPath);
+            if (tag == null) {
+                return false;
+            }
+            AriaExplorationSavedData loaded = AriaExplorationSavedData.load(tag, null);
+            for (SaveScopedExplorationService.ScopedObservationBatch batch : loaded.exportAllScopes()) {
+                if (batch.saveId().isBlank() || batch.playerUuid().isBlank() || batch.observations().isEmpty()) {
+                    continue;
+                }
+                target.restoreScopeObservations(
+                        new SessionContext("harness-nbt-reload", batch.saveId(), batch.playerUuid()),
+                        batch.observations());
+            }
+            return true;
+        } catch (Throwable ex) {
+            return false;
+        }
     }
 
     /**
@@ -265,15 +321,18 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
         allHttpCalls.clear();
         allAppliedActions.clear();
         clockMs.set(BASE_CLOCK_MS);
+        gameTimeTicks.set(0L);
+        lastExplorationReloadSucceeded = false;
 
         List<TurnSpec> specs = input.turns();
         List<TurnReplayTrace> traces = new ArrayList<>(specs.size());
 
         boolean runtimeRestarted = false;
         boolean recordedJointObsBeforeRestart = false;
-        boolean restartedAfterJointObs = false;
+        boolean worldObsReloadSupported = true;
         int fillerTurnsExecuted = 0;
         int maxDayOffset = 0;
+        int prevSimulatedDayOffset = 0;
         boolean usedClockCommandOnly = false;
         int priorTurnsInSession = 0;
         boolean fillersExecuted = false;
@@ -316,7 +375,7 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                                 priorTurnsInSession,
                                 fillerOutcome,
                                 currentSession,
-                                !restartedAfterJointObs,
+                                worldObsReloadSupported,
                                 snapshotMemoryDir());
                         traces.add(errTrace);
                         double errComputedDays = computeScopedElapsedInWorldDays(traces, errTrace);
@@ -334,7 +393,7 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                                 traces,
                                 errTrace,
                                 false,
-                                !restartedAfterJointObs,
+                                worldObsReloadSupported,
                                 errObservedDays);
                     }
                 }
@@ -342,15 +401,21 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
             }
 
             if (spec.restartRuntimeBeforeTurn()) {
-                if (recordedJointObsBeforeRestart) {
-                    restartedAfterJointObs = true;
-                }
                 restartRuntime();
+                if (recordedJointObsBeforeRestart && !lastExplorationReloadSucceeded) {
+                    worldObsReloadSupported = false;
+                }
                 runtimeRestarted = true;
                 currentSession = null;
                 priorTurnsInSession = 0;
             }
 
+            int turnDayOffset = Math.max(0, spec.simulatedDayOffset());
+            int deltaDays = Math.max(0, turnDayOffset - prevSimulatedDayOffset);
+            prevSimulatedDayOffset = Math.max(prevSimulatedDayOffset, turnDayOffset);
+            if (deltaDays > 0 && !spec.clockCommandOnly()) {
+                gameTimeTicks.addAndGet(deltaDays * TurnGameContextCapture.TICKS_PER_WORLD_DAY);
+            }
             if (spec.simulatedDayOffset() > maxDayOffset) {
                 maxDayOffset = spec.simulatedDayOffset();
             }
@@ -388,7 +453,7 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                     priorTurnsInSession,
                     outcome,
                     currentSession,
-                    !restartedAfterJointObs,
+                    worldObsReloadSupported,
                     snapshotMemoryDir());
             traces.add(trace);
             priorTurnsInSession++;
@@ -431,7 +496,7 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                 traces,
                 finalTrace,
                 inWorldProgressVerified,
-                !restartedAfterJointObs,
+                worldObsReloadSupported,
                 observedInWorldDaysElapsed);
     }
 
@@ -449,7 +514,7 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
         SessionContext session = new SessionContext(sessionId, saveId, playerUuid);
         setCompanionForScope(saveId, playerUuid, PlanningCompanionId.fromId(companionId));
         activeSessionRef.set(session);
-        updateGameCapture(heldItemId, heldItemName, carriedItemIds);
+        updateGameCapture(heldItemId, heldItemName, carriedItemIds, "");
         bridge.onSessionStarted(session);
         return session;
     }
@@ -739,7 +804,7 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
             String companionMode) {
         PlanningCompanionId companion = PlanningCompanionId.fromId(actorCompanion);
         setCompanionForScope(saveId, playerUuid, companion);
-        updateGameCapture(heldItemId, heldItemName, carriedItemIds);
+        updateGameCapture(heldItemId, heldItemName, carriedItemIds, companionMode);
 
         boolean needsRotation = currentSession == null
                 || !Objects.equals(currentSession.saveId(), saveId)
@@ -778,7 +843,7 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                                 now,
                                 now,
                                 1,
-                                ""));
+                                "").withAttribution(MemoryAttribution.WITNESSED_JOINTLY, companion.id()));
             }
         }
         return effective;
@@ -807,7 +872,8 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
         return fallbackCompanionByScope.getOrDefault(key, PlanningCompanionId.ARIA);
     }
 
-    private void updateGameCapture(String heldItemId, String heldItemName, List<String> carriedItemIds) {
+    private void updateGameCapture(
+            String heldItemId, String heldItemName, List<String> carriedItemIds, String companionMode) {
         long now = clockMs.get();
         String cleanHeldId = heldItemId == null ? "" : heldItemId.trim();
         String cleanHeldName = (heldItemName == null || heldItemName.isBlank())
@@ -901,7 +967,8 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                 List.of(),
                 heldPerception,
                 null,
-                "minecraft:plains"));
+                "minecraft:plains")
+                .withWorldClockAndMode(gameTimeTicks.get(), companionMode));
     }
 
     private TurnReplayTrace buildTrace(
