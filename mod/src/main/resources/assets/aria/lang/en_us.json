@@ -127,5 +127,13 @@
   "screen.aria.equipment.slot.mainhand": "Main Hand",
   "screen.aria.equipment.slot.offhand": "Off Hand",
   "message.aria.equipment_too_far": "%s is too far away; move within 8 blocks to open equipment.",
-  "message.aria.equipment_unavailable": "Companion is not nearby; use /aria summon to call them first."
+  "message.aria.equipment_unavailable": "Companion is not nearby; use /aria summon to call them first.",
+  "message.aria.first_join_hint": "%s is nearby. Right-click to chat, Shift+right-click for gear, V to quick-ask, G to call; switch companions in Settings or with /aria character.",
+  "message.aria.first_join_no_safe_spot": "No safe spot nearby, so %s has not appeared yet; move to open ground and press G or run /aria summon.",
+  "message.aria.memory_status": "%s memory: agreed plans %s · player-reported %s · unseen items %s · witnessed respawns %s · planning goals %s/%s (active/total).",
+  "message.aria.memory_exported": "Exported %s's memory for this save to %s.",
+  "message.aria.memory_export_failed": "Failed to export %s's memory; check local storage or logs.",
+  "message.aria.memory_reset_prompt": "This will clear %s's shared memory, planning goals, and preferences for this save (gear, other companions, and other saves are unaffected). Run /aria memory reset confirm to proceed.",
+  "message.aria.memory_reset_done": "Cleared %s's shared memory, planning goals, and preferences for this save (gear, other companions, and other saves were kept).",
+  "message.aria.memory_reset_failed": "Could not fully clear %s's memory; some or all data may remain. Check the logs."
 }

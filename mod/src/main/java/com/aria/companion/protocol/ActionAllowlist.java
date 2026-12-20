@@ -232,6 +232,27 @@ public final class ActionAllowlist {
         return Optional.empty();
     }
 
+    public static Optional<Boolean> detectDirectSilentModeCommand(String message) {
+        if (message == null) {
+            return Optional.empty();
+        }
+        String text = message.trim();
+        if (text.isEmpty()) {
+            return Optional.empty();
+        }
+        char last = text.charAt(text.length() - 1);
+        if (last == '。' || last == '！' || last == '!') {
+            text = text.substring(0, text.length() - 1);
+        }
+        if ("先别主动说话".equals(text)) {
+            return Optional.of(Boolean.TRUE);
+        }
+        if ("可以主动说话了".equals(text)) {
+            return Optional.of(Boolean.FALSE);
+        }
+        return Optional.empty();
+    }
+
     private static boolean containsNegationOrProhibition(String text, String lowered) {
         for (String marker : CHINESE_NEGATION_MARKERS) {
             if (text.contains(marker)) {

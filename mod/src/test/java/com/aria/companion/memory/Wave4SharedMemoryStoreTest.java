@@ -334,11 +334,11 @@ class Wave4SharedMemoryStoreTest {
         assertTrue(prep.recalledMemories().stream().noneMatch(e ->
                 e.attribution() == MemoryAttribution.WITNESSED_JOINTLY));
 
-        // If jointly observed by the SAME companion BEFORE departure, it is NOT flagged UNSEEN.
+        // If jointly observed by the SAME companion strictly BEFORE departure (lastObservedAtMs < departMs), it is NOT flagged UNSEEN.
         ExplorationObservation preDepartObs = new ExplorationObservation(
                 ObservationKind.ITEM_OBSERVED, "mist_mod:tide_compass", "潮汐罗盘", "mist_mod",
                 "minecraft:overworld", "minecraft:plains", EncounterState.OBSERVED, VisibilityLevel.PUBLIC,
-                departMs - 5_000L, reunionMs, 2, "", MemoryAttribution.WITNESSED_JOINTLY, "aria");
+                departMs - 5_000L, departMs - 1_000L, 2, "", MemoryAttribution.WITNESSED_JOINTLY, "aria");
         TurnMemoryContext knownPrep = reopened.prepareTurn(
                 s2, "aria", "我回来了。",
                 modeCtx("FOLLOW", relic, List.of("mist_mod:tide_compass"), 24_000L, reunionMs),

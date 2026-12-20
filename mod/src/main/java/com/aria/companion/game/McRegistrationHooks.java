@@ -11,6 +11,7 @@ import com.aria.companion.memory.FileSharedMemoryStore;
 import com.aria.companion.planning.AdventurePlanningService;
 import com.aria.companion.planning.tools.DefaultPlanningToolExecutor;
 import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
+import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CloudProviderConfig;
@@ -30,6 +31,7 @@ import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.PendingCompanionObservation;
+import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningToolExecutorPort;
 import com.aria.companion.protocol.RecipeIngredientSpec;
 import com.aria.companion.protocol.RecipeRecord;
@@ -51,6 +53,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
+import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.loading.FMLPaths;
 
@@ -103,6 +106,8 @@ public final class McRegistrationHooks {
         capture.setModpackKnowledgePort(new AsyncIndexingKnowledgePort(getOrCreateKnowledgeService()));
         capture.setExplorationObservationPort(getOrCreateExplorationService());
         capture.setSharedMemoryPort(service.getSharedMemoryPort());
+        capture.setPlanningMemoryPort(getOrCreatePlanningMemoryStore());
+        capture.setMemoryExportDir(resolveMemoryExportDir());
         capture.register(gameEventBus);
         eventCapture = capture;
     }
@@ -299,6 +304,14 @@ public final class McRegistrationHooks {
         return eventCapture;
     }
 
+    public static boolean switchCompanionCharacter(ServerPlayer player, PlanningCompanionId targetCharacter) {
+        GameEventCapture capture = eventCapture;
+        if (capture == null || player == null || targetCharacter == null) {
+            return false;
+        }
+        return capture.switchCompanionCharacter(player, targetCharacter);
+    }
+
     public static synchronized CloudConfigManager getOrCreateCloudConfigManager() {
         if (cloudConfigManager == null) {
             AriaConfig config = AriaConfig.fromEnvironment();
@@ -348,6 +361,18 @@ public final class McRegistrationHooks {
             // Outside FML runtime (e.g., plain JUnit tests), fall back to local isolated directory.
         }
         return Path.of(".aria_runtime", "planning_memory");
+    }
+
+    public static Path resolveMemoryExportDir() {
+        try {
+            Path dir = FMLPaths.GAMEDIR.get();
+            if (dir != null) {
+                return dir.resolve(".aria_runtime").resolve("exports");
+            }
+        } catch (Throwable ignored) {
+            // Outside FML runtime (e.g., plain JUnit tests), fall back to local isolated directory.
+        }
+        return Path.of(".aria_runtime", "exports");
     }
 
     private static Path resolveClientCloudConfigPath() {
@@ -537,6 +562,11 @@ public final class McRegistrationHooks {
             @Override
             public void onMoodChanged(CompanionMood mood, String source) {
                 delegate.onMoodChanged(mood, source);
+            }
+
+            @Override
+            public void onCompanionModeChanged(AllowedActionType mode) {
+                delegate.onCompanionModeChanged(mode);
             }
         };
     }

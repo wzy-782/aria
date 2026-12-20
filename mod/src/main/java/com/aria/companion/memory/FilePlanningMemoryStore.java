@@ -312,6 +312,54 @@ public final class FilePlanningMemoryStore implements PlanningMemoryPort {
     }
 
     @Override
+    public boolean clearScope(SessionContext session, String companionId) {
+        if (!PlanPersistenceGuard.isValidScope(session)) {
+            return false;
+        }
+        String normalizedCompanion = PlanningCompanionId.fromId(companionId).id();
+        ScopeKey scopeKey = ScopeKey.from(session, normalizedCompanion);
+        synchronized (lockFor(scopeKey)) {
+            LoadedDurable loaded = loadDurableLocked(scopeKey);
+            PlanningMemoryCodec.DurableScopeData current = loaded.data();
+            try {
+                if (current.homeOrNull() != null) {
+                    // Shared (saveId, playerUuid) home coordinates live in aria's scope file; keep them intact.
+                    long nowMs = Math.max(1L, clock.millis());
+                    PlanningMemoryCodec.DurableScopeData preserved = new PlanningMemoryCodec.DurableScopeData(
+                            PlayerPreferenceProfile.empty(normalizedCompanion),
+                            List.of(),
+                            current.homeOrNull(),
+                            Math.max(nowMs, current.updatedAtMs()));
+                    saveDurableLocked(scopeKey, preserved, loaded.sanitizedLegacyOwnerMismatch());
+                } else if (storageRootDir == null) {
+                    inMemoryDurable.remove(scopeKey);
+                } else {
+                    Path targetFile = resolveScopePath(scopeKey);
+                    if (loaded.sanitizedLegacyOwnerMismatch() != null
+                            && !loaded.sanitizedLegacyOwnerMismatch().isBlank()
+                            && Files.exists(targetFile)) {
+                        backupLegacyFile(targetFile, loaded.sanitizedLegacyOwnerMismatch());
+                    }
+                    Files.deleteIfExists(targetFile);
+                    inMemoryDurable.remove(scopeKey);
+                }
+            } catch (IOException ex) {
+                LOGGER.warn(
+                        "Failed to clear planning memory for save={} player={} companion={}: {}",
+                        scopeKey.saveId(),
+                        scopeKey.playerUuid(),
+                        scopeKey.companionId(),
+                        ex.getMessage());
+                return false;
+            }
+            sessionProposals.keySet().removeIf(key -> key.saveId().equals(scopeKey.saveId())
+                    && key.playerUuid().equals(scopeKey.playerUuid())
+                    && key.companionId().equals(scopeKey.companionId()));
+            return true;
+        }
+    }
+
+    @Override
     public Optional<HomeCoordinate> getHome(SessionContext session) {
         if (!PlanPersistenceGuard.isValidScope(session)) {
             return Optional.empty();

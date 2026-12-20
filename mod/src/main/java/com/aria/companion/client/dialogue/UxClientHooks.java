@@ -4,6 +4,7 @@ import com.aria.companion.game.AriaCompanionEntity;
 import com.aria.companion.game.AriaMenus;
 import com.aria.companion.game.CompanionEquipmentMenu;
 import com.aria.companion.game.CompanionEquipmentNetwork;
+import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CompanionMood;
@@ -637,6 +638,26 @@ public final class UxClientHooks {
                 }
                 syncSilentAndRegistryForCallback();
                 delegate.onMoodChanged(mood, reason);
+            });
+        }
+
+        @Override
+        public void onCompanionModeChanged(AllowedActionType mode) {
+            final long capturedEpoch;
+            final SessionContext pendingSession;
+            synchronized (CALLBACK_SESSION_EPOCH) {
+                capturedEpoch = CALLBACK_SESSION_EPOCH.get();
+                pendingSession = pendingCallbackSession;
+            }
+            boolean settled = capturedEpoch == appliedCallbackSessionEpoch;
+            long capturedGen = settled ? delegate.getSessionGeneration() : -1L;
+            SessionContext expectedSession = settled ? null : pendingSession;
+            runOnClientThread(() -> {
+                if (isStaleCallback(capturedEpoch, capturedGen, expectedSession)) {
+                    return;
+                }
+                syncSilentAndRegistryForCallback();
+                delegate.onCompanionModeChanged(mode);
             });
         }
 

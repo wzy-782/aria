@@ -2430,8 +2430,12 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         List<String> allowedObjectNames = PresentationTextGuard.collectAllowedObjectNames(request);
         reply.narration = PlanningOutputVerifier.sanitizeAndVerifyNarration(
                 reply.narration, activeCompanion, allowedObjectNames);
+        AllowedActionType bubbleAuthorizedAction =
+                (!promptInjectionFallback && !dialogueGuardFallback)
+                        ? authorizedPendingAction
+                        : AllowedActionType.NONE;
         reply.overheadBubble = PlanningOutputVerifier.sanitizeAndVerifyBubble(
-                reply.overheadBubble, activeCompanion, allowedObjectNames);
+                reply.overheadBubble, activeCompanion, allowedObjectNames, bubbleAuthorizedAction);
         reply.actionAppliedVerified = false;
         return promptInjectionFallback || dialogueGuardFallback;
     }

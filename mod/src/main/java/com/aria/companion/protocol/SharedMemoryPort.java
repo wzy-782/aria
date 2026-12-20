@@ -195,6 +195,10 @@ public interface SharedMemoryPort {
 
     void onSessionEnded(SessionContext session);
 
+    default boolean clearScope(SessionContext session, String companionId) {
+        return false;
+    }
+
     SharedMemoryPort NONE = new SharedMemoryPort() {
         @Override
         public ScopeSnapshot loadSnapshot(SessionContext session, String companionId) {

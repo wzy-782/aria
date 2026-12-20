@@ -72,6 +72,8 @@ public final class AriaBridgeService implements DialogueActionPort {
             "（提示：同伴当前不在场，本次动作指令未生效。）";
     private static final String NOTE_ACTION_APPLY_TIMEOUT =
             "（提示：等待服务端确认超时，本次动作指令未执行。）";
+    static final String NOTE_ACTION_SCHEDULE_FAILED =
+            "（提示：服务端调度失败，本次动作指令未执行。）";
     private static final int WORKER_THREADS = 2;
     private static final int WORKER_QUEUE_CAPACITY = 32;
 
@@ -296,6 +298,11 @@ public final class AriaBridgeService implements DialogueActionPort {
         return this.sharedMemoryPort;
     }
 
+    public PlanningMemoryPort getPlanningMemoryPort() {
+        TurnPlanningProvider provider = this.turnPlanningProvider;
+        return provider == null ? null : provider.memoryPort();
+    }
+
     public void onSessionStarted(SessionContext newSession) {
         Objects.requireNonNull(newSession, "newSession");
         SessionContext previous = activeSession.get();
@@ -476,6 +483,15 @@ public final class AriaBridgeService implements DialogueActionPort {
         long turnSeq = turnDispatchSeq.incrementAndGet();
 
         String requestId = "req-" + UUID.randomUUID();
+        if (!bypassDirectLocal) {
+            Optional<Boolean> directSilent = ActionAllowlist.detectDirectSilentModeCommand(trimmed);
+            if (directSilent.isPresent()) {
+                boolean target = directSilent.get();
+                setSilentMode(target);
+                deliverLocalSilentModeReply(requestId, session, target);
+                return requestId;
+            }
+        }
         AllowedActionType directAction = bypassDirectLocal
                 ? null
                 : ActionAllowlist.detectDirectLocalCommand(trimmed).orElse(null);
@@ -1828,7 +1844,7 @@ public final class AriaBridgeService implements DialogueActionPort {
                         parsedAction,
                         GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE,
                         "Server-thread scheduling threw: " + truncate(ex.getMessage(), 120),
-                        NOTE_COMPANION_UNAVAILABLE,
+                        NOTE_ACTION_SCHEDULE_FAILED,
                         deliverReply);
             }
             return;
@@ -2078,6 +2094,35 @@ public final class AriaBridgeService implements DialogueActionPort {
 
     private final AtomicReference<java.util.Map.Entry<String, CompletableFuture<GameThreadBridge.ApplyOutcome>>>
             pendingDirectLocalOutcome = new AtomicReference<>(null);
+
+    private void deliverLocalSilentModeReply(String requestId, SessionContext session, boolean silent) {
+        GameThreadBridge bridge = this.gameBridge;
+        String speaker = resolveActiveCompanionSpeaker(bridge, session);
+        String text = silent ? "好，我先不主动打扰你。" : "收到，有重要情况我会提醒你。";
+        AriaProtocolModels.CompanionReplyResponse localReply = new AriaProtocolModels.CompanionReplyResponse();
+        localReply.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+        localReply.requestId = requestId;
+        localReply.sessionId = session.sessionId();
+        localReply.saveId = session.saveId();
+        localReply.playerUuid = session.playerUuid();
+        localReply.timestampMs = System.currentTimeMillis();
+        localReply.status = "ok";
+        localReply.speaker = speaker;
+        localReply.dialogue = text;
+        localReply.overheadBubble = text;
+        localReply.mode = "local_command";
+        localReply.action = new AriaProtocolModels.AllowedAction();
+        localReply.action.actionId = "act-local-" + UUID.randomUUID();
+        localReply.action.type = AllowedActionType.NONE.name();
+        localReply.action.requiresExplicitIntent = false;
+        localReply.action.reason = "Silent mode updated locally without model inference.";
+        localReply.actionAppliedVerified = false;
+        notifyUi(cb -> {
+            if (isDirectLocalSessionCurrent(bridge, session)) {
+                cb.onReplyReceived(localReply);
+            }
+        });
+    }
 
     private void deliverLocalDirectReply(
             String requestId,
@@ -2387,6 +2432,11 @@ public final class AriaBridgeService implements DialogueActionPort {
         evt.untrusted = false;
         evt.payload.put("action", action.name());
         enqueueEvent(evt);
+        if (!shutdownFlag.get()
+                && (action == AllowedActionType.FOLLOW || action == AllowedActionType.STAY)
+                && Objects.equals(activeSession.get(), session)) {
+            notifyUi(cb -> cb.onCompanionModeChanged(action));
+        }
     }
 
     private boolean isTurnStillActive(ActiveTurn turn) {
@@ -2597,6 +2647,23 @@ public final class AriaBridgeService implements DialogueActionPort {
                     }
                     verifiedMoodByKey.put(moodKey(session, expectedCompanion), mood);
                     notifyUi(cb -> cb.onMoodChanged(mood, source));
+                });
+            }
+
+            @Override
+            public void onCompanionModeChanged(AllowedActionType mode) {
+                if (shutdownFlag.get()
+                        || (mode != AllowedActionType.FOLLOW && mode != AllowedActionType.STAY)) {
+                    return;
+                }
+                SessionContext session = activeSession.get();
+                if (session == null) {
+                    return;
+                }
+                notifyUi(cb -> {
+                    if (Objects.equals(activeSession.get(), session)) {
+                        cb.onCompanionModeChanged(mode);
+                    }
                 });
             }
         };

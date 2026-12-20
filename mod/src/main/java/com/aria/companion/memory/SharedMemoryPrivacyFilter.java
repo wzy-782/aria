@@ -39,12 +39,13 @@ public final class SharedMemoryPrivacyFilter {
     private static final String NUM = "-?\\d{1,12}(?:\\.\\d{1,6})?";
     private static final String Y_NUM = "-?\\d{1,4}(?:\\.\\d{1,4})?";
     private static final String SEP_COMMA_OR_SPACE = "(?> ?[,，] ?| )";
+    private static final String SEP_AXIS = "(?> ?[,，] ?| ?)";
     private static final Pattern AXIS_COORD_TRIPLE_PATTERN = Pattern.compile(
-            "(?i)\\bx ?[:=：] ?" + NUM + SEP_COMMA_OR_SPACE
-                    + "y ?[:=：] ?" + NUM + SEP_COMMA_OR_SPACE
+            "(?i)\\bx ?[:=：] ?" + NUM + SEP_AXIS
+                    + "y ?[:=：] ?" + NUM + SEP_AXIS
                     + "z ?[:=：] ?" + NUM + "\\b");
     private static final Pattern AXIS_XZ_COORD_PATTERN = Pattern.compile(
-            "(?i)\\bx ?[:=：] ?" + NUM + SEP_COMMA_OR_SPACE + "z ?[:=：] ?" + NUM + "\\b");
+            "(?i)\\bx ?[:=：] ?" + NUM + SEP_AXIS + "z ?[:=：] ?" + NUM + "\\b");
     private static final Pattern PAREN_COORD_TRIPLE_PATTERN = Pattern.compile(
             "[\\(\\[（【] ?" + NUM + " ?[,，] ?" + NUM + " ?[,，] ?" + NUM + " ?[\\)\\]）】]");
     private static final Pattern EXPLICIT_LABELED_COORD_TRIPLE_PATTERN = Pattern.compile(
@@ -145,12 +146,7 @@ public final class SharedMemoryPrivacyFilter {
         if (normalized.isEmpty()) {
             return false;
         }
-        String scrubbed = screenAndScrubNormalized(normalized);
-        if (scrubbed == null) {
-            return true;
-        }
-        String collapsed = collapseSpaces(scrubbed);
-        return !collapsed.equals(normalized) && screenAndScrubNormalized(collapsed) == null;
+        return screenAndCollapseNormalized(normalized) == null;
     }
 
     /**
@@ -186,19 +182,40 @@ public final class SharedMemoryPrivacyFilter {
         if (normalized.isEmpty()) {
             return "";
         }
-        String scrubbed = screenAndScrubNormalized(normalized);
-        if (scrubbed == null) {
+        String collapsed = screenAndCollapseNormalized(normalized);
+        if (collapsed == null) {
             return "";
         }
-        String collapsed = collapseSpaces(scrubbed);
         String truncated = truncateSurrogateSafe(collapsed, maxChars).trim();
         if (truncated.isEmpty() || !hasLetterOrDigit(truncated)) {
             return "";
         }
-        if (!truncated.equals(normalized) && screenAndScrubNormalized(truncated) == null) {
+        if (!truncated.equals(collapsed) && screenAndScrubNormalized(truncated) == null) {
             return "";
         }
         return truncated;
+    }
+
+    private static String screenAndCollapseNormalized(String normalized) {
+        String scrubbed = screenAndScrubNormalized(normalized);
+        if (scrubbed == null) {
+            return null;
+        }
+        String collapsed = collapseSpaces(scrubbed);
+        if (!collapsed.equals(normalized)) {
+            String secondScrub = screenAndScrubNormalized(collapsed);
+            if (secondScrub == null) {
+                return null;
+            }
+            String secondCollapsed = collapseSpaces(secondScrub);
+            if (!secondCollapsed.equals(collapsed)) {
+                if (screenAndScrubNormalized(secondCollapsed) == null) {
+                    return null;
+                }
+                collapsed = secondCollapsed;
+            }
+        }
+        return collapsed;
     }
 
     /**
@@ -313,7 +330,7 @@ public final class SharedMemoryPrivacyFilter {
                     return false;
                 }
                 prevSpace = true;
-            } else if (Character.isWhitespace(ch)) {
+            } else if (isSpaceLike(ch)) {
                 return false;
             } else {
                 prevSpace = false;
@@ -337,7 +354,7 @@ public final class SharedMemoryPrivacyFilter {
             if (isZeroWidthOrBidi(ch)) {
                 continue;
             }
-            if (ch == ' ' || Character.isWhitespace(ch) || Character.isISOControl(ch)) {
+            if (ch == ' ' || isSpaceLike(ch) || Character.isISOControl(ch)) {
                 if (!lastSpace) {
                     sb.append(' ');
                     lastSpace = true;
@@ -354,8 +371,14 @@ public final class SharedMemoryPrivacyFilter {
         return sb.toString();
     }
 
+    private static boolean isSpaceLike(char ch) {
+        return Character.isWhitespace(ch) || ch == '\u00A0' || ch == '\u2007' || ch == '\u202F';
+    }
+
     private static boolean isZeroWidthOrBidi(char ch) {
         return ch == 0x00AD
+                || ch == 0x034F
+                || ch == 0x180E
                 || (ch >= 0x200B && ch <= 0x200F)
                 || (ch >= 0x202A && ch <= 0x202E)
                 || (ch >= 0x2060 && ch <= 0x2069)

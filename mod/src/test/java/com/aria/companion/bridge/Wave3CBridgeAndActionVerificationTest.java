@@ -611,7 +611,7 @@ class Wave3CBridgeAndActionVerificationTest {
             assertFalse(deliveredReplies.get(0).dialogue.contains("等待服务端确认超时"));
         }
 
-        // 6. Throwing runOnServerThread for STAY -> 0 apply calls, NONE, "同伴当前不在场" note
+        // 6. Throwing runOnServerThread for STAY -> 0 apply calls, NONE, "服务端调度失败" note
         deliveredReplies.clear();
         bridge.appliedActions.clear();
         bridge.throwOnRunServerThread.set(true);
@@ -624,8 +624,116 @@ class Wave3CBridgeAndActionVerificationTest {
         assertTrue(bridge.appliedActions.isEmpty());
         assertFalse(deliveredReplies.get(0).actionAppliedVerified);
         assertEquals("NONE", deliveredReplies.get(0).action.type);
-        assertTrue(deliveredReplies.get(0).dialogue.contains("同伴当前不在场"),
-                "Throwing runOnServerThread must append absent note: " + deliveredReplies.get(0).dialogue);
+        assertTrue(deliveredReplies.get(0).dialogue.contains("服务端调度失败"),
+                "Throwing runOnServerThread must append schedule-failed note: " + deliveredReplies.get(0).dialogue);
+        assertFalse(deliveredReplies.get(0).dialogue.contains("同伴当前不在场"),
+                "Throwing runOnServerThread must not claim companion is absent: " + deliveredReplies.get(0).dialogue);
+    }
+
+    @Test
+    void nativeFollowAppliedEndToEndAndScheduleFailureNote() throws Exception {
+        ControllableActionBridge bridge = new ControllableActionBridge();
+        bridge.queueServerTasks.set(true);
+
+        NativeTurnRuntimePort stubRuntime = new NativeTurnRuntimePort() {
+            @Override
+            public NativeRuntimeMode mode() {
+                return NativeRuntimeMode.JAVA_LIVE;
+            }
+
+            @Override
+            public NativeTurnHandle submitTurn(NativeTurnRequest req) {
+                AriaProtocolModels.CompanionReplyResponse reply = new AriaProtocolModels.CompanionReplyResponse();
+                reply.schemaVersion = ProtocolConstants.SCHEMA_VERSION;
+                reply.requestId = req.requestId();
+                reply.sessionId = req.session().sessionId();
+                reply.saveId = req.session().saveId();
+                reply.playerUuid = req.session().playerUuid();
+                reply.status = "ok";
+                reply.mode = "java_live";
+                reply.dialogue = "好，我这就跟上。";
+                reply.action = new AriaProtocolModels.AllowedAction();
+                reply.action.type = AllowedActionType.FOLLOW.name();
+                reply.action.reason = "follow_e2e_test";
+                return new SimpleHandle(req.requestId(), req.session(), CompletableFuture.completedFuture(reply));
+            }
+
+            @Override
+            public boolean cancel(String requestId, String reason) {
+                return false;
+            }
+
+            @Override
+            public void onSessionChanged(SessionContext newSessionOrNull) {}
+
+            @Override
+            public void shutdown() {}
+        };
+
+        List<AriaProtocolModels.CompanionReplyResponse> deliveredReplies = new CopyOnWriteArrayList<>();
+        AtomicReference<List<AllowedActionType>> appliedAtDelivery = new AtomicReference<>(List.of());
+        AtomicReference<CountDownLatch> replyLatch = new AtomicReference<>(new CountDownLatch(1));
+
+        AriaBridgeService service = new AriaBridgeService(stubRuntime, bridge, Runnable::run);
+        services.add(service);
+        service.setUiCallback(new DialogueUiCallback() {
+            @Override
+            public void onReplyReceived(AriaProtocolModels.CompanionReplyResponse reply) {
+                appliedAtDelivery.set(List.copyOf(bridge.appliedActions));
+                deliveredReplies.add(reply);
+                replyLatch.get().countDown();
+            }
+
+            @Override
+            public void onError(String requestId, String errorCode, String userMessage) {}
+
+            @Override
+            public void onPendingChanged(boolean pending, String requestId) {}
+
+            @Override
+            public void onConnectionStateChanged(ConnectionState state, String detail) {}
+
+            @Override
+            public void onOverheadBubble(String speaker, String bubbleText, long durationMs) {}
+
+            @Override
+            public void onSessionChanged(SessionContext newSession) {}
+        });
+        service.onSessionStarted(SESSION);
+
+        // 1. FOLLOW APPLIED end-to-end: applied on server thread before onReplyReceived fires.
+        bridge.nextOutcome.set(GameThreadBridge.ApplyOutcome.APPLIED);
+        service.sendNativeMessageBypassingDirectLocalForTest("跟我来");
+        awaitCondition(() -> bridge.queuedServerTasks.size() == 1, 3_000L);
+        assertTrue(deliveredReplies.isEmpty(), "FOLLOW reply must wait until server thread applies action");
+        assertTrue(bridge.appliedActions.isEmpty());
+
+        bridge.queuedServerTasks.poll().run();
+        assertTrue(replyLatch.get().await(3, TimeUnit.SECONDS));
+        assertEquals(1, deliveredReplies.size());
+        assertEquals(List.of(AllowedActionType.FOLLOW), bridge.appliedActions);
+        assertEquals(List.of(AllowedActionType.FOLLOW), appliedAtDelivery.get(),
+                "FOLLOW must be applied before onReplyReceived is delivered");
+        assertTrue(deliveredReplies.get(0).actionAppliedVerified);
+        assertEquals("FOLLOW", deliveredReplies.get(0).action.type);
+        assertFalse(deliveredReplies.get(0).dialogue.contains(AriaBridgeService.NOTE_ACTION_SCHEDULE_FAILED));
+
+        // 2. FOLLOW when runOnServerThread throws -> exact NOTE_ACTION_SCHEDULE_FAILED, not absent note.
+        deliveredReplies.clear();
+        bridge.appliedActions.clear();
+        bridge.queueServerTasks.set(false);
+        bridge.throwOnRunServerThread.set(true);
+        replyLatch.set(new CountDownLatch(1));
+        service.sendNativeMessageBypassingDirectLocalForTest("跟我来");
+        assertTrue(replyLatch.get().await(3, TimeUnit.SECONDS));
+        assertEquals(1, deliveredReplies.size());
+        assertTrue(bridge.appliedActions.isEmpty());
+        assertFalse(deliveredReplies.get(0).actionAppliedVerified);
+        assertEquals("NONE", deliveredReplies.get(0).action.type);
+        assertTrue(deliveredReplies.get(0).dialogue.contains(AriaBridgeService.NOTE_ACTION_SCHEDULE_FAILED),
+                "Expected NOTE_ACTION_SCHEDULE_FAILED, got: " + deliveredReplies.get(0).dialogue);
+        assertFalse(deliveredReplies.get(0).dialogue.contains("同伴当前不在场"),
+                "Schedule failure must not claim companion is absent: " + deliveredReplies.get(0).dialogue);
     }
 
     private static void awaitCondition(BooleanSupplier condition, long timeoutMs) throws InterruptedException {

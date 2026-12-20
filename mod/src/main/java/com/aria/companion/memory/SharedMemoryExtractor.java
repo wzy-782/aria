@@ -115,8 +115,8 @@ final class SharedMemoryExtractor {
             "(?<![，,。；;\\s])[，,。；;\\s]++(?:你觉得[^。！？!?]*+|你看[^。！？!?]*+|怎么样|好不好|行不行|可以吗|"
                     + "下一步怎么[^。！？!?]*+|接下来怎么[^。！？!?]*+|帮我推荐[^。！？!?]*+)[？?]?$");
     private static final Pattern TRAILING_QUESTION_EN = Pattern.compile(
-            "(?i)(?<![.,;?!\\s])[.,;?!\\s]++(?:what (?:should|do you think)[^.?!]*+|how does that sound|"
-                    + "sound good|shall we|would you like to|any thoughts)[?]?$");
+            "(?i)(?<![.,;?!\\s])[.,;?!\\s]++(?:what (?:should|do you think)|how does that sound|"
+                    + "sound good|shall we|would you like to|any thoughts)[^.?!]*+[?]?$");
 
     private static final Pattern GENERIC_QUESTION_PATTERN = Pattern.compile(
             "怎么安排|能做什么|做什么好|推荐一条|定下什么|定过什么|有什么.{0,40}(?:计划|目标|安排|备忘)|"

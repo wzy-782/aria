@@ -19,4 +19,6 @@ public interface DialogueUiCallback {
     default void onAmbientObservation(PendingCompanionObservation observation) {}
 
     default void onMoodChanged(CompanionMood mood, String reason) {}
+
+    default void onCompanionModeChanged(AllowedActionType mode) {}
 }

@@ -1357,8 +1357,16 @@ public final class PlanningOutputVerifier {
 
     static String sanitizeAndVerifyBubble(
             String raw, PlanningCompanionId activeCompanion, Collection<String> allowedObjectNames) {
+        return sanitizeAndVerifyBubble(raw, activeCompanion, allowedObjectNames, AllowedActionType.NONE);
+    }
+
+    static String sanitizeAndVerifyBubble(
+            String raw,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames,
+            AllowedActionType authorizedPendingAction) {
         return sanitizeAndVerifyPresentationText(
-                raw, activeCompanion, allowedObjectNames, MAX_BUBBLE_CHARS, false);
+                raw, activeCompanion, allowedObjectNames, MAX_BUBBLE_CHARS, false, authorizedPendingAction);
     }
 
     static String sanitizeAndVerifyAmbientNotice(
@@ -1381,12 +1389,24 @@ public final class PlanningOutputVerifier {
             PlanningCompanionId activeCompanion,
             Collection<String> allowedObjectNames,
             boolean allowActionAssertion) {
+        return hasDisallowedPresentationViolations(
+                text, activeCompanion, allowedObjectNames, allowActionAssertion, AllowedActionType.NONE);
+    }
+
+    private static boolean hasDisallowedPresentationViolations(
+            String text,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames,
+            boolean allowActionAssertion,
+            AllowedActionType authorizedPendingAction) {
         Collection<String> safeAllowed = allowedObjectNames == null ? List.of() : allowedObjectNames;
         List<String> violations = PresentationTextGuard.detectViolations(text, activeCompanion, safeAllowed);
         if (violations.isEmpty()) {
             return false;
         }
-        if (!allowActionAssertion) {
+        boolean hasAuthorizedMovement = authorizedPendingAction == AllowedActionType.FOLLOW
+                || authorizedPendingAction == AllowedActionType.STAY;
+        if (!allowActionAssertion && !hasAuthorizedMovement) {
             return true;
         }
         for (String violation : violations) {
@@ -1394,7 +1414,11 @@ public final class PlanningOutputVerifier {
                 return true;
             }
         }
-        return false;
+        if (allowActionAssertion) {
+            return false;
+        }
+        return PresentationTextGuard.findDialogueTruthViolation(
+                text, activeCompanion, null, authorizedPendingAction) != null;
     }
 
     private static String sanitizeAndVerifyPresentationText(
@@ -1403,10 +1427,21 @@ public final class PlanningOutputVerifier {
             Collection<String> allowedObjectNames,
             int maxChars,
             boolean allowActionAssertion) {
+        return sanitizeAndVerifyPresentationText(
+                raw, activeCompanion, allowedObjectNames, maxChars, allowActionAssertion, AllowedActionType.NONE);
+    }
+
+    private static String sanitizeAndVerifyPresentationText(
+            String raw,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames,
+            int maxChars,
+            boolean allowActionAssertion,
+            AllowedActionType authorizedPendingAction) {
         String clean = sanitizePresentationText(raw);
         if (clean.isEmpty()
                 || hasDisallowedPresentationViolations(
-                        clean, activeCompanion, allowedObjectNames, allowActionAssertion)) {
+                        clean, activeCompanion, allowedObjectNames, allowActionAssertion, authorizedPendingAction)) {
             return null;
         }
         String truncated = truncate(clean, maxChars);
@@ -1415,7 +1450,11 @@ public final class PlanningOutputVerifier {
         }
         if (!truncated.equals(clean)
                 && hasDisallowedPresentationViolations(
-                        truncated, activeCompanion, allowedObjectNames, allowActionAssertion)) {
+                        truncated,
+                        activeCompanion,
+                        allowedObjectNames,
+                        allowActionAssertion,
+                        authorizedPendingAction)) {
             return null;
         }
         return truncated;
