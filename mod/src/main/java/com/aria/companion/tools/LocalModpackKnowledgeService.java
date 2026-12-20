@@ -237,6 +237,7 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
     private final AtomicLong publishedGeneration = new AtomicLong(0L);
     private final AtomicLong invalidationEpoch = new AtomicLong(0L);
     private final AtomicBoolean shuttingDown = new AtomicBoolean(false);
+    private long invalidatedPendingGeneration = -1L; // guarded by stateLock
     private final Executor indexExecutor;
     private final ExecutorService ownedExecutor;
     private final Consumer<RuntimeKnowledgeCapture> beforeBuildHook;
@@ -293,6 +294,21 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
     }
 
     @Override
+    public void markReloadPending(long nextGeneration) {
+        if (nextGeneration <= 0L) {
+            return;
+        }
+        synchronized (stateLock) {
+            if (shuttingDown.get()
+                    || nextGeneration <= requestedGeneration.get()
+                    || nextGeneration <= publishedGeneration.get()) {
+                return;
+            }
+            requestedGeneration.set(nextGeneration);
+        }
+    }
+
+    @Override
     public void updateFromCapture(RuntimeKnowledgeCapture capture) {
         if (capture == null) {
             invalidate("capture_null");
@@ -304,7 +320,8 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 return;
             }
             if (capture.generation() < requestedGeneration.get()
-                    || capture.generation() < publishedGeneration.get()) {
+                    || capture.generation() < publishedGeneration.get()
+                    || capture.generation() <= invalidatedPendingGeneration) {
                 return;
             }
             expectedEpoch = invalidationEpoch.get();
@@ -331,7 +348,8 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 return CompletableFuture.completedFuture(getMetrics());
             }
             if (capture.generation() < requestedGeneration.get()
-                    || capture.generation() < publishedGeneration.get()) {
+                    || capture.generation() < publishedGeneration.get()
+                    || capture.generation() <= invalidatedPendingGeneration) {
                 return CompletableFuture.completedFuture(getMetrics());
             }
             expectedEpoch = invalidationEpoch.get();
@@ -343,7 +361,13 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
                 return getMetrics();
             }, indexExecutor);
         } catch (RejectedExecutionException ex) {
-            invalidate("index_executor_rejected");
+            synchronized (stateLock) {
+                if (!shuttingDown.get()
+                        && expectedEpoch == invalidationEpoch.get()
+                        && capture.generation() >= requestedGeneration.get()) {
+                    invalidate("index_executor_rejected");
+                }
+            }
             return CompletableFuture.completedFuture(getMetrics());
         }
     }
@@ -416,6 +440,10 @@ public final class LocalModpackKnowledgeService implements ModpackKnowledgePort 
         String safeReason = (reason == null || reason.isBlank()) ? "invalidated" : reason.trim();
         synchronized (stateLock) {
             invalidationEpoch.incrementAndGet();
+            long req = requestedGeneration.get();
+            if (req > publishedGeneration.get()) {
+                invalidatedPendingGeneration = Math.max(invalidatedPendingGeneration, req);
+            }
             IndexSnapshot current = snapshotRef.get();
             InstalledModCatalogService preservedCatalog = "service_shutdown".equals(safeReason)
                     ? new InstalledModCatalogService()
