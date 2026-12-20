@@ -6,7 +6,7 @@ import java.util.Locale;
  * Supported OpenAI-compatible cloud provider presets for J2 in-game configuration.
  */
 public enum CloudProviderPreset {
-    OPENAI("openai", "OpenAI 官方", "https://api.openai.com/v1", "gpt-4.1-mini"),
+    OPENAI("openai", "OpenAI 官方", "https://api.openai.com/v1", "gpt-6-luna"),
     DEEPSEEK("deepseek", "DeepSeek（OpenAI 兼容）", "https://api.deepseek.com/v1", "deepseek-flash"),
     OPENAI_COMPATIBLE("openai_compatible", "自定义 OpenAI 兼容接口", "", "");
 

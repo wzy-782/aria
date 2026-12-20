@@ -369,7 +369,7 @@ public final class OrdinaryQuestionToolsGameTests {
                     .get("content")
                     .getAsString();
             helper.assertTrue(
-                    emberSystemPrompt.startsWith("你是 Minecraft 冒险旅伴 Ember，")
+                    emberSystemPrompt.startsWith("你是 Ember，")
                             && emberSystemPrompt.contains("仅以当前旅伴「Ember」身份回应"),
                     "Outgoing system prompt after /aria character ember must use Ember persona, got: "
                             + emberSystemPrompt.substring(0, Math.min(140, emberSystemPrompt.length())));
@@ -398,7 +398,7 @@ public final class OrdinaryQuestionToolsGameTests {
                     .get("content")
                     .getAsString();
             helper.assertTrue(
-                    ariaSystemPrompt.startsWith("你是 Minecraft 冒险旅伴 Aria，")
+                    ariaSystemPrompt.startsWith("你是 Aria，")
                             && ariaSystemPrompt.contains("仅以当前旅伴「Aria」身份回应"),
                     "Outgoing system prompt after /aria character aria must use Aria persona, got: "
                             + ariaSystemPrompt.substring(0, Math.min(140, ariaSystemPrompt.length())));

@@ -392,6 +392,36 @@ public final class PresentationTextGuard {
     private static final Map<PlanningCompanionId, Pattern> EN_FP_PREFIX_PATTERNS =
             companionPatternMap(PresentationTextGuard::buildEnFirstPersonPrefixPattern);
 
+    // Narrow subsets of ZH_COMPANION_CONTROL_PATTERN / EN_ACTION_ASSERTION_PATTERN exempted solely
+    // when a matching pending FOLLOW/STAY action is explicitly authorized (present/future intent only).
+    private static final Pattern ZH_AUTH_STAY_MATCH_PATTERN = Pattern.compile(
+            "^(?:(?:停止|不再|暂停|取消|结束)跟随"
+                    + "|(?:停止|不再|暂停)(?:移动|前进)"
+                    + "|(?:不再|停止)(?:继续)?跟着你"
+                    + "|(?:原地|就地)(?:待命|等待|等候|停留|驻守|守候)"
+                    + "|[留待停站]在原地"
+                    + "|[留待停]在(?:这里|这儿)(?:待命|等|守)"
+                    + "|在(?:原地|就地|这里|这儿|这)等(?:着(?:你们|你|您)?|你们|你|您)啦"
+                    + "|(?:进入|保持)(?:待命|停留)(?:状态|模式)"
+                    + "|切换(?:为|到|成)?(?:待命|停留)模式)$");
+    private static final Pattern ZH_AUTH_FOLLOW_MATCH_PATTERN = Pattern.compile(
+            "^(?:(?:开始|恢复|继续|正在|改为|切换(?:为|到|成)?)跟随"
+                    + "|开始(?:继续)?跟着你"
+                    + "|(?:进入|保持)跟随(?:状态|模式)"
+                    + "|切换(?:为|到|成)?跟随模式"
+                    + "|跟(?:" + ZH_FOLLOW_DIR + ")啦)$");
+    private static final Pattern ZH_AUTH_COMPLETED_PREFIX_PATTERN =
+            Pattern.compile("已|刚刚|刚才|刚|成功|顺利|圆满|总算|终于");
+    private static final Pattern EN_AUTH_STAY_MATCH_PATTERN = Pattern.compile(
+            "(?i)^(?:(?:staying|remaining|waiting)\\s+(?:put|(?:for\\s+you\\s+)?(?:right\\s+)?(?:here|in\\s+place))"
+                    + "|standing\\s+by|no\\s+longer\\s+(?:following|moving))$");
+    private static final Pattern EN_AUTH_FOLLOW_MATCH_PATTERN = Pattern.compile(
+            "(?i)^(?:(?:is\\s+now|are\\s+now|now)\\s+following|following\\s+you\\s+now|is\\s+following\\s+you)$");
+    private static final Pattern EN_AUTH_COMPLETED_PREFIX_PATTERN =
+            Pattern.compile("(?i)\\b(?:already|have|has|had|i've|we've|successfully)\\b");
+    private static final Pattern EN_AUTH_COMPLETED_SUFFIX_PATTERN =
+            Pattern.compile("(?i)\\balready\\b");
+
     private PresentationTextGuard() {}
 
     /**
@@ -595,6 +625,21 @@ public final class PresentationTextGuard {
      */
     public static String findDialogueTruthViolation(
             String text, PlanningCompanionId activeCompanionOrNull, String extraObservationId) {
+        return findDialogueTruthViolation(text, activeCompanionOrNull, extraObservationId, AllowedActionType.NONE);
+    }
+
+    /**
+     * Returns {@code "raw_internal_id:<id>"}, {@link #VIOLATION_UNSUPPORTED_ACTION}, or {@code null}
+     * for player-facing dialogue truth-boundary checks. When {@code authorizedPendingAction} is
+     * {@link AllowedActionType#STAY} or {@link AllowedActionType#FOLLOW}, only individual
+     * present/future agreement matches strictly in that direction are exempted; completed claims
+     * and all other patterns remain enforced.
+     */
+    public static String findDialogueTruthViolation(
+            String text,
+            PlanningCompanionId activeCompanionOrNull,
+            String extraObservationId,
+            AllowedActionType authorizedPendingAction) {
         if (text == null || text.isBlank()) {
             return null;
         }
@@ -602,7 +647,7 @@ public final class PresentationTextGuard {
         if (internalId != null) {
             return "raw_internal_id:" + internalId;
         }
-        if (hasUnverifiedFirstPersonActionClaim(text, activeCompanionOrNull)) {
+        if (hasUnverifiedFirstPersonActionClaim(text, activeCompanionOrNull, authorizedPendingAction)) {
             return VIOLATION_UNSUPPORTED_ACTION;
         }
         return null;
@@ -614,18 +659,36 @@ public final class PresentationTextGuard {
      */
     public static boolean hasUnverifiedFirstPersonActionClaim(
             String text, PlanningCompanionId activeCompanionOrNull) {
+        return hasUnverifiedFirstPersonActionClaim(text, activeCompanionOrNull, AllowedActionType.NONE);
+    }
+
+    private static boolean hasUnverifiedFirstPersonActionClaim(
+            String text,
+            PlanningCompanionId activeCompanionOrNull,
+            AllowedActionType authorizedPendingAction) {
         String normalized = normalizeForCheck(text);
         if (normalized.isBlank()) {
             return false;
         }
+        AllowedActionType effectiveAction =
+                (authorizedPendingAction == AllowedActionType.STAY
+                        || authorizedPendingAction == AllowedActionType.FOLLOW)
+                        ? authorizedPendingAction
+                        : AllowedActionType.NONE;
         QuoteIndex[] quotes = new QuoteIndex[1];
-        return hasZhFirstPersonActionMatch(normalized, ZH_COMPANION_CONTROL_PATTERN, activeCompanionOrNull, true, quotes)
-                || hasZhFirstPersonActionMatch(normalized, ZH_COMMAND_AND_ACTION_PATTERN, activeCompanionOrNull, true, quotes)
-                || hasZhFirstPersonActionMatch(normalized, ZH_BA_YI_PATTERN, activeCompanionOrNull, true, quotes)
-                || hasZhFirstPersonActionMatch(normalized, ZH_WORLD_AND_INVENTORY_PATTERN, activeCompanionOrNull, false, quotes)
-                || hasZhFirstPersonActionMatch(normalized, ZH_BA_COMPLETED_PATTERN, activeCompanionOrNull, false, quotes)
-                || hasZhFirstPersonActionMatch(normalized, ZH_GOAL_AND_BOOKMARK_PATTERN, activeCompanionOrNull, false, quotes)
-                || hasEnFirstPersonActionMatch(normalized, activeCompanionOrNull, quotes);
+        return hasZhFirstPersonActionMatch(
+                        normalized, ZH_COMPANION_CONTROL_PATTERN, activeCompanionOrNull, true, quotes, effectiveAction)
+                || hasZhFirstPersonActionMatch(
+                        normalized, ZH_COMMAND_AND_ACTION_PATTERN, activeCompanionOrNull, true, quotes, AllowedActionType.NONE)
+                || hasZhFirstPersonActionMatch(
+                        normalized, ZH_BA_YI_PATTERN, activeCompanionOrNull, true, quotes, AllowedActionType.NONE)
+                || hasZhFirstPersonActionMatch(
+                        normalized, ZH_WORLD_AND_INVENTORY_PATTERN, activeCompanionOrNull, false, quotes, AllowedActionType.NONE)
+                || hasZhFirstPersonActionMatch(
+                        normalized, ZH_BA_COMPLETED_PATTERN, activeCompanionOrNull, false, quotes, AllowedActionType.NONE)
+                || hasZhFirstPersonActionMatch(
+                        normalized, ZH_GOAL_AND_BOOKMARK_PATTERN, activeCompanionOrNull, false, quotes, AllowedActionType.NONE)
+                || hasEnFirstPersonActionMatch(normalized, activeCompanionOrNull, quotes, effectiveAction);
     }
 
     /**
@@ -879,7 +942,8 @@ public final class PresentationTextGuard {
             Pattern pattern,
             PlanningCompanionId activeCompanionOrNull,
             boolean allowBareYi,
-            QuoteIndex[] quotes) {
+            QuoteIndex[] quotes,
+            AllowedActionType authorizedPendingAction) {
         Pattern fpPrefix = activeCompanionOrNull == null
                 ? ZH_FP_PREFIX_DEFAULT
                 : ZH_FP_PREFIX_PATTERNS.get(activeCompanionOrNull);
@@ -903,6 +967,9 @@ public final class PresentationTextGuard {
                 continue;
             }
             String match = matcher.group();
+            if (isAuthorizedZhMovementMatch(clausePrefix, match, clauseSuffix, authorizedPendingAction)) {
+                continue;
+            }
 
             Matcher fpMatcher = fpPrefix.matcher(clausePrefix);
             if (fpMatcher.matches()
@@ -978,7 +1045,10 @@ public final class PresentationTextGuard {
     }
 
     private static boolean hasEnFirstPersonActionMatch(
-            String text, PlanningCompanionId activeCompanionOrNull, QuoteIndex[] quotes) {
+            String text,
+            PlanningCompanionId activeCompanionOrNull,
+            QuoteIndex[] quotes,
+            AllowedActionType authorizedPendingAction) {
         Pattern fpPrefix = activeCompanionOrNull == null
                 ? EN_FP_PREFIX_DEFAULT
                 : EN_FP_PREFIX_PATTERNS.get(activeCompanionOrNull);
@@ -996,7 +1066,11 @@ public final class PresentationTextGuard {
             }
             int clauseStart = findClauseStart(text, start);
             String clausePrefix = text.substring(clauseStart, start);
+            String clauseSuffix = text.substring(end, clauseEnd);
             String match = matcher.group();
+            if (isAuthorizedEnMovementMatch(clausePrefix, match, clauseSuffix, authorizedPendingAction)) {
+                continue;
+            }
             if (EN_FP_MATCH_START_PATTERN.matcher(match).find()
                     && EN_CONNECTOR_ONLY_PATTERN.matcher(clausePrefix).matches()) {
                 return true;
@@ -1006,6 +1080,49 @@ public final class PresentationTextGuard {
             }
         }
         return false;
+    }
+
+    private static boolean isAuthorizedZhMovementMatch(
+            String clausePrefix,
+            String match,
+            String clauseSuffix,
+            AllowedActionType authorizedPendingAction) {
+        if (authorizedPendingAction != AllowedActionType.STAY
+                && authorizedPendingAction != AllowedActionType.FOLLOW) {
+            return false;
+        }
+        if (match.indexOf('已') >= 0 || ZH_AUTH_COMPLETED_PREFIX_PATTERN.matcher(clausePrefix).find()) {
+            return false;
+        }
+        String trimmedSuffix = clauseSuffix.stripLeading();
+        if (trimmedSuffix.startsWith("了")
+                || trimmedSuffix.startsWith("完毕")
+                || trimmedSuffix.startsWith("完成")) {
+            return false;
+        }
+        Pattern allowed = authorizedPendingAction == AllowedActionType.STAY
+                ? ZH_AUTH_STAY_MATCH_PATTERN
+                : ZH_AUTH_FOLLOW_MATCH_PATTERN;
+        return allowed.matcher(match).matches();
+    }
+
+    private static boolean isAuthorizedEnMovementMatch(
+            String clausePrefix,
+            String match,
+            String clauseSuffix,
+            AllowedActionType authorizedPendingAction) {
+        if (authorizedPendingAction != AllowedActionType.STAY
+                && authorizedPendingAction != AllowedActionType.FOLLOW) {
+            return false;
+        }
+        if (EN_AUTH_COMPLETED_PREFIX_PATTERN.matcher(clausePrefix).find()
+                || EN_AUTH_COMPLETED_SUFFIX_PATTERN.matcher(clauseSuffix).find()) {
+            return false;
+        }
+        Pattern allowed = authorizedPendingAction == AllowedActionType.STAY
+                ? EN_AUTH_STAY_MATCH_PATTERN
+                : EN_AUTH_FOLLOW_MATCH_PATTERN;
+        return allowed.matcher(match).matches();
     }
 
     private static boolean hasNonExemptZhActionMatch(

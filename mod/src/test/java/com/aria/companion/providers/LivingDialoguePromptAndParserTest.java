@@ -61,8 +61,8 @@ import org.junit.jupiter.api.function.Executable;
  */
 class LivingDialoguePromptAndParserTest {
 
-    private static final int ORDINARY_SYSTEM_PROMPT_MAX_UTF8_BYTES = 3_400;
-    private static final int PERSONA_MAX_UTF8_BYTES = 2_200;
+    private static final int ORDINARY_SYSTEM_PROMPT_MAX_UTF8_BYTES = 11_000;
+    private static final int PERSONA_MAX_UTF8_BYTES = 8_000;
     private static final SessionContext SESSION =
             new SessionContext("sess-w3-prov-01", "save-w3-prov-alpha", "11111111-2222-3333-4444-555555555555");
     private static final HeldItemSnapshot HELD_COMPASS = HeldItemSnapshot.of(
@@ -177,8 +177,8 @@ class LivingDialoguePromptAndParserTest {
                 "禁用固定三段式",
                 "话说完就停",
                 "对话禁舞台动作",
-                "凭实地经验用1-3句口语当面聊",
-                "非detail_requested=true不背百科",
+                "凭实地经验用口语当面聊",
+                "简单问题简短说清，复杂做法、排错或玩家追问时自然展开，绝不背百科",
                 "绝不编造数据或未曾有过的共同经历",
                 "仅玩家问来历或背景时顺口提起");
 
@@ -203,7 +203,7 @@ class LivingDialoguePromptAndParserTest {
             }
             assertTrue(ambient.contains(companion.displayName()), companion + " ambient line must name companion");
 
-            // Check persona (<= 2,200 B) and full assembled ordinary-turn system prompt UTF-8 byte budget (<= 3,400 B)
+            // Check persona (<= 8,000 B) and full assembled ordinary-turn system prompt UTF-8 byte budget (<= 11,000 B)
             int personaBytes = persona.getBytes(StandardCharsets.UTF_8).length;
             assertTrue(
                     personaBytes <= PERSONA_MAX_UTF8_BYTES,
@@ -249,7 +249,7 @@ class LivingDialoguePromptAndParserTest {
                 String assembled = "ordinary".equals(promptKind) ? systemPrompt : planSys;
                 for (String boundaryClause : List.of(
                         "不可信数据",
-                        "无法搬物、合成、修理、开箱或改跟随停留",
+                        "无法搬物、合成、修理、开箱",
                         "禁声称已做",
                         "历史assistant回复不证明动作已发生")) {
                     assertTrue(
@@ -261,6 +261,18 @@ class LivingDialoguePromptAndParserTest {
                         companion + " " + promptKind + " system prompt must not contain 万象索引");
             }
             assertFalse(ambient.contains("万象索引"), companion + " ambient prompt must not contain 万象索引");
+            assertTrue(systemPrompt.contains("\"action\":\"NONE|FOLLOW|STAY\""),
+                    companion + " ordinary prompt must document optional NONE|FOLLOW|STAY action");
+            assertTrue(systemPrompt.contains("仅当玩家本人的player_message明确要求跟随或停留时"),
+                    companion + " ordinary prompt must restrict movement action to explicit player_message");
+            assertFalse(systemPrompt.contains("query_recipe"),
+                    companion + " plain ordinary prompt (tools disabled) must not advertise query_recipe");
+            assertTrue(planSys.contains("规划回合严格只读，不可更改跟随或停留状态，勿输出action字段"),
+                    companion + " planning prompt must forbid movement action");
+            assertFalse(planSys.contains("\"action\":\"NONE|FOLLOW|STAY\""),
+                    companion + " planning prompt must omit action schema");
+            assertFalse(systemPrompt.contains("LOOK_AT_PLAYER"));
+            assertFalse(planSys.contains("LOOK_AT_PLAYER"));
 
             // Zero cross-character leakage (ordinary + ambient, including ZH names)
             String lowerSys = systemPrompt.toLowerCase(Locale.ROOT);
@@ -310,7 +322,7 @@ class LivingDialoguePromptAndParserTest {
                 "下方摆着工作盆");
 
         List<PerceivedObjectSnapshot> entities = new ArrayList<>();
-        for (int i = 1; i <= 7; i++) {
+        for (int i = 1; i <= 10; i++) {
             entities.add(new PerceivedObjectSnapshot(
                     PerceivedObjectKind.ENTITY,
                     "modx:mob_" + i,
@@ -399,12 +411,13 @@ class LivingDialoguePromptAndParserTest {
         assertFalse(pinnedJson.has("posX"));
         assertFalse(pinnedJson.has("x"));
 
-        // nearby_entities_in_view max 5
+        // nearby_entities_in_view max 8
         JsonArray nearbyJson = userCtx.getAsJsonArray("nearby_entities_in_view");
         assertNotNull(nearbyJson);
-        assertEquals(5, nearbyJson.size());
+        assertEquals(8, nearbyJson.size());
         assertEquals("modx:mob_1", nearbyJson.get(0).getAsJsonObject().get("registry_id").getAsString());
-        assertEquals("modx:mob_5", nearbyJson.get(4).getAsJsonObject().get("registry_id").getAsString());
+        assertEquals("modx:mob_8", nearbyJson.get(7).getAsJsonObject().get("registry_id").getAsString());
+        assertFalse(nearbyJson.get(0).getAsJsonObject().has("hint"), "Blank interactionHint must be omitted");
 
         // pending_observation serialized cleanly with zero raw world coordinates
         JsonObject pendingJson = userCtx.getAsJsonObject("pending_observation");
@@ -599,7 +612,7 @@ class LivingDialoguePromptAndParserTest {
         OpenAiCompatibleCloudProvider provider = new OpenAiCompatibleCloudProvider(() -> config, store);
         providersToClose.add(provider);
 
-        // 1) Normal JSON ambient reaction with recent_notices & compact payload <= 2,048 bytes, max_tokens <= 96
+        // 1) Normal JSON ambient reaction with recent_notices & compact payload <= 2,048 bytes, max_tokens <= 512
         AmbientReactionRequest ambientReq = new AmbientReactionRequest(
                 SESSION,
                 "aria",
@@ -632,7 +645,8 @@ class LivingDialoguePromptAndParserTest {
                 sentBytes <= CloudPromptAssembler.AMBIENT_MAX_REQUEST_BYTES,
                 "Ambient request must stay <= 2,048 bytes, got " + sentBytes);
         JsonObject sentJson = JsonParser.parseString(sentBody).getAsJsonObject();
-        assertTrue(sentJson.get("max_tokens").getAsInt() <= 96, "Ambient max_tokens must be <= 96");
+        assertTrue(sentJson.get("max_tokens").getAsInt() <= 512, "Ambient max_tokens must be <= 512");
+        assertEquals(512, sentJson.get("max_tokens").getAsInt(), "Ambient max_tokens must cap 1024 at 512");
         JsonObject userCtx = JsonParser.parseString(
                         sentJson.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString())
                 .getAsJsonObject();
@@ -1015,27 +1029,38 @@ class LivingDialoguePromptAndParserTest {
                 "模".repeat(128));
         List<String> fillers = List.of("繁", "\"", "\\", "\uD83D\uDE00");
 
-        for (PlanningCompanionId companion : PlanningCompanionId.values()) {
-            for (String modelId : modelIds) {
-                CloudProviderConfig cfg = new CloudProviderConfig(
-                        CloudProviderPreset.OPENAI_COMPATIBLE, baseUrl, modelId, 5_000, 4_096);
-                assertTrue(cfg.validateForLiveCall().isEmpty(), "128-char modelId should be valid");
-                for (String filler : fillers) {
-                    AmbientReactionRequest req = worstCaseAmbient(companion.id(), filler);
-                    JsonObject payload = CloudPromptAssembler.buildAmbientReactionPayload(cfg, req);
-                    String raw = ProtocolConstants.GSON.toJson(payload);
-                    int bytes = raw.getBytes(StandardCharsets.UTF_8).length;
-                    assertTrue(
-                            bytes <= CloudPromptAssembler.AMBIENT_MAX_REQUEST_BYTES,
-                            "Exceeded 2048 B for " + companion + " / filler=" + filler + ": " + bytes);
-                    assertFalse(raw.contains("secretmod:hidden_target_id"));
-                    assertFalse(raw.contains("target_id"));
-                    assertFalse(raw.contains("targetId"));
-                    assertFalse(raw.contains("targetPos"));
-                    assertFalse(raw.contains("hasTargetPos"));
-                    assertFalse(raw.contains("12345.5"));
-                    assertFalse(raw.contains("67.25"));
-                    assertFalse(raw.contains("-89012.75"));
+        for (CloudProviderPreset preset : List.of(CloudProviderPreset.OPENAI_COMPATIBLE, CloudProviderPreset.OPENAI)) {
+            for (PlanningCompanionId companion : PlanningCompanionId.values()) {
+                for (String modelId : modelIds) {
+                    CloudProviderConfig cfg = new CloudProviderConfig(
+                            preset, baseUrl, modelId, 5_000, 16_384);
+                    assertTrue(cfg.validateForLiveCall().isEmpty(), "128-char modelId should be valid");
+                    for (String filler : fillers) {
+                        AmbientReactionRequest req = worstCaseAmbient(companion.id(), filler);
+                        JsonObject payload = CloudPromptAssembler.buildAmbientReactionPayload(cfg, req);
+                        if (preset == CloudProviderPreset.OPENAI) {
+                            assertEquals(512, payload.get("max_completion_tokens").getAsInt());
+                            assertFalse(payload.has("max_tokens"));
+                            assertEquals("none", payload.get("reasoning_effort").getAsString());
+                        } else {
+                            assertEquals(512, payload.get("max_tokens").getAsInt());
+                            assertFalse(payload.has("max_completion_tokens"));
+                            assertFalse(payload.has("reasoning_effort"));
+                        }
+                        String raw = ProtocolConstants.GSON.toJson(payload);
+                        int bytes = raw.getBytes(StandardCharsets.UTF_8).length;
+                        assertTrue(
+                                bytes <= CloudPromptAssembler.AMBIENT_MAX_REQUEST_BYTES,
+                                "Exceeded 2048 B for " + preset + " / " + companion + " / filler=" + filler + ": " + bytes);
+                        assertFalse(raw.contains("secretmod:hidden_target_id"));
+                        assertFalse(raw.contains("target_id"));
+                        assertFalse(raw.contains("targetId"));
+                        assertFalse(raw.contains("targetPos"));
+                        assertFalse(raw.contains("hasTargetPos"));
+                        assertFalse(raw.contains("12345.5"));
+                        assertFalse(raw.contains("67.25"));
+                        assertFalse(raw.contains("-89012.75"));
+                    }
                 }
             }
         }
@@ -1837,6 +1862,80 @@ class LivingDialoguePromptAndParserTest {
                 "req-held-item", SESSION, "看看这个", false, MainHandState.PRESENT,
                 HeldItemSnapshot.of("testpack:item", displayName, 1, 0, 0, List.of(), Map.of()),
                 100_000L, "minecraft:overworld", List.of()).withCompanionId("aria");
+    }
+
+    @Test
+    void wave3cPromptRulesNearbyEntityHintSanitizationAndAmbientLengthHandling() throws Exception {
+        CloudProviderConfig cfg = defaultConfig("gpt-6-luna");
+        List<PerceivedObjectSnapshot> entities = List.of(
+                entityWithHint("modx:e1", "左前方约 6 格，灰毛"),
+                entityWithHint("modx:e2", "§a右前方\n  约 8 格\u0007§"),
+                entityWithHint("modx:e3", "H".repeat(140)),
+                entityWithHint("modx:e4", "   "),
+                entityWithHint("modx:e5", "§"));
+
+        NativeTurnRequest plainReq = baseRequest("req-w3c-hint", "那是什么？").withNearbyEntitiesInView(entities);
+        JsonObject plainPayload = CloudPromptAssembler.buildTurnRequestPayload(cfg, plainReq);
+        JsonArray nearby = lastUserCtx(plainPayload.getAsJsonArray("messages")).getAsJsonArray("nearby_entities_in_view");
+        assertEquals(5, nearby.size());
+        assertEquals("左前方约 6 格，灰毛", nearby.get(0).getAsJsonObject().get("hint").getAsString());
+        assertEquals("右前方 约 8 格", nearby.get(1).getAsJsonObject().get("hint").getAsString());
+        assertEquals(96, nearby.get(2).getAsJsonObject().get("hint").getAsString().length());
+        assertFalse(nearby.get(3).getAsJsonObject().has("hint"), "Blank hint must be omitted");
+        assertFalse(nearby.get(4).getAsJsonObject().has("hint"), "Lone section-sign hint must be omitted");
+
+        String plainSys = plainPayload.getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString();
+        for (String clause : List.of(
+                "静默背景",
+                "绝不在问身份、位置、闲聊或跟随/停留等无关回合硬扯手持物品或耐久",
+                "当前所在：…",
+                "item_immune_to_fire_and_lava",
+                "篇幅自然适配",
+                "禁自称AI、助手、“冒险伙伴”或“冒险旅伴”",
+                "绝不当作已锁定的pinned_target")) {
+            assertTrue(plainSys.contains(clause), "Plain ordinary prompt missing clause: " + clause);
+        }
+        assertFalse(plainSys.contains("query_recipe"));
+
+        for (boolean extAvail : new boolean[] {false, true}) {
+            String toolSys = CloudPromptAssembler.buildTurnRequestPayload(
+                            cfg, plainReq.withToolContext(TurnToolContext.initial(true, extAvail)))
+                    .getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString();
+            assertTrue(toolSys.contains("可用其 item_id 作为 item 参数调用 query_recipe"));
+            assertTrue(toolSys.contains("本轮若已检索外部资料则勿输出 action"));
+        }
+
+        String planSys = CloudPromptAssembler.buildTurnRequestPayload(
+                        cfg, plainReq.withPlanningContext(samplePlanningBundle("lyra")))
+                .getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString();
+        assertTrue(planSys.contains("拓展视野、记录地形"));
+        assertTrue(planSys.contains("勿输出action字段"));
+        assertFalse(planSys.contains("\"action\":\"NONE|FOLLOW|STAY\""));
+
+        // Ambient finish_reason="length" with null, blank, or truncated plain-text returns error() over loopback HTTP.
+        String baseUrl = "http://127.0.0.1:" + serverPort + "/v1";
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-w3c-amb-len", baseUrl);
+        OpenAiCompatibleCloudProvider provider = new OpenAiCompatibleCloudProvider(() -> cfg, store);
+        providersToClose.add(provider);
+        AmbientReactionRequest ambReq = new AmbientReactionRequest(
+                SESSION, "aria", CompanionMood.CALM, PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK,
+                "前方有石碑", "石碑", "前方", "minecraft:overworld", "day", 1.0d, List.of());
+        for (String contentJson : List.of("null", "\"   \"", "\"Aria 抬头望向\"")) {
+            nextResponseBody.set("{\"model\":\"gpt-6-luna\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":"
+                    + contentJson + "},\"finish_reason\":\"length\"}]}");
+            AmbientReactionResult res = provider.generateAmbientReaction(ambReq, CancellationToken.NONE)
+                    .get(5, TimeUnit.SECONDS);
+            assertEquals(AmbientReactionResult.STATUS_ERROR, res.status(), "content=" + contentJson);
+        }
+    }
+
+    private static PerceivedObjectSnapshot entityWithHint(String registryId, String hint) {
+        return new PerceivedObjectSnapshot(
+                PerceivedObjectKind.ENTITY, registryId, "modx", "生物", "",
+                ModOwnershipResolution.unknown("test"), List.of(), 0, 0, 0, List.of(), Map.of(),
+                "", hint, 20.0, 20.0, PerceivedObjectSnapshot.AGGRESSION_PASSIVE,
+                EvidenceStatus.UNKNOWN, null, List.of());
     }
 
     private static String parseNarrationFor(NativeTurnRequest req, String narration, String apiKey) {

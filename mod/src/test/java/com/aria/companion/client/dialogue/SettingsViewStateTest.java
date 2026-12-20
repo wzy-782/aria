@@ -193,7 +193,7 @@ class SettingsViewStateTest {
 
         assertEquals(CloudProviderPreset.OPENAI, state.getProviderPreset());
         assertEquals("https://api.openai.com/v1", state.getBaseUrl());
-        assertEquals("gpt-4.1-mini", state.getModelId());
+        assertEquals(CloudProviderPreset.OPENAI.defaultModelId(), state.getModelId());
 
         // Cycle OPENAI -> DEEPSEEK
         assertEquals(CloudProviderPreset.DEEPSEEK, state.cyclePreset());
@@ -213,7 +213,7 @@ class SettingsViewStateTest {
         // Explicit select back to OPENAI restores OpenAI defaults
         state.selectPreset(CloudProviderPreset.OPENAI);
         assertEquals("https://api.openai.com/v1", state.getBaseUrl());
-        assertEquals("gpt-4.1-mini", state.getModelId());
+        assertEquals(CloudProviderPreset.OPENAI.defaultModelId(), state.getModelId());
     }
 
     @Test

@@ -14,6 +14,7 @@ import com.aria.companion.protocol.CredentialStorePort;
 import com.aria.companion.protocol.NativeModelProvider;
 import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnRequest;
+import com.aria.companion.protocol.PlanningTurnBundle;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -32,9 +33,16 @@ import java.net.http.HttpTimeoutException;
 import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -49,6 +57,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,11 +69,14 @@ import org.slf4j.LoggerFactory;
  * <p>Security &amp; reliability invariants:
  * <ul>
  *   <li>Zero external libraries (JDK 21 stdlib + Minecraft-bundled Gson &amp; SLF4J only).</li>
- *   <li>Zero automatic retries ({@code retryCount = 0}) so ambiguous/billable outcomes never duplicate charges.</li>
+ *   <li>No automatic retries on auth, rate-limit, server, redirect, timeout, network, or generic errors;
+ *       allows at most one targeted HTTP 400 parameter-compatibility retry per call ({@code retryCount = 1}
+ *       when it succeeds, {@code 0} otherwise) within the remaining timeout budget.</li>
  *   <li>{@link HttpClient.Redirect#NEVER} prevents cross-origin {@code Authorization} header forwarding.</li>
  *   <li>Strict request ({@value #MAX_REQUEST_BYTES} bytes) and streaming response ({@value #MAX_RESPONSE_BYTES} bytes) caps.</li>
- *   <li>Treats player messages, item metadata, and model outputs as untrusted data; always enforces
- *       {@code action.type = "NONE"} and redacts secrets in all logs, exceptions, and user-facing errors.</li>
+ *   <li>Treats player messages, item metadata, and model outputs as untrusted data; defaults to
+ *       {@code action.type = "NONE"} (permitting {@code FOLLOW}/{@code STAY} only on non-planning turns with
+ *       explicit player movement intent) and redacts secrets in all logs, exceptions, and user-facing errors.</li>
  *   <li>Explicit-only execution: never initiates startup probes or background network traffic.</li>
  * </ul>
  */
@@ -76,12 +88,15 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
 
     public static final int MAX_REQUEST_BYTES = 65_536;
     public static final int MAX_RESPONSE_BYTES = 131_072;
-    public static final int CONNECTION_TEST_MAX_TOKENS = 16;
+    public static final int CONNECTION_TEST_MAX_TOKENS = 512;
+
+    static final int MAX_CAPABILITY_CACHE_ENTRIES = 64;
 
     private static final int CONNECT_TIMEOUT_MS = 10_000;
-    private static final int AMBIENT_MAX_TIMEOUT_MS = 10_000;
+    private static final int AMBIENT_MAX_TIMEOUT_MS = 20_000;
     private static final int STREAM_READ_BUFFER_BYTES = 8_192;
     private static final int MAX_ERROR_DETAIL_CHARS = 240;
+    private static final Set<String> KNOWN_REASONING_EFFORTS = Set.of("none", "low", "medium");
 
     private static final AtomicInteger POOL_COUNTER = new AtomicInteger(1);
 
@@ -91,6 +106,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
     private final ExecutorService httpClientExecutor;
     private final ExecutorService streamReadExecutor;
     private final ScheduledThreadPoolExecutor deadlineScheduler;
+    private final Map<String, EndpointCapability> capabilityCache = createCapabilityCache();
     private final AtomicBoolean shutdown = new AtomicBoolean(false);
 
     public OpenAiCompatibleCloudProvider(
@@ -212,16 +228,33 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                     "云端接口地址格式无效，请在「设置」中检查 Base URL。", null));
         }
 
-        JsonObject payload = CloudPromptAssembler.buildTurnRequestPayload(config, request);
+        PlanningTurnBundle planning = request.planningContext();
+        boolean planningActive = planning != null && planning.planningActive();
+        CloudPromptAssembler.RequestProtocolOptions initialOptions =
+                resolveProtocolOptions(config, planningActive ? "medium" : "low");
+        JsonObject payload = CloudPromptAssembler.buildTurnRequestPayload(config, request, initialOptions);
         byte[] requestBytes = ProtocolConstants.GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
         if (requestBytes.length > MAX_REQUEST_BYTES) {
-            return CompletableFuture.failedFuture(CloudErrorCategory.REQUEST_TOO_LARGE.toException(
-                    "本次请求大小（" + requestBytes.length + " 字节）超过安全上限（" + MAX_REQUEST_BYTES + " 字节），已拦截。",
-                    null));
+            return CompletableFuture.failedFuture(requestTooLargeException(requestBytes.length, MAX_REQUEST_BYTES));
         }
 
-        CompletableFuture<CloudReplyParser.ParsedCompletion> rawFuture =
-                executeChatCompletionAsync(endpointUri, config, apiKey, requestBytes, token);
+        boolean allowMovementAction = !planningActive;
+        CompletableFuture<CloudReplyParser.ParsedCompletion> rawFuture = executePostWithAdaptationAsync(
+                endpointUri,
+                config,
+                config.timeoutMs(),
+                apiKey,
+                initialOptions,
+                requestBytes,
+                MAX_REQUEST_BYTES,
+                opts -> CloudPromptAssembler.buildTurnRequestPayload(config, request, opts),
+                token,
+                (bodyText, retryCount) -> {
+                    CloudReplyParser.ParsedCompletion parsed = CloudReplyParser.parseCompletionResponse(
+                            bodyText, config.modelId(), apiKey, request.playerMessage(), allowMovementAction);
+                    applyRetryUsage(parsed.usage, retryCount);
+                    return parsed;
+                });
         CompletableFuture<AriaProtocolModels.CompanionReplyResponse> replyFuture = new CompletableFuture<>();
         token.onCancel(() -> replyFuture.cancel(false));
         replyFuture.whenComplete((ignored, err) -> {
@@ -288,7 +321,8 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                     AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED));
         }
 
-        JsonObject payload = CloudPromptAssembler.buildAmbientReactionPayload(config, request);
+        CloudPromptAssembler.RequestProtocolOptions initialOptions = resolveProtocolOptions(config, "none");
+        JsonObject payload = CloudPromptAssembler.buildAmbientReactionPayload(config, request, initialOptions);
         byte[] requestBytes = ProtocolConstants.GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
         if (requestBytes.length > CloudPromptAssembler.AMBIENT_MAX_REQUEST_BYTES) {
             return CompletableFuture.completedFuture(AmbientReactionResult.error());
@@ -296,13 +330,22 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
 
         int ambientTimeoutMs = Math.min(AMBIENT_MAX_TIMEOUT_MS, config.timeoutMs());
         String safeEndpoint = SecretRedactor.sanitizeUrlForLog(endpointUri.toString(), apiKey);
-        CompletableFuture<AmbientReactionResult> rawFuture = executePostAsync(
+        CompletableFuture<AmbientReactionResult> rawFuture = executePostWithAdaptationAsync(
                 endpointUri,
+                config,
                 ambientTimeoutMs,
                 apiKey,
+                initialOptions,
                 requestBytes,
+                CloudPromptAssembler.AMBIENT_MAX_REQUEST_BYTES,
+                opts -> CloudPromptAssembler.buildAmbientReactionPayload(config, request, opts),
                 token,
-                bodyText -> CloudReplyParser.parseAmbientReactionResponse(bodyText, request.companionId(), apiKey, java.util.List.of(request.targetDisplayName())));
+                (bodyText, retryCount) -> {
+                    AmbientReactionResult parsed = CloudReplyParser.parseAmbientReactionResponse(
+                            bodyText, request.companionId(), apiKey, List.of(request.targetDisplayName()));
+                    applyRetryUsage(parsed.usage(), retryCount);
+                    return parsed;
+                });
 
         CompletableFuture<AmbientReactionResult> ambientFuture = new CompletableFuture<>();
         ambientFuture.whenComplete((ignored, err) -> {
@@ -378,39 +421,232 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                     0L));
         }
 
-        JsonObject probePayload = CloudPromptAssembler.buildConnectionProbePayload(candidateConfig);
+        CloudPromptAssembler.RequestProtocolOptions initialOptions = resolveProtocolOptions(candidateConfig, "none");
+        JsonObject probePayload = CloudPromptAssembler.buildConnectionProbePayload(candidateConfig, initialOptions);
         byte[] requestBytes = ProtocolConstants.GSON.toJson(probePayload).getBytes(StandardCharsets.UTF_8);
         if (requestBytes.length > MAX_REQUEST_BYTES) {
             return CompletableFuture.completedFuture(CloudConnectionTestResult.failure(
                     CloudErrorCategory.REQUEST_TOO_LARGE, null, 0L));
         }
 
-        return executeChatCompletionAsync(endpointUri, candidateConfig, effectiveKey, requestBytes, CancellationToken.NONE)
-                .handle((parsed, err) -> {
-                    long latencyMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
-                    if (err != null) {
-                        Throwable cause = unwrap(err);
-                        if (cause instanceof NativeTurnException nte) {
-                            CloudErrorCategory category = CloudErrorCategory.fromErrorCode(nte.errorCode());
-                            String safeMessage = SecretRedactor.redact(nte.userMessage(), effectiveKey);
-                            return CloudConnectionTestResult.failure(category, safeMessage, latencyMs);
-                        }
-                        if (cause instanceof CancellationException) {
-                            return CloudConnectionTestResult.failure(CloudErrorCategory.CANCELLED, null, latencyMs);
-                        }
-                        NativeTurnException mapped = classifyTransportException(cause, effectiveKey);
-                        CloudErrorCategory category = CloudErrorCategory.fromErrorCode(mapped.errorCode());
-                        return CloudConnectionTestResult.failure(
-                                category,
-                                SecretRedactor.redact(mapped.userMessage(), effectiveKey),
-                                latencyMs);
-                    }
-                    String resolvedModel = sanitizeSingleLine(
-                            SecretRedactor.redact(parsed.resolvedModel, effectiveKey), 128);
-                    String displayModel = resolvedModel.isEmpty() ? candidateConfig.modelId() : resolvedModel;
-                    String okMessage = "连接测试成功（模型：" + displayModel + "，延迟 " + latencyMs + " ms）。";
-                    return CloudConnectionTestResult.ok(okMessage, latencyMs, displayModel, parsed.usage);
+        CompletableFuture<CloudReplyParser.ParsedCompletion> rawFuture = executePostWithAdaptationAsync(
+                endpointUri,
+                candidateConfig,
+                candidateConfig.timeoutMs(),
+                effectiveKey,
+                initialOptions,
+                requestBytes,
+                MAX_REQUEST_BYTES,
+                opts -> CloudPromptAssembler.buildConnectionProbePayload(candidateConfig, opts),
+                CancellationToken.NONE,
+                (bodyText, retryCount) -> {
+                    CloudReplyParser.ParsedCompletion parsed = CloudReplyParser.parseCompletionResponse(
+                            bodyText, candidateConfig.modelId(), effectiveKey);
+                    applyRetryUsage(parsed.usage, retryCount);
+                    return parsed;
                 });
+        CompletableFuture<CloudConnectionTestResult> testFuture = rawFuture.handle((parsed, err) -> {
+            long latencyMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
+            if (err != null) {
+                Throwable cause = unwrap(err);
+                if (cause instanceof NativeTurnException nte) {
+                    CloudErrorCategory category = CloudErrorCategory.fromErrorCode(nte.errorCode());
+                    String safeMessage = SecretRedactor.redact(nte.userMessage(), effectiveKey);
+                    return CloudConnectionTestResult.failure(category, safeMessage, latencyMs);
+                }
+                if (cause instanceof CancellationException) {
+                    return CloudConnectionTestResult.failure(CloudErrorCategory.CANCELLED, null, latencyMs);
+                }
+                NativeTurnException mapped = classifyTransportException(cause, effectiveKey);
+                CloudErrorCategory category = CloudErrorCategory.fromErrorCode(mapped.errorCode());
+                return CloudConnectionTestResult.failure(
+                        category,
+                        SecretRedactor.redact(mapped.userMessage(), effectiveKey),
+                        latencyMs);
+            }
+            String resolvedModel = sanitizeSingleLine(
+                    SecretRedactor.redact(parsed.resolvedModel, effectiveKey), 128);
+            String displayModel = resolvedModel.isEmpty() ? candidateConfig.modelId() : resolvedModel;
+            String okMessage = "连接测试成功（模型：" + displayModel + "，延迟 " + latencyMs + " ms）。";
+            return CloudConnectionTestResult.ok(okMessage, latencyMs, displayModel, parsed.usage);
+        });
+        testFuture.whenComplete((ignored, err) -> {
+            if (testFuture.isCancelled()) {
+                rawFuture.cancel(true);
+            }
+        });
+        return testFuture;
+    }
+
+    int capabilityCacheSize() {
+        return capabilityCache.size();
+    }
+
+    private static Map<String, EndpointCapability> createCapabilityCache() {
+        return Collections.synchronizedMap(new LinkedHashMap<String, EndpointCapability>(32, 0.75f, true) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, EndpointCapability> eldest) {
+                return size() > MAX_CAPABILITY_CACHE_ENTRIES;
+            }
+        });
+    }
+
+    private static String capabilityCacheKey(CloudProviderConfig config) {
+        return config.endpointBindingKey() + "|" + config.modelId();
+    }
+
+    private CloudPromptAssembler.RequestProtocolOptions resolveProtocolOptions(
+            CloudProviderConfig config, String targetEffort) {
+        CloudPromptAssembler.RequestProtocolOptions defaults =
+                CloudPromptAssembler.defaultProtocolOptions(config, targetEffort);
+        EndpointCapability cached = capabilityCache.get(capabilityCacheKey(config));
+        if (cached == null) {
+            return defaults;
+        }
+        boolean useMaxCompletion = cached.useMaxCompletionTokens() != null
+                ? cached.useMaxCompletionTokens()
+                : defaults.useMaxCompletionTokens();
+        String effort = defaults.reasoningEffortOrNull();
+        if (effort != null && cached.omittedReasoningEfforts().contains(effort.trim().toLowerCase(Locale.ROOT))) {
+            effort = null;
+        }
+        return new CloudPromptAssembler.RequestProtocolOptions(useMaxCompletion, effort);
+    }
+
+    private void recordCapabilityAdaptation(CloudProviderConfig config, ProtocolAdaptation adaptation) {
+        String key = capabilityCacheKey(config);
+        synchronized (capabilityCache) {
+            EndpointCapability existing = capabilityCache.get(key);
+            if (existing == null) {
+                existing = EndpointCapability.EMPTY;
+            }
+            Boolean nextUseMaxCompletion = adaptation.useMaxCompletionTokensOverride() != null
+                    ? adaptation.useMaxCompletionTokensOverride()
+                    : existing.useMaxCompletionTokens();
+            Set<String> nextOmitted = existing.omittedReasoningEfforts();
+            if (adaptation.omittedReasoningEffort() != null) {
+                Set<String> merged = new LinkedHashSet<>(nextOmitted);
+                merged.add(adaptation.omittedReasoningEffort());
+                nextOmitted = merged;
+            }
+            capabilityCache.put(key, new EndpointCapability(nextUseMaxCompletion, nextOmitted));
+        }
+    }
+
+    private static ProtocolAdaptation detectProtocolAdaptation(
+            String bodyText, CloudPromptAssembler.RequestProtocolOptions sentOptions) {
+        if (bodyText == null || bodyText.isBlank() || sentOptions == null) {
+            return null;
+        }
+        String param = "";
+        String code = "";
+        String msg = "";
+        try {
+            JsonElement parsed = JsonParser.parseString(bodyText);
+            if (!parsed.isJsonObject()) {
+                return null;
+            }
+            JsonObject obj = parsed.getAsJsonObject();
+            JsonElement errEl = obj.get("error");
+            if (errEl != null && errEl.isJsonObject()) {
+                JsonObject errObj = errEl.getAsJsonObject();
+                param = readLowerString(errObj.get("param"));
+                code = readLowerString(errObj.get("code"));
+                msg = readLowerString(errObj.get("message"));
+            } else {
+                String topMsg = readLowerString(obj.get("message"));
+                msg = !topMsg.isEmpty() ? topMsg : readLowerString(errEl);
+            }
+        } catch (JsonParseException | IllegalStateException ex) {
+            return null;
+        }
+
+        boolean hasUnsupportedSignal = msg.contains("unsupported")
+                || msg.contains("not supported")
+                || msg.contains("unknown")
+                || msg.contains("unrecognized")
+                || msg.contains("extra inputs")
+                || code.contains("unsupported");
+
+        String maxTokens = CloudPromptAssembler.PARAM_MAX_TOKENS;
+        String maxCompletionTokens = CloudPromptAssembler.PARAM_MAX_COMPLETION_TOKENS;
+        if (!sentOptions.useMaxCompletionTokens()) {
+            boolean matches = (param.equals(maxTokens)
+                            && ((msg.isEmpty() && code.isEmpty())
+                                    || hasUnsupportedSignal
+                                    || msg.contains(maxCompletionTokens)))
+                    || (param.isEmpty()
+                            && msg.contains(maxTokens)
+                            && hasUnsupportedSignal
+                            && msg.contains(maxCompletionTokens));
+            if (matches) {
+                return new ProtocolAdaptation(
+                        new CloudPromptAssembler.RequestProtocolOptions(true, sentOptions.reasoningEffortOrNull()),
+                        Boolean.TRUE,
+                        null);
+            }
+        } else {
+            boolean matches = (param.equals(maxCompletionTokens)
+                            && ((msg.isEmpty() && code.isEmpty())
+                                    || hasUnsupportedSignal
+                                    || msg.contains(maxTokens)))
+                    || (param.isEmpty() && msg.contains(maxCompletionTokens) && hasUnsupportedSignal);
+            if (matches) {
+                return new ProtocolAdaptation(
+                        new CloudPromptAssembler.RequestProtocolOptions(false, sentOptions.reasoningEffortOrNull()),
+                        Boolean.FALSE,
+                        null);
+            }
+        }
+
+        String effort = sentOptions.reasoningEffortOrNull();
+        if (effort != null) {
+            boolean hasUnsupportedOrInvalidSignal = hasUnsupportedSignal
+                    || msg.contains("invalid")
+                    || code.contains("invalid");
+            String reasoningParam = CloudPromptAssembler.PARAM_REASONING_EFFORT;
+            boolean matches = (param.equals(reasoningParam)
+                            && ((msg.isEmpty() && code.isEmpty()) || hasUnsupportedOrInvalidSignal))
+                    || (param.isEmpty() && msg.contains(reasoningParam) && hasUnsupportedOrInvalidSignal);
+            if (matches) {
+                return new ProtocolAdaptation(
+                        new CloudPromptAssembler.RequestProtocolOptions(sentOptions.useMaxCompletionTokens(), null),
+                        null,
+                        effort.trim().toLowerCase(Locale.ROOT));
+            }
+        }
+        return null;
+    }
+
+    private static String readLowerString(JsonElement el) {
+        if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isString()) {
+            return "";
+        }
+        return el.getAsString().trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static void applyRetryUsage(AriaProtocolModels.UsageStats usage, int retryCount) {
+        if (usage != null && retryCount > 0) {
+            usage.retryCount = retryCount;
+            usage.inferenceRequests = 1;
+        }
+    }
+
+    private static NativeTurnException requestTooLargeException(int actualBytes, int maxBytes) {
+        return CloudErrorCategory.REQUEST_TOO_LARGE.toException(
+                "本次请求大小（" + actualBytes + " 字节）超过安全上限（" + maxBytes + " 字节），已拦截。",
+                null);
+    }
+
+    private static int remainingTimeoutMs(long startNanos, int timeoutMs) {
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, System.nanoTime() - startNanos));
+        long remaining = (long) timeoutMs - elapsedMs;
+        if (remaining <= 0L) {
+            return 0;
+        }
+        return (int) Math.min(timeoutMs, remaining);
     }
 
     @FunctionalInterface
@@ -418,27 +654,180 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         T parse(String bodyText);
     }
 
-    private CompletableFuture<CloudReplyParser.ParsedCompletion> executeChatCompletionAsync(
-            URI endpointUri,
-            CloudProviderConfig config,
-            String apiKey,
-            byte[] requestBytes,
-            CancellationToken token) {
-        return executePostAsync(
-                endpointUri,
-                config.timeoutMs(),
-                apiKey,
-                requestBytes,
-                token,
-                bodyText -> CloudReplyParser.parseCompletionResponse(bodyText, config.modelId(), apiKey));
+    @FunctionalInterface
+    private interface AttemptResponseParser<T> {
+        T parse(String bodyText, int retryCount);
     }
 
-    private <T> CompletableFuture<T> executePostAsync(
+    private <T> CompletableFuture<T> executePostWithAdaptationAsync(
+            URI endpointUri,
+            CloudProviderConfig config,
+            int timeoutMs,
+            String apiKey,
+            CloudPromptAssembler.RequestProtocolOptions initialOptions,
+            byte[] initialRequestBytes,
+            int maxRequestBytes,
+            Function<CloudPromptAssembler.RequestProtocolOptions, JsonObject> payloadBuilder,
+            CancellationToken token,
+            AttemptResponseParser<T> responseParser) {
+        if (shutdown.get()) {
+            return CompletableFuture.failedFuture(CloudErrorCategory.CANCELLED.toException(
+                    "云端推理客户端已关闭。", null));
+        }
+        if (token.isCancelled()) {
+            return cancelledFuture();
+        }
+
+        long startNanos = System.nanoTime();
+        String safeEndpoint = SecretRedactor.sanitizeUrlForLog(endpointUri.toString(), apiKey);
+        CompletableFuture<T> outerFuture = new CompletableFuture<>();
+        AtomicReference<CompletableFuture<HttpAttemptOutcome<T>>> activeAttemptRef = new AtomicReference<>(null);
+
+        Runnable cancelActive = () -> {
+            CompletableFuture<HttpAttemptOutcome<T>> active = activeAttemptRef.get();
+            if (active != null) {
+                active.cancel(true);
+            }
+        };
+        token.onCancel(() -> {
+            cancelActive.run();
+            outerFuture.cancel(false);
+        });
+        outerFuture.whenComplete((ignored, err) -> {
+            if (outerFuture.isCancelled()) {
+                cancelActive.run();
+            }
+        });
+
+        CompletableFuture<HttpAttemptOutcome<T>> firstAttempt = executePostAttemptAsync(
+                endpointUri,
+                timeoutMs,
+                apiKey,
+                initialRequestBytes,
+                token,
+                true,
+                bodyText -> responseParser.parse(bodyText, 0));
+        activeAttemptRef.set(firstAttempt);
+        if (outerFuture.isCancelled() || token.isCancelled()) {
+            firstAttempt.cancel(true);
+            outerFuture.cancel(false);
+            return outerFuture;
+        }
+
+        firstAttempt.whenComplete((outcome, err) -> {
+            if (err != null) {
+                Throwable cause = unwrap(err);
+                if (firstAttempt.isCancelled() || token.isCancelled() || cause instanceof CancellationException) {
+                    outerFuture.cancel(false);
+                } else {
+                    outerFuture.completeExceptionally(cause);
+                }
+                return;
+            }
+            if (outerFuture.isCancelled() || token.isCancelled()) {
+                outerFuture.cancel(false);
+                return;
+            }
+            if (!outcome.badRequest()) {
+                outerFuture.complete(outcome.value());
+                return;
+            }
+
+            try {
+                String badRequestBody = outcome.badRequestBody();
+                int remainingMs = remainingTimeoutMs(startNanos, timeoutMs);
+                ProtocolAdaptation adaptation = (!shutdown.get() && remainingMs > 0)
+                        ? detectProtocolAdaptation(badRequestBody, initialOptions)
+                        : null;
+                if (adaptation == null) {
+                    failWithHttp400(outerFuture, badRequestBody, apiKey, safeEndpoint);
+                    return;
+                }
+
+                JsonObject retryPayload = payloadBuilder.apply(adaptation.nextOptions());
+                byte[] retryBytes = ProtocolConstants.GSON.toJson(retryPayload).getBytes(StandardCharsets.UTF_8);
+                if (retryBytes.length > maxRequestBytes) {
+                    outerFuture.completeExceptionally(requestTooLargeException(retryBytes.length, maxRequestBytes));
+                    return;
+                }
+                if (outerFuture.isCancelled() || token.isCancelled()) {
+                    outerFuture.cancel(false);
+                    return;
+                }
+                remainingMs = remainingTimeoutMs(startNanos, timeoutMs);
+                if (shutdown.get() || remainingMs <= 0) {
+                    failWithHttp400(outerFuture, badRequestBody, apiKey, safeEndpoint);
+                    return;
+                }
+
+                recordCapabilityAdaptation(config, adaptation);
+                LOGGER.debug(
+                        "Retrying cloud request once for {} after HTTP 400 parameter mismatch "
+                                + "(useMaxCompletionTokens={}, reasoningEffort={})",
+                        safeEndpoint,
+                        adaptation.nextOptions().useMaxCompletionTokens(),
+                        adaptation.nextOptions().reasoningEffortOrNull() == null
+                                ? "omitted"
+                                : adaptation.nextOptions().reasoningEffortOrNull());
+
+                CompletableFuture<HttpAttemptOutcome<T>> secondAttempt = executePostAttemptAsync(
+                        endpointUri,
+                        remainingMs,
+                        apiKey,
+                        retryBytes,
+                        token,
+                        false,
+                        bodyText -> responseParser.parse(bodyText, 1));
+                activeAttemptRef.set(secondAttempt);
+                if (outerFuture.isCancelled() || token.isCancelled()) {
+                    secondAttempt.cancel(true);
+                    outerFuture.cancel(false);
+                    return;
+                }
+                secondAttempt.whenComplete((retryOutcome, retryErr) -> {
+                    if (retryErr != null) {
+                        Throwable cause = unwrap(retryErr);
+                        if (secondAttempt.isCancelled()
+                                || token.isCancelled()
+                                || cause instanceof CancellationException) {
+                            outerFuture.cancel(false);
+                        } else {
+                            outerFuture.completeExceptionally(cause);
+                        }
+                        return;
+                    }
+                    if (outerFuture.isCancelled() || token.isCancelled()) {
+                        outerFuture.cancel(false);
+                        return;
+                    }
+                    outerFuture.complete(retryOutcome.value());
+                });
+            } catch (Throwable ex) {
+                if (outerFuture.isCancelled() || token.isCancelled()) {
+                    outerFuture.cancel(false);
+                } else {
+                    outerFuture.completeExceptionally(classifyTransportException(unwrap(ex), apiKey));
+                }
+            }
+        });
+        return outerFuture;
+    }
+
+    private static void failWithHttp400(
+            CompletableFuture<?> target, String bodyText, String apiKey, String safeEndpoint) {
+        NativeTurnException httpError = classifyHttpStatusError(400, bodyText, apiKey);
+        LOGGER.debug("Cloud HTTP {} from {}: {}",
+                400, safeEndpoint, SecretRedactor.redact(httpError.userMessage(), apiKey));
+        target.completeExceptionally(httpError);
+    }
+
+    private <T> CompletableFuture<HttpAttemptOutcome<T>> executePostAttemptAsync(
             URI endpointUri,
             int timeoutMs,
             String apiKey,
             byte[] requestBytes,
             CancellationToken token,
+            boolean allowBadRequestAdaptation,
             ResponseBodyParser<T> responseParser) {
         if (shutdown.get()) {
             return CompletableFuture.failedFuture(CloudErrorCategory.CANCELLED.toException(
@@ -457,7 +846,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 .build();
 
         String safeEndpoint = SecretRedactor.sanitizeUrlForLog(endpointUri.toString(), apiKey);
-        CompletableFuture<T> resultFuture = new CompletableFuture<>();
+        CompletableFuture<HttpAttemptOutcome<T>> resultFuture = new CompletableFuture<>();
         AtomicBoolean cancelledByToken = new AtomicBoolean(false);
         AtomicBoolean timedOutByDeadline = new AtomicBoolean(false);
         AtomicReference<InputStream> activeStream = new AtomicReference<>(null);
@@ -575,6 +964,21 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 String bodyText = new String(bodyBytes, StandardCharsets.UTF_8);
                 int status = response.statusCode();
                 if (status < 200 || status >= 300) {
+                    if (status == 400 && allowBadRequestAdaptation) {
+                        closeQuietly(activeStream.getAndSet(null));
+                        ScheduledFuture<?> task = deadlineTaskRef.getAndSet(null);
+                        if (task != null) {
+                            task.cancel(false);
+                        }
+                        if (cancelledByToken.get() || token.isCancelled() || resultFuture.isCancelled()) {
+                            resultFuture.cancel(false);
+                        } else if (timedOutByDeadline.get()) {
+                            resultFuture.completeExceptionally(CloudErrorCategory.TIMEOUT.toException());
+                        } else {
+                            resultFuture.complete(HttpAttemptOutcome.badRequest(bodyText));
+                        }
+                        return;
+                    }
                     NativeTurnException httpError = classifyHttpStatusError(status, bodyText, apiKey);
                     LOGGER.debug("Cloud HTTP {} from {}: {}",
                             status, safeEndpoint, SecretRedactor.redact(httpError.userMessage(), apiKey));
@@ -583,7 +987,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 }
 
                 T parsed = responseParser.parse(bodyText);
-                resultFuture.complete(parsed);
+                resultFuture.complete(HttpAttemptOutcome.ok(parsed));
             } catch (ResponseTooLargeSignal ex) {
                 LOGGER.debug("Cloud response exceeded {} bytes from {}", MAX_RESPONSE_BYTES, safeEndpoint);
                 resultFuture.completeExceptionally(CloudErrorCategory.RESPONSE_TOO_LARGE.toException());
@@ -799,6 +1203,42 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             stream.close();
         } catch (IOException ignored) {
             // Best-effort close on cancel / overflow / completion.
+        }
+    }
+
+    private record EndpointCapability(Boolean useMaxCompletionTokens, Set<String> omittedReasoningEfforts) {
+        private static final EndpointCapability EMPTY = new EndpointCapability(null, Set.of());
+
+        private EndpointCapability {
+            if (omittedReasoningEfforts == null || omittedReasoningEfforts.isEmpty()) {
+                omittedReasoningEfforts = Set.of();
+            } else {
+                Set<String> bounded = new LinkedHashSet<>();
+                for (String effort : omittedReasoningEfforts) {
+                    if (effort != null) {
+                        String normalized = effort.trim().toLowerCase(Locale.ROOT);
+                        if (KNOWN_REASONING_EFFORTS.contains(normalized)) {
+                            bounded.add(normalized);
+                        }
+                    }
+                }
+                omittedReasoningEfforts = Set.copyOf(bounded);
+            }
+        }
+    }
+
+    private record ProtocolAdaptation(
+            CloudPromptAssembler.RequestProtocolOptions nextOptions,
+            Boolean useMaxCompletionTokensOverride,
+            String omittedReasoningEffort) {}
+
+    private record HttpAttemptOutcome<T>(T value, boolean badRequest, String badRequestBody) {
+        private static <T> HttpAttemptOutcome<T> ok(T value) {
+            return new HttpAttemptOutcome<>(value, false, null);
+        }
+
+        private static <T> HttpAttemptOutcome<T> badRequest(String bodyText) {
+            return new HttpAttemptOutcome<>(null, true, bodyText);
         }
     }
 

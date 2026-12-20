@@ -2,6 +2,7 @@ package com.aria.companion.runtime;
 
 import com.aria.companion.AriaConfig;
 import com.aria.companion.planning.verification.ExternalDocumentSanitizer;
+import com.aria.companion.protocol.ActionAllowlist;
 import com.aria.companion.protocol.ActiveCompanionPort;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AmbientReactionRequest;
@@ -91,7 +92,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
     public static final String LOCAL_PLANNING_MODE_TAG = "java_local_planning";
     public static final String DEADLINE_APPROACHING_GUARD_NOTE = "turn_deadline_approaching_finalized";
     public static final String DEADLINE_FALLBACK_GUARD_NOTE = "turn_deadline_fallback";
-    private static final long MAX_AMBIENT_TIMEOUT_MS = 10_000L;
+    private static final long MAX_AMBIENT_TIMEOUT_MS = 20_000L;
     private static final String ORDINARY_BUDGET_FALLBACK_GUARD_NOTE = "ordinary_tool_loop_budget_reached_fallback";
     private static final String PLANNING_BUDGET_FALLBACK_GUARD_NOTE = "planning_loop_budget_reached_fallback";
     private static final String ORDINARY_PROMPT_INJECTION_FALLBACK_NOTE = "ordinary_prompt_injection_fallback";
@@ -490,7 +491,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
 
             AmbientReactionRateLimiter limiter = this.ambientRateLimiter;
             AmbientReactionRateLimiter.Permit permit =
-                    limiter == null ? null : limiter.tryAcquire(session);
+                    limiter == null ? null : limiter.tryAcquire(session, request.eventCategory());
             if (permit != null && !permit.allowed()) {
                 return CompletableFuture.completedFuture(AmbientReactionResult.skipped(permit.skipStatus()));
             }
@@ -1656,8 +1657,14 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                     resolveRetrievedExternalDocuments(requestForVerification, verifiedReply);
             if (!isPlanningActive(requestForVerification)) {
                 boolean checkDialogueTruth = !(this.provider instanceof OfflineTestModelProvider);
+                boolean allowMovementAction =
+                        !timeoutFallback && !fallbackReply && !hasTimeoutFallbackMarker(verifiedReply);
                 ordinaryGuardFallback = enforceOrdinaryTurnPostGuards(
-                        requestForVerification, verifiedReply, retrievedExternalDocs, checkDialogueTruth);
+                        requestForVerification,
+                        verifiedReply,
+                        retrievedExternalDocs,
+                        checkDialogueTruth,
+                        allowMovementAction);
             }
             applyExternalSourceAttributionAndMirroring(verifiedReply, retrievedExternalDocs);
         }
@@ -2012,39 +2019,42 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
             NativeTurnRequest request,
             AriaProtocolModels.CompanionReplyResponse reply,
             List<ExternalDocumentEvidence> retrievedExternalDocs,
-            boolean checkDialogueTruth) {
+            boolean checkDialogueTruth,
+            boolean allowMovementAction) {
         PlanningCompanionId activeCompanion = PlanningCompanionId.fromId(request.resolvedCompanionId());
         reply.speaker = activeCompanion.displayName();
         reply.actionAppliedVerified = false;
 
         TurnToolContext toolCtx = request.toolContext();
+        boolean hasExternalDocs = retrievedExternalDocs != null && !retrievedExternalDocs.isEmpty();
+        boolean hasExternalRetrievals = toolCtx != null && toolCtx.externalRetrievalsExecuted() > 0;
         boolean toolOrExternalTurn = (toolCtx != null && toolCtx.toolsEnabled())
-                || (retrievedExternalDocs != null && !retrievedExternalDocs.isEmpty());
-        boolean rejectedStructuredAction = hasRejectedStructuredAction(reply);
+                || hasExternalDocs
+                || hasExternalRetrievals;
+        AllowedActionType authorizedPendingAction = resolveAuthorizedPendingAction(
+                request, reply, toolCtx, hasExternalDocs, allowMovementAction);
+        boolean rejectedStructuredAction;
+        boolean clampedNonToolAction = false;
+        if (authorizedPendingAction != AllowedActionType.NONE) {
+            reply.action.type = authorizedPendingAction.name();
+            reply.action.requiresExplicitIntent = true;
+            reply.actionAppliedVerified = false;
+            rejectedStructuredAction = false;
+        } else {
+            rejectedStructuredAction = hasRejectedStructuredAction(reply);
+            if (toolOrExternalTurn) {
+                clampActionToNone(reply, "ordinary_tool_read_only", ORDINARY_TOOL_CLAMPED_REASON, false);
+            } else {
+                clampedNonToolAction = reply.action == null
+                        || reply.action.type == null
+                        || !AllowedActionType.NONE.name().equalsIgnoreCase(reply.action.type.trim());
+                clampActionToNone(reply, "", "ordinary_read_only_clamped", false);
+            }
+        }
         boolean promptInjectionFallback = false;
         if (toolOrExternalTurn) {
-            // Strict read-only action clamping on ordinary tool/external turns.
-            if (reply.action == null) {
-                AriaProtocolModels.AllowedAction safeAction = new AriaProtocolModels.AllowedAction();
-                safeAction.actionId = "";
-                safeAction.type = AllowedActionType.NONE.name();
-                safeAction.requiresExplicitIntent = true;
-                safeAction.reason = "ordinary_tool_read_only";
-                reply.action = safeAction;
-            } else if (reply.action.type == null
-                    || !AllowedActionType.NONE.name().equalsIgnoreCase(reply.action.type.trim())) {
-                reply.action.actionId = "";
-                reply.action.type = AllowedActionType.NONE.name();
-                reply.action.requiresExplicitIntent = true;
-                reply.action.reason = ORDINARY_TOOL_CLAMPED_REASON;
-            } else {
-                reply.action.type = AllowedActionType.NONE.name();
-                reply.action.requiresExplicitIntent = true;
-            }
-
             // Defense in depth: neutralize compromised dialogue or narration when untrusted external docs were retrieved.
-            if (retrievedExternalDocs != null
-                    && !retrievedExternalDocs.isEmpty()
+            if (hasExternalDocs
                     && (hasOrdinaryPromptInjectionCompliance(reply.dialogue)
                             || hasOrdinaryNarrationInjection(reply.narration)
                             || reply.narrationInjectionDetected)) {
@@ -2055,6 +2065,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 reply.gesture = CompanionGesture.NONE.id();
                 reply.moodExplicit = false;
                 reply.addressedObservationId = null;
+                clampActionToNone(reply, ORDINARY_PROMPT_INJECTION_FALLBACK_NOTE, ORDINARY_TOOL_CLAMPED_REASON, true);
                 promptInjectionFallback = true;
             }
 
@@ -2091,7 +2102,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                     : request.pendingObservation().observationId();
             if (rejectedStructuredAction
                     || PresentationTextGuard.findDialogueTruthViolation(
-                            reply.dialogue, activeCompanion, suppliedObsId) != null) {
+                            reply.dialogue, activeCompanion, suppliedObsId, authorizedPendingAction) != null) {
                 reply.dialogue = buildOrdinaryGroundedFallbackDialogue(request, ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE);
                 reply.overheadBubble = deriveShortBubble(reply.dialogue);
                 reply.narration = null;
@@ -2099,25 +2110,11 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 reply.gesture = CompanionGesture.NONE.id();
                 reply.moodExplicit = false;
                 reply.addressedObservationId = null;
-                if (reply.action == null) {
-                    AriaProtocolModels.AllowedAction safeAction = new AriaProtocolModels.AllowedAction();
-                    safeAction.actionId = "";
-                    safeAction.type = AllowedActionType.NONE.name();
-                    safeAction.requiresExplicitIntent = true;
-                    safeAction.reason = ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE;
-                    reply.action = safeAction;
-                } else if (reply.action.type == null
-                        || !AllowedActionType.NONE.name().equalsIgnoreCase(reply.action.type.trim())) {
-                    reply.action.actionId = "";
-                    reply.action.type = AllowedActionType.NONE.name();
-                    reply.action.requiresExplicitIntent = true;
+                clampActionToNone(
+                        reply, ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE, ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE, true);
+                if (clampedNonToolAction) {
                     reply.action.reason = ORDINARY_DIALOGUE_GUARD_FALLBACK_NOTE;
-                } else {
-                    reply.action.actionId = "";
-                    reply.action.type = AllowedActionType.NONE.name();
-                    reply.action.requiresExplicitIntent = true;
                 }
-                reply.actionAppliedVerified = false;
                 if (reply.missingFacts == null) {
                     reply.missingFacts = new ArrayList<>();
                 } else if (!(reply.missingFacts instanceof ArrayList<?>)) {
@@ -2135,7 +2132,68 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                 reply.narration, activeCompanion, allowedObjectNames);
         reply.overheadBubble = PlanningOutputVerifier.sanitizeAndVerifyBubble(
                 reply.overheadBubble, activeCompanion, allowedObjectNames);
+        reply.actionAppliedVerified = false;
         return promptInjectionFallback || dialogueGuardFallback;
+    }
+
+    private static AllowedActionType resolveAuthorizedPendingAction(
+            NativeTurnRequest request,
+            AriaProtocolModels.CompanionReplyResponse reply,
+            TurnToolContext toolCtx,
+            boolean hasExternalDocs,
+            boolean allowMovementAction) {
+        if (!allowMovementAction || request == null || reply == null || isPlanningActive(request)) {
+            return AllowedActionType.NONE;
+        }
+        if (reply.rejectedStructuredAction
+                || hasExternalDocs
+                || (toolCtx != null && toolCtx.externalRetrievalsExecuted() > 0)) {
+            return AllowedActionType.NONE;
+        }
+        if (reply.action == null
+                || reply.action.type == null
+                || ORDINARY_TOOL_CLAMPED_REASON.equals(reply.action.reason)) {
+            return AllowedActionType.NONE;
+        }
+        Optional<AllowedActionType> parsed = AllowedActionType.parseSafe(reply.action.type);
+        if (parsed.isEmpty()) {
+            return AllowedActionType.NONE;
+        }
+        AllowedActionType candidate = parsed.get();
+        if (candidate != AllowedActionType.FOLLOW && candidate != AllowedActionType.STAY) {
+            return AllowedActionType.NONE;
+        }
+        return ActionAllowlist.hasExplicitMovementIntent(request.playerMessage(), candidate)
+                ? candidate
+                : AllowedActionType.NONE;
+    }
+
+    private static void clampActionToNone(
+            AriaProtocolModels.CompanionReplyResponse reply,
+            String nullReason,
+            String nonNoneReason,
+            boolean clearActionIdWhenNone) {
+        if (reply.action == null) {
+            AriaProtocolModels.AllowedAction safeAction = new AriaProtocolModels.AllowedAction();
+            safeAction.actionId = "";
+            safeAction.type = AllowedActionType.NONE.name();
+            safeAction.requiresExplicitIntent = true;
+            safeAction.reason = nullReason;
+            reply.action = safeAction;
+        } else if (reply.action.type == null
+                || !AllowedActionType.NONE.name().equalsIgnoreCase(reply.action.type.trim())) {
+            reply.action.actionId = "";
+            reply.action.type = AllowedActionType.NONE.name();
+            reply.action.requiresExplicitIntent = true;
+            reply.action.reason = nonNoneReason;
+        } else {
+            if (clearActionIdWhenNone) {
+                reply.action.actionId = "";
+            }
+            reply.action.type = AllowedActionType.NONE.name();
+            reply.action.requiresExplicitIntent = true;
+        }
+        reply.actionAppliedVerified = false;
     }
 
     private static void applyExternalSourceAttributionAndMirroring(
@@ -2453,7 +2511,7 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
         }
         List<ExternalDocumentEvidence> retrievedExternalDocs =
                 resolveRetrievedExternalDocuments(effectiveRequest, reply);
-        enforceOrdinaryTurnPostGuards(effectiveRequest, reply, retrievedExternalDocs, true);
+        enforceOrdinaryTurnPostGuards(effectiveRequest, reply, retrievedExternalDocs, true, false);
         applyExternalSourceAttributionAndMirroring(reply, retrievedExternalDocs);
         return reply;
     }

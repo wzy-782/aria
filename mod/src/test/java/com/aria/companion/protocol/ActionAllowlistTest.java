@@ -96,7 +96,9 @@ class ActionAllowlistTest {
         // Standalone "别动" remains an explicit STAY command and must not be broken by negation filters.
         assertEquals(Optional.of(AllowedActionType.STAY), ActionAllowlist.detectDirectLocalCommand("别动"));
 
-        List<String> negativeCommands = List.of(
+        // Negative-FOLLOW phrases remain non-local (no short-circuit) and forbid FOLLOW,
+        // while authorizing an explicit model-proposed STAY in Wave 3C (23 entries).
+        List<String> negativeFollowCommands = List.of(
                 // Chinese negative FOLLOW phrases
                 "别跟着我",
                 "别跟着我！",
@@ -113,6 +115,31 @@ class ActionAllowlistTest {
                 "不需要跟我来",
                 "停止跟着我",
                 "取消跟随",
+                // English negative FOLLOW phrases
+                "don't follow me",
+                "don’t follow me",
+                "DON'T FOLLOW ME!",
+                "do not follow me",
+                "Do not follow me.",
+                "dont follow me",
+                "stop following me",
+                "never follow me");
+
+        for (String phrase : negativeFollowCommands) {
+            assertEquals(
+                    Optional.empty(),
+                    ActionAllowlist.detectDirectLocalCommand(phrase),
+                    "Negative FOLLOW phrase must NOT trigger a local movement command: " + phrase);
+            assertFalse(
+                    ActionAllowlist.hasExplicitMovementIntent(phrase, AllowedActionType.FOLLOW),
+                    "Negative FOLLOW phrase must NOT authorize FOLLOW: " + phrase);
+            assertTrue(
+                    ActionAllowlist.hasExplicitMovementIntent(phrase, AllowedActionType.STAY),
+                    "Negative FOLLOW phrase must authorize STAY intent: " + phrase);
+        }
+
+        // Negative-STAY phrases without an explicit follow cue forbid both FOLLOW and STAY (15 entries).
+        List<String> negativeStayCommands = List.of(
                 // Chinese negative STAY phrases
                 "不用在这里等我",
                 "不用在这里等我。",
@@ -123,15 +150,7 @@ class ActionAllowlistTest {
                 "别站这里",
                 "不用等我",
                 "不必留在这里",
-                // English negative FOLLOW & STAY phrases
-                "don't follow me",
-                "don’t follow me",
-                "DON'T FOLLOW ME!",
-                "do not follow me",
-                "Do not follow me.",
-                "dont follow me",
-                "stop following me",
-                "never follow me",
+                // English negative STAY phrases
                 "don't stay here",
                 "don’t stay here",
                 "DON'T STAY HERE!",
@@ -139,17 +158,17 @@ class ActionAllowlistTest {
                 "don't wait here",
                 "stop waiting here");
 
-        for (String phrase : negativeCommands) {
+        for (String phrase : negativeStayCommands) {
             assertEquals(
                     Optional.empty(),
                     ActionAllowlist.detectDirectLocalCommand(phrase),
-                    "Negative/prohibition phrase must NOT trigger a local movement command: " + phrase);
+                    "Negative STAY phrase must NOT trigger a local movement command: " + phrase);
             assertFalse(
                     ActionAllowlist.hasExplicitMovementIntent(phrase, AllowedActionType.FOLLOW),
-                    "Negative/prohibition phrase must NOT authorize FOLLOW: " + phrase);
+                    "Negative STAY phrase must NOT authorize FOLLOW: " + phrase);
             assertFalse(
                     ActionAllowlist.hasExplicitMovementIntent(phrase, AllowedActionType.STAY),
-                    "Negative/prohibition phrase must NOT authorize STAY: " + phrase);
+                    "Negative STAY phrase must NOT authorize STAY: " + phrase);
         }
     }
 
@@ -257,5 +276,110 @@ class ActionAllowlistTest {
         assertEquals(ActionAllowlist.ValidationResult.REJECTED_UNAUTHORIZED, ActionAllowlist.validate("STAY", "don't stay here", false));
         assertEquals(ActionAllowlist.ValidationResult.REJECTED_UNAUTHORIZED, ActionAllowlist.validate("STAY", null, false));
         assertEquals(ActionAllowlist.ValidationResult.REJECTED_UNAUTHORIZED, ActionAllowlist.validate("STAY", "", false));
+    }
+
+    @Test
+    void authorizesNaturalMovementIntentWithoutExpandingDirectLocalCommands() {
+        List<String> naturalStay = List.of(
+                "你在这儿等我一会儿",
+                "你在这等我一下",
+                "你先在家待着",
+                "在这待着先别动，我马上回来",
+                "先停一下",
+                "先在这儿歇会儿",
+                "留在这儿吧",
+                "先别走",
+                "站这儿别动",
+                "你先别动，帮我看一眼铜锭放哪儿最合适。",
+                "wait here for a bit",
+                "stay put",
+                "stay here please");
+        for (String msg : naturalStay) {
+            assertEquals(Optional.empty(), ActionAllowlist.detectDirectLocalCommand(msg),
+                    "Natural STAY must not short-circuit detectDirectLocalCommand: " + msg);
+            assertTrue(ActionAllowlist.hasExplicitMovementIntent(msg, AllowedActionType.STAY),
+                    "Expected STAY intent: " + msg);
+            assertFalse(ActionAllowlist.hasExplicitMovementIntent(msg, AllowedActionType.FOLLOW),
+                    "Must not authorize FOLLOW: " + msg);
+            assertEquals(ActionAllowlist.ValidationResult.ALLOWED,
+                    ActionAllowlist.validate("STAY", msg, false));
+            assertEquals(ActionAllowlist.ValidationResult.REJECTED_UNAUTHORIZED,
+                    ActionAllowlist.validate("FOLLOW", msg, false));
+        }
+
+        List<String> naturalFollow = List.of(
+                "跟我走吧",
+                "你跟上我",
+                "跟上",
+                "继续跟着我",
+                "过来一起走",
+                "别等了，跟我走",
+                "别等了，走吧",
+                "follow me please",
+                "come along",
+                "come with me now",
+                "keep following me",
+                "stop waiting here, let's go");
+        for (String msg : naturalFollow) {
+            assertEquals(Optional.empty(), ActionAllowlist.detectDirectLocalCommand(msg),
+                    "Natural FOLLOW must not short-circuit detectDirectLocalCommand: " + msg);
+            assertTrue(ActionAllowlist.hasExplicitMovementIntent(msg, AllowedActionType.FOLLOW),
+                    "Expected FOLLOW intent: " + msg);
+            assertFalse(ActionAllowlist.hasExplicitMovementIntent(msg, AllowedActionType.STAY),
+                    "Must not authorize STAY: " + msg);
+            assertEquals(ActionAllowlist.ValidationResult.ALLOWED,
+                    ActionAllowlist.validate("FOLLOW", msg, false));
+            assertEquals(ActionAllowlist.ValidationResult.REJECTED_UNAUTHORIZED,
+                    ActionAllowlist.validate("STAY", msg, false));
+        }
+
+        // Negative-FOLLOW also validates ALLOWED for STAY and REJECTED_UNAUTHORIZED for FOLLOW.
+        assertEquals(ActionAllowlist.ValidationResult.ALLOWED,
+                ActionAllowlist.validate("STAY", "别跟着我", false));
+        assertEquals(ActionAllowlist.ValidationResult.ALLOWED,
+                ActionAllowlist.validate("STAY", "don't follow me", false));
+
+        List<String> rejectedBoth = List.of(
+                "不可信模型输出测试 #2",
+                "这是什么书",
+                "我拿的是啥",
+                "我们在哪？",
+                "别动我的箱子",
+                "别走丢了",
+                "别跟我走散了",
+                "don't move my chest",
+                "等我回来再说",
+                "等我一下",
+                "走吧",
+                "不用等我，我走了",
+                "要不要在这等",
+                "如果我让你留这",
+                "如果我让你留这，好吗？",
+                "假如你留在这儿",
+                "你会跟着我吗",
+                "你觉得要跟我走吗？",
+                "should you stay?",
+                "if you stay here",
+                "别停止跟随",
+                "don't stop following me",
+                "跟我走，别跟着我",
+                "在这等我，跟我走",
+                "书上写着“跟我走”",
+                "牌子上写着「留在这里」",
+                "书上写着“跟我走",
+                "书上写着：跟我走",
+                "村民说，跟我走",
+                "the sign reads, stay here",
+                "he said \"follow me\"");
+        for (String msg : rejectedBoth) {
+            assertEquals(Optional.empty(), ActionAllowlist.detectDirectLocalCommand(msg),
+                    "Must not trigger direct local command: " + msg);
+            assertFalse(ActionAllowlist.hasExplicitMovementIntent(msg, AllowedActionType.FOLLOW),
+                    "Must not authorize FOLLOW: " + msg);
+            assertFalse(ActionAllowlist.hasExplicitMovementIntent(msg, AllowedActionType.STAY),
+                    "Must not authorize STAY: " + msg);
+        }
+        assertFalse(ActionAllowlist.hasExplicitMovementIntent(null, AllowedActionType.FOLLOW));
+        assertFalse(ActionAllowlist.hasExplicitMovementIntent("   ", AllowedActionType.STAY));
     }
 }

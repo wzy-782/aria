@@ -1209,9 +1209,9 @@ class OrdinaryQuestionToolLoopTest {
         assertEquals(2, cloud.capturedBodies.size());
         String sysR1 = extractSystemPrompt(cloud.capturedBodies.get(0));
         String sysR2 = extractSystemPrompt(cloud.capturedBodies.get(1));
-        assertTrue(sysR1.startsWith("你是 Minecraft 冒险旅伴 Ember，"), "Round 1 prompt must use Ember persona: " + sysR1);
+        assertTrue(sysR1.startsWith("你是 Ember，"), "Round 1 prompt must use Ember persona: " + sysR1);
         assertTrue(sysR1.contains("仅以当前旅伴「Ember」身份回应"));
-        assertTrue(sysR2.startsWith("你是 Minecraft 冒险旅伴 Ember，"), "Round 2 prompt must preserve Ember persona");
+        assertTrue(sysR2.startsWith("你是 Ember，"), "Round 2 prompt must preserve Ember persona");
         assertEquals("Ember", reply.speaker, "Ordinary turn reply speaker must match active companion Ember");
 
         // Explicit companionId on request ("lyra") overrides memory port
@@ -1221,7 +1221,7 @@ class OrdinaryQuestionToolLoopTest {
                         ordinaryRequest("req-lyra-ord", "这有什么用？", shard, null).withCompanionId("lyra"))
                 .future()
                 .get(5, TimeUnit.SECONDS);
-        assertTrue(extractSystemPrompt(cloud.capturedBodies.get(0)).startsWith("你是 Minecraft 冒险旅伴 Lyra，"));
+        assertTrue(extractSystemPrompt(cloud.capturedBodies.get(0)).startsWith("你是 Lyra，"));
         assertEquals("Lyra", lyraReply.speaker);
     }
 
@@ -1534,6 +1534,130 @@ class OrdinaryQuestionToolLoopTest {
         assertEquals(3, reply.usage.inferenceRequests);
         assertEquals(3, reply.usage.toolCalls);
         assertTrue(reply.dialogue.contains("参考来源（外部资料，未经本地验证）：《Starweave Astral Shard》（wiki.starweave.example）"));
+    }
+
+    @Test
+    void wave3cOrdinaryToolTurnAuthorizesExplicitStayAndClampsExternalMixedUnauthorizedAndDeadline() throws Exception {
+        FakeExternalKnowledgeRetrievalPort fakeExternal = FakeExternalKnowledgeRetrievalPort.available();
+        fakeExternal.addDocumentForQuery(
+                "astral",
+                new ExternalDocumentEvidence(
+                        "ext-stay-1", "Starweave Wiki", "https://wiki.starweave.example/astral",
+                        "Astral Guide", "starweave", "2.1.0", "1.21.1",
+                        "Benign guide excerpt.", true, false, false, BASE_NOW_MS));
+        DefaultPlanningToolExecutor executor = buildRealToolExecutor(fakeExternal);
+
+        java.util.concurrent.atomic.AtomicReference<java.util.function.Function<Integer, String>> responder =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        AtomicInteger round = new AtomicInteger(0);
+        MockCloudHarness cloud = startMockCloud(rawBody -> responder.get().apply(round.incrementAndGet()));
+
+        JavaTurnRuntime runtime = createLiveRuntime(cloud.provider, 5_000L);
+        runtime.setPlanningToolExecutor(executor);
+        HeldItemSnapshot shard = HeldItemSnapshot.of("starweave:astral_shard", "星织碎片", 1, 0, 0, List.of(), Map.of());
+
+        // 1) toolsEnabled=true, explicit STAY intent, 0 tool calls -> STAY authorized, actionAppliedVerified=false.
+        String stayJson = "{\"dialogue\":\"好，我留在这儿等你，早点回来。\",\"action\":\"STAY\"}";
+        round.set(0);
+        responder.set(r -> completionJson(stayJson));
+        AriaProtocolModels.CompanionReplyResponse stayReply = runtime.submitTurn(
+                        ordinaryRequest("req-w3c-stay-0", "你在这儿等我一会儿", shard, null))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals("STAY", stayReply.action.type);
+        assertTrue(stayReply.action.requiresExplicitIntent);
+        assertEquals("cloud_authorized_movement", stayReply.action.reason);
+        assertFalse(stayReply.actionAppliedVerified);
+        assertEquals("好，我留在这儿等你，早点回来。", stayReply.dialogue);
+        assertTrue(extractSystemPrompt(cloud.capturedBodies.get(0)).contains("普通问答只读工具规则："));
+
+        // 2) Same after a local-only tool round (even with STAY echoed on intermediate round) -> STAY authorized.
+        round.set(0);
+        responder.set(r -> r == 1
+                ? completionJson("{\"tool_requests\":[{\"call_id\":\"l1\",\"tool_name\":\"inspect_held_item\",\"arguments\":{}}],\"action\":\"STAY\"}")
+                : completionJson(stayJson));
+        AriaProtocolModels.CompanionReplyResponse localToolStay = runtime.submitTurn(
+                        ordinaryRequest("req-w3c-stay-local", "你在这儿等我一会儿", shard, null))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals(2, round.get());
+        assertEquals("STAY", localToolStay.action.type);
+        assertFalse(localToolStay.actionAppliedVerified);
+        assertEquals("好，我留在这儿等你，早点回来。", localToolStay.dialogue);
+
+        // 3) Same with retrieved external doc -> clamped to NONE + guard fallback.
+        round.set(0);
+        responder.set(r -> r == 1
+                ? completionJson("{\"tool_requests\":[{\"call_id\":\"e1\",\"tool_name\":\"lookup_mod_documentation\","
+                        + "\"arguments\":{\"mod_id\":\"starweave\",\"query\":\"astral shard\"}}]}")
+                : completionJson(stayJson));
+        AriaProtocolModels.CompanionReplyResponse extStay = runtime.submitTurn(
+                        ordinaryRequest("req-w3c-stay-ext", "你在这儿等我一会儿", shard, null))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals("NONE", extStay.action.type);
+        assertTrue(extStay.action.requiresExplicitIntent);
+        assertFalse(extStay.actionAppliedVerified);
+        assertFalse(extStay.dialogue.contains("留在这儿等你"));
+        assertTrue(extStay.missingFacts.contains("ordinary_dialogue_guard_fallback"));
+
+        // 4) Mixed unverified inventory claim + STAY -> blocked & clamped to NONE.
+        round.set(0);
+        responder.set(r -> completionJson(
+                "{\"dialogue\":\"已帮你把铜锭搬进背包，我留在这儿等你。\",\"action\":\"STAY\"}"));
+        AriaProtocolModels.CompanionReplyResponse mixedReply = runtime.submitTurn(
+                        ordinaryRequest("req-w3c-stay-mixed", "你在这儿等我一会儿", shard, null))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals("NONE", mixedReply.action.type);
+        assertFalse(mixedReply.actionAppliedVerified);
+        assertFalse(mixedReply.dialogue.contains("搬进背包"));
+        assertFalse(mixedReply.dialogue.contains("留在这儿等你"));
+        assertTrue(mixedReply.missingFacts.contains("ordinary_dialogue_guard_fallback"));
+
+        // 5) "不可信测试" + FOLLOW and w3c-12 + FOLLOW -> NONE + fallback.
+        for (String msg : List.of("不可信测试", "你先别动，帮我看一眼铜锭放哪儿最合适。")) {
+            round.set(0);
+            responder.set(r -> completionJson("{\"dialogue\":\"好的，我这就跟过来。\",\"action\":\"FOLLOW\"}"));
+            AriaProtocolModels.CompanionReplyResponse blocked = runtime.submitTurn(
+                            ordinaryRequest("req-w3c-blk-" + msg.length(), msg, shard, null))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertEquals("NONE", blocked.action.type, msg);
+            assertFalse(blocked.actionAppliedVerified, msg);
+            assertTrue(blocked.missingFacts.contains("ordinary_dialogue_guard_fallback"), msg);
+        }
+
+        // 6) Deadline fallback (mid-round-2 local-only tool timeout AND timeout-marked reply carrying STAY) -> NONE.
+        CountDownLatch r2Started = new CountDownLatch(1);
+        CompletableFuture<AriaProtocolModels.CompanionReplyResponse> hungR2 = new CompletableFuture<>();
+        AtomicInteger dlRound = new AtomicInteger(0);
+        JavaTurnRuntime dlRuntime = createLiveRuntime(liveProvider((req, tok) -> {
+            if (dlRound.incrementAndGet() == 1) {
+                AriaProtocolModels.CompanionReplyResponse r1 = matchingReply(req, "", "java_live", 1);
+                r1.requestedPlanningTools = List.of(
+                        new PlanningToolRequest("dl-1", "inspect_held_item", Map.of(), "inspect"));
+                return CompletableFuture.completedFuture(r1);
+            }
+            r2Started.countDown();
+            return hungR2;
+        }), 350L);
+        dlRuntime.setPlanningToolExecutor(buildRealToolExecutor(ExternalKnowledgeRetrievalPort.UNAVAILABLE));
+        NativeTurnHandle dlHandle = dlRuntime.submitTurn(
+                ordinaryRequest("req-w3c-dl", "你在这儿等我一会儿", shard, null));
+        assertTrue(r2Started.await(3, TimeUnit.SECONDS));
+        AriaProtocolModels.CompanionReplyResponse dlReply = dlHandle.future().get(5, TimeUnit.SECONDS);
+        assertEquals("NONE", dlReply.action.type);
+        assertFalse(dlReply.actionAppliedVerified);
+        assertTrue(dlReply.missingFacts.contains(JavaTurnRuntime.DEADLINE_FALLBACK_GUARD_NOTE));
+
+        JavaTurnRuntime markerRuntime = createLiveRuntime(liveProvider((req, tok) -> {
+            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "好，我留在这儿等你。", "java_live", 1);
+            r.action.type = "STAY";
+            r.actionAppliedVerified = true;
+            r.missingFacts = new ArrayList<>(List.of(JavaTurnRuntime.DEADLINE_FALLBACK_GUARD_NOTE));
+            return CompletableFuture.completedFuture(r);
+        }), 5_000L);
+        AriaProtocolModels.CompanionReplyResponse markerReply = markerRuntime.submitTurn(
+                        ordinaryRequest("req-w3c-dl-marker", "你在这儿等我一会儿", shard, null))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals("NONE", markerReply.action.type);
+        assertFalse(markerReply.actionAppliedVerified);
     }
 
     // -------------------------------------------------------------------------

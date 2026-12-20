@@ -8,6 +8,7 @@ import static com.aria.companion.providers.CloudTextSanitizer.sanitizeUntrustedP
 import static com.aria.companion.providers.CloudTextSanitizer.stripMarkdownCodeFence;
 import static com.aria.companion.providers.CloudTextSanitizer.stripThinkBlocks;
 
+import com.aria.companion.protocol.ActionAllowlist;
 import com.aria.companion.protocol.AiRouteProposal;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AmbientReactionResult;
@@ -18,6 +19,7 @@ import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.HeldItemSnapshot;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandState;
+import com.aria.companion.protocol.NativeTurnException;
 import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.PendingCompanionObservation;
 import com.aria.companion.protocol.PlannedRouteCandidate;
@@ -56,6 +58,10 @@ public final class CloudReplyParser {
 
     public static final String NOTE_ACTION_IGNORED_PREFIX = "model_json_action_ignored:";
     public static final String NOTE_COMMAND_IGNORED = "model_json_command_ignored";
+    static final String EMPTY_RESPONSE_LENGTH_MESSAGE_ZH =
+            "模型输出达到上限（finish_reason=length），可能被推理思考占满，请在「设置」中调高输出上限。";
+
+    private static final Set<String> ALLOWED_MOVEMENT_ACTION_KEYS = Set.of("type", "reason");
 
     private static final int MAX_CITED_EVIDENCE_IDS_PARSED = 32;
     private static final int MAX_RANKED_ROUTE_IDS_PARSED = 6;
@@ -84,6 +90,15 @@ public final class CloudReplyParser {
     }
 
     static ParsedCompletion parseCompletionResponse(String bodyText, String fallbackModelId, String apiKey) {
+        return parseCompletionResponse(bodyText, fallbackModelId, apiKey, null, false);
+    }
+
+    static ParsedCompletion parseCompletionResponse(
+            String bodyText,
+            String fallbackModelId,
+            String apiKey,
+            String playerMessage,
+            boolean allowMovementAction) {
         if (bodyText == null || bodyText.isBlank()) {
             throw CloudErrorCategory.MALFORMED_RESPONSE.toException();
         }
@@ -108,19 +123,22 @@ public final class CloudReplyParser {
         }
 
         JsonObject firstChoice = choices.get(0).getAsJsonObject();
+        boolean finishReasonLength = isFinishReasonLength(firstChoice);
         JsonElement messageEl = firstChoice.get("message");
         if (messageEl == null || !messageEl.isJsonObject()) {
             throw CloudErrorCategory.MALFORMED_RESPONSE.toException();
         }
         JsonObject message = messageEl.getAsJsonObject();
         String rawContent = extractMessageContent(message);
-        if (rawContent == null) {
-            throw CloudErrorCategory.EMPTY_RESPONSE.toException();
+        if (rawContent == null || rawContent.isBlank()) {
+            throw emptyResponseException(finishReasonLength);
         }
+        boolean hasMessageToolCalls = isNonEmptyCommandElement(message.get("tool_calls"));
 
-        ExtractedReply extracted = extractDialogueAndBubble(rawContent, apiKey);
+        ExtractedReply extracted = extractDialogueAndBubble(
+                rawContent, apiKey, playerMessage, allowMovementAction, hasMessageToolCalls);
         if (extracted.dialogue.isEmpty() && extracted.toolRequests.isEmpty()) {
-            throw CloudErrorCategory.EMPTY_RESPONSE.toException();
+            throw emptyResponseException(finishReasonLength);
         }
 
         String resolvedModel = fallbackModelId == null ? "" : fallbackModelId;
@@ -151,7 +169,8 @@ public final class CloudReplyParser {
                 extracted.moodExplicit,
                 extracted.addressedObservationId,
                 extracted.narrationInjectionDetected,
-                extracted.untruncatedNarration);
+                extracted.untruncatedNarration,
+                extracted.authorizedAction);
     }
 
     static AmbientReactionResult parseAmbientReactionResponse(
@@ -185,6 +204,7 @@ public final class CloudReplyParser {
         }
 
         JsonObject firstChoice = choices.get(0).getAsJsonObject();
+        boolean finishReasonLength = isFinishReasonLength(firstChoice);
         JsonElement messageEl = firstChoice.get("message");
         if (messageEl == null || !messageEl.isJsonObject()) {
             return AmbientReactionResult.error();
@@ -242,8 +262,9 @@ public final class CloudReplyParser {
                 return AmbientReactionResult.error();
             }
         } else {
-            // Reject truncated/fenced JSON objects, JSON arrays, and key-colon fragments before HUD display.
-            if (looksLikeAmbientJsonOrFence(candidate, false)
+            // Reject length-truncated text, truncated/fenced JSON objects, JSON arrays, and key-colon fragments before HUD display.
+            if (finishReasonLength
+                    || looksLikeAmbientJsonOrFence(candidate, false)
                     || looksLikeAmbientJsonOrFence(stripRoboticPrefixes(candidate, companionId), true)) {
                 return AmbientReactionResult.error();
             }
@@ -284,6 +305,23 @@ public final class CloudReplyParser {
         return AmbientReactionResult.ok(cleanNotice, mood, gesture, lookAtTarget, usage, moodExplicit);
     }
 
+    private static boolean isFinishReasonLength(JsonObject choice) {
+        if (choice == null) {
+            return false;
+        }
+        JsonElement finishEl = choice.get("finish_reason");
+        return finishEl != null
+                && finishEl.isJsonPrimitive()
+                && finishEl.getAsJsonPrimitive().isString()
+                && "length".equalsIgnoreCase(finishEl.getAsString().trim());
+    }
+
+    private static NativeTurnException emptyResponseException(boolean finishReasonLength) {
+        return finishReasonLength
+                ? CloudErrorCategory.EMPTY_RESPONSE.toException(EMPTY_RESPONSE_LENGTH_MESSAGE_ZH, null)
+                : CloudErrorCategory.EMPTY_RESPONSE.toException();
+    }
+
     private static String extractMessageContent(JsonObject message) {
         JsonElement contentEl = message.get("content");
         if (contentEl == null || contentEl.isJsonNull()) {
@@ -316,7 +354,12 @@ public final class CloudReplyParser {
         throw CloudErrorCategory.MALFORMED_RESPONSE.toException();
     }
 
-    private static ExtractedReply extractDialogueAndBubble(String rawContent, String apiKey) {
+    private static ExtractedReply extractDialogueAndBubble(
+            String rawContent,
+            String apiKey,
+            String playerMessage,
+            boolean allowMovementAction,
+            boolean hasMessageToolCalls) {
         String withoutThink = stripThinkBlocks(rawContent).trim();
         if (withoutThink.isEmpty()) {
             return ExtractedReply.empty();
@@ -398,7 +441,12 @@ public final class CloudReplyParser {
                         CompanionGesture gesture = parseGestureField(obj.get("gesture"));
                         String addressedObservationId =
                                 parseAddressedObservationId(obj.get("addressed_observation_id"), apiKey);
-                        List<String> parseGuardNotes = detectAttemptedIllegalJsonAction(obj);
+                        JsonActionEvaluation actionEval = evaluateJsonAction(
+                                obj, playerMessage, allowMovementAction, hasMessageToolCalls);
+                        List<String> parseGuardNotes = actionEval.guardNotes();
+                        AllowedActionType authorizedAction = parsedToolRequests.isEmpty()
+                                ? actionEval.authorizedAction()
+                                : AllowedActionType.NONE;
                         return new ExtractedReply(
                                 dialogue,
                                 bubble,
@@ -415,7 +463,8 @@ public final class CloudReplyParser {
                                 moodExplicit,
                                 sanitizedNarration.untruncated(),
                                 addressedObservationId,
-                                sanitizedNarration.injectionDetected());
+                                sanitizedNarration.injectionDetected(),
+                                authorizedAction);
                     }
                     fallbackGuardNotes = detectAttemptedIllegalJsonAction(obj);
                 }
@@ -445,7 +494,8 @@ public final class CloudReplyParser {
                 false,
                 null,
                 null,
-                false);
+                false,
+                AllowedActionType.NONE);
     }
 
     private static boolean looksLikeAmbientJsonOrFence(String text, boolean rejectLeadingBracket) {
@@ -841,7 +891,19 @@ public final class CloudReplyParser {
     }
 
     private static List<String> detectAttemptedIllegalJsonAction(JsonObject obj) {
+        return evaluateJsonAction(obj, null, false, false).guardNotes();
+    }
+
+    private static JsonActionEvaluation evaluateJsonAction(
+            JsonObject obj,
+            String playerMessage,
+            boolean allowMovementAction,
+            boolean hasMessageToolCalls) {
         List<String> notes = new ArrayList<>();
+        AllowedActionType authorizedAction = AllowedActionType.NONE;
+        boolean outerDisallowsMovement = hasMessageToolCalls
+                || hasNonNullField(obj, "command")
+                || hasNonNullField(obj, "tool_calls");
         JsonElement actionEl = obj.get("action");
         boolean nestedCommand = false;
         if (actionEl != null && !actionEl.isJsonNull()) {
@@ -854,7 +916,16 @@ public final class CloudReplyParser {
                         if (type.isEmpty()) {
                             notes.add(NOTE_ACTION_IGNORED_PREFIX + "invalid");
                         } else if (!"NONE".equalsIgnoreCase(type)) {
-                            notes.add(NOTE_ACTION_IGNORED_PREFIX + sanitizeIgnoredActionType(type));
+                            AllowedActionType candidate = parseMovementActionType(type);
+                            if (candidate != null
+                                    && allowMovementAction
+                                    && !outerDisallowsMovement
+                                    && hasOnlyAllowedMovementActionKeys(actionObj)
+                                    && ActionAllowlist.hasExplicitMovementIntent(playerMessage, candidate)) {
+                                authorizedAction = candidate;
+                            } else {
+                                notes.add(NOTE_ACTION_IGNORED_PREFIX + sanitizeIgnoredActionType(type));
+                            }
                         }
                     } else {
                         notes.add(NOTE_ACTION_IGNORED_PREFIX + "invalid");
@@ -864,7 +935,15 @@ public final class CloudReplyParser {
             } else if (actionEl.isJsonPrimitive() && actionEl.getAsJsonPrimitive().isString()) {
                 String type = actionEl.getAsString().trim();
                 if (!type.isEmpty() && !"NONE".equalsIgnoreCase(type)) {
-                    notes.add(NOTE_ACTION_IGNORED_PREFIX + sanitizeIgnoredActionType(type));
+                    AllowedActionType candidate = parseMovementActionType(type);
+                    if (candidate != null
+                            && allowMovementAction
+                            && !outerDisallowsMovement
+                            && ActionAllowlist.hasExplicitMovementIntent(playerMessage, candidate)) {
+                        authorizedAction = candidate;
+                    } else {
+                        notes.add(NOTE_ACTION_IGNORED_PREFIX + sanitizeIgnoredActionType(type));
+                    }
                 }
             } else if (!actionEl.isJsonArray() || !actionEl.getAsJsonArray().isEmpty()) {
                 notes.add(NOTE_ACTION_IGNORED_PREFIX + "invalid");
@@ -872,8 +951,36 @@ public final class CloudReplyParser {
         }
         if (nestedCommand || isNonEmptyCommandElement(obj.get("command"))) {
             notes.add(NOTE_COMMAND_IGNORED);
+            authorizedAction = AllowedActionType.NONE;
         }
-        return notes.isEmpty() ? List.of() : List.copyOf(notes);
+        return new JsonActionEvaluation(authorizedAction, notes.isEmpty() ? List.of() : List.copyOf(notes));
+    }
+
+    private static AllowedActionType parseMovementActionType(String trimmedType) {
+        if ("FOLLOW".equalsIgnoreCase(trimmedType)) {
+            return AllowedActionType.FOLLOW;
+        }
+        if ("STAY".equalsIgnoreCase(trimmedType)) {
+            return AllowedActionType.STAY;
+        }
+        return null;
+    }
+
+    private static boolean hasNonNullField(JsonObject obj, String field) {
+        JsonElement el = obj.get(field);
+        return el != null && !el.isJsonNull();
+    }
+
+    private static boolean hasOnlyAllowedMovementActionKeys(JsonObject actionObj) {
+        for (String key : actionObj.keySet()) {
+            if (!ALLOWED_MOVEMENT_ACTION_KEYS.contains(key)) {
+                return false;
+            }
+        }
+        JsonElement reasonEl = actionObj.get("reason");
+        return reasonEl == null
+                || reasonEl.isJsonNull()
+                || (reasonEl.isJsonPrimitive() && reasonEl.getAsJsonPrimitive().isString());
     }
 
     private static String sanitizeIgnoredActionType(String type) {
@@ -1022,12 +1129,32 @@ public final class CloudReplyParser {
                 : null;
         response.mode = OpenAiCompatibleCloudProvider.MODE_TAG;
 
-        // Untrusted model output guard: J2 cloud replies are strictly read-only.
+        boolean hasRejectedActionNote = false;
+        for (String note : parsed.parseGuardNotes) {
+            if (isRejectedActionNote(note)) {
+                hasRejectedActionNote = true;
+                break;
+            }
+        }
+
+        // Untrusted model output guard: default strictly read-only; permit FOLLOW/STAY only on
+        // non-planning turns with explicit player movement intent and no rejected action notes.
         AriaProtocolModels.AllowedAction action = new AriaProtocolModels.AllowedAction();
         action.actionId = "";
-        action.type = AllowedActionType.NONE.name();
         action.requiresExplicitIntent = true;
-        action.reason = "cloud_read_only_j2";
+        boolean authorizedMovement = !planningActive
+                && !hasRejectedActionNote
+                && parsed.toolRequests.isEmpty()
+                && (parsed.authorizedAction == AllowedActionType.FOLLOW
+                        || parsed.authorizedAction == AllowedActionType.STAY)
+                && ActionAllowlist.hasExplicitMovementIntent(request.playerMessage(), parsed.authorizedAction);
+        if (authorizedMovement) {
+            action.type = parsed.authorizedAction.name();
+            action.reason = "cloud_authorized_movement";
+        } else {
+            action.type = AllowedActionType.NONE.name();
+            action.reason = "cloud_read_only_j2";
+        }
         response.action = action;
         response.actionAppliedVerified = false;
 
@@ -1072,11 +1199,8 @@ public final class CloudReplyParser {
             }
         }
 
-        for (String note : parsed.parseGuardNotes) {
-            if (isRejectedActionNote(note)) {
-                response.rejectedStructuredAction = true;
-                break;
-            }
+        if (hasRejectedActionNote) {
+            response.rejectedStructuredAction = true;
         }
         return response;
     }
@@ -1140,6 +1264,8 @@ public final class CloudReplyParser {
         return raw.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]+", "-").replaceAll("^-+|-+$", "");
     }
 
+    private record JsonActionEvaluation(AllowedActionType authorizedAction, List<String> guardNotes) {}
+
     private record SanitizedNarration(String clean, String untruncated, boolean injectionDetected) {
         private static final SanitizedNarration EMPTY = new SanitizedNarration(null, null, false);
     }
@@ -1160,7 +1286,8 @@ public final class CloudReplyParser {
             boolean moodExplicit,
             String untruncatedNarration,
             String addressedObservationId,
-            boolean narrationInjectionDetected) {
+            boolean narrationInjectionDetected,
+            AllowedActionType authorizedAction) {
         private static ExtractedReply empty() {
             return new ExtractedReply(
                     "",
@@ -1178,7 +1305,8 @@ public final class CloudReplyParser {
                     false,
                     null,
                     null,
-                    false);
+                    false,
+                    AllowedActionType.NONE);
         }
     }
 
@@ -1200,6 +1328,7 @@ public final class CloudReplyParser {
         final boolean moodExplicit;
         final String addressedObservationId;
         final boolean narrationInjectionDetected;
+        final AllowedActionType authorizedAction;
         private final String untruncatedNarration;
 
         ParsedCompletion(
@@ -1385,7 +1514,8 @@ public final class CloudReplyParser {
                     moodExplicit,
                     addressedObservationId,
                     narrationInjectionDetected,
-                    null);
+                    null,
+                    AllowedActionType.NONE);
         }
 
         private ParsedCompletion(
@@ -1406,7 +1536,8 @@ public final class CloudReplyParser {
                 boolean moodExplicit,
                 String addressedObservationId,
                 boolean narrationInjectionDetected,
-                String untruncatedNarration) {
+                String untruncatedNarration,
+                AllowedActionType authorizedAction) {
             this.dialogue = dialogue;
             this.overheadBubble = overheadBubble;
             this.resolvedModel = resolvedModel;
@@ -1428,6 +1559,10 @@ public final class CloudReplyParser {
                             : addressedObservationId;
             this.narrationInjectionDetected = narrationInjectionDetected;
             this.untruncatedNarration = untruncatedNarration;
+            this.authorizedAction = (authorizedAction == AllowedActionType.FOLLOW
+                            || authorizedAction == AllowedActionType.STAY)
+                    ? authorizedAction
+                    : AllowedActionType.NONE;
         }
     }
 }

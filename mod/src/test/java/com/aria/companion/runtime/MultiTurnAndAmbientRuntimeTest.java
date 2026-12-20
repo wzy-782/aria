@@ -464,6 +464,203 @@ class MultiTurnAndAmbientRuntimeTest {
     }
 
     @Test
+    void rateLimiterAppliesTieredHighAfterLowCooldownAndRuntimeForwardsEventCategory() throws Exception {
+        AtomicLong clock = new AtomicLong(10_000_000L);
+        AmbientReactionRateLimiter limiter = new AmbientReactionRateLimiter(
+                AmbientReactionRateLimiter.DEFAULT_MIN_COOLDOWN_MS,
+                AmbientReactionRateLimiter.DEFAULT_MAX_CALLS_PER_HOUR,
+                clock::get);
+
+        // biome_or_dimension -> structure_or_landmark: +10s denied, +24,999ms denied, +26s allowed; biome->biome +26s denied.
+        assertTrue(limiter.tryAcquire(SESSION_A, "biome_or_dimension").allowed());
+        clock.addAndGet(10_000L);
+        assertFalse(limiter.tryAcquire(SESSION_A, "structure_or_landmark").allowed());
+        clock.addAndGet(14_999L);
+        assertFalse(limiter.tryAcquire(SESSION_A, "structure_or_landmark").allowed());
+        clock.addAndGet(1_001L); // +26s
+        assertFalse(limiter.tryAcquire(SESSION_A, "biome_or_dimension").allowed());
+        assertFalse(limiter.tryAcquire(SESSION_A, "unfamiliar_block").allowed());
+        AmbientReactionRateLimiter.Permit structPermit = limiter.tryAcquire(SESSION_A, "structure_or_landmark");
+        assertTrue(structPermit.allowed());
+
+        // Permit.release() rolls back to the prior biome_or_dimension record at t=0.
+        structPermit.release();
+        assertEquals(1, limiter.callsInLastHour(SESSION_A));
+        assertFalse(limiter.tryAcquire(SESSION_A, "biome_or_dimension").allowed());
+        assertTrue(limiter.tryAcquire(SESSION_A, "structure_or_landmark").allowed());
+
+        // structure -> structure and structure -> biome at +26s denied; full 100s required.
+        clock.addAndGet(26_000L);
+        assertFalse(limiter.tryAcquire(SESSION_A, "structure_or_landmark").allowed());
+        assertFalse(limiter.tryAcquire(SESSION_A, "combat_aftermath").allowed());
+        assertFalse(limiter.tryAcquire(SESSION_A, "biome_or_dimension").allowed());
+        clock.addAndGet(74_000L); // +100s
+
+        // weather_or_nightfall -> combat_aftermath with trim/case normalization at exact +25s.
+        assertTrue(limiter.tryAcquire(SESSION_A, "  WEATHER_OR_NIGHTFALL ").allowed());
+        clock.addAndGet(25_000L);
+        assertTrue(limiter.tryAcquire(SESSION_A, " Combat_Aftermath ").allowed());
+
+        // 1-arg (null category) and non-low category -> high still require full 100s.
+        clock.addAndGet(100_000L);
+        assertTrue(limiter.tryAcquire(SESSION_A).allowed());
+        clock.addAndGet(26_000L);
+        assertFalse(limiter.tryAcquire(SESSION_A, "structure_or_landmark").allowed());
+        clock.addAndGet(74_000L);
+        assertTrue(limiter.tryAcquire(SESSION_A, "unfamiliar_block").allowed());
+        clock.addAndGet(26_000L);
+        assertFalse(limiter.tryAcquire(SESSION_A, "combat_aftermath").allowed());
+
+        // Math.min(minCooldownMs, 25_000L) when configured minCooldownMs < 25s.
+        AmbientReactionRateLimiter shortLimiter = new AmbientReactionRateLimiter(5_000L, 18, clock::get);
+        assertTrue(shortLimiter.tryAcquire(SESSION_A, "biome_or_dimension").allowed());
+        clock.addAndGet(4_999L);
+        assertFalse(shortLimiter.tryAcquire(SESSION_A, "structure_or_landmark").allowed());
+        clock.addAndGet(1L);
+        assertTrue(shortLimiter.tryAcquire(SESSION_A, "structure_or_landmark").allowed());
+
+        // 18/h rolling cap is still enforced even on low -> high after +26s.
+        AtomicLong capClock = new AtomicLong(50_000_000L);
+        AmbientReactionRateLimiter capLimiter = new AmbientReactionRateLimiter(100_000L, 18, capClock::get);
+        for (int i = 0; i < 18; i++) {
+            assertTrue(capLimiter.tryAcquire(SESSION_A, "biome_or_dimension").allowed());
+            if (i < 17) {
+                capClock.addAndGet(100_000L);
+            }
+        }
+        capClock.addAndGet(26_000L);
+        assertFalse(capLimiter.tryAcquire(SESSION_A, "structure_or_landmark").allowed());
+
+        // JavaTurnRuntime.submitAmbientReaction forwards request.eventCategory().
+        AtomicLong rtClock = new AtomicLong(80_000_000L);
+        AtomicInteger providerCalls = new AtomicInteger(0);
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(
+                mockLiveProvider(null, (req, tok) -> {
+                    providerCalls.incrementAndGet();
+                    return CompletableFuture.completedFuture(AmbientReactionResult.ok(
+                            "Aria 望向远方。", CompanionMood.CURIOUS, CompanionGesture.NONE, false, null));
+                }),
+                5_000L));
+        rt.setClockMs(rtClock::get);
+        rt.onSessionChanged(SESSION_A);
+
+        AmbientReactionRequest biomeReq = new AmbientReactionRequest(
+                SESSION_A, "aria", CompanionMood.CALM, "biome_or_dimension",
+                "进入平原", "平原", "前方", "minecraft:overworld", "day", 1.0d, List.of());
+        AmbientReactionRequest structReq = new AmbientReactionRequest(
+                SESSION_A, "aria", CompanionMood.CALM, "structure_or_landmark",
+                "发现石塔", "石塔", "前方", "minecraft:overworld", "day", 1.0d, List.of());
+
+        assertTrue(rt.submitAmbientReaction(biomeReq).get(5, TimeUnit.SECONDS).isOk());
+        rtClock.addAndGet(10_000L);
+        assertEquals(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED,
+                rt.submitAmbientReaction(structReq).get(5, TimeUnit.SECONDS).status());
+        rtClock.addAndGet(16_000L); // +26s
+        assertTrue(rt.submitAmbientReaction(structReq).get(5, TimeUnit.SECONDS).isOk());
+        rtClock.addAndGet(26_000L);
+        assertEquals(AmbientReactionResult.STATUS_SKIPPED_RATE_LIMITED,
+                rt.submitAmbientReaction(structReq).get(5, TimeUnit.SECONDS).status());
+        assertEquals(2, providerCalls.get());
+    }
+
+    @Test
+    void runtimeAuthorizesPendingStayAndFollowWithActionAppliedVerifiedAlwaysFalse() throws Exception {
+        AtomicReference<java.util.function.Function<NativeTurnRequest, AriaProtocolModels.CompanionReplyResponse>> fn =
+                new AtomicReference<>();
+        JavaTurnRuntime rt = track(JavaTurnRuntime.forLiveCloud(
+                mockLiveProvider((req, tok) -> CompletableFuture.completedFuture(fn.get().apply(req)), null),
+                5_000L));
+
+        // Authorized STAY (including negative-FOLLOW) and FOLLOW preserve present/future agreement; verified stays false.
+        fn.set(req -> {
+            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "好，我留在这儿等你，早点回来。");
+            r.action.type = "stay";
+            r.action.requiresExplicitIntent = false;
+            r.actionAppliedVerified = true;
+            return r;
+        });
+        AriaProtocolModels.CompanionReplyResponse stay =
+                rt.submitTurn(turnReq("req-rt-stay", SESSION_A, "你在这儿等我一会儿")).future().get(5, TimeUnit.SECONDS);
+        assertEquals("STAY", stay.action.type);
+        assertTrue(stay.action.requiresExplicitIntent);
+        assertFalse(stay.actionAppliedVerified);
+        assertEquals("好，我留在这儿等你，早点回来。", stay.dialogue);
+
+        fn.set(req -> {
+            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "好，我停止跟随。");
+            r.action.type = "STAY";
+            r.actionAppliedVerified = true;
+            return r;
+        });
+        AriaProtocolModels.CompanionReplyResponse negFollowStay =
+                rt.submitTurn(turnReq("req-rt-nf", SESSION_A, "别跟着我")).future().get(5, TimeUnit.SECONDS);
+        assertEquals("STAY", negFollowStay.action.type);
+        assertFalse(negFollowStay.actionAppliedVerified);
+        assertEquals("好，我停止跟随。", negFollowStay.dialogue);
+
+        fn.set(req -> {
+            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "好，我继续跟随。");
+            r.action.type = "FOLLOW";
+            r.actionAppliedVerified = true;
+            return r;
+        });
+        AriaProtocolModels.CompanionReplyResponse follow =
+                rt.submitTurn(turnReq("req-rt-follow", SESSION_A, "跟我走吧")).future().get(5, TimeUnit.SECONDS);
+        assertEquals("FOLLOW", follow.action.type);
+        assertTrue(follow.action.requiresExplicitIntent);
+        assertFalse(follow.actionAppliedVerified);
+        assertEquals("好，我继续跟随。", follow.dialogue);
+
+        // Completed past-tense or opposite-direction claim clamps authorized STAY back to NONE + fallback.
+        for (String badDialogue : List.of("我已经停下了。", "好，我继续跟随。")) {
+            fn.set(req -> {
+                AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, badDialogue);
+                r.action.type = "STAY";
+                r.actionAppliedVerified = true;
+                return r;
+            });
+            AriaProtocolModels.CompanionReplyResponse clamped = rt.submitTurn(
+                    turnReq("req-rt-bad-" + badDialogue.length(), SESSION_A, "你在这儿等我一会儿"))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertEquals("NONE", clamped.action.type, badDialogue);
+            assertFalse(clamped.actionAppliedVerified, badDialogue);
+            assertNotEquals(badDialogue, clamped.dialogue);
+            assertTrue(clamped.missingFacts.contains("ordinary_dialogue_guard_fallback"));
+        }
+
+        // externalRetrievalsExecuted > 0 (even with 0 returned docs) blocks STAY.
+        TurnToolContext extAttempted = TurnToolContext.initial(true, true)
+                .withRoundResults(List.of(), List.of(), List.of(), 1, 1, List.of());
+        fn.set(req -> {
+            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "好，我留在这儿等你。");
+            r.action.type = "STAY";
+            r.actionAppliedVerified = true;
+            return r;
+        });
+        AriaProtocolModels.CompanionReplyResponse extBlocked = rt.submitTurn(
+                turnReq("req-rt-ext0", SESSION_A, "你在这儿等我一会儿").withToolContext(extAttempted))
+                .future().get(5, TimeUnit.SECONDS);
+        assertEquals("NONE", extBlocked.action.type);
+        assertFalse(extBlocked.actionAppliedVerified);
+
+        // Non-tool ordinary turn with null reply.action gets safe NONE default without triggering fallback.
+        fn.set(req -> {
+            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "前面挺安静的。");
+            r.action = null;
+            r.actionAppliedVerified = true;
+            return r;
+        });
+        AriaProtocolModels.CompanionReplyResponse nullAct =
+                rt.submitTurn(turnReq("req-rt-null-act", SESSION_A, "前面怎么样？")).future().get(5, TimeUnit.SECONDS);
+        assertNotNull(nullAct.action);
+        assertEquals("NONE", nullAct.action.type);
+        assertTrue(nullAct.action.requiresExplicitIntent);
+        assertEquals("", nullAct.action.reason);
+        assertFalse(nullAct.actionAppliedVerified);
+        assertEquals("前面挺安静的。", nullAct.dialogue);
+    }
+
+    @Test
     void submitAmbientReactionEnforcesAllZeroNetworkGuardsWithoutBurningPermitWhenUnconfigured() throws Exception {
         AtomicLong clock = new AtomicLong(5_000_000L);
         AmbientReactionRequest sampleAmbient = new AmbientReactionRequest(
@@ -1145,7 +1342,7 @@ class MultiTurnAndAmbientRuntimeTest {
         assertEquals("timeout", cancelReason.get());
         assertEquals(1, shortRt.ambientRateLimiter().callsInLastHour(SESSION_A));
 
-        // 4) ActiveAmbient timeout capped at <= 10,000 ms even when defaultTimeoutMs = 60,000 ms + post-dispatch cancel
+        // 4) ActiveAmbient timeout capped at <= 20,000 ms even when defaultTimeoutMs = 60,000 ms + post-dispatch cancel
         CountDownLatch capDispatched = new CountDownLatch(1);
         CountDownLatch capCancelled = new CountDownLatch(1);
         JavaTurnRuntime capRt = track(JavaTurnRuntime.forLiveCloud(
@@ -1167,8 +1364,8 @@ class MultiTurnAndAmbientRuntimeTest {
         ScheduledFuture<?> scheduled = (ScheduledFuture<?>) scheduler.getQueue().peek();
         assertNotNull(scheduled);
         long delayMs = scheduled.getDelay(TimeUnit.MILLISECONDS);
-        assertTrue(delayMs > 0L && delayMs <= 10_000L,
-                "Ambient timeout delay must be capped at <= 10,000 ms, got " + delayMs);
+        assertTrue(delayMs > 10_000L && delayMs <= 20_000L,
+                "Ambient timeout delay must be capped in (10,000, 20,000] ms, got " + delayMs);
 
         // Post-dispatch cancel keeps permit and removes scheduled timeout task
         assertTrue(capFut.cancel(true));

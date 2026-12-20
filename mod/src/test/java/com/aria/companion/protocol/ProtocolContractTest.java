@@ -169,6 +169,64 @@ class ProtocolContractTest {
     }
 
     @Test
+    void validatesWave3cCloudPresetOrderDefaultsAndConfigRecordBounds() {
+        assertArrayEquals(
+                new CloudProviderPreset[] {
+                        CloudProviderPreset.OPENAI,
+                        CloudProviderPreset.DEEPSEEK,
+                        CloudProviderPreset.OPENAI_COMPATIBLE
+                },
+                CloudProviderPreset.values());
+        assertEquals("gpt-6-luna", CloudProviderPreset.OPENAI.defaultModelId());
+        assertEquals("https://api.openai.com/v1", CloudProviderPreset.OPENAI.defaultBaseUrl());
+        assertEquals("deepseek-flash", CloudProviderPreset.DEEPSEEK.defaultModelId());
+        assertEquals("https://api.deepseek.com/v1", CloudProviderPreset.DEEPSEEK.defaultBaseUrl());
+        assertEquals("", CloudProviderPreset.OPENAI_COMPATIBLE.defaultModelId());
+        assertEquals("", CloudProviderPreset.OPENAI_COMPATIBLE.defaultBaseUrl());
+
+        var components = CloudProviderConfig.class.getRecordComponents();
+        assertNotNull(components);
+        assertEquals(5, components.length, "CloudProviderConfig must retain its exact 5-component record");
+        assertEquals(CloudProviderPreset.class, components[0].getType());
+        assertEquals(String.class, components[1].getType());
+        assertEquals(String.class, components[2].getType());
+        assertEquals(int.class, components[3].getType());
+        assertEquals(int.class, components[4].getType());
+
+        assertEquals(1_000, CloudProviderConfig.MIN_TIMEOUT_MS);
+        assertEquals(120_000, CloudProviderConfig.MAX_TIMEOUT_MS);
+        assertEquals(45_000, CloudProviderConfig.DEFAULT_TIMEOUT_MS);
+        assertEquals(64, CloudProviderConfig.MIN_MAX_OUTPUT_TOKENS);
+        assertEquals(16_384, CloudProviderConfig.MAX_MAX_OUTPUT_TOKENS);
+        assertEquals(2_048, CloudProviderConfig.DEFAULT_MAX_OUTPUT_TOKENS);
+
+        CloudProviderConfig defaults = CloudProviderConfig.defaults();
+        assertEquals("gpt-6-luna", defaults.modelId());
+        assertEquals(45_000, defaults.timeoutMs());
+        assertEquals(2_048, defaults.maxOutputTokens());
+
+        CloudProviderConfig zeroFallback = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI, "https://api.openai.com/v1", "gpt-6-luna", 0, -5);
+        assertEquals(45_000, zeroFallback.timeoutMs());
+        assertEquals(2_048, zeroFallback.maxOutputTokens());
+
+        CloudProviderConfig lowClamped = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI, "https://api.openai.com/v1", "gpt-6-luna", 100, 10);
+        assertEquals(1_000, lowClamped.timeoutMs());
+        assertEquals(64, lowClamped.maxOutputTokens());
+
+        CloudProviderConfig highClamped = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI, "https://api.openai.com/v1", "gpt-6-luna", 999_999, 65_536);
+        assertEquals(120_000, highClamped.timeoutMs());
+        assertEquals(16_384, highClamped.maxOutputTokens());
+
+        CloudProviderConfig exactMax = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI, "https://api.openai.com/v1", "gpt-6-luna", 45_000, 16_384);
+        assertEquals(16_384, exactMax.maxOutputTokens());
+        assertTrue(exactMax.validateForLiveCall().isEmpty());
+    }
+
+    @Test
     void validatesLoopbackLiteralsWithoutBlockingDnsAndDistinguishesMainHandStates() throws Exception {
         // Valid strict loopback literals for http://
         for (String okHost : List.of(
