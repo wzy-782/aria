@@ -44,7 +44,7 @@ OUT_TEX = HERE / "textures" / "ember_v2.png"
 OUT_RENDERS = HERE / "renders"
 OUT_STATS = HERE / "validation_report.json"
 
-MOD_RT = REPO / "mod/src/main/resources/assets/aria/models/entity/ember_v2.json"
+MOD_RT = REPO / "mod/src/main/resources/assets/aria/entity_models/ember_v2.json"
 MOD_TEX = REPO / "mod/src/main/resources/assets/aria/textures/entity/ember_v2.png"
 REF_TRIO = REPO / "narrative/art/Aria-Trio.png"
 

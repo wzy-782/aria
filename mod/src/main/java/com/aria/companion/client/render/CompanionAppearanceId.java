@@ -15,32 +15,37 @@ public enum CompanionAppearanceId {
             "aria",
             ResourceLocation.fromNamespaceAndPath(
                     ProtocolConstants.MOD_ID, "textures/entity/aria_companion.png"),
-            null,
-            null),
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "textures/entity/aria_v2.png"),
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "entity_models/aria_v2.json")),
     EMBER(
             "ember",
             ResourceLocation.fromNamespaceAndPath(
                     ProtocolConstants.MOD_ID, "textures/entity/ember_field.png"),
             ResourceLocation.fromNamespaceAndPath(
                     ProtocolConstants.MOD_ID, "textures/entity/ember_v2.png"),
-            "assets/aria/models/entity/ember_v2.json"),
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "entity_models/ember_v2.json")),
     LYRA(
             "lyra",
             ResourceLocation.fromNamespaceAndPath(
                     ProtocolConstants.MOD_ID, "textures/entity/lyra_companion.png"),
-            null,
-            null);
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "textures/entity/lyra_v2.png"),
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "entity_models/lyra_v2.json"));
 
     private final String id;
     private final ResourceLocation textureLocation;
     private final ResourceLocation highFidelityTextureLocation;
-    private final String highFidelityModelResource;
+    private final ResourceLocation highFidelityModelResource;
 
     CompanionAppearanceId(
             String id,
             ResourceLocation textureLocation,
             ResourceLocation highFidelityTextureLocation,
-            String highFidelityModelResource) {
+            ResourceLocation highFidelityModelResource) {
         this.id = id;
         this.textureLocation = textureLocation;
         this.highFidelityTextureLocation = highFidelityTextureLocation;
@@ -61,8 +66,8 @@ public enum CompanionAppearanceId {
         return highFidelityTextureLocation;
     }
 
-    /** Returns the classpath path to the high-fidelity v2 runtime JSON mesh, or {@code null}. */
-    public String highFidelityModelResource() {
+    /** Returns the resource location of the high-fidelity v2 runtime JSON mesh, or {@code null}. */
+    public ResourceLocation highFidelityModelResource() {
         return highFidelityModelResource;
     }
 

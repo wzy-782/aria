@@ -31,12 +31,12 @@ public final class CompanionSelectScreen extends Screen {
         PlanningCompanionId.EMBER,
         PlanningCompanionId.LYRA
     };
-    // Subtle per-character accents from reports/e-art/art/palette_tokens.json:
-    // Aria coat_forest_green.base, Ember hair_copper.base, Lyra skirt_grey_blue.base.
+    // Subtle per-character accents aligned with narrative/art/Aria-Trio.png (v2 3D models):
+    // Aria slate-navy cloak, Ember copper-red hair, Lyra deep-purple/lavender cloak & hair.
     private static final int[] ACCENT_COLORS = {
-        0xFF365B4B,
+        0xFF3D6085,
         0xFFB34B26,
-        0xFF688099
+        0xFF7B569E
     };
     private static final String[] DESC_KEYS = {
         "screen.aria.select.aria.desc",

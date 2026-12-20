@@ -37,10 +37,6 @@ public enum CompanionExpression {
         this.id = id;
     }
 
-    public String id() {
-        return this.id;
-    }
-
     public static int count() {
         return VALUES.length;
     }
@@ -71,17 +67,17 @@ public enum CompanionExpression {
             boolean recentlyHurt,
             boolean sleeping,
             float healthRatio) {
-        if (sleeping) {
+        float safeHp = Float.isFinite(healthRatio) ? Math.max(0.0F, Math.min(1.0F, healthRatio)) : 1.0F;
+        if (sleeping || safeHp <= 0.0F) {
             return EYES_CLOSED;
         }
-        float safeHp = Float.isFinite(healthRatio) ? Math.max(0.0F, Math.min(1.0F, healthRatio)) : 1.0F;
         if (recentlyHurt) {
             return safeHp <= 0.30F && !busyInCombat ? SAD : ANNOYED;
         }
         if (busyInCombat) {
             return SERIOUS;
         }
-        if (safeHp > 0.0F && safeHp <= 0.30F) {
+        if (safeHp <= 0.30F) {
             return SAD;
         }
         String mood = AriaCompanionEntity.normalizeMoodId(moodId);

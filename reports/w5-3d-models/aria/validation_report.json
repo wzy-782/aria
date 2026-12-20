@@ -1,0 +1,79 @@
+{
+  "passed": true,
+  "errors": [],
+  "warnings": [],
+  "stats": {
+    "total_elements": 412,
+    "solid_cuboids": 410,
+    "overlay_planes": 2,
+    "bones": 48,
+    "total_quads": 2462,
+    "total_triangles": 4924,
+    "visible_rest_quads": 2420,
+    "visible_rest_triangles": 4840,
+    "texture_size": [
+      512,
+      512
+    ],
+    "texture_sha256": "63cef114b13a51ef211ab2ba184b29331d8ed57f0055a034196b87bdbe9b4506",
+    "texture_bytes": 29251,
+    "runtime_json_bytes": 117908,
+    "bbmodel_bytes": 311824,
+    "used_uv_texels": 109840,
+    "uv_utilization_pct": 41.9,
+    "uv_overlaps": 0,
+    "median_px_per_block": 64.0,
+    "face_resolution_px": [
+      48,
+      48
+    ],
+    "min_solid_dim_u": 0.25,
+    "sub_025_count": 0,
+    "inverted_quads": 0,
+    "coplanar_overlaps": 0,
+    "detached_components": 0,
+    "expressions": 11,
+    "bounds_min_u": [
+      -7.304,
+      0.0,
+      -3.658
+    ],
+    "bounds_max_u": [
+      7.304,
+      31.42,
+      4.743
+    ],
+    "height_blocks_scaled": 1.841
+  },
+  "zfight_sample": [],
+  "sub_025_sample": [],
+  "detached": [],
+  "pose_clips": {
+    "rest": {},
+    "hero_ref": {},
+    "idle": {},
+    "walk": {},
+    "run": {},
+    "jump": {},
+    "swim": {},
+    "sneak": {},
+    "sit": {},
+    "head_track": {},
+    "look_player": {},
+    "hold_item": {},
+    "combat": {},
+    "read_book": {},
+    "blink": {},
+    "wave": {}
+  },
+  "pack_stats": {
+    "tex_size": 512,
+    "pad": 1,
+    "islands": 2481,
+    "used_texels": 109840,
+    "padded_texels": 182450,
+    "used_pct": 41.9,
+    "padded_pct": 69.6,
+    "max_y": 365
+  }
+}

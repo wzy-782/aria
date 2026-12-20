@@ -33,10 +33,6 @@ public final class CompanionAppearanceResolver {
         legacyModelsOverride = useLegacy;
     }
 
-    public static Boolean getLegacyModelsOverride() {
-        return legacyModelsOverride;
-    }
-
     /** Returns {@code true} when the reversible legacy companion models are requested. */
     public static boolean useLegacyModels() {
         return useLegacyModels(legacyModelsOverride, System.getProperty(LEGACY_MODELS_PROPERTY));

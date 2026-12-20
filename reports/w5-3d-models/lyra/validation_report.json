@@ -1,0 +1,102 @@
+{
+  "passed": true,
+  "errors": [],
+  "warnings": [],
+  "stats": {
+    "total_elements": 454,
+    "solid_cuboids": 452,
+    "overlay_planes": 2,
+    "bones": 51,
+    "total_quads": 2714,
+    "total_triangles": 5428,
+    "visible_rest_quads": 2618,
+    "visible_rest_triangles": 5236,
+    "texture_size": [
+      512,
+      512
+    ],
+    "texture_sha256": "fa03d004b3adaa66b621cde10a7c7ebdf09cac02bb94ccc9bf223acc295cc186",
+    "texture_bytes": 29957,
+    "runtime_json_bytes": 132284,
+    "bbmodel_bytes": 342058,
+    "used_uv_texels": 123364,
+    "uv_utilization_pct": 47.06,
+    "uv_overlaps": 0,
+    "median_px_per_block": 63.0,
+    "face_resolution_px": [
+      48,
+      48
+    ],
+    "min_solid_dim_u": 0.25,
+    "sub_025_count": 0,
+    "inverted_quads": 0,
+    "coplanar_overlaps": 0,
+    "detached_components": 0,
+    "expressions": 11,
+    "bounds_min_u": [
+      -7.425,
+      0.0,
+      -6.559
+    ],
+    "bounds_max_u": [
+      7.005,
+      33.985,
+      6.704
+    ],
+    "height_blocks_scaled": 1.991
+  },
+  "zfight_sample": [],
+  "sub_025_sample": [],
+  "detached": [],
+  "pose_clips": {
+    "rest": {},
+    "hero_ref": {},
+    "idle": {},
+    "walk": {},
+    "run": {},
+    "jump": {},
+    "swim": {},
+    "sneak": {},
+    "sit": {
+      "r_thigh_vs_book": 0.074
+    },
+    "head_track": {},
+    "look_player": {},
+    "hold_item": {},
+    "combat": {},
+    "read_book": {},
+    "blink": {},
+    "wave": {}
+  },
+  "pack_stats": {
+    "tex_size": 512,
+    "pad": 1,
+    "islands": 2733,
+    "used_texels": 123364,
+    "padded_texels": 204062,
+    "used_pct": 47.06,
+    "padded_pct": 77.84,
+    "max_y": 410
+  },
+  "extra_checks": {
+    "non_binary_alpha": 0,
+    "opaque_pure_black": 0,
+    "opaque_pure_white": 0,
+    "distinct_expression_uv_pairs": 10,
+    "happy_blink_distinct_states": 4,
+    "exact_min_y_u": 0.0,
+    "hat_brim_x_range_u": [
+      -7.425,
+      7.005
+    ],
+    "hat_brim_width_u": 14.43,
+    "hat_on_max_y_u": 33.985,
+    "hat_on_height_blocks_scaled": 1.991,
+    "hat_off_max_y_u": 31.507,
+    "hat_off_height_blocks_scaled": 1.846,
+    "hair_hat_poke_count": 0,
+    "hair_hat_poke_sample": [],
+    "bbmodel_sha256": "3dfe094321342b37563d444d86050ba6cdfa8afb3f7bde8244f0fc8036e50021",
+    "runtime_json_sha256": "1f33af824adba4ebbb19184505596d66be737fba14568e2e106de0ad3107cdad"
+  }
+}

@@ -1,5 +1,7 @@
 package com.aria.companion.client.render;
 
+import static com.aria.companion.client.render.CompanionProceduralAnimator.sanitizeFinite;
+
 import com.aria.companion.game.AriaCompanionEntity;
 import com.aria.companion.game.AriaCompanionMode;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -41,6 +43,7 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
     private static final float STAY_READ_WINDOW_TICKS = 160.0F; // 8s
 
     private final RiggedCompanionMesh mesh;
+    private final CompanionAppearanceId appearance;
     private final int boneCount;
 
     // Live per-bone pose in Mojmap model space (blocks & radians).
@@ -70,15 +73,34 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
     private final int bNeck;
     private final int bHead;
     private final int bGoggles;
+    private final int bScholarHat;
+    private final int bHatTip;
     private final int bStarClasp;
     private final int bPlainBuckle;
+    private final int bHatStarClasp;
+    private final int bHatPlainBuckle;
     private final int bRearPack;
     private final int bToolPouch;
+    private final int bSatchel;
+    private final int bHipBook;
     private final int bBeltRing;
     private final int bBeltCaliper;
     private final int bScarfFront;
     private final int bScarfTailR;
     private final int bScarfTailL;
+    private final int bBraidUp;
+    private final int bBraidMid;
+    private final int bBraidLow;
+    private final int bCloakHood;
+    private final int bCapeShoulderR;
+    private final int bCapeShoulderL;
+    private final int bCloakBackUp;
+    private final int bCloakBackLow;
+    private final int bCloakSideR;
+    private final int bCloakSideL;
+    private final int bTunicFrontR;
+    private final int bTunicFrontL;
+    private final int bTunicBack;
     private final int bHairCrown;
     private final int bHairBangC;
     private final int bHairBangR;
@@ -106,16 +128,14 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
     private boolean useStarClasp = true;
     private boolean rearPackVisible = false;
     private boolean gogglesVisible = true;
-    private CompanionExpression expressionOverride;
-    private CompanionExpression activeExpression;
-    private int activeBlinkStage = CompanionExpression.BLINK_OPEN;
+    private boolean hatVisible = true;
     private float[] activeEyesUv;
     private float[] activeMouthUv;
-    private CompanionProceduralAnimator.PoseDelta lastPoseDelta = CompanionProceduralAnimator.PoseDelta.ZERO;
 
-    public RiggedCompanionModel(RiggedCompanionMesh mesh) {
+    public RiggedCompanionModel(RiggedCompanionMesh mesh, CompanionAppearanceId appearance) {
         super(createEmptyHumanoidRoot(), RenderType::entityCutoutNoCull);
         this.mesh = Objects.requireNonNull(mesh, "mesh");
+        this.appearance = appearance != null ? appearance : CompanionAppearanceId.EMBER;
         this.boneCount = mesh.boneCount();
         this.posX = new float[this.boneCount];
         this.posY = new float[this.boneCount];
@@ -138,15 +158,34 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         this.bNeck = mesh.boneIndex("neck");
         this.bHead = mesh.boneIndex("head");
         this.bGoggles = mesh.boneIndex("goggles");
-        this.bStarClasp = mesh.boneIndex("left_strap_star_clasp");
-        this.bPlainBuckle = mesh.boneIndex("left_strap_plain_buckle");
+        this.bScholarHat = mesh.boneIndex("scholar_hat");
+        this.bHatTip = mesh.boneIndex("hat_tip");
+        this.bStarClasp = firstBone(mesh, "left_strap_star_clasp", "throat_star_clasp");
+        this.bPlainBuckle = firstBone(mesh, "left_strap_plain_buckle", "throat_plain_clasp");
+        this.bHatStarClasp = mesh.boneIndex("hat_star_clasp");
+        this.bHatPlainBuckle = mesh.boneIndex("hat_plain_buckle");
         this.bRearPack = mesh.boneIndex("rear_pack");
         this.bToolPouch = mesh.boneIndex("tool_pouch");
+        this.bSatchel = mesh.boneIndex("satchel");
+        this.bHipBook = mesh.boneIndex("hip_book");
         this.bBeltRing = mesh.boneIndex("belt_ring");
         this.bBeltCaliper = mesh.boneIndex("belt_caliper");
         this.bScarfFront = mesh.boneIndex("scarf_front");
         this.bScarfTailR = mesh.boneIndex("scarf_tail_r");
         this.bScarfTailL = mesh.boneIndex("scarf_tail_l");
+        this.bBraidUp = mesh.boneIndex("braid_upper");
+        this.bBraidMid = mesh.boneIndex("braid_mid");
+        this.bBraidLow = mesh.boneIndex("braid_lower");
+        this.bCloakHood = mesh.boneIndex("cloak_hood");
+        this.bCapeShoulderR = mesh.boneIndex("cape_shoulder_r");
+        this.bCapeShoulderL = mesh.boneIndex("cape_shoulder_l");
+        this.bCloakBackUp = mesh.boneIndex("cloak_back_upper");
+        this.bCloakBackLow = mesh.boneIndex("cloak_back_lower");
+        this.bCloakSideR = mesh.boneIndex("cloak_side_r");
+        this.bCloakSideL = mesh.boneIndex("cloak_side_l");
+        this.bTunicFrontR = mesh.boneIndex("tunic_front_r");
+        this.bTunicFrontL = mesh.boneIndex("tunic_front_l");
+        this.bTunicBack = mesh.boneIndex("tunic_back");
         this.bHairCrown = mesh.boneIndex("hair_crown_tuft");
         this.bHairBangC = mesh.boneIndex("hair_bang_c");
         this.bHairBangR = mesh.boneIndex("hair_bang_r");
@@ -193,19 +232,20 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         }
         RiggedCompanionMesh.BoneData[] bones = this.mesh.bones();
         int len = 0;
-        for (int cur = leafIdx; cur >= 0; cur = bones[cur].parentIndex) {
+        for (int cur = leafIdx; cur >= 0; cur = bones[cur].parentIndex()) {
             len++;
         }
         int[] chain = new int[len];
         int pos = len - 1;
-        for (int cur = leafIdx; cur >= 0; cur = bones[cur].parentIndex) {
+        for (int cur = leafIdx; cur >= 0; cur = bones[cur].parentIndex()) {
             chain[pos--] = cur;
         }
         return chain;
     }
 
-    public RiggedCompanionMesh mesh() {
-        return this.mesh;
+    private static int firstBone(RiggedCompanionMesh mesh, String primary, String fallback) {
+        int idx = mesh.boneIndex(primary);
+        return idx >= 0 ? idx : mesh.boneIndex(fallback);
     }
 
     public void setUseStarClasp(boolean useStarClasp) {
@@ -220,20 +260,8 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         this.gogglesVisible = gogglesVisible;
     }
 
-    public void setExpressionOverride(CompanionExpression override) {
-        this.expressionOverride = override;
-    }
-
-    public CompanionExpression getActiveExpression() {
-        return this.activeExpression;
-    }
-
-    public int getActiveBlinkStage() {
-        return this.activeBlinkStage;
-    }
-
-    public CompanionProceduralAnimator.PoseDelta getLastPoseDelta() {
-        return this.lastPoseDelta;
+    public void setHatVisible(boolean hatVisible) {
+        this.hatVisible = hatVisible;
     }
 
     public boolean isBoneVisible(String boneName) {
@@ -241,11 +269,9 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         return idx >= 0 && this.visible[idx];
     }
 
-    public void setBoneVisible(String boneName, boolean vis) {
+    float boneRotXBbDeg(String boneName) {
         int idx = this.mesh.boneIndex(boneName);
-        if (idx >= 0) {
-            this.visible[idx] = vis;
-        }
+        return idx >= 0 ? -this.rotX[idx] * Mth.RAD_TO_DEG : 0.0F;
     }
 
     /** Resets every bone to its baked rest pose and applies modular accessory visibility flags. */
@@ -253,13 +279,13 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         RiggedCompanionMesh.BoneData[] bones = this.mesh.bones();
         for (int i = 0; i < this.boneCount; i++) {
             RiggedCompanionMesh.BoneData b = bones[i];
-            this.posX[i] = b.restOffX;
-            this.posY[i] = b.restOffY;
-            this.posZ[i] = b.restOffZ;
-            this.rotX[i] = b.restRx;
-            this.rotY[i] = b.restRy;
-            this.rotZ[i] = b.restRz;
-            this.visible[i] = b.defaultVisible;
+            this.posX[i] = b.restOffX();
+            this.posY[i] = b.restOffY();
+            this.posZ[i] = b.restOffZ();
+            this.rotX[i] = b.restRx();
+            this.rotY[i] = b.restRy();
+            this.rotZ[i] = b.restRz();
+            this.visible[i] = b.defaultVisible();
         }
         if (this.bStarClasp >= 0) {
             this.visible[this.bStarClasp] = this.useStarClasp;
@@ -267,11 +293,20 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         if (this.bPlainBuckle >= 0) {
             this.visible[this.bPlainBuckle] = !this.useStarClasp;
         }
+        if (this.bHatStarClasp >= 0) {
+            this.visible[this.bHatStarClasp] = this.useStarClasp;
+        }
+        if (this.bHatPlainBuckle >= 0) {
+            this.visible[this.bHatPlainBuckle] = !this.useStarClasp;
+        }
         if (this.bRearPack >= 0) {
             this.visible[this.bRearPack] = this.rearPackVisible;
         }
         if (this.bGoggles >= 0) {
             this.visible[this.bGoggles] = this.gogglesVisible;
+        }
+        if (this.bScholarHat >= 0) {
+            this.visible[this.bScholarHat] = this.hatVisible;
         }
         if (this.bPropManual >= 0) {
             this.visible[this.bPropManual] = false;
@@ -287,24 +322,31 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         addBbRotDeg(idx, rxDeg, ryDeg, rzDeg);
     }
 
-    /** Applies a facial expression's UV-slot overrides and 3D brow deltas plus optional blink stage. */
-    public void applyExpression(CompanionExpression expr, int blinkStage) {
+    /**
+     * Applies a facial expression's UV-slot overrides and 3D brow offsets (relative to rest) plus
+     * optional blink stage. Call {@link #resetToRestPose()} first when switching between expressions
+     * that touch different bone sets.
+     */
+    void applyExpression(CompanionExpression expr, int blinkStage) {
         CompanionExpression resolved = expr != null ? expr : this.mesh.defaultExpression();
-        this.activeExpression = resolved;
-        this.activeBlinkStage = blinkStage;
         RiggedCompanionMesh.ExpressionData ed = this.mesh.expression(resolved);
         if (ed != null) {
-            this.activeEyesUv = ed.eyesUv;
-            this.activeMouthUv = ed.mouthUv;
-            for (int i = 0; i < ed.boneIdx.length; i++) {
-                int bi = ed.boneIdx[i];
+            this.activeEyesUv = ed.eyesUv();
+            this.activeMouthUv = ed.mouthUv();
+            RiggedCompanionMesh.BoneData[] bones = this.mesh.bones();
+            int[] idxs = ed.boneIdx();
+            float[] posMc = ed.posMc();
+            float[] rotMc = ed.rotMc();
+            for (int i = 0; i < idxs.length; i++) {
+                int bi = idxs[i];
+                RiggedCompanionMesh.BoneData b = bones[bi];
                 int o = i * 3;
-                this.posX[bi] += ed.posMc[o];
-                this.posY[bi] += ed.posMc[o + 1];
-                this.posZ[bi] += ed.posMc[o + 2];
-                this.rotX[bi] += ed.rotMc[o];
-                this.rotY[bi] += ed.rotMc[o + 1];
-                this.rotZ[bi] += ed.rotMc[o + 2];
+                this.posX[bi] = b.restOffX() + posMc[o];
+                this.posY[bi] = b.restOffY() + posMc[o + 1];
+                this.posZ[bi] = b.restOffZ() + posMc[o + 2];
+                this.rotX[bi] = b.restRx() + rotMc[o];
+                this.rotY[bi] = b.restRy() + rotMc[o + 1];
+                this.rotZ[bi] = b.restRz() + rotMc[o + 2];
             }
         } else {
             this.activeEyesUv = null;
@@ -330,14 +372,8 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         float safeAttack = Float.isFinite(this.attackTime) ? Mth.clamp(this.attackTime, 0.0F, 1.0F) : 0.0F;
         if (entity == null) {
             this.crouching = false;
-            CompanionProceduralAnimator.AnimationInput base = CompanionProceduralAnimator.AnimationInput.builder()
-                    .ageInTicks(ageInTicks)
-                    .limbSwing(limbSwing)
-                    .limbSwingAmount(limbSwingAmount)
-                    .targetHeadYawDeg(netHeadYaw)
-                    .targetHeadPitchDeg(headPitch)
-                    .attackTime(safeAttack)
-                    .build();
+            CompanionProceduralAnimator.AnimationInput base = CompanionProceduralAnimator.AnimationInput.fromEntity(
+                    null, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch, safeAttack, false);
             applyRigPose(RigPoseInput.defaults(base), null);
             return;
         }
@@ -350,9 +386,17 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         float vy = dm == null ? 0.0F : (float) dm.y;
         float maxHp = entity.getMaxHealth();
         float hpRatio = (Float.isFinite(maxHp) && maxHp > 0.0F) ? entity.getHealth() / maxHp : 1.0F;
-        boolean swimming = entity.isSwimming() || this.swimAmount > 0.25F
-                || (entity.isInWater() && !entity.onGround() && base.horizontalSpeed() > 0.08F);
+        boolean sitting = this.riding;
+        boolean sleeping = entity.isSleeping();
+        boolean hurt = entity.hurtTime > 0;
+        // Post-drag still-water follow speed tops out near ~0.028 b/tick (swing ~0.138), so keep the threshold low.
+        boolean swimming = !base.riding() && (entity.isSwimming() || this.swimAmount > 0.25F
+                || (entity.isInWater() && !entity.onGround()
+                        && (base.horizontalSpeed() > 0.015F || base.limbSwingAmount() > 0.06F)));
         boolean quietStay = base.mode() == AriaCompanionMode.STAY
+                && entity.isAlive()
+                && !hurt
+                && !sleeping
                 && !base.dialogueFocused()
                 && !base.busyInCombat()
                 && !base.hasLookTarget()
@@ -363,8 +407,9 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
                 && !swimming
                 && !base.crouching()
                 && !base.riding()
+                && !sitting
                 && base.limbSwingAmount() < 0.04F;
-        float phase = (finite(ageInTicks) + (memory.blinkSeed() & 0x1FF)) % STAY_READ_CYCLE_TICKS;
+        float phase = (sanitizeFinite(ageInTicks) + (memory.blinkSeed() & 0x1FF)) % STAY_READ_CYCLE_TICKS;
         if (phase < 0.0F) {
             phase += STAY_READ_CYCLE_TICKS;
         }
@@ -375,8 +420,9 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
                         entity.onGround(),
                         entity.isSprinting(),
                         swimming,
-                        entity.isSleeping(),
-                        entity.hurtTime > 0,
+                        sitting,
+                        sleeping,
+                        hurt,
                         reading,
                         vy,
                         hpRatio),
@@ -388,69 +434,96 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
             RigPoseInput rig, CompanionClientPoseState.EntityPoseMemory memory) {
         resetToRestPose();
         if (rig == null || rig.base() == null) {
-            this.lastPoseDelta = CompanionProceduralAnimator.PoseDelta.ZERO;
-            applyExpression(this.expressionOverride != null ? this.expressionOverride : this.mesh.defaultExpression(),
-                    CompanionExpression.BLINK_OPEN);
-            return this.lastPoseDelta;
+            applyExpression(this.mesh.defaultExpression(), CompanionExpression.BLINK_OPEN);
+            return CompanionProceduralAnimator.PoseDelta.ZERO;
         }
         CompanionProceduralAnimator.AnimationInput in = rig.base();
         CompanionProceduralAnimator.PoseDelta delta = CompanionProceduralAnimator.evaluate(in, memory);
-        this.lastPoseDelta = delta;
 
-        float age = finite(in.ageInTicks());
-        float swing = finite(in.limbSwing());
-        float amt = Mth.clamp(finite(in.limbSwingAmount()), 0.0F, 1.0F);
-        float speed = Mth.clamp(finite(in.horizontalSpeed()), 0.0F, 5.0F);
-        float atk = Mth.clamp(finite(in.attackTime()), 0.0F, 1.0F);
-        float vy = Mth.clamp(finite(rig.verticalSpeed()), -1.5F, 1.5F);
+        float age = sanitizeFinite(in.ageInTicks());
+        float swing = sanitizeFinite(in.limbSwing());
+        float amt = Mth.clamp(sanitizeFinite(in.limbSwingAmount()), 0.0F, 1.0F);
+        float speed = Mth.clamp(sanitizeFinite(in.horizontalSpeed()), 0.0F, 5.0F);
+        float atk = Mth.clamp(sanitizeFinite(in.attackTime()), 0.0F, 1.0F);
+        float vy = Mth.clamp(sanitizeFinite(rig.verticalSpeed()), -1.5F, 1.5F);
         boolean stay = in.mode() == AriaCompanionMode.STAY;
         float walkDamp = stay ? 0.55F : 1.0F;
         float moveAmt = amt * walkDamp;
         float runBlend = rig.sprinting() ? Mth.clamp(moveAmt * 1.4F, 0.5F, 1.0F)
                 : Mth.clamp((Math.max(moveAmt, speed * 3.2F) - 0.58F) / 0.32F, 0.0F, 1.0F);
-        boolean airborne = !rig.onGround() && !rig.swimming() && !in.riding();
+        boolean sitting = rig.sitting();
+        boolean swimming = rig.swimming() && !sitting && !in.riding();
+        boolean airborne = !rig.onGround() && !swimming && !sitting && !in.riding();
         boolean reading = rig.readingBook() && !in.hasMainHandItem() && !in.hasOffhandItem()
-                && !in.busyInCombat() && !rig.swimming() && atk <= 0.0F && !delta.isWavingArm();
+                && !in.busyInCombat() && !swimming && !sitting && !rig.sleeping() && !rig.recentlyHurt()
+                && !(rig.healthRatio() <= 0.0F) && atk <= 0.0F && !delta.isWavingArm();
 
-        float breath = Mth.sin(age * (in.busyInCombat() ? 0.14F : 0.085F));
+        boolean isAria = this.appearance == CompanionAppearanceId.ARIA;
+        boolean isLyra = this.appearance == CompanionAppearanceId.LYRA;
+        boolean isEmber = !isAria && !isLyra;
+        float breathRate = in.busyInCombat()
+                ? (isAria ? 0.115F : (isLyra ? 0.12F : 0.14F))
+                : (isAria ? 0.072F : (isLyra ? 0.064F : 0.085F));
+        float breath = Mth.sin(age * breathRate);
         float idleW = delta.idleWeight();
+        float motionScale = isAria ? 0.90F : (isLyra ? 0.86F : 1.0F);
+        float rRestAbduct = isAria ? 25.0F : (isLyra ? 15.0F : 20.0F);
+        float lRestAbduct = isAria ? -14.0F : (isLyra ? -13.0F : -11.5F);
+        boolean wideHat = this.bScholarHat >= 0 && this.hatVisible;
+
+        CompanionExpression expr = CompanionExpression.resolve(
+                in.moodId(),
+                in.dialogueFocused(),
+                in.clientThinking() || reading,
+                in.busyInCombat(),
+                rig.recentlyHurt(),
+                rig.sleeping(),
+                rig.healthRatio());
 
         // 1. Base locomotion & posture (all deltas written in verified Blockbench degrees).
-        if (rig.swimming()) {
+        if (sitting) {
+            // AriaEntities sets Player.DEFAULT_VEHICLE_ATTACHMENT (0.6 b), so pelvis stays at rest Y.
+            addBbPos(this.bPelvis, 0.0F, 0.0F, 0.4F);
+            addBbRotDeg(this.bPelvis, 4.0F, 0.0F, 0.0F);
+            addBbRotDeg(this.bWaist, -4.0F, 0.0F, 0.0F);
+            addBbRotDeg(this.bRightThigh, 82.0F, -10.0F, 8.0F);
+            addBbRotDeg(this.bRightShin, -28.0F, 0.0F, 0.0F);
+            addBbRotDeg(this.bLeftThigh, 82.0F, 10.0F, -8.0F);
+            addBbRotDeg(this.bLeftShin, -28.0F, 0.0F, 0.0F);
+            addBbRotDeg(this.bRightUpperArm, 20.0F, 0.0F, 22.0F);
+            addBbRotDeg(this.bRightForearm, 30.0F, -8.0F, -6.0F);
+            addBbRotDeg(this.bLeftUpperArm, 20.0F, 0.0F, -16.0F);
+            addBbRotDeg(this.bLeftForearm, 30.0F, 8.0F, 6.0F);
+            addBbRotDeg(this.bToolPouch, 0.0F, 0.0F, 14.0F);
+            addBbRotDeg(this.bSatchel, -4.0F, 0.0F, 20.0F);
+            addBbRotDeg(this.bBeltRing, 42.0F, 0.0F, 0.0F);
+        } else if (swimming) {
             float cyc = age * 0.42F;
             float s = Mth.sin(cyc);
             float c = Mth.cos(cyc);
             addBbPos(this.bPelvis, 0.0F, -2.0F, 0.0F);
             addBbRotDeg(this.bPelvis, -64.0F, 0.0F, s * 6.0F);
             addBbRotDeg(this.bHead, 22.0F, 0.0F, 0.0F);
-            // Smooth sign-safe outward roll/yaw as each arm passes horizontal (rx = 90 deg).
-            float rPitch = 65.0F + 75.0F * s;
-            float lPitch = 65.0F - 75.0F * s;
+            // Smooth sign-safe outward roll/yaw as each arm passes horizontal (rx = 90 deg); cap for wide hat brim.
+            float pitchMid = wideHat ? 58.0F : 65.0F;
+            float pitchAmp = wideHat ? 68.0F : 75.0F;
+            float overRz = wideHat ? 36.0F : 24.0F;
+            float rPitch = pitchMid + pitchAmp * s;
+            float lPitch = pitchMid - pitchAmp * s;
             float rOver = Mth.clamp((rPitch - 70.0F) / 40.0F, 0.0F, 1.0F);
             float lOver = Mth.clamp((lPitch - 70.0F) / 40.0F, 0.0F, 1.0F);
-            addBbRotDeg(this.bRightUpperArm, rPitch, -18.0F * (1.0F - Math.abs(2.0F * rOver - 1.0F)), Mth.lerp(rOver, 24.0F, -24.0F));
-            addBbRotDeg(this.bRightForearm, 22.0F + 12.0F * Math.max(0.0F, -c), 0.0F, 0.0F);
-            addBbRotDeg(this.bLeftUpperArm, lPitch, 18.0F * (1.0F - Math.abs(2.0F * lOver - 1.0F)), Mth.lerp(lOver, -22.0F, 22.0F));
-            addBbRotDeg(this.bLeftForearm, 22.0F + 12.0F * Math.max(0.0F, c), 0.0F, 0.0F);
+            float rYaw = -18.0F * (1.0F - Math.abs(2.0F * rOver - 1.0F)) - (wideHat ? 12.0F * rOver : 0.0F);
+            float lYaw = 18.0F * (1.0F - Math.abs(2.0F * lOver - 1.0F)) + (wideHat ? 12.0F * lOver : 0.0F);
+            addBbRotDeg(this.bRightUpperArm, rPitch, rYaw, Mth.lerp(rOver, 24.0F, -overRz));
+            addBbRotDeg(this.bRightForearm, (wideHat ? 14.0F : 22.0F) + 12.0F * Math.max(0.0F, -c), 0.0F, 0.0F);
+            addBbRotDeg(this.bLeftUpperArm, lPitch, lYaw, Mth.lerp(lOver, -22.0F, overRz));
+            addBbRotDeg(this.bLeftForearm, (wideHat ? 14.0F : 22.0F) + 12.0F * Math.max(0.0F, c), 0.0F, 0.0F);
             addBbRotDeg(this.bRightThigh, 20.0F * s, 0.0F, 4.0F);
             addBbRotDeg(this.bRightShin, -18.0F - 10.0F * Math.max(0.0F, c), 0.0F, 0.0F);
             addBbRotDeg(this.bLeftThigh, -20.0F * s, 0.0F, -4.0F);
             addBbRotDeg(this.bLeftShin, -18.0F - 10.0F * Math.max(0.0F, -c), 0.0F, 0.0F);
             addBbRotDeg(this.bToolPouch, 0.0F, 0.0F, 10.0F);
-        } else if (in.riding()) {
-            addBbPos(this.bPelvis, 0.0F, -4.8F, 0.4F);
-            addBbRotDeg(this.bPelvis, 4.0F, 0.0F, 0.0F);
-            addBbRotDeg(this.bWaist, -4.0F, 0.0F, 0.0F);
-            addBbRotDeg(this.bRightThigh, 82.0F, -10.0F, 8.0F);
-            addBbRotDeg(this.bRightShin, -78.0F, 0.0F, 0.0F);
-            addBbRotDeg(this.bLeftThigh, 82.0F, 10.0F, -8.0F);
-            addBbRotDeg(this.bLeftShin, -78.0F, 0.0F, 0.0F);
-            addBbRotDeg(this.bRightUpperArm, 20.0F, 0.0F, 22.0F);
-            addBbRotDeg(this.bRightForearm, 30.0F, -8.0F, -6.0F);
-            addBbRotDeg(this.bLeftUpperArm, 20.0F, 0.0F, -16.0F);
-            addBbRotDeg(this.bLeftForearm, 30.0F, 8.0F, 6.0F);
-            addBbRotDeg(this.bToolPouch, 0.0F, 0.0F, 14.0F);
-            addBbRotDeg(this.bBeltRing, 42.0F, 0.0F, 0.0F);
+            addBbRotDeg(this.bSatchel, 0.0F, 0.0F, 10.0F);
         } else if (airborne) {
             float lift = Mth.clamp(vy * 1.4F, -1.0F, 1.0F);
             addBbRotDeg(this.bPelvis, -4.0F, 0.0F, 2.0F);
@@ -466,23 +539,27 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
             addBbRotDeg(this.bLeftUpperArm, -10.0F, 0.0F, -32.0F + lift * 8.0F);
             addBbRotDeg(this.bLeftForearm, 36.0F, 0.0F, 6.0F);
             addBbRotDeg(this.bToolPouch, -8.0F, 0.0F, 14.0F);
+            addBbRotDeg(this.bSatchel, -8.0F, 0.0F, 14.0F);
             addBbRotDeg(this.bBeltRing, 20.0F, 0.0F, 0.0F);
         } else {
             // Grounded idle / walk / run blend
             float ph = swing * 0.6662F;
             float c = Mth.cos(ph);
             float s = Mth.sin(ph);
-            float legAmp = Mth.lerp(runBlend, 32.0F, 50.0F) * moveAmt;
-            float kneeAmp = Mth.lerp(runBlend, 28.0F, 58.0F) * moveAmt;
-            float armAmp = Mth.lerp(runBlend, 26.0F, 44.0F) * moveAmt;
+            float legAmp = Mth.lerp(runBlend, 32.0F, 50.0F) * moveAmt * motionScale;
+            float kneeAmp = Mth.lerp(runBlend, 28.0F, 58.0F) * moveAmt * motionScale;
+            float armAmp = Mth.lerp(runBlend, 26.0F, 44.0F) * moveAmt * motionScale;
             float elbowBase = Mth.lerp(runBlend, 12.0F + 16.0F * moveAmt, 68.0F);
-            float bob = -Math.abs(s) * Mth.lerp(runBlend, 0.42F, 0.65F) * moveAmt + runBlend * 0.35F * moveAmt;
-            float lean = -Mth.lerp(runBlend, 4.0F, 14.0F) * moveAmt;
+            float bob = (-Math.abs(s) * Mth.lerp(runBlend, 0.42F, 0.65F) * moveAmt + runBlend * 0.35F * moveAmt) * motionScale;
+            float lean = -Mth.lerp(runBlend, 4.0F, 14.0F) * moveAmt * (isAria ? 0.80F : (isLyra ? 0.85F : 1.0F));
 
             addBbPos(this.bPelvis, 0.0F, bob, 0.0F);
-            addBbRotDeg(this.bPelvis, lean * 0.35F, c * 6.0F * moveAmt, -s * 2.5F * moveAmt);
-            addBbRotDeg(this.bWaist, lean * 0.35F, -c * 4.5F * moveAmt, s * 1.5F * moveAmt);
-            addBbRotDeg(this.bChest, lean * 0.30F + breath * 1.4F * idleW, -c * 4.5F * moveAmt, 0.0F);
+            addBbRotDeg(this.bPelvis, lean * 0.35F, c * 6.0F * moveAmt * motionScale,
+                    -s * 2.5F * moveAmt * motionScale + (isLyra && !in.crouching() ? 1.8F * idleW : 0.0F));
+            addBbRotDeg(this.bWaist, lean * 0.35F, -c * 4.5F * moveAmt * motionScale, s * 1.5F * moveAmt * motionScale);
+            // Chest idle breathing comes solely from delta.bodyPitchDeltaRad() so it never cancels or beats.
+            addBbRotDeg(this.bChest, lean * 0.30F, -c * 4.5F * moveAmt * motionScale,
+                    isLyra && !in.crouching() ? -1.4F * idleW : 0.0F);
 
             float stanceZ = 1.8F * idleW + 1.5F * moveAmt;
             addBbRotDeg(this.bRightThigh, c * legAmp, -2.5F * idleW, stanceZ);
@@ -493,9 +570,10 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
             addBbRotDeg(this.bLeftShin, -Math.max(0.0F, s) * kneeAmp - 4.0F * moveAmt, 0.0F, 0.0F);
             addBbRotDeg(this.bLeftFoot, c * 8.0F * moveAmt, 0.0F, stanceZ);
 
-            // Right arm maintains >= 20 deg outward abduction to clear the right-hip tool pouch.
-            float rAbduct = 20.0F + 2.5F * moveAmt + breath * 1.2F * idleW;
-            float lAbduct = -11.5F - 3.5F * moveAmt - breath * 1.2F * idleW;
+            // Right arm maintains outward abduction to clear each companion's right-hip pouch/satchel/book.
+            float rMoveAbduct = isEmber ? 2.5F * moveAmt : 5.0F * moveAmt + (isAria ? 2.0F * runBlend : 0.0F);
+            float rAbduct = rRestAbduct + rMoveAbduct + breath * 1.2F * idleW * motionScale;
+            float lAbduct = lRestAbduct - (isAria ? 4.0F : 3.5F) * moveAmt - breath * 1.2F * idleW * motionScale;
             addBbRotDeg(this.bRightUpperArm, -c * armAmp + breath * 1.2F * idleW, 0.0F, rAbduct);
             addBbRotDeg(this.bRightForearm, elbowBase + Math.max(0.0F, -c) * 10.0F * moveAmt, 0.0F, -2.0F);
             addBbRotDeg(this.bLeftUpperArm, c * armAmp - breath * 1.2F * idleW, 0.0F, lAbduct);
@@ -520,9 +598,9 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
             }
         }
 
-        // 2. Held-item posture (natural articulated elbow lift).
-        if (!rig.swimming() && atk <= 0.0F) {
-            if (in.hasMainHandItem()) {
+        // 2. Held-item posture (natural articulated elbow lift; offhand stays raised during right-hand swings).
+        if (!swimming) {
+            if (in.hasMainHandItem() && atk <= 0.0F) {
                 scaleBoneRotX(this.bRightUpperArm, 0.45F);
                 addBbRotDeg(this.bRightUpperArm, 20.0F, 0.0F, 0.0F);
                 addBbRotDeg(this.bRightForearm, 24.0F, 0.0F, -2.0F);
@@ -548,39 +626,67 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
             setBbRotDeg(this.bRightForearm, 44.0F, 16.0F, -22.0F);
             setBbRotDeg(this.bRightHand, -18.0F, 0.0F, 0.0F);
             addBbRotDeg(this.bChest, -5.0F, 0.0F, 0.0F);
-            addBbRotDeg(this.bHead, -18.0F, 3.0F, -3.0F);
+            addBbRotDeg(this.bHead, wideHat ? -14.0F : -18.0F, 3.0F, -3.0F);
         }
 
         // 4. Layer shared procedural mood/gesture/head-tracking deltas (already in MC radians!).
+        // While swimming, bHead already carries +22 deg upward tilt; cap extra lift/yaw to clear straps and hat brim.
+        float maxYawDeg = swimming ? 24.0F : 48.0F;
+        float minPitchDeg = swimming ? -4.0F : -26.0F;
         float totalYawRad = Mth.clamp(delta.smoothedHeadYawRad() + delta.headYawDeltaRad(),
-                -48.0F * Mth.DEG_TO_RAD, 48.0F * Mth.DEG_TO_RAD);
+                -maxYawDeg * Mth.DEG_TO_RAD, maxYawDeg * Mth.DEG_TO_RAD);
         float totalPitchRad = Mth.clamp(delta.smoothedHeadPitchRad() + delta.headPitchDeltaRad(),
-                -26.0F * Mth.DEG_TO_RAD, 30.0F * Mth.DEG_TO_RAD);
+                minPitchDeg * Mth.DEG_TO_RAD, 30.0F * Mth.DEG_TO_RAD);
+        float gw = Mth.clamp(sanitizeFinite(delta.gestureWeight()), 0.0F, 1.0F);
+        boolean isCurious = AriaCompanionEntity.MOOD_CURIOUS.equals(AriaCompanionEntity.normalizeMoodId(in.moodId()));
         float totalRollRad = Mth.clamp(delta.headRollDeltaRad(), -18.0F * Mth.DEG_TO_RAD, 18.0F * Mth.DEG_TO_RAD);
+        if (isAria && expr == CompanionExpression.SERIOUS) {
+            // Composed, steady stillness when Aria shifts into her serious expression.
+            totalRollRad *= 0.35F;
+            if (!swimming && !in.crouching()) {
+                addBbRotDeg(this.bChest, 1.5F * idleW, 0.0F, 0.0F);
+                addBbRotDeg(this.bHead, -2.0F * idleW, 0.0F, 0.0F);
+            }
+        } else if (isLyra && !in.busyInCombat() && !swimming) {
+            // Occasional gentle, unhurried head tilt while observing; fades out during a wave to clear the hat brim.
+            float slowWave = Mth.sin(age * 0.027F);
+            float tiltDeg = (slowWave * slowWave * slowWave) * 4.5F * idleW;
+            if (in.hasLookTarget() || in.dialogueFocused() || isCurious) {
+                tiltDeg += 3.5F * idleW;
+            }
+            if (delta.isWavingArm()) {
+                tiltDeg *= (1.0F - gw);
+            }
+            totalRollRad = Mth.clamp(totalRollRad + tiltDeg * Mth.DEG_TO_RAD,
+                    -18.0F * Mth.DEG_TO_RAD, 18.0F * Mth.DEG_TO_RAD);
+        }
         if (!reading) {
             addMcRot(this.bNeck, totalPitchRad * 0.25F, totalYawRad * 0.25F, totalRollRad * 0.25F);
             addMcRot(this.bHead, totalPitchRad * 0.75F, totalYawRad * 0.75F, totalRollRad * 0.75F);
         }
         // Ember-specific slight curious forward lean when examining a target or listening closely.
-        if ((in.hasLookTarget() || AriaCompanionEntity.MOOD_CURIOUS.equals(in.moodId())) && !rig.swimming()) {
+        if (isEmber && (in.hasLookTarget() || isCurious) && !swimming) {
             addBbRotDeg(this.bChest, -3.0F * idleW, 0.0F, 0.0F);
         }
         addMcRot(this.bChest, delta.bodyPitchDeltaRad(), atk <= 0.0F ? delta.bodyYawDeltaRad() : 0.0F, delta.bodyRollDeltaRad());
 
-        if (!rig.swimming() && !reading && atk <= 0.0F) {
-            float gw = Mth.clamp(finite(delta.gestureWeight()), 0.0F, 1.0F);
+        if (!swimming && !reading && atk <= 0.0F) {
+            float waveArmRz = wideHat ? 84.0F : (isAria ? 94.0F : 102.0F);
+            float waveForeRz = isLyra ? 48.0F : 24.0F;
+            float waveSpeed = isLyra ? 0.38F : (isAria ? 0.44F : 0.55F);
+            float waveAmp = isLyra ? 10.0F : (isAria ? 11.0F : 14.0F);
             if (delta.waveRightArmActive()) {
-                float wag = Mth.sin(age * 0.55F) * 14.0F;
-                setBbRotDeg(this.bRightUpperArm, 10.0F * gw, 0.0F, Mth.lerp(gw, 21.0F, 102.0F));
-                setBbRotDeg(this.bRightForearm, 14.0F * gw, 0.0F, (24.0F + wag) * gw);
+                float wag = Mth.sin(age * waveSpeed) * waveAmp;
+                lerpBbRotDeg(this.bRightUpperArm, wideHat ? 16.0F : 10.0F, 0.0F, waveArmRz, gw);
+                lerpBbRotDeg(this.bRightForearm, wideHat ? 16.0F : 14.0F, 0.0F, waveForeRz + wag, gw);
             } else {
                 addMcRot(this.bRightUpperArm, delta.rightArmPitchDeltaRad(), delta.rightArmYawDeltaRad(),
                         Math.max(0.0F, delta.rightArmRollDeltaRad()));
             }
             if (delta.waveLeftArmActive()) {
-                float wag = Mth.sin(age * 0.55F) * 14.0F;
-                setBbRotDeg(this.bLeftUpperArm, 10.0F * gw, 0.0F, Mth.lerp(gw, -12.0F, -102.0F));
-                setBbRotDeg(this.bLeftForearm, 14.0F * gw, 0.0F, (-24.0F - wag) * gw);
+                float wag = Mth.sin(age * waveSpeed) * waveAmp;
+                lerpBbRotDeg(this.bLeftUpperArm, wideHat ? 16.0F : 10.0F, 0.0F, -waveArmRz, gw);
+                lerpBbRotDeg(this.bLeftForearm, wideHat ? 16.0F : 14.0F, 0.0F, -waveForeRz - wag, gw);
             } else {
                 addMcRot(this.bLeftUpperArm, delta.leftArmPitchDeltaRad(), delta.leftArmYawDeltaRad(),
                         Math.min(0.0F, delta.leftArmRollDeltaRad()));
@@ -601,8 +707,9 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         }
 
         // 6. Lightweight secondary motion (hair clusters, scarf, tool pouch, hanging brass ring).
-        float hPitch = Mth.clamp(delta.hairPitchDeltaRad() * Mth.RAD_TO_DEG * 1.6F, -12.0F, 12.0F)
-                - (runBlend * 8.0F * moveAmt) - (airborne ? 8.0F : 0.0F) - (rig.swimming() ? 10.0F : 0.0F);
+        // Negate MC hairPitchDeltaRad (+ = backward) into Blockbench degrees (- = backward).
+        float hPitch = Mth.clamp(-delta.hairPitchDeltaRad() * Mth.RAD_TO_DEG * 1.6F, -12.0F, 12.0F)
+                - (runBlend * 8.0F * moveAmt) - (airborne ? 8.0F : 0.0F) - (swimming ? 10.0F : 0.0F);
         float hRoll = Mth.clamp(delta.hairRollDeltaRad() * Mth.RAD_TO_DEG * 1.6F, -10.0F, 10.0F);
         float flare = 3.0F * moveAmt + 5.0F * runBlend * moveAmt + (airborne ? 6.0F : 0.0F);
         addBbRotDeg(this.bHairCrown, -hPitch * 0.4F, 0.0F, -hRoll * 0.5F);
@@ -620,21 +727,73 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         addBbRotDeg(this.bScarfTailL, Math.min(0.0F, hPitch * 1.2F), 0.0F, -3.0F * moveAmt + hRoll * 0.5F);
         float pouchSway = Mth.sin(swing * 0.6662F - 0.6F) * 8.0F * moveAmt;
         addBbRotDeg(this.bToolPouch, pouchSway, 0.0F, 4.0F * moveAmt + 4.0F * runBlend);
+        addBbRotDeg(this.bSatchel, pouchSway * 0.75F, 0.0F,
+                2.0F * idleW + 4.0F * moveAmt + 6.0F * runBlend + (in.crouching() ? 8.0F : 0.0F));
         addBbRotDeg(this.bBeltRing, Math.max(0.0F, -pouchSway * 1.8F + 10.0F * moveAmt), 0.0F, hRoll * 0.8F);
         addBbRotDeg(this.bBeltCaliper, Math.min(0.0F, pouchSway * 0.5F), 0.0F, 0.0F);
 
+        // Braid, cloak, shoulder capelets, tunic hem, hip book, and hat tip (all no-op when absent).
+        float rThighBb = this.bRightThigh >= 0 ? -this.rotX[this.bRightThigh] * Mth.RAD_TO_DEG : 0.0F;
+        float lThighBb = this.bLeftThigh >= 0 ? -this.rotX[this.bLeftThigh] * Mth.RAD_TO_DEG : 0.0F;
+        float rThighFwd = Math.max(0.0F, rThighBb);
+        float lThighFwd = Math.max(0.0F, lThighBb);
+        float maxThighBack = Math.max(0.0F, Math.max(-rThighBb, -lThighBb));
+
+        addBbRotDeg(this.bHipBook, rThighFwd * 1.08F, 0.0F, 4.0F * moveAmt + rThighFwd * 0.24F);
+        addBbRotDeg(this.bTunicFrontR, rThighFwd * 0.92F, 0.0F, 0.0F);
+        addBbRotDeg(this.bTunicFrontL, lThighFwd * 0.92F, 0.0F, 0.0F);
+        addBbRotDeg(this.bTunicBack, -maxThighBack * 0.85F, 0.0F, 0.0F);
+
+        float breeze = Math.max(0.0F, Mth.sin(age * 0.055F)) * 2.5F * idleW;
+        float cloakLift = Math.max(maxThighBack * 0.85F, Mth.lerp(runBlend, 22.0F, 44.0F) * moveAmt)
+                + (airborne ? 28.0F : 0.0F)
+                + (swimming ? 22.0F : 0.0F)
+                + (in.crouching() ? 8.0F : 0.0F)
+                + (sitting ? 14.0F : 0.0F)
+                + breeze;
+        addBbRotDeg(this.bCloakHood, Math.min(0.0F, hPitch * 0.25F), 0.0F, 0.0F);
+        addBbRotDeg(this.bCloakBackUp, -cloakLift * 0.68F, 0.0F, hRoll * 0.35F);
+        addBbRotDeg(this.bCloakBackLow, -cloakLift * 0.48F - (sitting ? 26.0F : 0.0F), 0.0F, hRoll * 0.45F);
+
+        float rArmRxBb = this.bRightUpperArm >= 0 ? -this.rotX[this.bRightUpperArm] * Mth.RAD_TO_DEG : 0.0F;
+        float lArmRxBb = this.bLeftUpperArm >= 0 ? -this.rotX[this.bLeftUpperArm] * Mth.RAD_TO_DEG : 0.0F;
+        float rArmRzBb = this.bRightUpperArm >= 0 ? this.rotZ[this.bRightUpperArm] * Mth.RAD_TO_DEG : 0.0F;
+        float lArmRzBb = this.bLeftUpperArm >= 0 ? this.rotZ[this.bLeftUpperArm] * Mth.RAD_TO_DEG : 0.0F;
+        float rArmActive = (in.hasMainHandItem() || atk > 0.0F || reading)
+                ? 10.0F : (delta.waveRightArmActive() ? 10.0F * gw : 0.0F);
+        float lArmActive = (in.hasOffhandItem() || reading)
+                ? 10.0F : (delta.waveLeftArmActive() ? 10.0F * gw : 0.0F);
+        float sideBase = isLyra ? 2.0F : 0.0F;
+        float sideFlare = sideBase + 5.0F * moveAmt + 6.0F * runBlend * moveAmt + (airborne ? 10.0F : 0.0F)
+                + (sitting ? 9.0F : 0.0F) + (in.crouching() ? 5.0F : 0.0F) + breeze * 0.5F;
+        addBbRotDeg(this.bCloakSideR, -sideBase - cloakLift * 0.60F - rArmActive, 0.0F, sideFlare + rArmActive * 0.5F);
+        addBbRotDeg(this.bCloakSideL, -sideBase - cloakLift * 0.60F - lArmActive, 0.0F, -(sideFlare + lArmActive * 0.5F));
+
+        float capeSlope = isAria ? 0.80F : 0.42F;
+        float capeMaxRz = isAria ? 48.0F : 28.0F;
+        float rCapeLift = Mth.clamp((Math.max(rArmRzBb, 0.0F) - 16.0F) * capeSlope, 0.0F, capeMaxRz)
+                + Mth.clamp((rArmRxBb - 45.0F) * 0.25F, 0.0F, 22.0F);
+        float lCapeLift = Mth.clamp((Math.max(-lArmRzBb, 0.0F) - 16.0F) * capeSlope, 0.0F, capeMaxRz)
+                + Mth.clamp((lArmRxBb - 45.0F) * 0.25F, 0.0F, 22.0F);
+        float rCapeRx = isAria ? Mth.clamp(rArmRxBb * 0.35F, -10.0F, 28.0F)
+                : Mth.clamp((rArmRxBb - 45.0F) * 0.15F, 0.0F, 14.0F);
+        float lCapeRx = isAria ? Mth.clamp(lArmRxBb * 0.35F, -10.0F, 28.0F)
+                : Mth.clamp((lArmRxBb - 45.0F) * 0.15F, 0.0F, 14.0F);
+        addBbRotDeg(this.bCapeShoulderR, rCapeRx, 0.0F, rCapeLift);
+        addBbRotDeg(this.bCapeShoulderL, lCapeRx, 0.0F, -lCapeLift);
+
+        float braidFwd = Math.max(0.0F, -hPitch * 0.35F) + (in.crouching() ? 10.0F : 0.0F) + (airborne ? 6.0F : 0.0F);
+        float braidOut = Math.max(0.0F, hRoll * 0.45F + 2.5F * moveAmt);
+        // Keep braid_upper anchored within 3 deg of the overlapping nape gather across head turns.
+        addBbRotDeg(this.bBraidUp, Math.min(3.0F, braidFwd * 0.25F), 0.0F, Math.min(3.0F, braidOut * 0.3F));
+        addBbRotDeg(this.bBraidMid, braidFwd * 0.50F + breeze * 0.4F, 0.0F, braidOut * 0.6F);
+        addBbRotDeg(this.bBraidLow, braidFwd * 0.65F + Math.max(0.0F, pouchSway * 0.4F), 0.0F, braidOut * 0.8F);
+
+        addBbRotDeg(this.bHatTip, hPitch * 0.65F - 6.0F * runBlend * moveAmt, 0.0F,
+                hRoll * 0.8F + Mth.sin(age * 0.06F) * 2.0F * idleW);
+
         // 7. Facial expression + natural 3-stage blinking (zero LLM calls, zero texture swap).
-        CompanionExpression expr = this.expressionOverride != null
-                ? this.expressionOverride
-                : CompanionExpression.resolve(
-                        in.moodId(),
-                        in.dialogueFocused(),
-                        in.clientThinking() || reading,
-                        in.busyInCombat(),
-                        rig.recentlyHurt(),
-                        rig.sleeping(),
-                        rig.healthRatio());
-        int blink = (this.expressionOverride == CompanionExpression.EYES_CLOSED || rig.sleeping())
+        int blink = expr == CompanionExpression.EYES_CLOSED
                 ? CompanionExpression.BLINK_CLOSED
                 : CompanionExpression.blinkStage(delta.blinkAmount());
         applyExpression(expr, blink);
@@ -658,7 +817,7 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
 
         for (int bi = 0; bi < this.boneCount; bi++) {
             RiggedCompanionMesh.BoneData b = bones[bi];
-            int pi = b.parentIndex;
+            int pi = b.parentIndex();
             boolean vis = this.visible[bi] && (pi < 0 || this.worldVisible[pi]);
             this.worldVisible[bi] = vis;
             if (!vis) {
@@ -682,12 +841,12 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
                 wp.rotate(q);
                 wn.rotate(q);
             }
-            int qc = b.quadCount;
+            int qc = b.quadCount();
             if (qc == 0) {
                 continue;
             }
-            float[] qd = b.quadData;
-            byte[] slots = b.quadSlots;
+            float[] qd = b.quadData();
+            byte[] slots = b.quadSlots();
             for (int qi = 0; qi < qc; qi++) {
                 int off = qi * RiggedCompanionMesh.QUAD_STRIDE;
                 vn.set(qd[off], qd[off + 1], qd[off + 2]);
@@ -758,18 +917,18 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
         if (idx < 0) {
             return;
         }
-        this.posX[idx] += -finite(tx) * INV_16;
-        this.posY[idx] += -finite(ty) * INV_16;
-        this.posZ[idx] += finite(tz) * INV_16;
+        this.posX[idx] += -sanitizeFinite(tx) * INV_16;
+        this.posY[idx] += -sanitizeFinite(ty) * INV_16;
+        this.posZ[idx] += sanitizeFinite(tz) * INV_16;
     }
 
     private void addBbRotDeg(int idx, float rxDeg, float ryDeg, float rzDeg) {
         if (idx < 0) {
             return;
         }
-        this.rotX[idx] += -finite(rxDeg) * Mth.DEG_TO_RAD;
-        this.rotY[idx] += -finite(ryDeg) * Mth.DEG_TO_RAD;
-        this.rotZ[idx] += finite(rzDeg) * Mth.DEG_TO_RAD;
+        this.rotX[idx] += -sanitizeFinite(rxDeg) * Mth.DEG_TO_RAD;
+        this.rotY[idx] += -sanitizeFinite(ryDeg) * Mth.DEG_TO_RAD;
+        this.rotZ[idx] += sanitizeFinite(rzDeg) * Mth.DEG_TO_RAD;
     }
 
     private void setBbRotDeg(int idx, float rxDeg, float ryDeg, float rzDeg) {
@@ -777,28 +936,34 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
             return;
         }
         RiggedCompanionMesh.BoneData b = this.mesh.bones()[idx];
-        this.rotX[idx] = b.restRx - finite(rxDeg) * Mth.DEG_TO_RAD;
-        this.rotY[idx] = b.restRy - finite(ryDeg) * Mth.DEG_TO_RAD;
-        this.rotZ[idx] = b.restRz + finite(rzDeg) * Mth.DEG_TO_RAD;
+        this.rotX[idx] = b.restRx() - sanitizeFinite(rxDeg) * Mth.DEG_TO_RAD;
+        this.rotY[idx] = b.restRy() - sanitizeFinite(ryDeg) * Mth.DEG_TO_RAD;
+        this.rotZ[idx] = b.restRz() + sanitizeFinite(rzDeg) * Mth.DEG_TO_RAD;
+    }
+
+    private void lerpBbRotDeg(int idx, float rxDeg, float ryDeg, float rzDeg, float t) {
+        if (idx < 0) {
+            return;
+        }
+        RiggedCompanionMesh.BoneData b = this.mesh.bones()[idx];
+        this.rotX[idx] = Mth.lerp(t, this.rotX[idx], b.restRx() - sanitizeFinite(rxDeg) * Mth.DEG_TO_RAD);
+        this.rotY[idx] = Mth.lerp(t, this.rotY[idx], b.restRy() - sanitizeFinite(ryDeg) * Mth.DEG_TO_RAD);
+        this.rotZ[idx] = Mth.lerp(t, this.rotZ[idx], b.restRz() + sanitizeFinite(rzDeg) * Mth.DEG_TO_RAD);
     }
 
     private void addMcRot(int idx, float rxRad, float ryRad, float rzRad) {
         if (idx < 0) {
             return;
         }
-        this.rotX[idx] += finite(rxRad);
-        this.rotY[idx] += finite(ryRad);
-        this.rotZ[idx] += finite(rzRad);
+        this.rotX[idx] += sanitizeFinite(rxRad);
+        this.rotY[idx] += sanitizeFinite(ryRad);
+        this.rotZ[idx] += sanitizeFinite(rzRad);
     }
 
     private void scaleBoneRotX(int idx, float factor) {
         if (idx >= 0) {
             this.rotX[idx] *= factor;
         }
-    }
-
-    private static float finite(float v) {
-        return Float.isFinite(v) ? v : 0.0F;
     }
 
     /** Extended per-frame input for headless testing of all 14 skeletal states &amp; 10 expressions. */
@@ -808,6 +973,7 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
             boolean onGround,
             boolean sprinting,
             boolean swimming,
+            boolean sitting,
             boolean sleeping,
             boolean recentlyHurt,
             boolean readingBook,
@@ -815,7 +981,7 @@ public final class RiggedCompanionModel extends HumanoidModel<AriaCompanionEntit
             float healthRatio) {
 
         public static RigPoseInput defaults(CompanionProceduralAnimator.AnimationInput base) {
-            return new RigPoseInput(base, true, false, false, false, false, false, 0.0F, 1.0F);
+            return new RigPoseInput(base, true, false, false, base != null && base.riding(), false, false, false, 0.0F, 1.0F);
         }
     }
 }

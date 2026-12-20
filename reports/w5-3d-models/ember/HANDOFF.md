@@ -3,7 +3,7 @@
 ## 1. Scope & Reference
 
 - **Authoritative reference:** `narrative/art/Aria-Trio.png` figure `B` (Ember), confirmed by the owner on 2026-12-20 (keep the existing illustration's design and raise 3D model fidelity; do not apply the alternate Section 4 recolor/outfit text).
-- **Checkpoint status:** Ember (`B`) is complete as the Phase 1 visual-quality and pipeline benchmark. **Aria (`A`) and Lyra (`C`) are intentionally held pending owner review and approval of Ember.**
+- **Checkpoint status:** Ember (`B`) is complete as the Phase 1 visual-quality and pipeline benchmark. **Aria (`A`) and Lyra (`C`) were held at the end of Phase 1 and subsequently completed in Phase 2; see [`../HANDOFF.md`](../HANDOFF.md) for the unified trio handoff.**
 - **Canon & compatibility:** Aria's canon age (`27`), `narrative/correspondence/*`, `CompanionPersonaPrompt.java`, `CompanionMood` wire protocol, entity hitbox (`0.6 × 1.8` blocks, `eyeHeight = 1.62F`), and `VISUAL_ARMOR_SUPPRESSED = true` are untouched.
 - **Reversible legacy fallback:** `EmberCompanionModel`, `AriaHumanoidCompanionModel`, `ember_field.png`, `aria_companion.png`, `lyra_companion.png`, `reports/e-art/`, and `reports/w4-aria-lyra-skins/` remain intact. `CompanionAppearanceId.textureLocation()` continues to return legacy textures. Switch back to legacy models with `-Daria.client.legacyModels=true` (or `CompanionAppearanceResolver.setLegacyModelsOverride(Boolean.TRUE)`). If `ember_v2.json` fails to load, `AriaCompanionClientRenderer` logs a warning and falls back to `EmberCompanionModel`.
 - **No external dependencies:** Pure-Java `HumanoidModel` subclass (`RiggedCompanionModel` + `RiggedCompanionMesh` + `CompanionExpression`), single `RenderType.entityCutoutNoCull` draw pass, using existing Gson, JOML, and `VertexConsumer`. No GeckoLib dependency.
@@ -13,7 +13,7 @@
 | Artifact | Path | Size (bytes) | SHA-256 |
 |---|---|---:|---|
 | Editable Blockbench source (4.10, `free`, `box_uv: false`, embedded PNG) | `reports/w5-3d-models/ember/model/ember_v2.bbmodel` | 294,420 | `98ad8b2a6d0fa8de6e679a787274d371b911f615a88483a5d95ce650688adb83` |
-| Runtime JSON mesh (byte-identical to `mod/src/main/resources/assets/aria/models/entity/ember_v2.json`) | `reports/w5-3d-models/ember/model/ember_v2.json` | 112,616 | `014b29b3ded752319654836a0f9f2738d96265621e09e70cc0145c22ea3f93df` |
+| Runtime JSON mesh (byte-identical to `mod/src/main/resources/assets/aria/entity_models/ember_v2.json`) | `reports/w5-3d-models/ember/model/ember_v2.json` | 112,616 | `014b29b3ded752319654836a0f9f2738d96265621e09e70cc0145c22ea3f93df` |
 | Original 512×512 RGBA atlas (byte-identical to `mod/src/main/resources/assets/aria/textures/entity/ember_v2.png`) | `reports/w5-3d-models/ember/textures/ember_v2.png` | 24,469 | `2b5ceac9510673e562e6b0962b3276b15cd44bc7681927b7cbca0c1a2cfc2c25` |
 
 - **Validation report:** `reports/w5-3d-models/ember/validation_report.json` (`passed: true`, `errors: []`, `warnings: []`).
@@ -87,9 +87,9 @@ From `validation_report.json`:
 This environment has no `DISPLAY`, GPU, `Xvfb`, Blender, Blockbench, or `ffmpeg`. Unit tests, headless GameTests, and offline renders do **not** prove live client rendering works. Pending live verification on a graphical machine:
 
 1. Live Minecraft 1.21.1 / NeoForge 21.1.268 screenshots at 2, 6, and 12 blocks (daylight, night/torchlight, and with/without shaders) and live GPU FPS comparison against `-Daria.client.legacyModels=true`.
-2. Packaged-JAR `RiggedCompanionMesh.loadClasspath` check at client startup (verify no fallback warning in `latest.log`).
+2. Packaged-JAR `ResourceManager` mesh loading check at client startup and `F3+T` reload (updated from `loadClasspath` to `context.getResourceManager().open(...)` in Phase 2; verify no fallback warning in `latest.log`).
 3. Live `ItemInHandLayer` grip orientation for swords, tools, lanterns, shields, and blocks across idle, walk, and combat swing.
 4. Live `DialogueCameraController` framing and `CompanionEquipmentScreen` 3D preview framing.
-5. Live sitting height in boats/minecarts (`RiggedCompanionModel` currently shifts `pelvis` by `-4.8 u` when `riding`; adjust in Phase 2 if vanilla's vehicle attachment already lowers the rider enough) and live swimming posture/transition.
+5. Live sitting height in boats/minecarts (updated in Phase 2: `AriaEntities` now sets `Player.DEFAULT_VEHICLE_ATTACHMENT` `0.6 b` and `RiggedCompanionModel` keeps `pelvis` at rest Y with `shin = -28°`) and live swimming posture/transition.
 6. Live Blockbench 4.10+ Desktop/Web GUI open and edit/save round-trip of `ember_v2.bbmodel`.
 7. Minor `0.075–0.331 u` `r_thigh_vs_pouch` contact during moved poses; also note `Wave3BPresenceAndBridgeTest` line 446–450 race for a separate small fix.
