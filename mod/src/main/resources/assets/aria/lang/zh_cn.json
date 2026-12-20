@@ -51,7 +51,7 @@
   "screen.aria.settings.timeout": "超时：%s 秒",
   "screen.aria.settings.timeout_tooltip": "点击切换单次云端请求的超时时间；点击「保存」后生效。",
   "screen.aria.settings.external_knowledge_note": "隐私说明：联网查阅会将模组名、物品名及最多 160 字的查询文本（作为维基条目标题或检索词）发送至 Modrinth、GitHub、Minecraft Wiki、模组声明的任意 HTTPS 站点及其跳转目标；绝不发送背包、坐标、密钥或账号信息。",
-  "screen.aria.settings.ambient_inference_note": "环境观察说明：按事件触发，并非定时轮询。仅在进入新群系或维度、踏入结构或看见刷怪笼、首次遇到陌生模组方块或生物、或真实战斗结束后触发；挂机站立、捡取物品和破坏原版方块均为 0 次调用。启用云端后，仅向所配置的云端模型发送简短事实摘要（不含坐标、背包或聊天），可能消耗 Token。常规冷却 100 秒（群系或天气提示后，高优先级的结构、刷怪笼或战后事件最快 25 秒可触发），默认上限每小时 18 次。可随时通过上方「免打扰」开关或 /aria mute 关闭，与「联网查阅官方文档」相互独立。",
+  "screen.aria.settings.ambient_inference_note": "环境观察说明：按事件触发，并非定时轮询。仅在进入新群系或维度、踏入结构或看见刷怪笼、首次遇到陌生模组方块或生物、或真实战斗结束后触发；挂机站立、捡取物品和破坏原版方块均为 0 次调用。启用云端后，仅向所配置的云端模型发送简短事实摘要（不含坐标、背包或聊天），可能消耗 Token。常规冷却 100 秒（群系或维度提示后，高优先级的结构、刷怪笼或战后事件最快 25 秒可触发），默认上限每小时 18 次（硬上限 24 次）。可随时通过上方「免打扰」开关或 /aria mute 关闭，与「联网查阅官方文档」相互独立。",
   "screen.aria.dialogue.empty_hint_primary": "私密对话面板：这里的内容不会发送到公共聊天。",
   "screen.aria.dialogue.empty_hint_secondary": "试试问 Aria「我们接下来干嘛？」，或直接用下方本地按钮。",
   "screen.aria.dialogue.silent_active": "免打扰模式已开启：Aria 仅回复你的主动提问。",
@@ -135,5 +135,18 @@
   "message.aria.memory_export_failed": "导出 %s 的记忆失败，请检查本地存储空间或日志。",
   "message.aria.memory_reset_prompt": "即将清除 %s 在当前存档的共同记忆、规划目标与偏好（装备、其他旅伴与其他存档不受影响）。如确认，请输入 /aria memory reset confirm。",
   "message.aria.memory_reset_done": "已清除 %s 在当前存档的共同记忆、规划目标与偏好（装备、其他旅伴与其他存档已保留）。",
-  "message.aria.memory_reset_failed": "清除 %s 的记忆时未能完全成功，部分或全部数据可能未移除，请检查日志。"
+  "message.aria.memory_reset_failed": "清除 %s 的记忆时未能完全成功，部分或全部数据可能未移除，请检查日志。",
+  "screen.aria.settings.companions": "旅伴",
+  "screen.aria.settings.companions_tooltip": "查看并切换当前同行旅伴",
+  "screen.aria.settings.companions_tooltip_unavailable": "进入存档后可切换同行旅伴",
+  "screen.aria.select.title": "选择同行旅伴",
+  "screen.aria.select.shared_note": "三人都能帮助你了解整合包、规划冒险。同一时刻只有一位旅伴同行。",
+  "screen.aria.select.aria.desc": "随和，有旅行经验，善于利用手边的东西。",
+  "screen.aria.select.ember.desc": "务实，喜欢动手，碰上陌生机器总想弄懂它。",
+  "screen.aria.select.lyra.desc": "随性，对新奇的魔法和当地的甜点都感兴趣。",
+  "screen.aria.select.isolation_note": "每位旅伴在本存档中各自保留独立的记忆与装备。",
+  "screen.aria.select.active_badge": "当前同行",
+  "screen.aria.select.choose": "选择同行",
+  "screen.aria.select.back": "返回",
+  "screen.aria.select.send_failed": "当前无法切换旅伴，请确认已进入存档。"
 }

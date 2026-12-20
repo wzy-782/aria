@@ -57,6 +57,7 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.locale.Language;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -65,6 +66,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
@@ -72,6 +74,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.entity.PartEntity;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -552,10 +555,6 @@ class W3cUxSettingsAndPinningTest {
         }
 
         // AriaClientMod invokes 3-arg AriaSettingsScreen ctor with UxClientHooks.getActionPort().
-        String clientModSrc = stripJavaComments(Files.readString(
-                resolveMainJavaRoot().resolve("AriaClientMod.java"), StandardCharsets.UTF_8));
-        assertTrue(clientModSrc.contains(
-                "new AriaSettingsScreen(parent, UxClientHooks.getCloudConfigPort(), UxClientHooks.getActionPort())"));
         List<String> clientModRefs = extractMemberRefs(Files.readAllBytes(
                 resolveMainClassesRoot().resolve("AriaClientMod.class")));
         String threeArgDesc = "com/aria/companion/client/dialogue/AriaSettingsScreen.<init>:"
@@ -850,7 +849,7 @@ class W3cUxSettingsAndPinningTest {
                             rects.add(new NamedRect(name, r));
                         }
                     }
-                    assertEquals(13, rects.size(), ctx + " widget count");
+                    assertEquals(14, rects.size(), ctx + " widget count");
 
                     int innerX = (int) readField(settings, "innerX");
                     int innerW = (int) readField(settings, "innerW");
@@ -999,15 +998,18 @@ class W3cUxSettingsAndPinningTest {
 
         for (String token : List.of(
                 "事件触发", "并非定时", "结构", "刷怪笼", "挂机", "0 次调用",
-                "不含坐标、背包或聊天", "25", "100", "18", "免打扰", "/aria mute", "相互独立")) {
+                "不含坐标、背包或聊天", "群系或维度", "25", "100", "18", "24", "免打扰", "/aria mute", "相互独立")) {
             assertTrue(zhAmbient.contains(token), "zh_cn ambient_inference_note missing: " + token);
         }
+        assertFalse(zhAmbient.contains("天气"), "zh_cn ambient_inference_note must not mention 天气");
         String enLower = enAmbient.toLowerCase(Locale.ROOT);
         for (String token : List.of(
                 "event-driven", "not periodic", "structure", "spawner", "idle", "0 calls",
-                "no coordinates, inventory, or chat", "25", "100", "18", "mute", "/aria mute", "independent")) {
+                "no coordinates, inventory, or chat", "biome/dimension", "25", "100", "18", "24",
+                "mute", "/aria mute", "independent")) {
             assertTrue(enLower.contains(token), "en_us ambient_inference_note missing: " + token);
         }
+        assertFalse(enLower.contains("weather"), "en_us ambient_inference_note must not mention weather");
     }
 
     // --- 7. CrosshairPinCapture 20-block raycast ---
@@ -1214,6 +1216,210 @@ class W3cUxSettingsAndPinningTest {
         assertEquals("minecraft:cow", directEntity.registryId());
     }
 
+    @Test
+    void crosshairPinCaptureNegativeCoordsRaySlabMountAndPartEntity() throws Exception {
+        Language.inject(mapLanguage(Map.of(
+                "block.minecraft.diamond_ore", "钻石矿石",
+                "block.minecraft.stone", "石头",
+                "entity.minecraft.cow", "牛",
+                "entity.minecraft.boat", "船",
+                "entity.minecraft.ender_dragon", "末影龙")));
+
+        PinStubLevel level = PinStubLevel.create(Level.OVERWORLD);
+
+        // 1. Negative coordinates: looking -Z (yRot = 180) and -X (yRot = 90) with negative Y and chunk boundaries.
+        StubLocalPlayer negPlayer = createPositionedPlayer(OWNER_UUID, level, new Vec3(-4.5, -12.0, -0.5), 1.62F);
+        setEntityField(negPlayer, "yRot", 180.0F); // eye = (-4.5, -10.38, -0.5), block (-5, -11, -1), look = -Z
+        StubMinecraft mc = StubMinecraft.create(negPlayer, level);
+
+        level.loadedPredicate = pos -> pos.getZ() >= -16 && pos.getX() >= -16;
+        level.blocks.put(new BlockPos(-5, -11, -17), Blocks.DIAMOND_ORE.defaultBlockState());
+        level.blockStateReads.clear();
+        assertNull(CrosshairPinCapture.capture(mc, 100L), "Block at unloaded z=-17 must be rejected");
+        assertNoUnloadedReads(level);
+
+        level.blocks.put(new BlockPos(-5, -11, -12), Blocks.DIAMOND_ORE.defaultBlockState());
+        level.blockStateReads.clear();
+        PinnedCrosshairTarget negBlock = CrosshairPinCapture.capture(mc, 101L);
+        assertNotNull(negBlock);
+        assertEquals("minecraft:diamond_ore", negBlock.registryId());
+        assertEquals(-4.5, negBlock.posX(), 1e-9);
+        assertEquals(-10.5, negBlock.posY(), 1e-9);
+        assertEquals(-11.5, negBlock.posZ(), 1e-9);
+        assertEquals(10.5, negBlock.distanceBlocks(), 1e-4);
+        assertNoUnloadedReads(level);
+
+        // Negative-coord entity before -Z boundary beats block; entity beyond boundary is rejected.
+        level.blocks.clear();
+        StubEntity negBeyondCow = StubEntity.create(level, EntityType.COW, new Vec3(-4.5, -12.0, -18.0));
+        level.entities = List.of(negBeyondCow);
+        level.blockStateReads.clear();
+        assertNull(CrosshairPinCapture.capture(mc, 102L));
+        assertNoUnloadedReads(level);
+
+        StubEntity negCow = StubEntity.create(level, EntityType.COW, new Vec3(-4.5, -12.0, -8.5));
+        level.entities = List.of(negCow, negBeyondCow);
+        PinnedCrosshairTarget negEntity = CrosshairPinCapture.capture(mc, 103L);
+        assertNotNull(negEntity);
+        assertEquals("minecraft:cow", negEntity.registryId());
+        assertEquals(-4.5, negEntity.posX(), 1e-9);
+        assertEquals(-12.0, negEntity.posY(), 1e-9);
+        assertEquals(-8.5, negEntity.posZ(), 1e-9);
+        assertEquals(7.5, negEntity.distanceBlocks(), 1e-4);
+
+        // Looking -X (yRot = 90) across negative x = -16 unloaded chunk boundary.
+        level.entities = List.of();
+        setEntityField(negPlayer, "yRot", 90.0F);
+        level.blocks.put(new BlockPos(-17, -11, -1), Blocks.DIAMOND_ORE.defaultBlockState());
+        level.blockStateReads.clear();
+        assertNull(CrosshairPinCapture.capture(mc, 104L));
+        assertNoUnloadedReads(level);
+
+        level.blocks.put(new BlockPos(-16, -11, -1), Blocks.STONE.defaultBlockState());
+        level.blockStateReads.clear();
+        PinnedCrosshairTarget negXBlock = CrosshairPinCapture.capture(mc, 105L);
+        assertNotNull(negXBlock);
+        assertEquals("minecraft:stone", negXBlock.registryId());
+        assertEquals(-15.5, negXBlock.posX(), 1e-9);
+        assertEquals(10.5, negXBlock.distanceBlocks(), 1e-4);
+        assertNoUnloadedReads(level);
+
+        // 2. Ray-slab fallback edges & misses (AABB.clip requires strict d0 < 1.0).
+        // 2a. Exact positive endpoint (eye.z = 0.0 -> rawEnd.z = 20.0) with z >= 20 unloaded (z < 0 loaded).
+        level.blocks.clear();
+        StubLocalPlayer edgePlayer = createPositionedPlayer(OWNER_UUID, level, new Vec3(0.5, 64.0, 0.0), 1.62F);
+        mc.player = edgePlayer;
+        level.loadedPredicate = pos -> pos.getZ() < 20;
+        level.blocks.put(new BlockPos(0, 65, 20), Blocks.DIAMOND_ORE.defaultBlockState());
+        level.blockStateReads.clear();
+        assertNull(CrosshairPinCapture.capture(mc, 110L));
+        assertNoUnloadedReads(level);
+
+        level.blocks.put(new BlockPos(0, 65, 19), Blocks.STONE.defaultBlockState());
+        level.blockStateReads.clear();
+        PinnedCrosshairTarget posEdgeHit = CrosshairPinCapture.capture(mc, 111L);
+        assertNotNull(posEdgeHit);
+        assertEquals("minecraft:stone", posEdgeHit.registryId());
+        assertNoUnloadedReads(level);
+
+        // 2b. Exact negative endpoint (eye.z = 0.0 -> rawEnd.z = -20.0) with z <= -21 unloaded.
+        level.blocks.clear();
+        setEntityField(edgePlayer, "yRot", 180.0F);
+        level.loadedPredicate = pos -> pos.getZ() >= -20;
+        level.blocks.put(new BlockPos(0, 65, -21), Blocks.DIAMOND_ORE.defaultBlockState());
+        level.blockStateReads.clear();
+        assertNull(CrosshairPinCapture.capture(mc, 112L));
+        assertNoUnloadedReads(level);
+
+        level.blocks.put(new BlockPos(0, 65, -20), Blocks.STONE.defaultBlockState());
+        level.blockStateReads.clear();
+        PinnedCrosshairTarget negEdgeHit = CrosshairPinCapture.capture(mc, 113L);
+        assertNotNull(negEdgeHit);
+        assertEquals("minecraft:stone", negEdgeHit.registryId());
+        assertNoUnloadedReads(level);
+
+        // 2c. Backward -1e-7 lerp at eye.z = 0.0 touches unloaded z = -1 behind eye -> tMin <= 0 -> null, 0 reads.
+        level.blocks.clear();
+        setEntityField(edgePlayer, "yRot", 0.0F);
+        level.loadedPredicate = pos -> pos.getZ() >= 0;
+        level.blocks.put(new BlockPos(0, 65, 5), Blocks.STONE.defaultBlockState());
+        level.blockStateReads.clear();
+        assertNull(CrosshairPinCapture.capture(mc, 114L));
+        assertTrue(level.blockStateReads.isEmpty(), "Behind-eye unloaded slab must not read any BlockState");
+
+        // 2d. Diagonal ray grazing a negative unloaded corner never reads unloaded blocks.
+        StubLocalPlayer diagPlayer = createPositionedPlayer(OWNER_UUID, level, new Vec3(-1.5, 64.0, -1.5), 1.62F);
+        setEntityField(diagPlayer, "yRot", 135.0F); // toward (-X, -Z)
+        mc.player = diagPlayer;
+        level.blocks.clear();
+        level.loadedPredicate = pos -> pos.getX() >= -8 && pos.getZ() >= -8;
+        level.blocks.put(new BlockPos(-9, 65, -9), Blocks.DIAMOND_ORE.defaultBlockState());
+        level.blockStateReads.clear();
+        assertNull(CrosshairPinCapture.capture(mc, 115L));
+        assertNoUnloadedReads(level);
+
+        // 2e. Parallel off-axis ray misses adjacent block and entity AABB.
+        level.loadedPredicate = null;
+        level.blocks.clear();
+        StubLocalPlayer player = createPositionedPlayer(OWNER_UUID, level, new Vec3(0.5, 64.0, 0.5), 1.62F);
+        mc.player = player;
+        level.blocks.put(new BlockPos(1, 65, 10), Blocks.STONE.defaultBlockState());
+        StubEntity sideCow = StubEntity.create(level, EntityType.COW, new Vec3(1.01, 64.0, 10.0)); // minX = 0.51 > 0.5
+        level.entities = List.of(sideCow);
+        assertNull(CrosshairPinCapture.capture(mc, 116L));
+
+        // 3. Player mount (vehicle) exclusion during raycast and capture.
+        level.blocks.clear();
+        StubEntity mountAhead = StubEntity.create(level, EntityType.BOAT, new Vec3(0.5, 64.0, 4.0));
+        StubEntity cowBehind = StubEntity.create(level, EntityType.COW, new Vec3(0.5, 64.0, 12.0));
+        player.rootVehicle = mountAhead;
+        mountAhead.rootVehicle = mountAhead;
+        mountAhead.riderInteract = false;
+
+        level.entities = List.of(mountAhead);
+        assertNull(CrosshairPinCapture.raycastVisualTarget(level, player, CrosshairPinCapture.MAX_PIN_RAYCAST_BLOCKS));
+        assertNull(CrosshairPinCapture.capture(mc, 120L));
+
+        level.entities = List.of(mountAhead, cowBehind);
+        PinnedCrosshairTarget pastMount = CrosshairPinCapture.capture(mc, 121L);
+        assertNotNull(pastMount, "Non-interactable mount ahead should be skipped in favor of target behind");
+        assertEquals("minecraft:cow", pastMount.registryId());
+
+        mountAhead.riderInteract = true;
+        PinnedCrosshairTarget interactableMount = CrosshairPinCapture.capture(mc, 122L);
+        assertNotNull(interactableMount, "Mount with canRiderInteract=true should be pinnable");
+        assertEquals("minecraft:boat", interactableMount.registryId());
+
+        // Mount whose AABB encloses the player's eye is still rejected by capture() (never pinned).
+        StubEntity enclosingMount = StubEntity.create(level, EntityType.BOAT, new Vec3(0.5, 64.0, 0.5));
+        player.rootVehicle = enclosingMount;
+        enclosingMount.rootVehicle = enclosingMount;
+        enclosingMount.riderInteract = false;
+        level.entities = List.of(enclosingMount);
+        assertNotNull(CrosshairPinCapture.raycastVisualTarget(
+                level, player, CrosshairPinCapture.MAX_PIN_RAYCAST_BLOCKS));
+        assertNull(CrosshairPinCapture.capture(mc, 123L));
+        player.rootVehicle = null;
+
+        // 4. PartEntity resolution through raycastVisualTarget / capture(mc, ...).
+        StubEntity dragon = StubEntity.create(level, EntityType.ENDER_DRAGON, new Vec3(0.5, 68.0, 15.0));
+        dragon.pickable = false;
+        dragon.multipart = true;
+        RaycastPartEntity wing = RaycastPartEntity.create(
+                level, dragon, new AABB(0.0, 64.0, 10.5, 1.0, 67.0, 11.5));
+        StubEntity farCow = StubEntity.create(level, EntityType.COW, new Vec3(0.5, 64.0, 18.0));
+        level.entities = List.of(dragon, wing, farCow);
+
+        PinnedCrosshairTarget pinnedDragon = CrosshairPinCapture.capture(mc, 130L);
+        assertNotNull(pinnedDragon);
+        assertEquals(PerceivedObjectKind.ENTITY, pinnedDragon.kind());
+        assertEquals("minecraft:ender_dragon", pinnedDragon.registryId());
+        assertEquals("末影龙", pinnedDragon.displayName());
+        assertEquals(15.0, pinnedDragon.posZ(), 1e-9, "Resolved target uses parent entity position");
+        assertEquals(10.0, pinnedDragon.distanceBlocks(), 1e-4, "Distance uses hit location on the part");
+
+        // Non-multipart unpickable parent, invisible parent, and dead parent are rejected without pinning through.
+        dragon.multipart = false;
+        assertNull(CrosshairPinCapture.capture(mc, 131L));
+        dragon.multipart = true;
+
+        dragon.invisible = true;
+        assertNull(CrosshairPinCapture.capture(mc, 132L));
+        dragon.invisible = false;
+
+        dragon.alive = false;
+        assertNull(CrosshairPinCapture.capture(mc, 133L));
+        dragon.alive = true;
+
+        // PartEntity whose parent is the player's non-interactable mount is never pinned.
+        player.rootVehicle = dragon;
+        dragon.rootVehicle = dragon;
+        dragon.riderInteract = false;
+        level.entities = List.of(dragon, wing);
+        assertNull(CrosshairPinCapture.capture(mc, 134L));
+        player.rootVehicle = null;
+    }
+
     // --- 8. java_live verified action receipt ---
 
     @Test
@@ -1372,5 +1578,37 @@ class W3cUxSettingsAndPinningTest {
         assertTrue(companion.isPickable(), "Stub AriaCompanionEntity must be pickable");
         assertFalse(companion.isSpectator(), "Stub AriaCompanionEntity must not be spectator");
         return companion;
+    }
+
+    private static final class RaycastPartEntity extends PartEntity<Entity> {
+        Level stubLevel;
+        Entity parent;
+
+        private RaycastPartEntity() {
+            super(null);
+        }
+
+        static RaycastPartEntity create(Level level, Entity parent, AABB box) throws Exception {
+            RaycastPartEntity part = allocateWithoutConstructor(RaycastPartEntity.class);
+            part.stubLevel = level;
+            part.parent = parent;
+            setEntityField(part, "bb", box);
+            return part;
+        }
+
+        @Override public Entity getParent() { return this.parent; }
+        @Override public Level level() { return this.stubLevel; }
+        @Override public boolean isAlive() { return true; }
+        @Override public boolean isSpectator() { return false; }
+        @Override public boolean isPickable() { return true; }
+        @Override public float getPickRadius() { return 0.0F; }
+        @Override public boolean isInvisible() { return false; }
+        @Override public boolean isInvisibleTo(Player player) { return false; }
+        @Override public Entity getRootVehicle() { return this.parent != null ? this.parent.getRootVehicle() : this; }
+        @Override public Component getCustomName() { throw new AssertionError("Must never read getCustomName"); }
+        @Override public CompoundTag getPersistentData() { throw new AssertionError("Must never read NBT"); }
+        @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {}
+        @Override protected void readAdditionalSaveData(CompoundTag tag) {}
+        @Override protected void addAdditionalSaveData(CompoundTag tag) {}
     }
 }

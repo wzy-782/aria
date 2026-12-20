@@ -4,6 +4,7 @@ import com.aria.companion.game.AriaCompanionEntity;
 import com.aria.companion.game.AriaMenus;
 import com.aria.companion.game.CompanionEquipmentMenu;
 import com.aria.companion.game.CompanionEquipmentNetwork;
+import com.aria.companion.game.CompanionSelectNetwork;
 import com.aria.companion.protocol.AllowedActionType;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
@@ -225,6 +226,40 @@ public final class UxClientHooks {
         }
         PacketDistributor.sendToServer(CompanionEquipmentNetwork.OpenCompanionEquipmentPayload.INSTANCE);
         return true;
+    }
+
+    /**
+     * Returns {@code true} when the local client is in a world with a connected channel that
+     * supports {@link CompanionSelectNetwork.SelectCompanionPayload}.
+     */
+    public static boolean canSelectCompanion() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null || mc.level == null) {
+            return false;
+        }
+        ClientPacketListener connection = mc.getConnection();
+        return connection != null
+                && connection.getConnection() != null
+                && connection.getConnection().isConnected()
+                && connection.hasChannel(CompanionSelectNetwork.SelectCompanionPayload.TYPE);
+    }
+
+    /**
+     * Requests the server to switch the active companion character via a bounded serverbound
+     * payload. Never sends chat messages or slash commands.
+     */
+    public static boolean requestSelectCompanion(PlanningCompanionId target) {
+        if (target == null || !canSelectCompanion()) {
+            return false;
+        }
+        PacketDistributor.sendToServer(new CompanionSelectNetwork.SelectCompanionPayload(target.id()));
+        return true;
+    }
+
+    static PlanningCompanionId resolveActiveCompanionForSelect() {
+        SessionContext session = VIEW_STATE.getCurrentSession().orElse(null);
+        CompanionHudSnapshot snapshot = CompanionClientSync.captureSnapshot(Minecraft.getInstance(), session);
+        return PlanningCompanionId.fromId(snapshot.characterId());
     }
 
     static boolean rejectEquipmentIfTooFar(double distanceSqr, String displayName, DialogueViewState targetViewState) {
@@ -461,7 +496,8 @@ public final class UxClientHooks {
             }
         }
         boolean onDialogueScreen = mc.screen instanceof AriaDialogueScreen;
-        boolean onSettingsScreen = mc.screen instanceof AriaSettingsScreen;
+        boolean onSelectScreen = mc.screen instanceof CompanionSelectScreen;
+        boolean onSettingsScreen = mc.screen instanceof AriaSettingsScreen || onSelectScreen;
         if (VIEW_STATE.getPinnedTarget().isPresent()) {
             String pinDim = VIEW_STATE.getPinnedDimensionId();
             if ((pinDim != null && !pinDim.equals(dimensionId)) || (!onDialogueScreen && !onSettingsScreen)) {
@@ -473,6 +509,7 @@ public final class UxClientHooks {
         }
         boolean explicitPending = VIEW_STATE.isExplicitQuestionPending();
         boolean needsSnapshot = onDialogueScreen
+                || onSelectScreen
                 || CAMERA_CONTROLLER.isActive()
                 || explicitPending
                 || COMPANION_SYNC.isThinkingActive()

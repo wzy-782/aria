@@ -2,6 +2,7 @@ package com.aria.companion;
 
 import com.aria.companion.game.AriaMenus;
 import com.aria.companion.game.CompanionEquipmentNetwork;
+import com.aria.companion.game.CompanionSelectNetwork;
 import com.aria.companion.game.McRegistrationHooks;
 import com.aria.companion.protocol.ProtocolConstants;
 import net.neoforged.bus.api.IEventBus;
@@ -24,6 +25,7 @@ public final class AriaMod {
         McRegistrationHooks.registerCommon(modEventBus, NeoForge.EVENT_BUS);
         AriaMenus.register(modEventBus);
         CompanionEquipmentNetwork.register(modEventBus);
+        CompanionSelectNetwork.register(modEventBus);
         LOGGER.info(
                 "Aria companion common bootstrap initialized (schema v{}, runtimeMode={})",
                 ProtocolConstants.SCHEMA_VERSION,

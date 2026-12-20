@@ -574,7 +574,7 @@ class W3UxDialogueLayoutTest {
                     widgetRects.add(new NamedRect(label, r));
                 }
             }
-            assertEquals(13, widgetRects.size(), "Expected 13 interactive widgets on AriaSettingsScreen");
+            assertEquals(14, widgetRects.size(), "Expected 14 interactive widgets on AriaSettingsScreen");
 
             // Also verify the info panel does not overlap any widget.
             int innerX = (int) readField(settings, "innerX");

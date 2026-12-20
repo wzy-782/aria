@@ -51,7 +51,7 @@
   "screen.aria.settings.timeout": "Timeout: %s s",
   "screen.aria.settings.timeout_tooltip": "Click to cycle the timeout per cloud request. Click Save to apply.",
   "screen.aria.settings.external_knowledge_note": "Privacy note: sends mod names, item names, and search text (up to 160 chars, as wiki search or page titles) to Modrinth, GitHub, Minecraft Wiki, every HTTPS site the mod declares, and any sites they redirect to; never inventory, coordinates, keys, or account data.",
-  "screen.aria.settings.ambient_inference_note": "Ambient observation: event-driven, not periodic. Triggers only on entering a new biome/dimension, stepping into a structure or spotting a visible spawner, first meeting an unfamiliar modded block/creature, or after real combat. Idle/standing still, picking up items, and breaking vanilla blocks make 0 calls. When enabled, sends a brief factual summary (no coordinates, inventory, or chat) to the configured cloud model (may use tokens). Cooldown: 100 s standard (high-priority structure/spawner or post-combat events as soon as 25 s after a biome/weather notice); default cap 18 calls/hour. Disable anytime with the Mute toggle above or /aria mute (independent of Online Official Docs).",
+  "screen.aria.settings.ambient_inference_note": "Ambient observation: event-driven, not periodic. Triggers only on entering a new biome/dimension, stepping into a structure or spotting a visible spawner, first meeting an unfamiliar modded block/creature, or after real combat. Idle/standing still, picking up items, and breaking vanilla blocks make 0 calls. When enabled, sends a brief factual summary (no coordinates, inventory, or chat) to the configured cloud model (may use tokens). Cooldown: 100 s standard (high-priority structure/spawner or post-combat events as soon as 25 s after a biome/dimension notice); default cap 18 calls/hour (hard cap 24/hour). Disable anytime with the Mute toggle above or /aria mute (independent of Online Official Docs).",
   "screen.aria.dialogue.empty_hint_primary": "Private dialogue panel: messages here are never sent to public chat.",
   "screen.aria.dialogue.empty_hint_secondary": "Try asking Aria what to do next, or use the local controls below.",
   "screen.aria.dialogue.silent_active": "Quiet mode active: Aria will only respond when you speak first.",
@@ -135,5 +135,18 @@
   "message.aria.memory_export_failed": "Failed to export %s's memory; check local storage or logs.",
   "message.aria.memory_reset_prompt": "This will clear %s's shared memory, planning goals, and preferences for this save (gear, other companions, and other saves are unaffected). Run /aria memory reset confirm to proceed.",
   "message.aria.memory_reset_done": "Cleared %s's shared memory, planning goals, and preferences for this save (gear, other companions, and other saves were kept).",
-  "message.aria.memory_reset_failed": "Could not fully clear %s's memory; some or all data may remain. Check the logs."
+  "message.aria.memory_reset_failed": "Could not fully clear %s's memory; some or all data may remain. Check the logs.",
+  "screen.aria.settings.companions": "Companions",
+  "screen.aria.settings.companions_tooltip": "View and switch your active companion",
+  "screen.aria.settings.companions_tooltip_unavailable": "Enter a world to switch companions",
+  "screen.aria.select.title": "Choose Companion",
+  "screen.aria.select.shared_note": "All three can help you learn the modpack and plan adventures. Only one companion travels with you at a time.",
+  "screen.aria.select.aria.desc": "Easygoing, well-traveled, and resourceful with whatever is at hand.",
+  "screen.aria.select.ember.desc": "Practical and hands-on; always wants to figure out an unfamiliar machine.",
+  "screen.aria.select.lyra.desc": "Relaxed and curious about unfamiliar magic and local sweets.",
+  "screen.aria.select.isolation_note": "Each companion keeps separate memories and gear in this save.",
+  "screen.aria.select.active_badge": "Active",
+  "screen.aria.select.choose": "Select",
+  "screen.aria.select.back": "Back",
+  "screen.aria.select.send_failed": "Cannot switch companion right now; make sure you are in a world."
 }
