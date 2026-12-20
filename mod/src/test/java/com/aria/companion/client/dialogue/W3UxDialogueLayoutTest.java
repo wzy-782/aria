@@ -384,7 +384,7 @@ class W3UxDialogueLayoutTest {
             });
         }
 
-        // 5. Tab/children order matches visual order (modeToggle -> summon -> pinClear -> input -> cancel -> send).
+        // 5. Tab/children order matches visual order (modeToggle -> summon -> equipment -> pinClear -> input -> cancel -> send).
         checks.add(() -> {
             Language.inject(emptyFallbackLanguage());
             DialogueViewState state = new DialogueViewState();
@@ -407,12 +407,14 @@ class W3UxDialogueLayoutTest {
                 List<? extends GuiEventListener> children = screen.children();
                 int modeToggleIdx = children.indexOf(findModeToggleButton(screen));
                 int summonIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.summon"));
+                int equipmentIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.equipment"));
                 int pinIdx = children.indexOf(screen.getPinClearButton());
                 int inputIdx = children.indexOf(findSingleEditBox(screen));
                 int cancelIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.cancel"));
                 int sendIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.send"));
                 assertEquals(modeToggleIdx + 1, summonIdx, label + " modeToggle -> summon");
-                assertEquals(summonIdx + 1, pinIdx, label + " summon -> pinClear");
+                assertEquals(summonIdx + 1, equipmentIdx, label + " summon -> equipment");
+                assertEquals(equipmentIdx + 1, pinIdx, label + " equipment -> pinClear");
                 assertEquals(pinIdx + 1, inputIdx, label + " pinClear -> input");
                 assertEquals(inputIdx + 1, cancelIdx, label + " input -> cancel");
                 assertEquals(cancelIdx + 1, sendIdx, label + " cancel -> send");
@@ -1121,6 +1123,7 @@ class W3UxDialogueLayoutTest {
                 new NamedRect("banner", l.banner()),
                 new NamedRect("modeToggleButton", l.modeToggleButton()),
                 new NamedRect("summonButton", l.summonButton()),
+                new NamedRect("equipmentButton", l.equipmentButton()),
                 new NamedRect("pinText", l.pinText()),
                 new NamedRect("pinClearButton", l.pinClearButton()),
                 new NamedRect("inputBox", l.inputBox()),
@@ -1183,7 +1186,7 @@ class W3UxDialogueLayoutTest {
                 visible.add(new NamedRect(widget.getMessage().getString(), r));
             }
         }
-        int expectedVisible = 7 + (layout.showOnboarding() ? 1 : 0) + (layout.showPinChip() ? 1 : 0);
+        int expectedVisible = 8 + (layout.showOnboarding() ? 1 : 0) + (layout.showPinChip() ? 1 : 0);
         assertEquals(expectedVisible, visible.size(), ctx + " visible widget count");
         assertPairwiseDisjoint(visible, ctx + " visible widgets");
 
@@ -1195,6 +1198,10 @@ class W3UxDialogueLayoutTest {
         assertEquals(layout.onboardingButton(), widgetRect(onb), ctx);
         assertEquals(layout.modeToggleButton(), widgetRect(findModeToggleButton(screen)), ctx);
         assertEquals(layout.summonButton(), widgetRect(findButtonByKey(screen, "screen.aria.dialogue.summon")), ctx);
+        assertEquals(
+                layout.equipmentButton(),
+                widgetRect(findButtonByKey(screen, "screen.aria.dialogue.equipment")),
+                ctx);
         Button pinClear = screen.getPinClearButton();
         assertNotNull(pinClear, ctx + " pinClearButton must exist");
         assertEquals(layout.showPinChip(), pinClear.visible, ctx + " pinClearButton.visible");

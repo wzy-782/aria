@@ -5,9 +5,11 @@ import com.aria.companion.protocol.PlanningCompanionId;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -29,12 +31,15 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.NeutralMob;
@@ -53,6 +58,8 @@ import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -96,9 +103,17 @@ public final class AriaCompanionEntity extends PathfinderMob {
     private static final int MAX_LOOK_TARGET_TICKS = 240;
     private static final double MAX_LOOK_TARGET_HORIZONTAL = 30_000_000.0D;
     private static final double MAX_LOOK_TARGET_VERTICAL = 20_000_000.0D;
+    public static final double EQUIPMENT_INTERACT_MAX_DIST_SQR = 64.0D;
+
     private static final double DIALOGUE_FOCUS_MAX_DIST_SQR = 16.0D * 16.0D;
     private static final String BUSY_MESSAGE_KEY = "message.aria.companion_busy";
     private static final String BUSY_MESSAGE_FALLBACK = "%s 正在战斗，顾不上说话。";
+    private static final String EQUIPMENT_TOO_FAR_KEY = "message.aria.equipment_too_far";
+    private static final String EQUIPMENT_TOO_FAR_FALLBACK = "%s 离你太远了，请靠近到 8 格以内再打开装备。";
+    private static final String EQUIPMENT_UNAVAILABLE_KEY = "message.aria.equipment_unavailable";
+    private static final String EQUIPMENT_UNAVAILABLE_FALLBACK = "同伴当前不在附近，请先使用 /aria summon 呼唤。";
+    private static final String EQUIPMENT_TITLE_KEY = "screen.aria.equipment.title";
+    private static final String EQUIPMENT_TITLE_FALLBACK = "%s · 装备";
 
     private static final EntityDataAccessor<Optional<UUID>> DATA_OWNER_UUID =
             SynchedEntityData.defineId(AriaCompanionEntity.class, EntityDataSerializers.OPTIONAL_UUID);
@@ -160,6 +175,11 @@ public final class AriaCompanionEntity extends PathfinderMob {
     private boolean combatOwnedAlert = false;
     private WeakReference<LivingEntity> pendingHandoffTargetRef = null;
     private int pendingHandoffUntilTick = 0;
+    private boolean suppressEquipmentSync = false;
+    private boolean pendingEquipmentReconcile = false;
+    private boolean equipmentSyncDirty = false;
+
+    private record CanonicalContext(AriaWorldData worldData, UUID ownerUuid) {}
 
     public record SummonResult(AriaCompanionEntity companion, boolean newlySpawned, boolean safeSpotFound) {
         public SummonResult(AriaCompanionEntity companion, boolean newlySpawned) {
@@ -170,6 +190,8 @@ public final class AriaCompanionEntity extends PathfinderMob {
     public AriaCompanionEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
         this.setPersistenceRequired();
+        this.setCanPickUpLoot(false);
+        zeroEquipmentDropChances();
         this.setCustomName(Component.literal(DEFAULT_NAME));
         this.setCustomNameVisible(true);
     }
@@ -286,10 +308,23 @@ public final class AriaCompanionEntity extends PathfinderMob {
     public void setActiveCharacter(PlanningCompanionId character) {
         PlanningCompanionId safe = character == null ? PlanningCompanionId.ARIA : character;
         PlanningCompanionId previous = getActiveCharacter();
+        boolean switching = previous != null && previous != safe;
+        CanonicalContext swapCtx = null;
+        if (switching && !this.suppressEquipmentSync && !this.isRemoved() && this.level() instanceof ServerLevel) {
+            reconcileEquipmentIfPending();
+            swapCtx = resolveCanonicalContext();
+            if (swapCtx != null) {
+                syncEquipmentToWorldData(previous);
+            }
+        }
         this.entityData.set(DATA_CHARACTER_ID, safe.id());
         this.setCustomName(Component.literal(safe.displayName()));
         this.setCustomNameVisible(true);
-        if (previous != null && previous != safe) {
+        if (swapCtx != null) {
+            loadEquipmentFromWorldData(swapCtx.worldData(), swapCtx.ownerUuid(), safe);
+            closeOpenEquipmentMenus();
+        }
+        if (switching) {
             clearDialogueStateOnSwitchOrDisconnect(true);
         }
     }
@@ -666,19 +701,32 @@ public final class AriaCompanionEntity extends PathfinderMob {
 
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
-        super.readAdditionalSaveData(tag);
-        if (tag.hasUUID(TAG_OWNER_UUID)) {
-            setOwnerUuid(tag.getUUID(TAG_OWNER_UUID));
+        boolean prevSuppress = this.suppressEquipmentSync;
+        this.suppressEquipmentSync = true;
+        try {
+            super.readAdditionalSaveData(tag);
+            if (tag.hasUUID(TAG_OWNER_UUID)) {
+                setOwnerUuid(tag.getUUID(TAG_OWNER_UUID));
+            }
+            if (tag.contains(TAG_MODE)) {
+                setCompanionMode(AriaCompanionMode.fromWireName(tag.getString(TAG_MODE)));
+            }
+            PlanningCompanionId restoredCharacter = tag.contains(TAG_CHARACTER_ID)
+                    ? PlanningCompanionId.fromId(tag.getString(TAG_CHARACTER_ID))
+                    : PlanningCompanionId.ARIA;
+            setActiveCharacter(restoredCharacter);
+            setDialogueFocused(false);
+            this.setPersistenceRequired();
+            this.setCanPickUpLoot(false);
+            // Mob.readAdditionalSaveData restores saved drop chances from NBT; re-zero them.
+            zeroEquipmentDropChances();
+        } finally {
+            this.suppressEquipmentSync = prevSuppress;
         }
-        if (tag.contains(TAG_MODE)) {
-            setCompanionMode(AriaCompanionMode.fromWireName(tag.getString(TAG_MODE)));
+        if (!this.level().isClientSide) {
+            this.pendingEquipmentReconcile = true;
+            this.equipmentSyncDirty = false;
         }
-        PlanningCompanionId restoredCharacter = tag.contains(TAG_CHARACTER_ID)
-                ? PlanningCompanionId.fromId(tag.getString(TAG_CHARACTER_ID))
-                : PlanningCompanionId.ARIA;
-        setActiveCharacter(restoredCharacter);
-        setDialogueFocused(false);
-        this.setPersistenceRequired();
     }
 
     @Override
@@ -708,8 +756,11 @@ public final class AriaCompanionEntity extends PathfinderMob {
         if (hand != InteractionHand.MAIN_HAND) {
             return InteractionResult.PASS;
         }
+        boolean openEquipment = player.isShiftKeyDown();
         if (this.level().isClientSide) {
-            McRegistrationHooks.triggerDialogueOpen();
+            if (!openEquipment) {
+                McRegistrationHooks.triggerDialogueOpen();
+            }
             return InteractionResult.SUCCESS;
         }
         if (player instanceof ServerPlayer serverPlayer) {
@@ -718,8 +769,14 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 AriaWorldData worldData = AriaWorldData.get(serverPlayer.serverLevel().getServer());
                 if (worldData.getCompanionUuid(serverPlayer.getUUID()).isEmpty()) {
                     worldData.setCompanionUuid(serverPlayer.getUUID(), this.getUUID());
+                    loadEquipmentFromWorldData(worldData, serverPlayer.getUUID(), getActiveCharacter());
+                    syncPersistedCharacter(worldData, serverPlayer.getUUID());
                 }
                 bindFakeOwnerIfApplicable(serverPlayer);
+            }
+            if (openEquipment) {
+                openEquipmentMenu(serverPlayer);
+                return InteractionResult.CONSUME;
             }
             clearLookTarget();
             triggerLookAtPlayer(80);
@@ -730,9 +787,16 @@ public final class AriaCompanionEntity extends PathfinderMob {
 
     @Override
     public void tick() {
+        if (!this.level().isClientSide && this.pendingEquipmentReconcile) {
+            reconcileEquipmentIfPending();
+        }
         super.tick();
         if (this.level().isClientSide) {
             return;
+        }
+        if (this.equipmentSyncDirty) {
+            this.equipmentSyncDirty = false;
+            syncEquipmentToWorldData();
         }
         if (this.bubbleClearAtGameTime > 0L && this.level().getGameTime() >= this.bubbleClearAtGameTime) {
             this.entityData.set(DATA_BUBBLE_TEXT, "");
@@ -789,7 +853,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
     }
 
     private void enforceDuplicateGuard() {
-        if (!(this.level() instanceof ServerLevel serverLevel)) {
+        if (!this.isAlive() || this.isRemoved() || !(this.level() instanceof ServerLevel serverLevel)) {
             return;
         }
         Optional<UUID> ownerId = getOwnerUuid();
@@ -805,12 +869,11 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 return;
             } else {
                 worldData.setCompanionUuid(ownerId.get(), this.getUUID());
+                // Promoted non-canonical entity: load authoritative gear instead of saving stale NBT.
+                loadEquipmentFromWorldData(worldData, ownerId.get(), getActiveCharacter());
             }
         }
-        PlanningCompanionId persistedCharacter = worldData.getActiveCharacter(ownerId.get());
-        if (persistedCharacter != getActiveCharacter()) {
-            setActiveCharacter(persistedCharacter);
-        }
+        syncPersistedCharacter(worldData, ownerId.get());
     }
 
     private void enterCombatAlert() {
@@ -935,10 +998,16 @@ public final class AriaCompanionEntity extends PathfinderMob {
             refreshBusyInCombatData();
             return false;
         }
+        if (!this.level().isClientSide && this.pendingEquipmentReconcile) {
+            reconcileEquipmentIfPending();
+        }
         boolean dealt = super.doHurtTarget(target);
-        if (dealt && !this.level().isClientSide) {
-            this.lastHostileCombatTick = this.tickCount;
-            refreshBusyInCombatData();
+        if (!this.level().isClientSide) {
+            syncEquipmentToWorldData();
+            if (dealt) {
+                this.lastHostileCombatTick = this.tickCount;
+                refreshBusyInCombatData();
+            }
         }
         return dealt;
     }
@@ -946,7 +1015,14 @@ public final class AriaCompanionEntity extends PathfinderMob {
     @Override
     public boolean hurt(DamageSource source, float amount) {
         if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
-            return super.hurt(source, amount);
+            if (!this.level().isClientSide && this.pendingEquipmentReconcile) {
+                reconcileEquipmentIfPending();
+            }
+            boolean damaged = super.hurt(source, amount);
+            if (!this.level().isClientSide) {
+                syncEquipmentToWorldData();
+            }
+            return damaged;
         }
         if (isOwnerAttributedDamage(source)) {
             return false;
@@ -959,8 +1035,16 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 || source.is(DamageTypes.CRAMMING)) {
             return false;
         }
+        if (!this.level().isClientSide && this.pendingEquipmentReconcile) {
+            reconcileEquipmentIfPending();
+        }
         float before = this.getHealth() + this.getAbsorptionAmount();
         boolean damaged = super.hurt(source, Math.min(amount, MAX_HOSTILE_DAMAGE_PER_HIT));
+        if (!this.level().isClientSide) {
+            // Sync unconditionally after super.hurt so consumed Totems of Undying and any modded
+            // in-hurt stack changes persist (vanilla LivingEntity.hurtArmor/hurtHelmet/hurtCurrentlyUsedShield are no-ops).
+            syncEquipmentToWorldData();
+        }
         if (damaged
                 && !this.level().isClientSide
                 && amount > 0.0F
@@ -1303,6 +1387,250 @@ public final class AriaCompanionEntity extends PathfinderMob {
         return false;
     }
 
+    @Override
+    public boolean canPickUpLoot() {
+        return false;
+    }
+
+    @Override
+    protected boolean shouldDropLoot() {
+        return false;
+    }
+
+    @Override
+    protected void dropEquipment() {
+        // Keep-on-death: canonical equipment lives in AriaWorldData and never drops on the ground.
+    }
+
+    @Override
+    protected void dropAllDeathLoot(ServerLevel level, DamageSource damageSource) {
+        // Keep-on-death: suppress all death drops so equipped gear can never be duplicated.
+    }
+
+    @Override
+    public void die(DamageSource damageSource) {
+        if (!this.level().isClientSide) {
+            reconcileEquipmentIfPending();
+            syncEquipmentToWorldData();
+        }
+        super.die(damageSource);
+        if (!this.level().isClientSide) {
+            syncEquipmentToWorldData();
+            if (!this.isAlive() || this.dead) {
+                closeOpenEquipmentMenus();
+            }
+        }
+    }
+
+    @Override
+    public void setItemSlot(EquipmentSlot slot, ItemStack stack) {
+        if (!this.suppressEquipmentSync && this.pendingEquipmentReconcile) {
+            reconcileEquipmentIfPending();
+        }
+        super.setItemSlot(slot, stack);
+        if (!this.suppressEquipmentSync && AriaWorldData.isCompanionEquipmentSlot(slot)) {
+            syncEquipmentToWorldData();
+        }
+    }
+
+    @Override
+    public boolean equipmentHasChanged(ItemStack oldItem, ItemStack newItem) {
+        boolean changed = super.equipmentHasChanged(oldItem, newItem);
+        if (changed && !this.level().isClientSide && !this.suppressEquipmentSync && !this.pendingEquipmentReconcile) {
+            this.equipmentSyncDirty = true;
+        }
+        return changed;
+    }
+
+    @Override
+    public void onEquippedItemBroken(Item item, EquipmentSlot slot) {
+        super.onEquippedItemBroken(item, slot);
+        // ItemStack.hurtAndBreak shrinks the stack before invoking this callback; persist breaks immediately.
+        if (!this.level().isClientSide
+                && !this.suppressEquipmentSync
+                && !this.pendingEquipmentReconcile
+                && AriaWorldData.isCompanionEquipmentSlot(slot)) {
+            syncEquipmentToWorldData();
+        }
+    }
+
+    public boolean isCanonicalCompanion() {
+        return resolveCanonicalContext() != null;
+    }
+
+    private CanonicalContext resolveCanonicalContext() {
+        if (this.isRemoved() || !(this.level() instanceof ServerLevel serverLevel)) {
+            return null;
+        }
+        MinecraftServer server = serverLevel.getServer();
+        if (server == null) {
+            return null;
+        }
+        Optional<UUID> ownerOpt = getOwnerUuid();
+        if (ownerOpt.isEmpty()) {
+            return null;
+        }
+        UUID ownerUuid = ownerOpt.get();
+        AriaWorldData worldData = AriaWorldData.get(server);
+        if (!worldData.getCompanionUuid(ownerUuid).map(this.getUUID()::equals).orElse(false)) {
+            return null;
+        }
+        return new CanonicalContext(worldData, ownerUuid);
+    }
+
+    private void syncPersistedCharacter(AriaWorldData worldData, UUID ownerUuid) {
+        PlanningCompanionId persisted = worldData.getActiveCharacter(ownerUuid);
+        if (persisted != getActiveCharacter()) {
+            setActiveCharacter(persisted);
+        }
+    }
+
+    public static boolean openEquipmentMenuFor(ServerPlayer player) {
+        if (player == null || player.isSpectator() || !player.isAlive() || player.isRemoved()) {
+            return false;
+        }
+        ServerLevel playerLevel = player.serverLevel();
+        if (playerLevel == null || playerLevel.getServer() == null) {
+            return false;
+        }
+        Optional<AriaCompanionEntity> companionOpt =
+                findOrDeduplicateCompanion(playerLevel.getServer(), player.getUUID());
+        if (companionOpt.isEmpty()) {
+            player.displayClientMessage(
+                    Component.translatableWithFallback(EQUIPMENT_UNAVAILABLE_KEY, EQUIPMENT_UNAVAILABLE_FALLBACK),
+                    true);
+            return false;
+        }
+        return companionOpt.get().openEquipmentMenu(player);
+    }
+
+    public boolean openEquipmentMenu(ServerPlayer player) {
+        if (player == null || player.isSpectator() || !player.isAlive() || player.isRemoved()) {
+            return false;
+        }
+        if (!(this.level() instanceof ServerLevel serverLevel) || serverLevel.getServer() == null) {
+            return false;
+        }
+        Optional<UUID> ownerOpt = getOwnerUuid();
+        if (ownerOpt.isEmpty() || !ownerOpt.get().equals(player.getUUID())) {
+            return false;
+        }
+        if (!this.isAlive() || this.isRemoved() || !isCanonicalCompanion() || player.level() != this.level()) {
+            player.displayClientMessage(
+                    Component.translatableWithFallback(EQUIPMENT_UNAVAILABLE_KEY, EQUIPMENT_UNAVAILABLE_FALLBACK),
+                    true);
+            return false;
+        }
+        bindFakeOwnerIfApplicable(player);
+        reconcileEquipmentIfPending();
+        syncPersistedCharacter(AriaWorldData.get(serverLevel.getServer()), ownerOpt.get());
+        if (isBusyInCombat()) {
+            player.displayClientMessage(
+                    Component.translatableWithFallback(
+                            BUSY_MESSAGE_KEY,
+                            BUSY_MESSAGE_FALLBACK,
+                            getActiveCharacter().displayName()),
+                    true);
+            return false;
+        }
+        if (this.distanceToSqr(player) > EQUIPMENT_INTERACT_MAX_DIST_SQR) {
+            player.displayClientMessage(
+                    Component.translatableWithFallback(
+                            EQUIPMENT_TOO_FAR_KEY,
+                            EQUIPMENT_TOO_FAR_FALLBACK,
+                            getActiveCharacter().displayName()),
+                    true);
+            return false;
+        }
+        Component title = Component.translatableWithFallback(
+                EQUIPMENT_TITLE_KEY, EQUIPMENT_TITLE_FALLBACK, getActiveCharacter().displayName());
+        MenuProvider provider = new SimpleMenuProvider(
+                (containerId, playerInventory, ignored) ->
+                        new CompanionEquipmentMenu(containerId, playerInventory, this),
+                title);
+        return player.openMenu(provider, buf -> buf.writeVarInt(this.getId())).isPresent();
+    }
+
+    void syncEquipmentToWorldData() {
+        syncEquipmentToWorldData(getActiveCharacter());
+    }
+
+    private void syncEquipmentToWorldData(PlanningCompanionId character) {
+        if (this.suppressEquipmentSync) {
+            return;
+        }
+        CanonicalContext ctx = resolveCanonicalContext();
+        if (ctx == null) {
+            return;
+        }
+        EnumMap<EquipmentSlot, ItemStack> snapshot = new EnumMap<>(EquipmentSlot.class);
+        for (EquipmentSlot slot : AriaWorldData.COMPANION_EQUIPMENT_SLOTS) {
+            ItemStack stack = this.getItemBySlot(slot);
+            if (stack != null && !stack.isEmpty()) {
+                snapshot.put(slot, stack);
+            }
+        }
+        ctx.worldData().setCompanionEquipment(ctx.ownerUuid(), character, snapshot);
+    }
+
+    private void reconcileEquipmentIfPending() {
+        if (!this.pendingEquipmentReconcile || this.suppressEquipmentSync) {
+            return;
+        }
+        this.pendingEquipmentReconcile = false;
+        CanonicalContext ctx = resolveCanonicalContext();
+        if (ctx == null) {
+            return;
+        }
+        // Load unconditionally so an all-empty AriaWorldData row clears stale chunk NBT instead of resurrecting gear.
+        loadEquipmentFromWorldData(ctx.worldData(), ctx.ownerUuid(), getActiveCharacter());
+    }
+
+    private void loadEquipmentFromWorldData(
+            AriaWorldData worldData, UUID ownerUuid, PlanningCompanionId character) {
+        Map<EquipmentSlot, ItemStack> saved = worldData.getCompanionEquipment(ownerUuid, character);
+        boolean prevSuppress = this.suppressEquipmentSync;
+        this.suppressEquipmentSync = true;
+        try {
+            for (EquipmentSlot slot : AriaWorldData.COMPANION_EQUIPMENT_SLOTS) {
+                ItemStack desired = saved.getOrDefault(slot, ItemStack.EMPTY);
+                if (!ItemStack.matches(this.getItemBySlot(slot), desired)) {
+                    super.setItemSlot(slot, desired);
+                }
+            }
+            zeroEquipmentDropChances();
+        } finally {
+            this.suppressEquipmentSync = prevSuppress;
+        }
+        this.pendingEquipmentReconcile = false;
+        this.equipmentSyncDirty = false;
+    }
+
+    private void zeroEquipmentDropChances() {
+        for (EquipmentSlot slot : AriaWorldData.COMPANION_EQUIPMENT_SLOTS) {
+            this.setDropChance(slot, 0.0F);
+        }
+    }
+
+    private void closeOpenEquipmentMenus() {
+        if (!(this.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        MinecraftServer server = serverLevel.getServer();
+        if (server == null) {
+            return;
+        }
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (player.containerMenu instanceof CompanionEquipmentMenu menu && menu.isViewing(this)) {
+                player.closeContainer();
+            }
+        }
+        ServerPlayer owner = resolveOnlineOwner();
+        if (owner != null && owner.containerMenu instanceof CompanionEquipmentMenu menu && menu.isViewing(this)) {
+            owner.closeContainer();
+        }
+    }
+
     public static Optional<AriaCompanionEntity> findOrDeduplicateCompanion(MinecraftServer server, UUID ownerUuid) {
         if (server == null || ownerUuid == null) {
             return Optional.empty();
@@ -1323,6 +1651,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         if (found.isEmpty()) {
             return Optional.empty();
         }
+        Optional<UUID> previousCanonical = worldData.getCompanionUuid(ownerUuid);
         AriaWorldData.DuplicateResolution resolution = worldData.resolveDuplicates(ownerUuid, foundUuids);
         AriaCompanionEntity canonical = null;
         for (AriaCompanionEntity candidate : found) {
@@ -1331,6 +1660,11 @@ public final class AriaCompanionEntity extends PathfinderMob {
             } else if (resolution.duplicatesToDiscard().contains(candidate.getUUID())) {
                 candidate.discard();
             }
+        }
+        if (canonical != null && !previousCanonical.map(canonical.getUUID()::equals).orElse(false)) {
+            // Promoted non-canonical entity: load authoritative gear instead of saving stale NBT.
+            canonical.loadEquipmentFromWorldData(worldData, ownerUuid, canonical.getActiveCharacter());
+            canonical.syncPersistedCharacter(worldData, ownerUuid);
         }
         return Optional.ofNullable(canonical);
     }
@@ -1358,6 +1692,8 @@ public final class AriaCompanionEntity extends PathfinderMob {
         if (existingOpt.isPresent()) {
             AriaCompanionEntity existing = existingOpt.get();
             UUID entityId = existing.getUUID();
+            existing.reconcileEquipmentIfPending();
+            existing.syncEquipmentToWorldData();
             if (existing.isPassenger()) {
                 existing.stopRiding();
             }
@@ -1369,17 +1705,21 @@ public final class AriaCompanionEntity extends PathfinderMob {
             }
             Entity moved = targetLevel.getEntity(entityId);
             AriaCompanionEntity active = (moved instanceof AriaCompanionEntity c) ? c : existing;
+            worldData.setCompanionUuid(ownerUuid, active.getUUID());
             active.setOwnerUuid(ownerUuid);
             active.bindFakeOwnerIfApplicable(player);
+            active.reconcileEquipmentIfPending();
             active.setCompanionMode(persistedMode);
             active.setActiveCharacter(persistedCharacter);
+            if (active != existing) {
+                active.loadEquipmentFromWorldData(worldData, ownerUuid, persistedCharacter);
+            }
             active.getNavigation().stop();
             active.resetFallDistance();
             active.clearLookTarget();
             active.triggerLookAtPlayer(80);
             active.triggerGesture(GESTURE_WAVE, 22);
             CompanionVoiceDispatcher.playCue(active, CompanionVoiceCue.GREET);
-            worldData.setCompanionUuid(ownerUuid, active.getUUID());
             return new SummonResult(active, false, true);
         }
 
@@ -1393,11 +1733,13 @@ public final class AriaCompanionEntity extends PathfinderMob {
         spawned.setActiveCharacter(persistedCharacter);
         spawned.setPersistenceRequired();
         spawned.setCompanionMode(persistedMode);
+        // Load persisted equipment before marking canonical and spawning so empty slots never wipe AriaWorldData.
+        spawned.loadEquipmentFromWorldData(worldData, ownerUuid, persistedCharacter);
+        worldData.setCompanionUuid(ownerUuid, spawned.getUUID());
         spawned.triggerLookAtPlayer(80);
         targetLevel.addFreshEntity(spawned);
         spawned.triggerGesture(GESTURE_WAVE, 22);
         CompanionVoiceDispatcher.playCue(spawned, CompanionVoiceCue.GREET);
-        worldData.setCompanionUuid(ownerUuid, spawned.getUUID());
         return new SummonResult(spawned, true, true);
     }
 
@@ -1430,6 +1772,8 @@ public final class AriaCompanionEntity extends PathfinderMob {
         Vec3 safePos = safePosOpt.get();
         UUID entityId = existing.getUUID();
         AriaCompanionMode preservedMode = existing.getCompanionMode();
+        existing.reconcileEquipmentIfPending();
+        existing.syncEquipmentToWorldData();
         if (existing.isPassenger()) {
             existing.stopRiding();
         }
@@ -1440,14 +1784,18 @@ public final class AriaCompanionEntity extends PathfinderMob {
         }
         Entity moved = targetLevel.getEntity(entityId);
         AriaCompanionEntity active = (moved instanceof AriaCompanionEntity c) ? c : existing;
+        AriaWorldData worldData = AriaWorldData.get(server);
+        worldData.setCompanionUuid(ownerUuid, active.getUUID());
         active.setOwnerUuid(ownerUuid);
         active.bindFakeOwnerIfApplicable(player);
         active.setCompanionMode(preservedMode);
+        if (active != existing) {
+            active.loadEquipmentFromWorldData(worldData, ownerUuid, active.getActiveCharacter());
+        }
         active.getNavigation().stop();
         active.resetFallDistance();
         active.clearLookTarget();
         active.triggerLookAtPlayer(80);
-        AriaWorldData.get(server).setCompanionUuid(ownerUuid, active.getUUID());
         return new SummonResult(active, false, true);
     }
 

@@ -865,14 +865,16 @@ class W3bUxPinningAndHudTest {
                             }
                             assertTrue(fitIssues.isEmpty(), ctx + ": " + String.join("; ", fitIssues));
 
-                            // Tab/children order: summon -> pinClearButton -> inputBox -> cancel -> send.
+                            // Tab/children order: summon -> equipment -> pinClearButton -> inputBox -> cancel -> send.
                             List<? extends GuiEventListener> children = screen.children();
                             int summonIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.summon"));
+                            int equipmentIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.equipment"));
                             int pinIdx = children.indexOf(screen.getPinClearButton());
                             int inputIdx = children.indexOf(findSingleEditBox(screen));
                             int cancelIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.cancel"));
                             int sendIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.send"));
-                            assertEquals(summonIdx + 1, pinIdx, ctx + " summon right before pinClear");
+                            assertEquals(summonIdx + 1, equipmentIdx, ctx + " summon right before equipment");
+                            assertEquals(equipmentIdx + 1, pinIdx, ctx + " equipment right before pinClear");
                             assertEquals(inputIdx - 1, pinIdx, ctx + " pinClear right before inputBox");
                             assertEquals(inputIdx + 1, cancelIdx, ctx + " cancel right after inputBox");
                             assertEquals(cancelIdx + 1, sendIdx, ctx + " send right after cancel");

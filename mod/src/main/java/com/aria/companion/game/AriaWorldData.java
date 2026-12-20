@@ -3,8 +3,10 @@ package com.aria.companion.game;
 import com.aria.companion.protocol.PlanningCompanionId;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -14,7 +16,11 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Per-save persistent world identity and companion registry stored in Overworld SavedData
@@ -30,11 +36,21 @@ import net.minecraft.world.level.saveddata.SavedData;
 public final class AriaWorldData extends SavedData {
     public static final String DATA_NAME = "aria_world_identity";
     public static final int MAX_BOOKMARKS = 64;
+    public static final List<EquipmentSlot> COMPANION_EQUIPMENT_SLOTS = List.of(
+            EquipmentSlot.HEAD,
+            EquipmentSlot.CHEST,
+            EquipmentSlot.LEGS,
+            EquipmentSlot.FEET,
+            EquipmentSlot.MAINHAND,
+            EquipmentSlot.OFFHAND);
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AriaWorldData.class);
 
     private static final String TAG_SAVE_ID = "SaveId";
     private static final String TAG_OWNER_COMPANIONS = "OwnerCompanions";
     private static final String TAG_OWNER_MODES = "OwnerModes";
     private static final String TAG_OWNER_CHARACTERS = "OwnerCharacters";
+    private static final String TAG_COMPANION_EQUIPMENT = "CompanionEquipment";
     private static final String TAG_BOOKMARKS = "Bookmarks";
 
     public record LocationBookmark(
@@ -49,10 +65,13 @@ public final class AriaWorldData extends SavedData {
 
     public record DuplicateResolution(Optional<UUID> canonicalUuid, List<UUID> duplicatesToDiscard) {}
 
+    private record EquipmentKey(UUID ownerUuid, PlanningCompanionId character) {}
+
     private final String saveId;
     private final Map<UUID, UUID> ownerToCompanion = new LinkedHashMap<>();
     private final Map<UUID, AriaCompanionMode> ownerModes = new LinkedHashMap<>();
     private final Map<UUID, PlanningCompanionId> ownerCharacters = new LinkedHashMap<>();
+    private final Map<EquipmentKey, EnumMap<EquipmentSlot, ItemStack>> companionEquipment = new LinkedHashMap<>();
     private final List<LocationBookmark> bookmarks = new ArrayList<>();
 
     public AriaWorldData() {
@@ -108,6 +127,44 @@ public final class AriaWorldData extends SavedData {
                     data.ownerCharacters.put(
                             entry.getUUID("OwnerUUID"),
                             PlanningCompanionId.fromId(entry.getString("Character")));
+                }
+            }
+        }
+
+        if (registries != null && tag.contains(TAG_COMPANION_EQUIPMENT, Tag.TAG_LIST)) {
+            ListTag list = tag.getList(TAG_COMPANION_EQUIPMENT, Tag.TAG_COMPOUND);
+            for (int i = 0; i < list.size(); i++) {
+                CompoundTag entry = list.getCompound(i);
+                if (!entry.hasUUID("OwnerUUID") || !entry.contains("Slots", Tag.TAG_COMPOUND)) {
+                    continue;
+                }
+                // Parse strictly so a corrupt character id never overwrites Aria's equipment row.
+                PlanningCompanionId character = parseStrictCharacter(entry.getString("Character"));
+                if (character == null) {
+                    LOGGER.warn("Skipping companion equipment row with unknown character '{}'", entry.getString("Character"));
+                    continue;
+                }
+                CompoundTag slotsTag = entry.getCompound("Slots");
+                EnumMap<EquipmentSlot, ItemStack> parsedSlots = new EnumMap<>(EquipmentSlot.class);
+                for (EquipmentSlot slot : COMPANION_EQUIPMENT_SLOTS) {
+                    String slotName = slot.getName();
+                    if (!slotsTag.contains(slotName, Tag.TAG_COMPOUND)) {
+                        continue;
+                    }
+                    CompoundTag itemTag = slotsTag.getCompound(slotName);
+                    if (itemTag.isEmpty()) {
+                        continue;
+                    }
+                    try {
+                        ItemStack.parse(registries, itemTag)
+                                .filter(stack -> !stack.isEmpty())
+                                .ifPresent(stack -> parsedSlots.put(slot, stack.copy()));
+                    } catch (RuntimeException ex) {
+                        LOGGER.warn("Skipping corrupt companion equipment item in slot '{}': {}", slotName, ex.getMessage());
+                    }
+                }
+                if (!parsedSlots.isEmpty()) {
+                    data.companionEquipment.put(new EquipmentKey(entry.getUUID("OwnerUUID"), character), parsedSlots);
                 }
             }
         }
@@ -173,6 +230,35 @@ public final class AriaWorldData extends SavedData {
             characterList.add(row);
         }
         tag.put(TAG_OWNER_CHARACTERS, characterList);
+
+        if (registries != null && !companionEquipment.isEmpty()) {
+            ListTag equipmentList = new ListTag();
+            for (Map.Entry<EquipmentKey, EnumMap<EquipmentSlot, ItemStack>> entry : companionEquipment.entrySet()) {
+                CompoundTag slotsTag = new CompoundTag();
+                for (EquipmentSlot slot : COMPANION_EQUIPMENT_SLOTS) {
+                    ItemStack stack = entry.getValue().get(slot);
+                    if (stack == null || stack.isEmpty()) {
+                        continue;
+                    }
+                    try {
+                        slotsTag.put(slot.getName(), stack.save(registries));
+                    } catch (RuntimeException ex) {
+                        LOGGER.warn("Failed to encode companion equipment slot '{}': {}", slot.getName(), ex.getMessage());
+                    }
+                }
+                if (slotsTag.isEmpty()) {
+                    continue;
+                }
+                CompoundTag row = new CompoundTag();
+                row.putUUID("OwnerUUID", entry.getKey().ownerUuid());
+                row.putString("Character", entry.getKey().character().id());
+                row.put("Slots", slotsTag);
+                equipmentList.add(row);
+            }
+            if (!equipmentList.isEmpty()) {
+                tag.put(TAG_COMPANION_EQUIPMENT, equipmentList);
+            }
+        }
 
         ListTag bookmarkList = new ListTag();
         for (LocationBookmark bm : bookmarks) {
@@ -274,6 +360,141 @@ public final class AriaWorldData extends SavedData {
         if (prev != safeCharacter) {
             setDirty();
         }
+    }
+
+    public static boolean isCompanionEquipmentSlot(EquipmentSlot slot) {
+        return slot != null && slot != EquipmentSlot.BODY;
+    }
+
+    public boolean hasCompanionEquipment(UUID ownerUuid, PlanningCompanionId character) {
+        if (ownerUuid == null) {
+            return false;
+        }
+        PlanningCompanionId safeCharacter = character == null ? PlanningCompanionId.ARIA : character;
+        EnumMap<EquipmentSlot, ItemStack> row = companionEquipment.get(new EquipmentKey(ownerUuid, safeCharacter));
+        return row != null && !row.isEmpty();
+    }
+
+    public Map<EquipmentSlot, ItemStack> getCompanionEquipment(UUID ownerUuid, PlanningCompanionId character) {
+        EnumMap<EquipmentSlot, ItemStack> result = new EnumMap<>(EquipmentSlot.class);
+        for (EquipmentSlot slot : COMPANION_EQUIPMENT_SLOTS) {
+            result.put(slot, ItemStack.EMPTY);
+        }
+        if (ownerUuid == null) {
+            return result;
+        }
+        PlanningCompanionId safeCharacter = character == null ? PlanningCompanionId.ARIA : character;
+        EnumMap<EquipmentSlot, ItemStack> stored = companionEquipment.get(new EquipmentKey(ownerUuid, safeCharacter));
+        if (stored == null) {
+            return result;
+        }
+        for (EquipmentSlot slot : COMPANION_EQUIPMENT_SLOTS) {
+            ItemStack stack = stored.get(slot);
+            if (stack != null && !stack.isEmpty()) {
+                result.put(slot, stack.copy());
+            }
+        }
+        return result;
+    }
+
+    public ItemStack getCompanionEquipmentSlot(UUID ownerUuid, PlanningCompanionId character, EquipmentSlot slot) {
+        if (ownerUuid == null || !isCompanionEquipmentSlot(slot)) {
+            return ItemStack.EMPTY;
+        }
+        PlanningCompanionId safeCharacter = character == null ? PlanningCompanionId.ARIA : character;
+        EnumMap<EquipmentSlot, ItemStack> stored = companionEquipment.get(new EquipmentKey(ownerUuid, safeCharacter));
+        if (stored == null) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack stack = stored.get(slot);
+        return (stack == null || stack.isEmpty()) ? ItemStack.EMPTY : stack.copy();
+    }
+
+    public void setCompanionEquipment(
+            UUID ownerUuid, PlanningCompanionId character, Map<EquipmentSlot, ItemStack> slots) {
+        Objects.requireNonNull(ownerUuid, "ownerUuid");
+        PlanningCompanionId safeCharacter = character == null ? PlanningCompanionId.ARIA : character;
+        EquipmentKey key = new EquipmentKey(ownerUuid, safeCharacter);
+        EnumMap<EquipmentSlot, ItemStack> normalized = new EnumMap<>(EquipmentSlot.class);
+        if (slots != null) {
+            for (EquipmentSlot slot : COMPANION_EQUIPMENT_SLOTS) {
+                ItemStack stack = slots.get(slot);
+                if (stack != null && !stack.isEmpty()) {
+                    normalized.put(slot, stack.copy());
+                }
+            }
+        }
+        EnumMap<EquipmentSlot, ItemStack> existing = companionEquipment.get(key);
+        if (normalized.isEmpty()) {
+            if (companionEquipment.remove(key) != null) {
+                setDirty();
+            }
+            return;
+        }
+        if (equipmentRowsMatch(existing, normalized)) {
+            return;
+        }
+        companionEquipment.put(key, normalized);
+        setDirty();
+    }
+
+    public void setCompanionEquipmentSlot(
+            UUID ownerUuid, PlanningCompanionId character, EquipmentSlot slot, ItemStack stack) {
+        Objects.requireNonNull(ownerUuid, "ownerUuid");
+        if (!isCompanionEquipmentSlot(slot)) {
+            return;
+        }
+        PlanningCompanionId safeCharacter = character == null ? PlanningCompanionId.ARIA : character;
+        EquipmentKey key = new EquipmentKey(ownerUuid, safeCharacter);
+        ItemStack incoming = (stack == null || stack.isEmpty()) ? ItemStack.EMPTY : stack;
+        EnumMap<EquipmentSlot, ItemStack> existing = companionEquipment.get(key);
+        ItemStack current = existing != null ? existing.getOrDefault(slot, ItemStack.EMPTY) : ItemStack.EMPTY;
+        if (ItemStack.matches(current, incoming)) {
+            return;
+        }
+        if (incoming.isEmpty()) {
+            if (existing != null && existing.remove(slot) != null) {
+                if (existing.isEmpty()) {
+                    companionEquipment.remove(key);
+                }
+                setDirty();
+            }
+            return;
+        }
+        if (existing == null) {
+            existing = new EnumMap<>(EquipmentSlot.class);
+            companionEquipment.put(key, existing);
+        }
+        existing.put(slot, incoming.copy());
+        setDirty();
+    }
+
+    private static boolean equipmentRowsMatch(
+            EnumMap<EquipmentSlot, ItemStack> left, EnumMap<EquipmentSlot, ItemStack> right) {
+        if (left == null || left.size() != right.size()) {
+            return false;
+        }
+        for (EquipmentSlot slot : COMPANION_EQUIPMENT_SLOTS) {
+            ItemStack a = left.getOrDefault(slot, ItemStack.EMPTY);
+            ItemStack b = right.getOrDefault(slot, ItemStack.EMPTY);
+            if (!ItemStack.matches(a, b)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static PlanningCompanionId parseStrictCharacter(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String norm = raw.trim().toLowerCase(Locale.ROOT);
+        for (PlanningCompanionId value : PlanningCompanionId.values()) {
+            if (value.id().equals(norm)) {
+                return value;
+            }
+        }
+        return null;
     }
 
     public LocationBookmark addBookmark(
