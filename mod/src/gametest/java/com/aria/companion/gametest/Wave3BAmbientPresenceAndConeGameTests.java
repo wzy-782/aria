@@ -421,13 +421,14 @@ public final class Wave3BAmbientPresenceAndConeGameTests {
 
         try {
             level.getChunk(base);
-            level.getChunk(base.offset(20, 0, 0));
-            buildStoneFloor(level, base.below(), 20, touchedBlocks);
+            level.getChunk(base.offset(24, 0, 0));
+            level.getChunk(base.offset(-8, 0, 0));
+            buildStoneFloor(level, base.below(), 24, touchedBlocks);
             // Facing East (+X): yRot = -90F, xRot = 0F.
             positionPlayer(observer, base.getX() + 0.5D, base.getY(), base.getZ() + 0.5D, -90.0F, 0.0F);
             positionPlayer(otherPlayer, base.getX() + 4.5D, base.getY(), base.getZ() + 3.7D, 90.0F, 0.0F);
 
-            // Companion standing off-center in forward cone (must always be excluded without occluding center lanes).
+            // Companion standing off-center in forward area (must always be excluded without occluding unrelated lanes).
             AriaCompanionEntity companion = spawnOwnedCompanion(
                     level,
                     observer,
@@ -438,7 +439,7 @@ public final class Wave3BAmbientPresenceAndConeGameTests {
                     PlanningCompanionId.ARIA);
             spawned.add(companion);
 
-            // Solid wall blocking LOS along (x + 5, z + 2..3) -> Zombie behind it at (x + 7, z + 2.5) must be excluded.
+            // Solid wall blocking LOS along (x + 5, z + 2..3) -> Zombie behind it at (x + 7.5, z + 3.0) must be excluded.
             for (int dy = 0; dy <= 3; dy++) {
                 for (int dz = 2; dz <= 3; dz++) {
                     rememberBlock(level, base.offset(5, dy, dz), Blocks.STONE.defaultBlockState(), touchedBlocks);
@@ -448,23 +449,22 @@ public final class Wave3BAmbientPresenceAndConeGameTests {
             wallOccluded.setCustomName(net.minecraft.network.chat.Component.literal("WALL_OCCLUDED"));
             spawned.add(wallOccluded);
 
-            // Mob behind observer (West -X, outside 50-deg forward cone) -> must be excluded.
-            Zombie behindPlayer = spawnFrozenZombie(level, base.getX() - 4.5D, base.getY(), base.getZ() + 0.5D);
-            spawned.add(behindPlayer);
-
-            // Mob beyond 16.0 blocks -> must be excluded.
-            Zombie tooFar = spawnFrozenZombie(level, base.getX() + 18.5D, base.getY(), base.getZ() + 0.5D);
+            // Mob beyond 20.0 blocks (dist ~21.7) -> must be excluded.
+            Zombie tooFar = spawnFrozenZombie(level, base.getX() + 22.0D, base.getY(), base.getZ() - 2.5D);
             spawned.add(tooFar);
 
-            // 7 visible unobstructed mobs inside 50-deg forward cone at staggered distances (nearest 5 must win).
+            // 9 visible unobstructed mobs across 360 deg (left side, behind observer, and forward out to 18.05 blocks)
+            // so nearest 8 (MAX_ENTITIES = 8) win, including >16.0..<=20.0 reach and dropping the 9th farthest (19.56).
             double[][] visibleCoords = new double[][] {
-                    {4.0D, -0.4D},
-                    {5.5D, 0.6D},
-                    {7.0D, -0.8D},
-                    {8.5D, 1.0D},
-                    {10.0D, -1.2D},
-                    {12.0D, 1.4D},
-                    {14.0D, -1.5D}
+                    {0.0D, -3.5D},   // index 0: Cow (dist 3.5, "左侧")
+                    {4.0D, -0.4D},   // index 1: Zombie (dist 4.02)
+                    {-5.0D, 0.0D},   // index 2: Cow (dist 5.0, "正后方")
+                    {5.5D, 0.6D},    // index 3: Zombie (dist 5.53)
+                    {7.5D, -0.8D},   // index 4: Cow (dist 7.54)
+                    {10.0D, 1.0D},   // index 5: Zombie (dist 10.05)
+                    {13.5D, -1.2D},  // index 6: Cow (dist 13.55)
+                    {18.0D, 1.4D},   // index 7: Zombie (dist 18.05, within 20.0D reach)
+                    {19.5D, -1.5D}   // index 8: Cow (dist 19.56, 9th -> excluded by MAX_ENTITIES=8)
             };
             List<Mob> visibleMobs = new ArrayList<>();
             for (int i = 0; i < visibleCoords.length; i++) {
@@ -489,21 +489,48 @@ public final class Wave3BAmbientPresenceAndConeGameTests {
                     GenericObjectPerceptionCapture.ownershipLookupFrom(knowledge));
 
             helper.assertTrue(
+                    NearbyConeEntityCapture.MAX_ENTITIES == 8,
+                    "Expected MAX_ENTITIES == 8, got " + NearbyConeEntityCapture.MAX_ENTITIES);
+            helper.assertTrue(
+                    NearbyConeEntityCapture.MAX_DISTANCE_BLOCKS == 20.0D,
+                    "Expected MAX_DISTANCE_BLOCKS == 20.0, got " + NearbyConeEntityCapture.MAX_DISTANCE_BLOCKS);
+            helper.assertTrue(
                     captured.size() == NearbyConeEntityCapture.MAX_ENTITIES,
-                    "Expected max 5 nearest visible entities, got " + captured.size() + ": " + captured);
+                    "Expected max 8 nearest visible 360-deg entities, got " + captured.size() + ": " + captured);
 
             for (PerceivedObjectSnapshot snap : captured) {
                 helper.assertTrue(
                         !"aria:companion".equals(snap.registryId()) && !"minecraft:player".equals(snap.registryId()),
-                        "Companion and player must never appear in nearby cone capture: " + snap);
+                        "Companion and player must never appear in nearby capture: " + snap);
+                helper.assertTrue(
+                        snap.interactionHint() != null
+                                && !snap.interactionHint().isBlank()
+                                && snap.interactionHint().length() <= 96
+                                && snap.interactionHint().contains("格"),
+                        "Expected valid <=96-char interactionHint with distance, got: " + snap.interactionHint());
             }
 
-            // Nearest 5 visible mobs correspond to indices 0..4 (Cow, Zombie, Cow, Zombie, Cow), all <= 12.2D.
+            helper.assertTrue(
+                    captured.get(0).interactionHint().contains("左侧"),
+                    "Expected side mob hint to start with 左侧, got: " + captured.get(0).interactionHint());
+            helper.assertTrue(
+                    captured.get(2).interactionHint().contains("正后方"),
+                    "Expected rear mob hint to contain 正后方, got: " + captured.get(2).interactionHint());
+
+            // Nearest 8 visible mobs correspond to indices 0..7 (alternating Cow / Zombie),
+            // including behind-player, side, and 18.05-block visible zombie while dropping the 9th (19.56) & tooFar (21.7).
             List<String> expectedKinds = List.of(
-                    "minecraft:cow", "minecraft:zombie", "minecraft:cow", "minecraft:zombie", "minecraft:cow");
+                    "minecraft:cow",
+                    "minecraft:zombie",
+                    "minecraft:cow",
+                    "minecraft:zombie",
+                    "minecraft:cow",
+                    "minecraft:zombie",
+                    "minecraft:cow",
+                    "minecraft:zombie");
             List<String> actualKinds = captured.stream().map(PerceivedObjectSnapshot::registryId).toList();
             helper.assertTrue(expectedKinds.equals(actualKinds),
-                    "Expected nearest-5 order " + expectedKinds + " excluding occluded/behind/far, got " + actualKinds);
+                    "Expected nearest-8 order " + expectedKinds + " across 360 deg/20D, got " + actualKinds);
         } finally {
             knowledge.shutdown();
             for (Entity e : spawned) {

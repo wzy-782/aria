@@ -587,7 +587,8 @@ class ObjectPerceptionTest {
     void crosshairRaycastRespectsLoadedChunkBoundaryAndReturnsNullWhenEmpty() {
         StubLevel level = new StubLevel(registries);
         level.setChunkLoaded(0, 0, true);
-        level.setChunkLoaded(1, 0, false);
+        // Raycast reach is 20.0 blocks, so load chunk (1,0) during steps 1-3 before testing the unloaded boundary.
+        level.setChunkLoaded(1, 0, true);
 
         Cow viewer = new Cow(EntityType.COW, level);
         viewer.setPos(8.5, 64.0, 8.5);
@@ -624,6 +625,7 @@ class ObjectPerceptionTest {
         // 4. Looking from edge of chunk (0,0) into unloaded chunk (1,0) -> UNKNOWN + chunk_unloaded
         viewer.setPos(14.5, 64.0, 8.5);
         level.clearEntities();
+        level.setChunkLoaded(1, 0, false);
         PerceivedObjectSnapshot unloadedAim = GenericObjectPerceptionCapture.captureCrosshairTarget(
                 level, viewer, GenericObjectPerceptionCapture.defaultOwnershipLookup());
         assertNotNull(unloadedAim);

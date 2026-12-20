@@ -307,7 +307,7 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
     }
 
     @Test
-    void nearbyConeEntityCaptureEnforcesCapDistanceConeOrderingExclusionLoadedChunksAndLos() {
+    void nearbyConeEntityCaptureEnforces360ReachCapOrderingExclusionLoadedChunksAndLos() {
         StubLevel level = new StubLevel(registries);
         level.setChunkLoaded(0, 0, true);
         level.setChunkLoaded(1, 0, false); // x >= 16 unloaded
@@ -335,7 +335,7 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
         customPlayer.setPos(5.0D, 64.0D, 10.5D);
         level.addEntity(customPlayer);
 
-        // Entity occluded behind companion along +X line of sight -> MUST be excluded!
+        // Entity occluded directly behind foreground companion along +X line of sight -> MUST be excluded!
         Zombie occludedByCompanion = new Zombie(voidStalkerType, level);
         occludedByCompanion.setPos(6.5D, 64.0D, 8.5D);
         level.addEntity(occludedByCompanion);
@@ -346,24 +346,16 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
         behindWall.setPos(7.5D, 64.0D, 11.8D);
         level.addEntity(behindWall);
 
-        // Entity outside cos(50 deg) cone (at +Z, 90 deg off axis) and behind viewer (-X, 180 deg)
-        Zombie sideMob = new Zombie(voidStalkerType, level);
-        sideMob.setPos(2.5D, 64.0D, 12.5D);
-        level.addEntity(sideMob);
-
-        Zombie behindMob = new Zombie(voidStalkerType, level);
-        behindMob.setPos(0.5D, 64.0D, 8.5D);
-        level.addEntity(behindMob);
-
         // Entity in unloaded chunk (1,0) -> MUST be excluded with 0 getChunk calls!
         Zombie unloadedMob = new Zombie(voidStalkerType, level);
-        unloadedMob.setPos(17.5D, 64.0D, 8.5D);
+        unloadedMob.setPos(17.5D, 64.0D, 12.5D);
         level.addEntity(unloadedMob);
 
-        // 7 visible valid mobs in forward cone (offset in Z so companion doesn't occlude them),
-        // including 1 at distance > 16.0 and 6 within <= 16.0 so nearest-5 cap is tested!
-        double[] visibleX = {4.5D, 5.5D, 6.5D, 7.5D, 9.5D, 11.5D, 18.8D};
-        double[] visibleZ = {7.2D, 9.8D, 7.0D, 10.2D, 5.0D, 11.8D, 7.5D};
+        // 9 visible valid entities in 360 deg (behind at -X, right side at +Z proving companion occlusion is per-entity,
+        // left side at -Z, plus 6 forward in clear lanes avoiding companion/otherPlayer/customPlayer/stone)
+        // so nearest-8 cap (MAX_ENTITIES = 8) drops the 9th farthest entity.
+        double[] visibleX = {0.5D, 2.5D, 2.5D, 5.5D, 6.0D, 7.5D, 9.5D, 12.0D, 14.5D};
+        double[] visibleZ = {8.5D, 11.0D, 5.5D, 7.2D, 10.0D, 6.5D, 10.5D, 4.5D, 12.5D};
         for (int i = 0; i < visibleX.length; i++) {
             Zombie z = new Zombie(i % 2 == 0 ? EntityType.ZOMBIE : voidStalkerType, level);
             z.setPos(visibleX[i], 64.0D, visibleZ[i]);
@@ -373,20 +365,30 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
         List<PerceivedObjectSnapshot> captured = NearbyConeEntityCapture.capture(
                 level, viewer, GenericObjectPerceptionCapture.defaultOwnershipLookup());
 
-        assertEquals(5, captured.size(),
-                () -> "Must cap at 5 nearest visible entities, got " + captured);
+        assertEquals(8, NearbyConeEntityCapture.MAX_ENTITIES);
+        assertEquals(20.0D, NearbyConeEntityCapture.MAX_DISTANCE_BLOCKS);
+        assertEquals(NearbyConeEntityCapture.MAX_ENTITIES, captured.size(),
+                () -> "Must cap at 8 nearest visible 360-deg entities, got " + captured);
         assertEquals(0, level.getChunkCallCount(), "Must never call ChunkSource.getChunk");
         assertTrue(captured.stream().noneMatch(s -> "aria:companion".equals(s.registryId())
                 || "minecraft:player".equals(s.registryId())
                 || "astral_fauna:synthetic_player".equals(s.registryId())));
-        // Nearest 5 correspond to visibleX[0..4]: even indices are ZOMBIE, odd are void_stalker
+        // Nearest 8 correspond to visibleX[0..7]: behind (-X), side (+Z), then forward indices 2..7
         assertEquals("minecraft:zombie", captured.get(0).registryId());
         assertEquals("astral_fauna:void_stalker", captured.get(1).registryId());
         assertEquals("minecraft:zombie", captured.get(2).registryId());
         assertEquals("astral_fauna:void_stalker", captured.get(3).registryId());
         assertEquals("minecraft:zombie", captured.get(4).registryId());
+        assertEquals("astral_fauna:void_stalker", captured.get(5).registryId());
+        assertEquals("minecraft:zombie", captured.get(6).registryId());
+        assertEquals("astral_fauna:void_stalker", captured.get(7).registryId());
+        assertTrue(captured.stream().allMatch(s -> s.interactionHint() != null
+                && !s.interactionHint().isBlank()
+                && s.interactionHint().length() <= 96));
+        assertEquals("正后方，约 2 格", captured.get(0).interactionHint());
+        assertEquals("右侧，约 3 格", captured.get(1).interactionHint());
 
-        // Now verify exact 16.0 included vs 16.1 excluded & unloaded chunk exclusion with zero getChunk calls.
+        // Now verify unloaded chunk exclusion with zero getChunk calls, then exact 20.0 included vs 20.1 excluded.
         level.clearEntities();
         level.clearBlocks();
         viewer.setPos(0.5D, 64.0D, 8.5D);
@@ -406,15 +408,15 @@ class Wave3BPerceptionAndAmbientGameUnitTest {
         assertEquals("astral_fauna:void_stalker", loadedOnly.get(0).registryId());
         assertEquals(0, level.getChunkCallCount());
 
-        // Exact 16.0 vs 16.1 when chunk (1,0) is loaded
+        // Exact 20.0 vs 20.1 when chunk (1,0) is loaded
         level.setChunkLoaded(1, 0, true);
         level.clearEntities();
-        Zombie at16 = new Zombie(voidStalkerType, level);
-        at16.setPos(16.5D, 64.0D, 8.5D); // distance == 16.0
-        Zombie at16_1 = new Zombie(EntityType.ZOMBIE, level);
-        at16_1.setPos(16.6D, 64.0D, 8.5D); // distance == 16.1
-        level.addEntity(at16);
-        level.addEntity(at16_1);
+        Zombie at20 = new Zombie(voidStalkerType, level);
+        at20.setPos(20.5D, 64.0D, 8.5D); // distance == 20.0
+        Zombie at20_1 = new Zombie(EntityType.ZOMBIE, level);
+        at20_1.setPos(20.6D, 64.0D, 8.5D); // distance == 20.1
+        level.addEntity(at20);
+        level.addEntity(at20_1);
         List<PerceivedObjectSnapshot> boundary = NearbyConeEntityCapture.capture(
                 level, viewer, GenericObjectPerceptionCapture.defaultOwnershipLookup());
         assertEquals(1, boundary.size());

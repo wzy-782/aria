@@ -39,6 +39,7 @@ import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.locale.Language;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -95,6 +96,7 @@ import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -137,7 +139,7 @@ public final class SnapshotCapture {
     private static final int MAX_OBSERVED_TRADES = 64;
     private static final int MAX_RECENT_CHANGES = 32;
     private static final int MAX_UNKNOWN_FIELDS = 32;
-    private static final double TARGET_REACH_BLOCKS = 6.0D;
+    private static final double TARGET_REACH_BLOCKS = 20.0D;
     private static final double NEARBY_ENTITY_RADIUS = 16.0D;
     private static final int NEARBY_BLOCK_RADIUS = 6;
     private static final int NEARBY_BLOCK_Y_RADIUS = 3;
@@ -630,11 +632,13 @@ public final class SnapshotCapture {
         }
 
         String currentBiomeId = "";
+        BlockPos playerPos = null;
         try {
-            BlockPos playerPos = player.blockPosition();
+            playerPos = player.blockPosition();
             if (playerPos != null
                     && level.isInWorldBounds(playerPos)
                     && level.isLoaded(playerPos)
+                    && level.getChunkSource() != null
                     && level.getChunkSource().getChunkNow(playerPos.getX() >> 4, playerPos.getZ() >> 4) != null) {
                 currentBiomeId = level.getBiome(playerPos)
                         .unwrapKey()
@@ -644,6 +648,10 @@ public final class SnapshotCapture {
         } catch (Throwable ignored) {
             currentBiomeId = "";
         }
+        String currentBiomeDisplayName = resolveLocalizedBiomeDisplayName(currentBiomeId);
+        List<String> currentStructureNames = resolveCurrentStructureNames(level, playerPos);
+        String timeOfDay = resolveLocalizedTimeOfDay(level);
+        String weather = resolveLocalizedWeather(level);
 
         ObservedContainerRecord openContainerNow = null;
         if (player.containerMenu != null && player.containerMenu != player.inventoryMenu) {
@@ -670,7 +678,108 @@ public final class SnapshotCapture {
                 unknownFields,
                 heldItemPerception,
                 targetedObjectPerception,
-                currentBiomeId);
+                currentBiomeId)
+                .withLocationContext(
+                        currentBiomeDisplayName,
+                        currentStructureNames,
+                        timeOfDay,
+                        weather);
+    }
+
+    private static String resolveLocalizedBiomeDisplayName(String biomeId) {
+        if (biomeId == null || biomeId.isBlank()) {
+            return "";
+        }
+        int colon = biomeId.indexOf(':');
+        String ns = colon > 0 ? biomeId.substring(0, colon) : "minecraft";
+        String path = colon > 0 ? biomeId.substring(colon + 1) : biomeId;
+        String key = "biome." + ns + "." + path.replace('/', '.');
+        try {
+            Language lang = Language.getInstance();
+            if (lang != null && lang.has(key)) {
+                String localized = sanitizeUntrustedInline(lang.getOrDefault(key, ""), 96);
+                if (!localized.isEmpty()) {
+                    return localized;
+                }
+            }
+        } catch (Throwable ignored) {
+            // Fall through safely when Language is unavailable in isolated tests.
+        }
+        return sanitizeUntrustedInline(
+                ExplorationObservationRecorder.resolveLocalizedFallback("biome", biomeId), 96);
+    }
+
+    private static List<String> resolveCurrentStructureNames(ServerLevel level, BlockPos playerPos) {
+        if (level == null || playerPos == null) {
+            return List.of();
+        }
+        try {
+            List<ExplorationObservationRecorder.LoadedStructureInfo> occupied =
+                    ExplorationObservationRecorder.detectOccupiedStructuresAtLoadedPos(level, playerPos, 3);
+            if (occupied.isEmpty()) {
+                return List.of();
+            }
+            List<String> names = new ArrayList<>(occupied.size());
+            for (ExplorationObservationRecorder.LoadedStructureInfo info : occupied) {
+                String raw = info.displayName().isBlank() ? info.structureId() : info.displayName();
+                String clean = sanitizeUntrustedInline(raw, 96);
+                if (!clean.isEmpty() && !names.contains(clean)) {
+                    names.add(clean);
+                    if (names.size() >= 3) {
+                        break;
+                    }
+                }
+            }
+            return names.isEmpty() ? List.of() : List.copyOf(names);
+        } catch (Throwable ignored) {
+            return List.of();
+        }
+    }
+
+    private static String resolveLocalizedTimeOfDay(ServerLevel level) {
+        if (level == null) {
+            return "";
+        }
+        try {
+            DimensionType dimType = level.dimensionType();
+            if (dimType != null && dimType.hasFixedTime()) {
+                return "无昼夜";
+            }
+            long tod = Math.floorMod(level.getDayTime(), 24_000L);
+            if (tod < 12_000L) {
+                return "白天";
+            }
+            if (tod < 13_500L) {
+                return "黄昏";
+            }
+            if (tod < 22_500L) {
+                return "夜晚";
+            }
+            return "黎明";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static String resolveLocalizedWeather(ServerLevel level) {
+        if (level == null) {
+            return "";
+        }
+        try {
+            DimensionType dimType = level.dimensionType();
+            if (dimType == null || !dimType.hasSkyLight()) {
+                return "";
+            }
+            if (level.isThundering()) {
+                return "雷雨";
+            }
+            if (level.isRaining()) {
+                return "雨";
+            }
+            return "晴";
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     static GenericObjectPerceptionCapture.OwnershipLookup resolveTurnOwnershipLookup(
@@ -1382,6 +1491,7 @@ public final class SnapshotCapture {
 
         omittedCount += extractLore(stack, summary.components);
         omittedCount += extractCustomEffects(stack, summary.components);
+        extractItemFireImmunity(stack, summary.components);
         extractContainerSummary(stack, summary.components);
         omittedCount += extractCustomComponentKeys(stack, summary.components);
         omittedCount += extractCustomDataKeys(stack, summary.components);
@@ -1791,13 +1901,6 @@ public final class SnapshotCapture {
                     omitted++;
                 }
             }
-            if (stack.has(DataComponents.FIRE_RESISTANT)) {
-                if (effects.size() < MAX_CUSTOM_EFFECTS) {
-                    effects.add("fire_resistant");
-                } else {
-                    omitted++;
-                }
-            }
             PotionContents potionContents = stack.get(DataComponents.POTION_CONTENTS);
             if (potionContents != null && !potionContents.customEffects().isEmpty()) {
                 for (MobEffectInstance eff : potionContents.customEffects()) {
@@ -1821,6 +1924,18 @@ public final class SnapshotCapture {
             out.put("custom_effects", effects);
         }
         return omitted;
+    }
+
+    private static void extractItemFireImmunity(ItemStack stack, Map<String, Object> out) {
+        try {
+            if (stack.has(DataComponents.FIRE_RESISTANT)) {
+                out.put(
+                        "item_fire_immune",
+                        List.of("item_immune_to_fire_and_lava (dropped item only, not wearer Fire Resistance effect)"));
+            }
+        } catch (Exception ignored) {
+            // Defensive against modded data component checks.
+        }
     }
 
     private static void extractContainerSummary(ItemStack stack, Map<String, Object> out) {

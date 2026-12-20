@@ -1,6 +1,8 @@
 package com.aria.companion.protocol;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Immutable server-thread game-context snapshot captured for a player turn.
@@ -26,7 +28,16 @@ public record TurnGameContextCapture(
         List<String> unknownFields,
         PerceivedObjectSnapshot heldItemPerception,
         PerceivedObjectSnapshot targetedObjectPerception,
-        String currentBiomeId) {
+        String currentBiomeId,
+        String currentBiomeDisplayName,
+        List<String> currentStructureNames,
+        String timeOfDay,
+        String weather) {
+
+    private static final int MAX_BIOME_DISPLAY_NAME_CHARS = 96;
+    private static final int MAX_STRUCTURE_NAME_CHARS = 96;
+    private static final int MAX_STRUCTURE_NAMES = 3;
+    private static final int MAX_TIME_OR_WEATHER_CHARS = 32;
 
     public TurnGameContextCapture(
             MainHandCaptureResult mainHand,
@@ -67,6 +78,52 @@ public record TurnGameContextCapture(
                 "");
     }
 
+    public TurnGameContextCapture(
+            MainHandCaptureResult mainHand,
+            ItemStackData offHandItem,
+            List<ItemStackData> equipmentAndAccessories,
+            List<ItemStackData> carriedInventory,
+            EvidenceStatus carriedStatus,
+            String targetKind,
+            String targetId,
+            String targetDisplayName,
+            Integer targetBlockX,
+            Integer targetBlockY,
+            Integer targetBlockZ,
+            ContainerIdentity targetContainerIdentity,
+            ObservedContainerRecord openContainerNow,
+            long capturedAtMs,
+            String dimension,
+            List<String> unknownFields,
+            PerceivedObjectSnapshot heldItemPerception,
+            PerceivedObjectSnapshot targetedObjectPerception,
+            String currentBiomeId) {
+        this(
+                mainHand,
+                offHandItem,
+                equipmentAndAccessories,
+                carriedInventory,
+                carriedStatus,
+                targetKind,
+                targetId,
+                targetDisplayName,
+                targetBlockX,
+                targetBlockY,
+                targetBlockZ,
+                targetContainerIdentity,
+                openContainerNow,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                heldItemPerception,
+                targetedObjectPerception,
+                currentBiomeId,
+                "",
+                List.of(),
+                "",
+                "");
+    }
+
     public TurnGameContextCapture {
         mainHand = mainHand == null ? MainHandCaptureResult.unavailable("main_hand_null") : mainHand;
         equipmentAndAccessories = equipmentAndAccessories == null ? List.of() : List.copyOf(equipmentAndAccessories);
@@ -79,6 +136,10 @@ public record TurnGameContextCapture(
         dimension = (dimension == null || dimension.isBlank()) ? mainHand.dimension() : dimension.trim();
         unknownFields = unknownFields == null ? List.of() : List.copyOf(unknownFields);
         currentBiomeId = currentBiomeId == null ? "" : currentBiomeId.trim();
+        currentBiomeDisplayName = sanitizeLocationInline(currentBiomeDisplayName, MAX_BIOME_DISPLAY_NAME_CHARS);
+        currentStructureNames = sanitizeStructureNames(currentStructureNames);
+        timeOfDay = sanitizeLocationInline(timeOfDay, MAX_TIME_OR_WEATHER_CHARS);
+        weather = sanitizeLocationInline(weather, MAX_TIME_OR_WEATHER_CHARS);
     }
 
     public TurnGameContextCapture withPerceptions(
@@ -104,7 +165,74 @@ public record TurnGameContextCapture(
                 unknownFields,
                 heldItem,
                 targetedObject,
-                biomeId != null && !biomeId.isBlank() ? biomeId : currentBiomeId);
+                biomeId != null && !biomeId.isBlank() ? biomeId : currentBiomeId,
+                currentBiomeDisplayName,
+                currentStructureNames,
+                timeOfDay,
+                weather);
+    }
+
+    public TurnGameContextCapture withLocationContext(
+            String currentBiomeDisplayName,
+            List<String> currentStructureNames,
+            String timeOfDay,
+            String weather) {
+        return new TurnGameContextCapture(
+                mainHand,
+                offHandItem,
+                equipmentAndAccessories,
+                carriedInventory,
+                carriedStatus,
+                targetKind,
+                targetId,
+                targetDisplayName,
+                targetBlockX,
+                targetBlockY,
+                targetBlockZ,
+                targetContainerIdentity,
+                openContainerNow,
+                capturedAtMs,
+                dimension,
+                unknownFields,
+                heldItemPerception,
+                targetedObjectPerception,
+                currentBiomeId,
+                currentBiomeDisplayName,
+                currentStructureNames,
+                timeOfDay,
+                weather);
+    }
+
+    private static List<String> sanitizeStructureNames(List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        Set<String> deduped = new LinkedHashSet<>();
+        for (String entry : raw) {
+            String clean = sanitizeLocationInline(entry, MAX_STRUCTURE_NAME_CHARS);
+            if (!clean.isEmpty()) {
+                deduped.add(clean);
+                if (deduped.size() >= MAX_STRUCTURE_NAMES) {
+                    break;
+                }
+            }
+        }
+        return deduped.isEmpty() ? List.of() : List.copyOf(deduped);
+    }
+
+    private static String sanitizeLocationInline(String raw, int maxLen) {
+        if (raw == null || raw.isEmpty() || maxLen <= 0) {
+            return "";
+        }
+        StringBuilder filtered = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if ((ch >= 0x202A && ch <= 0x202E) || (ch >= 0x2066 && ch <= 0x2069)) {
+                continue;
+            }
+            filtered.append(ch);
+        }
+        return InstalledModMetadata.sanitizeInline(filtered.toString(), maxLen);
     }
 
     public static TurnGameContextCapture fromMainHand(MainHandCaptureResult mainHand) {

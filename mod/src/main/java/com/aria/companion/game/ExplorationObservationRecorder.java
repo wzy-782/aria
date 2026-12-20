@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
@@ -601,25 +602,46 @@ public final class ExplorationObservationRecorder {
         return ROUTINE_LOW_IMPORTANCE_ITEMS.contains(itemId.trim().toLowerCase(Locale.ROOT));
     }
 
-    private void recordStructuresAtLoadedPos(
-            MinecraftServer server,
-            ServerLevel level,
-            BlockPos pos,
-            String dimension,
-            String biomeId,
-            SessionContext session,
-            long nowMs) {
+    public record LoadedStructureInfo(String structureId, String displayName) {
+        public LoadedStructureInfo {
+            structureId = structureId == null ? "" : structureId.trim().toLowerCase(Locale.ROOT);
+            displayName = displayName == null ? "" : safeInline(displayName, 160);
+        }
+    }
+
+    /**
+     * Safely detects structures whose actual piece bounding boxes physically contain {@code pos}
+     * strictly inside already-loaded chunks. Never loads chunks and never leaks aggregate bounding
+     * boxes when no piece contains {@code pos}.
+     */
+    public static List<LoadedStructureInfo> detectOccupiedStructuresAtLoadedPos(
+            ServerLevel level, BlockPos pos, int maxCount) {
+        if (level == null || pos == null || maxCount <= 0) {
+            return List.of();
+        }
+        if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+            return List.of();
+        }
         try {
-            Map<Structure, LongSet> structuresAt = level.structureManager().getAllStructuresAt(pos);
+            var chunkSource = level.getChunkSource();
+            if (chunkSource == null || chunkSource.getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) {
+                return List.of();
+            }
+            var structureManager = level.structureManager();
+            if (structureManager == null) {
+                return List.of();
+            }
+            Map<Structure, LongSet> structuresAt = structureManager.getAllStructuresAt(pos);
             if (structuresAt == null || structuresAt.isEmpty()) {
-                return;
+                return List.of();
             }
             Optional<Registry<Structure>> structureRegOpt =
                     level.registryAccess().registry(Registries.STRUCTURE);
             if (structureRegOpt.isEmpty()) {
-                return;
+                return List.of();
             }
             Registry<Structure> structureReg = structureRegOpt.get();
+            TreeMap<String, LoadedStructureInfo> deduped = new TreeMap<>();
             for (Map.Entry<Structure, LongSet> entry : structuresAt.entrySet()) {
                 Structure structure = entry.getKey();
                 LongSet startChunks = entry.getValue();
@@ -630,29 +652,59 @@ public final class ExplorationObservationRecorder {
                 if (key == null) {
                     continue;
                 }
-                StructurePresence presence = checkStructurePresenceInLoadedStarts(level, pos, structure, startChunks);
+                StructurePresence presence =
+                        checkStructurePresenceInLoadedStarts(level, pos, structure, startChunks);
                 if (!presence.shouldRecord) {
                     continue;
                 }
                 String structureId = key.toString().toLowerCase(Locale.ROOT);
-                ExplorationObservation obs = new ExplorationObservation(
-                        ObservationKind.STRUCTURE_OBSERVED,
+                deduped.putIfAbsent(
                         structureId,
-                        resolveLocalizedFallback("structure", structureId),
-                        resolveModId(key.getNamespace()),
-                        dimension,
-                        biomeId,
-                        presence.encounterState,
-                        VisibilityLevel.PUBLIC,
-                        nowMs,
-                        nowMs,
-                        1,
-                        presence.note);
-                emitObservation(server, session, obs);
+                        new LoadedStructureInfo(
+                                structureId, resolveLocalizedFallback("structure", structureId)));
             }
+            if (deduped.isEmpty()) {
+                return List.of();
+            }
+            List<LoadedStructureInfo> out = new ArrayList<>(Math.min(maxCount, deduped.size()));
+            for (LoadedStructureInfo info : deduped.values()) {
+                if (out.size() >= maxCount) {
+                    break;
+                }
+                out.add(info);
+            }
+            return List.copyOf(out);
         } catch (Throwable ex) {
-            // Honest fallback: biome was already recorded; never crash or fabricate structure state.
+            // Honest fallback: never crash or fabricate structure state.
             LOGGER.debug("Structure lookup skipped safely at loaded pos: {}", ex.getMessage());
+            return List.of();
+        }
+    }
+
+    private void recordStructuresAtLoadedPos(
+            MinecraftServer server,
+            ServerLevel level,
+            BlockPos pos,
+            String dimension,
+            String biomeId,
+            SessionContext session,
+            long nowMs) {
+        List<LoadedStructureInfo> occupied = detectOccupiedStructuresAtLoadedPos(level, pos, Integer.MAX_VALUE);
+        for (LoadedStructureInfo info : occupied) {
+            ExplorationObservation obs = new ExplorationObservation(
+                    ObservationKind.STRUCTURE_OBSERVED,
+                    info.structureId(),
+                    info.displayName(),
+                    resolveModId(namespaceOf(info.structureId())),
+                    dimension,
+                    biomeId,
+                    EncounterState.VISITED,
+                    VisibilityLevel.PUBLIC,
+                    nowMs,
+                    nowMs,
+                    1,
+                    "completion_unknown");
+            emitObservation(server, session, obs);
         }
     }
 
@@ -873,7 +925,10 @@ public final class ExplorationObservationRecorder {
         return "item_observed";
     }
 
-    private static String resolveLocalizedFallback(String prefix, String registryId) {
+    static String resolveLocalizedFallback(String prefix, String registryId) {
+        if (registryId == null || registryId.isBlank()) {
+            return "";
+        }
         int colon = registryId.indexOf(':');
         String ns = colon > 0 ? registryId.substring(0, colon) : "minecraft";
         String path = colon > 0 ? registryId.substring(colon + 1) : registryId;

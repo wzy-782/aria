@@ -3,6 +3,7 @@ package com.aria.companion.game;
 import com.aria.companion.AriaConfig;
 import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.AriaHttpClient;
+import com.aria.companion.bridge.SilentModeSettings;
 import com.aria.companion.inventory.SaveScopedExplorationService;
 import com.aria.companion.inventory.SaveScopedInventoryService;
 import com.aria.companion.memory.FilePlanningMemoryStore;
@@ -307,6 +308,7 @@ public final class McRegistrationHooks {
                     getOrCreateTurnEvidenceProvider(),
                     getOrCreateTurnPlanningProvider());
             created.bindActiveCompanionPort(ActiveCompanionRegistry.port());
+            created.configureSilentModePersistence(new SilentModeSettings());
             if (rawUiCallback != null) {
                 created.setUiCallback(wrapUiCallback(rawUiCallback));
             }

@@ -7,7 +7,16 @@ record QuestionAnalysis(
         QueryKind kind,
         String explicitSubjectQuery,
         boolean deicticReference,
-        boolean asksUsesToo) {
+        boolean asksUsesToo,
+        boolean hasHandAnchor) {
+
+    QuestionAnalysis(
+            QueryKind kind,
+            String explicitSubjectQuery,
+            boolean deicticReference,
+            boolean asksUsesToo) {
+        this(kind, explicitSubjectQuery, deicticReference, asksUsesToo, false);
+    }
 
     enum QueryKind {
         HELD_ITEM,

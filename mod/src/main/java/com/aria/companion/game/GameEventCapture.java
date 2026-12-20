@@ -3,7 +3,6 @@ package com.aria.companion.game;
 import com.aria.companion.bridge.AriaBridgeService;
 import com.aria.companion.bridge.GameThreadBridge;
 import com.aria.companion.protocol.AllowedActionType;
-import com.aria.companion.protocol.AmbientReactionRequest;
 import com.aria.companion.protocol.AmbientReactionResult;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CompanionGesture;
@@ -17,6 +16,7 @@ import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.ObservedContainerRecord;
+import com.aria.companion.protocol.PerceivedObjectKind;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.PinnedCrosshairTarget;
 import com.aria.companion.protocol.PlanningCompanionId;
@@ -673,6 +673,7 @@ public final class GameEventCapture {
         lastDimensionChangeMsByPlayer.put(player.getUUID(), System.currentTimeMillis());
         busyInCombatByPlayer.put(player.getUUID(), false);
         ambientTracker.clearCombatState(player.getUUID());
+        ambientTracker.recordLoginBaselineStructures(player);
         if (server == null) {
             return;
         }
@@ -698,6 +699,7 @@ public final class GameEventCapture {
         lastDimensionChangeMsByPlayer.put(player.getUUID(), System.currentTimeMillis());
         busyInCombatByPlayer.put(player.getUUID(), false);
         ambientTracker.clearCombatState(player.getUUID());
+        ambientTracker.recordLoginBaselineStructures(player);
         if (server == null) {
             return;
         }
@@ -1308,7 +1310,8 @@ public final class GameEventCapture {
         AriaWorldData worldData = AriaWorldData.get(server);
         String characterName = worldData.getActiveCharacter(player.getUUID()).displayName();
         AriaCompanionMode mode = worldData.getCompanionMode(player.getUUID());
-        boolean present = AriaCompanionEntity.findOrDeduplicateCompanion(server, player.getUUID()).isPresent();
+        Optional<AriaCompanionEntity> compOpt = AriaCompanionEntity.findOrDeduplicateCompanion(server, player.getUUID());
+        boolean present = compOpt.isPresent();
         int bookmarkCount = worldData.getBookmarksForOwner(player.getUUID()).size();
         String savePrefix = worldData.getSaveId().length() > 14
                 ? worldData.getSaveId().substring(0, 14)
@@ -1323,6 +1326,25 @@ public final class GameEventCapture {
                 bridgeService.isSilentMode() ? "开" : "关",
                 bookmarkCount,
                 savePrefix);
+        if (present) {
+            AriaCompanionEntity comp = compOpt.get();
+            BlockPos cPos = comp.blockPosition();
+            if (comp.level() == player.level()) {
+                int dist = (int) Math.round(Math.sqrt(comp.distanceToSqr(player)));
+                statusLine = statusLine + String.format(
+                        Locale.ROOT,
+                        " | 位置:(%d, %d, %d) 距离:%d格",
+                        cPos.getX(), cPos.getY(), cPos.getZ(), dist);
+            } else {
+                String compDim = comp.level() != null && comp.level().dimension() != null
+                        ? comp.level().dimension().location().toString()
+                        : "unknown";
+                statusLine = statusLine + String.format(
+                        Locale.ROOT,
+                        " | 位置:%s (%d, %d, %d)",
+                        compDim, cPos.getX(), cPos.getY(), cPos.getZ());
+            }
+        }
         player.sendSystemMessage(Component.literal(statusLine));
         return 1;
     }
@@ -1708,9 +1730,10 @@ public final class GameEventCapture {
 
                         List<PerceivedObjectSnapshot> nearbyEntities = List.of();
                         if (reconciledOpt.isEmpty()
-                                && "none".equals(captured.targetKind())
-                                && captured.targetedObjectPerception() == null
-                                && !hasOccludedOrBoundaryMarker(captured.unknownFields())) {
+                                && !"entity".equals(captured.targetKind())
+                                && (captured.targetedObjectPerception() == null
+                                        || captured.targetedObjectPerception().objectKind() != PerceivedObjectKind.ENTITY)
+                                && !captured.unknownFields().contains("chunk_unloaded")) {
                             nearbyEntities = NearbyConeEntityCapture.capture(
                                     player, modpackKnowledgePort, ownershipLookup);
                         }
@@ -2077,16 +2100,6 @@ public final class GameEventCapture {
         }
     }
 
-    private static boolean hasOccludedOrBoundaryMarker(List<String> unknownFields) {
-        if (unknownFields == null || unknownFields.isEmpty()) {
-            return false;
-        }
-        return unknownFields.contains("chunk_unloaded")
-                || unknownFields.contains("companion_self_excluded")
-                || unknownFields.contains("player_target_excluded")
-                || unknownFields.contains("target_ray_ambiguous");
-    }
-
     private static GameThreadBridge.CompanionPresenceResult toBridgePresence(
             ServerPlayer player, CompanionPresencePolicy.PresenceCheckResult check) {
         if (check == null) {
@@ -2227,11 +2240,13 @@ public final class GameEventCapture {
         if (blockState == null || blockState.isAir()) {
             return;
         }
-        ResourceLocation blockKey = BuiltInRegistries.BLOCK.getKey(blockState.getBlock());
-        if (blockKey != null) {
-            String ns = blockKey.getNamespace();
-            if ("minecraft".equals(ns) || "aria".equals(ns)) {
-                return;
+        if (!AmbientObservationTracker.isSpawnerBlock(blockState)) {
+            ResourceLocation blockKey = BuiltInRegistries.BLOCK.getKey(blockState.getBlock());
+            if (blockKey != null) {
+                String ns = blockKey.getNamespace();
+                if ("minecraft".equals(ns) || "aria".equals(ns)) {
+                    return;
+                }
             }
         }
         MinecraftServer server = level.getServer();
@@ -2319,6 +2334,23 @@ public final class GameEventCapture {
                         SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort));
         if (combatAftermath.isPresent()) {
             submitAmbientTrackedIfPresent(combatAftermath);
+            return;
+        }
+        Optional<AmbientObservationTracker.TrackedAmbientRequest> structureReq =
+                ambientTracker.observeStructureEntryTracked(player, session, loadedComp);
+        if (structureReq.isPresent()) {
+            submitAmbientTrackedIfPresent(structureReq);
+            return;
+        }
+        Optional<AmbientObservationTracker.TrackedAmbientRequest> spawnerReq =
+                ambientTracker.onVisibleSpawnerTickTracked(
+                        player,
+                        session,
+                        loadedComp,
+                        modpackKnowledgePort,
+                        SnapshotCapture.resolveTurnOwnershipLookup(modpackKnowledgePort));
+        if (spawnerReq.isPresent()) {
+            submitAmbientTrackedIfPresent(spawnerReq);
             return;
         }
         submitAmbientTrackedIfPresent(ambientTracker.onLocationTransitionTracked(player, session, loadedComp));
