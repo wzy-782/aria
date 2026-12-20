@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
@@ -72,6 +73,9 @@ import net.neoforged.neoforge.items.SlotItemHandler;
 public final class Wave4CompanionEquipmentGameTests {
     private static final int BLOCK_FLAGS = 2 | 16;
     private static final int PLATFORM_RADIUS = 5;
+    private static final int CHUNK_PROMOTION_RING_RADIUS = 2;
+    private static final int FORCED_TICKET_RADIUS = 3;
+    private static final long CHUNK_ENTITY_TICKING_WAIT_MS = 15_000L;
 
     private Wave4CompanionEquipmentGameTests() {}
 
@@ -627,7 +631,7 @@ public final class Wave4CompanionEquipmentGameTests {
         ServerLevel nether = server.getLevel(Level.NETHER);
         ChunkPos netherChunk = new ChunkPos(12, 12);
         BlockPos netherBase = new BlockPos(netherChunk.getMinBlockX() + 8, 64, netherChunk.getMinBlockZ() + 8);
-        boolean netherForced = false;
+        List<ChunkPos> forcedNetherChunks = new ArrayList<>(25);
         boolean netherBuilt = false;
 
         try {
@@ -761,16 +765,33 @@ public final class Wave4CompanionEquipmentGameTests {
 
             // CHANGED_DIMENSION clone guard (via real cross-dimension summonOrRecall to Nether when available).
             if (nether != null) {
-                // Hold at FULL (level 33, radius 0) so ENTITY_TICKING promotion cannot cancel FULL's
-                // synchronous Visibility.TRACKED callback before pollTask() drains it.
-                nether.getChunkSource().addRegionTicket(TicketType.FORCED, netherChunk, 0, netherChunk);
-                netherForced = true;
-                nether.getChunk(netherChunk.x, netherChunk.z);
-                for (int i = 0; i < 64 && nether.getChunkSource().pollTask(); i++) {
-                    // Drain onFullChunkStatusChange(FULL) onto PersistentEntitySectionManager.
+                // Force the [-2..+2] ring with forceTicks=true and wait until PersistentEntitySectionManager
+                // reaches Visibility.TICKING (ServerLevel.isPositionEntityTicking checks entityManager.canPositionTick).
+                for (int dx = -CHUNK_PROMOTION_RING_RADIUS; dx <= CHUNK_PROMOTION_RING_RADIUS; dx++) {
+                    for (int dz = -CHUNK_PROMOTION_RING_RADIUS; dz <= CHUNK_PROMOTION_RING_RADIUS; dz++) {
+                        ChunkPos cp = new ChunkPos(netherChunk.x + dx, netherChunk.z + dz);
+                        nether.getChunkSource().addRegionTicket(
+                                TicketType.FORCED, cp, FORCED_TICKET_RADIUS, cp, true);
+                        forcedNetherChunks.add(cp);
+                    }
                 }
-                buildArena(nether, netherBase);
+                for (ChunkPos cp : forcedNetherChunks) {
+                    nether.getChunk(cp.x, cp.z);
+                }
+                long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CHUNK_ENTITY_TICKING_WAIT_MS);
+                server.managedBlock(() -> {
+                    nether.getChunkSource().pollTask();
+                    if (nether.isPositionEntityTicking(netherBase) || System.nanoTime() >= deadlineNanos) {
+                        return true;
+                    }
+                    Thread.yield();
+                    return false;
+                });
+                helper.assertTrue(nether.isPositionEntityTicking(netherBase),
+                        "Nether chunk " + netherChunk + " did not become entity-ticking within "
+                                + CHUNK_ENTITY_TICKING_WAIT_MS + " ms");
                 netherBuilt = true;
+                buildArena(nether, netherBase);
                 MenuFakePlayer netherOwner = new MenuFakePlayer(nether, new GameProfile(ownerId, "W4EqOwner7"));
                 placePlayer(netherOwner, netherBase.above());
 
@@ -811,21 +832,35 @@ public final class Wave4CompanionEquipmentGameTests {
 
             helper.succeed();
         } finally {
-            cleanup(level, server, base, ownerId);
-            if (nether != null) {
-                if (netherBuilt) {
-                    clearItemEntities(nether, netherBase);
-                    for (int dx = -PLATFORM_RADIUS; dx <= PLATFORM_RADIUS; dx++) {
-                        for (int dz = -PLATFORM_RADIUS; dz <= PLATFORM_RADIUS; dz++) {
-                            for (int dy = 0; dy <= 4; dy++) {
-                                nether.setBlock(
-                                        netherBase.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), BLOCK_FLAGS);
+            try {
+                cleanup(level, server, base, ownerId);
+            } finally {
+                if (nether != null) {
+                    try {
+                        if (netherBuilt) {
+                            clearItemEntities(nether, netherBase);
+                            for (int dx = -PLATFORM_RADIUS; dx <= PLATFORM_RADIUS; dx++) {
+                                for (int dz = -PLATFORM_RADIUS; dz <= PLATFORM_RADIUS; dz++) {
+                                    for (int dy = 0; dy <= 4; dy++) {
+                                        nether.setBlock(
+                                                netherBase.offset(dx, dy, dz),
+                                                Blocks.AIR.defaultBlockState(),
+                                                BLOCK_FLAGS);
+                                    }
+                                }
                             }
                         }
+                    } finally {
+                        for (ChunkPos cp : forcedNetherChunks) {
+                            try {
+                                nether.getChunkSource().removeRegionTicket(
+                                        TicketType.FORCED, cp, FORCED_TICKET_RADIUS, cp, true);
+                            } catch (Throwable ignored) {
+                                // Best-effort cleanup.
+                            }
+                        }
+                        forcedNetherChunks.clear();
                     }
-                }
-                if (netherForced) {
-                    nether.getChunkSource().removeRegionTicket(TicketType.FORCED, netherChunk, 0, netherChunk);
                 }
             }
         }
