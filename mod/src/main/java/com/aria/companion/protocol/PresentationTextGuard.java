@@ -421,7 +421,7 @@ public final class PresentationTextGuard {
             "(?!(?:并|还|又)跟(?:过来|过去|上来|上去|来)(?![了啦]))";
     private static final Pattern ZH_AUTH_SAME_CLAUSE_JOIN_PATTERN = Pattern.compile(
             "^\\s*+(?:" + ZH_CARRY_KEEP_FOLLOW_CONJ
-                    + "(?:并且|并(?![未不非])|而且|且|同时|顺便|顺手|然后|还|也|又)\\s*+)*+");
+                    + "(?:并且|并(?![未不非])|而且|且|但是|但|不过|同时|顺便|顺手|然后|还|也|又)\\s*+)*+");
     private static final Pattern ZH_CARRY_CLAUSE_LEAD_PATTERN = Pattern.compile(
             "^\\s*+(?:" + ZH_CARRY_KEEP_FOLLOW_CONJ
                     + "(?!并[未不非]|刚刚|刚才)(?:" + ZH_DISCOURSE_CONNECTOR + "|且)\\s*+)*+");
@@ -441,7 +441,7 @@ public final class PresentationTextGuard {
     private static final Pattern EN_AUTH_TRAILING_YOU_PATTERN =
             Pattern.compile("(?i)^\\s*+(?:for\\s+)?you\\b");
     private static final Pattern EN_AUTH_SAME_CLAUSE_JOIN_PATTERN =
-            Pattern.compile("(?i)^\\s*+(?:(?:and|then|also)\\b\\s*+)*+");
+            Pattern.compile("(?i)^\\s*+(?:(?:and|then|also|but|so|yet)\\b\\s*+)*+");
     private static final Pattern EN_CARRY_CLAUSE_LEAD_PATTERN =
             Pattern.compile("(?i)^\\s*+(?:(?!now\\b)" + EN_DISCOURSE_CONNECTOR + "\\b\\s*+)*+");
     private static final Pattern EN_CARRY_FP_START_PATTERN =
@@ -451,6 +451,7 @@ public final class PresentationTextGuard {
     private static final int CARRY_CONTINUE = 0;
     private static final int CARRY_STOP = 1;
     private static final int CARRY_VIOLATION = 2;
+    private static final int MAX_CARRY_DEPTH = 4;
 
     private PresentationTextGuard() {}
 
@@ -706,27 +707,28 @@ public final class PresentationTextGuard {
                         ? authorizedPendingAction
                         : AllowedActionType.NONE;
         QuoteIndex[] quotes = new QuoteIndex[1];
-        return hasZhFirstPersonActionMatches(normalized, activeCompanionOrNull, quotes, effectiveAction)
-                || hasEnFirstPersonActionMatch(normalized, activeCompanionOrNull, quotes, effectiveAction);
+        return hasZhFirstPersonActionMatches(normalized, activeCompanionOrNull, quotes, effectiveAction, 0)
+                || hasEnFirstPersonActionMatch(normalized, activeCompanionOrNull, quotes, effectiveAction, 0);
     }
 
     private static boolean hasZhFirstPersonActionMatches(
             String text,
             PlanningCompanionId activeCompanionOrNull,
             QuoteIndex[] quotes,
-            AllowedActionType effectiveAction) {
+            AllowedActionType effectiveAction,
+            int carryDepth) {
         return hasZhFirstPersonActionMatch(
-                        text, ZH_COMPANION_CONTROL_PATTERN, activeCompanionOrNull, true, quotes, effectiveAction)
+                        text, ZH_COMPANION_CONTROL_PATTERN, activeCompanionOrNull, true, quotes, effectiveAction, carryDepth)
                 || hasZhFirstPersonActionMatch(
-                        text, ZH_COMMAND_AND_ACTION_PATTERN, activeCompanionOrNull, true, quotes, AllowedActionType.NONE)
+                        text, ZH_COMMAND_AND_ACTION_PATTERN, activeCompanionOrNull, true, quotes, AllowedActionType.NONE, carryDepth)
                 || hasZhFirstPersonActionMatch(
-                        text, ZH_BA_YI_PATTERN, activeCompanionOrNull, true, quotes, AllowedActionType.NONE)
+                        text, ZH_BA_YI_PATTERN, activeCompanionOrNull, true, quotes, AllowedActionType.NONE, carryDepth)
                 || hasZhFirstPersonActionMatch(
-                        text, ZH_WORLD_AND_INVENTORY_PATTERN, activeCompanionOrNull, false, quotes, AllowedActionType.NONE)
+                        text, ZH_WORLD_AND_INVENTORY_PATTERN, activeCompanionOrNull, false, quotes, AllowedActionType.NONE, carryDepth)
                 || hasZhFirstPersonActionMatch(
-                        text, ZH_BA_COMPLETED_PATTERN, activeCompanionOrNull, false, quotes, AllowedActionType.NONE)
+                        text, ZH_BA_COMPLETED_PATTERN, activeCompanionOrNull, false, quotes, AllowedActionType.NONE, carryDepth)
                 || hasZhFirstPersonActionMatch(
-                        text, ZH_GOAL_AND_BOOKMARK_PATTERN, activeCompanionOrNull, false, quotes, AllowedActionType.NONE);
+                        text, ZH_GOAL_AND_BOOKMARK_PATTERN, activeCompanionOrNull, false, quotes, AllowedActionType.NONE, carryDepth);
     }
 
     /**
@@ -981,7 +983,8 @@ public final class PresentationTextGuard {
             PlanningCompanionId activeCompanionOrNull,
             boolean allowBareYi,
             QuoteIndex[] quotes,
-            AllowedActionType authorizedPendingAction) {
+            AllowedActionType authorizedPendingAction,
+            int carryDepth) {
         Pattern fpPrefix = activeCompanionOrNull == null
                 ? ZH_FP_PREFIX_DEFAULT
                 : ZH_FP_PREFIX_PATTERNS.get(activeCompanionOrNull);
@@ -1015,7 +1018,7 @@ public final class PresentationTextGuard {
                     String sameRest = ZH_AUTH_SAME_CLAUSE_JOIN_PATTERN.matcher(afterObj).replaceFirst("").strip();
                     if (hasCarryOverViolation(
                             text, clauseEnd, sameRest, false, fpPrefix,
-                            activeCompanionOrNull, qi, authorizedPendingAction, carryCheckedUntil)) {
+                            activeCompanionOrNull, qi, authorizedPendingAction, carryCheckedUntil, carryDepth)) {
                         return true;
                     }
                 }
@@ -1099,7 +1102,8 @@ public final class PresentationTextGuard {
             String text,
             PlanningCompanionId activeCompanionOrNull,
             QuoteIndex[] quotes,
-            AllowedActionType authorizedPendingAction) {
+            AllowedActionType authorizedPendingAction,
+            int carryDepth) {
         Pattern fpPrefix = activeCompanionOrNull == null
                 ? EN_FP_PREFIX_DEFAULT
                 : EN_FP_PREFIX_PATTERNS.get(activeCompanionOrNull);
@@ -1130,7 +1134,7 @@ public final class PresentationTextGuard {
                     if (hasCarryOverViolation(
                             text, clauseEnd, sameRest, true, fpPrefix,
                             activeCompanionOrNull, quoteIndex(text, quotes),
-                            authorizedPendingAction, carryCheckedUntil)) {
+                            authorizedPendingAction, carryCheckedUntil, carryDepth)) {
                         return true;
                     }
                 }
@@ -1229,10 +1233,11 @@ public final class PresentationTextGuard {
             PlanningCompanionId activeCompanionOrNull,
             QuoteIndex qi,
             AllowedActionType authorizedPendingAction,
-            int[] checkedUntil) {
+            int[] checkedUntil,
+            int carryDepth) {
         int len = text.length();
         int sameResult = evaluateCarryOverSegment(
-                sameClauseRest, false, len, english, fpPrefix, activeCompanionOrNull, authorizedPendingAction);
+                sameClauseRest, false, len, english, fpPrefix, activeCompanionOrNull, authorizedPendingAction, carryDepth);
         if (sameResult == CARRY_VIOLATION) {
             return true;
         }
@@ -1270,7 +1275,7 @@ public final class PresentationTextGuard {
             String rest = leadPattern.matcher(seg).replaceFirst("").strip();
             boolean isQuestion = segEndDelim == '?' || segEndDelim == '？' || (!english && seg.endsWith("吗"));
             int result = evaluateCarryOverSegment(
-                    rest, isQuestion, len, english, fpPrefix, activeCompanionOrNull, authorizedPendingAction);
+                    rest, isQuestion, len, english, fpPrefix, activeCompanionOrNull, authorizedPendingAction, carryDepth);
             if (result == CARRY_VIOLATION) {
                 return true;
             }
@@ -1288,7 +1293,8 @@ public final class PresentationTextGuard {
             boolean english,
             Pattern fpPrefix,
             PlanningCompanionId activeCompanionOrNull,
-            AllowedActionType authorizedPendingAction) {
+            AllowedActionType authorizedPendingAction,
+            int carryDepth) {
         if (rest.isEmpty()) {
             return CARRY_CONTINUE;
         }
@@ -1297,6 +1303,9 @@ public final class PresentationTextGuard {
                 return CARRY_STOP;
             }
             if (!isQuestion) {
+                if (carryDepth >= MAX_CARRY_DEPTH) {
+                    return CARRY_VIOLATION;
+                }
                 boolean startsWithFp = EN_CARRY_FP_START_PATTERN.matcher(rest).find()
                         || (activeCompanionOrNull != null
                                 && EN_COMPANION_PATTERNS.get(activeCompanionOrNull).matcher(rest).lookingAt());
@@ -1306,7 +1315,8 @@ public final class PresentationTextGuard {
                                 candidate,
                                 activeCompanionOrNull,
                                 new QuoteIndex[] { QuoteIndex.EMPTY },
-                                authorizedPendingAction)) {
+                                authorizedPendingAction,
+                                carryDepth + 1)) {
                     return CARRY_VIOLATION;
                 }
             }
@@ -1318,6 +1328,9 @@ public final class PresentationTextGuard {
             return CARRY_STOP;
         }
         if (!isQuestion) {
+            if (carryDepth >= MAX_CARRY_DEPTH) {
+                return CARRY_VIOLATION;
+            }
             Pattern clauseStart = activeCompanionOrNull == null
                     ? ZH_FP_CLAUSE_START_DEFAULT
                     : ZH_FP_CLAUSE_START_PATTERNS.get(activeCompanionOrNull);
@@ -1327,7 +1340,8 @@ public final class PresentationTextGuard {
                             candidate,
                             activeCompanionOrNull,
                             new QuoteIndex[] { QuoteIndex.EMPTY },
-                            authorizedPendingAction)) {
+                            authorizedPendingAction,
+                            carryDepth + 1)) {
                 return CARRY_VIOLATION;
             }
         }

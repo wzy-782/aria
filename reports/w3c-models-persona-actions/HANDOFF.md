@@ -52,6 +52,7 @@ Follow-up commit touches 12 files (6 `mod/src/main/`, 5 test files, and this `HA
 - **Movement allowlist (`ActionAllowlist`, P2 #4–#6)**: Kept `detectDirectLocalCommand` unchanged. Extended reporting verbs (`说(?:了|过|道)?`, `问(?:道)?`, `喊(?:道)?`, `say`), added `[:：]` colon triggers, and kept reported mode active across commas until a sentence-ending delimiter. Removed `呢` from `ZH_TAIL` and `你` from `ZH_GO_AFTER_NEG_STAY_PATTERN`. Added bare trailing `跟` to `ZH_NEGATED_FOLLOW_CMD_PATTERN` only, `keep following` to `EN_NEGATED_FOLLOW_CMD_PATTERN`, `走(?![散丢])` guards in `ZH_NEG_FOLLOW_VERB`, expanded `ZH_STAY_PLACE` (keeping `就地`), and single trailing polite-tag stripping `(?:[,，]\s*|(?<![不\s])\s*)(?:好吗|行吗|可以吗|好不好)[？?]?$` before `DISCUSSION_MARKERS` (preventing `不可以吗？`/`不行吗？`/`不好吗？`/`可不可以吗？` from stripping).
 - **P3 cleanups (#9)**: `CloudReplyParser` now uses `obj.has(...)` for outer `command`/`tool_calls` (rejecting `null` values; `reason` remains allowed in `ALLOWED_MOVEMENT_ACTION_KEYS`) and sets `rejectedStructuredAction = true` whenever `parsed.authorizedAction != NONE && !authorizedMovement`. `JavaTurnRuntime` now gates `allowMovementAction` on `!hasFallbackMarker(verifiedReply) && "ok".equalsIgnoreCase(verifiedReply.status)`. `CloudPromptAssembler` line 667 changes `按规则1` to `按安全与准确规则1` (+15 UTF-8 bytes on tool-enabled ordinary prompts; 0 golden diffs).
 - **Follow-up tests (#8, +12 new test methods; +27 total vs `d8cbd1d1`)**: `OpenAiCompatibleCloudProviderTest` (+6, including #1, #3, `REQUEST_TOO_LARGE` on retry, `remainingTimeoutMs` budget, handler-done latches, and `deadlineScheduler` queue drain on `testConnectionAsync` cancel), `CloudReplyParserTest` (+1, including unclosed `<think>` with `finish_reason == "length"`, `command:null`/`tool_calls:null` moved to rejected, and `rejectedStructuredAction` on clamped `STAY`), `Wave3DialogueContractsTest` (+2, mixed carry-over + `留在原地`/`跟着你们` + positive controls + completed suffixes), `ActionAllowlistTest` (+3; moved `先在这里等我好不好` to assert `direct=empty, FOLLOW=REJECTED_UNAUTHORIZED, STAY=ALLOWED`, leaving the other 16 discussion entries unchanged), and `OrdinaryQuestionToolLoopTest` (extended marker check for budget fallback note and non-`ok`/`null` status).
+- **Review follow-up #2 (after `7bbe804245f44736d20646c2df7486bf77538aa3`, 3 files only)**: Added `MAX_CARRY_DEPTH = 4` in `PresentationTextGuard` and threaded `carryDepth` through the 4-arg carry-over helpers, failing closed (`CARRY_VIOLATION`) inside `evaluateCarryOverSegment` when `carryDepth >= MAX_CARRY_DEPTH` (without incrementing across sibling comma-separated clauses; 3-arg path and pre-existing non-carry loop untouched). Added `但是|但|不过` to `ZH_AUTH_SAME_CLAUSE_JOIN_PATTERN` and `but|so|yet` to `EN_AUTH_SAME_CLAUSE_JOIN_PATTERN`. Added 1 focused `@Test` in `Wave3DialogueContractsTest` (+28 total vs `d8cbd1d1`) covering 4,000-char repetition cases under a 2 s timeout, a 512 KB-stack thread, sibling-clause controls, and contrastive same-clause joins. Note: the untouched pre-existing non-carry `while (matcher.find())` loop remains quadratic on a single non-exempted clause of repeated matches (e.g. 3-arg `"我啊" + "跟上啦".repeat(1328)` ~678 ms; 4-arg `"我" + "跟上啦".repeat(4) + "啊" + "跟上啦".repeat(1328)` ~5.38 s, no `StackOverflowError`).
 
 ## 2. Before / After Prompt UTF-8 Byte Sizes
 
@@ -110,23 +111,23 @@ export PATH="$JAVA_HOME/bin:$PATH"
 cd mod
 ./gradlew verifyJavaToolchain test build --offline --no-daemon --no-build-cache --rerun-tasks --console=plain && ./gradlew runGameTestServer --offline --no-daemon --no-build-cache --console=plain
 ```
-- **Build & JUnit**: exit `0` (`BUILD SUCCESSFUL in 1m 31s`, 14 actionable tasks executed). **100 suites, 1,120 total: 1,117 passed, 3 skipped, 0 failures, 0 errors.** Only 2 pre-existing `[removal]` compiler warnings in untouched `external/OnlinePlayerNameRegistry.java:21`.
+- **Build & JUnit**: exit `0` (`BUILD SUCCESSFUL in 1m 30s`, 14 actionable tasks executed). **100 suites, 1,121 total: 1,118 passed, 3 skipped, 0 failures, 0 errors.** Only 2 pre-existing `[removal]` compiler warnings in untouched `external/OnlinePlayerNameRegistry.java:21`.
   - Note on `:downloadAssets`: despite `--offline`, NeoFormRuntime logged fetching Mojang asset index `17` (`piston-meta.mojang.com/.../17.json`) during both golden regeneration and the `--rerun-tasks` build.
   - 3 opt-in skips:
     1. `ExternalKnowledgeLiveSmokeTest#liveAcceptanceSuite4aThrough4f(Path)` (`@EnabledIfSystemProperty(named = "aria.externalKnowledge.liveSmoke", matches = "true")`)
     2. `DPlanningLiveModelEvalExportTest#exportLiveModelDPlanningRunIfOptedIn()` (`ARIA_LIVE_EVAL=1` + live eval URL/model/key env vars)
     3. `W3ContinuityAcceptanceTest#strictContinuityAcceptanceGateIfOptedIn()` (`ARIA_W3_CONTINUITY_STRICT=true` or `-Daria.w3.continuity.strict=true`)
-- **GameTestServer**: exit `0` (`BUILD SUCCESSFUL in 36s`, 11 actionable tasks: 2 executed, 9 up-to-date). **65/65 required GameTests passed** in `17.76 s` with **22 loaded mods**.
+- **GameTestServer** (cold world after removing `run-gametest/world` and `run-gametest/config/aria-preferences.json`): exit `0` (`BUILD SUCCESSFUL in 39s`, 11 actionable tasks: 2 executed, 9 up-to-date). **65/65 required GameTests passed** in `19.39 s` with **22 loaded mods**.
   - `HBENCH_MAIN_05`: `passiveHits=0, positiveControlHits=1, bodyBytes=17107`.
-  - Log warnings/errors: `34` `WARN`, `0` `ERROR`, and `0` Aria or sound `WARN`/`ERROR`.
-  - Restored 7 auto-generated tracked files after the run (`reports/a-planning/run/manifest.json` and 6 files under `reports/gametest/`).
+  - Log warnings/errors: `37` `WARN`, `0` `ERROR`, and `0` Aria or sound `WARN`/`ERROR`.
+  - Restored 6 auto-generated tracked files after the run (`reports/a-planning/run/manifest.json` and 5 files under `reports/gametest/`).
 
 ### 4.2 Opt-in strict continuity gate
 ```bash
 cd mod
 ARIA_W3_CONTINUITY_STRICT=true ./gradlew test --tests '*W3Continuity*' --offline --no-daemon --no-build-cache --console=plain
 ```
-- Exit `1` (`BUILD FAILED in 13s`, 12 actionable tasks: 1 executed, 11 up-to-date), solely from the 6 Wave 4 `NOT_IMPLEMENTED` scenarios. `36` tests completed: `W3ContinuityAcceptanceTest` 7 passed / 1 failed (`strictContinuityAcceptanceGateIfOptedIn()` at line 831); `W3ContinuityScorerTest` 28/28 passed.
+- Exit `1` (`BUILD FAILED in 12s`, 12 actionable tasks: 1 executed, 11 up-to-date), solely from the 6 Wave 4 `NOT_IMPLEMENTED` scenarios. `36` tests completed: `W3ContinuityAcceptanceTest` 7 passed / 1 failed (`strictContinuityAcceptanceGateIfOptedIn()` at line 831); `W3ContinuityScorerTest` 28/28 passed.
 - Matrix: **7 PASS / 6 NOT_IMPLEMENTED / 0 FAIL** (`w3c-07` and `w3c-12` both `PASS`).
 
 | Scenario | Verdict | Reason |
@@ -148,7 +149,7 @@ ARIA_W3_CONTINUITY_STRICT=true ./gradlew test --tests '*W3Continuity*' --offline
 ## 5. JAR Audit
 
 Artifact: `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`
-- **Size / SHA-256**: `2,306,001` bytes / `2c282d5fcfc8f00cecf177391d42ccd728988dfa843e6d2b046e79b7b0b09ae3`
+- **Size / SHA-256**: `2,306,110` bytes / `94e5cc40b9c768fe683fa9b6bf1cc425219ae44fc3d26d84f6968a9422ae8226`
 - **Contents**: `641` entries (`26` dirs, `615` files): `608` `.class` files (adds private `OpenAiCompatibleCloudProvider$ParsedHttpError`) and `7` non-class files (`META-INF/MANIFEST.MF`, `META-INF/neoforge.mods.toml`, `assets/aria/lang/{en_us,zh_cn}.json`, `assets/aria/sounds.json`, `assets/aria/textures/entity/{aria_companion,ember_field}.png`).
 - **Bytecode & package**: all `608` classes are Java 21 (`major = 65`) and under `com/aria/`.
 - **Side isolation**: `558` common classes and `50` client classes (`48` under `com/aria/companion/client/` and `AriaClientMod`, plus the `2` pre-existing client-only classes `game/McClientHooks.class` and `game/AriaCompanionClientRenderer.class`). `0` common-side client references (slash or dot form), including `0` references from common classes to those 2 game-package client classes.
