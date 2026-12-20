@@ -25,8 +25,7 @@ public record DialogueSplitLayout(
         Rect onboardingButton,
         Rect history,
         Rect banner,
-        Rect followButton,
-        Rect stayButton,
+        Rect modeToggleButton,
         Rect summonButton,
         Rect inputBox,
         Rect cancelButton,
@@ -147,7 +146,7 @@ public record DialogueSplitLayout(
                     Rect.EMPTY, Rect.EMPTY,
                     Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
                     Rect.EMPTY, Rect.EMPTY,
-                    Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
+                    Rect.EMPTY, Rect.EMPTY,
                     Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
                     showPinChip, Rect.EMPTY, Rect.EMPTY, Rect.EMPTY);
         }
@@ -388,18 +387,15 @@ public record DialogueSplitLayout(
             }
         }
 
-        // Quick local controls (single 3-button row for all widths).
+        // Quick local controls (single 2-button row for all widths: mode toggle + summon).
         int quickGap = innerW < 20 ? 0 : (compact ? 2 : 4);
         int quickY = quickBottomAnchor - gapAfterQuick - quickH;
-        int quickAvail = Math.max(0, innerW - quickGap * 2);
-        int followW = narrow ? (quickAvail * 38) / 100 : quickAvail / 3;
-        int stayW = (quickAvail - followW) / 2;
-        int summonW = quickAvail - followW - stayW;
-        int stayX = innerX + followW + quickGap;
-        int summonX = stayX + stayW + quickGap;
-        Rect followButton = clipRect(innerX, quickY, followW, quickH, innerRight, innerBottom);
-        Rect stayButton = clipRect(stayX, quickY, stayW, quickH, innerRight, innerBottom);
-        Rect summonButton = clipRect(summonX, quickY, summonW, quickH, innerRight, innerBottom);
+        int quickAvail = Math.max(0, innerW - quickGap);
+        int modeToggleW = (quickAvail + 1) / 2;
+        int summonW = quickAvail - modeToggleW;
+        Rect modeToggleButton = clipRect(innerX, quickY, modeToggleW, quickH, innerRight, innerBottom);
+        Rect summonButton = clipRect(
+                innerX + modeToggleW + quickGap, quickY, summonW, quickH, innerRight, innerBottom);
 
         // Status banner and remaining scrollable history viewport.
         int bannerY = quickY - gapAfterBanner - bannerH;
@@ -425,8 +421,7 @@ public record DialogueSplitLayout(
                 onboardingButton,
                 history,
                 banner,
-                followButton,
-                stayButton,
+                modeToggleButton,
                 summonButton,
                 inputBox,
                 cancelButton,

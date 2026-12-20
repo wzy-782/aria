@@ -870,9 +870,11 @@ class W3UxDialogueBehaviorAndIsolationTest {
             FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
             CloudConfigPort cloudPort = strictCloudPort(
                     NativeRuntimeMode.JAVA_LIVE, CloudProviderConfig.defaults(), false, ConnectionState.DEGRADED);
+            AtomicReference<CompanionHudSnapshot> snap = new AtomicReference<>(
+                    new CompanionHudSnapshot(true, COMPANION_UUID, "aria", "Aria", 32.0F, 40.0F, "stay", "calm", false));
             AriaDialogueScreen screen = new AriaDialogueScreen(
                     state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
-                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+                    snap::get, s -> {}, null);
             initScreen(screen, font, 640, 360);
 
             String draft = "降级时保留的草稿";
@@ -882,8 +884,10 @@ class W3UxDialogueBehaviorAndIsolationTest {
             state.onPendingChanged(false, null);
             state.onError(reqId, "missing_api_key", "未配置密钥");
 
-            findButtonByKey(screen, "screen.aria.dialogue.follow_short").onPress();
-            findButtonByKey(screen, "screen.aria.dialogue.stay_short").onPress();
+            findButtonByKey(screen, "screen.aria.dialogue.mode_toggle_staying").onPress();
+            snap.set(presentSnapshot("aria", "Aria"));
+            screen.tick();
+            findButtonByKey(screen, "screen.aria.dialogue.mode_toggle_following").onPress();
             findButtonByKey(screen, "screen.aria.dialogue.summon").onPress();
             assertTrue(state.toggleSilentMode(port));
             assertEquals(ConnectionState.DEGRADED, state.getConnectionState());
@@ -1210,8 +1214,7 @@ class W3UxDialogueBehaviorAndIsolationTest {
         EditBox input = findSingleEditBox(screen);
         Button sendBtn = findButtonByKey(screen, "screen.aria.dialogue.send");
         Button cancelBtn = findButtonByKey(screen, "screen.aria.dialogue.cancel");
-        Button followBtn = findButtonByKey(screen, "screen.aria.dialogue.follow_short");
-        Button stayBtn = findButtonByKey(screen, "screen.aria.dialogue.stay_short");
+        Button modeToggleBtn = findButtonByKey(screen, "screen.aria.dialogue.mode_toggle_following");
         Button summonBtn = findButtonByKey(screen, "screen.aria.dialogue.summon");
         Button settingsBtn = findButtonByKey(screen, "screen.aria.dialogue.settings");
         Button closeBtn = findCloseButton(screen);
@@ -1219,7 +1222,7 @@ class W3UxDialogueBehaviorAndIsolationTest {
         // Initial control states (empty draft, port bound, not pending).
         assertFalse(sendBtn.active);
         assertFalse(cancelBtn.active);
-        assertTrue(followBtn.active && stayBtn.active && summonBtn.active);
+        assertTrue(modeToggleBtn.active && summonBtn.active);
         assertTrue(settingsBtn.active && closeBtn.active);
 
         // Whitespace-only draft keeps send disabled.
@@ -1267,7 +1270,7 @@ class W3UxDialogueBehaviorAndIsolationTest {
         // Pending control states and ALREADY_PENDING double-submit guard.
         assertFalse(sendBtn.active);
         assertTrue(cancelBtn.active);
-        assertTrue(followBtn.active && stayBtn.active && summonBtn.active);
+        assertTrue(modeToggleBtn.active && summonBtn.active);
         input.setValue("第二条问题");
         assertFalse(sendBtn.active);
         assertEquals(DialogueViewState.SubmitOutcome.ALREADY_PENDING, state.submitDraft(port, false));
@@ -1356,7 +1359,9 @@ class W3UxDialogueBehaviorAndIsolationTest {
         assertEquals("当前未连接推理服务：跟随/停留等本地控制仍可正常使用。", state.getStatusNotice());
 
         findButtonByKey(reopened, "screen.aria.dialogue.follow_short").onPress();
-        findButtonByKey(reopened, "screen.aria.dialogue.stay_short").onPress();
+        snap.set(presentSnapshot("ember", "Ember"));
+        reopened.tick();
+        findButtonByKey(reopened, "screen.aria.dialogue.mode_toggle_following").onPress();
         AriaSettingsScreen offlineSettings = new AriaSettingsScreen(reopened, null, port);
         initScreen(offlineSettings, font, 640, 360);
         findButtonByKey(offlineSettings, "screen.aria.settings.silent_mode_off").onPress();
@@ -1382,7 +1387,6 @@ class W3UxDialogueBehaviorAndIsolationTest {
         assertFalse(findButtonByKey(nullPortScreen, "screen.aria.dialogue.send").active);
         assertFalse(findButtonByKey(nullPortScreen, "screen.aria.dialogue.cancel").active);
         assertFalse(findButtonByKey(nullPortScreen, "screen.aria.dialogue.follow_short").active);
-        assertFalse(findButtonByKey(nullPortScreen, "screen.aria.dialogue.stay_short").active);
         assertFalse(findButtonByKey(nullPortScreen, "screen.aria.dialogue.summon").active);
         assertTrue(findButtonByKey(nullPortScreen, "screen.aria.dialogue.settings").active);
         assertTrue(findCloseButton(nullPortScreen).active);
@@ -1465,7 +1469,7 @@ class W3UxDialogueBehaviorAndIsolationTest {
         Map<String, String> zh = loadLangFileStrict("zh_cn.json");
         Map<String, String> en = loadLangFileStrict("en_us.json");
 
-        assertTrue(zh.size() >= 106, "zh_cn.json must contain at least 106 keys, got " + zh.size());
+        assertTrue(zh.size() >= 111, "zh_cn.json must contain at least 111 keys, got " + zh.size());
         assertEquals(zh.keySet(), en.keySet(), "zh_cn.json and en_us.json key sets must be identical");
         assertTrue(zh.keySet().containsAll(NEW_LANG_KEYS), "Missing expected W3 lang keys");
         assertTrue(zh.keySet().containsAll(W3B_LANG_KEYS), "Missing expected W3B lang keys in zh_cn.json");

@@ -28,6 +28,7 @@ import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.PerceivedObjectKind;
 import com.aria.companion.protocol.PinnedCrosshairTarget;
+import com.aria.companion.protocol.SessionContext;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -45,6 +46,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -91,15 +93,20 @@ class W3cUxSettingsAndPinningTest {
     private static final int[] RAW_TOKEN_STEPS = {512, 1024, 2048, 4096, 8192};
     private static final int[] RAW_TIMEOUT_STEPS = {15_000, 30_000, 45_000, 60_000, 90_000};
 
-    private static final Map<String, Integer> W3C_NEW_LANG_KEYS = Map.of(
-            "screen.aria.settings.silent_mode_on", 0,
-            "screen.aria.settings.silent_mode_off", 0,
-            "screen.aria.settings.silent_mode_unavailable", 0,
-            "screen.aria.settings.silent_mode_tooltip", 0,
-            "screen.aria.settings.max_output_tokens", 1,
-            "screen.aria.settings.max_output_tokens_tooltip", 0,
-            "screen.aria.settings.timeout", 1,
-            "screen.aria.settings.timeout_tooltip", 0);
+    private static final Map<String, Integer> W3C_NEW_LANG_KEYS = Map.ofEntries(
+            Map.entry("screen.aria.settings.silent_mode_on", 0),
+            Map.entry("screen.aria.settings.silent_mode_off", 0),
+            Map.entry("screen.aria.settings.silent_mode_unavailable", 0),
+            Map.entry("screen.aria.settings.silent_mode_tooltip", 0),
+            Map.entry("screen.aria.settings.max_output_tokens", 1),
+            Map.entry("screen.aria.settings.max_output_tokens_tooltip", 0),
+            Map.entry("screen.aria.settings.timeout", 1),
+            Map.entry("screen.aria.settings.timeout_tooltip", 0),
+            Map.entry("screen.aria.dialogue.mode_toggle_following", 0),
+            Map.entry("screen.aria.dialogue.mode_toggle_staying", 0),
+            Map.entry("screen.aria.dialogue.mode_toggle_idle", 0),
+            Map.entry("screen.aria.dialogue.mode_toggle_to_stay_tooltip", 0),
+            Map.entry("screen.aria.dialogue.mode_toggle_to_follow_tooltip", 0));
 
     private static final int[][] SETTINGS_SIZES = {
         {320, 240}, {427, 240}, {480, 270}, {640, 240}, {640, 360},
@@ -142,13 +149,19 @@ class W3cUxSettingsAndPinningTest {
                 .collect(java.util.stream.Collectors.toSet());
         assertFalse(fieldNames.contains("muteButton"), "AriaDialogueScreen must not declare muteButton");
         assertFalse(fieldNames.contains("detailButton"), "AriaDialogueScreen must not declare detailButton");
+        assertFalse(fieldNames.contains("followButton"), "AriaDialogueScreen must not declare followButton");
+        assertFalse(fieldNames.contains("stayButton"), "AriaDialogueScreen must not declare stayButton");
+        assertTrue(fieldNames.contains("modeToggleButton"), "AriaDialogueScreen must declare modeToggleButton");
 
         Set<String> recordComponents = Arrays.stream(DialogueSplitLayout.class.getRecordComponents())
                 .map(RecordComponent::getName)
                 .collect(java.util.stream.Collectors.toSet());
         assertFalse(recordComponents.contains("muteButton"), "DialogueSplitLayout must not have muteButton");
         assertFalse(recordComponents.contains("detailButton"), "DialogueSplitLayout must not have detailButton");
-        assertEquals(26, recordComponents.size());
+        assertFalse(recordComponents.contains("followButton"), "DialogueSplitLayout must not have followButton");
+        assertFalse(recordComponents.contains("stayButton"), "DialogueSplitLayout must not have stayButton");
+        assertTrue(recordComponents.contains("modeToggleButton"), "DialogueSplitLayout must have modeToggleButton");
+        assertEquals(25, recordComponents.size());
 
         Font font = createHeadlessFont();
         Map<String, String> zh = loadLangFileStrict("zh_cn.json");
@@ -220,6 +233,162 @@ class W3cUxSettingsAndPinningTest {
         state.setDraftInput("直接详答");
         assertEquals(SubmitOutcome.SENT, state.submitDraft(port, true));
         assertTrue(port.sentMessages.get(2).detailRequested());
+    }
+
+    @Test
+    void dialogueModeToggleFollowsSnapshotOrVerifiedFallbackWithoutOptimisticFlip() throws Exception {
+        Font font = createHeadlessFont();
+        Map<String, String> zh = loadLangFileStrict("zh_cn.json");
+        Map<String, String> en = loadLangFileStrict("en_us.json");
+
+        // Primary source: synced present companionSnapshot.modeId() in ZH and EN, never flipping optimistically.
+        for (var spec : List.of(
+                Map.entry(zh, new String[] {
+                    "跟随中", "停留中", "待命中", "跟随", "点击切换为原地停留", "点击切换为跟随"}),
+                Map.entry(en, new String[] {
+                    "Following", "Staying", "Idle", "Follow", "Click to stay here", "Click to follow"}))) {
+            Language.inject(mapLanguage(spec.getKey()));
+            String[] labels = spec.getValue();
+            DialogueViewState state = new DialogueViewState();
+            state.onSessionChanged(DEFAULT_SESSION);
+            FakeActionPort port = new FakeActionPort(ConnectionState.CONNECTED_LIVE, DEFAULT_SESSION);
+            AtomicReference<CompanionHudSnapshot> snap = new AtomicReference<>(modeSnapshot("aria", "Aria", "follow"));
+
+            AriaDialogueScreen screen = new AriaDialogueScreen(
+                    state, port, DialogueOpenOrigin.KEYBOARD, () -> null, snap::get, s -> {}, null);
+            initScreen(screen, font, 640, 360);
+            Button toggle = findModeToggleButton(screen);
+            assertTrue(toggle.active);
+
+            // "follow" -> STAY, no optimistic flip on success, return-false, or companion_absent error.
+            assertEquals(labels[0], toggle.getMessage().getString());
+            assertEquals(labels[4], extractTooltipText(toggle.getTooltip()));
+            toggle.onPress();
+            assertEquals(List.of(AllowedActionType.STAY), port.localControls);
+            assertEquals(labels[0], toggle.getMessage().getString());
+            assertEquals(labels[4], extractTooltipText(toggle.getTooltip()));
+
+            port.localControlResult = false;
+            toggle.onPress();
+            state.onError("local-err", "companion_absent", "同伴不在附近");
+            assertEquals(List.of(AllowedActionType.STAY, AllowedActionType.STAY), port.localControls);
+            assertEquals(labels[0], toggle.getMessage().getString());
+            port.localControlResult = true;
+
+            // Present snapshot with non-blank modeId overrides verified fallback.
+            state.onReplyReceived(actionReply("r-override", "ok", "Aria", "好，我等着。", "java_live", true, "STAY"));
+            assertEquals(labels[0], toggle.getMessage().getString());
+
+            // "stay" -> FOLLOW (e.g. synced after /aria stay).
+            snap.set(modeSnapshot("aria", "Aria", "stay"));
+            screen.tick();
+            assertEquals(labels[1], toggle.getMessage().getString());
+            assertEquals(labels[5], extractTooltipText(toggle.getTooltip()));
+            toggle.onPress();
+            assertEquals(AllowedActionType.FOLLOW, port.localControls.get(port.localControls.size() - 1));
+            assertEquals(labels[1], toggle.getMessage().getString());
+
+            // "idle" -> FOLLOW.
+            snap.set(modeSnapshot("aria", "Aria", "idle"));
+            screen.tick();
+            assertEquals(labels[2], toggle.getMessage().getString());
+            assertEquals(labels[5], extractTooltipText(toggle.getTooltip()));
+            toggle.onPress();
+            assertEquals(AllowedActionType.FOLLOW, port.localControls.get(port.localControls.size() - 1));
+            assertEquals(labels[2], toggle.getMessage().getString());
+
+            // Present snapshot with blank modeId falls back to last verified action (STAY);
+            // unknown non-blank modeId renders unknown without leaking stale fallback.
+            snap.set(modeSnapshot("aria", "Aria", "   "));
+            screen.tick();
+            assertEquals(labels[1], toggle.getMessage().getString());
+            snap.set(modeSnapshot("aria", "Aria", "patrol"));
+            screen.tick();
+            assertEquals(labels[3], toggle.getMessage().getString());
+            assertEquals(labels[5], extractTooltipText(toggle.getTooltip()));
+            toggle.onPress();
+            assertEquals(AllowedActionType.FOLLOW, port.localControls.get(port.localControls.size() - 1));
+        }
+
+        // Fallback (no snapshot supplier): only verified FOLLOW/STAY flips; resets on companion/session switch.
+        Language.inject(mapLanguage(zh));
+        DialogueViewState state = new DialogueViewState();
+        state.onSessionChanged(DEFAULT_SESSION);
+        state.setActiveCompanionId("aria");
+        FakeActionPort port = new FakeActionPort(ConnectionState.CONNECTED_LIVE, DEFAULT_SESSION);
+        AriaDialogueScreen screen = new AriaDialogueScreen(
+                state, port, DialogueOpenOrigin.KEYBOARD, () -> null, null, s -> {}, null);
+        initScreen(screen, font, 640, 360);
+        Button toggle = findModeToggleButton(screen);
+
+        assertEquals("跟随", toggle.getMessage().getString());
+        assertEquals("点击切换为跟随", extractTooltipText(toggle.getTooltip()));
+        toggle.onPress();
+        assertEquals(List.of(AllowedActionType.FOLLOW), port.localControls);
+        assertEquals("跟随", toggle.getMessage().getString(), "Click alone must not flip fallback label");
+
+        // Unverified and non-ok replies must not update fallback.
+        state.onReplyReceived(actionReply("f-unver", "ok", "Aria", "好的", "java_live", false, "FOLLOW"));
+        state.onReplyReceived(actionReply("f-err", "error", "Aria", "失败", "java_live", true, "FOLLOW"));
+        state.onReplyReceived(actionReply("f-can", "cancelled", "Aria", "", "java_live", true, "FOLLOW"));
+        state.onReplyReceived(actionReply("f-sil", "silent", "Aria", "", "java_live", true, "FOLLOW"));
+        assertTrue(state.getLastVerifiedModeAction().isEmpty());
+        assertEquals("跟随", toggle.getMessage().getString());
+
+        // Verified FOLLOW flips immediately; LOOK_AT_PLAYER preserves it; verified STAY flips to 停留中.
+        state.onReplyReceived(actionReply("f-ok-1", "ok", "Aria", "我跟着你。", "local_command", true, "FOLLOW"));
+        assertEquals("跟随中", toggle.getMessage().getString());
+        assertEquals("点击切换为原地停留", extractTooltipText(toggle.getTooltip()));
+        state.onReplyReceived(actionReply("f-look", "ok", "Aria", "嗯？", "java_live", true, "LOOK_AT_PLAYER"));
+        assertEquals("跟随中", toggle.getMessage().getString());
+        toggle.onPress();
+        assertEquals(List.of(AllowedActionType.FOLLOW, AllowedActionType.STAY), port.localControls);
+        assertEquals("跟随中", toggle.getMessage().getString());
+
+        state.onReplyReceived(actionReply("f-ok-2", "ok", "Aria", "我先在这等。", "java_live", true, "STAY"));
+        assertEquals("停留中", toggle.getMessage().getString());
+        assertEquals("点击切换为跟随", extractTooltipText(toggle.getTooltip()));
+        toggle.onPress();
+        assertEquals(List.of(AllowedActionType.FOLLOW, AllowedActionType.STAY, AllowedActionType.FOLLOW),
+                port.localControls);
+
+        // Companion switch clears fallback and switching back does not restore a stale mode.
+        assertTrue(state.setActiveCompanionId("ember"));
+        assertTrue(state.getLastVerifiedModeAction().isEmpty());
+        assertEquals("跟随", toggle.getMessage().getString());
+        assertTrue(state.setActiveCompanionId("aria"));
+        assertTrue(state.getLastVerifiedModeAction().isEmpty());
+        assertEquals("跟随", toggle.getMessage().getString());
+
+        // Session change (new session and null/logout) clears fallback.
+        state.onReplyReceived(actionReply("f-ok-3", "ok", "Aria", "跟上。", "local_command", true, "FOLLOW"));
+        assertEquals("跟随中", toggle.getMessage().getString());
+        SessionContext nextSession = new SessionContext("sess-w3c-2", "save-w3-1", OWNER_UUID.toString());
+        state.onSessionChanged(nextSession);
+        assertTrue(state.getLastVerifiedModeAction().isEmpty());
+        assertEquals("跟随", toggle.getMessage().getString());
+
+        var nextReply = actionReply("f-ok-4", "ok", "Aria", "留守。", "local_command", true, "STAY");
+        nextReply.sessionId = nextSession.sessionId();
+        state.onReplyReceived(nextReply);
+        assertEquals("停留中", toggle.getMessage().getString());
+        state.onSessionChanged(null);
+        assertTrue(state.getLastVerifiedModeAction().isEmpty());
+        assertEquals("跟随", toggle.getMessage().getString());
+
+        // actionPort == null disables modeToggleButton while keeping the synced label.
+        AriaDialogueScreen nullPortScreen = new AriaDialogueScreen(
+                new DialogueViewState(), null, DialogueOpenOrigin.KEYBOARD, () -> null,
+                () -> modeSnapshot("aria", "Aria", "follow"), s -> {}, null);
+        initScreen(nullPortScreen, font, 640, 360);
+        Button disabledToggle = findModeToggleButton(nullPortScreen);
+        assertFalse(disabledToggle.active);
+        assertEquals("跟随中", disabledToggle.getMessage().getString());
+    }
+
+    private static CompanionHudSnapshot modeSnapshot(String characterId, String displayName, String modeId) {
+        return new CompanionHudSnapshot(
+                true, COMPANION_UUID, characterId, displayName, 32.0F, 40.0F, modeId, "calm", false);
     }
 
     // --- 2. AriaSettingsScreen silentModeButton ---
@@ -769,8 +938,8 @@ class W3cUxSettingsAndPinningTest {
                             assertSupportedLayoutInvariants(layout, w, h, showOnboarding, showPin, ctx);
                             assertScreenWidgetsMatchLayout(screen, ctx);
                             assertUnframedScreenProtectsCenter(screen, camera, w, h, ctx);
-                            assertEquals(layout.followButton().y(), layout.stayButton().y(), ctx + " single quick row");
-                            assertEquals(layout.followButton().y(), layout.summonButton().y(), ctx + " single quick row");
+                            assertEquals(layout.modeToggleButton().y(), layout.summonButton().y(),
+                                    ctx + " single quick row");
                             assertEquals(layout.cancelButton().y(), layout.sendButton().y(), ctx + " action row");
 
                             List<String> fitIssues = new ArrayList<>();
@@ -780,6 +949,11 @@ class W3cUxSettingsAndPinningTest {
                                 }
                             }
                             assertTrue(fitIssues.isEmpty(), ctx + ": " + String.join("; ", fitIssues));
+                            assertLabelsFit(findModeToggleButton(screen), font, ctx + " modeToggle", List.of(
+                                    lang.get("screen.aria.dialogue.mode_toggle_following"),
+                                    lang.get("screen.aria.dialogue.mode_toggle_staying"),
+                                    lang.get("screen.aria.dialogue.mode_toggle_idle"),
+                                    lang.get("screen.aria.dialogue.follow_short")));
                         });
                     }
                 }
@@ -795,8 +969,8 @@ class W3cUxSettingsAndPinningTest {
         Map<String, String> zh = loadLangFileStrict("zh_cn.json");
         Map<String, String> en = loadLangFileStrict("en_us.json");
 
-        assertEquals(106, zh.size(), "Expected exactly 106 keys in zh_cn.json");
-        assertEquals(106, en.size(), "Expected exactly 106 keys in en_us.json");
+        assertEquals(111, zh.size(), "Expected exactly 111 keys in zh_cn.json");
+        assertEquals(111, en.size(), "Expected exactly 111 keys in en_us.json");
         assertEquals(zh.keySet(), en.keySet(), "zh_cn.json and en_us.json must have 1:1 key parity");
         for (String key : zh.keySet()) {
             assertFalse(zh.get(key).isBlank(), "Blank zh_cn value: " + key);
