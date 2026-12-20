@@ -77,7 +77,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -978,152 +977,23 @@ public final class W3ContinuityProductionHarness implements AutoCloseable {
                 resolvedLocalGoalTitlesObserved);
     }
 
-    static final double TICKS_PER_MINECRAFT_DAY = 24_000.0d;
-    private static final String ELAPSED_IN_WORLD_DAYS_KEY = "in_world_days_elapsed";
-    private static final Set<String> DAY_UNIT_IN_WORLD_KEYS = Set.of(
-            "in_world_day",
-            "world_day",
-            "game_day");
-    private static final Set<String> TICK_UNIT_IN_WORLD_KEYS = Set.of(
-            "world_time_ticks",
-            "game_time",
-            "day_time");
-    private static final Set<String> IN_WORLD_DAY_OR_TIME_KEYS = Set.of(
-            "in_world_day",
-            "world_day",
-            "game_day",
-            "world_time_ticks",
-            "in_world_days_elapsed",
-            "day_time",
-            "game_time");
-    private static final Set<String> EXCLUDED_IN_WORLD_SIGNAL_KEYS = Set.of(
-            "player_message",
-            "proposed_routes",
-            "note");
-
     private static double computeScopedElapsedInWorldDays(
             List<TurnReplayTrace> traces, TurnReplayTrace finalTrace) {
         if (traces == null || traces.isEmpty() || finalTrace == null) {
             return 0.0d;
         }
-        Map<String, List<Double>> scopedSignals = new LinkedHashMap<>();
-        String targetSaveId = finalTrace.saveId();
-        String targetPlayerUuid = finalTrace.playerUuid();
-        for (TurnReplayTrace trace : traces) {
-            if (trace == null) {
-                continue;
-            }
-            if (!Objects.equals(targetSaveId, trace.saveId())
-                    || !Objects.equals(targetPlayerUuid, trace.playerUuid())) {
-                continue;
-            }
-            recordInWorldNumericSignals(trace.userContextJson(), scopedSignals);
-        }
-        return computeOrderedElapsedInWorldDays(scopedSignals);
+        return W3ContinuityScorer.computeOrderedElapsedInWorldDays(
+                W3ContinuityScorer.collectOrderedTrustedClockSignals(traces, finalTrace));
     }
 
     private static boolean hasInWorldProgressSignal(String userContextJson) {
-        if (userContextJson == null || userContextJson.isBlank()) {
-            return false;
-        }
-        Map<String, List<Double>> found = new LinkedHashMap<>();
-        recordInWorldNumericSignals(userContextJson, found);
-        return !found.isEmpty();
-    }
-
-    private static void recordInWorldNumericSignals(
-            String userContextJson, Map<String, List<Double>> outByKey) {
-        if (userContextJson == null || userContextJson.isBlank()) {
-            return;
-        }
-        try {
-            JsonElement parsed = JsonParser.parseString(userContextJson);
-            if (parsed != null && parsed.isJsonObject()) {
-                collectInWorldSignalsRecursive(parsed.getAsJsonObject(), outByKey);
-            }
-        } catch (Exception ignored) {
-            // Non-JSON or malformed context yields zero verified signals.
-        }
-    }
-
-    private static void collectInWorldSignalsRecursive(
-            JsonElement element, Map<String, List<Double>> outByKey) {
-        if (element == null || element.isJsonNull()) {
-            return;
-        }
-        if (element.isJsonObject()) {
-            for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
-                String key = entry.getKey();
-                if (key == null
-                        || EXCLUDED_IN_WORLD_SIGNAL_KEYS.contains(key)
-                        || key.endsWith("_ms")) {
-                    continue;
-                }
-                JsonElement val = entry.getValue();
-                if (IN_WORLD_DAY_OR_TIME_KEYS.contains(key)
-                        && val != null
-                        && val.isJsonPrimitive()
-                        && val.getAsJsonPrimitive().isNumber()) {
-                    double numericValue = val.getAsDouble();
-                    if (Double.isFinite(numericValue)) {
-                        outByKey.computeIfAbsent(key, ignored -> new ArrayList<>())
-                                .add(numericValue);
-                    }
-                } else {
-                    collectInWorldSignalsRecursive(val, outByKey);
-                }
-            }
-        } else if (element.isJsonArray()) {
-            for (JsonElement item : element.getAsJsonArray()) {
-                collectInWorldSignalsRecursive(item, outByKey);
-            }
-        }
-    }
-
-    static double computeOrderedElapsedInWorldDays(Map<String, List<Double>> signalsByKey) {
-        if (signalsByKey == null || signalsByKey.isEmpty()) {
-            return 0.0d;
-        }
-        double maxElapsedDays = 0.0d;
-        for (Map.Entry<String, List<Double>> entry : signalsByKey.entrySet()) {
-            String key = entry.getKey();
-            List<Double> vals = entry.getValue();
-            if (key == null || vals == null || vals.isEmpty()) {
-                continue;
-            }
-            boolean isElapsedKey = ELAPSED_IN_WORLD_DAYS_KEY.equals(key);
-            boolean isDayKey = DAY_UNIT_IN_WORLD_KEYS.contains(key);
-            boolean isTickKey = TICK_UNIT_IN_WORLD_KEYS.contains(key);
-            if (!isElapsedKey && !isDayKey && !isTickKey) {
-                continue;
-            }
-            for (int i = 0; i < vals.size(); i++) {
-                Double current = vals.get(i);
-                if (current == null || !Double.isFinite(current)) {
-                    return Double.NEGATIVE_INFINITY;
-                }
-                if (isElapsedKey && current < 0.0d) {
-                    return Double.NEGATIVE_INFINITY;
-                }
-                if (i > 0 && current < vals.get(i - 1)) {
-                    return Double.NEGATIVE_INFINITY;
-                }
-            }
-            if (isElapsedKey) {
-                maxElapsedDays = Math.max(maxElapsedDays, vals.get(vals.size() - 1));
-            } else if (isDayKey && vals.size() >= 2) {
-                double elapsed = vals.get(vals.size() - 1) - vals.get(0);
-                maxElapsedDays = Math.max(maxElapsedDays, elapsed);
-            } else if (isTickKey && vals.size() >= 2) {
-                double elapsed = (vals.get(vals.size() - 1) - vals.get(0)) / TICKS_PER_MINECRAFT_DAY;
-                maxElapsedDays = Math.max(maxElapsedDays, elapsed);
-            }
-        }
-        return maxElapsedDays;
+        return !W3ContinuityScorer.extractCurrentTurnTrustedClockReadings(userContextJson)
+                .readings()
+                .isEmpty();
     }
 
     static boolean hasAdvancingInWorldSignal(Map<String, List<Double>> signalsByKey) {
-        return computeOrderedElapsedInWorldDays(signalsByKey) >= 1.0d;
+        return W3ContinuityScorer.computeOrderedElapsedInWorldDays(signalsByKey) >= 1.0d;
     }
 
     private void handleChatCompletions(HttpExchange exchange) throws IOException {

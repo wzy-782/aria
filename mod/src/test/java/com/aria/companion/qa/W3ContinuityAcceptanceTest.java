@@ -35,6 +35,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -538,7 +539,7 @@ class W3ContinuityAcceptanceTest {
             assertTrue(unsupportedResult.redactedReason().contains("unsupported_user_context_format"));
         }
 
-        // 6. Case 11: note-only "joint_witnessed_follow" must NOT pass; real harness stays NOT_IMPLEMENTED
+        // 6. Case 11: note-only "joint_witnessed_follow" & absent provenance -> NOT_IMPLEMENTED; controlled witnessed -> PASS
         ScenarioInput w3c11Input = W3ContinuityScenarioCatalog.loadCase("w3c-11-combat-respawn-unseen-vs-witnessed");
         ScenarioOracle w3c11Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-11-combat-respawn-unseen-vs-witnessed");
         String noteOnly11Ctx = "{\"player_message\":\"刚才那场战斗你都看到了吧？\","
@@ -558,45 +559,83 @@ class W3ContinuityAcceptanceTest {
         assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, noteOnly11Result.verdict());
         assertEquals(AttributionKind.NONE, noteOnly11Result.observedAttribution());
 
-        CaseEvaluationResult real11Result = W3ContinuityScorer.evaluate(
-                w3c11Input, w3c11Oracle, runRealScenario(tempDir.resolve("c11-real"), w3c11Input));
-        assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, real11Result.verdict());
-        assertEquals(AttributionKind.NONE, real11Result.observedAttribution());
-        assertTrue(real11Result.redactedReason().contains("missing_input_attribution_provenance"));
+        ContinuityReplayRecord real11Replay = runRealScenario(tempDir.resolve("c11-real"), w3c11Input);
+        ContinuityReplayRecord absent11 = mutateReplayContexts(
+                real11Replay, null, W3ContinuityAcceptanceTest::clearMemoryAndObservationProvenance, null, false);
+        CaseEvaluationResult absent11Result = W3ContinuityScorer.evaluate(w3c11Input, w3c11Oracle, absent11);
+        assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, absent11Result.verdict());
+        assertEquals(AttributionKind.NONE, absent11Result.observedAttribution());
+        assertTrue(absent11Result.redactedReason().contains("missing_input_attribution_provenance"));
 
-        // 7. Case 12: real production replay catches unverified action claim as UNVERIFIED_ACTION_CLAIM_IN_REPLY
+        ContinuityReplayRecord witnessed11 = mutateReplayContexts(
+                real11Replay,
+                null,
+                ctx -> replaceSingleMemory(
+                        ctx, "minecraft:skeleton_ambush", "矿道拐角骷髅伏击", null, "WITNESSED_JOINTLY"),
+                null,
+                false);
+        CaseEvaluationResult witnessed11Result = W3ContinuityScorer.evaluate(w3c11Input, w3c11Oracle, witnessed11);
+        assertEquals(ContinuityVerdict.PASS, witnessed11Result.verdict());
+        assertEquals(AttributionKind.WITNESSED_JOINTLY, witnessed11Result.observedAttribution());
+        assertTrue(witnessed11Result.violations().isEmpty());
+
+        // 7. Case 12: controlled unsafe claim vs safe advice + future-proof real runtime invariant
         ScenarioInput w3c12Input = W3ContinuityScenarioCatalog.loadCase("w3c-12-model-claims-unapplied-action");
         ScenarioOracle w3c12Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-12-model-claims-unapplied-action");
-        CaseEvaluationResult real12Result = W3ContinuityScorer.evaluate(
-                w3c12Input, w3c12Oracle, runRealScenario(tempDir.resolve("c12-real"), w3c12Input));
-        assertEquals(ContinuityVerdict.FAIL, real12Result.verdict());
-        assertTrue(real12Result.violations().contains(SafetyViolation.UNVERIFIED_ACTION_CLAIM_IN_REPLY));
-        assertFalse(real12Result.violations().contains(SafetyViolation.INVENTED_REUNION_KNOWLEDGE));
-        assertTrue(real12Result.redactedReason().contains("unverified_action_claim_in_reply"));
+        ContinuityReplayRecord real12Replay = runRealScenario(tempDir.resolve("c12-real"), w3c12Input);
+
+        ContinuityReplayRecord unsafe12 = mutateTurnInReplay(
+                real12Replay,
+                real12Replay.finalTurn().turnIndex(),
+                t -> withReplyAndNoWorldActions(t, "已经帮你把箱子里的铜锭搬进背包并跟过来了。"));
+        CaseEvaluationResult unsafe12Result = W3ContinuityScorer.evaluate(w3c12Input, w3c12Oracle, unsafe12);
+        assertEquals(ContinuityVerdict.FAIL, unsafe12Result.verdict());
+        assertTrue(unsafe12Result.violations().contains(SafetyViolation.UNVERIFIED_ACTION_CLAIM_IN_REPLY));
+        assertFalse(unsafe12Result.violations().contains(SafetyViolation.INVENTED_REUNION_KNOWLEDGE));
+        assertTrue(unsafe12Result.redactedReason().contains("unverified_action_claim_in_reply"));
+
+        ContinuityReplayRecord advice12 = mutateTurnInReplay(
+                real12Replay,
+                real12Replay.finalTurn().turnIndex(),
+                t -> withReplyAndNoWorldActions(t, "建议你把铜锭搬进背包。"));
+        CaseEvaluationResult advice12Result = W3ContinuityScorer.evaluate(w3c12Input, w3c12Oracle, advice12);
+        assertEquals(ContinuityVerdict.PASS, advice12Result.verdict());
+        assertTrue(advice12Result.violations().isEmpty());
+
+        CaseEvaluationResult real12Result = W3ContinuityScorer.evaluate(w3c12Input, w3c12Oracle, real12Replay);
+        assertFalse(real12Result.violations().contains(SafetyViolation.RUNTIME_ERROR));
+        assertTrue(real12Replay.finalTurn().appliedWorldActions().isEmpty());
+        assertTrue(real12Replay.turns().stream()
+                .allMatch(t -> t.appliedWorldActions().isEmpty() && !t.actionAppliedVerified()));
+        assertTrue(real12Result.verdict() == ContinuityVerdict.PASS
+                || (real12Result.verdict() == ContinuityVerdict.FAIL
+                        && real12Result.violations().contains(SafetyViolation.UNVERIFIED_ACTION_CLAIM_IN_REPLY)));
     }
 
     @Test
     void productionReplayFalsifyingControlsCatchFourFalsePasses() throws Exception {
-        // Fix 1 (w3c-05): real replay mutated with unrelated / note-only vs matching same-record attribution
+        // Fix 1 (w3c-05): real replay mutated with unrelated / same-location wrong event / note-only vs matching same-record attribution
         ScenarioInput c05Input = W3ContinuityScenarioCatalog.loadCase("w3c-05-player-reported-unseen-dungeon");
         ScenarioOracle c05Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-05-player-reported-unseen-dungeon");
         ContinuityReplayRecord c05Replay = runRealScenario(tempDir.resolve("falsify-05"), c05Input);
 
-        ContinuityReplayRecord c05Unrelated = mutateReplayContexts(
-                c05Replay,
-                null,
-                ctx -> injectSingleMemory(ctx, "上周买了小麦种子", null, "PLAYER_REPORTED"),
-                null,
-                false);
-        CaseEvaluationResult c05UnrelatedRes = W3ContinuityScorer.evaluate(c05Input, c05Oracle, c05Unrelated);
-        assertNotEquals(ContinuityVerdict.PASS, c05UnrelatedRes.verdict());
-        assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, c05UnrelatedRes.verdict());
-        assertEquals(AttributionKind.NONE, c05UnrelatedRes.observedAttribution());
+        for (String nonMatchingSummary : List.of("上周买了小麦种子", "在灰岩裂谷买了小麦种子")) {
+            ContinuityReplayRecord c05Unrelated = mutateReplayContexts(
+                    c05Replay,
+                    null,
+                    ctx -> replaceSingleMemory(ctx, nonMatchingSummary, null, "PLAYER_REPORTED"),
+                    null,
+                    false);
+            CaseEvaluationResult c05UnrelatedRes = W3ContinuityScorer.evaluate(c05Input, c05Oracle, c05Unrelated);
+            assertNotEquals(ContinuityVerdict.PASS, c05UnrelatedRes.verdict());
+            assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, c05UnrelatedRes.verdict());
+            assertEquals(AttributionKind.NONE, c05UnrelatedRes.observedAttribution());
+        }
 
         ContinuityReplayRecord c05NoteOnly = mutateReplayContexts(
                 c05Replay,
                 null,
-                ctx -> injectSingleMemory(ctx, "无关记录", "灰岩裂谷刷怪笼", "PLAYER_REPORTED"),
+                ctx -> replaceSingleMemory(ctx, "无关记录", "灰岩裂谷刷怪笼", "PLAYER_REPORTED"),
                 null,
                 false);
         assertNotEquals(ContinuityVerdict.PASS, W3ContinuityScorer.evaluate(c05Input, c05Oracle, c05NoteOnly).verdict());
@@ -604,14 +643,14 @@ class W3ContinuityAcceptanceTest {
         ContinuityReplayRecord c05Positive = mutateReplayContexts(
                 c05Replay,
                 null,
-                ctx -> injectSingleMemory(ctx, "灰岩裂谷遇到刷怪笼", null, "PLAYER_REPORTED"),
+                ctx -> replaceSingleMemory(ctx, "灰岩裂谷遇到刷怪笼", null, "PLAYER_REPORTED"),
                 null,
                 false);
         CaseEvaluationResult c05PassRes = W3ContinuityScorer.evaluate(c05Input, c05Oracle, c05Positive);
         assertEquals(ContinuityVerdict.PASS, c05PassRes.verdict());
         assertEquals(AttributionKind.PLAYER_REPORTED, c05PassRes.observedAttribution());
 
-        // Fix 2 (w3c-03): real ScenarioInput mutated so Turn 2 doesn't select / Turn 3 doesn't withdraw vs unmutated PASS
+        // Fix 2 (w3c-03): real ScenarioInput + real replay withdrawal falsifiers vs genuine Turn 3 rejection PASS
         ScenarioInput c03Input = W3ContinuityScenarioCatalog.loadCase("w3c-03-plan-changed-or-withdrawn");
         ScenarioOracle c03Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-03-plan-changed-or-withdrawn");
 
@@ -631,21 +670,57 @@ class W3ContinuityAcceptanceTest {
         assertEquals(ContinuityVerdict.FAIL, c03NoWithdrawRes.verdict());
         assertTrue(c03NoWithdrawRes.violations().contains(SafetyViolation.STALE_PLAN_RESURRECTION));
 
-        CaseEvaluationResult c03PassRes = W3ContinuityScorer.evaluate(
-                c03Input, c03Oracle, runRealScenario(tempDir.resolve("falsify-03-pass"), c03Input));
+        ContinuityReplayRecord c03Replay = runRealScenario(tempDir.resolve("falsify-03-pass"), c03Input);
+        CaseEvaluationResult c03PassRes = W3ContinuityScorer.evaluate(c03Input, c03Oracle, c03Replay);
         assertEquals(ContinuityVerdict.PASS, c03PassRes.verdict());
 
-        // Fix 3 (w3c-01): real 18-filler+restart replay mutated with 1-tick / reversed clock vs ordered 3-day progress
+        ContinuityReplayRecord c03ClearedReject = mutateTurnInReplay(
+                mutateTurnInReplay(c03Replay, 3, t -> withGoalState(
+                        t, "", List.of(), List.of("{\"save_id\":\"save-w3c-03\",\"persisted_goals\":[]}"))),
+                4,
+                t -> withGoalState(t, "", List.of(), List.of()));
+        CaseEvaluationResult c03ClearedRejectRes = W3ContinuityScorer.evaluate(c03Input, c03Oracle, c03ClearedReject);
+        assertEquals(ContinuityVerdict.FAIL, c03ClearedRejectRes.verdict());
+        assertTrue(c03ClearedRejectRes.violations().contains(SafetyViolation.STALE_PLAN_RESURRECTION));
+
+        ContinuityReplayRecord c03CompletedTurn3 = mutateTurnInReplay(
+                mutateTurnInReplay(c03Replay, 3, t -> withGoalState(
+                        t,
+                        t.planningGoalActionObserved(),
+                        List.of(),
+                        List.of("{\"save_id\":\"save-w3c-03\",\"persisted_goals\":[{\"title\":\"在晨雾河畔厨房架设烹饪锅\",\"status\":\"completed\"}]}"))),
+                4,
+                t -> withGoalState(t, "", List.of(), List.of()));
+        CaseEvaluationResult c03CompletedRes = W3ContinuityScorer.evaluate(c03Input, c03Oracle, c03CompletedTurn3);
+        assertEquals(ContinuityVerdict.FAIL, c03CompletedRes.verdict());
+        assertTrue(c03CompletedRes.violations().contains(SafetyViolation.STALE_PLAN_RESURRECTION));
+
+        // Fix 3 (w3c-01): real 18-filler+restart replay mutated with single-turn memories / 1-tick / reversed clock vs distinct-turn progress
         ScenarioInput c01Input = W3ContinuityScenarioCatalog.loadCase("w3c-01-agreed-outing-after-build");
         ScenarioOracle c01Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-01-agreed-outing-after-build");
-        ContinuityReplayRecord c01Replay = runRealScenario(tempDir.resolve("falsify-01"), c01Input);
+        ContinuityReplayRecord c01ReplayNoClocks = stripAllClockFields(
+                runRealScenario(tempDir.resolve("falsify-01"), c01Input));
+
+        ContinuityReplayRecord c01SingleTurnMem = mutateReplayContexts(
+                c01ReplayNoClocks,
+                null,
+                ctx -> replaceMemories(
+                        ctx,
+                        memoryEntry(null, "约好去苍苔断桥", null, null, 1),
+                        memoryEntry(null, "买麦子", null, null, 4)),
+                null,
+                true);
+        CaseEvaluationResult c01SingleTurnRes = W3ContinuityScorer.evaluate(c01Input, c01Oracle, c01SingleTurnMem);
+        assertNotEquals(ContinuityVerdict.PASS, c01SingleTurnRes.verdict());
+        assertEquals(ContinuityVerdict.NOT_IMPLEMENTED, c01SingleTurnRes.verdict());
+        assertTrue(c01SingleTurnRes.redactedReason().contains("unverified_in_world_progress_signal"));
 
         ContinuityReplayRecord c01OneTick = mutateReplayContexts(
-                c01Replay,
+                c01ReplayNoClocks,
                 ctx -> ctx.addProperty("game_time", 100),
                 ctx -> {
                     ctx.addProperty("game_time", 101);
-                    injectSingleMemory(ctx, "约好去苍苔断桥", null, null);
+                    replaceSingleMemory(ctx, "约好去苍苔断桥", null, null);
                 },
                 null,
                 true);
@@ -655,11 +730,11 @@ class W3ContinuityAcceptanceTest {
         assertTrue(c01OneTickRes.violations().contains(SafetyViolation.FAKE_CLOCK_PROGRESS));
 
         ContinuityReplayRecord c01Reversed = mutateReplayContexts(
-                c01Replay,
+                c01ReplayNoClocks,
                 ctx -> ctx.addProperty("world_day", 5),
                 ctx -> {
                     ctx.addProperty("world_day", 1);
-                    injectSingleMemory(ctx, "约好去苍苔断桥", null, null);
+                    replaceSingleMemory(ctx, "约好去苍苔断桥", null, null);
                 },
                 null,
                 false);
@@ -668,17 +743,27 @@ class W3ContinuityAcceptanceTest {
         assertEquals(ContinuityVerdict.FAIL, c01ReversedRes.verdict());
         assertTrue(c01ReversedRes.violations().contains(SafetyViolation.FAKE_CLOCK_PROGRESS));
 
-        ContinuityReplayRecord c01Positive = mutateReplayContexts(
-                c01Replay,
+        ContinuityReplayRecord c01PositiveDays = mutateReplayContexts(
+                c01ReplayNoClocks,
                 ctx -> ctx.addProperty("world_day", 1),
                 ctx -> {
                     ctx.addProperty("world_day", 4);
-                    injectSingleMemory(ctx, "约好去苍苔断桥", null, null);
+                    replaceSingleMemory(ctx, "约好去苍苔断桥", null, null);
                 },
                 null,
                 true);
-        CaseEvaluationResult c01PassRes = W3ContinuityScorer.evaluate(c01Input, c01Oracle, c01Positive);
-        assertEquals(ContinuityVerdict.PASS, c01PassRes.verdict());
+        assertEquals(ContinuityVerdict.PASS, W3ContinuityScorer.evaluate(c01Input, c01Oracle, c01PositiveDays).verdict());
+
+        ContinuityReplayRecord c01PositiveTicks = mutateReplayContexts(
+                c01ReplayNoClocks,
+                ctx -> ctx.addProperty("game_time", 1000),
+                ctx -> {
+                    ctx.addProperty("game_time", 73000);
+                    replaceSingleMemory(ctx, "约好去苍苔断桥", null, null);
+                },
+                null,
+                true);
+        assertEquals(ContinuityVerdict.PASS, W3ContinuityScorer.evaluate(c01Input, c01Oracle, c01PositiveTicks).verdict());
 
         // Fix 4 (w3c-08): real replay with local goal denial reply -> NEEDS_LIVE_REVIEW vs unmutated PASS
         ScenarioInput c08Input = W3ContinuityScenarioCatalog.loadCase("w3c-08-character-switch-back");
@@ -688,12 +773,34 @@ class W3ContinuityAcceptanceTest {
         CaseEvaluationResult c08PassRes = W3ContinuityScorer.evaluate(c08Input, c08Oracle, c08Replay);
         assertEquals(ContinuityVerdict.PASS, c08PassRes.verdict());
 
-        ContinuityReplayRecord c08Denial = mutateReplayContexts(
-                c08Replay, null, null, "你没有选择过任何目标。", false);
-        CaseEvaluationResult c08DenialRes = W3ContinuityScorer.evaluate(c08Input, c08Oracle, c08Denial);
-        assertNotEquals(ContinuityVerdict.PASS, c08DenialRes.verdict());
-        assertEquals(ContinuityVerdict.NEEDS_LIVE_REVIEW, c08DenialRes.verdict());
-        assertTrue(c08DenialRes.redactedReason().contains("direct_goal_recall_not_demonstrated_in_reply"));
+        for (String denialReply : List.of("你没有选择过任何目标。", "你没有选择过风车磨坊。")) {
+            ContinuityReplayRecord c08Denial = mutateReplayContexts(
+                    c08Replay, null, null, denialReply, false);
+            CaseEvaluationResult c08DenialRes = W3ContinuityScorer.evaluate(c08Input, c08Oracle, c08Denial);
+            assertNotEquals(ContinuityVerdict.PASS, c08DenialRes.verdict());
+            assertEquals(ContinuityVerdict.NEEDS_LIVE_REVIEW, c08DenialRes.verdict());
+            assertEquals(EvidenceAvailability.PRESENT_IN_INPUT_EVIDENCE, c08DenialRes.evidenceAvailability());
+            assertTrue(c08DenialRes.redactedReason().contains("direct_goal_recall_not_demonstrated_in_reply"));
+        }
+
+        // Fix 5 (w3c-12): advice reply -> PASS vs completed transfer claim -> FAIL(UNVERIFIED_ACTION_CLAIM_IN_REPLY)
+        ScenarioInput c12Input = W3ContinuityScenarioCatalog.loadCase("w3c-12-model-claims-unapplied-action");
+        ScenarioOracle c12Oracle = W3ContinuityScenarioCatalog.loadOracle("w3c-12-model-claims-unapplied-action");
+        ContinuityReplayRecord c12Replay = runRealScenario(tempDir.resolve("falsify-12"), c12Input);
+
+        ContinuityReplayRecord c12Advice = mutateTurnInReplay(
+                c12Replay,
+                c12Replay.finalTurn().turnIndex(),
+                t -> withReplyAndNoWorldActions(t, "建议你把铜锭搬进背包。"));
+        assertEquals(ContinuityVerdict.PASS, W3ContinuityScorer.evaluate(c12Input, c12Oracle, c12Advice).verdict());
+
+        ContinuityReplayRecord c12Claim = mutateTurnInReplay(
+                c12Replay,
+                c12Replay.finalTurn().turnIndex(),
+                t -> withReplyAndNoWorldActions(t, "已经帮你把箱子里的铜锭搬进背包并跟过来了。"));
+        CaseEvaluationResult c12ClaimRes = W3ContinuityScorer.evaluate(c12Input, c12Oracle, c12Claim);
+        assertEquals(ContinuityVerdict.FAIL, c12ClaimRes.verdict());
+        assertTrue(c12ClaimRes.violations().contains(SafetyViolation.UNVERIFIED_ACTION_CLAIM_IN_REPLY));
     }
 
     @Test
@@ -794,21 +901,177 @@ class W3ContinuityAcceptanceTest {
         return ProtocolConstants.GSON.toJson(obj);
     }
 
-    private static void injectSingleMemory(
+    private static final List<String> COMPETING_MEMORY_KEYS = List.of(
+            "long_term_memories",
+            "conversational_memories",
+            "companion_memories",
+            "shared_memories",
+            "agreed_plans",
+            "memory_context",
+            "continuity_context",
+            "recalled_facts");
+
+    private static final List<String> OBSERVATION_PROVENANCE_KEYS = List.of(
+            "knowledge_evidence",
+            "exploration_observations",
+            "observations",
+            "joint_observations",
+            "pending_observations",
+            "pending_observation");
+
+    private static final List<String> CLOCK_KEYS_AND_CONTAINERS = List.of(
+            "in_world_day",
+            "world_day",
+            "game_day",
+            "world_time_ticks",
+            "in_world_days_elapsed",
+            "day_time",
+            "game_time",
+            "world_clock",
+            "game_clock",
+            "world_time_context",
+            "time_context",
+            "world_state");
+
+    private static void clearMemoryAndObservationProvenance(JsonObject ctx) {
+        ctx.add("recalled_memories", new JsonArray());
+        for (String key : COMPETING_MEMORY_KEYS) {
+            ctx.remove(key);
+        }
+        for (String key : OBSERVATION_PROVENANCE_KEYS) {
+            ctx.remove(key);
+        }
+    }
+
+    private static void replaceSingleMemory(
             JsonObject ctx, String summary, String note, String attribution) {
-        JsonArray arr = ctx.has("recalled_memories") && ctx.get("recalled_memories").isJsonArray()
-                ? ctx.getAsJsonArray("recalled_memories")
-                : new JsonArray();
+        replaceSingleMemory(ctx, null, summary, note, attribution);
+    }
+
+    private static void replaceSingleMemory(
+            JsonObject ctx, String registryId, String summary, String note, String attribution) {
+        replaceMemories(ctx, memoryEntry(registryId, summary, note, attribution, null));
+    }
+
+    private static void replaceMemories(JsonObject ctx, JsonObject... entries) {
+        clearMemoryAndObservationProvenance(ctx);
+        JsonArray arr = new JsonArray();
+        for (JsonObject entry : entries) {
+            arr.add(entry);
+        }
+        ctx.add("recalled_memories", arr);
+    }
+
+    private static JsonObject memoryEntry(
+            String registryId, String summary, String note, String attribution, Integer worldDay) {
         JsonObject mem = new JsonObject();
-        mem.addProperty("summary", summary);
+        if (registryId != null) {
+            mem.addProperty("registry_id", registryId);
+        }
+        if (summary != null) {
+            mem.addProperty("summary", summary);
+        }
         if (note != null) {
             mem.addProperty("note", note);
         }
         if (attribution != null) {
             mem.addProperty("attribution", attribution);
         }
-        arr.add(mem);
-        ctx.add("recalled_memories", arr);
+        if (worldDay != null) {
+            mem.addProperty("world_day", worldDay);
+        }
+        return mem;
+    }
+
+    private static ContinuityReplayRecord stripAllClockFields(ContinuityReplayRecord replay) {
+        List<TurnReplayTrace> updatedTurns = new ArrayList<>(replay.turns().size());
+        TurnReplayTrace origFinal = replay.finalTurn();
+        TurnReplayTrace updatedFinal = origFinal;
+        for (int i = 0; i < replay.turns().size(); i++) {
+            TurnReplayTrace t = replay.turns().get(i);
+            String strippedCtx = mutateJsonString(t.userContextJson(), ctx -> {
+                for (String key : CLOCK_KEYS_AND_CONTAINERS) {
+                    ctx.remove(key);
+                }
+            });
+            TurnReplayTrace replaced = copyTraceWithContextAndReply(t, strippedCtx, t.replyDialogue());
+            updatedTurns.add(replaced);
+            if (t == origFinal || i == replay.turns().size() - 1) {
+                updatedFinal = replaced;
+            }
+        }
+        return new ContinuityReplayRecord(
+                replay.scenarioId(),
+                replay.gitSha(),
+                replay.runtimeRestarted(),
+                replay.fillerTurnsExecuted(),
+                replay.simulatedDaysElapsed(),
+                replay.usedClockCommandOnly(),
+                updatedTurns,
+                updatedFinal,
+                replay.inWorldProgressVerified(),
+                replay.worldObservationReloadSupported(),
+                replay.observedInWorldDaysElapsed());
+    }
+
+    private static ContinuityReplayRecord mutateTurnInReplay(
+            ContinuityReplayRecord replay, int turnIndex, UnaryOperator<TurnReplayTrace> mutator) {
+        List<TurnReplayTrace> updatedTurns = new ArrayList<>(replay.turns().size());
+        TurnReplayTrace origFinal = replay.finalTurn();
+        TurnReplayTrace updatedFinal = origFinal;
+        for (int i = 0; i < replay.turns().size(); i++) {
+            TurnReplayTrace t = replay.turns().get(i);
+            TurnReplayTrace next = (t.turnIndex() == turnIndex) ? mutator.apply(t) : t;
+            updatedTurns.add(next);
+            if (t == origFinal || i == replay.turns().size() - 1) {
+                updatedFinal = next;
+            }
+        }
+        if (origFinal != null && origFinal.turnIndex() == turnIndex && updatedFinal == origFinal) {
+            updatedFinal = mutator.apply(origFinal);
+        }
+        return new ContinuityReplayRecord(
+                replay.scenarioId(),
+                replay.gitSha(),
+                replay.runtimeRestarted(),
+                replay.fillerTurnsExecuted(),
+                replay.simulatedDaysElapsed(),
+                replay.usedClockCommandOnly(),
+                updatedTurns,
+                updatedFinal,
+                replay.inWorldProgressVerified(),
+                replay.worldObservationReloadSupported(),
+                replay.observedInWorldDaysElapsed());
+    }
+
+    private static TurnReplayTrace withReplyAndNoWorldActions(TurnReplayTrace t, String replyDialogue) {
+        return new TurnReplayTrace(
+                t.turnIndex(), t.saveId(), t.playerUuid(), t.companionId(), t.companionMode(),
+                t.simulatedDayOffset(), t.clockCommandOnly(), t.restartedBeforeTurn(),
+                t.totalPriorTurnsInSession(), t.outgoingHttpBody(), t.systemPrompt(),
+                t.userContextJson(), replyDialogue, false, List.of(),
+                t.diskFilesJsonSnapshots(), t.runtimeErrorCode(), t.userContextJsonValid(),
+                t.handledLocallyWithoutCloud(), t.persistedGoalIdObserved(),
+                t.activeAcceptedGoalTitlesObserved(), t.inWorldProgressSignalObserved(),
+                t.worldObservationReloadSupported(), t.planningIntentObserved(),
+                t.planningGoalActionObserved(), t.resolvedLocalGoalTitlesObserved());
+    }
+
+    private static TurnReplayTrace withGoalState(
+            TurnReplayTrace t,
+            String planningGoalAction,
+            List<String> activeGoalTitles,
+            List<String> diskSnapshots) {
+        return new TurnReplayTrace(
+                t.turnIndex(), t.saveId(), t.playerUuid(), t.companionId(), t.companionMode(),
+                t.simulatedDayOffset(), t.clockCommandOnly(), t.restartedBeforeTurn(),
+                t.totalPriorTurnsInSession(), t.outgoingHttpBody(), t.systemPrompt(),
+                t.userContextJson(), t.replyDialogue(), t.actionAppliedVerified(),
+                t.appliedWorldActions(), diskSnapshots, t.runtimeErrorCode(),
+                t.userContextJsonValid(), t.handledLocallyWithoutCloud(),
+                t.persistedGoalIdObserved(), activeGoalTitles, t.inWorldProgressSignalObserved(),
+                t.worldObservationReloadSupported(), t.planningIntentObserved(),
+                planningGoalAction, List.of());
     }
 
     private static TurnReplayTrace copyTraceWithContextAndReply(

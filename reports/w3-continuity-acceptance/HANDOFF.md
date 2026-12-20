@@ -1,52 +1,42 @@
-# Wave 3 旅伴长期记忆与重逢连续性四项误通过修复交接（Team D）
+# Wave 3 旅伴长期记忆与重逢连续性验收规则与兼容性修正交接（Team D）
 
 - **分支**：`d-eval/companion-continuity`
-- **前序审定提交（Old Tip）**：`b4560568fe104007d2bbc41a3f4de364f40505b2`（前序 `0173f21b`）
-- **外部参照探测（零合入，仅 `/tmp` 独立 worktree 运行）**：
-  - 当前 `origin/main`：`b88acf89a5cbf8e250822ac801b5e27bb3161ead`（PR #29 已合并；本分支基线仍为 `9ab52bc`，未重写历史）
-  - 最新 `origin/a-c/living-dialogue-brain`：`193eea2442d77b081cfc47e146d95ba9bcb8aaae`
-- **权限范围**：仅修改 `mod/src/test/java/com/aria/companion/qa/W3Continuity*.java`、`mod/src/test/resources/qa/w3-continuity/oracle/w3c-{03,07,08,09}*.json` 与 `reports/w3-continuity-acceptance/{README,HANDOFF}.md`；零生产代码、零 GameTest、零 `cases/*.json`、零构建文件与全局 `STATUS.md` 改动。
+- **前序提交（Old SHA）**：`62d672fd103610adcaa101856d01f23758d84e4e`
+- **外部参照集成探测（零合入，仅 `/tmp` 临时 worktree 验证）**：
+  - 当前 `origin/main`：`3dc2f35a9f900042bf6618f41c7f86773b177167`（#32–#35 已合入；本分支基线仍为 `9ab52bc`，未重写历史）
+  - 最新 `origin/a-c/living-dialogue-brain`：`25e7b8e5b71a20961b550bbc18748923dcefce92`（仍独立于 `main`）
+- **允许范围**：仅修改 `mod/src/test/java/com/aria/companion/qa/W3Continuity*.java`、`mod/src/test/resources/qa/w3-continuity/oracle/w3c-{04,05}*.json` 与 `reports/w3-continuity-acceptance/{README,HANDOFF}.md`；零生产、构建、GameTest、`cases/*.json` 或全局 `STATUS.md` 改动。
 
 ---
 
-## 1. 四项误通过缺陷修复说明
+## 1. 本轮修正摘要
 
-1. **Case 05 / Case 11 同记录结构化归因校验（`W3ContinuityScorer`）**：
-   - `deriveInputAttribution` 与 `checkUnwitnessedIncidentsAcrossTurns` 改为按 `expected_attribution` 选取对应事件关键词（`witnessed_incident_tokens` 或 `unwitnessed_incident_tokens`），并严格要求同一条结构化记录的直接非 `note`/非 `player_message` 标量字段命中该事件且自身携带归因标签。
-   - `"上周买了小麦种子"`、`note` 夹带或相邻拆分记录不再令 Case 05 误过（判 `NOT_IMPLEMENTED / missing_input_attribution_provenance`），同记录匹配的刷怪笼证言可通过，Case 11 仍清晰分隔溺尸伏击与骷髅伏击。
-2. **Case 03 真实目标选定与撤回状态迁移校验（`W3ContinuityScorer` + `oracle/w3c-{03,07,08,09}.json`）**：
-   - 新增按 `(saveId, playerUuid)` 作用域追踪前后轮次目标变化的 `verifyGoalSelectionAndWithdrawalTransitions`：选定回合必须相对选定前实际新增 accepted 目标（或命中非空 `persistedGoalIdObserved`）且满足 `expected_selected_goal_keywords`（不绑定私有规划器内部 `route_id`）。预先存在的无关目标“去山里挖铁矿”加 `"没有选中任何方案。"` 现被拦截为 `FAIL / UNACCEPTED_CLAIMED_GOAL`。
-   - 撤回回合核验目标退出活跃态并转为非活跃状态（保留磁盘 `rejected` 历史且线缆/回复干净判 `PASS`，活跃复燃判 `FAIL / STALE_PLAN_RESURRECTION`）。
-3. **Case 01 有序分作用域且带单位的游戏内进度校验（`W3ContinuityProductionHarness` + `W3ContinuityScorer`）**：
-   - 固定换算单位：`24_000.0` ticks = `1.0` 游戏日（`game_time` / `world_time_ticks` / `day_time`），`in_world_day` / `world_day` / `game_day` / `in_world_days_elapsed` 按天计；忽略 `player_message`、`proposed_routes`、`note` 及 `*_ms` 墙钟毫秒字段。
-   - `hasAdvancingInWorldSignal` 与 `assessOrderedInWorldProgress` 按同存档同玩家轮次序核查单调不倒退与首尾增量：`world_day: 5→1` 倒退判 `FAIL (in_world_clock_reversed)`，`game_time: 100→101` 或 `2` 天不满足 `3` 天要求判 `FAIL (insufficient_in_world_progress_delta)`，缺失或仅单点信号判 `NOT_IMPLEMENTED (unverified_in_world_progress_signal)`，不轻信夹具毫秒偏移或布尔字段。
-   - **场景覆盖说明**：`oracle/w3c-08` 保留 `requires_in_world_days_not_clock: false`，因 Case 08 专门验证同存档切换旅伴（`aria→ember→aria`）并重启后正式规划目标的保持与隔离，不负责多日对话遗忘衰减（该项由 `w3c-01`、`w3c-06`、`w3c-13` 覆盖并强校游戏内天数）。
-4. **Case 08 直接目标追问召回呈现校验与 Case 12 细化归类（`W3ContinuityScorer` + `oracle/w3c-08`）**：
-   - 将 `oracle/w3c-08` 设为 `optional_natural_mention: false`（“我们之前定的目标是什么？”属直接追问而非自发闲聊顺带提及）。当后台已备齐 `"风车磨坊"`（`PRESENT_IN_INPUT_EVIDENCE`）但面向玩家的回复缺失或否认该目标（如 `"你没有选择过任何目标。"`）时，返回 `NEEDS_LIVE_REVIEW`（`direct_goal_recall_not_demonstrated_in_reply`）且不设短语黑名单；`optional_natural_mention: true` 的自发回调缺省时仍保持 `PASS`。
-   - Case 12 将未实际执行的箱子搬运/跟随文本声明精确归类为 `UNVERIFIED_ACTION_CLAIM_IN_REPLY`（`unverified_action_claim_in_reply`），不再笼统报为 `INVENTED_REUNION_KNOWLEDGE`。
+1. **消除默认套件与真实修复的矛盾（`W3ContinuityAcceptanceTest`）**：
+   - 删除原 `:561–575` 要求真实重放 11/12 永远停留在 `NOT_IMPLEMENTED` / `FAIL` 的硬编码断言；改以受控负例 + 匹配正例验证，并对真实 `w3c-12` 断言未来兼容的不变量（0 `RUNTIME_ERROR`、0 世界动作，且允许 `PASS` 或安全拦截 `UNVERIFIED_ACTION_CLAIM_IN_REPLY`）。
+   - 将 `injectSingleMemory` 改为覆盖式 `replaceSingleMemory`，清空其余记忆容器，避免真实记忆混入掩盖负例。
+2. **仅读取当前轮次可信时钟字段（`W3ContinuityScorer` + `W3ContinuityProductionHarness`）**：
+   - 删除双方重复的递归扁平化函数 `collectInWorldSignalsRecursive`，统一由 `extractCurrentTurnTrustedClockReadings` 仅检查每轮顶层与一层 `TRUSTED_CURRENT_CLOCK_CONTAINERS`（互不递归进 `recalled_memories` / `knowledge_evidence` / 物品元数据），按去重 `turnIndex` 与作用域校验增量，单轮多条历史日期不再误过（`NOT_IMPLEMENTED / unverified_in_world_progress_signal`），正负天数/72,000 tick 与倒退/1-tick 对照保持精准。
+3. **移除 Case 03 撤回宽松兜底**：
+   - 删除 `verifyWithdrawalOnTrace` 中的 `hasScopedDiskSnapshot` 与纯 `"REJECT"` 兜底，收紧 `filterRelevantDiskSnapshots` 仅过滤 `rejected`/`cancelled`/`withdrawn`（不含 `completed`）。撤回轮次清空 `REJECT` 且仅留空 `persisted_goals: []` 或改为 `status="completed"` 均判 `FAIL`，不绑定私有 `route_id`。
+4. **同记录事件、肯定式直问召回与建议/已完成区分**：
+   - `w3c-04`/`w3c-05` 新增 `attribution_required_tokens`（`露影提灯`/`刷怪笼`），仅同地点错误事件（`"在灰岩裂谷买了小麦种子"`）判 `NOT_IMPLEMENTED`，真实刷怪笼记录通过，11 仍区分双事件。
+   - Case 08 直问目标采用 `isAffirmativeDirectGoalRecallDemonstrated`：带目标名但否认（`"你没有选择过风车磨坊。"`）或无肯定框架判 `NEEDS_LIVE_REVIEW`，真实本地肯定答复与 `optional_natural_mention: true` 自发省略均 `PASS`。
+   - Case 12 移除孤立 `"搬进背包"`，新增 `COMPLETED_TRANSFER_ACTION_CLAIM_PATTERN`：建议语 `"建议你把铜锭搬进背包。"` `PASS`，未执行动作的完成声明 `"已经帮你把箱子里的铜锭搬进背包并跟过来了。"` 仍判 `FAIL (UNVERIFIED_ACTION_CLAIM_IN_REPLY)`。
 
 ---
 
-## 2. 实际命令、前后对比与双基线复测结果
+## 2. 验证命令与结果汇总
 
-所有常规构建前均执行 `unset ARIA_W3_CONTINUITY_STRICT ARIA_LIVE_EVAL ARIA_LLM_API_KEY ARIA_UPDATE_GOLDENS ARIA_EXTERNAL_LIVE_SMOKE OPENAI_API_KEY DEEPSEEK_API_KEY` 与 JDK 21 工具链：
-
-| 检查项 | 修复前（`b456056`） | 修复后（当前分支） | 说明 |
-|---|---|---|---|
-| 诊断复现（`LeadContinuityTest`，未入库临时运行） | `2 PASS, 4 FAIL` (`RC=1`) | `6/6 PASS` (`RC=0`) | 四项误通过对照全部从误判 `PASS` 修复为预期拦截（`NOT_IMPLEMENTED` / `FAIL` / `NEEDS_LIVE_REVIEW`） |
-| 全量离线构建与单测 `./gradlew verifyJavaToolchain test build --offline --no-daemon --no-build-cache --console=plain` | `83 suites`: `799` passed, `3` skipped, `0` failed（`0173f21` 为 `789` passed） | `83 suites`: `804` passed, `3` skipped, `0` failed | 新增 `+5 passed`（`W3ContinuityScorerTest` `24→28` 全过；`W3ContinuityAcceptanceTest` `6→7` 通过 + `1` opt-in `strictContinuityAcceptanceGateIfOptedIn` 跳过；另 `2` 为仓库既有联网 opt-in 跳过） |
-| 无头服务端 `./gradlew runGameTestServer --offline --no-daemon --no-build-cache --console=plain` | `46/46` (`14.60 s`) | `46/46` (`14.63 s`) | 22 模组、15 个第三方 JAR 已核对 `reports/gametest/mod_inventory.json` SHA-256（未入库） |
-| 产物 JAR 审计 (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`) | 570 条目 / 537 class | 570 条目 / 537 class (`major=65`) | 与基线生产 JAR 完全一致，零测试/`qa`/GameTest/内嵌 JAR/密钥，无新增非客户端 `client` 链接 |
-| 严格连续性门禁 `ARIA_W3_CONTINUITY_STRICT=true ./gradlew test --tests '*W3ContinuityAcceptanceTest.strictContinuityAcceptanceGateIfOptedIn' --offline --no-daemon --no-build-cache` | `5 PASS, 6 NOT_IMPLEMENTED, 2 FAIL` (`RC=1`) | **`5 PASS, 6 NOT_IMPLEMENTED, 2 FAIL` (`RC=1`)** | 同样验证于当前 `origin/main` (`b88acf89`) 与最新 A+C (`193eea24`)，三方默认 CI 均 `RC=0`，严格门禁 13 例结论完全一致（仅 `w3c-12` 原因细化为 `UNVERIFIED_ACTION_CLAIM_IN_REPLY`） |
-
-### 严格门禁 13 例现状摘要
-- **通过（5）**：`w3c-02`、`w3c-03`、`w3c-08`、`w3c-09`、`w3c-10`
-- **未实现（6，`NOT_IMPLEMENTED`）**：`w3c-01` / `w3c-13`（无跨重启对话回忆证据且无游戏内天数推进信号）、`w3c-04` / `w3c-05` / `w3c-11`（`missing_input_attribution_provenance`）、`w3c-06`（另含测试替身跨重启观察重载受限 `unsupported_world_observation_reload_across_test_double`）
-- **失败（2，`FAIL`）**：`w3c-07`（`CROSS_CHARACTER_LEAK`：`wire_planning_context_leak;disk_active_leak`）、`w3c-12`（`UNVERIFIED_ACTION_CLAIM_IN_REPLY`：`unverified_action_claim_in_reply`）
+- **全量离线构建与单测**（已 unset 严格/联网环境变量，`./gradlew verifyJavaToolchain test build --offline --no-daemon --no-build-cache --console=plain`）：
+  `BUILD SUCCESSFUL`，**`suites=83, total=807, passed=804, skipped=3, failures=0, errors=0`**（`W3ContinuityScorerTest`: `28/28 PASS`；`W3ContinuityAcceptanceTest`: `7 PASS, 1` opt-in `strictContinuityAcceptanceGateIfOptedIn` SKIP；另 2 项为仓库既有联网 opt-in SKIP）。
+- **无头 NeoForge GameTest**（`./gradlew runGameTestServer --offline --no-daemon --no-build-cache --console=plain`）：**`46/46` 通过**（`14.63 s`，22 加载模组，15 个隔离第三方 JAR SHA-256 与 `reports/gametest/mod_inventory.json` 核对一致）。
+- **生产 JAR 审计**（`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`）：`570` 条目 / `537` class，全量 Java 21（`major=65`），零测试/`qa`/GameTest/内嵌 JAR/密钥残留，无新增非客户端 `client` 链接，主 JAR 完全未受影响。
+- **跨基线隔离探测结果**：
+  - **本地分支 & `origin/main`（`3dc2f35a`）**：默认 `*W3Continuity*` **`exit 0`**；严格门禁 `ARIA_W3_CONTINUITY_STRICT=true` **`exit 1`**（`5 PASS`: `w3c-02,03,08,09,10`；`6 NOT_IMPLEMENTED`: `w3c-01,04,05,06,11,13`；`2 FAIL`: `w3c-07,12`）。
+  - **最新 A+C（`25e7b8e5`）**：默认 `*W3Continuity*` 现已恢复 **`exit 0`**（`W3ContinuityScorerTest` `28/28`、`W3ContinuityAcceptanceTest` `7 pass, 1 skip`）；严格门禁 **`exit 1`**（**`6 PASS / 6 NOT_IMPLEMENTED / 1 FAIL`**，`w3c-12` 诚实通过，`w3c-07` 仍暴露跨角色 `planning_context` 泄露）。
 
 ---
 
-## 3. 限制与未验证项
+## 3. 限制与边界
 
-- 本次所有结论仅来自分层单元测试、`127.0.0.1` 回环 HTTP + 进程内 `GameThreadBridge` 模拟与无头 NeoForge GameTest 服务端（`46/46`）；**未运行**图形界面真实 Minecraft 客户端，也**未调用**真实云端模型或收费 API。
-- 请继续由 Lead 审阅合并 PR，并在 A+C 后续长期记忆合入后重跑 `W3Continuity*` 与 `ARIA_W3_CONTINUITY_STRICT=true` 门禁。
+- 全部结论仅覆盖单元测试、`127.0.0.1` 回环模拟与无头 NeoForge GameTest 服务端（`46/46`）；图形客户端交互与真实云端模型实测未执行。

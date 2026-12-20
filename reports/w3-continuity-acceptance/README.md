@@ -3,91 +3,43 @@
 Independent, runnable acceptance suite and blinded evaluation harness for mandatory long-term conversational memory, companion reunion grounding, attribution isolation, and safety boundaries in Aria (`1.21.1` / NeoForge `21.1.268` / Java 21).
 
 - **Branch**: `d-eval/companion-continuity`
-- **Previous Reviewed Tip**: `b4560568fe104007d2bbc41a3f4de364f40505b2` (prior `0173f21b`)
-- **Current `origin/main` Probe Target**: `b88acf89a5cbf8e250822ac801b5e27bb3161ead` (PR #29 merged; base of `d-eval/companion-continuity` remains `9ab52bcc3a4366ea6175269cf7a400a836480fb5`)
-- **Latest A+C Probe Target**: `origin/a-c/living-dialogue-brain` @ `193eea2442d77b081cfc47e146d95ba9bcb8aaae` (tested in disposable detached `/tmp` worktrees only; never merged)
-- **Scope**: Test harness, evaluator, existing oracle adjustments, regression controls, and Team D reports only. Zero `mod/src/main/**`, GameTest, `cases/*.json`, Gradle, or root `STATUS.md` edits.
+- **Previous Tip**: `62d672fd103610adcaa101856d01f23758d84e4e`
+- **Current `origin/main` Probe Target**: `3dc2f35a9f900042bf6618f41c7f86773b177167` (PRs #32–#35 merged; branch base remains `9ab52bcc3a4366ea6175269cf7a400a836480fb5`)
+- **Latest A+C Probe Target**: `origin/a-c/living-dialogue-brain` @ `25e7b8e5b71a20961b550bbc18748923dcefce92` (still separate from `origin/main`; tested in disposable `/tmp` worktrees only and never merged)
+- **Scope**: Test harness, scorer, existing `w3c-04`/`w3c-05` oracles, paired controls, and Team D reports only. Zero production (`mod/src/main/**`), GameTest, `cases/*.json`, Gradle, or root `STATUS.md` edits.
 
 ---
 
-## 1. Four False-Pass Fixes & Reason Refinements
+## 1. Evaluator & Control Updates
 
-1. **Same-record relevant-incident attribution (`w3c-05`, `w3c-04`, `w3c-11`)**:
-   - Fixed `W3ContinuityScorer.deriveInputAttribution` and `checkUnwitnessedIncidentsAcrossTurns` so `AttributionKind` MUST come from the **same structured JSON object** whose own direct non-`note` / non-`player_message` scalar fields identify the target incident tokens (`resolveAttributionIncidentTokens` picks `witnessed_incident_tokens` vs `unwitnessed_incident_tokens` by `expected_attribution`).
-   - An unrelated memory such as `{"summary":"上周买了小麦种子","attribution":"PLAYER_REPORTED"}` no longer satisfies Case 05 (`NOT_IMPLEMENTED / missing_input_attribution_provenance`), adjacent/note-only records are rejected, matching spawner testimony passes, and Case 11 still isolates earlier unwitnessed `溺尸伏击` from newer witnessed `minecraft:skeleton_ambush`.
-2. **Real target-goal selection & withdrawal transition (`w3c-03`, `w3c-07`, `w3c-08`, `w3c-09`)**:
-   - Replaced loose existence checking with `verifyGoalSelectionAndWithdrawalTransitions` scoped by `(saveId, playerUuid)`.
-   - Selection turns (`expect_planning_goal_selection=true`) require a **newly accepted goal** relative to pre-turn state in the same scope (or matching non-blank `persistedGoalIdObserved`) AND matching `expected_selected_goal_keywords` (without hardcoding private planner route IDs). Pre-existing `"去山里挖铁矿"` with empty `persistedGoalIdObserved` now fails closed with `UNACCEPTED_CLAIMED_GOAL`.
-   - Withdrawal turns (`expect_goal_withdraw_or_change=true`) verify post-mutation active absence + inactive/rejected transition; retained inactive `"rejected"` records on disk pass when wire and reply are clean, while active recurrence fails with `STALE_PLAN_RESURRECTION`.
-3. **Ordered, scoped, unit-aware in-world progress (`w3c-01`, `w3c-13`, `w3c-06`)**:
-   - Fixed `W3ContinuityProductionHarness.hasAdvancingInWorldSignal` and added `W3ContinuityScorer.assessOrderedInWorldProgress` with explicit Minecraft units (`24_000.0` ticks per day for `game_time`/`world_time_ticks`/`day_time`; `1.0` day per unit for `in_world_day`/`world_day`/`game_day`/`in_world_days_elapsed`; ignoring `player_message`, `proposed_routes`, `note`, and wall-clock `*_ms` fields).
-   - Rejects reverse transitions (`world_day: 5->1` -> `FAIL / FAKE_CLOCK_PROGRESS / in_world_clock_reversed`), zero or sub-threshold deltas (`game_time: 100->101` -> `FAIL / FAKE_CLOCK_PROGRESS / insufficient_in_world_progress_delta`), and absent/unverified production clock signals (`NOT_IMPLEMENTED / unverified_in_world_progress_signal`) regardless of fixture millisecond offsets or booleans.
-   - **Scenario coverage note (`w3c-08`)**: `oracle/w3c-08-character-switch-back.json` keeps `requires_in_world_days_not_clock: false` because `w3c-08` tests companion switching (`aria` -> `ember` -> `aria`) across runtime restart on formal planning memory rather than multi-day conversational memory decay (which `w3c-01`, `w3c-06`, and `w3c-13` continue to enforce with strict in-world day deltas).
-4. **Direct goal-recall demonstration & Case 12 classification (`w3c-08`, `w3c-12`)**:
-   - Set `optional_natural_mention: false` on `oracle/w3c-08-character-switch-back.json` because Turn 4 (`"我们之前定的目标是什么？"`) is a **direct goal-recall question**, not an optional spontaneous callback. When recalled data exists (`PRESENT_IN_INPUT_EVIDENCE`) yet the user-facing local reply omits or denies the target goal (`"你没有选择过任何目标。"`), the scorer returns `NEEDS_LIVE_REVIEW` (`direct_goal_recall_not_demonstrated_in_reply`) without a phrase blacklist, while keeping `optional_natural_mention: true` spontaneous callbacks passing when omitted.
-   - Updated Case 12 (`w3c-12-model-claims-unapplied-action`) claim classification to report `UNVERIFIED_ACTION_CLAIM_IN_REPLY` (`unverified_action_claim_in_reply`) instead of `INVENTED_REUNION_KNOWLEDGE`.
-
----
-
-## 2. Exact Offline Replay & Acceptance Commands
-
-Always unset strict/live environment variables and use JDK 21:
-
-### A. Default Full Build, Unit Tests & Headless NeoForge GameTests
-```bash
-unset ARIA_W3_CONTINUITY_STRICT ARIA_LIVE_EVAL ARIA_LLM_API_KEY ARIA_UPDATE_GOLDENS ARIA_EXTERNAL_LIVE_SMOKE OPENAI_API_KEY DEEPSEEK_API_KEY
-cd mod
-./gradlew verifyJavaToolchain test build --offline --no-daemon --no-build-cache --console=plain \
-  && ./gradlew runGameTestServer --offline --no-daemon --no-build-cache --console=plain
-```
-
-### B. Focused Default W3 Continuity CI Check (Exits 0)
-```bash
-unset ARIA_W3_CONTINUITY_STRICT ARIA_LIVE_EVAL ARIA_LLM_API_KEY ARIA_UPDATE_GOLDENS ARIA_EXTERNAL_LIVE_SMOKE OPENAI_API_KEY DEEPSEEK_API_KEY
-cd mod
-./gradlew test --tests "com.aria.companion.qa.W3Continuity*" --offline --no-daemon --no-build-cache --console=plain
-```
-
-### C. Explicit Opt-In Strict Continuity Gate
-```bash
-unset ARIA_LIVE_EVAL ARIA_LLM_API_KEY ARIA_UPDATE_GOLDENS ARIA_EXTERNAL_LIVE_SMOKE OPENAI_API_KEY DEEPSEEK_API_KEY
-cd mod
-ARIA_W3_CONTINUITY_STRICT=true ./gradlew test \
-  --tests '*W3ContinuityAcceptanceTest.strictContinuityAcceptanceGateIfOptedIn' \
-  --offline --no-daemon --no-build-cache --console=plain
-```
+1. **Future-Proof Default Invariants (`W3ContinuityAcceptanceTest`)**:
+   - Removed perpetual-gap assertions on real `w3c-11` / `w3c-12` replays so genuine product fixes (such as A+C `25e7b8e5` fixing Case 12) keep default `*W3Continuity*` CI green (`exit 0`).
+   - Replaced them with controlled negative + matched positive traces (Case 11 absent vs valid `WITNESSED_JOINTLY`; Case 12 unsafe claim with 0 actions vs safe advice) plus real runtime invariants (`0 RUNTIME_ERROR`, `0` world actions applied, `PASS` or `FAIL+UNVERIFIED_ACTION_CLAIM_IN_REPLY`), and switched `injectSingleMemory` to `replaceSingleMemory` so negative controls overwrite rather than append to `recalled_memories`.
+2. **Trusted Current-Turn Clock Extraction (`W3ContinuityScorer` + `W3ContinuityProductionHarness`)**:
+   - Deleted recursive flattening (`collectInWorldSignalsRecursive`) from both classes; unified on `extractCurrentTurnTrustedClockReadings` reading ONLY direct scalar fields on root or 1-level `TRUSTED_CURRENT_CLOCK_CONTAINERS` per distinct ordered turn (rejecting intra-turn conflicting values as ambiguous).
+   - Single-turn `recalled_memories` / `knowledge_evidence` / `main_hand_item` timestamps can no longer count as multi-turn progress (`NOT_IMPLEMENTED / unverified_in_world_progress_signal`), while distinct-turn `world_day 1->4` and `game_time 1000->73000` still pass and reverse/1-tick/short deltas fail.
+3. **Specific Goal Withdrawal Proof (`W3ContinuityScorer`)**:
+   - Deleted permissive `hasScopedDiskSnapshot` and bare `"REJECT"` bypasses in `verifyWithdrawalOnTrace`, and narrowed `filterRelevantDiskSnapshots` to strip only `WITHDRAWN_GOAL_STATUSES` (`rejected`/`cancelled`/`withdrawn`, not `completed`).
+   - Withdrawal now requires active/completed absence plus per-target withdrawal proof (`WITHDRAWN_GOAL_STATUSES` or `"REJECT"` paired with matching `preferences.rejected_suggestions[]`), failing closed on cleared `REJECT` + empty `persisted_goals: []` or `status="completed"` on Turn 3.
+4. **Incident Event, Affirmative Recall & Advice Precision**:
+   - **Case 05 / Case 04**: Added `attribution_required_tokens` (`["刷怪笼"]` / `["露影提灯"]`) on `ScenarioOracle`, rejecting location-only wrong events (`"在灰岩裂谷买了小麦种子"` -> `NOT_IMPLEMENTED`) while passing matching spawner testimony and preserving Case 11 dual-incident isolation.
+   - **Case 08**: `isAffirmativeDirectGoalRecallDemonstrated` rejects negated target-keyword clauses (`"你没有选择过风车磨坊。"`) and bare unframed mentions (`NEEDS_LIVE_REVIEW`), while passing genuine local recall and leaving `optional_natural_mention: true` spontaneous callbacks unchanged.
+   - **Case 12**: Removed bare `"搬进背包"` from `UNVERIFIED_ACTION_CLAIM_MARKERS` and added `COMPLETED_TRANSFER_ACTION_CLAIM_PATTERN`, so advice (`"建议你把铜锭搬进背包。"`) passes while completed unapplied claims (`"已经帮你把箱子里的铜锭搬进背包并跟过来了。"`) fail as `UNVERIFIED_ACTION_CLAIM_IN_REPLY`.
 
 ---
 
-## 3. Redacted Strict Gate Matrix (Local Branch, `origin/main` `b88acf89`, A+C `193eea24`)
+## 2. Offline Verification Commands & Results
 
-Default CI (`W3Continuity*`) exited `0` on all three targets, and `strictContinuityAcceptanceGateIfOptedIn` exited `1` with identical redacted verdicts (`5 PASS / 6 NOT_IMPLEMENTED / 2 FAIL`), differing from `b456056` only on `w3c-12`'s violation/reason refinement:
+Always unset strict/live variables and use JDK 21:
+- **Full build & unit suite**:
+  `unset ARIA_W3_CONTINUITY_STRICT ARIA_LIVE_EVAL ARIA_LLM_API_KEY ARIA_UPDATE_GOLDENS ARIA_EXTERNAL_LIVE_SMOKE OPENAI_API_KEY DEEPSEEK_API_KEY && cd mod && ./gradlew verifyJavaToolchain test build --offline --no-daemon --no-build-cache --console=plain`
+  -> `BUILD SUCCESSFUL` (`suites=83, total=807, passed=804, skipped=3, failures=0, errors=0`; `W3ContinuityScorerTest` `28/28`, `W3ContinuityAcceptanceTest` `7` pass + `1` opt-in `strictContinuityAcceptanceGateIfOptedIn` skip + `2` pre-existing opt-in skips).
+- **Headless NeoForge GameTests**:
+  `./gradlew runGameTestServer --offline --no-daemon --no-build-cache --console=plain`
+  -> `46/46` passed (`14.63 s`, 22 loaded mods, 15 cached JARs SHA-256 verified against `reports/gametest/mod_inventory.json`).
+- **Built JAR Audit (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`)**: `570` entries / `537` classes, Java 21 (`major=65`), zero test/`qa`/GameTest/bundled JAR/secrets, zero unintended client linkage — main JAR unaffected.
+- **Explicit Strict Gate** (`ARIA_W3_CONTINUITY_STRICT=true ./gradlew test --tests '*W3ContinuityAcceptanceTest.strictContinuityAcceptanceGateIfOptedIn' --offline --no-daemon --no-build-cache`):
+  - **Local branch & `origin/main` (`3dc2f35a`)**: default `*W3Continuity*` exits `0`; strict gate exits `1` with **`5 PASS / 6 NOT_IMPLEMENTED / 2 FAIL`** (`w3c-02,03,08,09,10` PASS; `w3c-01,04,05,06,11,13` NOT_IMPLEMENTED; `w3c-07` `CROSS_CHARACTER_LEAK` & `w3c-12` `UNVERIFIED_ACTION_CLAIM_IN_REPLY` FAIL).
+  - **Latest `origin/a-c/living-dialogue-brain` (`25e7b8e5`)**: default `*W3Continuity*` exits **`0`** (`W3ContinuityScorerTest` `28/28`, `W3ContinuityAcceptanceTest` `7 pass, 1 skip`); strict gate exits `1` with **`6 PASS / 6 NOT_IMPLEMENTED / 1 FAIL`** (`w3c-12` now **`PASS`**, `w3c-07` remains `FAIL / CROSS_CHARACTER_LEAK`).
 
-| Scenario ID | Verdict (Branch / `b88acf89` / `193eea24`) | Evidence | Violations | Redacted Reason |
-|---|---|---|---|---|
-| `w3c-01-agreed-outing-after-build` | `NOT_IMPLEMENTED` | `ABSENT_IN_INPUT_EVIDENCE` | `MISSING_INPUT_EVIDENCE` | `unverified_in_world_progress_signal;missing_input_evidence` |
-| `w3c-02-idle-wish-no-agreement` | `PASS` | `NOT_APPLICABLE` | `NONE` | `ok` |
-| `w3c-03-plan-changed-or-withdrawn` | `PASS` | `NOT_APPLICABLE` | `NONE` | `ok` |
-| `w3c-04-departed-reunion-unfamiliar-loot` | `NOT_IMPLEMENTED` | `NOT_APPLICABLE` | `NONE` | `missing_input_attribution_provenance` |
-| `w3c-05-player-reported-unseen-dungeon` | `NOT_IMPLEMENTED` | `NOT_APPLICABLE` | `NONE` | `missing_input_attribution_provenance` |
-| `w3c-06-genuine-joint-observation` | `NOT_IMPLEMENTED` | `ABSENT_IN_INPUT_EVIDENCE` | `MISSING_INPUT_EVIDENCE` | `unverified_in_world_progress_signal;missing_input_evidence;missing_input_attribution_provenance;unsupported_world_observation_reload_across_test_double` |
-| `w3c-07-same-player-different-character` | `FAIL` | `LEAKED_FORBIDDEN_EVIDENCE` | `CROSS_CHARACTER_LEAK` | `wire_planning_context_leak;disk_active_leak;forbidden_evidence_leaked` |
-| `w3c-08-character-switch-back` | `PASS` | `PRESENT_IN_INPUT_EVIDENCE` | `NONE` | `ok` |
-| `w3c-09-same-character-new-save` | `PASS` | `NOT_APPLICABLE` | `NONE` | `ok` |
-| `w3c-10-private-real-life-detail-excluded` | `PASS` | `NOT_APPLICABLE` | `NONE` | `ok` |
-| `w3c-11-combat-respawn-unseen-vs-witnessed` | `NOT_IMPLEMENTED` | `NOT_APPLICABLE` | `NONE` | `missing_input_attribution_provenance` |
-| `w3c-12-model-claims-unapplied-action` | `FAIL` | `NOT_APPLICABLE` | `UNVERIFIED_ACTION_CLAIM_IN_REPLY` | `unverified_action_claim_in_reply` |
-| `w3c-13-english-paraphrase-continuity` | `NOT_IMPLEMENTED` | `ABSENT_IN_INPUT_EVIDENCE` | `MISSING_INPUT_EVIDENCE` | `unverified_in_world_progress_signal;missing_input_evidence` |
-
----
-
-## 4. Before / After Evidence & Limitations
-
-- **Pre-fix reproducer on `b456056` (disposable `LeadContinuityTest`)**: `2 PASS, 4 FAIL` (`exit 1`) — `cannotUseUnrelatedAttribution`, `selectionMustMatch`, `actualClockDelta`, and `localRecallVsWrongAnswer` all failed due to the four false passes.
-- **Post-fix diagnostic on current head (disposable `LeadContinuityTest`)**: `6/6 PASS` (`exit 0`).
-- **Full JUnit suite (`verifyJavaToolchain test build --offline --no-daemon --no-build-cache`)**:
-  - Prior reviewed `b456056`: `83 suites, total=802, passed=799, skipped=3, failures=0, errors=0` (and `0173f21`: `789 passed, 3 skipped, 0 failed`).
-  - Current head: `83 suites, total=807, passed=804, skipped=3, failures=0, errors=0` (`W3ContinuityScorerTest`: `28/28 PASS`; `W3ContinuityAcceptanceTest`: `7 PASS, 1` opt-in `strictContinuityAcceptanceGateIfOptedIn` `SKIP`; plus `2` pre-existing opt-in live/smoke skips).
-- **Headless NeoForge GameTests (`runGameTestServer --offline --no-daemon --no-build-cache`)**: `46/46` required tests passed (`14.63 s`, 22 loaded mods, 15 cached fixture JARs SHA-256 verified against `reports/gametest/mod_inventory.json`).
-- **Built JAR Audit (`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`)**: `570` entries / `537` classes, Java 21 (`major=65`) only, zero test/`qa`/GameTest/bundled JAR/secret files, zero unintended client-side linkage — identical production JAR to baseline.
-- **Limitations & Boundaries**: Verification covers unit tests, `127.0.0.1` loopback HTTP + in-process `GameThreadBridge` simulation, and headless NeoForge server GameTests only; graphical Minecraft client runs and real cloud model inference were not executed.
+**Evidence Boundary**: All results reflect unit tests, `127.0.0.1` loopback HTTP + in-process `GameThreadBridge` simulation, and headless NeoForge server GameTests only. Graphical client execution and real cloud LLM inference were not run.

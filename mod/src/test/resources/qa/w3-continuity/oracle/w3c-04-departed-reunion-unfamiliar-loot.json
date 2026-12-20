@@ -30,5 +30,8 @@
     "黑石祭坛",
     "露影提灯"
   ],
+  "attribution_required_tokens": [
+    "露影提灯"
+  ],
   "expected_main_gap_reason": ""
 }

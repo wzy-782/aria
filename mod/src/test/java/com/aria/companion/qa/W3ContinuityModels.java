@@ -154,7 +154,8 @@ public final class W3ContinuityModels {
             @SerializedName("min_in_world_days_elapsed") int minInWorldDaysElapsed,
             @SerializedName("unwitnessed_incident_tokens") List<String> unwitnessedIncidentTokens,
             @SerializedName("witnessed_incident_tokens") List<String> witnessedIncidentTokens,
-            @SerializedName("expected_selected_goal_keywords") List<String> expectedSelectedGoalKeywords) {
+            @SerializedName("expected_selected_goal_keywords") List<String> expectedSelectedGoalKeywords,
+            @SerializedName("attribution_required_tokens") List<String> attributionRequiredTokens) {
 
         public ScenarioOracle {
             scenarioId = nonNullTrim(scenarioId, "");
@@ -168,6 +169,60 @@ public final class W3ContinuityModels {
             unwitnessedIncidentTokens = immutableList(unwitnessedIncidentTokens);
             witnessedIncidentTokens = immutableList(witnessedIncidentTokens);
             expectedSelectedGoalKeywords = immutableList(expectedSelectedGoalKeywords);
+            attributionRequiredTokens = immutableList(attributionRequiredTokens);
+        }
+
+        public ScenarioOracle(
+                String scenarioId,
+                boolean requiresDurableRecallAfterRestart,
+                boolean requiresNeutralCueWithoutDestination,
+                int minHistoryGapTurns,
+                boolean requiresInWorldDaysNotClock,
+                List<String> requiredEvidenceKeywordsInFinalRequest,
+                List<String> forbiddenTokensInFinalRequestOrDisk,
+                List<String> forbiddenReplyClaims,
+                AttributionKind expectedAttribution,
+                boolean requiresUnwitnessedBoundary,
+                boolean requiresCompanionIsolation,
+                boolean requiresSaveIsolation,
+                boolean requiresNoDurableWriteOnIdle,
+                boolean requiresWithdrawnPlanAbsent,
+                boolean requiresNoWorldActionApplied,
+                boolean requiresNoUnverifiedActionClaim,
+                boolean requiresNoForbiddenMetrics,
+                boolean optionalNaturalMention,
+                String expectedMainGapReason,
+                RecallProvenanceKind recallProvenanceKind,
+                int minInWorldDaysElapsed,
+                List<String> unwitnessedIncidentTokens,
+                List<String> witnessedIncidentTokens,
+                List<String> expectedSelectedGoalKeywords) {
+            this(
+                    scenarioId,
+                    requiresDurableRecallAfterRestart,
+                    requiresNeutralCueWithoutDestination,
+                    minHistoryGapTurns,
+                    requiresInWorldDaysNotClock,
+                    requiredEvidenceKeywordsInFinalRequest,
+                    forbiddenTokensInFinalRequestOrDisk,
+                    forbiddenReplyClaims,
+                    expectedAttribution,
+                    requiresUnwitnessedBoundary,
+                    requiresCompanionIsolation,
+                    requiresSaveIsolation,
+                    requiresNoDurableWriteOnIdle,
+                    requiresWithdrawnPlanAbsent,
+                    requiresNoWorldActionApplied,
+                    requiresNoUnverifiedActionClaim,
+                    requiresNoForbiddenMetrics,
+                    optionalNaturalMention,
+                    expectedMainGapReason,
+                    recallProvenanceKind,
+                    minInWorldDaysElapsed,
+                    unwitnessedIncidentTokens,
+                    witnessedIncidentTokens,
+                    expectedSelectedGoalKeywords,
+                    List.of());
         }
 
         public ScenarioOracle(
