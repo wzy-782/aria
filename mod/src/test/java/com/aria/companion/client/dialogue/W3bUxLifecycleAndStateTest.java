@@ -802,8 +802,12 @@ class W3bUxLifecycleAndStateTest {
         assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState());
         assertEquals(OnboardingState.NONE, screen.getOnboardingState());
         assertTrue(findButtonByKey(screen, "screen.aria.dialogue.settings").active);
-        assertTrue(findButtonByKey(screen, "screen.aria.dialogue.mute_short").active);
         assertTrue(findButtonByKey(screen, "screen.aria.dialogue.summon").active);
+        AriaSettingsScreen separatedSettings = new AriaSettingsScreen(screen, cloud, port);
+        initScreen(separatedSettings, font, 640, 360);
+        assertTrue(findButtonByKey(separatedSettings, "screen.aria.settings.silent_mode_off").active);
+        separatedSettings.onClose();
+        separatedSettings.removed();
 
         screen.resize(null, 480, 270);
         assertEquals(ConnectionState.CONNECTED_LIVE, state.getConnectionState());

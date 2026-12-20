@@ -27,11 +27,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
@@ -54,14 +56,22 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.fml.loading.LoadingModList;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
@@ -254,11 +264,11 @@ class W3bUxPinningAndHudTest {
     void crosshairPinCaptureHandlesBlocksExclusionsUnregisteredAndNeverReadsNbt() throws Exception {
         Language.inject(mapLanguage(Map.of("block.minecraft.diamond_ore", "钻石矿石")));
         PinStubLevel level = PinStubLevel.create(Level.OVERWORLD);
-        StubLocalPlayer player = createPositionedPlayer(OWNER_UUID, level, new Vec3(0.0, 64.0, 0.0), 1.62F);
+        StubLocalPlayer player = createPositionedPlayer(OWNER_UUID, level, new Vec3(0.5, 64.0, 0.0), 1.62F);
         StubMinecraft mc = StubMinecraft.create(player, level);
         BlockPos pos = new BlockPos(0, 65, 3);
-        BlockHitResult blockHit = new BlockHitResult(new Vec3(0.0, 65.62, 3.0), Direction.NORTH, pos, false);
-        level.blockState = Blocks.DIAMOND_ORE.defaultBlockState();
+        BlockHitResult blockHit = new BlockHitResult(new Vec3(0.5, 65.62, 3.0), Direction.NORTH, pos, false);
+        level.blocks.put(pos, Blocks.DIAMOND_ORE.defaultBlockState());
         mc.hitResult = blockHit;
 
         // Valid block capture (and PinStubLevel.getBlockEntity throws AssertionError if called).
@@ -304,8 +314,9 @@ class W3bUxPinningAndHudTest {
 
         // Air variants, unloaded, out-of-bounds.
         for (Block air : List.of(Blocks.AIR, Blocks.CAVE_AIR, Blocks.VOID_AIR)) {
-            level.blockState = air.defaultBlockState();
+            level.blocks.put(pos, air.defaultBlockState());
             assertNull(CrosshairPinCapture.capture(mc, 1L), "Expected null for " + air);
+            assertNull(CrosshairPinCapture.capture(level, player, blockHit, 1L), "Expected null direct for " + air);
         }
         assertTrue(CrosshairPinCapture.isExcludedBlockId(null));
         assertTrue(CrosshairPinCapture.isExcludedBlockId("   "));
@@ -319,18 +330,21 @@ class W3bUxPinningAndHudTest {
         assertNull(CrosshairPinCapture.buildBlockTarget(
                 "minecraft:stone", "minecraft", "Stone", true, true, true, 0, 0, 0, 1, 1));
 
-        level.blockState = Blocks.DIAMOND_ORE.defaultBlockState();
+        level.blocks.put(pos, Blocks.DIAMOND_ORE.defaultBlockState());
         level.loaded = false;
         assertNull(CrosshairPinCapture.capture(mc, 1L));
+        assertNull(CrosshairPinCapture.capture(level, player, blockHit, 1L));
         level.loaded = true;
         level.inBounds = false;
         assertNull(CrosshairPinCapture.capture(mc, 1L));
+        assertNull(CrosshairPinCapture.capture(level, player, blockHit, 1L));
         level.inBounds = true;
 
         // Unregistered block must NOT default-alias to minecraft:air (and must return null without touching registry).
         Block unregisteredBlock = allocateWithoutConstructor(Block.class);
         assertEquals(ResourceLocation.withDefaultNamespace("air"), BuiltInRegistries.BLOCK.getKey(unregisteredBlock));
-        level.blockState = StubBlockState.create(unregisteredBlock, false);
+        level.blocks.put(pos, StubBlockState.create(unregisteredBlock, false));
+        assertNotNull(CrosshairPinCapture.raycastVisualTarget(level, player, CrosshairPinCapture.MAX_PIN_RAYCAST_BLOCKS));
         assertNull(CrosshairPinCapture.capture(mc, 1L));
 
         // Display name secret/§ redaction, blank name stays "" (never registryId), summaryHint stays "".
@@ -494,13 +508,14 @@ class W3bUxPinningAndHudTest {
         StubEntity unregistered = StubEntity.create(level, unregisteredType, new Vec3(0, 64, 2));
         assertNull(CrosshairPinCapture.capture(level, player, new EntityHitResult(unregistered, Vec3.ZERO), 1L));
 
-        // Bytecode check: CrosshairPinCapture never references getCustomName/getBlockEntity/NBT/raycast APIs.
+        // Bytecode check: CrosshairPinCapture never references custom-name/BlockEntity/NBT/pick/chunk-load APIs
+        // (Level.clip and AABB.clip are allowed for the 20-block loaded-chunk visual raycast).
         byte[] bytes = Files.readAllBytes(
                 resolveMainClassesRoot().resolve("client/dialogue/CrosshairPinCapture.class"));
         for (String ref : extractMemberRefs(bytes)) {
             for (String forbidden : List.of(
                     "getCustomName", "hasCustomName", "getDisplayName", "getBlockEntity",
-                    "getPersistentData", "saveWithoutId", ".load:", ".pick:", ".clip:")) {
+                    "getPersistentData", "saveWithoutId", ".load:", ".pick:", "hasChunk", "getChunk")) {
                 assertFalse(ref.contains(forbidden), "CrosshairPinCapture references forbidden member: " + ref);
             }
         }
@@ -527,15 +542,17 @@ class W3bUxPinningAndHudTest {
         DialogueViewState shared = UxClientHooks.getViewState();
         shared.onSessionChanged(DEFAULT_SESSION);
 
-        StubEntity cow = StubEntity.create(ow, EntityType.COW, new Vec3(10, 64, 20));
-        StubEntity sheep = StubEntity.create(ow, EntityType.SHEEP, new Vec3(30, 64, 40));
-        mc.hitResult = new EntityHitResult(cow, new Vec3(10, 65, 20));
+        StubEntity cow = StubEntity.create(ow, EntityType.COW, new Vec3(0, 64, 10));
+        StubEntity sheep = StubEntity.create(ow, EntityType.SHEEP, new Vec3(0, 64, 8));
+        ow.entities = List.of(cow);
+        mc.hitResult = new EntityHitResult(cow, new Vec3(0, 65, 10));
 
-        // KEYBOARD captures BEFORE mc.setScreen (even if setScreen mutates mc.hitResult to sheep).
+        // KEYBOARD captures BEFORE mc.setScreen (even if setScreen swaps raycast target and mc.hitResult to sheep).
         AtomicReference<PinnedCrosshairTarget> seenDuringSetScreen = new AtomicReference<>();
         mc.setScreenHook = s -> {
             seenDuringSetScreen.set(shared.getPinnedTarget().orElse(null));
-            mc.hitResult = new EntityHitResult(sheep, new Vec3(30, 65, 40));
+            ow.entities = List.of(sheep);
+            mc.hitResult = new EntityHitResult(sheep, new Vec3(0, 65, 8));
         };
         AriaClientKeybinds.openDialogueScreen();
         assertNotNull(seenDuringSetScreen.get());
@@ -553,7 +570,8 @@ class W3bUxPinningAndHudTest {
         assertEquals(1, port.threeArgSendCalls);
         assertEquals(0, port.twoArgSendCalls);
         assertEquals(pinA, port.sentMessages.get(0).pinnedTarget());
-        assertEquals(10.0, port.sentMessages.get(0).pinnedTarget().posX());
+        assertEquals(0.0, port.sentMessages.get(0).pinnedTarget().posX());
+        assertEquals(10.0, port.sentMessages.get(0).pinnedTarget().posZ());
 
         // Retained after companion_separated, auth_failed, and timeout.
         for (String errCode : List.of("companion_separated", "auth_failed", "timeout")) {
@@ -584,10 +602,12 @@ class W3bUxPinningAndHudTest {
         opened.onClose();
         opened.removed();
 
-        // IN_PERSON never captures (and clears any stale pin).
+        // IN_PERSON never captures (and clears any stale pin), even with a valid raycastable target ahead.
         mc.setScreenHook = null;
         mc.screen = null;
-        mc.hitResult = new EntityHitResult(cow, new Vec3(1, 64, 1));
+        ow.entities = List.of(sheep);
+        mc.hitResult = new EntityHitResult(sheep, new Vec3(0, 65, 8));
+        assertEquals("minecraft:sheep", CrosshairPinCapture.capture(mc, 1L).registryId());
         shared.setPinnedTarget(pinA, "minecraft:overworld");
         UxClientHooks.openDialogueScreen();
         assertTrue(shared.getPinnedTarget().isEmpty());
@@ -836,33 +856,26 @@ class W3bUxPinningAndHudTest {
                                         ctx + " pinText rendered scissored and readable");
                             }
 
-                            // Button fit (width >= font.width + 4, height >= 14) including toggled mute/detail.
+                            // Button fit (width >= font.width + 4, height >= 14).
                             List<String> fitIssues = new ArrayList<>();
                             for (GuiEventListener child : screen.children()) {
                                 if (child instanceof Button btn && btn.visible) {
                                     collectButtonFitIssue(btn, font, fitIssues);
                                 }
                             }
-                            findButtonByKey(screen, "screen.aria.dialogue.mute_short").onPress();
-                            findButtonByKey(screen, "screen.aria.dialogue.detail_off").onPress();
-                            collectButtonFitIssue(
-                                    findButtonByKey(screen, "screen.aria.dialogue.unmute_short"), font, fitIssues);
-                            collectButtonFitIssue(
-                                    findButtonByKey(screen, "screen.aria.dialogue.detail_on"), font, fitIssues);
                             assertTrue(fitIssues.isEmpty(), ctx + ": " + String.join("; ", fitIssues));
 
-                            // Tab/children order: pinClearButton immediately before inputBox; detail before on narrow.
+                            // Tab/children order: summon -> pinClearButton -> inputBox -> cancel -> send.
                             List<? extends GuiEventListener> children = screen.children();
+                            int summonIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.summon"));
                             int pinIdx = children.indexOf(screen.getPinClearButton());
                             int inputIdx = children.indexOf(findSingleEditBox(screen));
-                            int detailIdx = children.indexOf(
-                                    findButtonByAnyKey(screen, "screen.aria.dialogue.detail_on", "screen.aria.dialogue.detail_off"));
+                            int cancelIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.cancel"));
+                            int sendIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.send"));
+                            assertEquals(summonIdx + 1, pinIdx, ctx + " summon right before pinClear");
                             assertEquals(inputIdx - 1, pinIdx, ctx + " pinClear right before inputBox");
-                            if (layout.panel().width() < 188) {
-                                assertEquals(pinIdx - 1, detailIdx, ctx + " narrow detail before pinClear");
-                            } else {
-                                assertEquals(inputIdx + 1, detailIdx, ctx + " non-narrow detail after inputBox");
-                            }
+                            assertEquals(inputIdx + 1, cancelIdx, ctx + " cancel right after inputBox");
+                            assertEquals(cancelIdx + 1, sendIdx, ctx + " send right after cancel");
                         });
                     }
                 }
@@ -1103,7 +1116,7 @@ class W3bUxPinningAndHudTest {
                 String compactJoined = joined.replace(" ", "");
                 assertTrue(compactJoined.contains(expectedAmbient.replace(" ", "")), "Missing ambient note");
                 assertTrue(compactJoined.contains(expectedExternal.replace(" ", "")), "Missing external note");
-                for (String token : List.of("100", "18", "24", spec.getValue(), "/aria mute")) {
+                for (String token : List.of("100", "25", "18", "0", spec.getValue(), "/aria mute")) {
                     assertTrue(expectedAmbient.contains(token), "Ambient note missing " + token);
                 }
                 // Separate from and ordered before external_knowledge_note (and externalKnowledgeButton untouched).
@@ -1142,7 +1155,7 @@ class W3bUxPinningAndHudTest {
             }
         }
 
-        // muteButton tooltip in ZH/EN, external actionPort.isSilentMode() sync on tick(), isPauseScreen() == false.
+        // Settings silentModeButton tooltip in ZH/EN, external actionPort.isSilentMode() sync on tick(), isPauseScreen() == false.
         for (Map<String, String> lang : List.of(zh, en)) {
             Language.inject(mapLanguage(lang));
             DialogueViewState state = new DialogueViewState();
@@ -1154,20 +1167,30 @@ class W3bUxPinningAndHudTest {
             initScreen(screen, font, 640, 360);
             assertFalse(screen.isPauseScreen());
 
-            Button mute = findButtonByKey(screen, "screen.aria.dialogue.mute_short");
-            assertEquals(lang.get("screen.aria.dialogue.mute_tooltip"), extractTooltipText(mute.getTooltip()));
+            AriaSettingsScreen settings = new AriaSettingsScreen(null, null, port);
+            initScreen(settings, font, 640, 360);
+            Button mute = findButtonByKey(settings, "screen.aria.settings.silent_mode_off");
+            assertEquals(lang.get("screen.aria.settings.silent_mode_tooltip"), extractTooltipText(mute.getTooltip()));
 
+            String expectedSilentBanner = String.format(lang.get("screen.aria.dialogue.silent_active_speaker"), "Aria");
             int entriesBefore = state.getEntries().size();
             port.silentMode = true;
             screen.tick();
+            settings.tick();
             assertTrue(state.isSilentMode());
-            assertSame(mute, findButtonByKey(screen, "screen.aria.dialogue.unmute_short"));
+            assertEquals(expectedSilentBanner, screen.getStatusBannerText());
+            assertSame(mute, findButtonByKey(settings, "screen.aria.settings.silent_mode_on"));
             assertEquals(entriesBefore, state.getEntries().size(), "syncSilentMode must not append entry");
 
             port.silentMode = false;
             screen.tick();
+            settings.tick();
             assertFalse(state.isSilentMode());
-            assertSame(mute, findButtonByKey(screen, "screen.aria.dialogue.mute_short"));
+            assertNotEquals(expectedSilentBanner, screen.getStatusBannerText());
+            assertSame(mute, findButtonByKey(settings, "screen.aria.settings.silent_mode_off"));
+            assertEquals(entriesBefore, state.getEntries().size(), "syncSilentMode must not append entry");
+            settings.onClose();
+            settings.removed();
         }
     }
 
@@ -1188,7 +1211,13 @@ class W3bUxPinningAndHudTest {
     static StubLocalPlayer createPositionedPlayer(UUID uuid, Level level, Vec3 pos, float eyeHeight) throws Exception {
         StubLocalPlayer p = StubLocalPlayer.create(uuid, level, true, false);
         setEntityField(p, "position", pos);
+        setEntityField(p, "xo", pos.x);
+        setEntityField(p, "yo", pos.y);
+        setEntityField(p, "zo", pos.z);
         setEntityField(p, "eyeHeight", eyeHeight);
+        setEntityField(p, "xRot", 0.0F);
+        setEntityField(p, "yRot", 0.0F);
+        setEntityField(p, "bb", new AABB(pos.x - 0.3, pos.y, pos.z - 0.3, pos.x + 0.3, pos.y + 1.8, pos.z + 0.3));
         return p;
     }
 
@@ -1196,7 +1225,7 @@ class W3bUxPinningAndHudTest {
         setEntityField(entity, "removalReason", reason);
     }
 
-    private static void setEntityField(Entity entity, String name, Object value) throws Exception {
+    static void setEntityField(Entity entity, String name, Object value) throws Exception {
         Field f = Entity.class.getDeclaredField(name);
         f.setAccessible(true);
         f.set(entity, value);
@@ -1209,7 +1238,7 @@ class W3bUxPinningAndHudTest {
                 registryId, "minecraft", "Target", 1.0, 2.0, 3.0, 2.0, 10L);
     }
 
-    private static AriaProtocolModels.CompanionReplyResponse actionReply(
+    static AriaProtocolModels.CompanionReplyResponse actionReply(
             String reqId, String status, String speaker, String dialogue, String mode, boolean verified, String type) {
         AriaProtocolModels.CompanionReplyResponse r =
                 makeReply(DEFAULT_SESSION, reqId, status, speaker, dialogue, null, mode);
@@ -1219,10 +1248,17 @@ class W3bUxPinningAndHudTest {
         return r;
     }
 
-    private static final class PinStubLevel extends StubClientLevel {
+    static final class PinStubLevel extends StubClientLevel {
         boolean inBounds;
         boolean loaded;
+        Predicate<BlockPos> loadedPredicate;
         BlockState blockState;
+        Map<BlockPos, BlockState> blocks;
+        List<BlockPos> blockStateReads;
+        int getEntitiesCalls;
+        BlockHitResult clipOverride;
+        RuntimeException clipFailure;
+        RuntimeException isLoadedFailure;
 
         static PinStubLevel create(ResourceKey<Level> dim) throws Exception {
             PinStubLevel l = allocateWithoutConstructor(PinStubLevel.class);
@@ -1231,6 +1267,9 @@ class W3bUxPinningAndHudTest {
             l.inBounds = true;
             l.loaded = true;
             l.blockState = Blocks.AIR.defaultBlockState();
+            l.blocks = new HashMap<>();
+            l.blockStateReads = new ArrayList<>();
+            l.getEntitiesCalls = 0;
             return l;
         }
 
@@ -1241,12 +1280,52 @@ class W3bUxPinningAndHudTest {
 
         @Override
         public boolean isLoaded(BlockPos pos) {
-            return this.loaded;
+            if (this.isLoadedFailure != null) {
+                throw this.isLoadedFailure;
+            }
+            if (!this.loaded) {
+                return false;
+            }
+            return this.loadedPredicate == null || this.loadedPredicate.test(pos);
         }
 
         @Override
         public BlockState getBlockState(BlockPos pos) {
-            return this.blockState;
+            BlockPos key = pos.immutable();
+            this.blockStateReads.add(key);
+            return this.blocks.getOrDefault(key, this.blockState);
+        }
+
+        @Override
+        public FluidState getFluidState(BlockPos pos) {
+            return Fluids.EMPTY.defaultFluidState();
+        }
+
+        @Override
+        public BlockHitResult clip(ClipContext context) {
+            if (this.clipFailure != null) {
+                throw this.clipFailure;
+            }
+            if (this.clipOverride != null) {
+                return this.clipOverride;
+            }
+            return super.clip(context);
+        }
+
+        @Override
+        public List<Entity> getEntities(Entity except, AABB area, Predicate<? super Entity> predicate) {
+            this.getEntitiesCalls++;
+            List<Entity> matches = new ArrayList<>();
+            for (Entity entity : this.entities != null ? this.entities : List.<Entity>of()) {
+                if (entity == null || entity == except) {
+                    continue;
+                }
+                AABB box = entity.getBoundingBox();
+                if (box != null && box.intersects(area) && (predicate == null || predicate.test(entity))) {
+                    matches.add(entity);
+                }
+            }
+            return matches;
         }
 
         @Override
@@ -1279,9 +1358,19 @@ class W3bUxPinningAndHudTest {
         public boolean isAir() {
             return this.air;
         }
+
+        @Override
+        public VoxelShape getShape(BlockGetter level, BlockPos pos) {
+            return this.air ? Shapes.empty() : Shapes.block();
+        }
+
+        @Override
+        public VoxelShape getShape(BlockGetter level, BlockPos pos, CollisionContext context) {
+            return this.air ? Shapes.empty() : Shapes.block();
+        }
     }
 
-    private static final class StubEntity extends Entity {
+    static final class StubEntity extends Entity {
         Level stubLevel;
         EntityType<?> stubType;
         Vec3 pos;
@@ -1293,6 +1382,7 @@ class W3bUxPinningAndHudTest {
         boolean invisibleToPlayer;
         Entity rootVehicle;
         boolean riderInteract;
+        float pickRadius;
 
         private StubEntity() {
             super(null, null);
@@ -1305,6 +1395,7 @@ class W3bUxPinningAndHudTest {
             e.pos = pos;
             e.alive = true;
             e.pickable = true;
+            setEntityField(e, "bb", new AABB(pos.x - 0.5, pos.y, pos.z - 0.5, pos.x + 0.5, pos.y + 2.0, pos.z + 0.5));
             return e;
         }
 
@@ -1314,6 +1405,7 @@ class W3bUxPinningAndHudTest {
         @Override public boolean isAlive() { return this.alive; }
         @Override public boolean isSpectator() { return this.spectator; }
         @Override public boolean isPickable() { return this.pickable; }
+        @Override public float getPickRadius() { return this.pickRadius; }
         @Override public boolean isMultipartEntity() { return this.multipart; }
         @Override public boolean isInvisible() { return this.invisible; }
         @Override public boolean isInvisibleTo(Player player) { return this.invisibleToPlayer; }

@@ -10,6 +10,7 @@ import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.CredentialStorageMode;
 import com.aria.companion.protocol.NativeRuntimeMode;
 import com.aria.companion.protocol.NativeTurnException;
+import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -37,9 +38,12 @@ public final class SettingsViewState {
             "接口地址已变更：原地址绑定的 API Key 不会自动转发，请为新地址重新输入密钥。";
     public static final String CLEARED_NOTICE_ZH = "已清除本次会话 API Key 并重置默认配置。";
     public static final String AMBIENT_INFERENCE_DISCLOSURE_ZH =
-            "环境观察说明：配置云端推理后，同伴偶尔会将观察到的世界事件以简短事实摘要发送至所配置的 LLM，可能消耗 Token（冷却 100 秒，默认每小时 18 次，硬上限每小时 24 次）。点击「免打扰」按钮或输入 /aria mute 可停止此类调用；该项与「联网查阅官方文档」开关相互独立。";
+            "环境观察说明：按事件触发，并非定时轮询。仅在进入新群系或维度、踏入结构或看见刷怪笼、首次遇到陌生模组方块或生物、或真实战斗结束后触发；挂机站立、捡取物品和破坏原版方块均为 0 次调用。启用云端后，仅向所配置的云端模型发送简短事实摘要（不含坐标、背包或聊天），可能消耗 Token。常规冷却 100 秒（群系或天气提示后，高优先级的结构、刷怪笼或战后事件最快 25 秒可触发），默认上限每小时 18 次。可随时通过上方「免打扰」开关或 /aria mute 关闭，与「联网查阅官方文档」相互独立。";
     public static final String EXTERNAL_KNOWLEDGE_DISCLOSURE_ZH =
             "隐私说明：仅发送模组名、物品名与问题关键词至 Modrinth、GitHub、Minecraft Wiki 及模组官方文档站；绝不发送背包、坐标或账号信息。";
+
+    static final int[] MAX_OUTPUT_TOKEN_STEPS = {512, 1024, 2048, 4096, 8192};
+    static final int[] TIMEOUT_MS_STEPS = {15_000, 30_000, 45_000, 60_000, 90_000};
 
     private static final Pattern BEARER_PATTERN =
             Pattern.compile("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]{6,}");
@@ -146,6 +150,14 @@ public final class SettingsViewState {
 
     public String getModelId() {
         return modelId;
+    }
+
+    public String getModelIdHint() {
+        CloudProviderPreset preset = this.providerPreset;
+        if (preset != null && preset.defaultModelId() != null && !preset.defaultModelId().isBlank()) {
+            return preset.defaultModelId();
+        }
+        return CloudProviderPreset.OPENAI.defaultModelId();
     }
 
     public int getTimeoutMs() {
@@ -412,6 +424,47 @@ public final class SettingsViewState {
             this.maxOutputTokens = clamped;
             notifyChanged();
         }
+    }
+
+    public int cycleTimeoutMs() {
+        setTimeoutMs(nextCycleStep(
+                this.timeoutMs,
+                TIMEOUT_MS_STEPS,
+                CloudProviderConfig.MIN_TIMEOUT_MS,
+                CloudProviderConfig.MAX_TIMEOUT_MS));
+        return this.timeoutMs;
+    }
+
+    public int cycleMaxOutputTokens() {
+        setMaxOutputTokens(nextCycleStep(
+                this.maxOutputTokens,
+                MAX_OUTPUT_TOKEN_STEPS,
+                CloudProviderConfig.MIN_MAX_OUTPUT_TOKENS,
+                CloudProviderConfig.MAX_MAX_OUTPUT_TOKENS));
+        return this.maxOutputTokens;
+    }
+
+    static int nextCycleStep(int current, int[] steps, int min, int max) {
+        int firstAllowed = -1;
+        for (int step : steps) {
+            if (step < min || step > max) {
+                continue;
+            }
+            if (firstAllowed < 0) {
+                firstAllowed = step;
+            }
+            if (step > current) {
+                return step;
+            }
+        }
+        return firstAllowed >= 0 ? firstAllowed : Math.max(min, Math.min(max, current));
+    }
+
+    static String formatTimeoutSeconds(int timeoutMs) {
+        if (timeoutMs % 1_000 == 0) {
+            return Integer.toString(timeoutMs / 1_000);
+        }
+        return BigDecimal.valueOf(timeoutMs, 3).stripTrailingZeros().toPlainString();
     }
 
     public void setApiKeyInput(String rawApiKey) {

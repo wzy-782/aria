@@ -148,6 +148,7 @@ public final class DialogueViewState implements DialogueUiCallback {
     private String activeSpeakerName = DEFAULT_SPEAKER_NAME;
     private String activeCompanionId = null;
     private CompanionMood callbackMood = null;
+    private AllowedActionType lastVerifiedModeAction = null;
     private PinnedCrosshairTarget pinnedTarget = null;
     private String pinnedDimensionId = null;
     private boolean detailRequested = false;
@@ -395,6 +396,14 @@ public final class DialogueViewState implements DialogueUiCallback {
     }
 
     /**
+     * Returns the most recent verified {@code FOLLOW} or {@code STAY} action in the current
+     * session for the active companion, cleared on session reset or companion switch.
+     */
+    public Optional<AllowedActionType> getLastVerifiedModeAction() {
+        return Optional.ofNullable(this.lastVerifiedModeAction);
+    }
+
+    /**
      * Binds or switches the authoritative active companion scope within the current session.
      * The initial bind from {@code null} preserves existing entries so pre-populated session
      * state is not wiped when the first snapshot arrives.
@@ -445,9 +454,10 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.lastSentRequestId = null;
         this.lastSentCloudRevision = -1L;
         this.provisionalDegradeRequestId = null;
-        // Never restore a previous companion's pinned crosshair target on switch-back.
+        // Never restore a previous companion's pinned crosshair target or fallback mode on switch-back.
         this.pinnedTarget = null;
         this.pinnedDimensionId = null;
+        this.lastVerifiedModeAction = null;
         this.overheadBubbleState.clear();
         this.statusNotice = "";
         this.lastLocalControlUnavailableNotice = null;
@@ -893,6 +903,9 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
 
         AllowedActionType verifiedAction = resolveVerifiedAction(reply);
+        if (verifiedAction == AllowedActionType.FOLLOW || verifiedAction == AllowedActionType.STAY) {
+            this.lastVerifiedModeAction = verifiedAction;
+        }
         String dialogue = sanitizeMultilineText(reply.dialogue);
         if (!dialogue.isEmpty()) {
             // Attach verifiedAction to the ARIA entry so local-control replies keep a +1 entry-count delta.
@@ -1126,6 +1139,7 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.activeSpeakerName = DEFAULT_SPEAKER_NAME;
         this.activeCompanionId = null;
         this.callbackMood = null;
+        this.lastVerifiedModeAction = null;
         this.pinnedTarget = null;
         this.pinnedDimensionId = null;
         this.detailRequested = false;

@@ -238,7 +238,7 @@ class W3UxDialogueLayoutTest {
             }
         }
 
-        // 3. Usable pixel bounds & zero overlap in zh_cn and en_us (including toggled unmute_short & detail_on/off).
+        // 3. Usable pixel bounds & zero overlap in zh_cn and en_us.
         Font font = createHeadlessFont();
         List<Map.Entry<String, Language>> locales = List.of(
                 Map.entry("zh_cn", mapLanguage(loadLangFileStrict("zh_cn.json"))),
@@ -285,14 +285,6 @@ class W3UxDialogueLayoutTest {
                                 collectButtonFitIssue(btn, font, issues);
                             }
                         }
-                        Button muteBtn = findButtonByKey(screen, "screen.aria.dialogue.mute_short");
-                        Button detailBtn = findButtonByKey(screen, "screen.aria.dialogue.detail_off");
-                        muteBtn.onPress();
-                        detailBtn.onPress();
-                        collectButtonFitIssue(
-                                findButtonByKey(screen, "screen.aria.dialogue.unmute_short"), font, issues);
-                        collectButtonFitIssue(
-                                findButtonByKey(screen, "screen.aria.dialogue.detail_on"), font, issues);
                         assertTrue(issues.isEmpty(), ctx + ": " + String.join("; ", issues));
                     });
                 }
@@ -392,7 +384,7 @@ class W3UxDialogueLayoutTest {
             });
         }
 
-        // 5. Tab/children order matches visual order (detail before input on narrow, after on non-narrow).
+        // 5. Tab/children order matches visual order (modeToggle -> summon -> pinClear -> input -> cancel -> send).
         checks.add(() -> {
             Language.inject(emptyFallbackLanguage());
             DialogueViewState state = new DialogueViewState();
@@ -404,19 +396,27 @@ class W3UxDialogueLayoutTest {
                     DialogueOpenOrigin.KEYBOARD, () -> liveCloud,
                     () -> presentSnapshot("aria", "Aria"), s -> {}, null);
             initScreen(screen, font, 320, 240);
-            assertTrue(screen.children().indexOf(findButtonByKey(screen, "screen.aria.dialogue.detail_off"))
-                    < screen.children().indexOf(findSingleEditBox(screen)), "320x240 detail before input");
-            screen.resize(null, 480, 270);
-            assertTrue(screen.children().indexOf(findSingleEditBox(screen))
-                    < screen.children().indexOf(findButtonByKey(screen, "screen.aria.dialogue.detail_off")),
-                    "480x270 input before detail");
-            screen.resize(null, 640, 360);
-            assertTrue(screen.children().indexOf(findSingleEditBox(screen))
-                    < screen.children().indexOf(findButtonByKey(screen, "screen.aria.dialogue.detail_off")),
-                    "640x360 input before detail");
-            screen.resize(null, 320, 240);
-            assertTrue(screen.children().indexOf(findButtonByKey(screen, "screen.aria.dialogue.detail_off"))
-                    < screen.children().indexOf(findSingleEditBox(screen)), "640->320 detail before input");
+            int[][] orderSizes = {{320, 240}, {480, 270}, {640, 360}, {320, 240}};
+            for (int i = 0; i < orderSizes.length; i++) {
+                int w = orderSizes[i][0];
+                int h = orderSizes[i][1];
+                if (i > 0) {
+                    screen.resize(null, w, h);
+                }
+                String label = w + "x" + h + (i == 3 ? " (640->320)" : "");
+                List<? extends GuiEventListener> children = screen.children();
+                int modeToggleIdx = children.indexOf(findModeToggleButton(screen));
+                int summonIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.summon"));
+                int pinIdx = children.indexOf(screen.getPinClearButton());
+                int inputIdx = children.indexOf(findSingleEditBox(screen));
+                int cancelIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.cancel"));
+                int sendIdx = children.indexOf(findButtonByKey(screen, "screen.aria.dialogue.send"));
+                assertEquals(modeToggleIdx + 1, summonIdx, label + " modeToggle -> summon");
+                assertEquals(summonIdx + 1, pinIdx, label + " summon -> pinClear");
+                assertEquals(pinIdx + 1, inputIdx, label + " pinClear -> input");
+                assertEquals(inputIdx + 1, cancelIdx, label + " input -> cancel");
+                assertEquals(cancelIdx + 1, sendIdx, label + " cancel -> send");
+            }
         });
 
         assertAll("unframed center protection [" + String.join(", ", keyMeasurements) + "]", checks);
@@ -572,7 +572,7 @@ class W3UxDialogueLayoutTest {
                     widgetRects.add(new NamedRect(label, r));
                 }
             }
-            assertEquals(10, widgetRects.size(), "Expected 10 interactive widgets on AriaSettingsScreen");
+            assertEquals(13, widgetRects.size(), "Expected 13 interactive widgets on AriaSettingsScreen");
 
             // Also verify the info panel does not overlap any widget.
             int innerX = (int) readField(settings, "innerX");
@@ -1119,14 +1119,11 @@ class W3UxDialogueLayoutTest {
                 new NamedRect("onboardingButton", l.onboardingButton()),
                 new NamedRect("history", l.history()),
                 new NamedRect("banner", l.banner()),
-                new NamedRect("followButton", l.followButton()),
-                new NamedRect("stayButton", l.stayButton()),
+                new NamedRect("modeToggleButton", l.modeToggleButton()),
                 new NamedRect("summonButton", l.summonButton()),
-                new NamedRect("muteButton", l.muteButton()),
                 new NamedRect("pinText", l.pinText()),
                 new NamedRect("pinClearButton", l.pinClearButton()),
                 new NamedRect("inputBox", l.inputBox()),
-                new NamedRect("detailButton", l.detailButton()),
                 new NamedRect("cancelButton", l.cancelButton()),
                 new NamedRect("sendButton", l.sendButton()));
     }
@@ -1186,7 +1183,7 @@ class W3UxDialogueLayoutTest {
                 visible.add(new NamedRect(widget.getMessage().getString(), r));
             }
         }
-        int expectedVisible = 10 + (layout.showOnboarding() ? 1 : 0) + (layout.showPinChip() ? 1 : 0);
+        int expectedVisible = 7 + (layout.showOnboarding() ? 1 : 0) + (layout.showPinChip() ? 1 : 0);
         assertEquals(expectedVisible, visible.size(), ctx + " visible widget count");
         assertPairwiseDisjoint(visible, ctx + " visible widgets");
 
@@ -1196,19 +1193,14 @@ class W3UxDialogueLayoutTest {
         assertEquals(layout.showOnboarding(), onb.visible, ctx + " onboardingButton.visible");
         assertEquals(layout.showOnboarding(), onb.active, ctx + " onboardingButton.active");
         assertEquals(layout.onboardingButton(), widgetRect(onb), ctx);
-        assertEquals(layout.followButton(), widgetRect(findButtonByKey(screen, "screen.aria.dialogue.follow_short")), ctx);
-        assertEquals(layout.stayButton(), widgetRect(findButtonByKey(screen, "screen.aria.dialogue.stay_short")), ctx);
+        assertEquals(layout.modeToggleButton(), widgetRect(findModeToggleButton(screen)), ctx);
         assertEquals(layout.summonButton(), widgetRect(findButtonByKey(screen, "screen.aria.dialogue.summon")), ctx);
-        Button mute = findButtonByAnyKey(screen, "screen.aria.dialogue.mute_short", "screen.aria.dialogue.unmute_short");
-        assertEquals(layout.muteButton(), widgetRect(mute), ctx);
         Button pinClear = screen.getPinClearButton();
         assertNotNull(pinClear, ctx + " pinClearButton must exist");
         assertEquals(layout.showPinChip(), pinClear.visible, ctx + " pinClearButton.visible");
         assertEquals(layout.showPinChip(), pinClear.active, ctx + " pinClearButton.active");
         assertEquals(layout.pinClearButton(), widgetRect(pinClear), ctx + " pinClearButton bounds");
         assertEquals(layout.inputBox(), widgetRect(findSingleEditBox(screen)), ctx);
-        Button detail = findButtonByAnyKey(screen, "screen.aria.dialogue.detail_off", "screen.aria.dialogue.detail_on");
-        assertEquals(layout.detailButton(), widgetRect(detail), ctx);
         assertEquals(layout.cancelButton(), widgetRect(findButtonByKey(screen, "screen.aria.dialogue.cancel")), ctx);
         assertEquals(layout.sendButton(), widgetRect(findButtonByKey(screen, "screen.aria.dialogue.send")), ctx);
     }
@@ -1323,6 +1315,15 @@ class W3UxDialogueLayoutTest {
             }
         }
         throw new AssertionError("Missing close button");
+    }
+
+    static Button findModeToggleButton(Screen screen) {
+        return findButtonByAnyKey(
+                screen,
+                "screen.aria.dialogue.mode_toggle_following",
+                "screen.aria.dialogue.mode_toggle_staying",
+                "screen.aria.dialogue.mode_toggle_idle",
+                "screen.aria.dialogue.follow_short");
     }
 
     static CompanionHudSnapshot presentSnapshot(String characterId, String displayName) {

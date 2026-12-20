@@ -345,7 +345,8 @@ class W3UxDialogueBehaviorAndIsolationTest {
     void onboardingMatrixSecretSafetyAndDegradedBadgeNeverCallForbiddenPortMethods() throws Exception {
         CloudProviderConfig validCfg = CloudProviderConfig.defaults();
         CloudProviderConfig invalidCfg = new CloudProviderConfig(
-                CloudProviderPreset.OPENAI, "http://example.com/v1", "gpt-4.1-mini", 10_000, 256);
+                CloudProviderPreset.OPENAI, "http://example.com/v1",
+                CloudProviderPreset.OPENAI.defaultModelId(), 10_000, 256);
         assertTrue(validCfg.validateForLiveCall().isEmpty());
         assertTrue(invalidCfg.validateForLiveCall().isPresent());
 
@@ -869,9 +870,11 @@ class W3UxDialogueBehaviorAndIsolationTest {
             FakeActionPort port = new FakeActionPort(ConnectionState.DEGRADED, DEFAULT_SESSION);
             CloudConfigPort cloudPort = strictCloudPort(
                     NativeRuntimeMode.JAVA_LIVE, CloudProviderConfig.defaults(), false, ConnectionState.DEGRADED);
+            AtomicReference<CompanionHudSnapshot> snap = new AtomicReference<>(
+                    new CompanionHudSnapshot(true, COMPANION_UUID, "aria", "Aria", 32.0F, 40.0F, "stay", "calm", false));
             AriaDialogueScreen screen = new AriaDialogueScreen(
                     state, port, DialogueOpenOrigin.KEYBOARD, () -> cloudPort,
-                    () -> presentSnapshot("aria", "Aria"), s -> {}, null);
+                    snap::get, s -> {}, null);
             initScreen(screen, font, 640, 360);
 
             String draft = "降级时保留的草稿";
@@ -881,10 +884,12 @@ class W3UxDialogueBehaviorAndIsolationTest {
             state.onPendingChanged(false, null);
             state.onError(reqId, "missing_api_key", "未配置密钥");
 
-            findButtonByKey(screen, "screen.aria.dialogue.follow_short").onPress();
-            findButtonByKey(screen, "screen.aria.dialogue.stay_short").onPress();
+            findButtonByKey(screen, "screen.aria.dialogue.mode_toggle_staying").onPress();
+            snap.set(presentSnapshot("aria", "Aria"));
+            screen.tick();
+            findButtonByKey(screen, "screen.aria.dialogue.mode_toggle_following").onPress();
             findButtonByKey(screen, "screen.aria.dialogue.summon").onPress();
-            findButtonByKey(screen, "screen.aria.dialogue.mute_short").onPress();
+            assertTrue(state.toggleSilentMode(port));
             assertEquals(ConnectionState.DEGRADED, state.getConnectionState());
             assertEquals(List.of(AllowedActionType.FOLLOW, AllowedActionType.STAY), port.localControls);
             assertEquals(1, port.summonCalls);
@@ -1209,21 +1214,16 @@ class W3UxDialogueBehaviorAndIsolationTest {
         EditBox input = findSingleEditBox(screen);
         Button sendBtn = findButtonByKey(screen, "screen.aria.dialogue.send");
         Button cancelBtn = findButtonByKey(screen, "screen.aria.dialogue.cancel");
-        Button detailBtn = findButtonByKey(screen, "screen.aria.dialogue.detail_off");
-        Button followBtn = findButtonByKey(screen, "screen.aria.dialogue.follow_short");
-        Button stayBtn = findButtonByKey(screen, "screen.aria.dialogue.stay_short");
+        Button modeToggleBtn = findButtonByKey(screen, "screen.aria.dialogue.mode_toggle_following");
         Button summonBtn = findButtonByKey(screen, "screen.aria.dialogue.summon");
-        Button muteBtn = findButtonByKey(screen, "screen.aria.dialogue.mute_short");
         Button settingsBtn = findButtonByKey(screen, "screen.aria.dialogue.settings");
         Button closeBtn = findCloseButton(screen);
 
         // Initial control states (empty draft, port bound, not pending).
         assertFalse(sendBtn.active);
         assertFalse(cancelBtn.active);
-        assertTrue(detailBtn.active);
-        assertTrue(followBtn.active && stayBtn.active && summonBtn.active && muteBtn.active);
+        assertTrue(modeToggleBtn.active && summonBtn.active);
         assertTrue(settingsBtn.active && closeBtn.active);
-        assertEquals("开启后提问会请求更详细的步骤说明。", extractTooltipText(detailBtn.getTooltip()));
 
         // Whitespace-only draft keeps send disabled.
         input.setValue("   ");
@@ -1270,8 +1270,7 @@ class W3UxDialogueBehaviorAndIsolationTest {
         // Pending control states and ALREADY_PENDING double-submit guard.
         assertFalse(sendBtn.active);
         assertTrue(cancelBtn.active);
-        assertFalse(detailBtn.active);
-        assertTrue(followBtn.active && stayBtn.active && summonBtn.active && muteBtn.active);
+        assertTrue(modeToggleBtn.active && summonBtn.active);
         input.setValue("第二条问题");
         assertFalse(sendBtn.active);
         assertEquals(DialogueViewState.SubmitOutcome.ALREADY_PENDING, state.submitDraft(port, false));
@@ -1292,12 +1291,11 @@ class W3UxDialogueBehaviorAndIsolationTest {
         assertEquals(4, port.sendCalls, "Held-Enter must not resubmit error-restored draft");
         screen.keyReleased(InputConstants.KEY_RETURN, 0, 0);
 
-        // detailButton toggle passes detailRequested = true then false.
-        detailBtn.onPress();
-        assertEquals("详答:开", detailBtn.getMessage().getString());
+        // AriaDialogueScreen always submits detailRequested = false (even if viewState flag is set).
+        state.setDetailRequested(true);
         assertTrue(screen.keyPressed(InputConstants.KEY_RETURN, 0, 0));
         screen.keyReleased(InputConstants.KEY_RETURN, 0, 0);
-        assertTrue(port.sentMessages.get(4).detailRequested());
+        assertFalse(port.sentMessages.get(4).detailRequested());
         String req3 = port.sentMessages.get(4).requestId();
 
         // Cancellation clears pending, invokes port, and fences late reply.
@@ -1306,13 +1304,11 @@ class W3UxDialogueBehaviorAndIsolationTest {
         assertEquals(1, port.cancelCalls);
         assertFalse(state.isPending());
         assertFalse(cancelBtn.active);
-        assertTrue(detailBtn.active);
         state.onReplyReceived(makeReply(DEFAULT_SESSION, req3, "ok", "Ember", "迟到的已取消回复", null, "live"));
         assertEquals(entriesBeforeCancel, state.getHistoryCount());
 
-        // Toggle detail back off, send, close mid-reply, verify reply is recorded and visible on reopen.
-        detailBtn.onPress();
-        assertEquals("详答:关", detailBtn.getMessage().getString());
+        // Send, close mid-reply, verify reply is recorded and visible on reopen.
+        state.setDetailRequested(false);
         input.setValue("简短回答");
         sendBtn.onPress();
         assertFalse(port.sentMessages.get(5).detailRequested());
@@ -1363,10 +1359,18 @@ class W3UxDialogueBehaviorAndIsolationTest {
         assertEquals("当前未连接推理服务：跟随/停留等本地控制仍可正常使用。", state.getStatusNotice());
 
         findButtonByKey(reopened, "screen.aria.dialogue.follow_short").onPress();
-        findButtonByKey(reopened, "screen.aria.dialogue.stay_short").onPress();
-        findButtonByKey(reopened, "screen.aria.dialogue.mute_short").onPress();
+        snap.set(presentSnapshot("ember", "Ember"));
+        reopened.tick();
+        findButtonByKey(reopened, "screen.aria.dialogue.mode_toggle_following").onPress();
+        AriaSettingsScreen offlineSettings = new AriaSettingsScreen(reopened, null, port);
+        initScreen(offlineSettings, font, 640, 360);
+        findButtonByKey(offlineSettings, "screen.aria.settings.silent_mode_off").onPress();
+        offlineSettings.onClose();
+        offlineSettings.removed();
+        reopened.tick();
         assertEquals(List.of(AllowedActionType.FOLLOW, AllowedActionType.STAY), port.localControls);
         assertTrue(port.silentMode);
+        assertTrue(state.isSilentMode());
         assertEquals("离线时想问的问题", reopenInput.getValue());
 
         reopenInput.setValue("跟我来");
@@ -1382,14 +1386,16 @@ class W3UxDialogueBehaviorAndIsolationTest {
         initScreen(nullPortScreen, font, 480, 270);
         assertFalse(findButtonByKey(nullPortScreen, "screen.aria.dialogue.send").active);
         assertFalse(findButtonByKey(nullPortScreen, "screen.aria.dialogue.cancel").active);
-        assertTrue(findButtonByKey(nullPortScreen, "screen.aria.dialogue.detail_off").active);
         assertFalse(findButtonByKey(nullPortScreen, "screen.aria.dialogue.follow_short").active);
-        assertFalse(findButtonByKey(nullPortScreen, "screen.aria.dialogue.stay_short").active);
         assertFalse(findButtonByKey(nullPortScreen, "screen.aria.dialogue.summon").active);
-        assertFalse(findButtonByKey(nullPortScreen, "screen.aria.dialogue.mute_short").active);
         assertTrue(findButtonByKey(nullPortScreen, "screen.aria.dialogue.settings").active);
         assertTrue(findCloseButton(nullPortScreen).active);
         assertTrue(findButtonByKey(nullPortScreen, "screen.aria.dialogue.setup_api").active);
+        AriaSettingsScreen nullPortSettings = new AriaSettingsScreen(nullPortScreen, null, null);
+        initScreen(nullPortSettings, font, 480, 270);
+        assertFalse(findButtonByKey(nullPortSettings, "screen.aria.settings.silent_mode_unavailable").active);
+        nullPortSettings.onClose();
+        nullPortSettings.removed();
     }
 
     @Test
@@ -1463,7 +1469,7 @@ class W3UxDialogueBehaviorAndIsolationTest {
         Map<String, String> zh = loadLangFileStrict("zh_cn.json");
         Map<String, String> en = loadLangFileStrict("en_us.json");
 
-        assertTrue(zh.size() >= 98, "zh_cn.json must contain at least 98 keys, got " + zh.size());
+        assertTrue(zh.size() >= 111, "zh_cn.json must contain at least 111 keys, got " + zh.size());
         assertEquals(zh.keySet(), en.keySet(), "zh_cn.json and en_us.json key sets must be identical");
         assertTrue(zh.keySet().containsAll(NEW_LANG_KEYS), "Missing expected W3 lang keys");
         assertTrue(zh.keySet().containsAll(W3B_LANG_KEYS), "Missing expected W3B lang keys in zh_cn.json");
@@ -1747,7 +1753,7 @@ class W3UxDialogueBehaviorAndIsolationTest {
         return false;
     }
 
-    private static int countOccurrences(String text, String needle) {
+    static int countOccurrences(String text, String needle) {
         int count = 0;
         int idx = 0;
         while ((idx = text.indexOf(needle, idx)) >= 0) {
@@ -1791,6 +1797,14 @@ class W3UxDialogueBehaviorAndIsolationTest {
         private String boundEndpointKey = "";
         private boolean hasKey = false;
         ConnectionState forcedConnectionState = null;
+        int saveCalls = 0;
+        int testCalls = 0;
+        CloudProviderConfig lastSavedConfig = null;
+        String lastSavedApiKey = null;
+        boolean lastClearApiKey = false;
+        CloudProviderConfig lastTestedConfig = null;
+        String lastTestedApiKey = null;
+        CompletableFuture<CloudConnectionTestResult> nextTestFuture = null;
 
         @Override
         public NativeRuntimeMode runtimeMode() {
@@ -1844,6 +1858,10 @@ class W3UxDialogueBehaviorAndIsolationTest {
 
         @Override
         public void saveConfiguration(CloudProviderConfig config, String newApiKeyOrNull, boolean clearApiKey) {
+            this.saveCalls++;
+            this.lastSavedConfig = config;
+            this.lastSavedApiKey = newApiKeyOrNull;
+            this.lastClearApiKey = clearApiKey;
             this.config = config;
             if (clearApiKey) {
                 this.hasKey = false;
@@ -1864,6 +1882,12 @@ class W3UxDialogueBehaviorAndIsolationTest {
         @Override
         public CompletableFuture<CloudConnectionTestResult> testConnectionAsync(
                 CloudProviderConfig candidateConfig, String candidateApiKeyOrNull) {
+            this.testCalls++;
+            this.lastTestedConfig = candidateConfig;
+            this.lastTestedApiKey = candidateApiKeyOrNull;
+            if (this.nextTestFuture != null) {
+                return this.nextTestFuture;
+            }
             throw new AssertionError("testConnectionAsync must never be called automatically");
         }
     }

@@ -6,6 +6,7 @@ import com.aria.companion.protocol.InstalledModMetadata;
 import com.aria.companion.protocol.PerceivedObjectKind;
 import com.aria.companion.protocol.PinnedCrosshairTarget;
 import java.util.Locale;
+import java.util.Optional;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -15,9 +16,13 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -27,14 +32,21 @@ import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.entity.PartEntity;
 
 /**
- * Client-only, non-re-raycasting capture of the current crosshair target into an immutable
+ * Client-only capture of the current crosshair target into an immutable
  * {@link PinnedCrosshairTarget}.
  *
- * <p>Reads only the existing {@link Minecraft#hitResult}, registered block/entity type metadata,
- * and localized type names. Never inspects block entities, NBT, or custom entity names.
+ * <p>Captures once on quick-ask via a {@value #MAX_PIN_RAYCAST_BLOCKS}-block visual raycast
+ * restricted to loaded, in-bounds chunks, and never re-raycasts on Send. Reads only registered
+ * block/entity type metadata and localized type names; never inspects block entities, NBT, or
+ * custom entity names.
  */
 @OnlyIn(Dist.CLIENT)
 final class CrosshairPinCapture {
+    static final double MAX_PIN_RAYCAST_BLOCKS = 20.0D;
+    private static final double MIN_LOOK_LENGTH_SQR = 1.0E-12D;
+    private static final double UNLOADED_STEP_BACK = 1.0E-4D;
+    private static final int MAX_UNLOADED_STEP_BACK_ATTEMPTS = 6;
+    private static final double BLOCK_HIT_DIST_SQR_EPSILON = 1.0E-9D;
     private static final int MAX_PART_UNWRAP_HOPS = 4;
     private static final int MAX_REGISTRY_ID_LEN = 160;
 
@@ -76,14 +88,112 @@ final class CrosshairPinCapture {
     }
 
     static PinnedCrosshairTarget capture(Minecraft mc, long nowMs) {
-        if (mc == null || !mc.isSameThread() || mc.player == null || mc.level == null) {
+        try {
+            if (mc == null || !mc.isSameThread() || mc.player == null || mc.level == null) {
+                return null;
+            }
+            Level level = mc.level;
+            Player player = mc.player;
+            Entity cameraEntity = mc.getCameraEntity();
+            if (cameraEntity != null && cameraEntity != player) {
+                return null;
+            }
+            HitResult hit = raycastVisualTarget(level, player, MAX_PIN_RAYCAST_BLOCKS);
+            if (hit == null) {
+                return null;
+            }
+            return capture(level, player, hit, nowMs);
+        } catch (RuntimeException ignored) {
             return null;
         }
-        Entity cameraEntity = mc.getCameraEntity();
-        if (cameraEntity != null && cameraEntity != mc.player) {
+    }
+
+    static HitResult raycastVisualTarget(Level level, Player player, double maxDistance) {
+        try {
+            if (level == null
+                    || player == null
+                    || player.level() != level
+                    || !player.isAlive()
+                    || player.isRemoved()
+                    || !Double.isFinite(maxDistance)
+                    || maxDistance <= 0.0D) {
+                return null;
+            }
+            double reach = Math.min(maxDistance, MAX_PIN_RAYCAST_BLOCKS);
+            Vec3 eye = player.getEyePosition(1.0F);
+            Vec3 rawLook = player.getViewVector(1.0F);
+            if (!isFinite(eye) || !isFinite(rawLook)) {
+                return null;
+            }
+            double lookLenSqr = rawLook.lengthSqr();
+            if (!Double.isFinite(lookLenSqr) || lookLenSqr <= MIN_LOOK_LENGTH_SQR) {
+                return null;
+            }
+            Vec3 look = rawLook.normalize();
+            if (!isFinite(look)) {
+                return null;
+            }
+            Vec3 rawEnd = eye.add(look.scale(reach));
+            if (!isFinite(rawEnd) || rawEnd.equals(eye)) {
+                return null;
+            }
+            Vec3 loadedEnd = clampToLoadedSegment(level, eye, rawEnd, look, reach);
+            if (loadedEnd == null) {
+                return null;
+            }
+
+            double loadedDistSqr = Math.min(reach * reach, eye.distanceToSqr(loadedEnd));
+            if (!Double.isFinite(loadedDistSqr) || loadedDistSqr <= 0.0D) {
+                return null;
+            }
+
+            BlockHitResult blockHit = level.clip(
+                    new ClipContext(eye, loadedEnd, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+            boolean hasBlockHit = false;
+            double blockDistSqr = loadedDistSqr;
+            if (blockHit != null
+                    && blockHit.getType() == HitResult.Type.BLOCK
+                    && isFinite(blockHit.getLocation())
+                    && blockHit.getBlockPos() != null
+                    && isLoadedInBounds(level, blockHit.getBlockPos())) {
+                double candidateDistSqr = eye.distanceToSqr(blockHit.getLocation());
+                if (Double.isFinite(candidateDistSqr)
+                        && candidateDistSqr <= loadedDistSqr + BLOCK_HIT_DIST_SQR_EPSILON) {
+                    hasBlockHit = true;
+                    blockDistSqr = candidateDistSqr;
+                }
+            }
+
+            double maxDistSqr = hasBlockHit ? Math.min(loadedDistSqr, blockDistSqr) : loadedDistSqr;
+            Vec3 entityEnd = hasBlockHit ? blockHit.getLocation() : loadedEnd;
+
+            EntityHitResult entityHit = null;
+            AABB playerBox = player.getBoundingBox();
+            // ProjectileUtil.getEntityHitResult treats maxDistSqr == 0.0D as unbounded along the segment.
+            if (maxDistSqr > 0.0D && playerBox != null) {
+                AABB searchBox = playerBox.expandTowards(entityEnd.subtract(eye)).inflate(1.0D);
+                // Keep companions, other players, and invisible entities in the predicate so they act as
+                // foreground occluders; capture(...) rejects them instead of pinning through them.
+                entityHit = ProjectileUtil.getEntityHitResult(
+                        player,
+                        eye,
+                        entityEnd,
+                        searchBox,
+                        e -> e != null && e.isAlive() && !e.isRemoved() && !e.isSpectator() && e.isPickable(),
+                        maxDistSqr);
+            }
+
+            if (entityHit != null && isFinite(entityHit.getLocation())) {
+                double entityDistSqr = eye.distanceToSqr(entityHit.getLocation());
+                if (Double.isFinite(entityDistSqr)
+                        && (hasBlockHit ? entityDistSqr < blockDistSqr : entityDistSqr <= loadedDistSqr)) {
+                    return entityHit;
+                }
+            }
+            return hasBlockHit ? blockHit : null;
+        } catch (RuntimeException ignored) {
             return null;
         }
-        return capture(mc.level, mc.player, mc.hitResult, nowMs);
     }
 
     static PinnedCrosshairTarget capture(Level level, Player player, HitResult hitResult, long nowMs) {
@@ -388,6 +498,94 @@ final class CrosshairPinCapture {
         }
         double distance = eyePos.distanceTo(target);
         return Double.isFinite(distance) && distance >= 0.0d ? distance : -1.0d;
+    }
+
+    private static Vec3 clampToLoadedSegment(
+            Level level, Vec3 eye, Vec3 rawEnd, Vec3 look, double reach) {
+        if (!isLoadedInBounds(level, BlockPos.containing(eye))) {
+            return null;
+        }
+        BlockPos unloaded = findFirstUnloadedBlock(level, eye, rawEnd);
+        if (unloaded == null) {
+            BlockPos endPos = BlockPos.containing(rawEnd);
+            if (isLoadedInBounds(level, endPos)) {
+                return rawEnd;
+            }
+            unloaded = endPos;
+        }
+        double entryDist = computeUnloadedEntryDistance(unloaded, eye, rawEnd, look, reach);
+        if (!Double.isFinite(entryDist) || entryDist <= UNLOADED_STEP_BACK) {
+            return null;
+        }
+        double stepBack = UNLOADED_STEP_BACK;
+        for (int attempt = 0; attempt < MAX_UNLOADED_STEP_BACK_ATTEMPTS; attempt++) {
+            double candidateDist = entryDist - stepBack;
+            if (!(candidateDist > 0.0D)) {
+                return null;
+            }
+            Vec3 candidate = eye.add(look.scale(candidateDist));
+            if (!isFinite(candidate) || candidate.equals(eye)) {
+                return null;
+            }
+            if (isLoadedInBounds(level, BlockPos.containing(candidate))) {
+                // Re-run the exact traversal used by level.clip (including its -1.0E-7 endpoint lerp)
+                // so diagonal corner-grazing or rounding can never step into an unloaded chunk.
+                BlockPos nextUnloaded = findFirstUnloadedBlock(level, eye, candidate);
+                if (nextUnloaded == null) {
+                    return candidate;
+                }
+                double nextEntry = computeUnloadedEntryDistance(nextUnloaded, eye, candidate, look, candidateDist);
+                if (!Double.isFinite(nextEntry) || nextEntry <= UNLOADED_STEP_BACK) {
+                    return null;
+                }
+                if (nextEntry < entryDist) {
+                    entryDist = nextEntry;
+                }
+            }
+            stepBack *= 10.0D;
+        }
+        return null;
+    }
+
+    private static BlockPos findFirstUnloadedBlock(Level level, Vec3 from, Vec3 to) {
+        return BlockGetter.traverseBlocks(
+                from,
+                to,
+                level,
+                (lvl, pos) -> isLoadedInBounds(lvl, pos) ? null : pos.immutable(),
+                lvl -> null);
+    }
+
+    private static double computeUnloadedEntryDistance(
+            BlockPos pos, Vec3 eye, Vec3 end, Vec3 look, double maxDist) {
+        Optional<Vec3> clipped = new AABB(pos).clip(eye, end);
+        if (clipped.isPresent() && isFinite(clipped.get())) {
+            return Math.min(maxDist, eye.distanceTo(clipped.get()));
+        }
+        // AABB.clip requires strict d0 < 1.0 and skips axes with |delta| <= 1.0E-7; fall back to
+        // ray-slab entry distance for exact-endpoint (1.0E-7 overshoot) and shallow grazing hits.
+        double tMin = Double.NEGATIVE_INFINITY;
+        if (look.x != 0.0D) {
+            double faceX = look.x > 0.0D ? pos.getX() : pos.getX() + 1.0D;
+            tMin = Math.max(tMin, (faceX - eye.x) / look.x);
+        }
+        if (look.y != 0.0D) {
+            double faceY = look.y > 0.0D ? pos.getY() : pos.getY() + 1.0D;
+            tMin = Math.max(tMin, (faceY - eye.y) / look.y);
+        }
+        if (look.z != 0.0D) {
+            double faceZ = look.z > 0.0D ? pos.getZ() : pos.getZ() + 1.0D;
+            tMin = Math.max(tMin, (faceZ - eye.z) / look.z);
+        }
+        if (!Double.isFinite(tMin) || tMin <= 0.0D) {
+            return -1.0D;
+        }
+        return Math.min(maxDist, tMin);
+    }
+
+    private static boolean isLoadedInBounds(Level level, BlockPos pos) {
+        // ClientLevel.hasChunk unconditionally returns true in MC 1.21.1; isLoaded queries ChunkSource.hasChunk.
+        return level.isInWorldBounds(pos) && level.isLoaded(pos);
     }
 
     private static boolean isFinite(Vec3 vec) {

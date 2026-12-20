@@ -78,12 +78,9 @@ public final class AriaDialogueScreen extends Screen {
     private Button settingsButton;
     private Button closeButton;
     private Button onboardingButton;
-    private Button followButton;
-    private Button stayButton;
+    private Button modeToggleButton;
     private Button summonButton;
-    private Button muteButton;
     private Button pinClearButton;
-    private Button detailButton;
     private Button cancelButton;
     private Button sendButton;
 
@@ -91,6 +88,7 @@ public final class AriaDialogueScreen extends Screen {
     private DialogueViewState.OnboardingState onboardingState = DialogueViewState.OnboardingState.NONE;
     private CompanionHudSnapshot companionSnapshot = CompanionHudSnapshot.absentDefault();
     private String lastOnboardingTooltipText = null;
+    private String lastModeToggleTooltipText = null;
     private String lastPinClearTooltipText = null;
     private String lastPlaceholderSpeaker = null;
     private int lastPlaceholderInnerWidth = -1;
@@ -362,6 +360,7 @@ public final class AriaDialogueScreen extends Screen {
         this.attached = false;
         this.historyRebuildPending = false;
         this.lastOnboardingTooltipText = null;
+        this.lastModeToggleTooltipText = null;
         this.lastPinClearTooltipText = null;
         this.lastPlaceholderSpeaker = null;
         this.lastPlaceholderInnerWidth = -1;
@@ -406,20 +405,12 @@ public final class AriaDialogueScreen extends Screen {
                         .bounds(onbRect.x(), onbRect.y(), onbRect.width(), onbRect.height())
                         .build());
 
-        Rect followRect = this.layout.followButton();
-        this.followButton = this.addRenderableWidget(
+        Rect modeToggleRect = this.layout.modeToggleButton();
+        this.modeToggleButton = this.addRenderableWidget(
                 Button.builder(
-                                Component.translatableWithFallback("screen.aria.dialogue.follow_short", "跟随"),
-                                btn -> handleFollow())
-                        .bounds(followRect.x(), followRect.y(), followRect.width(), followRect.height())
-                        .build());
-
-        Rect stayRect = this.layout.stayButton();
-        this.stayButton = this.addRenderableWidget(
-                Button.builder(
-                                Component.translatableWithFallback("screen.aria.dialogue.stay_short", "停留"),
-                                btn -> handleStay())
-                        .bounds(stayRect.x(), stayRect.y(), stayRect.width(), stayRect.height())
+                                getModeToggleLabel(resolveEffectiveCompanionMode()),
+                                btn -> handleToggleMode())
+                        .bounds(modeToggleRect.x(), modeToggleRect.y(), modeToggleRect.width(), modeToggleRect.height())
                         .build());
 
         Rect summonRect = this.layout.summonButton();
@@ -430,19 +421,11 @@ public final class AriaDialogueScreen extends Screen {
                         .bounds(summonRect.x(), summonRect.y(), summonRect.width(), summonRect.height())
                         .build());
 
-        Rect muteRect = this.layout.muteButton();
-        this.muteButton = this.addRenderableWidget(
-                Button.builder(getMuteButtonLabel(), btn -> handleToggleMute())
-                        .bounds(muteRect.x(), muteRect.y(), muteRect.width(), muteRect.height())
-                        .tooltip(Tooltip.create(Component.translatableWithFallback(
-                                "screen.aria.dialogue.mute_tooltip",
-                                "切换免打扰：开启后暂停环境观察及对应云端调用，仅回复主动提问（等同 /aria mute）。")))
-                        .build());
-
         Rect pinClearRect = this.layout.pinClearButton();
-        this.pinClearButton = Button.builder(Component.literal("×"), btn -> handleClearPin())
-                .bounds(pinClearRect.x(), pinClearRect.y(), pinClearRect.width(), pinClearRect.height())
-                .build();
+        this.pinClearButton = this.addRenderableWidget(
+                Button.builder(Component.literal("×"), btn -> handleClearPin())
+                        .bounds(pinClearRect.x(), pinClearRect.y(), pinClearRect.width(), pinClearRect.height())
+                        .build());
 
         Rect inputRect = this.layout.inputBox();
         Component placeholder = placeholderComponent(resolveSpeakerName());
@@ -463,22 +446,7 @@ public final class AriaDialogueScreen extends Screen {
             this.syncingInputBox = false;
         }
         this.inputBox.setResponder(this::onDraftEdited);
-
-        Rect detailRect = this.layout.detailButton();
-        this.detailButton = Button.builder(getDetailButtonLabel(), btn -> handleToggleDetail())
-                .bounds(detailRect.x(), detailRect.y(), detailRect.width(), detailRect.height())
-                .tooltip(Tooltip.create(Component.translatableWithFallback(
-                        "screen.aria.dialogue.detail_tooltip", "开启后提问会请求更详细的步骤说明。")))
-                .build();
-        if (!detailRect.isEmpty() && detailRect.y() < inputRect.y()) {
-            this.addRenderableWidget(this.detailButton);
-            this.addRenderableWidget(this.pinClearButton);
-            this.addRenderableWidget(this.inputBox);
-        } else {
-            this.addRenderableWidget(this.pinClearButton);
-            this.addRenderableWidget(this.inputBox);
-            this.addRenderableWidget(this.detailButton);
-        }
+        this.addRenderableWidget(this.inputBox);
 
         Rect cancelRect = this.layout.cancelButton();
         this.cancelButton = this.addRenderableWidget(
@@ -1115,14 +1083,11 @@ public final class AriaDialogueScreen extends Screen {
             this.closeButton.setTooltip(this.layout.compact() ? Tooltip.create(closeTextComponent()) : null);
         }
         applyBounds(this.onboardingButton, this.layout.onboardingButton());
-        applyBounds(this.followButton, this.layout.followButton());
-        applyBounds(this.stayButton, this.layout.stayButton());
+        applyBounds(this.modeToggleButton, this.layout.modeToggleButton());
         applyBounds(this.summonButton, this.layout.summonButton());
-        applyBounds(this.muteButton, this.layout.muteButton());
         applyBounds(this.pinClearButton, this.layout.pinClearButton());
         // Update EditBox bounds in-place instead of recreating it so IME state and cursor stay intact.
         applyBounds(this.inputBox, this.layout.inputBox());
-        applyBounds(this.detailButton, this.layout.detailButton());
         applyBounds(this.cancelButton, this.layout.cancelButton());
         applyBounds(this.sendButton, this.layout.sendButton());
     }
@@ -1294,8 +1259,7 @@ public final class AriaDialogueScreen extends Screen {
 
     private void handleSend() {
         persistDraftFromInputBox();
-        DialogueViewState.SubmitOutcome outcome =
-                viewState.submitDraft(actionPort, viewState.isDetailRequested());
+        DialogueViewState.SubmitOutcome outcome = viewState.submitDraft(actionPort, false);
         syncInputBoxFromViewState();
         if (outcome == DialogueViewState.SubmitOutcome.SENT
                 || outcome == DialogueViewState.SubmitOutcome.LOCAL_CONTROL_HANDLED) {
@@ -1315,16 +1279,11 @@ public final class AriaDialogueScreen extends Screen {
         focusInputBoxIfNeeded();
     }
 
-    private void handleFollow() {
-        viewState.issueLocalControl(actionPort, AllowedActionType.FOLLOW);
-        this.stickToBottom = true;
-        rebuildWrappedHistory(true);
-        refreshControlStates();
-        focusInputBoxIfNeeded();
-    }
-
-    private void handleStay() {
-        viewState.issueLocalControl(actionPort, AllowedActionType.STAY);
+    private void handleToggleMode() {
+        AllowedActionType target = "follow".equals(resolveEffectiveCompanionMode())
+                ? AllowedActionType.STAY
+                : AllowedActionType.FOLLOW;
+        viewState.issueLocalControl(actionPort, target);
         this.stickToBottom = true;
         rebuildWrappedHistory(true);
         refreshControlStates();
@@ -1335,20 +1294,6 @@ public final class AriaDialogueScreen extends Screen {
         UxClientHooks.summonOrCallCompanion(this.actionPort, this.viewState);
         this.stickToBottom = true;
         rebuildWrappedHistory(true);
-        refreshControlStates();
-        focusInputBoxIfNeeded();
-    }
-
-    private void handleToggleMute() {
-        viewState.toggleSilentMode(actionPort);
-        this.stickToBottom = true;
-        rebuildWrappedHistory(true);
-        refreshControlStates();
-        focusInputBoxIfNeeded();
-    }
-
-    private void handleToggleDetail() {
-        viewState.toggleDetailRequested();
         refreshControlStates();
         focusInputBoxIfNeeded();
     }
@@ -1535,24 +1480,62 @@ public final class AriaDialogueScreen extends Screen {
         if (this.cancelButton != null) {
             this.cancelButton.active = viewState.isPending();
         }
-        if (this.detailButton != null) {
-            this.detailButton.setMessage(getDetailButtonLabel());
-            this.detailButton.active = !viewState.isPending();
-        }
-        if (this.muteButton != null) {
-            this.muteButton.setMessage(getMuteButtonLabel());
-            this.muteButton.active = hasPort;
-        }
         // Quick local controls remain usable while inference is offline or companion is absent whenever a port is bound.
-        if (this.followButton != null) {
-            this.followButton.active = hasPort;
-        }
-        if (this.stayButton != null) {
-            this.stayButton.active = hasPort;
+        if (this.modeToggleButton != null) {
+            String mode = resolveEffectiveCompanionMode();
+            this.modeToggleButton.setMessage(getModeToggleLabel(mode));
+            Component tooltipComponent = getModeToggleTooltip(mode);
+            String tooltipText = tooltipComponent.getString();
+            if (!Objects.equals(tooltipText, this.lastModeToggleTooltipText)) {
+                this.lastModeToggleTooltipText = tooltipText;
+                this.modeToggleButton.setTooltip(Tooltip.create(tooltipComponent));
+            }
+            this.modeToggleButton.active = hasPort;
         }
         if (this.summonButton != null) {
             this.summonButton.active = hasPort;
         }
+    }
+
+    private String resolveEffectiveCompanionMode() {
+        if (this.companionSnapshot != null && this.companionSnapshot.present()) {
+            String rawMode = this.companionSnapshot.modeId();
+            if (rawMode != null && !rawMode.isBlank()) {
+                String normalized = rawMode.trim().toLowerCase(Locale.ROOT);
+                return switch (normalized) {
+                    case "follow", "stay", "idle" -> normalized;
+                    default -> "";
+                };
+            }
+        }
+        AllowedActionType fallback = viewState.getLastVerifiedModeAction().orElse(null);
+        if (fallback == AllowedActionType.FOLLOW) {
+            return "follow";
+        }
+        if (fallback == AllowedActionType.STAY) {
+            return "stay";
+        }
+        return "";
+    }
+
+    private static Component getModeToggleLabel(String mode) {
+        return switch (mode) {
+            case "follow" -> Component.translatableWithFallback(
+                    "screen.aria.dialogue.mode_toggle_following", "跟随中");
+            case "stay" -> Component.translatableWithFallback(
+                    "screen.aria.dialogue.mode_toggle_staying", "停留中");
+            case "idle" -> Component.translatableWithFallback(
+                    "screen.aria.dialogue.mode_toggle_idle", "待命中");
+            default -> Component.translatableWithFallback("screen.aria.dialogue.follow_short", "跟随");
+        };
+    }
+
+    private static Component getModeToggleTooltip(String mode) {
+        return "follow".equals(mode)
+                ? Component.translatableWithFallback(
+                        "screen.aria.dialogue.mode_toggle_to_stay_tooltip", "点击切换为原地停留")
+                : Component.translatableWithFallback(
+                        "screen.aria.dialogue.mode_toggle_to_follow_tooltip", "点击切换为跟随");
     }
 
     private static Component settingsTextComponent() {
@@ -1570,18 +1553,6 @@ public final class AriaDialogueScreen extends Screen {
     private static Component placeholderComponent(String speaker) {
         return Component.translatableWithFallback(
                 "screen.aria.dialogue.placeholder_speaker", "对 %s 说点什么…", speaker);
-    }
-
-    private Component getMuteButtonLabel() {
-        return viewState.isSilentMode()
-                ? Component.translatableWithFallback("screen.aria.dialogue.unmute_short", "取消静音")
-                : Component.translatableWithFallback("screen.aria.dialogue.mute_short", "免打扰");
-    }
-
-    private Component getDetailButtonLabel() {
-        return viewState.isDetailRequested()
-                ? Component.translatableWithFallback("screen.aria.dialogue.detail_on", "详答:开")
-                : Component.translatableWithFallback("screen.aria.dialogue.detail_off", "详答:关");
     }
 
     private static String formatModeLabel(String modeId) {

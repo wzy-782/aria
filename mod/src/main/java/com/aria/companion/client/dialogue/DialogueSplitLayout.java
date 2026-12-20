@@ -25,12 +25,9 @@ public record DialogueSplitLayout(
         Rect onboardingButton,
         Rect history,
         Rect banner,
-        Rect followButton,
-        Rect stayButton,
+        Rect modeToggleButton,
         Rect summonButton,
-        Rect muteButton,
         Rect inputBox,
-        Rect detailButton,
         Rect cancelButton,
         Rect sendButton,
         boolean showPinChip,
@@ -149,8 +146,8 @@ public record DialogueSplitLayout(
                     Rect.EMPTY, Rect.EMPTY,
                     Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
                     Rect.EMPTY, Rect.EMPTY,
-                    Rect.EMPTY, Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
-                    Rect.EMPTY, Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
+                    Rect.EMPTY, Rect.EMPTY,
+                    Rect.EMPTY, Rect.EMPTY, Rect.EMPTY,
                     showPinChip, Rect.EMPTY, Rect.EMPTY, Rect.EMPTY);
         }
 
@@ -186,8 +183,6 @@ public record DialogueSplitLayout(
         int bannerH = narrow ? 10 : (tightHeight ? 11 : 12);
         int gapAfterBanner = tightHeight ? 2 : 3;
         int quickH = narrow ? 14 : (tightHeight ? 16 : 18);
-        int gapBetweenQuickRows = narrow ? 2 : 0;
-        int quickRow2H = narrow ? 14 : 0;
         int gapAfterQuick = narrow ? 2 : (tightHeight ? 3 : 4);
         int pinChipH = showPinChip ? ((narrow || tightHeight) ? 16 : 18) : 0;
         int gapAfterPin = showPinChip ? (narrow ? 2 : (tightHeight ? 2 : 3)) : 0;
@@ -198,7 +193,7 @@ public record DialogueSplitLayout(
         int fixedH = headerH + gapAfterHeader + statusRowH + gapStatusStack + statusBadgeStackH
                 + gapDivider + onboardingH + gapAfterOnboarding
                 + gapBeforeBanner + bannerH + gapAfterBanner
-                + quickH + gapBetweenQuickRows + quickRow2H + gapAfterQuick
+                + quickH + gapAfterQuick
                 + pinChipH + gapAfterPin
                 + inputH + gapAfterInput + actionH;
 
@@ -216,8 +211,6 @@ public record DialogueSplitLayout(
             bannerH = scaleDown(bannerH, innerH, fixedH);
             gapAfterBanner = scaleDown(gapAfterBanner, innerH, fixedH);
             quickH = scaleDown(quickH, innerH, fixedH);
-            gapBetweenQuickRows = scaleDown(gapBetweenQuickRows, innerH, fixedH);
-            quickRow2H = scaleDown(quickRow2H, innerH, fixedH);
             gapAfterQuick = scaleDown(gapAfterQuick, innerH, fixedH);
             pinChipH = scaleDown(pinChipH, innerH, fixedH);
             gapAfterPin = scaleDown(gapAfterPin, innerH, fixedH);
@@ -332,44 +325,23 @@ public record DialogueSplitLayout(
 
         int historyTop = y;
 
-        // Bottom-up: action row (cancel + send on narrow; detail toggle + cancel + send otherwise).
+        // Bottom-up: action row (cancel + send).
         int actionY = innerBottom - actionH;
         int actionGap = innerW < 18 ? 0 : (narrow ? 2 : (compact ? 3 : 4));
-        Rect detailButton;
+        int actionAvail = Math.max(0, innerW - actionGap);
         Rect cancelButton;
         Rect sendButton;
-        if (narrow) {
-            int actionAvail = Math.max(0, innerW - actionGap);
+        if (compact || actionAvail <= 220) {
             int cancelW = actionAvail / 2;
             int sendW = actionAvail - cancelW;
-            detailButton = Rect.EMPTY;
             cancelButton = clipRect(innerX, actionY, cancelW, actionH, innerRight, innerBottom);
             sendButton = clipRect(innerX + cancelW + actionGap, actionY, sendW, actionH, innerRight, innerBottom);
         } else {
-            int actionAvail = Math.max(0, innerW - actionGap * 2);
-            if (compact || actionAvail <= 220) {
-                int detailW = Math.min(88, (actionAvail * 42) / 100);
-                int cancelW = (actionAvail - detailW) / 2;
-                int sendW = actionAvail - detailW - cancelW;
-                detailButton = clipRect(innerX, actionY, detailW, actionH, innerRight, innerBottom);
-                cancelButton = clipRect(
-                        innerX + detailW + actionGap, actionY, cancelW, actionH, innerRight, innerBottom);
-                sendButton = clipRect(
-                        innerX + detailW + actionGap + cancelW + actionGap,
-                        actionY,
-                        sendW,
-                        actionH,
-                        innerRight,
-                        innerBottom);
-            } else {
-                int detailW = 88;
-                int cancelW = 64;
-                int sendW = 68;
-                detailButton = clipRect(innerX, actionY, detailW, actionH, innerRight, innerBottom);
-                sendButton = clipRect(innerRight - sendW, actionY, sendW, actionH, innerRight, innerBottom);
-                cancelButton = clipRect(
-                        innerRight - sendW - actionGap - cancelW, actionY, cancelW, actionH, innerRight, innerBottom);
-            }
+            int cancelW = 72;
+            int sendW = 76;
+            sendButton = clipRect(innerRight - sendW, actionY, sendW, actionH, innerRight, innerBottom);
+            cancelButton = clipRect(
+                    innerRight - sendW - actionGap - cancelW, actionY, cancelW, actionH, innerRight, innerBottom);
         }
 
         // Full-width input box row for comfortable Chinese/IME typing.
@@ -415,47 +387,15 @@ public record DialogueSplitLayout(
             }
         }
 
-        // Quick local controls (2 rows including detail toggle on narrow panels; 1 row otherwise).
+        // Quick local controls (single 2-button row for all widths: mode toggle + summon).
         int quickGap = innerW < 20 ? 0 : (compact ? 2 : 4);
-        int quickY;
-        Rect followButton;
-        Rect stayButton;
-        Rect summonButton;
-        Rect muteButton;
-        if (narrow) {
-            int quickRow2Y = quickBottomAnchor - gapAfterQuick - quickRow2H;
-            int row2Avail = Math.max(0, innerW - quickGap);
-            int muteW = (row2Avail * 42) / 100;
-            int detailW = row2Avail - muteW;
-            muteButton = clipRect(innerX, quickRow2Y, muteW, quickRow2H, innerRight, innerBottom);
-            detailButton = clipRect(
-                    innerX + muteW + quickGap, quickRow2Y, detailW, quickRow2H, innerRight, innerBottom);
-
-            quickY = quickRow2Y - gapBetweenQuickRows - quickH;
-            int row1Avail = Math.max(0, innerW - quickGap * 2);
-            int followW = (row1Avail * 38) / 100;
-            int stayW = (row1Avail - followW) / 2;
-            int summonW = row1Avail - followW - stayW;
-            int stayX = innerX + followW + quickGap;
-            int summonX = stayX + stayW + quickGap;
-            followButton = clipRect(innerX, quickY, followW, quickH, innerRight, innerBottom);
-            stayButton = clipRect(stayX, quickY, stayW, quickH, innerRight, innerBottom);
-            summonButton = clipRect(summonX, quickY, summonW, quickH, innerRight, innerBottom);
-        } else {
-            quickY = quickBottomAnchor - gapAfterQuick - quickH;
-            int quickAvail = Math.max(0, innerW - quickGap * 3);
-            int followW = (quickAvail * 25) / 100;
-            int stayW = (quickAvail * 22) / 100;
-            int summonW = (quickAvail * 22) / 100;
-            int muteW = quickAvail - followW - stayW - summonW;
-            int stayX = innerX + followW + quickGap;
-            int summonX = stayX + stayW + quickGap;
-            int muteX = summonX + summonW + quickGap;
-            followButton = clipRect(innerX, quickY, followW, quickH, innerRight, innerBottom);
-            stayButton = clipRect(stayX, quickY, stayW, quickH, innerRight, innerBottom);
-            summonButton = clipRect(summonX, quickY, summonW, quickH, innerRight, innerBottom);
-            muteButton = clipRect(muteX, quickY, muteW, quickH, innerRight, innerBottom);
-        }
+        int quickY = quickBottomAnchor - gapAfterQuick - quickH;
+        int quickAvail = Math.max(0, innerW - quickGap);
+        int modeToggleW = (quickAvail + 1) / 2;
+        int summonW = quickAvail - modeToggleW;
+        Rect modeToggleButton = clipRect(innerX, quickY, modeToggleW, quickH, innerRight, innerBottom);
+        Rect summonButton = clipRect(
+                innerX + modeToggleW + quickGap, quickY, summonW, quickH, innerRight, innerBottom);
 
         // Status banner and remaining scrollable history viewport.
         int bannerY = quickY - gapAfterBanner - bannerH;
@@ -481,12 +421,9 @@ public record DialogueSplitLayout(
                 onboardingButton,
                 history,
                 banner,
-                followButton,
-                stayButton,
+                modeToggleButton,
                 summonButton,
-                muteButton,
                 inputBox,
-                detailButton,
                 cancelButton,
                 sendButton,
                 showPinChip,
