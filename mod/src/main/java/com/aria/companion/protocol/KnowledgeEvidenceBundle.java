@@ -136,6 +136,28 @@ public record KnowledgeEvidenceBundle(
         explorationObservations = List.copyOf(filteredObs);
     }
 
+    public KnowledgeEvidenceBundle withExplorationObservations(List<ExplorationObservation> nextObservations) {
+        return new KnowledgeEvidenceBundle(
+                queryKind,
+                resolvedSubjectId,
+                dataFreshness,
+                completeness,
+                matchedItems,
+                recipes,
+                usages,
+                shortfalls,
+                relevantItemCounts,
+                relevantContainers,
+                publicProgression,
+                hasUnknownVisibilityProgression,
+                unsupportedMechanicsNotes,
+                unknownReasons,
+                contextNotices,
+                perceivedObjects,
+                externalLookupDescriptors,
+                nextObservations);
+    }
+
     private static <T> List<T> boundList(List<T> source, int max) {
         if (source == null || source.isEmpty()) {
             return List.of();

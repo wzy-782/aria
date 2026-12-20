@@ -23,12 +23,14 @@ import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.ProtocolConstants;
 import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
+import com.aria.companion.protocol.SharedMemoryPort;
 import com.aria.companion.protocol.TurnGameContextCapture;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -117,6 +119,8 @@ public final class GameEventCapture {
             new ConcurrentHashMap<>();
     private final Map<UUID, Long> lastDimensionChangeMsByPlayer = new ConcurrentHashMap<>();
     private final Map<UUID, Boolean> busyInCombatByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, PendingWitnessedDeath> pendingWitnessedDeaths = new ConcurrentHashMap<>();
+    private final Map<UUID, Boolean> lastCompanionPresentByPlayer = new ConcurrentHashMap<>();
     private final AmbientObservationTracker ambientTracker = new AmbientObservationTracker();
     private final AtomicLong knowledgeGeneration = new AtomicLong(0L);
 
@@ -125,6 +129,7 @@ public final class GameEventCapture {
     private volatile ModpackKnowledgePort modpackKnowledgePort;
     private volatile ExplorationObservationPort explorationObservationPort;
     private volatile ExplorationObservationRecorder explorationRecorder;
+    private volatile SharedMemoryPort sharedMemoryPort;
     private volatile Consumer<RuntimeKnowledgeCapture> knowledgeCaptureListener;
     private volatile RuntimeKnowledgeCapture latestKnowledgeCapture;
     private volatile RecipeManager lastCapturedRecipeManager;
@@ -187,6 +192,14 @@ public final class GameEventCapture {
         return explorationRecorder;
     }
 
+    public void setSharedMemoryPort(SharedMemoryPort sharedMemoryPort) {
+        this.sharedMemoryPort = sharedMemoryPort;
+    }
+
+    public SharedMemoryPort getSharedMemoryPort() {
+        return resolveSharedMemoryPort();
+    }
+
     /**
      * Optional listener notified on server start, datapack reload/tag update, and server stop.
      * Immediately receives the latest capture if already populated.
@@ -245,7 +258,7 @@ public final class GameEventCapture {
         gameEventBus.addListener(this::onPlayerChangedDimension);
         gameEventBus.addListener(this::onPlayerRespawn);
         gameEventBus.addListener(this::onItemPickupPost);
-        gameEventBus.addListener(this::onLivingDeath);
+        gameEventBus.addListener(EventPriority.LOWEST, this::onLivingDeath);
         gameEventBus.addListener(this::onContainerOpen);
         gameEventBus.addListener(this::onContainerClose);
         gameEventBus.addListener(EventPriority.LOWEST, this::onBlockBreak);
@@ -306,6 +319,8 @@ public final class GameEventCapture {
         this.observedContainersByPlayer.clear();
         this.observedContainerIdentitiesByPlayer.clear();
         this.observedTradesByPlayer.clear();
+        this.pendingWitnessedDeaths.clear();
+        this.lastCompanionPresentByPlayer.clear();
         this.lastDimensionChangeMsByPlayer.clear();
         this.busyInCombatByPlayer.clear();
         this.ambientTracker.clearAll();
@@ -563,6 +578,8 @@ public final class GameEventCapture {
         observedTradesByPlayer.remove(player.getUUID());
         lastDimensionChangeMsByPlayer.remove(player.getUUID());
         busyInCombatByPlayer.remove(player.getUUID());
+        pendingWitnessedDeaths.remove(player.getUUID());
+        lastCompanionPresentByPlayer.remove(player.getUUID());
         ambientTracker.recordLoginBaseline(player);
         bridgeService.onSessionStarted(session);
         ExplorationObservationRecorder expRecorder = this.explorationRecorder;
@@ -605,6 +622,8 @@ public final class GameEventCapture {
         observedTradesByPlayer.remove(player.getUUID());
         lastDimensionChangeMsByPlayer.remove(player.getUUID());
         busyInCombatByPlayer.remove(player.getUUID());
+        pendingWitnessedDeaths.remove(player.getUUID());
+        lastCompanionPresentByPlayer.remove(player.getUUID());
         ambientTracker.onPlayerLoggedOut(player.getUUID());
         MinecraftServer server = player.serverLevel() != null ? player.serverLevel().getServer() : this.activeServer;
         if (server != null) {
@@ -688,6 +707,14 @@ public final class GameEventCapture {
         }
         AriaCompanionEntity.findOrDeduplicateCompanion(server, player.getUUID())
                 .ifPresent(companion -> companion.clearDialogueStateOnSwitchOrDisconnect(false));
+        SessionContext dimSession = session != null ? session : resolvePlayerSession(player);
+        if (dimSession != null) {
+            CompanionPresencePolicy.PresenceCheckResult presence = CompanionPresencePolicy.evaluate(player, server);
+            lastCompanionPresentByPlayer.put(player.getUUID(), presence.present());
+            if (presence.status() == CompanionPresencePolicy.PresenceStatus.WRONG_DIMENSION) {
+                recordDepartureIfAbsentForPlayer(player, dimSession, presence.activeCharacter().id());
+            }
+        }
         maybeDispatchLocationAmbient(player, server);
     }
 
@@ -700,6 +727,11 @@ public final class GameEventCapture {
         busyInCombatByPlayer.put(player.getUUID(), false);
         ambientTracker.clearCombatState(player.getUUID());
         ambientTracker.recordLoginBaselineStructures(player);
+        if (event.isEndConquered()) {
+            pendingWitnessedDeaths.remove(player.getUUID());
+        } else {
+            consumePendingWitnessedDeathOnRespawn(player, server);
+        }
         if (server == null) {
             return;
         }
@@ -765,6 +797,9 @@ public final class GameEventCapture {
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             maybeDispatchCombatAftermathOnKill(event);
             return;
+        }
+        if (!event.isCanceled()) {
+            recordPendingWitnessedDeath(player);
         }
         SessionContext session = playerSessions.get(player.getUUID());
         if (session == null) {
@@ -1113,17 +1148,23 @@ public final class GameEventCapture {
             advanceActiveCaptureSlice(this.activeServer);
         }
         ExplorationObservationRecorder expRecorder = this.explorationRecorder;
+        boolean hasSharedMemory = resolveSharedMemoryPort() != SharedMemoryPort.NONE;
         MinecraftServer server = this.activeServer;
-        if (expRecorder != null && server != null && ++explorationTickCounter >= 20) {
+        if ((expRecorder != null || hasSharedMemory) && server != null && ++explorationTickCounter >= 20) {
             explorationTickCounter = 0;
             int tick = server.getTickCount();
             try {
                 for (ServerPlayer online : server.getPlayerList().getPlayers()) {
                     SessionContext sess = playerSessions.get(online.getUUID());
-                    if (sess != null) {
+                    if (expRecorder != null && sess != null) {
                         expRecorder.maybeRecordPlayerAreaOnTick(online, sess, tick);
                     }
-                    maybeDispatchTickAmbientAndCombatState(online, server);
+                    if (hasSharedMemory && sess != null) {
+                        trackCompanionPresenceTransition(online, server, sess);
+                    }
+                    if (expRecorder != null) {
+                        maybeDispatchTickAmbientAndCombatState(online, server);
+                    }
                 }
             } catch (Throwable ex) {
                 LOGGER.debug("Exploration tick check skipped: {}", ex.getMessage());
@@ -1241,6 +1282,8 @@ public final class GameEventCapture {
             }
         }
         if (session != null) {
+            recordDepartureIfAbsentForPlayer(
+                    player, session, AriaWorldData.get(server).getActiveCharacter(player.getUUID()).id());
             bridgeService.enqueueCompanionControlEvent(session, AllowedActionType.STAY);
         }
         player.sendSystemMessage(Component.translatable("message.aria.stay_set", characterName));
@@ -1388,6 +1431,8 @@ public final class GameEventCapture {
                     Component.translatable("message.aria.character_switched_absent", chosen.displayName()));
         }
         if (previous != chosen) {
+            pendingWitnessedDeaths.remove(player.getUUID());
+            lastCompanionPresentByPlayer.remove(player.getUUID());
             ambientTracker.clearPlayer(player.getUUID());
             if (companionOpt.isPresent()) {
                 companionOpt.get().clearDialogueStateOnSwitchOrDisconnect(true);
@@ -1398,6 +1443,142 @@ public final class GameEventCapture {
             }
         }
         return 1;
+    }
+
+    private record PendingWitnessedDeath(String saveId, String companionId) {}
+
+    private SharedMemoryPort resolveSharedMemoryPort() {
+        SharedMemoryPort explicit = this.sharedMemoryPort;
+        if (explicit != null) {
+            return explicit;
+        }
+        SharedMemoryPort fromBridge = bridgeService.getSharedMemoryPort();
+        return fromBridge == null ? SharedMemoryPort.NONE : fromBridge;
+    }
+
+    private SessionContext resolvePlayerSession(ServerPlayer player) {
+        if (player == null) {
+            return null;
+        }
+        SessionContext session = playerSessions.get(player.getUUID());
+        if (session != null) {
+            return session;
+        }
+        Optional<SessionContext> active = bridgeService.getActiveSession();
+        if (active.isPresent() && player.getUUID().toString().equals(active.get().playerUuid())) {
+            return active.get();
+        }
+        return null;
+    }
+
+    private void recordPendingWitnessedDeath(ServerPlayer player) {
+        SessionContext session = resolvePlayerSession(player);
+        if (session == null || session.saveId() == null || session.saveId().isBlank()) {
+            pendingWitnessedDeaths.remove(player.getUUID());
+            return;
+        }
+        try {
+            MinecraftServer server = player.serverLevel() != null ? player.serverLevel().getServer() : this.activeServer;
+            CompanionPresencePolicy.PresenceCheckResult presence = CompanionPresencePolicy.evaluate(player, server);
+            if (presence != null && presence.present()) {
+                pendingWitnessedDeaths.put(
+                        player.getUUID(),
+                        new PendingWitnessedDeath(session.saveId(), presence.activeCharacter().id()));
+            } else {
+                pendingWitnessedDeaths.remove(player.getUUID());
+            }
+        } catch (Throwable ex) {
+            pendingWitnessedDeaths.remove(player.getUUID());
+            LOGGER.debug("Witnessed death presence check skipped: {}", ex.getMessage());
+        }
+    }
+
+    private void consumePendingWitnessedDeathOnRespawn(ServerPlayer player, MinecraftServer server) {
+        PendingWitnessedDeath pending = pendingWitnessedDeaths.remove(player.getUUID());
+        if (pending == null) {
+            return;
+        }
+        SharedMemoryPort sharedMem = resolveSharedMemoryPort();
+        if (sharedMem == SharedMemoryPort.NONE) {
+            return;
+        }
+        SessionContext session = resolvePlayerSession(player);
+        if (session == null || !Objects.equals(session.saveId(), pending.saveId())) {
+            if (server == null) {
+                return;
+            }
+            try {
+                if (!Objects.equals(AriaWorldData.get(server).getSaveId(), pending.saveId())) {
+                    return;
+                }
+            } catch (Throwable ex) {
+                return;
+            }
+            session = new SessionContext("respawn", pending.saveId(), player.getUUID().toString());
+        }
+        long gameTimeTicks = safeGameTimeTicks(player);
+        try {
+            sharedMem.recordWitnessedRespawn(
+                    session, pending.companionId(), gameTimeTicks, System.currentTimeMillis());
+        } catch (Throwable ex) {
+            LOGGER.debug("Failed to record witnessed respawn cleanly: {}", ex.getMessage());
+        }
+    }
+
+    private void trackCompanionPresenceTransition(
+            ServerPlayer player, MinecraftServer server, SessionContext session) {
+        CompanionPresencePolicy.PresenceCheckResult presence = CompanionPresencePolicy.evaluate(player, server);
+        Boolean previous = lastCompanionPresentByPlayer.put(player.getUUID(), presence.present());
+        if (Boolean.TRUE.equals(previous)
+                && !presence.present()
+                && (presence.status() == CompanionPresencePolicy.PresenceStatus.TOO_FAR
+                        || presence.status() == CompanionPresencePolicy.PresenceStatus.WRONG_DIMENSION
+                        || presence.status() == CompanionPresencePolicy.PresenceStatus.UNLOADED_CHUNK)) {
+            recordDepartureIfAbsentForPlayer(player, session, presence.activeCharacter().id());
+        }
+    }
+
+    private void recordDepartureIfAbsentForPlayer(
+            ServerPlayer player, SessionContext session, String companionId) {
+        SharedMemoryPort sharedMem = resolveSharedMemoryPort();
+        if (sharedMem == SharedMemoryPort.NONE || player == null || session == null) {
+            return;
+        }
+        try {
+            List<String> knownItemIds = collectCarriedItemIds(player);
+            long gameTimeTicks = safeGameTimeTicks(player);
+            sharedMem.recordDepartureIfAbsent(
+                    session, companionId, knownItemIds, "", gameTimeTicks, System.currentTimeMillis());
+        } catch (Throwable ex) {
+            LOGGER.debug("Failed to record departure snapshot cleanly: {}", ex.getMessage());
+        }
+    }
+
+    private static List<String> collectCarriedItemIds(ServerPlayer player) {
+        if (player == null || player.getInventory() == null) {
+            return List.of();
+        }
+        int size = player.getInventory().getContainerSize();
+        Set<String> ids = new LinkedHashSet<>(Math.min(size, SharedMemoryPort.MAX_KNOWN_ITEM_IDS));
+        for (int i = 0; i < size && ids.size() < SharedMemoryPort.MAX_KNOWN_ITEM_IDS; i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (stack == null || stack.isEmpty()) {
+                continue;
+            }
+            ResourceLocation key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            if (key != null) {
+                ids.add(key.toString());
+            }
+        }
+        return ids.isEmpty() ? List.of() : List.copyOf(ids);
+    }
+
+    private static long safeGameTimeTicks(ServerPlayer player) {
+        try {
+            return player.serverLevel() == null ? -1L : player.serverLevel().getGameTime();
+        } catch (Throwable ignored) {
+            return -1L;
+        }
     }
 
     private void onLivingDamagePre(LivingDamageEvent.Pre event) {
@@ -2003,6 +2184,10 @@ public final class GameEventCapture {
                 return ApplyOutcome.REJECTED_STALE;
             }
             boolean applied = AriaCompanionEntity.applyAction(player, action);
+            if (applied && action == AllowedActionType.STAY) {
+                recordDepartureIfAbsentForPlayer(
+                        player, session, AriaWorldData.get(server).getActiveCharacter(player.getUUID()).id());
+            }
             return applied ? ApplyOutcome.APPLIED : ApplyOutcome.FAILED_UNAVAILABLE;
         }
 

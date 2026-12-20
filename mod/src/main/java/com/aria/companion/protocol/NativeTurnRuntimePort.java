@@ -21,6 +21,13 @@ public interface NativeTurnRuntimePort {
 
     boolean cancel(String requestId, String reason);
 
+    /**
+     * Reverts side effects recorded for a recently completed turn whose reply was discarded by the
+     * caller before delivery (for example, mid-turn separation, companion switch, dimension mismatch,
+     * stale session, or supersession). No-op when the turn is unknown or already rolled back.
+     */
+    default void rollbackTurn(SessionContext session, String requestId) {}
+
     void onSessionChanged(SessionContext newSessionOrNull);
 
     void shutdown();

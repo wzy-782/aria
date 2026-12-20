@@ -458,8 +458,11 @@ public final class BGenericPerceptionGameTests {
 
             // 2. Prepare Player A holding modded item & looking at modded block vs empty sky for live E2E pipeline
             Block modBlock = findFirstBlockForNamespace(
-                    List.of("farmersdelight:cutting_board", "create:basin"), "apotheosis");
+                    List.of("farmersdelight:cooking_pot", "create:basin", "farmersdelight:cutting_board"),
+                    "apotheosis");
             BlockPos targetPos = helper.absolutePos(new BlockPos(4, 2, 2));
+            level.setBlock(targetPos.below(), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(standPos, Blocks.AIR.defaultBlockState(), 3);
             level.setBlock(targetPos, modBlock.defaultBlockState(), 3);
             level.setBlock(helper.absolutePos(new BlockPos(3, 2, 2)), Blocks.AIR.defaultBlockState(), 3);
             level.setBlock(helper.absolutePos(new BlockPos(3, 3, 2)), Blocks.AIR.defaultBlockState(), 3);
@@ -477,12 +480,17 @@ public final class BGenericPerceptionGameTests {
             }
             TurnGameContextCapture dualCtx = SnapshotCapture.captureTurnContextOnServerThread(
                     playerA, sessA, knowledge);
+            String expectedModBlockId = String.valueOf(BuiltInRegistries.BLOCK.getKey(modBlock));
+            helper.assertTrue(
+                    java.util.Objects.equals(expectedModBlockId, dualCtx.targetId()),
+                    "Expected raycast to hit placed modded block " + expectedModBlockId
+                            + ", got " + dualCtx.targetId());
 
             playerA.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
             TurnGameContextCapture blockOnlyCtx = SnapshotCapture.captureTurnContextOnServerThread(
                     playerA, sessA, knowledge);
 
-            for (int dy = 1; dy <= 8; dy++) {
+            for (int dy = 1; dy <= 21; dy++) {
                 level.setBlock(standPos.above(dy), Blocks.AIR.defaultBlockState(), 3);
             }
             playerA.setXRot(-90.0f);

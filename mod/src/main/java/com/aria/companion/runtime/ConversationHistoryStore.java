@@ -94,6 +94,14 @@ public final class ConversationHistoryStore {
      * bounded ring buffer. Both entries must be non-blank and {@code maxEntries >= 2} so unpaired
      * turns are never stored.
      */
+    record ExchangeUndo(
+            SessionCompanionKey key,
+            SessionHistory historyInstance,
+            long revision,
+            List<ConversationHistoryEntry> previousEntries,
+            ConversationHistoryEntry userEntry,
+            ConversationHistoryEntry assistantEntry) {}
+
     public void recordExchange(
             SessionContext session,
             String companionId,
@@ -102,20 +110,64 @@ public final class ConversationHistoryStore {
             String assistantDialogue,
             String narration,
             long timestampMs) {
+        recordExchangeWithUndo(session, companionId, userMessage, speaker, assistantDialogue, narration, timestampMs);
+    }
+
+    ExchangeUndo recordExchangeWithUndo(
+            SessionContext session,
+            String companionId,
+            String userMessage,
+            String speaker,
+            String assistantDialogue,
+            String narration,
+            long timestampMs) {
         if (session == null || maxEntries < 2) {
-            return;
+            return null;
         }
         ConversationHistoryEntry userEntry = buildUserEntry(userMessage, timestampMs);
         ConversationHistoryEntry assistantEntry =
                 buildAssistantEntry(speaker, assistantDialogue, narration, timestampMs);
         if (userEntry == null || assistantEntry == null) {
-            return;
+            return null;
         }
         SessionCompanionKey key = new SessionCompanionKey(session, companionId);
         synchronized (lock) {
             SessionHistory history = sessions.computeIfAbsent(key, ignored -> new SessionHistory());
+            List<ConversationHistoryEntry> previous = List.copyOf(history.entries);
             history.appendEntry(userEntry, maxEntries);
             history.appendEntry(assistantEntry, maxEntries);
+            history.revision++;
+            return new ExchangeUndo(key, history, history.revision, previous, userEntry, assistantEntry);
+        }
+    }
+
+    void rollbackExchange(ExchangeUndo undo) {
+        if (undo == null) {
+            return;
+        }
+        synchronized (lock) {
+            SessionHistory history = sessions.get(undo.key());
+            if (history == null || history != undo.historyInstance()) {
+                return;
+            }
+            if (history.revision == undo.revision()) {
+                history.entries.clear();
+                history.entries.addAll(undo.previousEntries());
+                history.revision++;
+            } else {
+                boolean removed = history.entries.removeIf(
+                        entry -> entry == undo.userEntry() || entry == undo.assistantEntry());
+                if (removed) {
+                    while (!history.entries.isEmpty()
+                            && ConversationHistoryEntry.ROLE_ASSISTANT.equals(history.entries.peekFirst().role())) {
+                        history.entries.removeFirst();
+                    }
+                    history.revision++;
+                }
+            }
+            if (history.entries.isEmpty() && history.ambientNotices.isEmpty()) {
+                sessions.remove(undo.key());
+            }
         }
     }
 
@@ -152,6 +204,7 @@ public final class ConversationHistoryStore {
             if (!singleLineNotice.isBlank()) {
                 history.appendAmbientNotice(singleLineNotice, maxAmbientNotices);
             }
+            history.revision++;
         }
     }
 
@@ -254,6 +307,7 @@ public final class ConversationHistoryStore {
     private static final class SessionHistory {
         final ArrayDeque<ConversationHistoryEntry> entries = new ArrayDeque<>();
         final ArrayDeque<String> ambientNotices = new ArrayDeque<>();
+        long revision;
 
         void appendEntry(ConversationHistoryEntry entry, int capacity) {
             while (entries.size() >= capacity) {

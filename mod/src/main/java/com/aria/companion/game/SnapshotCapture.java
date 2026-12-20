@@ -30,6 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -65,6 +66,7 @@ import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.EnchantmentMenu;
 import net.minecraft.world.inventory.ItemCombinerMenu;
 import net.minecraft.world.inventory.LoomMenu;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.inventory.PlayerEnderChestContainer;
 import net.minecraft.world.inventory.ResultContainer;
@@ -659,6 +661,24 @@ public final class SnapshotCapture {
                     player, session, player.containerMenu, capturedAtMs, false);
         }
 
+        long gameTimeTicks = -1L;
+        try {
+            gameTimeTicks = level.getGameTime();
+        } catch (Throwable ignored) {
+            gameTimeTicks = -1L;
+        }
+        String companionMode = "";
+        try {
+            if (server != null && server.overworld() != null) {
+                AriaCompanionMode mode = AriaWorldData.get(server).getCompanionMode(player.getUUID());
+                if (mode != null) {
+                    companionMode = mode.name();
+                }
+            }
+        } catch (Throwable ignored) {
+            companionMode = "";
+        }
+
         return new TurnGameContextCapture(
                 mainHand,
                 offHandItem,
@@ -683,7 +703,8 @@ public final class SnapshotCapture {
                         currentBiomeDisplayName,
                         currentStructureNames,
                         timeOfDay,
-                        weather);
+                        weather)
+                .withWorldClockAndMode(gameTimeTicks, companionMode);
     }
 
     private static String resolveLocalizedBiomeDisplayName(String biomeId) {
@@ -873,6 +894,28 @@ public final class SnapshotCapture {
         return be instanceof RandomizableContainer rc && rc.getLootTable() != null;
     }
 
+    static boolean isAriaOwnedMenu(AbstractContainerMenu menu) {
+        return isAriaOwnedMenu(menu, BuiltInRegistries.MENU::getKey);
+    }
+
+    static boolean isAriaOwnedMenu(
+            AbstractContainerMenu menu, Function<MenuType<?>, ResourceLocation> keyLookup) {
+        if (menu == null || keyLookup == null) {
+            return false;
+        }
+        final MenuType<?> menuType;
+        try {
+            menuType = menu.getType();
+        } catch (UnsupportedOperationException ex) {
+            return false;
+        }
+        if (menuType == null) {
+            return false;
+        }
+        ResourceLocation key = keyLookup.apply(menuType);
+        return key != null && ProtocolConstants.MOD_ID.equals(key.getNamespace());
+    }
+
     /**
      * Captures a player's open (or just-closed) external container menu into an immutable
      * {@link ObservedContainerRecord}. Resolves double chests deterministically via
@@ -896,6 +939,9 @@ public final class SnapshotCapture {
                 || menu instanceof CartographyTableMenu
                 || menu instanceof EnchantmentMenu
                 || menu instanceof ItemCombinerMenu) {
+            return null;
+        }
+        if (isAriaOwnedMenu(menu)) {
             return null;
         }
 

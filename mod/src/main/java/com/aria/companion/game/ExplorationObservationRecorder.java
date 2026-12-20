@@ -6,6 +6,7 @@ import com.aria.companion.protocol.ExplorationObservation.EncounterState;
 import com.aria.companion.protocol.ExplorationObservation.ObservationKind;
 import com.aria.companion.protocol.ExplorationObservationPort;
 import com.aria.companion.protocol.HeldItemSnapshot;
+import com.aria.companion.protocol.MemoryAttribution;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.PerceivedObjectKind;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
@@ -238,7 +239,7 @@ public final class ExplorationObservationRecorder {
             return;
         }
         recordLocationOnServerThread(
-                player.getUUID(), level, player.blockPosition(), session, clockMillis.getAsLong());
+                player, player.getUUID(), level, player.blockPosition(), session, clockMillis.getAsLong());
     }
 
     /**
@@ -247,6 +248,16 @@ public final class ExplorationObservationRecorder {
      * structures or biomes.
      */
     public void recordLocationOnServerThread(
+            UUID playerUuid,
+            ServerLevel level,
+            BlockPos pos,
+            SessionContext session,
+            long nowMs) {
+        recordLocationOnServerThread(resolveOnlinePlayer(level, playerUuid), playerUuid, level, pos, session, nowMs);
+    }
+
+    private void recordLocationOnServerThread(
+            ServerPlayer playerOrNull,
             UUID playerUuid,
             ServerLevel level,
             BlockPos pos,
@@ -289,6 +300,7 @@ public final class ExplorationObservationRecorder {
             }
         }
 
+        AttributionTag attributionTag = resolveAttribution(playerOrNull, server);
         if (!biomeId.isEmpty()) {
             String biomeCacheKey = dimension + "|" + biomeId;
             boolean sameBiomeAsPrevious =
@@ -311,11 +323,11 @@ public final class ExplorationObservationRecorder {
                         safeNow,
                         1,
                         modAttributionNote(ns, "biome_visited"));
-                emitObservation(server, session, biomeObs);
+                emitObservation(server, session, biomeObs, attributionTag);
             }
         }
 
-        recordStructuresAtLoadedPos(server, level, pos, dimension, biomeId, session, safeNow);
+        recordStructuresAtLoadedPos(server, level, pos, dimension, biomeId, session, safeNow, attributionTag);
     }
 
     public void recordItemPickup(ServerPlayer player, SessionContext session, ItemStack stack) {
@@ -370,7 +382,7 @@ public final class ExplorationObservationRecorder {
                 nowMs,
                 1,
                 note);
-        emitObservation(server, session, obs);
+        emitObservation(server, session, obs, resolveAttribution(player, server));
     }
 
     public void recordEntityEncounter(ServerPlayer player, SessionContext session, Entity entity) {
@@ -429,7 +441,7 @@ public final class ExplorationObservationRecorder {
                 nowMs,
                 1,
                 modAttributionNote(entityKey.getNamespace(), "entity_encountered"));
-        emitObservation(server, session, obs);
+        emitObservation(server, session, obs, resolveAttribution(player, server));
     }
 
     public void recordTurnContextPerception(
@@ -459,9 +471,10 @@ public final class ExplorationObservationRecorder {
                 ? capture.currentBiomeId()
                 : resolveCachedOrLoadedBiomeId(player.getUUID(), level, player.blockPosition());
 
+        AttributionTag attributionTag = resolveAttribution(player, server);
         PerceivedObjectSnapshot held = capture.heldItemPerception();
         if (held != null && held.isValidTarget() && held.objectKind() == PerceivedObjectKind.ITEM) {
-            recordPerceivedObject(server, session, held, dimension, biomeId, nowMs);
+            recordPerceivedObject(server, session, held, dimension, biomeId, nowMs, attributionTag);
         } else if (capture.mainHand() != null
                 && capture.mainHand().isPresent()
                 && !capture.mainHand().mainHandItem().empty()) {
@@ -484,7 +497,8 @@ public final class ExplorationObservationRecorder {
                                 nowMs,
                                 nowMs,
                                 1,
-                                classifyItemNote(itemId, ns)));
+                                classifyItemNote(itemId, ns)),
+                        attributionTag);
             }
         }
 
@@ -493,7 +507,7 @@ public final class ExplorationObservationRecorder {
             return;
         }
         if (targeted != null && targeted.isValidTarget()) {
-            recordPerceivedObject(server, session, targeted, dimension, biomeId, nowMs);
+            recordPerceivedObject(server, session, targeted, dimension, biomeId, nowMs, attributionTag);
         } else if ("entity".equals(capture.targetKind())
                 && !capture.targetId().isBlank()
                 && !"unknown".equalsIgnoreCase(capture.targetId())
@@ -514,7 +528,8 @@ public final class ExplorationObservationRecorder {
                             nowMs,
                             nowMs,
                             1,
-                            modAttributionNote(ns, "entity_targeted")));
+                            modAttributionNote(ns, "entity_targeted")),
+                    attributionTag);
         } else if ("block".equals(capture.targetKind())
                 && !capture.targetId().isBlank()
                 && !"unknown".equalsIgnoreCase(capture.targetId())
@@ -539,7 +554,8 @@ public final class ExplorationObservationRecorder {
                             nowMs,
                             nowMs,
                             1,
-                            note));
+                            note),
+                    attributionTag);
         }
     }
 
@@ -592,7 +608,7 @@ public final class ExplorationObservationRecorder {
                 nowMs,
                 1,
                 safeNote);
-        emitObservation(server, session, obs);
+        emitObservation(server, session, obs, resolveAttribution(player, server));
     }
 
     public static boolean isRoutineLowImportanceItem(String itemId) {
@@ -688,7 +704,8 @@ public final class ExplorationObservationRecorder {
             String dimension,
             String biomeId,
             SessionContext session,
-            long nowMs) {
+            long nowMs,
+            AttributionTag attributionTag) {
         List<LoadedStructureInfo> occupied = detectOccupiedStructuresAtLoadedPos(level, pos, Integer.MAX_VALUE);
         for (LoadedStructureInfo info : occupied) {
             ExplorationObservation obs = new ExplorationObservation(
@@ -704,7 +721,7 @@ public final class ExplorationObservationRecorder {
                     nowMs,
                     1,
                     "completion_unknown");
-            emitObservation(server, session, obs);
+            emitObservation(server, session, obs, attributionTag);
         }
     }
 
@@ -766,7 +783,8 @@ public final class ExplorationObservationRecorder {
             PerceivedObjectSnapshot perceived,
             String dimension,
             String biomeId,
-            long nowMs) {
+            long nowMs,
+            AttributionTag attributionTag) {
         if (perceived == null || hasUnverifiedTargetMarker(perceived.unknownFields(), true)) {
             return;
         }
@@ -825,16 +843,24 @@ public final class ExplorationObservationRecorder {
                         nowMs,
                         nowMs,
                         1,
-                        note));
+                        note),
+                attributionTag);
     }
 
     private void emitObservation(
-            MinecraftServer server, SessionContext session, ExplorationObservation observation) {
-        if (observation == null
-                || !observation.isPublic()
-                || TargetEntityExclusion.isExcludedObservation(observation, true)) {
+            MinecraftServer server,
+            SessionContext session,
+            ExplorationObservation rawObservation,
+            AttributionTag attributionTag) {
+        if (rawObservation == null
+                || !rawObservation.isPublic()
+                || TargetEntityExclusion.isExcludedObservation(rawObservation, true)) {
             return;
         }
+        AttributionTag tag = attributionTag == null ? AttributionTag.UNSEEN : attributionTag;
+        ExplorationObservation observation = rawObservation.attribution() == MemoryAttribution.NONE
+                ? rawObservation.withAttribution(tag.attribution(), tag.companionId())
+                : rawObservation;
         if (explorationPort instanceof SaveScopedExplorationService service) {
             boolean changed = service.recordObservationAndReportChange(session, observation);
             if (!changed) {
@@ -850,6 +876,41 @@ public final class ExplorationObservationRecorder {
                 LOGGER.debug("AriaExplorationSavedData write skipped: {}", ex.getMessage());
             }
         }
+    }
+
+    private static AttributionTag resolveAttribution(ServerPlayer player, MinecraftServer server) {
+        if (player == null) {
+            return AttributionTag.UNSEEN;
+        }
+        try {
+            CompanionPresencePolicy.PresenceCheckResult presence =
+                    CompanionPresencePolicy.evaluate(player, server);
+            if (presence != null && presence.present()) {
+                return new AttributionTag(MemoryAttribution.WITNESSED_JOINTLY, presence.activeCharacter().id());
+            }
+        } catch (Throwable ex) {
+            LOGGER.debug("Companion presence check skipped for exploration attribution: {}", ex.getMessage());
+        }
+        return AttributionTag.UNSEEN;
+    }
+
+    private static ServerPlayer resolveOnlinePlayer(ServerLevel level, UUID playerUuid) {
+        if (level == null || playerUuid == null) {
+            return null;
+        }
+        try {
+            MinecraftServer server = level.getServer();
+            if (server != null && server.getPlayerList() != null) {
+                return server.getPlayerList().getPlayer(playerUuid);
+            }
+        } catch (Throwable ignored) {
+            // Isolated unit-test levels may not expose a PlayerList.
+        }
+        return null;
+    }
+
+    private record AttributionTag(MemoryAttribution attribution, String companionId) {
+        private static final AttributionTag UNSEEN = new AttributionTag(MemoryAttribution.UNSEEN, "");
     }
 
     private String resolveCachedOrLoadedBiomeId(UUID playerUuid, ServerLevel level, BlockPos pos) {

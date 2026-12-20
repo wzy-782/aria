@@ -5,6 +5,7 @@ import com.aria.companion.protocol.ExplorationObservation;
 import com.aria.companion.protocol.ExplorationObservation.EncounterState;
 import com.aria.companion.protocol.ExplorationObservation.ObservationKind;
 import com.aria.companion.protocol.ExplorationObservationPort;
+import com.aria.companion.protocol.MemoryAttribution;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.VisibilityLevel;
 import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
@@ -48,6 +49,8 @@ public final class AriaExplorationSavedData extends SavedData {
     private static final String TAG_LAST_OBSERVED_AT_MS = "LastObservedAtMs";
     private static final String TAG_OBSERVATION_COUNT = "ObservationCount";
     private static final String TAG_NOTE = "Note";
+    private static final String TAG_ATTRIBUTION = "Attribution";
+    private static final String TAG_WITNESSED_COMPANION_ID = "WitnessedCompanionId";
 
     private final SaveScopedExplorationService store =
             new SaveScopedExplorationService(new DefaultInformationVisibilityPolicy());
@@ -181,6 +184,31 @@ public final class AriaExplorationSavedData extends SavedData {
         }
     }
 
+    public List<SaveScopedExplorationService.ScopedObservationBatch> exportAllScopes() {
+        return store.exportAllScopes();
+    }
+
+    public void importAllScopes(List<SaveScopedExplorationService.ScopedObservationBatch> batches) {
+        if (batches == null || batches.isEmpty()) {
+            return;
+        }
+        boolean imported = false;
+        for (SaveScopedExplorationService.ScopedObservationBatch batch : batches) {
+            if (batch == null
+                    || batch.saveId().isBlank()
+                    || batch.playerUuid().isBlank()
+                    || batch.observations().isEmpty()) {
+                continue;
+            }
+            SessionContext scopeSession = new SessionContext("saveddata-import", batch.saveId(), batch.playerUuid());
+            store.restoreScopeObservations(scopeSession, batch.observations());
+            imported = true;
+        }
+        if (imported) {
+            setDirty();
+        }
+    }
+
     public void hydratePort(ExplorationObservationPort targetPort, SessionContext session) {
         if (targetPort == null || session == null) {
             return;
@@ -214,6 +242,12 @@ public final class AriaExplorationSavedData extends SavedData {
         row.putLong(TAG_LAST_OBSERVED_AT_MS, obs.lastObservedAtMs());
         row.putInt(TAG_OBSERVATION_COUNT, obs.observationCount());
         row.putString(TAG_NOTE, obs.note());
+        if (obs.attribution() != MemoryAttribution.NONE) {
+            row.putString(TAG_ATTRIBUTION, obs.attribution().name());
+        }
+        if (!obs.witnessedCompanionId().isEmpty()) {
+            row.putString(TAG_WITNESSED_COMPANION_ID, obs.witnessedCompanionId());
+        }
         return row;
     }
 
@@ -246,7 +280,9 @@ public final class AriaExplorationSavedData extends SavedData {
                 row.getLong(TAG_FIRST_OBSERVED_AT_MS),
                 row.getLong(TAG_LAST_OBSERVED_AT_MS),
                 row.getInt(TAG_OBSERVATION_COUNT),
-                row.getString(TAG_NOTE));
+                row.getString(TAG_NOTE),
+                MemoryAttribution.fromWireSafe(row.getString(TAG_ATTRIBUTION)),
+                row.getString(TAG_WITNESSED_COMPANION_ID));
     }
 
     private static ObservationKind parseObservationKind(String raw) {

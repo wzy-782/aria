@@ -16,6 +16,7 @@ import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.ItemUsageEntry;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MaterialShortfallEntry;
+import com.aria.companion.protocol.MemoryAttribution;
 import com.aria.companion.protocol.ModOwnershipResolution;
 import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.OwnershipConfidence;
@@ -129,21 +130,26 @@ final class KnowledgeEvidenceSerializer {
     }
 
     static JsonObject serializeBoundedKnowledgeEvidence(KnowledgeEvidenceBundle bundle) {
+        return serializeBoundedKnowledgeEvidence(bundle, null);
+    }
+
+    static JsonObject serializeBoundedKnowledgeEvidence(
+            KnowledgeEvidenceBundle bundle, String activeCompanionIdOrNull) {
         if (bundle == null) {
             JsonObject empty = new JsonObject();
             empty.addProperty("query_kind", "UNKNOWN");
             return empty;
         }
-        JsonObject full = serializeKnowledgeEvidence(bundle, false);
+        JsonObject full = serializeKnowledgeEvidence(bundle, false, activeCompanionIdOrNull);
         if (maxSerializedUtf8Bytes(full) <= MAX_KNOWLEDGE_EVIDENCE_BYTES) {
             return full;
         }
-        JsonObject compact = serializeKnowledgeEvidence(bundle, true);
+        JsonObject compact = serializeKnowledgeEvidence(bundle, true, activeCompanionIdOrNull);
         compact.addProperty("budget_trimmed", true);
         if (maxSerializedUtf8Bytes(compact) <= MAX_KNOWLEDGE_EVIDENCE_BYTES) {
             return compact;
         }
-        JsonObject minimal = serializeMinimalKnowledgeEvidence(bundle);
+        JsonObject minimal = serializeMinimalKnowledgeEvidence(bundle, activeCompanionIdOrNull);
         minimal.addProperty("budget_trimmed", true);
         if (maxSerializedUtf8Bytes(minimal) <= MAX_KNOWLEDGE_EVIDENCE_BYTES) {
             return minimal;
@@ -151,7 +157,8 @@ final class KnowledgeEvidenceSerializer {
         return trimMinimalToByteCap(minimal, MAX_KNOWLEDGE_EVIDENCE_BYTES);
     }
 
-    private static JsonObject serializeKnowledgeEvidence(KnowledgeEvidenceBundle bundle, boolean compact) {
+    private static JsonObject serializeKnowledgeEvidence(
+            KnowledgeEvidenceBundle bundle, boolean compact, String activeCompanionIdOrNull) {
         JsonObject root = new JsonObject();
         root.addProperty("query_kind", sanitizeSingleLine(bundle.queryKind(), 48));
         if (!bundle.resolvedSubjectId().isEmpty()) {
@@ -233,7 +240,8 @@ final class KnowledgeEvidenceSerializer {
                 bundle.explorationObservations(),
                 bundle.dataFreshness().observedAtMs(),
                 compact ? 4 : 8,
-                false);
+                false,
+                activeCompanionIdOrNull);
         if (!obsArr.isEmpty()) {
             root.add("exploration_observations", obsArr);
         }
@@ -251,7 +259,8 @@ final class KnowledgeEvidenceSerializer {
         return root;
     }
 
-    private static JsonObject serializeMinimalKnowledgeEvidence(KnowledgeEvidenceBundle bundle) {
+    private static JsonObject serializeMinimalKnowledgeEvidence(
+            KnowledgeEvidenceBundle bundle, String activeCompanionIdOrNull) {
         JsonObject root = new JsonObject();
         root.addProperty("query_kind", sanitizeSingleLine(bundle.queryKind(), 48));
         if (!bundle.resolvedSubjectId().isEmpty()) {
@@ -284,7 +293,8 @@ final class KnowledgeEvidenceSerializer {
                 bundle.explorationObservations(),
                 bundle.dataFreshness().observedAtMs(),
                 2,
-                true);
+                true,
+                activeCompanionIdOrNull);
         if (!obsArr.isEmpty()) {
             root.add("exploration_observations", obsArr);
         }
@@ -455,18 +465,29 @@ final class KnowledgeEvidenceSerializer {
             Long referenceNowMs,
             int cap,
             boolean minimal) {
+        return serializeExplorationObservations(observations, referenceNowMs, cap, minimal, null);
+    }
+
+    static JsonArray serializeExplorationObservations(
+            List<ExplorationObservation> observations,
+            Long referenceNowMs,
+            int cap,
+            boolean minimal,
+            String activeCompanionIdOrNull) {
         JsonArray obsArr = new JsonArray();
         if (observations == null || observations.isEmpty() || cap <= 0) {
             return obsArr;
         }
-        for (ExplorationObservation obs : observations) {
+        boolean projectCompanion = activeCompanionIdOrNull != null && !activeCompanionIdOrNull.isBlank();
+        for (ExplorationObservation rawObs : observations) {
             // Defense-in-depth: strictly drop non-public observations before applying cap.
-            if (obs == null || !obs.isPublic()) {
+            if (rawObs == null || !rawObs.isPublic()) {
                 continue;
             }
             if (obsArr.size() >= cap) {
                 break;
             }
+            ExplorationObservation obs = projectCompanion ? rawObs.forCompanion(activeCompanionIdOrNull) : rawObs;
             JsonObject oObj = new JsonObject();
             oObj.addProperty("kind", obs.kind().name());
             oObj.addProperty("registry_id", sanitizeSingleLine(obs.registryId(), 96));
@@ -482,6 +503,9 @@ final class KnowledgeEvidenceSerializer {
                 oObj.addProperty("dimension", sanitizeSingleLine(obs.dimension(), 64));
             }
             oObj.addProperty("encounter_state", obs.encounterState().name());
+            if (obs.attribution() != MemoryAttribution.NONE) {
+                oObj.addProperty("attribution", obs.attribution().name());
+            }
             if (!minimal) {
                 String biomeId = sanitizeSingleLine(obs.biomeId(), 64);
                 if (!biomeId.isEmpty()) {

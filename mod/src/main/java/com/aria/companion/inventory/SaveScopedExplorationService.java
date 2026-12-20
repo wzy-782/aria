@@ -6,6 +6,7 @@ import com.aria.companion.protocol.ExplorationObservation.ObservationKind;
 import com.aria.companion.protocol.ExplorationObservationPort;
 import com.aria.companion.protocol.InformationVisibilityPolicy;
 import com.aria.companion.protocol.InstalledModMetadata;
+import com.aria.companion.protocol.MemoryAttribution;
 import com.aria.companion.protocol.ProgressionEntry;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.VisibilityLevel;
@@ -534,7 +535,9 @@ public final class SaveScopedExplorationService implements ExplorationObservatio
                 firstMs,
                 lastMs,
                 count,
-                note);
+                note,
+                raw.attribution(),
+                raw.witnessedCompanionId());
 
         if (!isPublicAllowed(clean)) {
             return null;
@@ -588,6 +591,11 @@ public final class SaveScopedExplorationService implements ExplorationObservatio
         String modId = incoming.modId().isBlank() ? existing.modId() : incoming.modId();
         String biomeId = incoming.biomeId().isBlank() ? existing.biomeId() : incoming.biomeId();
         String note = mergeNote(existing.note(), incoming.note(), existing.kind(), mergedState);
+        MemoryAttribution mergedAttribution = mergeAttribution(existing.attribution(), incoming.attribution());
+        String mergedWitnesses = mergedAttribution == MemoryAttribution.WITNESSED_JOINTLY
+                ? ExplorationObservation.mergeWitnessedCompanionIds(
+                        existing.witnessedCompanionId(), incoming.witnessedCompanionId())
+                : "";
 
         return new ExplorationObservation(
                 existing.kind(),
@@ -601,7 +609,9 @@ public final class SaveScopedExplorationService implements ExplorationObservatio
                 firstMs,
                 lastMs,
                 mergedCount,
-                note);
+                note,
+                mergedAttribution,
+                mergedWitnesses);
     }
 
     private static ExplorationObservation chooseNewerOrHigherPriority(
@@ -616,6 +626,11 @@ public final class SaveScopedExplorationService implements ExplorationObservatio
         String modId = newer.modId().isBlank() ? older.modId() : newer.modId();
         String biomeId = newer.biomeId().isBlank() ? older.biomeId() : newer.biomeId();
         String note = mergeNote(older.note(), newer.note(), existing.kind(), mergedState);
+        MemoryAttribution mergedAttribution = mergeAttribution(existing.attribution(), candidate.attribution());
+        String mergedWitnesses = mergedAttribution == MemoryAttribution.WITNESSED_JOINTLY
+                ? ExplorationObservation.mergeWitnessedCompanionIds(
+                        existing.witnessedCompanionId(), candidate.witnessedCompanionId())
+                : "";
 
         return new ExplorationObservation(
                 existing.kind(),
@@ -629,7 +644,25 @@ public final class SaveScopedExplorationService implements ExplorationObservatio
                 firstMs,
                 lastMs,
                 count,
-                note);
+                note,
+                mergedAttribution,
+                mergedWitnesses);
+    }
+
+    private static MemoryAttribution mergeAttribution(MemoryAttribution first, MemoryAttribution second) {
+        if (first == MemoryAttribution.WITNESSED_JOINTLY || second == MemoryAttribution.WITNESSED_JOINTLY) {
+            return MemoryAttribution.WITNESSED_JOINTLY;
+        }
+        if (first == MemoryAttribution.PLAYER_REPORTED || second == MemoryAttribution.PLAYER_REPORTED) {
+            return MemoryAttribution.PLAYER_REPORTED;
+        }
+        if (first == MemoryAttribution.UNSEEN || second == MemoryAttribution.UNSEEN) {
+            return MemoryAttribution.UNSEEN;
+        }
+        if (first == MemoryAttribution.INFERRED || second == MemoryAttribution.INFERRED) {
+            return MemoryAttribution.INFERRED;
+        }
+        return MemoryAttribution.NONE;
     }
 
     private static EncounterState mergeEncounterState(
