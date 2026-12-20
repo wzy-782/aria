@@ -53,6 +53,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -65,6 +66,7 @@ import org.slf4j.LoggerFactory;
 public final class AriaBridgeService implements DialogueActionPort {
     private static final Logger LOGGER = LoggerFactory.getLogger("aria.bridge");
     public static final long DEFAULT_BUBBLE_DURATION_MS = 6_000L;
+    private static final long ACTION_APPLY_SAFETY_TIMEOUT_MS = 2_000L;
     private static final int WORKER_THREADS = 2;
     private static final int WORKER_QUEUE_CAPACITY = 32;
 
@@ -79,6 +81,7 @@ public final class AriaBridgeService implements DialogueActionPort {
     private volatile Executor uiExecutor;
     private volatile TurnEvidenceProvider turnEvidenceProvider = TurnEvidenceProvider.NONE;
     private volatile TurnPlanningProvider turnPlanningProvider = TurnPlanningProvider.NONE;
+    private volatile SilentModeSettings silentModeSettings;
 
     private final AtomicReference<SessionContext> activeSession = new AtomicReference<>(null);
     private final AtomicReference<ActiveTurn> activeTurn = new AtomicReference<>(null);
@@ -86,6 +89,7 @@ public final class AriaBridgeService implements DialogueActionPort {
     private final AtomicBoolean silentMode = new AtomicBoolean(false);
     private final AtomicBoolean eventFlushInFlight = new AtomicBoolean(false);
     private final AtomicBoolean shutdownFlag = new AtomicBoolean(false);
+    private final AtomicLong characterSwitchSeq = new AtomicLong(0L);
     private final Set<String> deliveredObservationIds = Collections.synchronizedSet(new LinkedHashSet<>());
     private final ConcurrentHashMap<String, CompanionMood> verifiedMoodByKey = new ConcurrentHashMap<>();
     private final AtomicReference<PendingAmbientOrigin> lastAmbientOrigin = new AtomicReference<>(null);
@@ -102,6 +106,7 @@ public final class AriaBridgeService implements DialogueActionPort {
         final String playerMessage;
         final AllowedActionType directLocalAction;
         final PinnedCrosshairTarget pinnedTarget;
+        final long startedSwitchSeq;
         final AtomicReference<PlanningCompanionId> startedCompanion =
                 new AtomicReference<>(PlanningCompanionId.ARIA);
         final AtomicReference<CompanionMood> startedMood =
@@ -124,12 +129,14 @@ public final class AriaBridgeService implements DialogueActionPort {
                 SessionContext session,
                 String playerMessage,
                 AllowedActionType directLocalAction,
-                PinnedCrosshairTarget pinnedTarget) {
+                PinnedCrosshairTarget pinnedTarget,
+                long startedSwitchSeq) {
             this.requestId = requestId;
             this.session = session;
             this.playerMessage = playerMessage;
             this.directLocalAction = directLocalAction;
             this.pinnedTarget = pinnedTarget;
+            this.startedSwitchSeq = startedSwitchSeq;
         }
     }
 
@@ -267,6 +274,7 @@ public final class AriaBridgeService implements DialogueActionPort {
     public void onSessionStarted(SessionContext newSession) {
         Objects.requireNonNull(newSession, "newSession");
         SessionContext previous = activeSession.get();
+        characterSwitchSeq.incrementAndGet();
         cancelTurnInternal("session_rotated", false);
         eventCoalescer.clear();
         clearDeliveredObservations();
@@ -289,6 +297,7 @@ public final class AriaBridgeService implements DialogueActionPort {
 
     public void onSessionEnded() {
         SessionContext previous = activeSession.get();
+        characterSwitchSeq.incrementAndGet();
         cancelTurnInternal("session_ended", false);
         activeSession.set(null);
         eventCoalescer.clear();
@@ -313,6 +322,7 @@ public final class AriaBridgeService implements DialogueActionPort {
         }
         SessionContext current = activeSession.get();
         if (current != null && current.equals(session)) {
+            characterSwitchSeq.incrementAndGet();
             cancelTurnInternal("companion_switched", false);
             clearDeliveredObservations();
             lastAmbientOrigin.set(null);
@@ -426,7 +436,9 @@ public final class AriaBridgeService implements DialogueActionPort {
             pendingDirectLocalOutcome.set(null);
         }
 
-        ActiveTurn turn = new ActiveTurn(requestId, session, trimmed, directAction, pinnedTarget);
+        ActiveTurn turn = new ActiveTurn(
+                requestId, session, trimmed, directAction, pinnedTarget, characterSwitchSeq.get());
+        turn.startedCompanion.set(resolveActiveCompanion(this.gameBridge, session));
         activeTurn.set(turn);
         notifyUi(cb -> cb.onPendingChanged(true, requestId));
 
@@ -475,6 +487,32 @@ public final class AriaBridgeService implements DialogueActionPort {
         return true;
     }
 
+    /**
+     * Configures optional disk persistence for silent mode.
+     * Bare {@code new AriaBridgeService(...)} keeps in-memory {@code false} with zero disk I/O.
+     */
+    public void configureSilentModePersistence(SilentModeSettings settings) {
+        this.silentModeSettings = settings;
+        if (settings == null) {
+            return;
+        }
+        boolean persisted;
+        try {
+            persisted = settings.isSilentModeEnabled();
+        } catch (Throwable ex) {
+            LOGGER.debug("SilentModeSettings load failed cleanly: {}", ex.getMessage());
+            persisted = SilentModeSettings.DEFAULT_SILENT_MODE;
+        }
+        silentMode.set(persisted);
+        if (nativeRuntime != null) {
+            try {
+                nativeRuntime.setSilentMode(persisted);
+            } catch (Throwable ex) {
+                LOGGER.debug("Native runtime setSilentMode failed cleanly: {}", ex.getMessage());
+            }
+        }
+    }
+
     @Override
     public void setSilentMode(boolean silent) {
         silentMode.set(silent);
@@ -483,6 +521,14 @@ public final class AriaBridgeService implements DialogueActionPort {
                 nativeRuntime.setSilentMode(silent);
             } catch (Throwable ex) {
                 LOGGER.debug("Native runtime setSilentMode failed cleanly: {}", ex.getMessage());
+            }
+        }
+        SilentModeSettings settings = this.silentModeSettings;
+        if (settings != null) {
+            try {
+                settings.setSilentMode(silent);
+            } catch (Throwable ex) {
+                LOGGER.debug("SilentModeSettings persistence failed cleanly: {}", ex.getMessage());
             }
         }
     }
@@ -816,7 +862,9 @@ public final class AriaBridgeService implements DialogueActionPort {
             String trimmed,
             boolean detailRequested,
             PinnedCrosshairTarget pinnedTarget) {
-        ActiveTurn turn = new ActiveTurn(requestId, session, trimmed, null, pinnedTarget);
+        ActiveTurn turn = new ActiveTurn(
+                requestId, session, trimmed, null, pinnedTarget, characterSwitchSeq.get());
+        turn.startedCompanion.set(resolveActiveCompanion(this.gameBridge, session));
         activeTurn.set(turn);
         notifyUi(cb -> cb.onPendingChanged(true, requestId));
 
@@ -1159,56 +1207,71 @@ public final class AriaBridgeService implements DialogueActionPort {
                 updateConnectionState(ConnectionState.DEGRADED, "纯 Java 正式模式（J2 接入云端模型）");
             }
 
-            validateAndApplyReplyAction(turn, reply);
-
-            if ("ok".equalsIgnoreCase(reply.status)) {
-                CompanionMood explicitMood =
-                        reply.moodExplicit ? CompanionMood.tryFromId(reply.mood).orElse(null) : null;
-                CompanionMood deferredReplyMood = turn.pendingReplyMood.getAndSet(null);
-                CompanionMood prevVerified =
-                        resolveVerifiedMoodOrRuntime(turn.session, turn.startedCompanion.get());
-                CompanionMood nextVerifiedMood = deferredReplyMood != null
-                        ? deferredReplyMood
-                        : (explicitMood != null && explicitMood != prevVerified ? explicitMood : null);
-                if (nextVerifiedMood != null) {
-                    verifiedMoodByKey.put(moodKey(turn.session, turn.startedCompanion.get()), nextVerifiedMood);
-                    notifyUi(cb -> cb.onMoodChanged(nextVerifiedMood, "reply"));
-                }
-
-                CompanionGesture gesture = CompanionGesture.fromId(reply.gesture);
-                if (explicitMood != null || (gesture != null && gesture != CompanionGesture.NONE)) {
-                    String expectedCueDim = !deliveryDim.isEmpty() ? deliveryDim : startDim;
-                    try {
-                        bridge.applyCompanionCuesOnServerThread(
-                                turn.session,
-                                explicitMood,
-                                reply.moodExplicit,
-                                gesture,
-                                false,
-                                "",
-                                false,
-                                0.0D,
-                                0.0D,
-                                0.0D,
-                                expectedCueDim);
-                    } catch (Throwable ex) {
-                        LOGGER.debug("applyCompanionCuesOnServerThread failed cleanly: {}", ex.getMessage());
-                    }
-                }
-            } else {
-                turn.pendingReplyMood.set(null);
-            }
-
-            if (!"silent".equalsIgnoreCase(reply.status) && !"cancelled".equalsIgnoreCase(reply.status)) {
-                notifyUi(cb -> cb.onReplyReceived(reply));
-                if (reply.overheadBubble != null && !reply.overheadBubble.isBlank()) {
-                    String speaker = (reply.speaker == null || reply.speaker.isBlank()) ? "Aria" : reply.speaker;
-                    String bubble = truncate(reply.overheadBubble.trim(), 64);
-                    notifyUi(cb -> cb.onOverheadBubble(speaker, bubble, DEFAULT_BUBBLE_DURATION_MS));
-                    bridge.showOverheadBubbleOnCompanion(turn.session, bubble, DEFAULT_BUBBLE_DURATION_MS);
-                }
-            }
+            validateAndApplyReplyAction(
+                    turn,
+                    reply,
+                    bridge,
+                    () -> deliverNativeReplyBody(turn, reply, bridge, startDim, deliveryDim));
         });
+    }
+
+    private void deliverNativeReplyBody(
+            ActiveTurn turn,
+            AriaProtocolModels.CompanionReplyResponse reply,
+            GameThreadBridge bridge,
+            String startDim,
+            String deliveryDim) {
+        if (shutdownFlag.get() || turn.cancelled.get()) {
+            turn.pendingReplyMood.set(null);
+            return;
+        }
+        if ("ok".equalsIgnoreCase(reply.status)) {
+            CompanionMood explicitMood =
+                    reply.moodExplicit ? CompanionMood.tryFromId(reply.mood).orElse(null) : null;
+            CompanionMood deferredReplyMood = turn.pendingReplyMood.getAndSet(null);
+            CompanionMood prevVerified =
+                    resolveVerifiedMoodOrRuntime(turn.session, turn.startedCompanion.get());
+            CompanionMood nextVerifiedMood = deferredReplyMood != null
+                    ? deferredReplyMood
+                    : (explicitMood != null && explicitMood != prevVerified ? explicitMood : null);
+            if (nextVerifiedMood != null) {
+                verifiedMoodByKey.put(moodKey(turn.session, turn.startedCompanion.get()), nextVerifiedMood);
+                notifyUi(cb -> cb.onMoodChanged(nextVerifiedMood, "reply"));
+            }
+
+            CompanionGesture gesture = CompanionGesture.fromId(reply.gesture);
+            if (explicitMood != null || (gesture != null && gesture != CompanionGesture.NONE)) {
+                String expectedCueDim = !deliveryDim.isEmpty() ? deliveryDim : startDim;
+                try {
+                    bridge.applyCompanionCuesOnServerThread(
+                            turn.session,
+                            explicitMood,
+                            reply.moodExplicit,
+                            gesture,
+                            false,
+                            "",
+                            false,
+                            0.0D,
+                            0.0D,
+                            0.0D,
+                            expectedCueDim);
+                } catch (Throwable ex) {
+                    LOGGER.debug("applyCompanionCuesOnServerThread failed cleanly: {}", ex.getMessage());
+                }
+            }
+        } else {
+            turn.pendingReplyMood.set(null);
+        }
+
+        if (!"silent".equalsIgnoreCase(reply.status) && !"cancelled".equalsIgnoreCase(reply.status)) {
+            notifyUi(cb -> cb.onReplyReceived(reply));
+            if (reply.overheadBubble != null && !reply.overheadBubble.isBlank()) {
+                String speaker = (reply.speaker == null || reply.speaker.isBlank()) ? "Aria" : reply.speaker;
+                String bubble = truncate(reply.overheadBubble.trim(), 64);
+                notifyUi(cb -> cb.onOverheadBubble(speaker, bubble, DEFAULT_BUBBLE_DURATION_MS));
+                bridge.showOverheadBubbleOnCompanion(turn.session, bubble, DEFAULT_BUBBLE_DURATION_MS);
+            }
+        }
     }
 
     private void handleNativeTurnFailure(ActiveTurn turn, Throwable rawErr) {
@@ -1439,22 +1502,34 @@ public final class AriaBridgeService implements DialogueActionPort {
             updateConnectionState(ConnectionState.DEGRADED, "已连接本地后端（降级模式）");
         }
 
-        validateAndApplyReplyAction(turn, reply);
-
-        if (!"silent".equalsIgnoreCase(reply.status)) {
-            notifyUi(cb -> cb.onReplyReceived(reply));
-            if (reply.overheadBubble != null && !reply.overheadBubble.isBlank()) {
-                String speaker = (reply.speaker == null || reply.speaker.isBlank()) ? "Aria" : reply.speaker;
-                String bubble = truncate(reply.overheadBubble.trim(), 64);
-                notifyUi(cb -> cb.onOverheadBubble(speaker, bubble, DEFAULT_BUBBLE_DURATION_MS));
-                gameBridge.showOverheadBubbleOnCompanion(turn.session, bubble, DEFAULT_BUBBLE_DURATION_MS);
+        GameThreadBridge bridge = this.gameBridge;
+        validateAndApplyReplyAction(turn, reply, bridge, () -> {
+            if (shutdownFlag.get() || turn.cancelled.get()) {
+                return;
             }
-        }
+            if (!"silent".equalsIgnoreCase(reply.status) && !"cancelled".equalsIgnoreCase(reply.status)) {
+                notifyUi(cb -> cb.onReplyReceived(reply));
+                if (reply.overheadBubble != null && !reply.overheadBubble.isBlank()) {
+                    String speaker = (reply.speaker == null || reply.speaker.isBlank()) ? "Aria" : reply.speaker;
+                    String bubble = truncate(reply.overheadBubble.trim(), 64);
+                    notifyUi(cb -> cb.onOverheadBubble(speaker, bubble, DEFAULT_BUBBLE_DURATION_MS));
+                    if (bridge != null) {
+                        bridge.showOverheadBubbleOnCompanion(turn.session, bubble, DEFAULT_BUBBLE_DURATION_MS);
+                    }
+                }
+            }
+        });
     }
 
-    private void validateAndApplyReplyAction(ActiveTurn turn, AriaProtocolModels.CompanionReplyResponse reply) {
+    private void validateAndApplyReplyAction(
+            ActiveTurn turn,
+            AriaProtocolModels.CompanionReplyResponse reply,
+            GameThreadBridge bridge,
+            Runnable deliverReply) {
+        reply.actionAppliedVerified = false;
         if (reply.action == null) {
             reply.action = new AriaProtocolModels.AllowedAction();
+            deliverReply.run();
             return;
         }
         String rawType = reply.action.type == null ? "NONE" : reply.action.type.trim();
@@ -1473,6 +1548,7 @@ public final class AriaBridgeService implements DialogueActionPort {
                     AllowedActionType.NONE.name(),
                     "rejected_invalid",
                     "Rejected unknown or malformed action type: " + truncate(rawType, 80));
+            deliverReply.run();
             return;
         }
 
@@ -1486,10 +1562,12 @@ public final class AriaBridgeService implements DialogueActionPort {
                     parsedAction.name(),
                     "rejected_unauthorized",
                     "Movement action rejected without explicit player command intent");
+            deliverReply.run();
             return;
         }
 
         if (parsedAction == AllowedActionType.NONE) {
+            deliverReply.run();
             return;
         }
 
@@ -1501,39 +1579,255 @@ public final class AriaBridgeService implements DialogueActionPort {
                     parsedAction.name(),
                     "applied",
                     "Already applied immediately via direct local player command");
+            deliverReply.run();
             return;
         }
 
-        String reason = reply.action.reason == null ? "" : reply.action.reason;
-        gameBridge.runOnServerThread(() -> {
-            SessionContext liveSession = activeSession.get();
-            if (liveSession == null
-                    || !liveSession.equals(turn.session)
-                    || !gameBridge.isSessionStillCurrent(turn.session)) {
-                submitActionResultAsync(
-                        actionId,
-                        reply.requestId,
-                        turn.session,
-                        parsedAction.name(),
-                        "rejected_stale",
-                        "Session became stale before server-thread action application");
-                return;
-            }
-            GameThreadBridge.ApplyOutcome outcome =
-                    gameBridge.applyCompanionActionOnServerThread(turn.session, parsedAction, reason);
-            String outcomeWire = switch (outcome) {
-                case APPLIED -> "applied";
-                case REJECTED_STALE -> "rejected_stale";
-                case FAILED_UNAVAILABLE -> "failed_unavailable";
-            };
-            submitActionResultAsync(
+        if (!"ok".equalsIgnoreCase(reply.status)) {
+            reply.action.type = AllowedActionType.NONE.name();
+            deliverReply.run();
+            return;
+        }
+
+        if (bridge == null || bridge == GameThreadBridge.NO_OP) {
+            finishUnappliedReplyAction(
+                    turn,
+                    reply,
+                    bridge,
                     actionId,
-                    reply.requestId,
-                    turn.session,
-                    parsedAction.name(),
-                    outcomeWire,
-                    "Server-thread action execution outcome: " + outcomeWire);
-        });
+                    parsedAction,
+                    GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE,
+                    "No server bridge attached for action execution",
+                    deliverReply);
+            return;
+        }
+
+        final String reason = reply.action.reason == null ? "" : reply.action.reason;
+        final AtomicBoolean delivered = new AtomicBoolean(false);
+        final AtomicReference<ScheduledFuture<?>> safetyTimeoutRef = new AtomicReference<>(null);
+
+        try {
+            bridge.runOnServerThread(() -> {
+                if (delivered.get() || shutdownFlag.get() || turn.cancelled.get()) {
+                    if (delivered.compareAndSet(false, true)) {
+                        cancelScheduledTask(safetyTimeoutRef.get());
+                        turn.pendingReplyMood.set(null);
+                        submitActionResultAsync(
+                                actionId,
+                                reply.requestId,
+                                turn.session,
+                                parsedAction.name(),
+                                "rejected_stale",
+                                "Turn cancelled or shut down before server-thread action application");
+                    }
+                    return;
+                }
+                if (!isReplyActionSessionCurrent(bridge, turn)) {
+                    if (delivered.compareAndSet(false, true)) {
+                        cancelScheduledTask(safetyTimeoutRef.get());
+                        finishUnappliedReplyAction(
+                                turn,
+                                reply,
+                                bridge,
+                                actionId,
+                                parsedAction,
+                                GameThreadBridge.ApplyOutcome.REJECTED_STALE,
+                                "Session or active companion became stale before server-thread action application",
+                                deliverReply);
+                    }
+                    return;
+                }
+
+                GameThreadBridge.ApplyOutcome outcome = executeCompanionActionSafely(
+                        bridge, turn, parsedAction, reason);
+
+                if (!delivered.compareAndSet(false, true)) {
+                    return;
+                }
+                cancelScheduledTask(safetyTimeoutRef.get());
+
+                if (shutdownFlag.get() || turn.cancelled.get()) {
+                    turn.pendingReplyMood.set(null);
+                    return;
+                }
+
+                if (outcome == GameThreadBridge.ApplyOutcome.APPLIED) {
+                    reply.action.type = parsedAction.name();
+                    reply.actionAppliedVerified = true;
+                    submitActionResultAsync(
+                            actionId,
+                            reply.requestId,
+                            turn.session,
+                            parsedAction.name(),
+                            "applied",
+                            "Server-thread action execution outcome: applied");
+                    deliverReply.run();
+                    return;
+                }
+
+                finishUnappliedReplyAction(
+                        turn,
+                        reply,
+                        bridge,
+                        actionId,
+                        parsedAction,
+                        outcome,
+                        "Server-thread action execution outcome: " + toOutcomeWire(outcome),
+                        deliverReply);
+            });
+        } catch (Throwable ex) {
+            LOGGER.debug("Failed to schedule server-thread reply action: {}", ex.getMessage());
+            if (delivered.compareAndSet(false, true)) {
+                cancelScheduledTask(safetyTimeoutRef.get());
+                finishUnappliedReplyAction(
+                        turn,
+                        reply,
+                        bridge,
+                        actionId,
+                        parsedAction,
+                        GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE,
+                        "Server-thread scheduling threw: " + truncate(ex.getMessage(), 120),
+                        deliverReply);
+            }
+            return;
+        }
+
+        if (!delivered.get() && !shutdownFlag.get() && !turn.cancelled.get()) {
+            try {
+                ScheduledFuture<?> timeoutTask = lifecycleTimeoutScheduler.schedule(() -> {
+                    if (!delivered.compareAndSet(false, true)) {
+                        return;
+                    }
+                    finishUnappliedReplyAction(
+                            turn,
+                            reply,
+                            bridge,
+                            actionId,
+                            parsedAction,
+                            GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE,
+                            "Server-thread action application timed out before reply delivery",
+                            deliverReply);
+                }, ACTION_APPLY_SAFETY_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                safetyTimeoutRef.set(timeoutTask);
+                if (delivered.get()) {
+                    timeoutTask.cancel(false);
+                }
+            } catch (RejectedExecutionException ignored) {
+                // Bridge is shutting down.
+            }
+        }
+    }
+
+    private GameThreadBridge.ApplyOutcome executeCompanionActionSafely(
+            GameThreadBridge bridge,
+            ActiveTurn turn,
+            AllowedActionType parsedAction,
+            String reason) {
+        GameThreadBridge.ApplyOutcome outcome;
+        try {
+            outcome = bridge.applyCompanionActionOnServerThread(turn.session, parsedAction, reason);
+        } catch (Throwable ex) {
+            LOGGER.debug("Server-thread reply action application threw cleanly: {}", ex.getMessage());
+            outcome = GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE;
+        }
+        if (outcome == null) {
+            outcome = GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE;
+        }
+        if (outcome == GameThreadBridge.ApplyOutcome.APPLIED
+                && (shutdownFlag.get()
+                        || turn.cancelled.get()
+                        || !isReplyActionSessionCurrent(bridge, turn))) {
+            return GameThreadBridge.ApplyOutcome.REJECTED_STALE;
+        }
+        return outcome;
+    }
+
+    private void finishUnappliedReplyAction(
+            ActiveTurn turn,
+            AriaProtocolModels.CompanionReplyResponse reply,
+            GameThreadBridge bridge,
+            String actionId,
+            AllowedActionType parsedAction,
+            GameThreadBridge.ApplyOutcome outcome,
+            String detail,
+            Runnable deliverReply) {
+        reply.actionAppliedVerified = false;
+        reply.action.type = AllowedActionType.NONE.name();
+        boolean bridgeCurrent = (bridge == null || bridge == GameThreadBridge.NO_OP)
+                || isReplyActionSessionCurrent(bridge, turn);
+        boolean current = !shutdownFlag.get()
+                && !turn.cancelled.get()
+                && Objects.equals(activeSession.get(), turn.session)
+                && turn.startedSwitchSeq == characterSwitchSeq.get()
+                && bridgeCurrent;
+        GameThreadBridge.ApplyOutcome effectiveOutcome = current
+                ? outcome
+                : GameThreadBridge.ApplyOutcome.REJECTED_STALE;
+        submitActionResultAsync(
+                actionId,
+                reply.requestId,
+                turn.session,
+                parsedAction.name(),
+                toOutcomeWire(effectiveOutcome),
+                detail);
+        if (!current) {
+            turn.pendingReplyMood.set(null);
+            return;
+        }
+        if (effectiveOutcome == GameThreadBridge.ApplyOutcome.FAILED_UNAVAILABLE) {
+            appendUnavailableActionNote(reply, parsedAction);
+        }
+        deliverReply.run();
+    }
+
+    private static String toOutcomeWire(GameThreadBridge.ApplyOutcome outcome) {
+        return switch (outcome) {
+            case APPLIED -> "applied";
+            case REJECTED_STALE -> "rejected_stale";
+            case FAILED_UNAVAILABLE -> "failed_unavailable";
+        };
+    }
+
+    private boolean isReplyActionSessionCurrent(GameThreadBridge bridge, ActiveTurn turn) {
+        SessionContext liveSession = activeSession.get();
+        if (liveSession == null || !liveSession.equals(turn.session)) {
+            return false;
+        }
+        if (!safeIsSessionStillCurrent(bridge, turn.session)) {
+            return false;
+        }
+        return turn.startedSwitchSeq == characterSwitchSeq.get()
+                && resolveActiveCompanion(bridge, turn.session) == turn.startedCompanion.get();
+    }
+
+    private static boolean safeIsSessionStillCurrent(GameThreadBridge bridge, SessionContext session) {
+        if (bridge == null || session == null) {
+            return false;
+        }
+        try {
+            return bridge.isSessionStillCurrent(session);
+        } catch (Throwable ex) {
+            return false;
+        }
+    }
+
+    private static void cancelScheduledTask(ScheduledFuture<?> task) {
+        if (task != null) {
+            task.cancel(false);
+        }
+    }
+
+    private static void appendUnavailableActionNote(
+            AriaProtocolModels.CompanionReplyResponse reply, AllowedActionType action) {
+        if (reply == null || (action != AllowedActionType.FOLLOW && action != AllowedActionType.STAY)) {
+            return;
+        }
+        String note = "（提示：同伴当前不在场，本次动作指令未生效。）";
+        if (reply.dialogue == null || reply.dialogue.isBlank()) {
+            reply.dialogue = note;
+        } else if (!reply.dialogue.contains("未生效")) {
+            reply.dialogue = reply.dialogue + "\n" + note;
+        }
     }
 
     private void handleProactiveReply(SessionContext session, AriaProtocolModels.CompanionReplyResponse proactive) {
@@ -1546,6 +1840,7 @@ public final class AriaBridgeService implements DialogueActionPort {
             return;
         }
         // Proactive notes MUST NEVER trigger unrequested movement.
+        proactive.actionAppliedVerified = false;
         if (proactive.action != null && proactive.action.type != null) {
             ActionAllowlist.ValidationResult check =
                     ActionAllowlist.validate(proactive.action.type, "", false);

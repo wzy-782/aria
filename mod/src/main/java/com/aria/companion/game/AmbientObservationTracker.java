@@ -10,6 +10,8 @@ import com.aria.companion.protocol.PerceivedObjectSnapshot;
 import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.SessionContext;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,12 +27,18 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SpawnerBlock;
+import net.minecraft.world.level.block.TrialSpawnerBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -53,6 +61,13 @@ public final class AmbientObservationTracker {
     public static final int MAX_SEEN_ONCE_KEYS_PER_PLAYER = 1024;
     public static final double MAX_BLOCK_AMBIENT_DISTANCE_SQR = 16.0D * 16.0D;
     public static final double MAX_ENTITY_AMBIENT_DISTANCE_SQR = 32.0D * 32.0D;
+    public static final double MAX_SPAWNER_AMBIENT_DISTANCE_BLOCKS = 12.0D;
+    public static final double MAX_SPAWNER_AMBIENT_DISTANCE_SQR =
+            MAX_SPAWNER_AMBIENT_DISTANCE_BLOCKS * MAX_SPAWNER_AMBIENT_DISTANCE_BLOCKS;
+    public static final String CATEGORY_STRUCTURE_OR_LANDMARK = "structure_or_landmark";
+
+    private record SpawnerCandidate(
+            BlockPos pos, BlockState state, double tx, double ty, double tz, double distSqr) {}
 
     public record TrackedAmbientRequest(
             AmbientReactionRequest request,
@@ -158,6 +173,55 @@ public final class AmbientObservationTracker {
                 ? resolveLoadedBiomeId(level, pos)
                 : "";
         recordLoginBaseline(player.getUUID(), dim, biome);
+        recordLoginBaselineStructures(player);
+    }
+
+    /**
+     * Records any structures the player is currently standing inside on login, dimension change,
+     * or respawn so {@link #observeStructureEntryTracked} skips them without startup/teleport bursts.
+     */
+    public void recordLoginBaselineStructures(ServerPlayer player) {
+        if (player == null || player.isRemoved() || player.getUUID() == null) {
+            return;
+        }
+        if (!(player.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        BlockPos pos = player.blockPosition();
+        if (pos == null || !serverLevel.isInWorldBounds(pos) || !serverLevel.isLoaded(pos)) {
+            return;
+        }
+        String dim = resolveDimensionId(serverLevel);
+        if (dim.isEmpty()) {
+            return;
+        }
+        List<ExplorationObservationRecorder.LoadedStructureInfo> occupied =
+                ExplorationObservationRecorder.detectOccupiedStructuresAtLoadedPos(serverLevel, pos, 8);
+        if (occupied.isEmpty()) {
+            return;
+        }
+        long nowMs = safeNowMs();
+        PlayerAmbientState state = stateFor(player.getUUID(), nowMs);
+        synchronized (state) {
+            state.lastAccessedAtMs = nowMs;
+            for (ExplorationObservationRecorder.LoadedStructureInfo info : occupied) {
+                if (info != null && !info.structureId().isEmpty()) {
+                    putBoundedLru(
+                            state.seenOnceKeys,
+                            buildStructureDedupKey(dim, info.structureId()),
+                            Boolean.TRUE,
+                            MAX_SEEN_ONCE_KEYS_PER_PLAYER);
+                }
+            }
+        }
+    }
+
+    public static boolean isSpawnerBlock(BlockState state) {
+        if (state == null) {
+            return false;
+        }
+        Block block = state.getBlock();
+        return block instanceof SpawnerBlock || block instanceof TrialSpawnerBlock;
     }
 
     public void recordLoginBaseline(UUID playerUuid, String dimensionId, String biomeId) {
@@ -327,7 +391,11 @@ public final class AmbientObservationTracker {
         }
 
         BlockState blockState = level.getBlockState(pos);
-        if (blockState == null || blockState.isAir() || isVanillaOrAriaBlock(blockState)) {
+        if (blockState == null || blockState.isAir()) {
+            return Optional.empty();
+        }
+        boolean isSpawner = isSpawnerBlock(blockState);
+        if (!isSpawner && isVanillaOrAriaBlock(blockState)) {
             return Optional.empty();
         }
         BlockEntity be = blockState.hasBlockEntity() ? level.getBlockEntity(pos) : null;
@@ -355,15 +423,18 @@ public final class AmbientObservationTracker {
                 || snap.unknownFields().contains("unopened_loot_container_restricted")) {
             return Optional.empty();
         }
-        if (!isUnfamiliarModdedNamespace(snap.namespace(), snap.ownership())) {
+        if (!isSpawner && !isUnfamiliarModdedNamespace(snap.namespace(), snap.ownership())) {
             return Optional.empty();
         }
 
+        String dim = resolveDimensionId(level);
         long nowMs = safeNowMs();
         PlayerAmbientState state = stateFor(player.getUUID(), nowMs);
         synchronized (state) {
             state.lastAccessedAtMs = nowMs;
-            String dedupKey = "block|" + snap.registryId();
+            String dedupKey = isSpawner
+                    ? buildSpawnerDedupKey(dim.isEmpty() ? "unknown" : dim, pos, snap.registryId())
+                    : ("block|" + snap.registryId());
             AcquiredEmitSlot slot = tryAcquireEmitSlot(state, dedupKey, true, nowMs);
             if (slot == null) {
                 return Optional.empty();
@@ -372,18 +443,258 @@ public final class AmbientObservationTracker {
             Entity viewer = companionOrNull != null ? companionOrNull : player;
             String direction = computeRelativeDirection(viewer, tx, ty, tz);
             String displayName = safeTargetDisplayName(snap);
-            String factSummary = buildBlockFactSummary(snap, displayName, direction);
+            String category = isSpawner
+                    ? CATEGORY_STRUCTURE_OR_LANDMARK
+                    : PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK;
+            String factSummary = isSpawner
+                    ? buildSpawnerFactSummary(blockState, snap, displayName, direction)
+                    : buildBlockFactSummary(snap, displayName, direction);
             AmbientReactionRequest req = buildRequest(
                     session,
                     player,
                     level,
                     companionOrNull,
-                    PendingCompanionObservation.CATEGORY_UNFAMILIAR_BLOCK,
+                    category,
                     factSummary,
                     displayName,
                     direction).withTarget(snap.registryId(), tx, ty, tz);
             return Optional.of(toTracked(req, player.getUUID(), slot));
         }
+    }
+
+    /**
+     * Detects entry into a loaded structure whose piece physically contains the player's position,
+     * emitting at most once per session per {@code (dimension, structureId)}.
+     */
+    public Optional<AmbientReactionRequest> observeStructureEntry(
+            ServerPlayer player,
+            SessionContext session,
+            AriaCompanionEntity companionOrNull) {
+        return observeStructureEntryTracked(player, session, companionOrNull)
+                .map(TrackedAmbientRequest::request);
+    }
+
+    /**
+     * Tracked overload of {@link #observeStructureEntry} returning slot/dedup metadata so callers
+     * can roll back skipped dispatches cleanly.
+     */
+    public Optional<TrackedAmbientRequest> observeStructureEntryTracked(
+            ServerPlayer player,
+            SessionContext session,
+            AriaCompanionEntity companionOrNull) {
+        if (!isEligiblePlayerAndSession(player, session)) {
+            return Optional.empty();
+        }
+        if (!(player.level() instanceof ServerLevel serverLevel)) {
+            return Optional.empty();
+        }
+        BlockPos pos = player.blockPosition();
+        if (pos == null || !serverLevel.isInWorldBounds(pos) || !serverLevel.isLoaded(pos)) {
+            return Optional.empty();
+        }
+        if (!isCompanionEligibleForAmbient(player, companionOrNull, false)) {
+            return Optional.empty();
+        }
+        String dim = resolveDimensionId(serverLevel);
+        if (dim.isEmpty()) {
+            return Optional.empty();
+        }
+        List<ExplorationObservationRecorder.LoadedStructureInfo> occupied =
+                ExplorationObservationRecorder.detectOccupiedStructuresAtLoadedPos(serverLevel, pos, 3);
+        if (occupied.isEmpty()) {
+            return Optional.empty();
+        }
+
+        long nowMs = safeNowMs();
+        PlayerAmbientState state = stateFor(player.getUUID(), nowMs);
+        synchronized (state) {
+            state.lastAccessedAtMs = nowMs;
+            ExplorationObservationRecorder.LoadedStructureInfo chosen = null;
+            String chosenKey = "";
+            for (ExplorationObservationRecorder.LoadedStructureInfo info : occupied) {
+                if (info == null || info.structureId().isEmpty()) {
+                    continue;
+                }
+                String key = buildStructureDedupKey(dim, info.structureId());
+                if (state.seenOnceKeys.get(key) == null) {
+                    chosen = info;
+                    chosenKey = key;
+                    break;
+                }
+            }
+            if (chosen == null) {
+                return Optional.empty();
+            }
+            AcquiredEmitSlot slot = tryAcquireEmitSlot(state, chosenKey, true, nowMs);
+            if (slot == null) {
+                return Optional.empty();
+            }
+            String displayName = safeStructureDisplayName(chosen);
+            String factSummary = SnapshotCapture.sanitizeUntrustedInline(
+                    "玩家进入了结构：「" + displayName + "」。", 320);
+            AmbientReactionRequest req = buildRequest(
+                    session,
+                    player,
+                    serverLevel,
+                    companionOrNull,
+                    CATEGORY_STRUCTURE_OR_LANDMARK,
+                    factSummary,
+                    displayName,
+                    "");
+            return Optional.of(toTracked(req, player.getUUID(), slot));
+        }
+    }
+
+    /**
+     * Scans only already-loaded chunks in a 3x3 ring around the player for block-entity spawners
+     * within {@value #MAX_SPAWNER_AMBIENT_DISTANCE_BLOCKS} blocks with unobstructed block LOS,
+     * emitting at most once per session per spawner key.
+     */
+    public Optional<AmbientReactionRequest> onVisibleSpawnerTick(
+            ServerPlayer player,
+            SessionContext session,
+            AriaCompanionEntity companionOrNull,
+            ModpackKnowledgePort knowledgePort,
+            GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup) {
+        return onVisibleSpawnerTickTracked(
+                        player, session, companionOrNull, knowledgePort, ownershipLookup)
+                .map(TrackedAmbientRequest::request);
+    }
+
+    /**
+     * Tracked overload of {@link #onVisibleSpawnerTick} returning slot/dedup metadata so callers
+     * can roll back skipped dispatches cleanly.
+     */
+    public Optional<TrackedAmbientRequest> onVisibleSpawnerTickTracked(
+            ServerPlayer player,
+            SessionContext session,
+            AriaCompanionEntity companionOrNull,
+            ModpackKnowledgePort knowledgePort,
+            GenericObjectPerceptionCapture.OwnershipLookup ownershipLookup) {
+        if (!isEligiblePlayerAndSession(player, session)) {
+            return Optional.empty();
+        }
+        if (!(player.level() instanceof ServerLevel serverLevel)) {
+            return Optional.empty();
+        }
+        BlockPos playerPos = player.blockPosition();
+        if (playerPos == null || !serverLevel.isInWorldBounds(playerPos) || !serverLevel.isLoaded(playerPos)) {
+            return Optional.empty();
+        }
+        if (!isCompanionEligibleForAmbient(player, companionOrNull, false)) {
+            return Optional.empty();
+        }
+        Vec3 eyePos = player.getEyePosition();
+        if (eyePos == null
+                || !Double.isFinite(eyePos.x)
+                || !Double.isFinite(eyePos.y)
+                || !Double.isFinite(eyePos.z)) {
+            return Optional.empty();
+        }
+        var chunkSource = serverLevel.getChunkSource();
+        if (chunkSource == null) {
+            return Optional.empty();
+        }
+        String dim = resolveDimensionId(serverLevel);
+        if (dim.isEmpty()) {
+            return Optional.empty();
+        }
+
+        int pcx = playerPos.getX() >> 4;
+        int pcz = playerPos.getZ() >> 4;
+        List<SpawnerCandidate> candidates = new ArrayList<>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                LevelChunk chunk = chunkSource.getChunkNow(pcx + dx, pcz + dz);
+                if (chunk == null) {
+                    continue;
+                }
+                Map<BlockPos, BlockEntity> blockEntities = chunk.getBlockEntities();
+                if (blockEntities == null || blockEntities.isEmpty()) {
+                    continue;
+                }
+                for (BlockEntity be : blockEntities.values()) {
+                    if (be == null || be.isRemoved()) {
+                        continue;
+                    }
+                    BlockPos bePos = be.getBlockPos();
+                    if (bePos == null || !serverLevel.isInWorldBounds(bePos)) {
+                        continue;
+                    }
+                    BlockState beState = be.getBlockState();
+                    if (!isSpawnerBlock(beState)) {
+                        continue;
+                    }
+                    double tx = bePos.getX() + 0.5D;
+                    double ty = bePos.getY() + 0.5D;
+                    double tz = bePos.getZ() + 0.5D;
+                    double distSqr = eyePos.distanceToSqr(tx, ty, tz);
+                    if (!Double.isFinite(distSqr) || distSqr > MAX_SPAWNER_AMBIENT_DISTANCE_SQR) {
+                        continue;
+                    }
+                    candidates.add(new SpawnerCandidate(bePos.immutable(), beState, tx, ty, tz, distSqr));
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
+
+        candidates.sort(Comparator.comparingDouble(SpawnerCandidate::distSqr)
+                .thenComparingInt(c -> c.pos().getX())
+                .thenComparingInt(c -> c.pos().getY())
+                .thenComparingInt(c -> c.pos().getZ()));
+
+        GenericObjectPerceptionCapture.OwnershipLookup effectiveLookup =
+                resolveEffectiveLookup(ownershipLookup, knowledgePort);
+        long nowMs = safeNowMs();
+        PlayerAmbientState state = stateFor(player.getUUID(), nowMs);
+
+        for (SpawnerCandidate cand : candidates) {
+            String blockId = resolveBlockRegistryId(cand.state());
+            if (blockId.isEmpty()) {
+                continue;
+            }
+            String preliminaryKey = buildSpawnerDedupKey(dim, cand.pos(), blockId);
+            synchronized (state) {
+                state.lastAccessedAtMs = nowMs;
+                if (state.seenOnceKeys.get(preliminaryKey) != null) {
+                    continue;
+                }
+            }
+            if (!hasBlockCenterLineOfSight(
+                    serverLevel, player, eyePos, cand.pos(), cand.tx(), cand.ty(), cand.tz())) {
+                continue;
+            }
+            PerceivedObjectSnapshot snap =
+                    GenericObjectPerceptionCapture.captureTargetedBlock(serverLevel, cand.pos(), effectiveLookup);
+            if (snap == null || !snap.isValidTarget()) {
+                continue;
+            }
+            String finalDedupKey = buildSpawnerDedupKey(dim, cand.pos(), snap.registryId());
+            synchronized (state) {
+                state.lastAccessedAtMs = nowMs;
+                AcquiredEmitSlot slot = tryAcquireEmitSlot(state, finalDedupKey, true, nowMs);
+                if (slot == null) {
+                    return Optional.empty();
+                }
+                Entity viewer = companionOrNull != null ? companionOrNull : player;
+                String direction = computeRelativeDirection(viewer, cand.tx(), cand.ty(), cand.tz());
+                String displayName = safeTargetDisplayName(snap);
+                String factSummary = buildSpawnerFactSummary(cand.state(), snap, displayName, direction);
+                AmbientReactionRequest req = buildRequest(
+                        session,
+                        player,
+                        serverLevel,
+                        companionOrNull,
+                        CATEGORY_STRUCTURE_OR_LANDMARK,
+                        factSummary,
+                        displayName,
+                        direction).withTarget(snap.registryId(), cand.tx(), cand.ty(), cand.tz());
+                return Optional.of(toTracked(req, player.getUUID(), slot));
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -1172,6 +1483,70 @@ public final class AmbientObservationTracker {
         }
         sb.append("。");
         return SnapshotCapture.sanitizeUntrustedInline(sb.toString(), 320);
+    }
+
+    private static String buildSpawnerFactSummary(
+            BlockState state, PerceivedObjectSnapshot snap, String displayName, String direction) {
+        StringBuilder sb = new StringBuilder();
+        boolean trial = state != null && state.getBlock() instanceof TrialSpawnerBlock;
+        sb.append(trial ? "发现试炼刷怪笼" : "发现刷怪笼");
+        if (!direction.isEmpty()) {
+            sb.append("（").append(direction).append("）");
+        }
+        sb.append("：「").append(displayName).append("」");
+        if (isUnfamiliarModdedNamespace(snap.namespace(), snap.ownership())) {
+            String modLabel = resolveSafeModLabel(snap);
+            if (!modLabel.isEmpty()) {
+                sb.append("，来源 ").append(modLabel);
+            }
+        }
+        sb.append("。");
+        return SnapshotCapture.sanitizeUntrustedInline(sb.toString(), 320);
+    }
+
+    private static String buildStructureDedupKey(String dim, String structureId) {
+        return "struct|" + dim + "|" + structureId;
+    }
+
+    private static String buildSpawnerDedupKey(String dim, BlockPos pos, String registryId) {
+        return "spawner|" + dim + "|" + (pos.getX() >> 4) + "," + (pos.getZ() >> 4) + "|" + registryId;
+    }
+
+    private static String safeStructureDisplayName(ExplorationObservationRecorder.LoadedStructureInfo info) {
+        String raw = info.displayName().isBlank() ? info.structureId() : info.displayName();
+        return SnapshotCapture.sanitizeUntrustedInline(raw, 96);
+    }
+
+    private static String resolveBlockRegistryId(BlockState state) {
+        if (state == null) {
+            return "";
+        }
+        try {
+            ResourceLocation key = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+            return key == null ? "" : key.toString().toLowerCase(Locale.ROOT);
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static boolean hasBlockCenterLineOfSight(
+            ServerLevel level,
+            ServerPlayer player,
+            Vec3 eyePos,
+            BlockPos targetPos,
+            double tx,
+            double ty,
+            double tz) {
+        boolean[] hitUnloaded = new boolean[] {false};
+        BlockHitResult hit = GenericObjectPerceptionCapture.clipLoadedBlocksOnly(
+                level, player, eyePos, new Vec3(tx, ty, tz), ClipContext.Block.COLLIDER, hitUnloaded);
+        if (hitUnloaded[0]) {
+            return false;
+        }
+        if (hit.getType() == HitResult.Type.MISS) {
+            return true;
+        }
+        return hit.getType() == HitResult.Type.BLOCK && targetPos.equals(hit.getBlockPos());
     }
 
     private static String buildEntityFactSummary(

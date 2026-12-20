@@ -298,7 +298,7 @@ public final class AriaCompanionBehaviorGameTests {
             int actualDz = actualBlock.getZ() - playerStand.getZ();
             helper.assertTrue(!(actualDx == 2 && actualDz == 0) && !(actualDx == 1 && actualDz == 0),
                     "summonOrRecall landed in East crosshair {" + actualDx + "," + actualDz + "}");
-            helper.assertTrue(actualDx <= 0, "summonOrRecall must prefer flank/rear-flank, got {" + actualDx + "," + actualDz + "}");
+            helper.assertTrue(actualDx > 0, "summonOrRecall must prefer front-flank, got {" + actualDx + "," + actualDz + "}");
 
             LOGGER.info("[ARIA_COMPANION_GT] g02 PASS: unloaded chunk stayed unloaded, East landing at offset={{ {}, {} }}",
                     actualDx, actualDz);

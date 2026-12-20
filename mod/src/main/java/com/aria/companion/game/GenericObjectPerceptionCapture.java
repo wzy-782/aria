@@ -86,7 +86,7 @@ import net.neoforged.neoforge.capabilities.Capabilities;
  */
 public final class GenericObjectPerceptionCapture {
     public static final PerceivedObjectSnapshot EMPTY_TARGET = null;
-    private static final double TARGET_REACH_BLOCKS = 6.0D;
+    private static final double TARGET_REACH_BLOCKS = 20.0D;
     private static final int MAX_TAGS = 32;
     private static final int MAX_TOOLTIPS = 8;
     private static final int MAX_BLOCK_STATES = 16;
@@ -648,8 +648,23 @@ public final class GenericObjectPerceptionCapture {
 
     static BlockHitResult clipLoadedBlocksOnly(
             Level level, Entity viewer, Vec3 eyePos, Vec3 endPos, boolean[] hitUnloadedOut) {
+        return clipLoadedBlocksOnly(
+                level, viewer, eyePos, endPos, ClipContext.Block.OUTLINE, hitUnloadedOut);
+    }
+
+    static BlockHitResult clipLoadedBlocksOnly(
+            Level level,
+            Entity viewer,
+            Vec3 eyePos,
+            Vec3 endPos,
+            ClipContext.Block blockMode,
+            boolean[] hitUnloadedOut) {
         ClipContext ctx = new ClipContext(
-                eyePos, endPos, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, viewer);
+                eyePos,
+                endPos,
+                blockMode == null ? ClipContext.Block.OUTLINE : blockMode,
+                ClipContext.Fluid.NONE,
+                viewer);
         return BlockGetter.traverseBlocks(
                 eyePos,
                 endPos,
@@ -939,7 +954,7 @@ public final class GenericObjectPerceptionCapture {
         }
         try {
             if (stack.has(DataComponents.FIRE_RESISTANT)) {
-                addBoundedLine(out, "fire_resistant");
+                addBoundedLine(out, "item_immune_to_fire_and_lava (dropped item only, not wearer effect)");
             }
         } catch (Throwable ignored) {
             // Safe fallback.

@@ -53,10 +53,12 @@ import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 
@@ -132,6 +134,8 @@ public final class AriaCompanionEntity extends PathfinderMob {
     private static final String TAG_CHARACTER_ID = "CharacterId";
     private static final double COMPANION_WIDTH = 0.6D;
     private static final double COMPANION_HEIGHT = 1.8D;
+    private static final double FAR_TELEPORT_SNAP_DISTANCE_SQR = 64.0D;
+    private static final double SUMMON_TARGET_EYE_OFFSET_Y = 1.4D;
     private static final int[] LANDING_Y_OFFSETS = {0, 1, -1, 2};
     private static final double BASE_ATTACK_DAMAGE = 5.0D;
     private static final double FOLLOW_COMBAT_LEASH = 14.0D;
@@ -1271,6 +1275,25 @@ public final class AriaCompanionEntity extends PathfinderMob {
     }
 
     @Override
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
+        // Snap immediately on far teleports (>8 blocks) so client-side 3-tick interpolation
+        // never drags the companion from stale pre-teleport coordinates.
+        if (Double.isFinite(x)
+                && Double.isFinite(y)
+                && Double.isFinite(z)
+                && this.distanceToSqr(x, y, z) > FAR_TELEPORT_SNAP_DISTANCE_SQR) {
+            float safeYRot = Float.isFinite(yRot) ? yRot : this.getYRot();
+            float safeXRot = Float.isFinite(xRot) ? xRot : this.getXRot();
+            this.setPos(x, y, z);
+            this.setRot(safeYRot, safeXRot);
+            this.setOldPosAndRot();
+            super.lerpTo(x, y, z, safeYRot, safeXRot, 0);
+            return;
+        }
+        super.lerpTo(x, y, z, yRot, xRot, steps);
+    }
+
+    @Override
     public boolean removeWhenFarAway(double distanceToClosestPlayer) {
         return false;
     }
@@ -1322,7 +1345,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
         UUID ownerUuid = player.getUUID();
         AriaCompanionMode persistedMode = worldData.getCompanionMode(ownerUuid);
         PlanningCompanionId persistedCharacter = worldData.getActiveCharacter(ownerUuid);
-        Optional<Vec3> safePosOpt = findSafePositionNearSafe(targetLevel, player);
+        Optional<Vec3> safePosOpt = findSafeSummonPositionNear(targetLevel, player);
 
         Optional<AriaCompanionEntity> existingOpt = findOrDeduplicateCompanion(server, ownerUuid);
         if (safePosOpt.isEmpty()) {
@@ -1335,6 +1358,9 @@ public final class AriaCompanionEntity extends PathfinderMob {
         if (existingOpt.isPresent()) {
             AriaCompanionEntity existing = existingOpt.get();
             UUID entityId = existing.getUUID();
+            if (existing.isPassenger()) {
+                existing.stopRiding();
+            }
             boolean movedOk = existing.teleportTo(
                     targetLevel, safePos.x, safePos.y, safePos.z, Set.of(), player.getYRot() + 180.0F, 0.0F);
             if (!movedOk) {
@@ -1404,6 +1430,9 @@ public final class AriaCompanionEntity extends PathfinderMob {
         Vec3 safePos = safePosOpt.get();
         UUID entityId = existing.getUUID();
         AriaCompanionMode preservedMode = existing.getCompanionMode();
+        if (existing.isPassenger()) {
+            existing.stopRiding();
+        }
         boolean movedOk = existing.teleportTo(
                 targetLevel, safePos.x, safePos.y, safePos.z, Set.of(), player.getYRot() + 180.0F, 0.0F);
         if (!movedOk) {
@@ -1480,15 +1509,74 @@ public final class AriaCompanionEntity extends PathfinderMob {
         BlockPos origin = player.blockPosition();
         Vec3 look = player.getLookAngle();
         List<int[]> offsets = buildSafeLandingOffsets(look.x, look.z);
+        return findFirstSafeCandidate(level, origin, offsets, null, null, false);
+    }
+
+    /**
+     * Finds a safe landing spot for explicit summon/recall within Chebyshev radius 3,
+     * preferring front-flanks with unobstructed block line of sight from the player's eye
+     * before falling back to safe spots without LOS.
+     */
+    public static Optional<Vec3> findSafeSummonPositionNear(ServerLevel level, ServerPlayer player) {
+        if (level == null || player == null) {
+            return Optional.empty();
+        }
+        BlockPos origin = player.blockPosition();
+        Vec3 look = player.getLookAngle();
+        List<int[]> offsets = buildExplicitSummonOffsets(look.x, look.z);
+        Vec3 playerEye = player.getEyePosition();
+        if (isFiniteVec3(playerEye)) {
+            Optional<Vec3> visiblePos =
+                    findFirstSafeCandidate(level, origin, offsets, player, playerEye, true);
+            if (visiblePos.isPresent()) {
+                return visiblePos;
+            }
+        }
+        return findFirstSafeCandidate(level, origin, offsets, null, null, false);
+    }
+
+    private static Optional<Vec3> findFirstSafeCandidate(
+            ServerLevel level,
+            BlockPos origin,
+            List<int[]> offsets,
+            ServerPlayer player,
+            Vec3 playerEye,
+            boolean requireLos) {
         for (int[] offset : offsets) {
             for (int dy : LANDING_Y_OFFSETS) {
                 BlockPos candidate = origin.offset(offset[0], dy, offset[1]);
-                if (isSafeStandPos(level, candidate)) {
-                    return Optional.of(new Vec3(candidate.getX() + 0.5D, candidate.getY(), candidate.getZ() + 0.5D));
+                if (!isSafeStandPos(level, candidate)) {
+                    continue;
                 }
+                if (requireLos && !hasUnobstructedSummonSight(level, player, playerEye, candidate)) {
+                    continue;
+                }
+                return Optional.of(new Vec3(candidate.getX() + 0.5D, candidate.getY(), candidate.getZ() + 0.5D));
             }
         }
         return Optional.empty();
+    }
+
+    private static boolean hasUnobstructedSummonSight(
+            ServerLevel level, ServerPlayer player, Vec3 playerEye, BlockPos candidate) {
+        if (level == null || player == null || !isFiniteVec3(playerEye) || candidate == null) {
+            return false;
+        }
+        Vec3 targetEye = new Vec3(
+                candidate.getX() + 0.5D,
+                candidate.getY() + SUMMON_TARGET_EYE_OFFSET_Y,
+                candidate.getZ() + 0.5D);
+        HitResult hit = level.clip(new ClipContext(
+                playerEye,
+                targetEye,
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
+                player));
+        return hit == null || hit.getType() == HitResult.Type.MISS;
+    }
+
+    private static boolean isFiniteVec3(Vec3 vec) {
+        return vec != null && Double.isFinite(vec.x) && Double.isFinite(vec.y) && Double.isFinite(vec.z);
     }
 
     /**
@@ -1504,16 +1592,9 @@ public final class AriaCompanionEntity extends PathfinderMob {
      * prioritizing flanks and rear-flanks while pushing crosshair-center positions to last resort.
      */
     static List<int[]> buildSafeLandingOffsets(double lookX, double lookZ) {
-        double fx = Double.isFinite(lookX) ? lookX : 0.0D;
-        double fz = Double.isFinite(lookZ) ? lookZ : 0.0D;
-        double horizLen = Math.hypot(fx, fz);
-        if (horizLen > 0.01D) {
-            fx /= horizLen;
-            fz /= horizLen;
-        } else {
-            fx = 1.0D;
-            fz = 0.0D;
-        }
+        double[] dir = normalizeHorizontalLook(lookX, lookZ);
+        double fx = dir[0];
+        double fz = dir[1];
 
         record RankedOffset(int dx, int dz, int tier, double primaryMetric, double cosAngle) {}
         List<RankedOffset> ranked = new ArrayList<>(24);
@@ -1555,6 +1636,71 @@ public final class AriaCompanionEntity extends PathfinderMob {
             result.add(new int[] {item.dx(), item.dz()});
         }
         return result;
+    }
+
+    /**
+     * Builds deterministic horizontal candidate offsets within Chebyshev radius 3 (excluding {0, 0})
+     * for explicit summon/recall: prefers front-flank ({@code cosAngle} in {@code [0.35, 0.88]})
+     * near 2.5 blocks, then direct front ({@code > 0.88}), then side ({@code [-0.25, 0.35)}),
+     * then rear ({@code < -0.25}).
+     */
+    static List<int[]> buildExplicitSummonOffsets(double lookX, double lookZ) {
+        double[] dir = normalizeHorizontalLook(lookX, lookZ);
+        double fx = dir[0];
+        double fz = dir[1];
+
+        record RankedSummonOffset(
+                int dx, int dz, int tier, double primaryMetric, double secondaryAngleMetric) {}
+        List<RankedSummonOffset> ranked = new ArrayList<>(48);
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                double dist = Math.hypot(dx, dz);
+                double cosAngle = (dx * fx + dz * fz) / dist;
+                int tier;
+                double secondaryAngleMetric;
+                if (cosAngle >= 0.35D && cosAngle <= 0.88D) {
+                    tier = 0;
+                    secondaryAngleMetric = cosAngle;
+                } else if (cosAngle > 0.88D) {
+                    tier = 1;
+                    secondaryAngleMetric = cosAngle;
+                } else if (cosAngle >= -0.25D) {
+                    tier = 2;
+                    secondaryAngleMetric = -cosAngle;
+                } else {
+                    tier = 3;
+                    secondaryAngleMetric = -cosAngle;
+                }
+                double primaryMetric = Math.abs(dist - 2.5D);
+                ranked.add(new RankedSummonOffset(dx, dz, tier, primaryMetric, secondaryAngleMetric));
+            }
+        }
+
+        ranked.sort(Comparator.comparingInt(RankedSummonOffset::tier)
+                .thenComparingDouble(RankedSummonOffset::primaryMetric)
+                .thenComparingDouble(RankedSummonOffset::secondaryAngleMetric)
+                .thenComparingInt(o -> Math.abs(o.dx()) + Math.abs(o.dz()))
+                .thenComparingInt(RankedSummonOffset::dx)
+                .thenComparingInt(RankedSummonOffset::dz));
+
+        List<int[]> result = new ArrayList<>(ranked.size());
+        for (RankedSummonOffset item : ranked) {
+            result.add(new int[] {item.dx(), item.dz()});
+        }
+        return result;
+    }
+
+    private static double[] normalizeHorizontalLook(double lookX, double lookZ) {
+        double fx = Double.isFinite(lookX) ? lookX : 0.0D;
+        double fz = Double.isFinite(lookZ) ? lookZ : 0.0D;
+        double horizLen = Math.hypot(fx, fz);
+        if (horizLen > 0.01D) {
+            return new double[] {fx / horizLen, fz / horizLen};
+        }
+        return new double[] {1.0D, 0.0D};
     }
 
     public static boolean isSafeStandPos(ServerLevel level, BlockPos pos) {

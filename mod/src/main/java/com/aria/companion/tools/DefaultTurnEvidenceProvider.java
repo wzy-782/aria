@@ -109,9 +109,11 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
     private static final Pattern SIGHT_DEICTIC_TARGET_PATTERN = Pattern.compile(
             "\\b(?:this|that)\\s+(?:creature|mob|entity|monster|animal|beast|critter|boss|npc|guy|thing|target|block|machine|chest|spawner|object)\\b"
                     + "|\\b(?:looking\\s+at|aiming\\s+at|pointing\\s+at|in\\s+front(?:\\s+of\\s+(?:me|us))?|ahead\\s+of\\s+(?:me|us)|under\\s+(?:my\\s+)?crosshair|pinned\\s+(?:target|creature|mob|entity|block))\\b"
+                    + "|\\b(?:nearby|around|next\\s+to|beside|over\\s+there)\\b.{0,20}\\b(?:creature|mob|entity|monster|animal|beast|critter|boss|npc)\\b"
                     + "|(?:(?:这个|那个)\\s*(?:生物|怪物|怪|动物|实体|boss|方块|机器|装置|箱子|容器|目标|东西)"
                     + "|(?:这只|那只|这头|那头|这条|那条|这台|那台|这块|那块|这东西|那东西)\\s*(?:生物|怪物|怪|动物|实体|boss|方块|机器|装置|箱子|容器|东西)?"
                     + "|(?:面前|眼前|前面|正前方|准星|锁定|对准|看着|看向|盯着|瞄准).{0,8}(?:这个|那个|这只|那只|生物|怪物|怪|动物|实体|方块|机器|目标|它)"
+                    + "|(?:旁边|附近|周围|那边|左边|右边|身后|旁侧|左侧|右侧|背后).{0,10}(?:生物|怪物|怪|动物|实体|boss)"
                     + "|(?:它|这个|那个)(?:危不危险|危险吗|安全吗|有敌意吗|会攻击吗|多少血|血量多少|状态怎么样))",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final String[] EXPLORATION_OR_ADVICE_MARKERS = {
@@ -120,6 +122,8 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         "where should i go",
         "remember seeing",
         "saw earlier",
+        "been to",
+        "visited",
         "ruins",
         "ruin",
         "biome",
@@ -137,8 +141,13 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         "群系",
         "结构",
         "地标",
+        "见过什么",
         "见过",
-        "去过"
+        "去过哪",
+        "去过",
+        "发现过",
+        "之前看",
+        "还记得"
     };
 
     private final ModpackKnowledgePort knowledgePort;
@@ -282,6 +291,8 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             }
         }
 
+        appendCurrentLocationNotice(playerMessage, ctx, acc);
+
         if (shouldAttachExplorationObservations(playerMessage, analysis, targetingAnalysis)) {
             attachExplorationObservations(session, playerMessage, ctx, acc);
         }
@@ -367,6 +378,10 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 resolvedId, true, KnowledgeEvidenceBundle.MAX_USAGES);
         absorbUsageResult(usageRes, acc);
 
+        if (acc.usages.isEmpty() && !isKnowledgeIndexReady()) {
+            appendIndexNotReadyNotice(acc);
+        }
+
         if (!resolvedId.startsWith("#")) {
             attachInventoryCountsForTargets(session, ctx, List.of(resolvedId), Map.of(), acc);
         }
@@ -406,8 +421,16 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 attachContainersHoldingShortfallMaterials(session, ctx, missingTargets, acc);
             }
             attachProcessAndPhase6Context(activeRecipes, acc, false);
-        } else if (knowledgePort.getMetrics().indexReady()) {
-            acc.contextNotices.add("当前已加载配方中未找到「" + resolvedId + "」的合成或加工配方。");
+        } else if (isKnowledgeIndexReady()) {
+            ItemIdentity matchedItem = acc.matchedItems.get(resolvedId);
+            String displayNameOrId = (matchedItem != null && !matchedItem.displayName().isBlank())
+                    ? matchedItem.displayName()
+                    : resolvedId;
+            acc.contextNotices.add(truncateNotice(
+                    "当前已加载配方中未查到「" + displayNameOrId
+                            + "」的配方（可用自然口吻说明没查到，若需可再核对物品ID）。"));
+        } else {
+            appendIndexNotReadyNotice(acc);
         }
     }
 
@@ -444,8 +467,10 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         acc.unknownReasons.add("machine_ownership_and_runtime_state_unknown");
         List<RecipeRecord> matched = List.copyOf(acc.recipes.values());
         if (matched.isEmpty()) {
-            if (knowledgePort.getMetrics().indexReady()) {
+            if (isKnowledgeIndexReady()) {
                 acc.contextNotices.add("未在已加载配方中找到机器「" + resolvedId + "」对应的加工配方。");
+            } else {
+                appendIndexNotReadyNotice(acc);
             }
             return;
         }
@@ -462,9 +487,11 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             EvidenceAccumulator acc) {
         List<RecipeRecord> matched = resolveRecipesForProcessQuestion(ctx, analysis, acc, HEATING_RECIPE_PREFERENCE);
         if (matched.isEmpty()) {
-            if (knowledgePort.getMetrics().indexReady()) {
+            if (isKnowledgeIndexReady()) {
                 acc.unknownReasons.add("recipe_not_found_for_heat_check");
                 acc.contextNotices.add("未找到匹配的加工配方，无法确认是否需要加热。");
+            } else {
+                appendIndexNotReadyNotice(acc);
             }
             return;
         }
@@ -560,9 +587,11 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             EvidenceAccumulator acc) {
         List<RecipeRecord> matched = resolveRecipesForProcessQuestion(ctx, analysis, acc, PROBABILITY_RECIPE_PREFERENCE);
         if (matched.isEmpty()) {
-            if (knowledgePort.getMetrics().indexReady()) {
+            if (isKnowledgeIndexReady()) {
                 acc.unknownReasons.add("recipe_not_found_for_probability_check");
                 acc.contextNotices.add("未找到匹配配方，无法确认产物是否为必出或概率产出。");
+            } else {
+                appendIndexNotReadyNotice(acc);
             }
             return;
         }
@@ -610,9 +639,11 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             EvidenceAccumulator acc) {
         List<RecipeRecord> matched = resolveRecipesForProcessQuestion(ctx, analysis, acc, CRAFTING_RECIPE_PREFERENCE);
         if (matched.isEmpty()) {
-            if (knowledgePort.getMetrics().indexReady()) {
+            if (isKnowledgeIndexReady()) {
                 acc.unknownReasons.add("recipe_not_found_for_diagnosis");
                 acc.contextNotices.add("未找到匹配配方；请检查数据包是否移除/覆盖该配方或使用了未支持的自定义序列化器。");
+            } else {
+                appendIndexNotReadyNotice(acc);
             }
             return;
         }
@@ -1122,14 +1153,17 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         ModpackKnowledgePort.ItemLookupResult lookup = knowledgePort.inspectItem(
                 subject, KnowledgeEvidenceBundle.MAX_MATCHED_ITEMS);
         absorbFreshnessAndCompleteness(lookup.freshness(), lookup.completeness(), acc);
-        for (ItemIdentity item : lookup.items()) {
-            acc.addMatchedItem(item);
-        }
 
         List<String> targetIds = selectCountTargetIds(subject, lookup.items());
         acc.resolvedSubjectId = targetIds.isEmpty() ? KnowledgeTextNormalizer.normalizeId(subject) : targetIds.get(0);
 
         if (!targetIds.isEmpty()) {
+            Set<String> targetIdSet = Set.copyOf(targetIds);
+            for (ItemIdentity item : lookup.items()) {
+                if (targetIdSet.contains(item.itemId())) {
+                    acc.addMatchedItem(item);
+                }
+            }
             attachInventoryCountsForTargets(session, ctx, targetIds, Map.of(), acc);
             attachContainersForTargets(session, ctx, targetIds, Map.of(), acc);
         }
@@ -1201,9 +1235,11 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             TurnGameContextCapture ctx,
             QuestionAnalysis analysis,
             EvidenceAccumulator acc) {
-        String subject = resolveSubjectQueryQuiet(ctx, analysis);
+        String subject = resolveSubjectQueryQuiet(playerMessage, ctx, analysis);
         if (subject.isEmpty()) {
-            if (ctx.mainHand().isUnknown()) {
+            if (analysis.deicticReference()
+                    && !isLocationOrNearbyQuestion(playerMessage)
+                    && ctx.mainHand().isUnknown()) {
                 acc.unknownReasons.add("main_hand_unknown");
                 acc.unknownReasons.addAll(ctx.mainHand().unknownFields());
             }
@@ -1496,6 +1532,9 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             acc.forceUnknown("crosshair_target", primary);
             if ("chunk_unloaded".equals(primary)) {
                 acc.contextNotices.add("准星或目标方向命中了未加载区块，无法识别目标或判断危险性（UNKNOWN）。");
+            } else if (isNearbyEntityQuestion(playerMessage, targetingAnalysis)) {
+                acc.contextNotices.add(truncateNotice(
+                        "未锁定单个目标；请结合 nearby_entities_in_view 中的附近可见生物回答，若无法区分或不在视野内再自然询问或请对方走近。"));
             } else {
                 acc.contextNotices.add(truncateNotice(
                         "当前没有固定锁定目标，准星近距射线也未直接命中单一目标（UNKNOWN）；"
@@ -2089,6 +2128,55 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         return "local_object_identification";
     }
 
+    private static void appendCurrentLocationNotice(
+            String playerMessage, TurnGameContextCapture ctx, EvidenceAccumulator acc) {
+        if (ctx == null) {
+            return;
+        }
+        boolean hasBiome = !ctx.currentBiomeId().isEmpty() || !ctx.currentBiomeDisplayName().isEmpty();
+        boolean hasStructures = !ctx.currentStructureNames().isEmpty();
+        if (!hasBiome && !hasStructures) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder("当前所在：");
+        if (hasBiome) {
+            String displayNameOrId = !ctx.currentBiomeDisplayName().isEmpty()
+                    ? ctx.currentBiomeDisplayName()
+                    : ctx.currentBiomeId();
+            sb.append("群系=").append(displayNameOrId);
+        }
+        if (hasStructures) {
+            if (hasBiome) {
+                sb.append('，');
+            }
+            sb.append("正处于结构=").append(String.join("、", ctx.currentStructureNames()));
+        } else if (isExplicitLocationQuestion(playerMessage)) {
+            if (hasBiome) {
+                sb.append('，');
+            }
+            sb.append("当前未处于已知结构内部");
+        }
+        if (!ctx.timeOfDay().isEmpty()) {
+            sb.append("，时段=").append(ctx.timeOfDay());
+        }
+        if (!ctx.weather().isEmpty()) {
+            sb.append("，天气=").append(ctx.weather());
+        }
+        acc.contextNotices.add(truncateNotice(sb.toString()));
+    }
+
+    private boolean isKnowledgeIndexReady() {
+        ModpackKnowledgePort.KnowledgeMetrics metrics = knowledgePort.getMetrics();
+        return metrics == null || metrics.indexReady();
+    }
+
+    private static void appendIndexNotReadyNotice(EvidenceAccumulator acc) {
+        acc.unknownReasons.add("local_recipe_index_not_ready");
+        acc.hasUnknownSignal = true;
+        acc.contextNotices.add(truncateNotice(
+                "世界加载后本地配方索引仍在整理中，暂未查到完整配方（可用自然口吻说明索引仍在完成中）。"));
+    }
+
     private boolean shouldAttachExplorationObservations(
             String playerMessage,
             QuestionAnalysis analysis,
@@ -2096,12 +2184,7 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         if (explorationPort == null) {
             return false;
         }
-        if (isExplorationOrAdviceText(playerMessage)) {
-            return true;
-        }
-        return analysis.kind() == QuestionAnalysis.QueryKind.GENERAL_MODPACK
-                && (targetingAnalysis == null
-                        || targetingAnalysis.intent() == ObjectTargetingResolver.TargetingIntent.NON_TARGETING);
+        return isExplorationOrAdviceText(playerMessage);
     }
 
     private static boolean isExplorationOrAdviceText(String playerMessage) {
@@ -2111,6 +2194,58 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         String lower = playerMessage.toLowerCase(Locale.ROOT);
         for (int i = 0; i < EXPLORATION_OR_ADVICE_MARKERS.length; i++) {
             if (lower.contains(EXPLORATION_OR_ADVICE_MARKERS[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isExplicitLocationQuestion(String playerMessage) {
+        if (playerMessage == null || playerMessage.isBlank()) {
+            return false;
+        }
+        String lower = playerMessage.toLowerCase(Locale.ROOT);
+        return containsAny(
+                lower,
+                "我们在哪", "我在哪", "现在在哪", "这是哪", "这里在哪",
+                "这是什么地方", "这是啥地方", "我们在什么地方", "我在什么地方",
+                "我们在什么群系", "我在什么群系", "这是什么群系", "这是什么生物群系",
+                "在什么结构", "哪个结构", "什么建筑", "在结构里", "在遗迹里",
+                "where am i", "where are we", "what biome", "which biome",
+                "what place is this", "what structure");
+    }
+
+    private static boolean isLocationOrNearbyQuestion(String playerMessage) {
+        if (playerMessage == null || playerMessage.isBlank()) {
+            return false;
+        }
+        String lower = playerMessage.toLowerCase(Locale.ROOT);
+        if (isExplicitLocationQuestion(lower) || ObjectTargetingResolver.hasNearbyLocationCue(lower)) {
+            return true;
+        }
+        return containsAny(
+                lower,
+                "这个地方", "这地方", "那个地方", "那地方", "这儿", "那儿", "这里", "那里",
+                "什么天气", "现在几点", "几点了", "天黑", "天亮",
+                "this place", "this area", "this region", "this biome", "around here");
+    }
+
+    private static boolean isNearbyEntityQuestion(
+            String playerMessage, ObjectTargetingResolver.TargetingAnalysis targetingAnalysis) {
+        if (playerMessage == null || playerMessage.isBlank()) {
+            return false;
+        }
+        if (targetingAnalysis != null && targetingAnalysis.expectedKind() == PerceivedObjectKind.BLOCK) {
+            return false;
+        }
+        String lower = playerMessage.toLowerCase(Locale.ROOT);
+        return ObjectTargetingResolver.hasNearbyLocationCue(lower)
+                && !containsAny(lower, "crosshair", "aiming at", "aim at", "准星", "瞄准", "对准");
+    }
+
+    private static boolean containsAny(String haystack, String... needles) {
+        for (String needle : needles) {
+            if (haystack.contains(needle)) {
                 return true;
             }
         }
@@ -2135,9 +2270,6 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             return;
         }
         if (raw == null || raw.isEmpty()) {
-            if (!ctx.currentBiomeId().isEmpty()) {
-                acc.contextNotices.add(truncateNotice("当前所在群系：" + ctx.currentBiomeId()));
-            }
             return;
         }
 
@@ -2151,16 +2283,14 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
                 break;
             }
             acc.addExplorationObservation(obs);
-            if (summaryParts.size() < 3) {
-                summaryParts.add(obs.displayName() + "[" + obs.encounterState().name() + "]");
+            if (obs.kind() != ExplorationObservation.ObservationKind.ITEM_OBSERVED && summaryParts.size() < 3) {
+                String label = obs.displayName().isEmpty() ? obs.registryId() : obs.displayName();
+                summaryParts.add(label + "[" + obs.encounterState().name() + "]");
             }
         }
-        if (!acc.explorationObservations.isEmpty()) {
+        if (!summaryParts.isEmpty()) {
             acc.contextNotices.add(truncateNotice(
-                    "已记录探索观察(公开/无坐标,结构完成度=UNKNOWN)：" + String.join("、", summaryParts)));
-        }
-        if (!ctx.currentBiomeId().isEmpty() && isExplorationOrAdviceText(playerMessage)) {
-            acc.contextNotices.add(truncateNotice("当前所在群系：" + ctx.currentBiomeId()));
+                    "过往探索记录（探索观察，非当前脚下位置，无坐标，结构完成度=UNKNOWN）：" + String.join("、", summaryParts)));
         }
     }
 
@@ -2183,14 +2313,19 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
             TurnGameContextCapture ctx,
             QuestionAnalysis analysis,
             EvidenceAccumulator acc) {
-        if (!analysis.explicitSubjectQuery().isEmpty()) {
-            return analysis.explicitSubjectQuery();
-        }
+        String explicit = analysis.explicitSubjectQuery();
         MainHandCaptureResult mainHand = ctx.mainHand();
-        if (mainHand.isPresent() && !mainHand.mainHandItem().empty()) {
+        boolean hasPresentHand = mainHand.isPresent() && !mainHand.mainHandItem().empty();
+        if (!explicit.isEmpty()) {
+            if (analysis.hasHandAnchor() && hasPresentHand && !isStrongRegisteredItemMatch(explicit)) {
+                return KnowledgeTextNormalizer.normalizeId(mainHand.mainHandItem().itemId());
+            }
+            return explicit;
+        }
+        if (hasPresentHand) {
             return KnowledgeTextNormalizer.normalizeId(mainHand.mainHandItem().itemId());
         }
-        if (!ctx.targetId().isEmpty()) {
+        if (!analysis.hasHandAnchor() && !ctx.targetId().isEmpty()) {
             return KnowledgeTextNormalizer.normalizeId(ctx.targetId());
         }
         if (mainHand.isUnknown()) {
@@ -2204,17 +2339,40 @@ public final class DefaultTurnEvidenceProvider implements TurnEvidenceProvider {
         return "";
     }
 
-    private String resolveSubjectQueryQuiet(TurnGameContextCapture ctx, QuestionAnalysis analysis) {
-        if (!analysis.explicitSubjectQuery().isEmpty()) {
-            return analysis.explicitSubjectQuery();
+    private String resolveSubjectQueryQuiet(
+            String playerMessage, TurnGameContextCapture ctx, QuestionAnalysis analysis) {
+        String explicit = analysis.explicitSubjectQuery();
+        MainHandCaptureResult mainHand = ctx.mainHand();
+        boolean hasPresentHand = mainHand.isPresent() && !mainHand.mainHandItem().empty();
+        if (!explicit.isEmpty()) {
+            if (analysis.hasHandAnchor() && hasPresentHand && !isStrongRegisteredItemMatch(explicit)) {
+                return KnowledgeTextNormalizer.normalizeId(mainHand.mainHandItem().itemId());
+            }
+            return explicit;
         }
-        if (ctx.mainHand().isPresent() && !ctx.mainHand().mainHandItem().empty()) {
-            return KnowledgeTextNormalizer.normalizeId(ctx.mainHand().mainHandItem().itemId());
+        if (!analysis.deicticReference() || isLocationOrNearbyQuestion(playerMessage)) {
+            return "";
         }
-        if (!ctx.targetId().isEmpty()) {
+        if (hasPresentHand) {
+            return KnowledgeTextNormalizer.normalizeId(mainHand.mainHandItem().itemId());
+        }
+        if (!analysis.hasHandAnchor() && !ctx.targetId().isEmpty()) {
             return KnowledgeTextNormalizer.normalizeId(ctx.targetId());
         }
         return "";
+    }
+
+    private boolean isStrongRegisteredItemMatch(String explicit) {
+        if (explicit == null || explicit.isBlank()) {
+            return false;
+        }
+        if (explicit.startsWith("#") || explicit.contains(":")) {
+            return true;
+        }
+        ModpackKnowledgePort.ItemLookupResult hit = knowledgePort.inspectItem(explicit, 1);
+        return hit != null
+                && !hit.items().isEmpty()
+                && KnowledgeTextNormalizer.scoreItemMatch(explicit, hit.items().get(0)) >= 850;
     }
 
     private String lookupAndResolvePrimarySubject(String subject, EvidenceAccumulator acc) {
