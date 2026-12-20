@@ -1,9 +1,12 @@
 package com.aria.companion.client.dialogue;
 
 import com.aria.companion.game.AriaCompanionEntity;
+import com.aria.companion.protocol.PinnedCrosshairTarget;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.util.Locale;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -20,18 +23,23 @@ public final class AriaClientKeybinds {
     public static final String KEY_OPEN_DIALOGUE_NAME = "key.aria.open_dialogue";
     public static final String KEY_SUMMON_OR_CALL_NAME = "key.aria.summon_or_call";
 
+    private static final String DEFAULT_OPEN_DIALOGUE_LABEL = "V";
+    private static final String DEFAULT_SUMMON_LABEL = "G";
+    private static final String KEY_KEYBOARD_PREFIX = "key.keyboard.";
+    private static final String KEY_UNKNOWN_SUFFIX = "unknown";
+
     public static final KeyMapping OPEN_DIALOGUE_KEY = new KeyMapping(
             KEY_OPEN_DIALOGUE_NAME,
             KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM,
-            InputConstants.KEY_K,
+            InputConstants.KEY_V,
             KEY_CATEGORY);
 
     public static final KeyMapping SUMMON_OR_CALL_KEY = new KeyMapping(
             KEY_SUMMON_OR_CALL_NAME,
             KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM,
-            InputConstants.KEY_J,
+            InputConstants.KEY_G,
             KEY_CATEGORY);
 
     private AriaClientKeybinds() {}
@@ -66,6 +74,52 @@ public final class AriaClientKeybinds {
         openDialogueScreen(DialogueOpenOrigin.KEYBOARD);
     }
 
+    static String getOpenDialogueKeyLabel() {
+        return resolveKeyLabel(OPEN_DIALOGUE_KEY, DEFAULT_OPEN_DIALOGUE_LABEL);
+    }
+
+    static String getSummonKeyLabel() {
+        return resolveKeyLabel(SUMMON_OR_CALL_KEY, DEFAULT_SUMMON_LABEL);
+    }
+
+    private static String resolveKeyLabel(KeyMapping mapping, String fallback) {
+        if (mapping == null) {
+            return fallback;
+        }
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.getWindow() != null) {
+                Component translated = mapping.getTranslatedKeyMessage();
+                if (translated != null) {
+                    String text = translated.getString();
+                    if (text != null) {
+                        String stripped = text.strip();
+                        if (!stripped.isEmpty() && !stripped.startsWith(KEY_KEYBOARD_PREFIX)) {
+                            return stripped;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // Fall back to the static key identifier without invoking GLFW.
+        }
+        try {
+            InputConstants.Key key = mapping.getKey();
+            if (key != null && key != InputConstants.UNKNOWN) {
+                String name = key.getName();
+                if (name != null && name.startsWith(KEY_KEYBOARD_PREFIX)) {
+                    String suffix = name.substring(KEY_KEYBOARD_PREFIX.length()).strip();
+                    if (!suffix.isEmpty() && !KEY_UNKNOWN_SUFFIX.equalsIgnoreCase(suffix)) {
+                        return suffix.toUpperCase(Locale.ROOT);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // Fall back to the default key label.
+        }
+        return fallback;
+    }
+
     static void openDialogueScreen(DialogueOpenOrigin origin) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) {
@@ -73,9 +127,9 @@ public final class AriaClientKeybinds {
         }
         DialogueOpenOrigin safeOrigin = origin != null ? origin : DialogueOpenOrigin.KEYBOARD;
         if (mc.isSameThread()) {
-            openDialogueScreenOnClientThread(mc, safeOrigin);
+            openDialogueScreenOnClientThread(mc, safeOrigin, safeOrigin == DialogueOpenOrigin.KEYBOARD);
         } else {
-            mc.execute(() -> openDialogueScreenOnClientThread(mc, DialogueOpenOrigin.KEYBOARD));
+            mc.execute(() -> openDialogueScreenOnClientThread(mc, DialogueOpenOrigin.KEYBOARD, false));
         }
     }
 
@@ -97,6 +151,11 @@ public final class AriaClientKeybinds {
     }
 
     static void openDialogueScreenOnClientThread(Minecraft mc, DialogueOpenOrigin origin) {
+        openDialogueScreenOnClientThread(mc, origin, origin == DialogueOpenOrigin.KEYBOARD);
+    }
+
+    static void openDialogueScreenOnClientThread(
+            Minecraft mc, DialogueOpenOrigin origin, boolean capturePin) {
         if (mc == null || mc.player == null || mc.level == null) {
             return;
         }
@@ -105,6 +164,10 @@ public final class AriaClientKeybinds {
         }
         DialogueOpenOrigin effectiveOrigin = origin != null ? origin : DialogueOpenOrigin.KEYBOARD;
         boolean sameThread = mc.isSameThread();
+        PinnedCrosshairTarget capturedPin =
+                (effectiveOrigin == DialogueOpenOrigin.KEYBOARD && capturePin && sameThread)
+                        ? CrosshairPinCapture.capture(mc)
+                        : null;
         DialogueCameraController cameraController = UxClientHooks.getCameraController();
         cameraController.clear();
         AriaCompanionEntity interacted = (effectiveOrigin == DialogueOpenOrigin.IN_PERSON && sameThread)
@@ -113,10 +176,22 @@ public final class AriaClientKeybinds {
         DialogueViewState viewState = UxClientHooks.getViewState();
         viewState.syncFromActionPort(UxClientHooks.getActionPort());
         UxClientHooks.refreshCompanionSnapshot();
+        if (capturedPin != null) {
+            viewState.setPinnedTarget(capturedPin, UxClientHooks.dimensionIdOf(mc.level));
+        } else {
+            viewState.clearPinnedTarget();
+        }
         AriaDialogueScreen screen = new AriaDialogueScreen(viewState, UxClientHooks.getActionPort(), effectiveOrigin);
         mc.setScreen(screen);
-        if (shouldComposeShot(effectiveOrigin, sameThread, interacted != null, mc.screen == screen)) {
+        if (mc.screen != screen) {
+            viewState.clearPinnedTarget();
+            return;
+        }
+        if (shouldComposeShot(effectiveOrigin, sameThread, interacted != null, true)) {
             cameraController.beginInPersonIfEligible(mc, screen, interacted);
+        }
+        if (effectiveOrigin == DialogueOpenOrigin.IN_PERSON && sameThread && interacted != null) {
+            screen.ensureInPersonFocus();
         }
     }
 

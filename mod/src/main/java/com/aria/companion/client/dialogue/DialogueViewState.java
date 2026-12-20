@@ -6,22 +6,30 @@ import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CloudConnectionTestResult;
 import com.aria.companion.protocol.CloudErrorCategory;
 import com.aria.companion.protocol.CloudProviderConfig;
+import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.ConnectionState;
 import com.aria.companion.protocol.DialogueActionPort;
 import com.aria.companion.protocol.DialogueUiCallback;
 import com.aria.companion.protocol.NativeRuntimeMode;
+import com.aria.companion.protocol.PendingCompanionObservation;
+import com.aria.companion.protocol.PinnedCrosshairTarget;
+import com.aria.companion.protocol.PresentationTextGuard;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.providers.SecretRedactor;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
+import java.util.regex.Pattern;
 
 /**
  * Pure Java, Minecraft-independent state machine for Aria's private Chinese dialogue overlay.
@@ -32,16 +40,24 @@ public final class DialogueViewState implements DialogueUiCallback {
     public static final int DEFAULT_MAX_HISTORY = 80;
     public static final int MAX_DRAFT_LENGTH = 500;
     private static final int MAX_SEEN_REPLY_IDS = 128;
+    private static final int MAX_SEEN_AMBIENT_IDS = 128;
     private static final int MAX_CANCELLED_REQUEST_IDS = 64;
+    private static final int MAX_COMPANION_SCOPES = 8;
+    private static final int MAX_NARRATION_CHARS = 160;
     private static final String DEFAULT_SPEAKER_NAME = "Aria";
+    private static final String DEFAULT_SUMMON_KEY_LABEL = "G";
     private static final String LINE_START_FORBIDDEN_PUNCT = "，。！？、；：）】》」』”’.,!?;:)";
+    private static final Pattern RAW_REGISTRY_ID_PATTERN = Pattern.compile(
+            "(?<![A-Za-z0-9_/:.-])(?!(?:https?|ftp):)(?=[a-z0-9_.-]*[a-z])[a-z0-9_.-]{2,64}:[a-z0-9_./-]{1,128}");
     private static final AtomicLong CLOUD_CONFIG_REVISION = new AtomicLong(0L);
 
     public enum EntryRole {
         PLAYER,
         ARIA,
         SYSTEM,
-        ERROR
+        ERROR,
+        NARRATION,
+        ACTION_RECEIPT
     }
 
     public enum SubmitOutcome {
@@ -68,7 +84,33 @@ public final class DialogueViewState implements DialogueUiCallback {
             String text,
             long timestampMs,
             String requestId,
-            String modeTag) {}
+            String modeTag,
+            AllowedActionType verifiedAction) {
+        public DialogueEntry {
+            if (verifiedAction != AllowedActionType.FOLLOW
+                    && verifiedAction != AllowedActionType.STAY
+                    && verifiedAction != AllowedActionType.LOOK_AT_PLAYER) {
+                verifiedAction = null;
+            }
+        }
+
+        public DialogueEntry(
+                String id,
+                EntryRole role,
+                String speaker,
+                String text,
+                long timestampMs,
+                String requestId,
+                String modeTag) {
+            this(id, role, speaker, text, timestampMs, requestId, modeTag, null);
+        }
+    }
+
+    private record CompanionUiScope(
+            List<DialogueEntry> entries,
+            List<String> seenReplyIds,
+            List<String> seenAmbientIds,
+            CompanionMood callbackMood) {}
 
     private final int maxHistory;
     private final OverheadBubbleState overheadBubbleState;
@@ -76,11 +118,14 @@ public final class DialogueViewState implements DialogueUiCallback {
 
     private final ArrayDeque<DialogueEntry> entries = new ArrayDeque<>();
     private final LinkedHashSet<String> seenReplyIds = new LinkedHashSet<>();
+    private final LinkedHashSet<String> seenAmbientIds = new LinkedHashSet<>();
     private final LinkedHashSet<String> cancelledRequestIds = new LinkedHashSet<>();
+    private final LinkedHashMap<String, CompanionUiScope> scopesByCompanion = new LinkedHashMap<>();
 
     private String draftInput = "";
     private String lastSentText = null;
     private String lastSentRequestId = null;
+    private long lastSentCloudRevision = -1L;
     private boolean pending = false;
     private String activeRequestId = null;
     private String explicitRequestId = null;
@@ -92,18 +137,29 @@ public final class DialogueViewState implements DialogueUiCallback {
     private boolean sawCloudDegradedSinceFailure = false;
     private boolean sawLiveInCurrentSession = false;
     private ConnectionState lastActionPortState = null;
+    private String provisionalDegradeRequestId = null;
+    private long stalePortDegradeRevision = -1L;
     private boolean inSubmitDraft = false;
+    private long inSubmitCloudRevision = -1L;
     private String statusNotice = "";
+    private String lastLocalControlUnavailableNotice = null;
+    private Supplier<String> summonKeyLabelSupplier = () -> DEFAULT_SUMMON_KEY_LABEL;
     private boolean silentMode = false;
     private String activeSpeakerName = DEFAULT_SPEAKER_NAME;
+    private String activeCompanionId = null;
+    private CompanionMood callbackMood = null;
+    private PinnedCrosshairTarget pinnedTarget = null;
+    private String pinnedDimensionId = null;
     private boolean detailRequested = false;
-    private SessionContext currentSession = null;
+    private volatile SessionContext currentSession = null;
     private String lastActiveSaveId = null;
-    private boolean sessionEnded = false;
+    private volatile boolean sessionEnded = false;
+    private volatile long sessionGeneration = 0L;
     private long entrySequence = 0L;
     private long terminalEventSeq = 0L;
     private Runnable changeListener;
     private Runnable pendingStateListener;
+    private Consumer<String> ambientNoticeListener;
     private boolean lastNotifiedPending = false;
     private boolean lastNotifiedExplicitPending = false;
     private String lastNotifiedActiveRequestId = null;
@@ -175,8 +231,20 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
     }
 
+    boolean isChangeListener(Runnable expected) {
+        return this.changeListener == expected;
+    }
+
     public void setPendingStateListener(Runnable listener) {
         this.pendingStateListener = listener;
+    }
+
+    public void setAmbientNoticeListener(Consumer<String> listener) {
+        this.ambientNoticeListener = listener;
+    }
+
+    void setSummonKeyLabelSupplier(Supplier<String> supplier) {
+        this.summonKeyLabelSupplier = supplier != null ? supplier : () -> DEFAULT_SUMMON_KEY_LABEL;
     }
 
     public OverheadBubbleState getOverheadBubbleState() {
@@ -260,8 +328,144 @@ public final class DialogueViewState implements DialogueUiCallback {
         return statusNotice;
     }
 
+    boolean isLocalControlUnavailableNotice() {
+        return this.lastLocalControlUnavailableNotice != null
+                && this.lastLocalControlUnavailableNotice.equals(this.statusNotice);
+    }
+
+    static String formatLocalControlUnavailableNotice(String keyLabel) {
+        String clean = OverheadBubbleState.sanitizeSingleLine(keyLabel);
+        String key = clean.isEmpty() ? DEFAULT_SUMMON_KEY_LABEL : clean;
+        return "当前无法执行同伴控制，请确认已进入存档，或按 " + key + " / 输入 /aria summon 呼唤同伴。";
+    }
+
     public boolean isSilentMode() {
         return silentMode;
+    }
+
+    public void syncSilentMode(boolean silent) {
+        if (this.silentMode == silent) {
+            return;
+        }
+        this.silentMode = silent;
+        notifyChanged();
+    }
+
+    public Optional<CompanionMood> getCallbackMood() {
+        return Optional.ofNullable(this.callbackMood);
+    }
+
+    public Optional<PinnedCrosshairTarget> getPinnedTarget() {
+        return Optional.ofNullable(this.pinnedTarget);
+    }
+
+    public String getPinnedDimensionId() {
+        return this.pinnedDimensionId;
+    }
+
+    public void setPinnedTarget(PinnedCrosshairTarget target) {
+        setPinnedTarget(target, null);
+    }
+
+    public void setPinnedTarget(PinnedCrosshairTarget target, String dimensionId) {
+        if (target == null || !target.isValid() || this.sessionEnded) {
+            clearPinnedTarget();
+            return;
+        }
+        String normalizedDim = (dimensionId == null || dimensionId.isBlank()) ? null : dimensionId.trim();
+        if (Objects.equals(this.pinnedTarget, target) && Objects.equals(this.pinnedDimensionId, normalizedDim)) {
+            return;
+        }
+        this.pinnedTarget = target;
+        this.pinnedDimensionId = normalizedDim;
+        notifyChanged();
+    }
+
+    public void clearPinnedTarget() {
+        if (this.pinnedTarget == null && this.pinnedDimensionId == null) {
+            return;
+        }
+        this.pinnedTarget = null;
+        this.pinnedDimensionId = null;
+        notifyChanged();
+    }
+
+    public String getActiveCompanionId() {
+        return this.activeCompanionId;
+    }
+
+    /**
+     * Binds or switches the authoritative active companion scope within the current session.
+     * The initial bind from {@code null} preserves existing entries so pre-populated session
+     * state is not wiped when the first snapshot arrives.
+     *
+     * @return {@code true} only when switching between two distinct non-null companion IDs
+     */
+    public boolean setActiveCompanionId(String companionId) {
+        if (companionId == null || companionId.isBlank()) {
+            return false;
+        }
+        String normalized = companionId.trim().toLowerCase(Locale.ROOT);
+        if (this.activeCompanionId == null) {
+            this.activeCompanionId = normalized;
+            return false;
+        }
+        if (this.activeCompanionId.equals(normalized)) {
+            return false;
+        }
+
+        // Pop the target scope before inserting so bounded eviction cannot drop the scope being restored.
+        CompanionUiScope restored = this.scopesByCompanion.remove(normalized);
+        // Re-insert at the tail so bounded eviction drops the least-recently-saved companion scope.
+        this.scopesByCompanion.remove(this.activeCompanionId);
+        this.scopesByCompanion.put(
+                this.activeCompanionId,
+                new CompanionUiScope(
+                        List.copyOf(this.entries),
+                        List.copyOf(this.seenReplyIds),
+                        List.copyOf(this.seenAmbientIds),
+                        this.callbackMood));
+        while (this.scopesByCompanion.size() > MAX_COMPANION_SCOPES) {
+            String eldest = this.scopesByCompanion.keySet().iterator().next();
+            this.scopesByCompanion.remove(eldest);
+        }
+
+        if (this.activeRequestId != null && !this.activeRequestId.isBlank()) {
+            recordCancelledRequestId(this.activeRequestId);
+        }
+        if (this.lastSentRequestId != null && !this.lastSentRequestId.isBlank()) {
+            recordCancelledRequestId(this.lastSentRequestId);
+        }
+        this.terminalEventSeq++;
+        this.pending = false;
+        this.activeRequestId = null;
+        this.explicitRequestId = null;
+        this.lastRequestCancelled = false;
+        this.lastSentText = null;
+        this.lastSentRequestId = null;
+        this.lastSentCloudRevision = -1L;
+        this.provisionalDegradeRequestId = null;
+        // Never restore a previous companion's pinned crosshair target on switch-back.
+        this.pinnedTarget = null;
+        this.pinnedDimensionId = null;
+        this.overheadBubbleState.clear();
+        this.statusNotice = "";
+        this.lastLocalControlUnavailableNotice = null;
+
+        this.activeCompanionId = normalized;
+        this.entries.clear();
+        this.seenReplyIds.clear();
+        this.seenAmbientIds.clear();
+        if (restored != null) {
+            this.entries.addAll(restored.entries());
+            this.seenReplyIds.addAll(restored.seenReplyIds());
+            this.seenAmbientIds.addAll(restored.seenAmbientIds());
+            this.callbackMood = restored.callbackMood();
+        } else {
+            this.callbackMood = null;
+        }
+        notifyChanged();
+        return true;
     }
 
     public String getActiveSpeakerName() {
@@ -300,6 +504,14 @@ public final class DialogueViewState implements DialogueUiCallback {
         return Optional.ofNullable(currentSession);
     }
 
+    boolean isSessionEnded() {
+        return this.sessionEnded;
+    }
+
+    long getSessionGeneration() {
+        return this.sessionGeneration;
+    }
+
     static void recordCloudReconfiguration() {
         CLOUD_CONFIG_REVISION.incrementAndGet();
     }
@@ -331,10 +543,22 @@ public final class DialogueViewState implements DialogueUiCallback {
                     && (portState == ConnectionState.DEGRADED || portState == ConnectionState.OFFLINE)) {
                 // Do not overwrite degradedAtCloudRevision on a delayed poll of an already-latched failure.
                 if (!this.runtimeCloudDegraded) {
-                    latchRuntimeCloudDegraded();
+                    if (this.stalePortDegradeRevision >= 0L
+                            && this.stalePortDegradeRevision < CLOUD_CONFIG_REVISION.get()) {
+                        long staleRev = this.stalePortDegradeRevision;
+                        this.stalePortDegradeRevision = -1L;
+                        latchRuntimeCloudDegradedAt(staleRev, null);
+                    } else {
+                        this.stalePortDegradeRevision = -1L;
+                        latchRuntimeCloudDegradedAt(
+                                CLOUD_CONFIG_REVISION.get(), currentStaleInFlightRequestId());
+                    }
+                } else {
+                    this.stalePortDegradeRevision = -1L;
                 }
                 this.connectionState = portState;
             } else if (portState == ConnectionState.CONNECTED_LIVE) {
+                this.stalePortDegradeRevision = -1L;
                 if (this.runtimeCloudDegraded) {
                     boolean portRecovered = prevPortState != null && prevPortState != ConnectionState.CONNECTED_LIVE;
                     boolean reconfigured = CLOUD_CONFIG_REVISION.get() > this.degradedAtCloudRevision;
@@ -417,21 +641,34 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
 
         long terminalSeqBefore = this.terminalEventSeq;
+        long submitRevision = CLOUD_CONFIG_REVISION.get();
         String requestId;
         this.inSubmitDraft = true;
+        this.inSubmitCloudRevision = submitRevision;
+        this.stalePortDegradeRevision = -1L;
         try {
-            requestId = port.sendMessage(trimmed, detailRequested);
+            if (this.pinnedTarget != null && this.pinnedTarget.isValid()) {
+                requestId = port.sendMessage(trimmed, detailRequested, this.pinnedTarget);
+            } else {
+                requestId = port.sendMessage(trimmed, detailRequested);
+            }
         } catch (RuntimeException ex) {
             this.inSubmitDraft = false;
+            this.inSubmitCloudRevision = -1L;
             this.statusNotice = "发送失败，你的输入已保留，稍后可重试。";
+            this.lastLocalControlUnavailableNotice = null;
             notifyChanged();
             return SubmitOutcome.SEND_FAILED_DRAFT_PRESERVED;
         } finally {
             this.inSubmitDraft = false;
+            this.inSubmitCloudRevision = -1L;
         }
 
         if (requestId == null || requestId.isBlank()) {
-            this.statusNotice = "当前无法发送提问，你的输入已保留。";
+            if (this.terminalEventSeq == terminalSeqBefore || this.statusNotice.isBlank()) {
+                this.statusNotice = "当前无法发送提问，你的输入已保留。";
+                this.lastLocalControlUnavailableNotice = null;
+            }
             notifyChanged();
             return SubmitOutcome.SEND_FAILED_DRAFT_PRESERVED;
         }
@@ -447,16 +684,22 @@ public final class DialogueViewState implements DialogueUiCallback {
             this.explicitRequestId = null;
             if (seenReplyIds.contains(requestId)) {
                 this.draftInput = "";
+                clearProvisionalIfMatches(this.lastSentRequestId);
                 this.lastSentText = null;
                 this.lastSentRequestId = null;
+                this.lastSentCloudRevision = -1L;
             }
             notifyChanged();
             return SubmitOutcome.SENT;
         }
 
+        if (this.lastSentRequestId != null && !this.lastSentRequestId.equals(requestId)) {
+            clearProvisionalIfMatches(this.lastSentRequestId);
+        }
         this.draftInput = "";
         this.lastSentText = trimmed;
         this.lastSentRequestId = requestId;
+        this.lastSentCloudRevision = submitRevision;
         this.pending = true;
         this.activeRequestId = requestId;
         this.explicitRequestId = requestId;
@@ -479,8 +722,10 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.activeRequestId = null;
         this.explicitRequestId = null;
         this.lastRequestCancelled = true;
+        clearProvisionalIfMatches(this.lastSentRequestId);
         this.lastSentText = null;
         this.lastSentRequestId = null;
+        this.lastSentCloudRevision = -1L;
         this.statusNotice = "已取消本次提问。";
         if (port != null) {
             try {
@@ -511,7 +756,8 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
         this.statusNotice = next
                 ? "已开启免打扰：" + this.activeSpeakerName + " 仅在你主动提问时回复。"
-                : "已关闭免打扰（当前仅在你主动提问时回复，无自动环境对话）。";
+                : "已关闭免打扰：已解除环境观察暂停。";
+        this.lastLocalControlUnavailableNotice = null;
         appendEntry(EntryRole.SYSTEM, "系统", this.statusNotice, "", "");
         notifyChanged();
         return next;
@@ -523,6 +769,7 @@ public final class DialogueViewState implements DialogueUiCallback {
             return;
         }
         this.statusNotice = clean;
+        this.lastLocalControlUnavailableNotice = null;
         appendEntry(EntryRole.SYSTEM, "系统", clean, "", "");
         notifyChanged();
     }
@@ -557,7 +804,12 @@ public final class DialogueViewState implements DialogueUiCallback {
 
         String dedupKey = !reqId.isEmpty()
                 ? reqId
-                : (reply.timestampMs + ":" + Objects.toString(reply.dialogue, ""));
+                : (reply.timestampMs
+                        + ":" + Objects.toString(reply.dialogue, "")
+                        + ":" + Objects.toString(reply.narration, "")
+                        + ":" + (reply.actionAppliedVerified && reply.action != null
+                                ? Objects.toString(reply.action.type, "")
+                                : ""));
         if (seenReplyIds.contains(dedupKey)) {
             return;
         }
@@ -572,6 +824,10 @@ public final class DialogueViewState implements DialogueUiCallback {
                     || (!reqId.isEmpty() && reqId.equals(activeRequestId));
             boolean matchesLastSent = !reqId.isEmpty() && reqId.equals(this.lastSentRequestId);
             boolean matchesRequest = matchesActive || matchesLastSent;
+            String matchedReqId = !reqId.isEmpty() ? reqId : this.activeRequestId;
+            long reqRevision = (matchesRequest && matchedReqId != null && matchedReqId.equals(this.lastSentRequestId))
+                    ? this.lastSentCloudRevision
+                    : (this.inSubmitDraft ? this.inSubmitCloudRevision : -1L);
             if (matchesActive) {
                 this.pending = false;
                 this.activeRequestId = null;
@@ -586,14 +842,21 @@ public final class DialogueViewState implements DialogueUiCallback {
                 }
                 this.lastSentText = null;
                 this.lastSentRequestId = null;
+                this.lastSentCloudRevision = -1L;
             }
 
             if (isError) {
                 if (matchesRequest || this.inSubmitDraft) {
-                    recordErrorDegradation(reply.errorCode);
+                    recordErrorDegradation(reply.errorCode, matchedReqId, reqRevision);
+                    clearProvisionalIfMatches(matchedReqId);
                 }
-            } else if (!"cancelled".equals(status) && !"silent".equals(status) && !"degraded".equals(status)) {
-                updateModeFromReply(reply.mode);
+            } else {
+                if (matchesRequest) {
+                    clearProvisionalIfMatches(matchedReqId);
+                }
+                if (!"cancelled".equals(status) && !"silent".equals(status) && !"degraded".equals(status)) {
+                    updateModeFromReply(reply.mode);
+                }
             }
         }
 
@@ -610,6 +873,7 @@ public final class DialogueViewState implements DialogueUiCallback {
                 errText = this.activeSpeakerName + " 暂时没能整理好回复。";
             }
             this.statusNotice = errText;
+            this.lastLocalControlUnavailableNotice = null;
             appendEntry(EntryRole.ERROR, "提示", errText, reqId, Objects.toString(reply.mode, ""));
             notifyChanged();
             return;
@@ -617,9 +881,30 @@ public final class DialogueViewState implements DialogueUiCallback {
 
         String sanitizedSpeaker = OverheadBubbleState.sanitizeSingleLine(reply.speaker);
         String speaker = sanitizedSpeaker.isEmpty() ? this.activeSpeakerName : sanitizedSpeaker;
+        String modeStr = Objects.toString(reply.mode, "");
+        if ("ok".equals(status)
+                && !reply.narrationInjectionDetected
+                && reply.narration != null
+                && !reply.narration.isBlank()) {
+            String cleanNarration = sanitizeNarration(reply.narration, reply.addressedObservationId);
+            if (!cleanNarration.isEmpty()) {
+                appendEntry(EntryRole.NARRATION, "", cleanNarration, reqId, modeStr, null);
+            }
+        }
+
+        AllowedActionType verifiedAction = resolveVerifiedAction(reply);
         String dialogue = sanitizeMultilineText(reply.dialogue);
         if (!dialogue.isEmpty()) {
-            appendEntry(EntryRole.ARIA, speaker, dialogue, reqId, Objects.toString(reply.mode, ""));
+            // Attach verifiedAction to the ARIA entry so local-control replies keep a +1 entry-count delta.
+            appendEntry(EntryRole.ARIA, speaker, dialogue, reqId, modeStr, verifiedAction);
+        } else if (verifiedAction != null) {
+            appendEntry(
+                    EntryRole.ACTION_RECEIPT,
+                    speaker,
+                    formatVerifiedActionReceiptZh(speaker, verifiedAction),
+                    reqId,
+                    modeStr,
+                    verifiedAction);
         }
 
         if (!OverheadBubbleState.normalizeBubbleText(reply.overheadBubble).isEmpty()) {
@@ -627,6 +912,7 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
 
         this.statusNotice = "";
+        this.lastLocalControlUnavailableNotice = null;
         notifyChanged();
     }
 
@@ -652,6 +938,10 @@ public final class DialogueViewState implements DialogueUiCallback {
             boolean matchesActive = reqId.isEmpty() || Objects.equals(activeRequestId, reqId);
             boolean matchesLastSent = !reqId.isEmpty() && Objects.equals(lastSentRequestId, reqId);
             boolean matchesRequest = (pending && matchesActive) || matchesLastSent;
+            String matchedReqId = !reqId.isEmpty() ? reqId : this.activeRequestId;
+            long reqRevision = (matchesRequest && matchedReqId != null && matchedReqId.equals(this.lastSentRequestId))
+                    ? this.lastSentCloudRevision
+                    : (this.inSubmitDraft ? this.inSubmitCloudRevision : -1L);
             if (matchesRequest) {
                 if (pending && matchesActive) {
                     this.pending = false;
@@ -663,9 +953,11 @@ public final class DialogueViewState implements DialogueUiCallback {
                 restoreDraftIfEligible(errorCode);
                 this.lastSentText = null;
                 this.lastSentRequestId = null;
+                this.lastSentCloudRevision = -1L;
             }
             if (matchesRequest || this.inSubmitDraft) {
-                recordErrorDegradation(errorCode);
+                recordErrorDegradation(errorCode, matchedReqId, reqRevision);
+                clearProvisionalIfMatches(matchedReqId);
             }
         }
 
@@ -674,6 +966,7 @@ public final class DialogueViewState implements DialogueUiCallback {
             cleanMsg = "请求暂时未能完成。";
         }
         this.statusNotice = cleanMsg;
+        this.lastLocalControlUnavailableNotice = null;
         appendEntry(EntryRole.ERROR, "提示", cleanMsg, reqId, "");
         notifyChanged();
     }
@@ -692,8 +985,10 @@ public final class DialogueViewState implements DialogueUiCallback {
                 this.explicitRequestId = null;
             }
             if (!reqId.isEmpty() && this.lastSentRequestId != null && !this.lastSentRequestId.equals(reqId)) {
+                clearProvisionalIfMatches(this.lastSentRequestId);
                 this.lastSentText = null;
                 this.lastSentRequestId = null;
+                this.lastSentCloudRevision = -1L;
             }
             if (this.activeRequestId != null
                     && !this.activeRequestId.isBlank()
@@ -719,10 +1014,14 @@ public final class DialogueViewState implements DialogueUiCallback {
     public void onConnectionStateChanged(ConnectionState state, String detail) {
         ConnectionState next = state == null ? ConnectionState.OFFLINE : state;
         ConnectionState previous = this.connectionState;
+        this.stalePortDegradeRevision = -1L;
         if ((next == ConnectionState.DEGRADED || next == ConnectionState.OFFLINE)
                 && this.sawLiveInCurrentSession
                 && previous == ConnectionState.CONNECTED_LIVE) {
-            latchRuntimeCloudDegraded();
+            boolean wasDegraded = this.runtimeCloudDegraded;
+            latchRuntimeCloudDegradedAt(
+                    CLOUD_CONFIG_REVISION.get(),
+                    wasDegraded ? null : currentStaleInFlightRequestId());
         } else if (next == ConnectionState.CONNECTED_LIVE || next == ConnectionState.CONNECTED_FAKE) {
             clearRuntimeCloudDegraded();
             if (next == ConnectionState.CONNECTED_LIVE) {
@@ -730,8 +1029,7 @@ public final class DialogueViewState implements DialogueUiCallback {
             }
         }
         this.connectionState = next;
-        this.connectionDetail = SecretRedactor.redact(
-                OverheadBubbleState.sanitizeSingleLine(SecretRedactor.redact(stripFormattingCodes(detail))));
+        this.connectionDetail = redactSingleLine(detail);
         // Draft input is intentionally preserved across outages and reconnects.
         if ((next == ConnectionState.CONNECTED_LIVE || next == ConnectionState.CONNECTED_FAKE)
                 && this.statusNotice.contains("未连接")) {
@@ -749,6 +1047,50 @@ public final class DialogueViewState implements DialogueUiCallback {
         notifyChanged();
     }
 
+    public Optional<String> acceptAmbientObservation(PendingCompanionObservation observation) {
+        if (observation == null
+                || this.sessionEnded
+                || this.currentSession == null
+                || this.silentMode
+                || observation.isExpired(this.clockMs.getAsLong())) {
+            return Optional.empty();
+        }
+        String clean = redactSingleLine(observation.systemNoticeText());
+        clean = OverheadBubbleState.sanitizeSingleLine(
+                PresentationTextGuard.stripInternalIds(clean, observation.observationId(), ""));
+        if (clean.isEmpty()) {
+            return Optional.empty();
+        }
+        String obsId = observation.observationId() == null ? "" : observation.observationId().trim();
+        if (!obsId.isEmpty()) {
+            if (this.seenAmbientIds.contains(obsId)) {
+                return Optional.empty();
+            }
+            recordSeenAmbientId(obsId);
+        }
+        return Optional.of(clean);
+    }
+
+    @Override
+    public void onAmbientObservation(PendingCompanionObservation observation) {
+        Optional<String> accepted = acceptAmbientObservation(observation);
+        Consumer<String> listener = this.ambientNoticeListener;
+        if (accepted.isPresent() && listener != null) {
+            listener.accept(accepted.get());
+        }
+    }
+
+    @Override
+    public void onMoodChanged(CompanionMood mood, String reason) {
+        if (mood == null || this.sessionEnded || this.currentSession == null) {
+            return;
+        }
+        if (this.callbackMood != mood) {
+            this.callbackMood = mood;
+            notifyChanged();
+        }
+    }
+
     @Override
     public void onSessionChanged(SessionContext newSession) {
         if (Objects.equals(this.currentSession, newSession) && (newSession != null || this.sessionEnded)) {
@@ -763,6 +1105,7 @@ public final class DialogueViewState implements DialogueUiCallback {
         SessionContext previous = this.currentSession;
         this.currentSession = newSession;
         this.sessionEnded = (newSession == null);
+        this.sessionGeneration++;
         this.terminalEventSeq++;
         this.pending = false;
         this.activeRequestId = null;
@@ -770,18 +1113,29 @@ public final class DialogueViewState implements DialogueUiCallback {
         this.lastRequestCancelled = false;
         this.lastSentText = null;
         this.lastSentRequestId = null;
+        this.lastSentCloudRevision = -1L;
         this.runtimeCloudDegraded = false;
         this.degradedAtCloudRevision = 0L;
         this.sawCloudDegradedSinceFailure = false;
         this.sawLiveInCurrentSession = false;
         this.lastActionPortState = null;
+        this.provisionalDegradeRequestId = null;
+        this.stalePortDegradeRevision = -1L;
         this.inSubmitDraft = false;
+        this.inSubmitCloudRevision = -1L;
         this.activeSpeakerName = DEFAULT_SPEAKER_NAME;
+        this.activeCompanionId = null;
+        this.callbackMood = null;
+        this.pinnedTarget = null;
+        this.pinnedDimensionId = null;
         this.detailRequested = false;
+        this.scopesByCompanion.clear();
         this.entries.clear();
         this.seenReplyIds.clear();
+        this.seenAmbientIds.clear();
         this.overheadBubbleState.clear();
         this.statusNotice = "";
+        this.lastLocalControlUnavailableNotice = null;
         if (newSession == null) {
             this.draftInput = "";
         } else {
@@ -813,6 +1167,7 @@ public final class DialogueViewState implements DialogueUiCallback {
             appendedEcho = entries.peekLast();
         }
         this.statusNotice = "";
+        this.lastLocalControlUnavailableNotice = null;
         boolean dispatched;
         try {
             dispatched = port.issueLocalControl(action);
@@ -827,11 +1182,26 @@ public final class DialogueViewState implements DialogueUiCallback {
                 entries.addFirst(evictedForEcho);
             }
             if (this.statusNotice.isEmpty()) {
-                this.statusNotice = "当前无法执行同伴控制，请确认已进入存档，或按 J / 输入 /aria summon 呼唤同伴。";
+                String notice = formatLocalControlUnavailableNotice(resolveSummonKeyLabel());
+                this.statusNotice = notice;
+                this.lastLocalControlUnavailableNotice = notice;
             }
             return false;
         }
         return true;
+    }
+
+    private String resolveSummonKeyLabel() {
+        Supplier<String> supplier = this.summonKeyLabelSupplier;
+        if (supplier == null) {
+            return DEFAULT_SUMMON_KEY_LABEL;
+        }
+        try {
+            String clean = OverheadBubbleState.sanitizeSingleLine(supplier.get());
+            return clean.isEmpty() ? DEFAULT_SUMMON_KEY_LABEL : clean;
+        } catch (RuntimeException | LinkageError ignored) {
+            return DEFAULT_SUMMON_KEY_LABEL;
+        }
     }
 
     private void updateModeFromReply(String mode) {
@@ -855,27 +1225,63 @@ public final class DialogueViewState implements DialogueUiCallback {
         }
     }
 
-    private void latchRuntimeCloudDegraded() {
+    private String currentStaleInFlightRequestId() {
+        if (this.lastSentRequestId != null
+                && !this.lastSentRequestId.isBlank()
+                && this.lastSentCloudRevision >= 0L
+                && this.lastSentCloudRevision < CLOUD_CONFIG_REVISION.get()) {
+            return this.lastSentRequestId;
+        }
+        return null;
+    }
+
+    private void clearProvisionalIfMatches(String requestId) {
+        if (requestId != null && requestId.equals(this.provisionalDegradeRequestId)) {
+            this.provisionalDegradeRequestId = null;
+        }
+    }
+
+    private void latchRuntimeCloudDegradedAt(long revision, String provisionalReqId) {
         this.runtimeCloudDegraded = true;
-        this.degradedAtCloudRevision = CLOUD_CONFIG_REVISION.get();
+        this.degradedAtCloudRevision = revision;
         this.sawCloudDegradedSinceFailure = false;
+        this.provisionalDegradeRequestId = provisionalReqId;
     }
 
     private void clearRuntimeCloudDegraded() {
         this.runtimeCloudDegraded = false;
         this.sawCloudDegradedSinceFailure = false;
+        this.provisionalDegradeRequestId = null;
     }
 
-    private void recordErrorDegradation(String errorCode) {
+    private void recordErrorDegradation(String errorCode, String matchedReqId, long reqRevision) {
+        long currentRev = CLOUD_CONFIG_REVISION.get();
+        boolean staleRevision = reqRevision >= 0L && reqRevision < currentRev;
+        if (staleRevision) {
+            if (isSetupOrAuthError(errorCode)) {
+                if (this.runtimeCloudDegraded
+                        && matchedReqId != null
+                        && matchedReqId.equals(this.provisionalDegradeRequestId)) {
+                    this.degradedAtCloudRevision = reqRevision;
+                    this.provisionalDegradeRequestId = null;
+                } else if (!this.runtimeCloudDegraded
+                        && this.lastActionPortState == ConnectionState.CONNECTED_LIVE) {
+                    this.stalePortDegradeRevision = reqRevision;
+                }
+            }
+            return;
+        }
         if (isConfiguredFailureError(errorCode)) {
-            latchRuntimeCloudDegraded();
+            this.stalePortDegradeRevision = -1L;
+            latchRuntimeCloudDegradedAt(currentRev, null);
             if (this.connectionState == ConnectionState.CONNECTED_LIVE
                     || this.connectionState == ConnectionState.CONNECTING) {
                 this.connectionState = ConnectionState.DEGRADED;
             }
         } else if (isSetupOrAuthError(errorCode) && this.connectionState == ConnectionState.CONNECTED_LIVE) {
+            this.stalePortDegradeRevision = -1L;
             this.connectionState = ConnectionState.DEGRADED;
-            latchRuntimeCloudDegraded();
+            latchRuntimeCloudDegradedAt(currentRev, null);
         }
     }
 
@@ -889,6 +1295,9 @@ public final class DialogueViewState implements DialogueUiCallback {
     }
 
     private static boolean isDraftRestorableError(String errorCode) {
+        if (errorCode != null && "companion_separated".equalsIgnoreCase(errorCode.trim())) {
+            return true;
+        }
         return isTransientOutageError(errorCode) || isSetupOrAuthError(errorCode);
     }
 
@@ -917,6 +1326,48 @@ public final class DialogueViewState implements DialogueUiCallback {
         CloudErrorCategory category = CloudErrorCategory.fromErrorCode(normalized);
         return category == CloudErrorCategory.AUTHENTICATION_FAILED
                 || category == CloudErrorCategory.INVALID_CONFIGURATION;
+    }
+
+    public static String formatVerifiedActionReceiptZh(String speaker, AllowedActionType action) {
+        if (action == null) {
+            return "";
+        }
+        String sanitized = OverheadBubbleState.sanitizeSingleLine(speaker);
+        String safeSpeaker = sanitized.isEmpty() ? DEFAULT_SPEAKER_NAME : sanitized;
+        return switch (action) {
+            case FOLLOW -> safeSpeaker + " 开始跟随";
+            case STAY -> safeSpeaker + " 留在原地，不再跟随";
+            case LOOK_AT_PLAYER -> safeSpeaker + " 看向了你";
+            default -> "";
+        };
+    }
+
+    private static AllowedActionType resolveVerifiedAction(AriaProtocolModels.CompanionReplyResponse reply) {
+        if (reply == null || !reply.actionAppliedVerified || reply.action == null || reply.action.type == null) {
+            return null;
+        }
+        return switch (reply.action.type.trim().toUpperCase(Locale.ROOT)) {
+            case "FOLLOW" -> AllowedActionType.FOLLOW;
+            case "STAY" -> AllowedActionType.STAY;
+            case "LOOK_AT_PLAYER" -> AllowedActionType.LOOK_AT_PLAYER;
+            default -> null;
+        };
+    }
+
+    static String redactSingleLine(String raw) {
+        return SecretRedactor.redact(
+                OverheadBubbleState.sanitizeSingleLine(SecretRedactor.redact(stripFormattingCodes(raw))));
+    }
+
+    static String sanitizeNarration(String raw, String extraObservationId) {
+        String clean = redactSingleLine(raw);
+        if (clean.isEmpty()) {
+            return "";
+        }
+        clean = PresentationTextGuard.stripInternalIds(clean, extraObservationId, "");
+        clean = RAW_REGISTRY_ID_PATTERN.matcher(clean).replaceAll("");
+        clean = OverheadBubbleState.sanitizeSingleLine(clean);
+        return OverheadBubbleState.truncateWithEllipsis(clean, MAX_NARRATION_CHARS);
     }
 
     private static String redactMultilineText(String raw) {
@@ -957,6 +1408,16 @@ public final class DialogueViewState implements DialogueUiCallback {
     }
 
     private void appendEntry(EntryRole role, String speaker, String text, String requestId, String modeTag) {
+        appendEntry(role, speaker, text, requestId, modeTag, null);
+    }
+
+    private void appendEntry(
+            EntryRole role,
+            String speaker,
+            String text,
+            String requestId,
+            String modeTag,
+            AllowedActionType verifiedAction) {
         entrySequence++;
         DialogueEntry entry = new DialogueEntry(
                 "msg-" + entrySequence,
@@ -965,7 +1426,8 @@ public final class DialogueViewState implements DialogueUiCallback {
                 text,
                 clockMs.getAsLong(),
                 requestId == null ? "" : requestId,
-                modeTag == null ? "" : modeTag);
+                modeTag == null ? "" : modeTag,
+                verifiedAction);
         entries.addLast(entry);
         while (entries.size() > maxHistory) {
             entries.removeFirst();
@@ -977,6 +1439,14 @@ public final class DialogueViewState implements DialogueUiCallback {
         while (seenReplyIds.size() > MAX_SEEN_REPLY_IDS) {
             String oldest = seenReplyIds.iterator().next();
             seenReplyIds.remove(oldest);
+        }
+    }
+
+    private void recordSeenAmbientId(String id) {
+        seenAmbientIds.add(id);
+        while (seenAmbientIds.size() > MAX_SEEN_AMBIENT_IDS) {
+            String oldest = seenAmbientIds.iterator().next();
+            seenAmbientIds.remove(oldest);
         }
     }
 

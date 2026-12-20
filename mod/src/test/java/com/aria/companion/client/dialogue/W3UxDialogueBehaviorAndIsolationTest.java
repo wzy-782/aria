@@ -105,6 +105,17 @@ class W3UxDialogueBehaviorAndIsolationTest {
             "screen.aria.dialogue.mood_focused",
             "message.aria.companion_busy");
 
+    private static final List<String> W3B_LANG_KEYS = List.of(
+            "screen.aria.dialogue.pin_chip",
+            "screen.aria.dialogue.pin_clear",
+            "screen.aria.dialogue.pin_unknown_target",
+            "screen.aria.dialogue.receipt_follow",
+            "screen.aria.dialogue.receipt_stay",
+            "screen.aria.dialogue.receipt_look_at_player",
+            "screen.aria.dialogue.mute_tooltip",
+            "screen.aria.dialogue.local_control_unavailable",
+            "screen.aria.settings.ambient_inference_note");
+
     private Language originalLanguage;
 
     @BeforeEach
@@ -1416,14 +1427,15 @@ class W3UxDialogueBehaviorAndIsolationTest {
         assertEquals("已开启免打扰：Lyra 仅在你主动提问时回复。", state.getStatusNotice());
         assertFalse(state.toggleSilentMode(null));
         String unmuteNotice = state.getStatusNotice();
-        assertEquals("已关闭免打扰（当前仅在你主动提问时回复，无自动环境对话）。", unmuteNotice);
+        assertEquals("已关闭免打扰：已解除环境观察暂停。", unmuteNotice);
         assertFalse(unmuteNotice.contains("恢复适度提醒"));
         assertFalse(unmuteNotice.contains("允许提醒"));
 
-        // No out-of-scope UI strings in AriaDialogueScreen or new lang keys.
+        // No out-of-scope UI strings in AriaDialogueScreen or new lang keys (pinning is implemented in Wave 3B).
         List<String> forbiddenTerms = List.of(
-                "pinned", "pin_chip", "frozen_subject", "frozen subject", "remote_chat", "remote chat",
-                "relationship", "affinity", "equipment_page", "equipment page", "armor_slot",
+                "frozen_subject", "frozen subject", "remote_chat", "remote chat",
+                "relationship", "affinity", "affection", "curios",
+                "equipment_page", "equipment page", "armor_slot",
                 "置顶标签", "固定主题", "冻结主题", "远程聊天", "远程通话", "好感度", "关系值", "装备页", "装备栏");
 
         String screenCode = stripJavaComments(Files.readString(
@@ -1436,7 +1448,9 @@ class W3UxDialogueBehaviorAndIsolationTest {
 
         Map<String, String> zh = loadLangFileStrict("zh_cn.json");
         Map<String, String> en = loadLangFileStrict("en_us.json");
-        for (String key : NEW_LANG_KEYS) {
+        List<String> checkedLangKeys = new ArrayList<>(NEW_LANG_KEYS);
+        checkedLangKeys.addAll(W3B_LANG_KEYS);
+        for (String key : checkedLangKeys) {
             String combined = (key + " " + zh.get(key) + " " + en.get(key)).toLowerCase(Locale.ROOT);
             for (String term : forbiddenTerms) {
                 assertFalse(combined.contains(term), "Lang key " + key + " contains out-of-scope term: " + term);
@@ -1449,9 +1463,27 @@ class W3UxDialogueBehaviorAndIsolationTest {
         Map<String, String> zh = loadLangFileStrict("zh_cn.json");
         Map<String, String> en = loadLangFileStrict("en_us.json");
 
-        assertTrue(zh.size() >= 89, "zh_cn.json must contain at least 89 keys, got " + zh.size());
+        assertTrue(zh.size() >= 98, "zh_cn.json must contain at least 98 keys, got " + zh.size());
         assertEquals(zh.keySet(), en.keySet(), "zh_cn.json and en_us.json key sets must be identical");
         assertTrue(zh.keySet().containsAll(NEW_LANG_KEYS), "Missing expected W3 lang keys");
+        assertTrue(zh.keySet().containsAll(W3B_LANG_KEYS), "Missing expected W3B lang keys in zh_cn.json");
+        assertTrue(en.keySet().containsAll(W3B_LANG_KEYS), "Missing expected W3B lang keys in en_us.json");
+        Map<String, Integer> expectedW3bPlaceholders = Map.of(
+                "screen.aria.dialogue.pin_chip", 1,
+                "screen.aria.dialogue.pin_clear", 1,
+                "screen.aria.dialogue.pin_unknown_target", 0,
+                "screen.aria.dialogue.receipt_follow", 1,
+                "screen.aria.dialogue.receipt_stay", 1,
+                "screen.aria.dialogue.receipt_look_at_player", 1,
+                "screen.aria.dialogue.mute_tooltip", 0,
+                "screen.aria.dialogue.local_control_unavailable", 1,
+                "screen.aria.settings.ambient_inference_note", 0);
+        for (Map.Entry<String, Integer> entry : expectedW3bPlaceholders.entrySet()) {
+            String key = entry.getKey();
+            int expected = entry.getValue();
+            assertEquals(expected, countOccurrences(zh.get(key), "%s"), "zh_cn %s count for " + key);
+            assertEquals(expected, countOccurrences(en.get(key), "%s"), "en_us %s count for " + key);
+        }
 
         for (String key : zh.keySet()) {
             String zhVal = zh.get(key);
@@ -1559,6 +1591,8 @@ class W3UxDialogueBehaviorAndIsolationTest {
                 "UxClientHooks",
                 "AriaClientKeybinds",
                 "AriaDialogueScreen",
+                "AriaSettingsScreen",
+                "CrosshairPinCapture",
                 "DialogueCameraController",
                 "CompanionClientSync");
         for (String name : clientOnlyNames) {
@@ -1573,6 +1607,8 @@ class W3UxDialogueBehaviorAndIsolationTest {
         for (String nested : List.of(
                 "UxClientHooks$ClientThreadUiCallback",
                 "AriaDialogueScreen$RenderedLine",
+                "AriaSettingsScreen$InfoLine",
+                "CrosshairPinCapture$EntityCandidate",
                 "DialogueCameraController$SessionAnchor",
                 "DialogueCameraController$FramingAngles",
                 "DialogueCameraController$FramingInput")) {
@@ -1721,7 +1757,7 @@ class W3UxDialogueBehaviorAndIsolationTest {
         return count;
     }
 
-    private static String extractTooltipText(Tooltip tooltip) {
+    static String extractTooltipText(Tooltip tooltip) {
         if (tooltip == null) {
             return "";
         }
@@ -1750,10 +1786,11 @@ class W3UxDialogueBehaviorAndIsolationTest {
         return sb.toString();
     }
 
-    private static final class MutableCloudConfigPort implements CloudConfigPort {
+    static final class MutableCloudConfigPort implements CloudConfigPort {
         private CloudProviderConfig config = CloudProviderConfig.defaults();
         private String boundEndpointKey = "";
         private boolean hasKey = false;
+        ConnectionState forcedConnectionState = null;
 
         @Override
         public NativeRuntimeMode runtimeMode() {
@@ -1794,6 +1831,9 @@ class W3UxDialogueBehaviorAndIsolationTest {
 
         @Override
         public ConnectionState currentConnectionState() {
+            if (forcedConnectionState != null) {
+                return forcedConnectionState;
+            }
             return hasCredentialForCurrentEndpoint() ? ConnectionState.CONNECTED_LIVE : ConnectionState.DEGRADED;
         }
 

@@ -43,6 +43,7 @@ public final class CompanionClientSync {
     private boolean hadLevel;
     private WeakReference<Object> lastLevelRef;
     private String lastDimensionId;
+    private String lastRegistryCharacterId;
 
     public CompanionClientSync() {
         this(CompanionClientPoseState::setClientThinking, CompanionClientPoseState::clear);
@@ -194,6 +195,43 @@ public final class CompanionClientSync {
         return CompanionHudSnapshot.absent(fallback.id(), fallback.displayName());
     }
 
+    void resetRegistryTracking() {
+        this.lastRegistryCharacterId = null;
+    }
+
+    String resolveAuthoritativeCompanionId(
+            CompanionHudSnapshot snapshot, SessionContext session, String currentActiveCompanionId) {
+        String regId = session != null
+                ? normalizeRegistryCharacterId(ActiveCompanionRegistry.resolve(session))
+                : null;
+        if (snapshot != null && snapshot.present()) {
+            if (regId != null && (regId.equals(snapshot.characterId()) || this.lastRegistryCharacterId == null)) {
+                this.lastRegistryCharacterId = regId;
+            }
+            return snapshot.characterId();
+        }
+        if (regId == null) {
+            return null;
+        }
+        String prevReg = this.lastRegistryCharacterId;
+        this.lastRegistryCharacterId = regId;
+        if (prevReg != null && !prevReg.equals(regId)) {
+            return regId;
+        }
+        if (!PlanningCompanionId.ARIA.id().equals(regId)) {
+            return regId;
+        }
+        if (currentActiveCompanionId == null) {
+            return regId;
+        }
+        return null;
+    }
+
+    String resolveAuthoritativeCompanionIdFromRegistry(
+            SessionContext session, String currentActiveCompanionId) {
+        return resolveAuthoritativeCompanionId(null, session, currentActiveCompanionId);
+    }
+
     public void updateThinking(
             boolean explicitPending,
             String requestId,
@@ -327,6 +365,7 @@ public final class CompanionClientSync {
         clearThinkingBinding();
         this.suppressedRequestId = null;
         clearLevelTracking();
+        resetRegistryTracking();
         this.thinkingSink.accept(false);
         this.poseClearSink.run();
     }
@@ -365,6 +404,13 @@ public final class CompanionClientSync {
         this.hadLevel = false;
         this.lastLevelRef = null;
         this.lastDimensionId = null;
+    }
+
+    private static String normalizeRegistryCharacterId(PlanningCompanionId character) {
+        if (character == null || character.id() == null || character.id().isBlank()) {
+            return null;
+        }
+        return CompanionHudSnapshot.normalizeCharacterId(character.id());
     }
 
     private static String resolveDisplayName(AriaCompanionEntity entity, PlanningCompanionId character) {

@@ -31,6 +31,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.locale.Language;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -89,13 +90,13 @@ class W3UxCameraAndLifecycleTest {
         assertEquals(AriaClientKeybinds.KEY_OPEN_DIALOGUE_NAME, AriaClientKeybinds.OPEN_DIALOGUE_KEY.getName());
         assertEquals(AriaClientKeybinds.KEY_CATEGORY, AriaClientKeybinds.OPEN_DIALOGUE_KEY.getCategory());
         assertEquals(InputConstants.Type.KEYSYM, AriaClientKeybinds.OPEN_DIALOGUE_KEY.getDefaultKey().getType());
-        assertEquals(InputConstants.KEY_K, AriaClientKeybinds.OPEN_DIALOGUE_KEY.getDefaultKey().getValue());
+        assertEquals(InputConstants.KEY_V, AriaClientKeybinds.OPEN_DIALOGUE_KEY.getDefaultKey().getValue());
         assertEquals(KeyConflictContext.IN_GAME, AriaClientKeybinds.OPEN_DIALOGUE_KEY.getKeyConflictContext());
 
         assertEquals(AriaClientKeybinds.KEY_SUMMON_OR_CALL_NAME, AriaClientKeybinds.SUMMON_OR_CALL_KEY.getName());
         assertEquals(AriaClientKeybinds.KEY_CATEGORY, AriaClientKeybinds.SUMMON_OR_CALL_KEY.getCategory());
         assertEquals(InputConstants.Type.KEYSYM, AriaClientKeybinds.SUMMON_OR_CALL_KEY.getDefaultKey().getType());
-        assertEquals(InputConstants.KEY_J, AriaClientKeybinds.SUMMON_OR_CALL_KEY.getDefaultKey().getValue());
+        assertEquals(InputConstants.KEY_G, AriaClientKeybinds.SUMMON_OR_CALL_KEY.getDefaultKey().getValue());
         assertEquals(KeyConflictContext.IN_GAME, AriaClientKeybinds.SUMMON_OR_CALL_KEY.getKeyConflictContext());
 
         // Full 24-row truth table for shouldComposeShot.
@@ -1089,7 +1090,7 @@ class W3UxCameraAndLifecycleTest {
         assertEquals(0, CompanionClientPoseState.trackedCount());
     }
 
-    private static LevelAccessor levelAccessorProxy(boolean clientSide) {
+    static LevelAccessor levelAccessorProxy(boolean clientSide) {
         return (LevelAccessor) Proxy.newProxyInstance(
                 LevelAccessor.class.getClassLoader(),
                 new Class<?>[] {LevelAccessor.class},
@@ -1102,7 +1103,7 @@ class W3UxCameraAndLifecycleTest {
                 });
     }
 
-    private static void setMinecraftInstance(Minecraft mc) throws Exception {
+    static void setMinecraftInstance(Minecraft mc) throws Exception {
         Field f = Minecraft.class.getDeclaredField("instance");
         f.setAccessible(true);
         f.set(null, mc);
@@ -1190,8 +1191,10 @@ class W3UxCameraAndLifecycleTest {
         }
     }
 
-    private static final class StubMinecraft extends Minecraft {
+    static final class StubMinecraft extends Minecraft {
         boolean sameThread;
+        boolean cancelSetScreen;
+        Consumer<Screen> setScreenHook;
         List<Runnable> queuedTasks;
 
         private StubMinecraft() {
@@ -1201,6 +1204,7 @@ class W3UxCameraAndLifecycleTest {
         static StubMinecraft create(LocalPlayer player, ClientLevel level) throws Exception {
             StubMinecraft mc = allocateWithoutConstructor(StubMinecraft.class);
             mc.sameThread = true;
+            mc.cancelSetScreen = false;
             mc.queuedTasks = new ArrayList<>();
             mc.player = player;
             mc.level = level;
@@ -1219,15 +1223,21 @@ class W3UxCameraAndLifecycleTest {
 
         @Override
         public void setScreen(Screen guiScreen) {
-            this.screen = guiScreen;
+            if (this.setScreenHook != null) {
+                this.setScreenHook.accept(guiScreen);
+            }
+            if (!this.cancelSetScreen) {
+                this.screen = guiScreen;
+            }
         }
     }
 
-    private static final class StubClientLevel extends ClientLevel {
+    static class StubClientLevel extends ClientLevel {
         ResourceKey<Level> dim;
         int entityScanCount;
+        List<Entity> entities;
 
-        private StubClientLevel() {
+        StubClientLevel() {
             super(null, null, null, null, 0, 0, null, null, false, 0L);
         }
 
@@ -1235,6 +1245,7 @@ class W3UxCameraAndLifecycleTest {
             StubClientLevel level = allocateWithoutConstructor(StubClientLevel.class);
             level.dim = dim;
             level.entityScanCount = 0;
+            level.entities = List.of();
             return level;
         }
 
@@ -1246,15 +1257,19 @@ class W3UxCameraAndLifecycleTest {
         @Override
         public Iterable<Entity> entitiesForRendering() {
             this.entityScanCount++;
-            return List.of();
+            return this.entities != null ? this.entities : List.of();
         }
     }
 
-    private static final class StubLocalPlayer extends LocalPlayer {
+    static final class StubLocalPlayer extends LocalPlayer {
+        record DisplayedMessage(Component message, boolean actionBar) {}
+
         UUID stubUuid;
         Level stubLevel;
         boolean alive;
         boolean deadOrDying;
+        Entity rootVehicle;
+        List<DisplayedMessage> displayedMessages;
 
         private StubLocalPlayer() {
             super(null, null, null, null, null, false, false);
@@ -1266,6 +1281,7 @@ class W3UxCameraAndLifecycleTest {
             p.stubLevel = level;
             p.alive = alive;
             p.deadOrDying = deadOrDying;
+            p.displayedMessages = new ArrayList<>();
             return p;
         }
 
@@ -1287,6 +1303,16 @@ class W3UxCameraAndLifecycleTest {
         @Override
         public boolean isDeadOrDying() {
             return this.deadOrDying;
+        }
+
+        @Override
+        public Entity getRootVehicle() {
+            return this.rootVehicle != null ? this.rootVehicle : this;
+        }
+
+        @Override
+        public void displayClientMessage(Component message, boolean actionBar) {
+            this.displayedMessages.add(new DisplayedMessage(message, actionBar));
         }
     }
 }
