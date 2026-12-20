@@ -264,10 +264,8 @@ public final class AriaCompanionEntity extends PathfinderMob {
         AriaCompanionMode safe = mode == null ? AriaCompanionMode.IDLE : mode;
         this.entityData.set(DATA_MODE, safe.wireName());
         if (safe != AriaCompanionMode.FOLLOW) {
-            this.setTarget(null);
-            if (!this.level().isClientSide && this.getTarget() == null) {
-                abortPendingHandoff();
-            }
+            // Mode-change cancellation must not trigger victory feedback or start a handoff.
+            this.applyTarget(null, false);
             this.getNavigation().stop();
         }
         refreshBusyInCombatData();
@@ -471,7 +469,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
                 && !isProtectedFromAttack(target, resolveOnlineOwner())) {
             return true;
         }
-        if (hasActivePendingHandoff() && isTargetEngageable(this.pendingHandoffTargetRef.get())) {
+        if (hasActivePendingHandoff() && isPendingHandoffTargetValid(this.pendingHandoffTargetRef.get())) {
             return true;
         }
         return this.lastHostileCombatTick >= 0
@@ -782,7 +780,7 @@ public final class AriaCompanionEntity extends PathfinderMob {
             return;
         }
         LivingEntity pending = this.pendingHandoffTargetRef.get();
-        if (isTargetEngageable(pending)) {
+        if (isPendingHandoffTargetValid(pending)) {
             return;
         }
         // One-shot fallback when the queued candidate drops before the deadline; never extends the window.
@@ -796,6 +794,10 @@ public final class AriaCompanionEntity extends PathfinderMob {
 
     @Override
     public void setTarget(LivingEntity target) {
+        applyTarget(target, true);
+    }
+
+    private void applyTarget(LivingEntity target, boolean allowVictoryOrHandoff) {
         LivingEntity previousTarget = this.getTarget();
         LivingEntity resolvedTarget = target;
         if (resolvedTarget != null
@@ -828,7 +830,9 @@ public final class AriaCompanionEntity extends PathfinderMob {
             }
         } else {
             this.trackedCombatTargetRef = null;
-            if (previousTarget != null && previousTarget == tracked) {
+            if (!allowVictoryOrHandoff) {
+                abortPendingHandoff();
+            } else if (previousTarget != null && previousTarget == tracked) {
                 LivingEntity next = selectCombatTarget();
                 if (next != null && next != previousTarget) {
                     this.pendingHandoffTargetRef = new WeakReference<>(next);
@@ -1082,6 +1086,34 @@ public final class AriaCompanionEntity extends PathfinderMob {
                     && this.distanceToSqr(owner) <= FOLLOW_COMBAT_ENGAGE_OWNER_DIST_SQR;
         }
         return isWithinIdleDefenseRange(target) && isDirectThreatToCompanion(target);
+    }
+
+    // Mirrors selectCombatTarget()'s four FOLLOW threat branches without scanning the world.
+    private boolean isFollowThreat(LivingEntity candidate, ServerPlayer owner) {
+        if (candidate instanceof Mob mob && isTargetingEntity(mob, owner)) {
+            return true;
+        }
+        if (owner.getLastHurtByMob() == candidate
+                && isRecentHurt(owner.tickCount, owner.getLastHurtByMobTimestamp())) {
+            return true;
+        }
+        if (candidate instanceof Enemy
+                && owner.getLastHurtMob() == candidate
+                && isRecentHurt(owner.tickCount, owner.getLastHurtMobTimestamp())) {
+            return true;
+        }
+        return isDirectThreatToCompanion(candidate);
+    }
+
+    private boolean isPendingHandoffTargetValid(LivingEntity target) {
+        if (!isTargetEngageable(target)) {
+            return false;
+        }
+        if (getCompanionMode() != AriaCompanionMode.FOLLOW) {
+            return true;
+        }
+        ServerPlayer owner = resolveOnlineOwner();
+        return owner != null && isFollowThreat(target, owner);
     }
 
     LivingEntity selectCombatTarget() {
