@@ -6,7 +6,11 @@ import com.aria.companion.client.render.CompanionAppearanceId;
 import com.aria.companion.client.render.CompanionAppearanceResolver;
 import com.aria.companion.client.render.CompanionClientPoseState;
 import com.aria.companion.client.render.EmberCompanionModel;
+import com.aria.companion.client.render.RiggedCompanionMesh;
+import com.aria.companion.client.render.RiggedCompanionModel;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.logging.LogUtils;
+import java.io.InputStream;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
@@ -17,17 +21,19 @@ import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import org.joml.Matrix4f;
+import org.slf4j.Logger;
 
 /**
- * Client-only renderer for {@link AriaCompanionEntity}, supporting both the default Aria slim
- * player model ({@code assets/aria/textures/entity/aria_companion.png}) and the custom 3D Ember
- * model ({@code assets/aria/textures/entity/ember_field.png}) selected via
+ * Client-only renderer for {@link AriaCompanionEntity}, supporting the high-fidelity v2 rigged 3D
+ * models for Aria, Ember, and Lyra as well as the preserved legacy fallback models (slim player
+ * model for Aria/Lyra and {@link EmberCompanionModel} for Ember) selected via
  * {@link CompanionAppearanceResolver}.
  *
  * <p>Visual armor suppression: this renderer extends {@link MobRenderer} directly and attaches
@@ -52,6 +58,7 @@ public final class AriaCompanionClientRenderer
      */
     public static final boolean VISUAL_ARMOR_SUPPRESSED = true;
 
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final double BUBBLE_MAX_DIST_SQR = 4096.0D;
     private static final int BUBBLE_BG_ARGB = 0xB8182230;
     private static final int BUBBLE_TEXT_ARGB = 0xFFF7EEDB;
@@ -61,23 +68,52 @@ public final class AriaCompanionClientRenderer
 
     private final PlayerModel<AriaCompanionEntity> ariaModel;
     private final EmberCompanionModel emberModel;
+    private final RiggedCompanionModel[] v2Models;
+    private CompanionAppearanceId frameAppearance;
+    private boolean frameUseLegacy;
 
     public AriaCompanionClientRenderer(EntityRendererProvider.Context context) {
         this(
                 context,
                 new AriaHumanoidCompanionModel(context.bakeLayer(ModelLayers.PLAYER_SLIM)),
-                new EmberCompanionModel(context.bakeLayer(AriaModelLayers.EMBER_LAYER)));
+                new EmberCompanionModel(context.bakeLayer(AriaModelLayers.EMBER_LAYER)),
+                loadAllRiggedModels(context.getResourceManager()));
     }
 
     private AriaCompanionClientRenderer(
             EntityRendererProvider.Context context,
             PlayerModel<AriaCompanionEntity> ariaModel,
-            EmberCompanionModel emberModel) {
+            EmberCompanionModel emberModel,
+            RiggedCompanionModel[] v2Models) {
         super(context, ariaModel, 0.5F);
         this.ariaModel = ariaModel;
         this.emberModel = emberModel;
+        this.v2Models = v2Models;
         // Attach ONLY ItemInHandLayer (no HumanoidArmorLayer, CustomHeadLayer, or ElytraLayer).
         this.addLayer(new ItemInHandLayer<>(this, context.getItemInHandRenderer()));
+    }
+
+    private static RiggedCompanionModel[] loadAllRiggedModels(ResourceManager resourceManager) {
+        CompanionAppearanceId[] ids = CompanionAppearanceId.values();
+        RiggedCompanionModel[] models = new RiggedCompanionModel[ids.length];
+        for (CompanionAppearanceId id : ids) {
+            models[id.ordinal()] = loadOptionalRiggedModel(resourceManager, id);
+        }
+        return models;
+    }
+
+    private static RiggedCompanionModel loadOptionalRiggedModel(
+            ResourceManager resourceManager, CompanionAppearanceId appearance) {
+        ResourceLocation resource = appearance.highFidelityModelResource();
+        if (resourceManager == null || resource == null || appearance.highFidelityTextureLocation() == null) {
+            return null;
+        }
+        try (InputStream in = resourceManager.open(resource)) {
+            return new RiggedCompanionModel(RiggedCompanionMesh.load(in), appearance);
+        } catch (Exception ex) {
+            LOGGER.warn("Failed to load high-fidelity companion model {}; using legacy fallback", resource, ex);
+            return null;
+        }
     }
 
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
@@ -90,6 +126,29 @@ public final class AriaCompanionClientRenderer
 
     public EmberCompanionModel getEmberModel() {
         return this.emberModel;
+    }
+
+    public RiggedCompanionModel getHighFidelityModel(CompanionAppearanceId appearance) {
+        return appearance == null ? null : this.v2Models[appearance.ordinal()];
+    }
+
+    /** Pure headless texture selection helper supporting the reversible legacy-model fallback. */
+    public static ResourceLocation selectTexture(
+            CompanionAppearanceId appearance, boolean useLegacy, boolean hasHighFidelityModel) {
+        if (!useLegacy && hasHighFidelityModel && appearance.highFidelityTextureLocation() != null) {
+            return appearance.highFidelityTextureLocation();
+        }
+        return appearance.textureLocation();
+    }
+
+    /** Pure headless render-scale helper keeping all v2 models and legacy Ember at {@link #EMBER_RENDER_SCALE}. */
+    public static float selectRenderScale(
+            CompanionAppearanceId appearance, boolean useLegacy, boolean hasHighFidelityModel) {
+        if (appearance == CompanionAppearanceId.EMBER
+                || (!useLegacy && hasHighFidelityModel && appearance.highFidelityTextureLocation() != null)) {
+            return EMBER_RENDER_SCALE;
+        }
+        return 1.0F;
     }
 
     public static void setClientOverheadBubble(String bubbleText, long durationMs) {
@@ -121,13 +180,28 @@ public final class AriaCompanionClientRenderer
 
     @Override
     public ResourceLocation getTextureLocation(AriaCompanionEntity entity) {
-        return CompanionAppearanceResolver.resolve(entity).textureLocation();
+        CompanionAppearanceId appearance = this.frameAppearance != null
+                ? this.frameAppearance
+                : CompanionAppearanceResolver.resolve(entity);
+        boolean useLegacy = this.frameAppearance != null
+                ? this.frameUseLegacy
+                : CompanionAppearanceResolver.useLegacyModels();
+        boolean hasV2 = getHighFidelityModel(appearance) != null;
+        return selectTexture(appearance, useLegacy, hasV2);
     }
 
     @Override
     protected void scale(AriaCompanionEntity entity, PoseStack poseStack, float partialTickTime) {
-        if (CompanionAppearanceResolver.resolve(entity) == CompanionAppearanceId.EMBER) {
-            poseStack.scale(EMBER_RENDER_SCALE, EMBER_RENDER_SCALE, EMBER_RENDER_SCALE);
+        CompanionAppearanceId appearance = this.frameAppearance != null
+                ? this.frameAppearance
+                : CompanionAppearanceResolver.resolve(entity);
+        boolean useLegacy = this.frameAppearance != null
+                ? this.frameUseLegacy
+                : CompanionAppearanceResolver.useLegacyModels();
+        boolean hasV2 = getHighFidelityModel(appearance) != null;
+        float s = selectRenderScale(appearance, useLegacy, hasV2);
+        if (s != 1.0F) {
+            poseStack.scale(s, s, s);
         }
     }
 
@@ -145,8 +219,25 @@ public final class AriaCompanionClientRenderer
             MultiBufferSource buffer,
             int packedLight) {
         CompanionAppearanceId appearance = CompanionAppearanceResolver.resolve(entity);
-        this.model = appearance == CompanionAppearanceId.EMBER ? this.emberModel : this.ariaModel;
-        super.render(entity, entityYaw, partialTicks, poseStack, buffer, packedLight);
+        boolean useLegacy = CompanionAppearanceResolver.useLegacyModels();
+        RiggedCompanionModel v2 = getHighFidelityModel(appearance);
+        var prevModel = this.model;
+        if (v2 != null && !useLegacy && appearance.highFidelityTextureLocation() != null) {
+            this.model = v2;
+        } else {
+            this.model = appearance == CompanionAppearanceId.EMBER ? this.emberModel : this.ariaModel;
+        }
+        CompanionAppearanceId prevAppearance = this.frameAppearance;
+        boolean prevUseLegacy = this.frameUseLegacy;
+        this.frameAppearance = appearance;
+        this.frameUseLegacy = useLegacy;
+        try {
+            super.render(entity, entityYaw, partialTicks, poseStack, buffer, packedLight);
+        } finally {
+            this.model = prevModel;
+            this.frameAppearance = prevAppearance;
+            this.frameUseLegacy = prevUseLegacy;
+        }
         String activeBubble = resolveActiveBubble(entity);
         if (!activeBubble.isEmpty()) {
             renderOverheadBubble(entity, activeBubble, poseStack, buffer, packedLight, partialTicks);

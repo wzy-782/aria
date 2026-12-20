@@ -14,30 +14,61 @@ public enum CompanionAppearanceId {
     ARIA(
             "aria",
             ResourceLocation.fromNamespaceAndPath(
-                    ProtocolConstants.MOD_ID, "textures/entity/aria_companion.png")),
+                    ProtocolConstants.MOD_ID, "textures/entity/aria_companion.png"),
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "textures/entity/aria_v2.png"),
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "entity_models/aria_v2.json")),
     EMBER(
             "ember",
             ResourceLocation.fromNamespaceAndPath(
-                    ProtocolConstants.MOD_ID, "textures/entity/ember_field.png")),
+                    ProtocolConstants.MOD_ID, "textures/entity/ember_field.png"),
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "textures/entity/ember_v2.png"),
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "entity_models/ember_v2.json")),
     LYRA(
             "lyra",
             ResourceLocation.fromNamespaceAndPath(
-                    ProtocolConstants.MOD_ID, "textures/entity/lyra_companion.png"));
+                    ProtocolConstants.MOD_ID, "textures/entity/lyra_companion.png"),
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "textures/entity/lyra_v2.png"),
+            ResourceLocation.fromNamespaceAndPath(
+                    ProtocolConstants.MOD_ID, "entity_models/lyra_v2.json"));
 
     private final String id;
     private final ResourceLocation textureLocation;
+    private final ResourceLocation highFidelityTextureLocation;
+    private final ResourceLocation highFidelityModelResource;
 
-    CompanionAppearanceId(String id, ResourceLocation textureLocation) {
+    CompanionAppearanceId(
+            String id,
+            ResourceLocation textureLocation,
+            ResourceLocation highFidelityTextureLocation,
+            ResourceLocation highFidelityModelResource) {
         this.id = id;
         this.textureLocation = textureLocation;
+        this.highFidelityTextureLocation = highFidelityTextureLocation;
+        this.highFidelityModelResource = highFidelityModelResource;
     }
 
     public String id() {
         return id;
     }
 
+    /** Returns the preserved legacy/fallback texture location for this appearance. */
     public ResourceLocation textureLocation() {
         return textureLocation;
+    }
+
+    /** Returns the high-fidelity v2 atlas texture location, or {@code null} if not yet shipped. */
+    public ResourceLocation highFidelityTextureLocation() {
+        return highFidelityTextureLocation;
+    }
+
+    /** Returns the resource location of the high-fidelity v2 runtime JSON mesh, or {@code null}. */
+    public ResourceLocation highFidelityModelResource() {
+        return highFidelityModelResource;
     }
 
     /**

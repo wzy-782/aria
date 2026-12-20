@@ -18,7 +18,7 @@
 - **受控外网文档检索**：由 Java 运行时执行受控外网检索（默认开启，可在设置页随时关闭），带 SSRF/TLS 防护、隐私剥离（仅发送模组名、物品名及最多 160 字查询文本，不上传背包、坐标、密钥或账号信息）、有界磁盘缓存与离线降级。
 - **6 格同伴装备面板**：支持头、胸、腿、脚、主手、副手共 6 个原版槽位，按「玩家 × 旅伴」独立保存。死亡保留（零掉落）、不主动捡取地面物品；默认隐藏护甲外观（`VISUAL_ARMOR_SUPPRESSED = true`，护甲属性照常生效，保留角色服装与手持物品显示）；允许取下带绑定诅咒的护甲，避免死亡保留槽位被永久锁死。装备内容会作为静默背景随对话上下文提供（空装备时不发送）。
   - **原版 `Mob` 行为说明**：目前仅同步耐久变化与损坏（含不死图腾消耗、荆棘/灵魂疾行等原地损耗）；原版 `Mob` 在普通受击/攻击时不会自动消耗护甲或武器耐久，同伴也不会主动举盾格挡。
-- **三位旅伴、分屏对话与在场边界**：支持在 **Aria**（首版 64×64 纤细皮肤）、**Ember**（自定义 3D 模型与贴图）、**Lyra**（首版 64×64 纤细皮肤）之间切换，三人具备相同的游戏辅助能力，各自保留独立的记忆与装备。右键对话采用“左侧实景人物、右侧私密对话面板”布局（不泄漏到公屏聊天栏，含灰色无发言者神态/已确认动作记录）；战斗中右键不会弹出大面板，仅在快捷栏上方提示。受击/死亡音已改为原版玩家音效，并预留 24 个默认静默的可插拔短语音事件，详见 [自定义语音资源包指南](docs/voice_resource_pack.md)。
+- **三位旅伴、分屏对话与在场边界**：支持在 **Aria**、**Ember**、**Lyra** 之间切换，三人均已配备基于 `narrative/art/Aria-Trio.png` 制作的高精度 v2 自定义 3D 模型（纯 Java 渲染、无 GeckoLib 等外部依赖、统一 `0.9375F` 缩放、`512×512` 贴图、10 种纯客户端表情与三段眨眼，骑乘坐高对齐原版玩家 `0.6` 格；可通过 JVM 参数 `-Daria.client.legacyModels=true` 随时回退至旧版 Aria/Lyra 64×64 纤细皮肤与旧版 Ember 3D 模型），具备相同的游戏辅助能力，各自保留独立的记忆与装备。右键对话采用“左侧实景人物、右侧私密对话面板”布局（不泄漏到公屏聊天栏，含灰色无发言者神态/已确认动作记录）；战斗中右键不会弹出大面板，仅在快捷栏上方提示。受击/死亡音已改为原版玩家音效，并预留 24 个默认静默的可插拔短语音事件，详见 [自定义语音资源包指南](docs/voice_resource_pack.md)。
   - **48 格在场限制**：旅伴需与玩家处于同一维度且在 `48` 格以内（区块已加载）才能对话或使用 `V` 快问；真正分开或跨维度时无法远程提问，请先靠近或按 `G` / `/aria summon` 呼唤。
 
 ---
@@ -115,13 +115,13 @@
 ## 6. 当前验证状态与诚实边界
 
 - **已通过自动化验证（无头 Linux / 零付费 API Key）**：
-  - Java 21 编译（`0` 编译警告）与全量 JUnit 5 测试套件（`123` 个测试类、`1,236` 项总计：`1,233` 通过、`0` 失败、`3` 个需显式 opt-in 的测试默认跳过）；
+  - Java 21 编译（`0` 编译警告）与全量 JUnit 5 测试套件（`124` 个测试类、`1,246` 项总计：`1,243` 通过、`0` 失败、`3` 个需显式 opt-in 的测试默认跳过）；
   - 严格 W3 连续性验收门禁（`ARIA_W3_CONTINUITY_STRICT=true`）：`13/13` 场景通过（`W3ContinuityAcceptanceTest` `8/8`、`W3ContinuityScorerTest` `28/28`）；
   - 真实无头 NeoForge `1.21.1`（`21.1.268`）`runGameTestServer`（`15` 个隔离固件 JAR、`22` 个已加载模组）：连续两次冷启动 `84/84` GameTest 通过；
   - 独立标准库 Python 自检：书信校验（`reports/c-letters/validate_letters.py`，`17` 份材料通过、`0` 错误、`1` 条缺少 `input/` 目录提示）、规划校验器（`reports/d-planning/eval/`，`19` 项通过）、验收器自检（`reports/d-acceptance/`，通过）与性能基准自检（`reports/h-benchmark/`，`7/7` 通过）；
-  - 产物 JAR（`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`）仅含 Java 21 字节码（`major=65`）与 `8` 个非类资源，不含 `gametest` 类、第三方模组、客户端侧越界引用或密钥。
+  - 产物 JAR（`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`）仅含 Java 21 字节码（`670` 个类、`major=65`）与 `14` 个非类资源（含三位旅伴的 `entity_models/*_v2.json`、`textures/entity/*_v2.png` 及旧版回退贴图），不含 `gametest` 类、第三方模组、客户端侧越界引用或密钥。
 - **尚未在真实交互环境验证（需本机实测）**：
-  - 真实 Minecraft `1.21.1` 图形客户端渲染与交互（Aria/Lyra 首版 64×64 皮肤与 Ember 自定义 3D 模型及动画、`CompanionEquipmentScreen` 预览框与 Shift+右键、`CompanionSelectScreen`、`AriaSettingsScreen`、真实 Netty C2S 发包、自定义语音资源包播放及中文 IME 选词）；
+  - 真实 Minecraft `1.21.1` 图形客户端渲染与交互（Aria/Ember/Lyra v2 高精度 3D 模型、表情、动画与 `-Daria.client.legacyModels=true` 回退、2/6/12 格实机画面、GPU 帧率、光影兼容、手持物品握持、坐船/矿车坐高、Lyra 戴帽 `1.991` 格高度通过两格门洞、Blockbench 桌面端打开回写、`CompanionEquipmentScreen` 预览框与 Shift+右键、`CompanionSelectScreen`、`AriaSettingsScreen`、真实 Netty C2S 发包、自定义语音资源包播放及中文 IME 选词；`reports/w5-3d-models/` 下的渲染图均为离线软件渲染，并非实机截图）；
   - 填入真实云端模型 API Key（如 `gpt-6-luna`）后的端到端实战游玩体验、自然语言跟随/停留、长期记忆回提、重生语气、延迟与 Token 消耗；
   - Windows PowerShell 脚本 `scripts/run_tests.ps1`（本轮在 Linux 无 `pwsh` 环境下仅做静态检查）；
   - 公开广泛分发前对 `minecraft.wiki` / `zh.minecraft.wiki` 的 Weird Gloop 站点运维许可与 API Key 分发安全复核。
