@@ -9,6 +9,9 @@
   "speaker": "Aria",
   "dialogue": "主手当前为空，你可以先拿一件物品再问我。",
   "overhead_bubble": "主手当前为空，你可以先拿一件物品再问我。",
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

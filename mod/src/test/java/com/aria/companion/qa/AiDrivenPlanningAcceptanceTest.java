@@ -3113,7 +3113,7 @@ class AiDrivenPlanningAcceptanceTest {
             JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
             JsonArray messages = root.getAsJsonArray("messages");
             String sys = messages.get(0).getAsJsonObject().get("content").getAsString();
-            String userContent = messages.get(1).getAsJsonObject().get("content").getAsString();
+            String userContent = messages.get(messages.size() - 1).getAsJsonObject().get("content").getAsString();
             JsonObject userCtx = JsonParser.parseString(userContent).getAsJsonObject();
 
             CapturedHttpRequest captured = new CapturedHttpRequest(raw, root, sys, userCtx, rawBytes.length);

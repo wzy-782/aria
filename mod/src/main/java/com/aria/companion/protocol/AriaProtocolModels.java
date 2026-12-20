@@ -331,7 +331,22 @@ public final class AriaProtocolModels {
         public String dialogue = "";
         @SerializedName("overhead_bubble")
         public String overheadBubble;
+        @SerializedName("narration")
+        public String narration;
+        /** True when a suppressed narration triggered prompt-injection detection (never read from wire JSON). */
+        public transient boolean narrationInjectionDetected;
+        @SerializedName("mood")
+        public String mood;
+        /** True only when the provider explicitly returned a recognized {@link CompanionMood}. */
+        public transient boolean moodExplicit;
+        @SerializedName("gesture")
+        public String gesture;
+        /** Verified observation ID acknowledged by this reply (never read from wire JSON). */
+        public transient String addressedObservationId;
         public AllowedAction action = new AllowedAction();
+        public transient boolean actionAppliedVerified;
+        /** True when the parser ignored a disallowed structured action or command (never read from wire JSON). */
+        public transient boolean rejectedStructuredAction;
         @SerializedName("proposed_goal_changes")
         public List<GoalChangeProposal> proposedGoalChanges = new ArrayList<>();
         public List<EvidenceRef> evidence = new ArrayList<>();

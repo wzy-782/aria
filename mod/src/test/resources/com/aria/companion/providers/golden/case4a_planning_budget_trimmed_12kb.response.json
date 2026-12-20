@@ -9,6 +9,9 @@
   "speaker": "Aria",
   "dialogue": "建议先走耗时短、风险低的护甲补给路线。",
   "overhead_bubble": "优先短耗时路线",
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

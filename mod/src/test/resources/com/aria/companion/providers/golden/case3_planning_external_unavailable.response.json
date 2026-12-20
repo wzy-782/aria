@@ -9,6 +9,9 @@
   "speaker": "Lyra",
   "dialogue": "当前仅依据本地已验证信息规划：先补齐铁护甲最稳妥，冲压机需要确认水车位置和动力后再搭建。",
   "overhead_bubble": "本地规划：先补护甲",
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

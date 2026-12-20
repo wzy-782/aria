@@ -9,16 +9,18 @@ import java.util.Locale;
  * Persona affects phrasing and focus only; it never blocks normal commands or unlocks gated tools.
  */
 public enum PlanningCompanionId {
-    ARIA("aria", "Aria"),
-    EMBER("ember", "Ember"),
-    LYRA("lyra", "Lyra");
+    ARIA("aria", "Aria", "艾莉娅"),
+    EMBER("ember", "Ember", "艾姆柏"),
+    LYRA("lyra", "Lyra", "莉拉");
 
     private final String id;
     private final String displayName;
+    private final String displayNameZh;
 
-    PlanningCompanionId(String id, String displayName) {
+    PlanningCompanionId(String id, String displayName, String displayNameZh) {
         this.id = id;
         this.displayName = displayName;
+        this.displayNameZh = displayNameZh;
     }
 
     public String id() {
@@ -27,6 +29,10 @@ public enum PlanningCompanionId {
 
     public String displayName() {
         return displayName;
+    }
+
+    public String displayNameZh() {
+        return displayNameZh;
     }
 
     public List<String> otherCompanionIds() {

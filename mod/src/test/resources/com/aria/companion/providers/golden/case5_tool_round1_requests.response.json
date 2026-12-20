@@ -9,6 +9,9 @@
   "speaker": "Aria",
   "dialogue": "",
   "overhead_bubble": null,
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

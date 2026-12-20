@@ -9,6 +9,9 @@
   "speaker": "Aria",
   "dialogue": "{\"dialogue\":\"半截截断的回复，包含密钥 [REDACTED]",
   "overhead_bubble": "{\"dialogue\":\"半截截断的回复，包含密钥 [REDACTED]",
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

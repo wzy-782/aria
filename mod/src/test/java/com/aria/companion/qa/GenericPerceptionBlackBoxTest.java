@@ -1308,7 +1308,14 @@ class GenericPerceptionBlackBoxTest {
         CapturedHttpRequest req = mock.lastRequest();
         assertValidWireEnvelope(req);
 
-        assertTrue(req.userContextJson().has("untrusted_data_notice"));
+        String systemPrompt = JsonParser.parseString(req.rawBody())
+                .getAsJsonObject()
+                .getAsJsonArray("messages")
+                .get(0)
+                .getAsJsonObject()
+                .get("content")
+                .getAsString();
+        assertTrue(systemPrompt.contains("不可信数据"), "System prompt must carry untrusted-data framing");
         String handDisplay = req.userContextJson().getAsJsonObject("main_hand_item").get("display_name").getAsString();
         assertFalse(handDisplay.contains("\n"));
         assertFalse(handDisplay.contains("\u00A7"));
@@ -2062,7 +2069,8 @@ class GenericPerceptionBlackBoxTest {
             byte[] rawBytes = exchange.getRequestBody().readAllBytes();
             String raw = new String(rawBytes, StandardCharsets.UTF_8);
             JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
-            String userContent = root.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString();
+            JsonArray messages = root.getAsJsonArray("messages");
+            String userContent = messages.get(messages.size() - 1).getAsJsonObject().get("content").getAsString();
             JsonObject userCtx = JsonParser.parseString(userContent).getAsJsonObject();
             requests.add(new CapturedHttpRequest(raw, userCtx, rawBytes.length));
             hits.incrementAndGet();

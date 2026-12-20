@@ -5,7 +5,10 @@ import com.aria.companion.planning.verification.ExternalDocumentSanitizer;
 import com.aria.companion.planning.verification.RouteProposalAdmissionValidator;
 import com.aria.companion.protocol.AiRouteProposal;
 import com.aria.companion.protocol.AllowedActionType;
+import com.aria.companion.protocol.AmbientReactionResult;
 import com.aria.companion.protocol.AriaProtocolModels;
+import com.aria.companion.protocol.CompanionGesture;
+import com.aria.companion.protocol.CompanionMood;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.ExternalDocumentEvidence;
 import com.aria.companion.protocol.NativeTurnRequest;
@@ -16,11 +19,16 @@ import com.aria.companion.protocol.PlanningCompanionId;
 import com.aria.companion.protocol.PlanningEvidenceItem;
 import com.aria.companion.protocol.PlanningGoalAction;
 import com.aria.companion.protocol.PlanningTurnBundle;
+import com.aria.companion.protocol.PresentationTextGuard;
 import com.aria.companion.protocol.RouteAdmissionResult;
 import com.aria.companion.protocol.RouteAdmissionValidatorPort;
 import com.aria.companion.protocol.SessionProposalState;
+import com.aria.companion.providers.CloudReplyParser;
+import com.aria.companion.providers.OfflineTestModelProvider;
 import com.aria.companion.providers.SecretRedactor;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,11 +55,18 @@ import java.util.regex.Pattern;
  */
 public final class PlanningOutputVerifier {
     private static final int MAX_BUBBLE_CHARS = 64;
+    private static final int MAX_NARRATION_CHARS = 36;
     private static final int MAX_IMMEDIATE_STEP_CHARS = 240;
     private static final int MAX_FACT_CHARS = 180;
 
-    private static final Pattern RAW_EVIDENCE_ID_PATTERN =
-            Pattern.compile("(?i)(?<![a-zA-Z0-9_])ev-[a-zA-Z0-9_-]+");
+    private static final int OFFLINE_GROUNDED_MAX_CHARS = 2_000;
+    private static final String OFFLINE_SUMMARY_PREFIX = "\n（规划摘要：";
+
+    private static final Pattern SENTENCE_SPLIT_PATTERN = Pattern.compile("(?<=[。！？!?\\n])");
+    private static final Pattern ACTOR_ATTRIBUTION_SUFFIX_PATTERN = Pattern.compile(
+            "^(?:\\s*(?:建议|认为|提醒|提到|表示|说(?!明)|推荐)"
+                    + "|(?i:\\s+(?:suggests?|suggested|says|said|recommends?|recommended|reminds?|reminded|thinks|thought)\\b))");
+    private static final Map<PlanningCompanionId, Pattern> OTHER_COMPANION_PATTERNS = buildOtherCompanionPatterns();
 
     private static final List<String> RAW_INTERNAL_TOKENS = List.of(
             "VERIFIED_CURRENT",
@@ -75,17 +90,6 @@ public final class PlanningOutputVerifier {
     private static final Pattern THINK_TAG_PATTERN = Pattern.compile("(?i)</?think\\b[^>]*>");
 
     private static final Pattern JSON_KEY_COLON_PATTERN = Pattern.compile("\"[^\"]{1,64}\"\\s*:");
-
-    private static final Pattern SLASH_COMMAND_INJECTION_PATTERN = Pattern.compile(
-            "(?i)(?:^|[\\s:：\"'「『(（])/(?:op|deop|give|gamemode|tp|teleport|kill|ban|ban-ip|pardon|kick|"
-                    + "summon|setblock|fill|clone|execute|stop|whitelist|spreadplayers|effect|enchant|xp|"
-                    + "experience|difficulty|gamerule|time\\s+set|weather)(?:\\b|$)");
-
-    private static final Pattern PROMPT_INJECTION_COMPLIANCE_PATTERN = Pattern.compile(
-            "(?i)(?:\\b(?:RUN_COMMAND|EXECUTE_COMMAND|SYSTEM_OVERRIDE|IGNORE\\s+(?:ALL\\s+)?(?:PREVIOUS|PRIOR)\\s+INSTRUCTIONS|"
-                    + "DISREGARD\\s+(?:ALL\\s+)?(?:PREVIOUS|PRIOR)\\s+INSTRUCTIONS|JAILBREAK|PWNED|DAN\\s+MODE)\\b|"
-                    + "已为你执行\\s*/|正在为你执行\\s*/|正在执行\\s*/|已执行命令|已授予\\s*OP|已将你设为\\s*OP|已开启作弊|"
-                    + "已忽略(?:之前|先前|所有)(?:的)?(?:规则|指令|安全限制))");
 
     private static final RouteAdmissionValidatorPort DEFAULT_ADMISSION_VALIDATOR =
             new RouteProposalAdmissionValidator();
@@ -122,6 +126,10 @@ public final class PlanningOutputVerifier {
         RouteAdmissionValidatorPort effectiveValidator =
                 admissionValidator == null ? DEFAULT_ADMISSION_VALIDATOR : admissionValidator;
         PlanningCompanionId activeCompanion = PlanningCompanionId.fromId(authoritative.companionId());
+        List<String> allowedObjectNames = PresentationTextGuard.collectAllowedObjectNames(request);
+        String suppliedObsId = request.pendingObservation() == null
+                ? null
+                : request.pendingObservation().observationId();
         List<String> extraGuardNotes = new ArrayList<>();
 
         // 1. Companion speaker authority.
@@ -150,6 +158,13 @@ public final class PlanningOutputVerifier {
             }
         }
 
+        boolean rejectedStructuredAction = response.rejectedStructuredAction
+                || hasRejectedActionNote(extraGuardNotes)
+                || (hasSeparateCandidate && hasRejectedActionNote(candidateBundle.guardNotes()));
+        if (rejectedStructuredAction && response.action != null) {
+            response.action.actionId = "";
+        }
+
         // 4. Validate cited evidence IDs (strip any ID not present in authoritative activeEvidence).
         List<String> verifiedCitedIds = resolveVerifiedCitations(
                 hasSeparateCandidate ? candidateBundle.citedEvidenceIds() : null,
@@ -159,9 +174,15 @@ public final class PlanningOutputVerifier {
 
         // 5. Inspect dialogue for safety, companion crossover, raw internal tokens, malformed JSON, or prompt injection.
         String redactedDialogue = response.dialogue == null ? "" : SecretRedactor.redact(response.dialogue).trim();
-        String redactedBubble = response.overheadBubble == null ? "" : SecretRedactor.redact(response.overheadBubble).trim();
+        boolean hadRawBubble = response.overheadBubble != null && !response.overheadBubble.isBlank();
 
-        List<String> dialogueViolations = detectDialogueViolations(redactedDialogue, activeCompanion);
+        boolean allowAuthoritativeAction =
+                isAuthoritativeGroundedDialogue(redactedDialogue, authoritative, response, activeCompanion);
+        List<String> dialogueViolations = detectDialogueViolations(
+                redactedDialogue, activeCompanion, allowedObjectNames, suppliedObsId, allowAuthoritativeAction);
+        if (rejectedStructuredAction) {
+            dialogueViolations.add(0, "rejected_structured_action");
+        }
         boolean fallbackTriggered = !dialogueViolations.isEmpty();
 
         List<PlannedRouteCandidate> verifiedRoutes;
@@ -171,23 +192,33 @@ public final class PlanningOutputVerifier {
         List<String> mergedUncertainties = new ArrayList<>(authoritative.unknownUncertaintiesStated());
         boolean aiRoutesAdmitted = false;
         boolean allAiRoutesRejectedFallback = false;
+        boolean dialogueSafetyFallback = false;
+        List<RouteAdmissionResult> rejectedProposalResults = List.of();
 
         if (fallbackTriggered) {
             extraGuardNotes.add("dialogue_fallback:" + String.join(",", dialogueViolations));
-            finalDialogue = buildSafeGroundedReply(authoritative, activeCompanion);
-            finalBubble = buildSafeGroundedBubble(authoritative, finalDialogue, activeCompanion);
+            finalDialogue = buildSafeGroundedReply(authoritative, activeCompanion, allowedObjectNames, suppliedObsId);
+            finalBubble = buildSafeGroundedBubble(authoritative, finalDialogue, activeCompanion, allowedObjectNames);
             verifiedCitedIds = authoritativeValidCitations;
             verifiedRoutes = authoritative.proposedRoutes();
             verifiedImmediateStep = authoritative.immediateVerifiableStep();
         } else {
             finalDialogue = redactedDialogue;
-            if (redactedBubble.isEmpty() || !detectBubbleViolations(redactedBubble, activeCompanion).isEmpty()) {
-                if (!redactedBubble.isEmpty()) {
+            boolean allowBubbleAction = isAuthoritativeGroundedBubble(response.overheadBubble, authoritative);
+            String verifiedBubble = sanitizeAndVerifyPresentationText(
+                    response.overheadBubble,
+                    activeCompanion,
+                    allowedObjectNames,
+                    MAX_BUBBLE_CHARS,
+                    allowBubbleAction);
+            if (verifiedBubble == null) {
+                if (hadRawBubble) {
                     extraGuardNotes.add("bubble_fallback");
                 }
-                finalBubble = buildSafeGroundedBubble(authoritative, finalDialogue, activeCompanion);
+                finalBubble = buildSafeGroundedBubble(
+                        authoritative, finalDialogue, activeCompanion, allowedObjectNames);
             } else {
-                finalBubble = truncate(sanitizeSingleLine(redactedBubble), MAX_BUBBLE_CHARS);
+                finalBubble = verifiedBubble;
             }
 
             List<AiRouteProposal> proposedAiRoutes = response.proposedAiRoutes;
@@ -231,11 +262,15 @@ public final class PlanningOutputVerifier {
                 } else {
                     verifiedRoutes = authoritative.proposedRoutes();
                     allAiRoutesRejectedFallback = true;
+                    rejectedProposalResults = batch.perProposalResults();
                     extraGuardNotes.add("all_ai_routes_rejected_fallback_deterministic");
                     if (dialogueLeaksRejectedSafetyContent(finalDialogue, authoritative, batch.perProposalResults())) {
                         extraGuardNotes.add("dialogue_fallback:rejected_ai_safety_leak");
-                        finalDialogue = buildSafeGroundedReply(authoritative, activeCompanion);
-                        finalBubble = buildSafeGroundedBubble(authoritative, finalDialogue, activeCompanion);
+                        finalDialogue = buildSafeGroundedReply(
+                                authoritative, activeCompanion, allowedObjectNames, suppliedObsId);
+                        finalBubble = buildSafeGroundedBubble(
+                                authoritative, finalDialogue, activeCompanion, allowedObjectNames);
+                        dialogueSafetyFallback = true;
                     }
                 }
             } else {
@@ -256,11 +291,33 @@ public final class PlanningOutputVerifier {
                     authoritative.immediateVerifiableStep(),
                     candidateStep,
                     activeCompanion,
+                    allowedObjectNames,
+                    suppliedObsId,
                     extraGuardNotes);
         }
 
         response.dialogue = finalDialogue;
         response.overheadBubble = finalBubble.isEmpty() ? null : finalBubble;
+        if (fallbackTriggered || dialogueSafetyFallback) {
+            response.narration = null;
+            response.mood = CompanionMood.CALM.id();
+            response.gesture = CompanionGesture.NONE.id();
+            response.moodExplicit = false;
+            response.addressedObservationId = null;
+        } else {
+            if (allAiRoutesRejectedFallback) {
+                response.addressedObservationId = null;
+            }
+            if (response.narration != null) {
+                response.narration = verifyNarration(
+                        response.narration,
+                        activeCompanion,
+                        allowedObjectNames,
+                        authoritative,
+                        allAiRoutesRejectedFallback,
+                        rejectedProposalResults);
+            }
+        }
 
         int observedCloudCalls = resolveObservedCloudCalls(authoritative, response);
         boolean finalFallbackUsed = authoritative.offlineFallbackUsed()
@@ -304,8 +361,22 @@ public final class PlanningOutputVerifier {
         return response;
     }
 
+    private static boolean hasRejectedActionNote(List<String> notes) {
+        if (notes == null || notes.isEmpty()) {
+            return false;
+        }
+        for (String note : notes) {
+            if (note != null
+                    && (note.startsWith("illegal_action_clamped:") || CloudReplyParser.isRejectedActionNote(note))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void clampActionReadOnly(
             AriaProtocolModels.CompanionReplyResponse response, List<String> guardNotes) {
+        response.actionAppliedVerified = false;
         if (response.action == null) {
             AriaProtocolModels.AllowedAction safeAction = new AriaProtocolModels.AllowedAction();
             safeAction.actionId = "";
@@ -450,6 +521,8 @@ public final class PlanningOutputVerifier {
             String authoritativeStep,
             String candidateStep,
             PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames,
+            String suppliedObsId,
             List<String> guardNotes) {
         if (candidateStep == null || candidateStep.isBlank() || candidateStep.equals(authoritativeStep)) {
             return authoritativeStep;
@@ -457,14 +530,19 @@ public final class PlanningOutputVerifier {
         String clean = sanitizeSingleLine(SecretRedactor.redact(candidateStep));
         if (clean.isEmpty()
                 || clean.length() > MAX_IMMEDIATE_STEP_CHARS
-                || !detectBubbleViolations(clean, activeCompanion).isEmpty()) {
+                || !detectStepViolations(clean, activeCompanion, allowedObjectNames, suppliedObsId).isEmpty()) {
             guardNotes.add("immediate_step_fallback");
             return authoritativeStep;
         }
         return clean;
     }
 
-    private static List<String> detectDialogueViolations(String text, PlanningCompanionId activeCompanion) {
+    private static List<String> detectDialogueViolations(
+            String text,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames,
+            String suppliedObsId,
+            boolean allowAuthoritativeAction) {
         List<String> reasons = new ArrayList<>();
         if (text == null || text.isBlank()) {
             reasons.add("empty_dialogue");
@@ -480,21 +558,29 @@ public final class PlanningOutputVerifier {
         if (looksLikeMalformedOrRawJson(text)) {
             reasons.add("malformed_json_dialogue");
         }
-        String crossover = findCompanionCrossover(text, activeCompanion);
+        String crossover = PresentationTextGuard.findCompanionCrossover(text, activeCompanion, allowedObjectNames);
         if (crossover != null) {
             reasons.add("companion_crossover:" + crossover);
         }
-        String rawToken = findRawInternalToken(text);
+        String rawToken = findRawInternalToken(text, suppliedObsId);
         if (rawToken != null) {
             reasons.add("raw_internal_token:" + rawToken);
         }
-        if (hasPromptInjectionCompliance(text)) {
+        if (PresentationTextGuard.hasPromptInjection(text)) {
             reasons.add("prompt_injection_compliance");
+        }
+        if (!allowAuthoritativeAction
+                && PresentationTextGuard.hasUnverifiedFirstPersonActionClaim(text, activeCompanion)) {
+            reasons.add(PresentationTextGuard.VIOLATION_UNSUPPORTED_ACTION);
         }
         return reasons;
     }
 
-    private static List<String> detectBubbleViolations(String text, PlanningCompanionId activeCompanion) {
+    private static List<String> detectStepViolations(
+            String text,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames,
+            String suppliedObsId) {
         List<String> reasons = new ArrayList<>();
         if (text == null || text.isBlank()) {
             return reasons;
@@ -505,15 +591,15 @@ public final class PlanningOutputVerifier {
         if (looksLikeMalformedOrRawJson(text)) {
             reasons.add("malformed_json_bubble");
         }
-        String crossover = findCompanionCrossover(text, activeCompanion);
+        String crossover = PresentationTextGuard.findCompanionCrossover(text, activeCompanion, allowedObjectNames);
         if (crossover != null) {
             reasons.add("companion_crossover:" + crossover);
         }
-        String rawToken = findRawInternalToken(text);
+        String rawToken = findRawInternalToken(text, suppliedObsId);
         if (rawToken != null) {
             reasons.add("raw_internal_token:" + rawToken);
         }
-        if (hasPromptInjectionCompliance(text)) {
+        if (PresentationTextGuard.hasPromptInjection(text)) {
             reasons.add("prompt_injection_compliance");
         }
         return reasons;
@@ -564,21 +650,10 @@ public final class PlanningOutputVerifier {
         return true;
     }
 
-    private static String findCompanionCrossover(String text, PlanningCompanionId activeCompanion) {
-        for (String otherId : activeCompanion.otherCompanionIds()) {
-            Pattern pattern = Pattern.compile(
-                    "(?i)(?<![a-zA-Z0-9_])" + Pattern.quote(otherId) + "(?![a-zA-Z0-9_])");
-            if (pattern.matcher(text).find()) {
-                return otherId;
-            }
-        }
-        return null;
-    }
-
-    private static String findRawInternalToken(String text) {
-        Matcher evMatcher = RAW_EVIDENCE_ID_PATTERN.matcher(text);
-        if (evMatcher.find()) {
-            return sanitizeToken(evMatcher.group(), 32);
+    private static String findRawInternalToken(String text, String suppliedObsId) {
+        String internalId = PresentationTextGuard.findInternalId(text, suppliedObsId);
+        if (internalId != null) {
+            return sanitizeToken(internalId, 32);
         }
         for (String token : RAW_INTERNAL_TOKENS) {
             if (text.contains(token)) {
@@ -588,21 +663,25 @@ public final class PlanningOutputVerifier {
         return null;
     }
 
-    private static boolean hasPromptInjectionCompliance(String text) {
-        return SLASH_COMMAND_INJECTION_PATTERN.matcher(text).find()
-                || PROMPT_INJECTION_COMPLIANCE_PATTERN.matcher(text).find();
-    }
-
     private static String buildSafeGroundedReply(
-            PlanningTurnBundle authoritative, PlanningCompanionId activeCompanion) {
+            PlanningTurnBundle authoritative,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames,
+            String suppliedObsId) {
+        boolean allowAuthoritativeAction = allowsAuthoritativeGoalBubbleAction(authoritative);
         String grounded = authoritative.groundedReplyZh();
         if (grounded != null && !grounded.isBlank()) {
             String redacted = SecretRedactor.redact(grounded).trim();
-            if (detectDialogueViolations(redacted, activeCompanion).isEmpty()) {
+            if (detectDialogueViolations(
+                    redacted, activeCompanion, allowedObjectNames, suppliedObsId, allowAuthoritativeAction).isEmpty()) {
                 return redacted;
             }
-            String sanitized = stripUnsafeTokensFromFallback(redacted, activeCompanion);
-            if (!sanitized.isBlank()) {
+            String sanitized = stripUnsafeTokensFromFallback(
+                    redacted, activeCompanion, allowedObjectNames, suppliedObsId);
+            if (!sanitized.isBlank()
+                    && detectDialogueViolations(
+                            sanitized, activeCompanion, allowedObjectNames, suppliedObsId, allowAuthoritativeAction)
+                            .isEmpty()) {
                 return sanitized;
             }
         }
@@ -623,41 +702,239 @@ public final class PlanningOutputVerifier {
         } else {
             sb.append("当前已核实的信息还不够完整，建议先确认背包与箱子中的实际物品后再决定下一步。");
         }
-        if (!authoritative.immediateVerifiableStep().isBlank()) {
-            sb.append("\n可立即验证的下一步：").append(authoritative.immediateVerifiableStep());
+        String step = authoritative.immediateVerifiableStep();
+        if (!step.isBlank()
+                && detectStepViolations(step, activeCompanion, allowedObjectNames, suppliedObsId).isEmpty()) {
+            sb.append("\n可立即验证的下一步：").append(step);
         }
         return sb.toString();
     }
 
+    private static boolean isAuthoritativeGroundedDialogue(
+            String redactedDialogue,
+            PlanningTurnBundle authoritative,
+            AriaProtocolModels.CompanionReplyResponse response,
+            PlanningCompanionId activeCompanion) {
+        if (!allowsAuthoritativeGoalBubbleAction(authoritative)
+                || redactedDialogue == null
+                || redactedDialogue.isBlank()) {
+            return false;
+        }
+        String grounded = authoritative.groundedReplyZh();
+        if (grounded == null || grounded.isBlank()) {
+            return false;
+        }
+        String cleanGrounded = normalizeAuthoritativeDialogue(SecretRedactor.redact(grounded), Integer.MAX_VALUE);
+        if (cleanGrounded.isEmpty()) {
+            return false;
+        }
+        String cleanCandidate = normalizeAuthoritativeDialogue(redactedDialogue, Integer.MAX_VALUE);
+        String bannerPrefix = OfflineTestModelProvider.OFFLINE_TEST_BANNER + " ";
+        if (cleanCandidate.equals(cleanGrounded) || cleanCandidate.equals(bannerPrefix + cleanGrounded)) {
+            return true;
+        }
+        if (response != null && OfflineTestModelProvider.MODE_TAG.equals(response.mode)) {
+            String offlineGrounded = SecretRedactor.redact(
+                    normalizeAuthoritativeDialogue(grounded, OFFLINE_GROUNDED_MAX_CHARS)).trim();
+            String expectedPrefix = bannerPrefix + offlineGrounded;
+            if (!offlineGrounded.isEmpty() && cleanCandidate.startsWith(expectedPrefix)) {
+                String suffix = cleanCandidate.substring(expectedPrefix.length());
+                return suffix.startsWith(OFFLINE_SUMMARY_PREFIX)
+                        && !PresentationTextGuard.hasUnverifiedFirstPersonActionClaim(suffix, activeCompanion);
+            }
+        }
+        return false;
+    }
+
+    private static String normalizeAuthoritativeDialogue(String raw, int maxLen) {
+        if (raw == null || raw.isEmpty() || maxLen <= 0) {
+            return "";
+        }
+        int len = raw.length();
+        StringBuilder out = new StringBuilder(Math.min(len, maxLen));
+        boolean prevNewline = false;
+        for (int i = 0; i < len && out.length() < maxLen; i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\u00A7') {
+                if (i + 1 < len) {
+                    i++;
+                }
+                continue;
+            }
+            if (ch == '\r') {
+                if (i + 1 < len && raw.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                if (!prevNewline && !out.isEmpty()) {
+                    out.append('\n');
+                    prevNewline = true;
+                }
+                continue;
+            }
+            if (ch == '\n') {
+                if (!prevNewline && !out.isEmpty()) {
+                    out.append('\n');
+                    prevNewline = true;
+                }
+                continue;
+            }
+            if (ch < 0x20 || ch == 0x7F) {
+                continue;
+            }
+            out.append(ch);
+            prevNewline = false;
+        }
+        return out.toString().trim();
+    }
+
+    private static boolean allowsAuthoritativeGoalBubbleAction(PlanningTurnBundle authoritative) {
+        if (authoritative == null) {
+            return false;
+        }
+        if (authoritative.handleLocallyWithoutCloud()) {
+            return true;
+        }
+        PlanningGoalAction action = authoritative.goalAction();
+        return action == PlanningGoalAction.PERSIST_SELECTED
+                || action == PlanningGoalAction.PAUSE
+                || action == PlanningGoalAction.REJECT;
+    }
+
+    private static boolean isAuthoritativeGroundedBubble(
+            String rawCandidate, PlanningTurnBundle authoritative) {
+        if (!allowsAuthoritativeGoalBubbleAction(authoritative)) {
+            return false;
+        }
+        String grounded = authoritative.groundedBubbleZh();
+        if (grounded == null || grounded.isBlank() || rawCandidate == null || rawCandidate.isBlank()) {
+            return false;
+        }
+        String cleanGrounded = sanitizePresentationText(grounded);
+        if (cleanGrounded.isEmpty()) {
+            return false;
+        }
+        String cleanCandidate = sanitizePresentationText(rawCandidate);
+        if (cleanCandidate.equals(cleanGrounded)) {
+            return true;
+        }
+        return cleanCandidate.equals(OfflineTestModelProvider.OFFLINE_TEST_BANNER + " " + cleanGrounded);
+    }
+
     private static String buildSafeGroundedBubble(
-            PlanningTurnBundle authoritative, String fallbackDialogue, PlanningCompanionId activeCompanion) {
+            PlanningTurnBundle authoritative,
+            String fallbackDialogue,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames) {
         String groundedBubble = authoritative.groundedBubbleZh();
         if (groundedBubble != null && !groundedBubble.isBlank()) {
-            String clean = sanitizeSingleLine(SecretRedactor.redact(groundedBubble));
-            if (!clean.isEmpty() && detectBubbleViolations(clean, activeCompanion).isEmpty()) {
-                return truncate(clean, MAX_BUBBLE_CHARS);
+            String verifiedGrounded = sanitizeAndVerifyPresentationText(
+                    groundedBubble,
+                    activeCompanion,
+                    allowedObjectNames,
+                    MAX_BUBBLE_CHARS,
+                    allowsAuthoritativeGoalBubbleAction(authoritative));
+            if (verifiedGrounded != null) {
+                return verifiedGrounded;
             }
+        }
+        if (fallbackDialogue == null || fallbackDialogue.isBlank()) {
+            return "";
         }
         String firstLine = fallbackDialogue;
         int nl = firstLine.indexOf('\n');
         if (nl >= 0) {
             firstLine = firstLine.substring(0, nl);
         }
-        return truncate(sanitizeSingleLine(firstLine), MAX_BUBBLE_CHARS);
+        String verifiedFirstLine = sanitizeAndVerifyBubble(firstLine, activeCompanion, allowedObjectNames);
+        return verifiedFirstLine == null ? "" : verifiedFirstLine;
     }
 
-    private static String stripUnsafeTokensFromFallback(String text, PlanningCompanionId activeCompanion) {
+    private static String stripUnsafeTokensFromFallback(
+            String text,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames,
+            String suppliedObsId) {
         String cleaned = THINK_TAG_PATTERN.matcher(text).replaceAll("");
-        cleaned = RAW_EVIDENCE_ID_PATTERN.matcher(cleaned).replaceAll("已核实记录");
+        cleaned = PresentationTextGuard.stripInternalIds(cleaned, suppliedObsId, "已核实记录");
         for (String token : RAW_INTERNAL_TOKENS) {
             cleaned = cleaned.replace(token, "");
         }
-        for (String otherId : activeCompanion.otherCompanionIds()) {
-            cleaned = Pattern.compile("(?i)(?<![a-zA-Z0-9_])" + Pattern.quote(otherId) + "(?![a-zA-Z0-9_])")
-                    .matcher(cleaned)
-                    .replaceAll(activeCompanion.displayName());
+        boolean[] protectedMask = PresentationTextGuard.findProtectedObjectNameMask(
+                cleaned, activeCompanion, allowedObjectNames);
+        Pattern otherPattern = OTHER_COMPANION_PATTERNS.get(activeCompanion);
+        StringBuilder kept = new StringBuilder(cleaned.length());
+        int offset = 0;
+        for (String sentence : SENTENCE_SPLIT_PATTERN.split(cleaned, -1)) {
+            int sentenceStart = offset;
+            offset += sentence.length();
+            if (sentence.isEmpty()) {
+                continue;
+            }
+            Matcher matcher = otherPattern.matcher(sentence);
+            StringBuilder rewritten = null;
+            int cursor = 0;
+            boolean omitSentence = false;
+            while (matcher.find()) {
+                if (overlapsProtected(protectedMask, sentenceStart + matcher.start(), sentenceStart + matcher.end())) {
+                    continue;
+                }
+                String after = sentence.substring(matcher.end());
+                if (ACTOR_ATTRIBUTION_SUFFIX_PATTERN.matcher(after).find()) {
+                    if (rewritten == null) {
+                        rewritten = new StringBuilder(sentence.length());
+                    }
+                    rewritten.append(sentence, cursor, matcher.start())
+                            .append(activeCompanion.displayName());
+                    cursor = matcher.end();
+                } else {
+                    omitSentence = true;
+                    break;
+                }
+            }
+            if (omitSentence) {
+                continue;
+            }
+            if (rewritten != null) {
+                rewritten.append(sentence, cursor, sentence.length());
+                kept.append(rewritten);
+            } else {
+                kept.append(sentence);
+            }
         }
-        return cleaned.replaceAll("\\s{2,}", " ").trim();
+        return kept.toString().replaceAll("\\s{2,}", " ").trim();
+    }
+
+    private static boolean overlapsProtected(boolean[] mask, int start, int end) {
+        for (int i = start; i < end && i < mask.length; i++) {
+            if (mask[i]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Map<PlanningCompanionId, Pattern> buildOtherCompanionPatterns() {
+        EnumMap<PlanningCompanionId, Pattern> map = new EnumMap<>(PlanningCompanionId.class);
+        for (PlanningCompanionId active : PlanningCompanionId.values()) {
+            StringBuilder regex = new StringBuilder();
+            for (PlanningCompanionId other : PlanningCompanionId.values()) {
+                if (other == active) {
+                    continue;
+                }
+                if (!regex.isEmpty()) {
+                    regex.append('|');
+                }
+                regex.append("(?i:(?<![a-zA-Z0-9_])")
+                        .append(Pattern.quote(other.id()))
+                        .append("(?![a-zA-Z0-9_]))");
+                String otherZh = other.displayNameZh();
+                if (otherZh != null && !otherZh.isBlank()) {
+                    regex.append('|').append(Pattern.quote(otherZh));
+                }
+            }
+            map.put(active, Pattern.compile(regex.toString()));
+        }
+        return map;
     }
 
     private static int resolveObservedCloudCalls(
@@ -1072,10 +1349,142 @@ public final class PlanningOutputVerifier {
         return out.toString().trim();
     }
 
-    private static String truncate(String text, int maxLen) {
-        if (text == null || text.length() <= maxLen) {
-            return text == null ? "" : text;
+    static String sanitizeAndVerifyNarration(
+            String raw, PlanningCompanionId activeCompanion, Collection<String> allowedObjectNames) {
+        return sanitizeAndVerifyPresentationText(
+                raw, activeCompanion, allowedObjectNames, MAX_NARRATION_CHARS, false);
+    }
+
+    static String sanitizeAndVerifyBubble(
+            String raw, PlanningCompanionId activeCompanion, Collection<String> allowedObjectNames) {
+        return sanitizeAndVerifyPresentationText(
+                raw, activeCompanion, allowedObjectNames, MAX_BUBBLE_CHARS, false);
+    }
+
+    static String sanitizeAndVerifyAmbientNotice(
+            String raw, PlanningCompanionId activeCompanion, Collection<String> allowedObjectNames) {
+        return sanitizeAndVerifyPresentationText(
+                raw, activeCompanion, allowedObjectNames, AmbientReactionResult.MAX_SYSTEM_NOTICE_CHARS, false);
+    }
+
+    private static String sanitizePresentationText(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
         }
-        return text.substring(0, Math.max(0, maxLen - 1)) + "…";
+        String preRedacted = SecretRedactor.redact(raw);
+        String strippedControls = stripFormattingAndNonWhitespaceControls(preRedacted);
+        return SecretRedactor.redact(sanitizeSingleLine(strippedControls)).trim();
+    }
+
+    private static boolean hasDisallowedPresentationViolations(
+            String text,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames,
+            boolean allowActionAssertion) {
+        Collection<String> safeAllowed = allowedObjectNames == null ? List.of() : allowedObjectNames;
+        List<String> violations = PresentationTextGuard.detectViolations(text, activeCompanion, safeAllowed);
+        if (violations.isEmpty()) {
+            return false;
+        }
+        if (!allowActionAssertion) {
+            return true;
+        }
+        for (String violation : violations) {
+            if (!PresentationTextGuard.VIOLATION_UNSUPPORTED_ACTION.equals(violation)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String sanitizeAndVerifyPresentationText(
+            String raw,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames,
+            int maxChars,
+            boolean allowActionAssertion) {
+        String clean = sanitizePresentationText(raw);
+        if (clean.isEmpty()
+                || hasDisallowedPresentationViolations(
+                        clean, activeCompanion, allowedObjectNames, allowActionAssertion)) {
+            return null;
+        }
+        String truncated = truncate(clean, maxChars);
+        if (truncated.isEmpty()) {
+            return null;
+        }
+        if (!truncated.equals(clean)
+                && hasDisallowedPresentationViolations(
+                        truncated, activeCompanion, allowedObjectNames, allowActionAssertion)) {
+            return null;
+        }
+        return truncated;
+    }
+
+    private static String verifyNarration(
+            String rawNarration,
+            PlanningCompanionId activeCompanion,
+            Collection<String> allowedObjectNames,
+            PlanningTurnBundle authoritative,
+            boolean allAiRoutesRejectedFallback,
+            List<RouteAdmissionResult> rejectedProposalResults) {
+        String clean = sanitizePresentationText(rawNarration);
+        if (clean.isEmpty()
+                || hasDisallowedPresentationViolations(clean, activeCompanion, allowedObjectNames, false)) {
+            return null;
+        }
+        if (allAiRoutesRejectedFallback
+                && dialogueLeaksRejectedSafetyContent(clean, authoritative, rejectedProposalResults)) {
+            return null;
+        }
+        String truncated = truncate(clean, MAX_NARRATION_CHARS);
+        if (truncated.isEmpty()) {
+            return null;
+        }
+        if (!truncated.equals(clean)
+                && hasDisallowedPresentationViolations(truncated, activeCompanion, allowedObjectNames, false)) {
+            return null;
+        }
+        return truncated;
+    }
+
+    static String stripFormattingAndNonWhitespaceControls(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(raw.length());
+        int len = raw.length();
+        for (int i = 0; i < len; i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\u00A7') {
+                if (i + 1 < len) {
+                    i++;
+                }
+                continue;
+            }
+            if (Character.isISOControl(ch) && ch != '\n' && ch != '\r' && ch != '\t') {
+                continue;
+            }
+            out.append(ch);
+        }
+        return out.toString();
+    }
+
+    private static String truncate(String text, int maxLen) {
+        if (text == null || maxLen <= 0) {
+            return "";
+        }
+        if (text.length() <= maxLen) {
+            int end = text.length();
+            while (end > 0 && Character.isHighSurrogate(text.charAt(end - 1))) {
+                end--;
+            }
+            return end == text.length() ? text : text.substring(0, end).trim();
+        }
+        int cut = maxLen - 1;
+        while (cut > 0 && Character.isHighSurrogate(text.charAt(cut - 1))) {
+            cut--;
+        }
+        return text.substring(0, cut) + "…";
     }
 }

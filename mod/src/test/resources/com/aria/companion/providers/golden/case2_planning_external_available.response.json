@@ -9,6 +9,9 @@
   "speaker": "Ember",
   "dialogue": "先补齐便携护甲与食物，能立刻提升下矿容错；机械冲压机虽在背包里但未摆放且未验证动力，先排在第二顺位。",
   "overhead_bubble": "先做护甲与补给",
+  "narration": null,
+  "mood": "calm",
+  "gesture": "none",
   "action": {
     "action_id": "",
     "type": "NONE",

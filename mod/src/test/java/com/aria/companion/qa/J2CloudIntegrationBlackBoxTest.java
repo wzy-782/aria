@@ -26,6 +26,7 @@ import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.providers.CloudConfigManager;
 import com.aria.companion.providers.OpenAiCompatibleCloudProvider;
 import com.aria.companion.providers.SecretRedactor;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -530,7 +531,8 @@ class J2CloudIntegrationBlackBoxTest {
 
             JsonObject body = req.bodyJson();
             assertEquals(modelId, body.get("model").getAsString());
-            String messagesJson = body.get("messages").toString();
+            JsonArray messages = body.getAsJsonArray("messages");
+            String messagesJson = messages.get(messages.size() - 1).toString();
 
             if (messagesJson.contains("\"ping\"")) {
                 LocalMockOpenAiServer.sendJson(

@@ -3,6 +3,8 @@ package com.aria.companion.providers;
 import static com.aria.companion.providers.CloudTextSanitizer.containsControlChars;
 import static com.aria.companion.providers.CloudTextSanitizer.sanitizeSingleLine;
 
+import com.aria.companion.protocol.AmbientReactionRequest;
+import com.aria.companion.protocol.AmbientReactionResult;
 import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CancellationToken;
 import com.aria.companion.protocol.CloudConnectionTestResult;
@@ -77,6 +79,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
     public static final int CONNECTION_TEST_MAX_TOKENS = 16;
 
     private static final int CONNECT_TIMEOUT_MS = 10_000;
+    private static final int AMBIENT_MAX_TIMEOUT_MS = 10_000;
     private static final int STREAM_READ_BUFFER_BYTES = 8_192;
     private static final int MAX_ERROR_DETAIL_CHARS = 240;
 
@@ -249,6 +252,83 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         return replyFuture;
     }
 
+    @Override
+    public CompletableFuture<AmbientReactionResult> generateAmbientReaction(
+            AmbientReactionRequest request, CancellationToken cancellationToken) {
+        if (request == null || shutdown.get()) {
+            return CompletableFuture.completedFuture(AmbientReactionResult.error());
+        }
+        CancellationToken token = cancellationToken == null ? CancellationToken.NONE : cancellationToken;
+        if (token.isCancelled()) {
+            return CompletableFuture.completedFuture(AmbientReactionResult.error());
+        }
+
+        CloudProviderConfig config = configSupplier.get();
+        if (config == null || config.validateForLiveCall().isPresent()) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED));
+        }
+
+        Optional<String> resolvedKey = credentialStore.resolveApiKeyFor(config.baseUrl());
+        if (resolvedKey.isEmpty() || resolvedKey.get().isBlank()) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED));
+        }
+        String apiKey = resolvedKey.get().trim();
+        if (containsControlChars(apiKey)) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED));
+        }
+
+        URI endpointUri;
+        try {
+            endpointUri = buildChatCompletionsUri(config);
+        } catch (IllegalArgumentException ex) {
+            return CompletableFuture.completedFuture(
+                    AmbientReactionResult.skipped(AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED));
+        }
+
+        JsonObject payload = CloudPromptAssembler.buildAmbientReactionPayload(config, request);
+        byte[] requestBytes = ProtocolConstants.GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
+        if (requestBytes.length > CloudPromptAssembler.AMBIENT_MAX_REQUEST_BYTES) {
+            return CompletableFuture.completedFuture(AmbientReactionResult.error());
+        }
+
+        int ambientTimeoutMs = Math.min(AMBIENT_MAX_TIMEOUT_MS, config.timeoutMs());
+        String safeEndpoint = SecretRedactor.sanitizeUrlForLog(endpointUri.toString(), apiKey);
+        CompletableFuture<AmbientReactionResult> rawFuture = executePostAsync(
+                endpointUri,
+                ambientTimeoutMs,
+                apiKey,
+                requestBytes,
+                token,
+                bodyText -> CloudReplyParser.parseAmbientReactionResponse(bodyText, request.companionId(), apiKey, java.util.List.of(request.targetDisplayName())));
+
+        CompletableFuture<AmbientReactionResult> ambientFuture = new CompletableFuture<>();
+        ambientFuture.whenComplete((ignored, err) -> {
+            if (ambientFuture.isCancelled()) {
+                rawFuture.cancel(true);
+            }
+        });
+        rawFuture.whenComplete((result, err) -> {
+            if (err != null) {
+                Throwable cause = unwrap(err);
+                if (!(cause instanceof CancellationException)) {
+                    LOGGER.debug("Cloud ambient reaction failed for {}: {}",
+                            safeEndpoint, SecretRedactor.redactThrowable(cause, apiKey));
+                }
+                ambientFuture.complete(AmbientReactionResult.error());
+                return;
+            }
+            if (token.isCancelled() || result == null) {
+                ambientFuture.complete(AmbientReactionResult.error());
+                return;
+            }
+            ambientFuture.complete(result);
+        });
+        return ambientFuture;
+    }
+
     /**
      * Explicit user-triggered connectivity probe (never invoked automatically on startup or screen open).
      * Reuses stored session credentials ONLY if already bound to {@code candidateConfig.baseUrl()}.
@@ -333,12 +413,33 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 });
     }
 
+    @FunctionalInterface
+    private interface ResponseBodyParser<T> {
+        T parse(String bodyText);
+    }
+
     private CompletableFuture<CloudReplyParser.ParsedCompletion> executeChatCompletionAsync(
             URI endpointUri,
             CloudProviderConfig config,
             String apiKey,
             byte[] requestBytes,
             CancellationToken token) {
+        return executePostAsync(
+                endpointUri,
+                config.timeoutMs(),
+                apiKey,
+                requestBytes,
+                token,
+                bodyText -> CloudReplyParser.parseCompletionResponse(bodyText, config.modelId(), apiKey));
+    }
+
+    private <T> CompletableFuture<T> executePostAsync(
+            URI endpointUri,
+            int timeoutMs,
+            String apiKey,
+            byte[] requestBytes,
+            CancellationToken token,
+            ResponseBodyParser<T> responseParser) {
         if (shutdown.get()) {
             return CompletableFuture.failedFuture(CloudErrorCategory.CANCELLED.toException(
                     "云端推理客户端已关闭。", null));
@@ -349,14 +450,14 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
 
         HttpRequest httpRequest = HttpRequest.newBuilder(endpointUri)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(requestBytes))
-                .timeout(Duration.ofMillis(config.timeoutMs()))
+                .timeout(Duration.ofMillis(timeoutMs))
                 .header("Authorization", "Bearer " + apiKey)
                 .header("Content-Type", "application/json; charset=utf-8")
                 .header("Accept", "application/json")
                 .build();
 
         String safeEndpoint = SecretRedactor.sanitizeUrlForLog(endpointUri.toString(), apiKey);
-        CompletableFuture<CloudReplyParser.ParsedCompletion> resultFuture = new CompletableFuture<>();
+        CompletableFuture<T> resultFuture = new CompletableFuture<>();
         AtomicBoolean cancelledByToken = new AtomicBoolean(false);
         AtomicBoolean timedOutByDeadline = new AtomicBoolean(false);
         AtomicReference<InputStream> activeStream = new AtomicReference<>(null);
@@ -405,7 +506,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                     cancelUnderlying.run();
                     resultFuture.completeExceptionally(CloudErrorCategory.TIMEOUT.toException());
                 }
-            }, config.timeoutMs(), TimeUnit.MILLISECONDS);
+            }, timeoutMs, TimeUnit.MILLISECONDS);
             deadlineTaskRef.set(deadlineTask);
             if (resultFuture.isDone()) {
                 deadlineTask.cancel(false);
@@ -481,8 +582,7 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                     return;
                 }
 
-                CloudReplyParser.ParsedCompletion parsed =
-                        CloudReplyParser.parseCompletionResponse(bodyText, config.modelId(), apiKey);
+                T parsed = responseParser.parse(bodyText);
                 resultFuture.complete(parsed);
             } catch (ResponseTooLargeSignal ex) {
                 LOGGER.debug("Cloud response exceeded {} bytes from {}", MAX_RESPONSE_BYTES, safeEndpoint);

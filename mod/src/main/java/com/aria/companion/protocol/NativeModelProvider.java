@@ -15,4 +15,16 @@ public interface NativeModelProvider {
 
     CompletableFuture<AriaProtocolModels.CompanionReplyResponse> generateReply(
             NativeTurnRequest request, CancellationToken cancellationToken);
+
+    /**
+     * Generates a lightweight, rate-limited ambient companion reaction for a generic real-world event.
+     * Defaults to {@link AmbientReactionResult#STATUS_SKIPPED_OFFLINE} (or unconfigured) with zero network I/O.
+     */
+    default CompletableFuture<AmbientReactionResult> generateAmbientReaction(
+            AmbientReactionRequest request, CancellationToken cancellationToken) {
+        String skipStatus = isTestProvider()
+                ? AmbientReactionResult.STATUS_SKIPPED_OFFLINE
+                : AmbientReactionResult.STATUS_SKIPPED_UNCONFIGURED;
+        return CompletableFuture.completedFuture(AmbientReactionResult.skipped(skipStatus));
+    }
 }

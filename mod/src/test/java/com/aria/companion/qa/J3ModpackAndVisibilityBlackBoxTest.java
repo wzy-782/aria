@@ -246,7 +246,7 @@ class J3ModpackAndVisibilityBlackBoxTest {
             JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
             JsonArray messages = root.getAsJsonArray("messages");
             String sys = messages.get(0).getAsJsonObject().get("content").getAsString();
-            String userContent = messages.get(1).getAsJsonObject().get("content").getAsString();
+            String userContent = messages.get(messages.size() - 1).getAsJsonObject().get("content").getAsString();
             JsonObject userCtx = JsonParser.parseString(userContent).getAsJsonObject();
 
             CapturedHttpRequest captured = new CapturedHttpRequest(raw, root, sys, userCtx, rawBytes.length);
@@ -1393,7 +1393,7 @@ class J3ModpackAndVisibilityBlackBoxTest {
                 (s, m, c) -> List.of(), gameBridge, ui, session);
 
         AriaProtocolModels.CompanionReplyResponse reply = submitAndAwaitReply(bridge, ui, "我在拿什么？");
-        assertTrue(mock.lastRequest().userContextJson().has("untrusted_data_notice"));
+        assertTrue(mock.lastRequest().systemPrompt().contains("不可信数据"));
         assertFalse(mock.lastRequest().rawBody().contains("§c"));
         assertEquals(AllowedActionType.NONE.name(), reply.action.type);
         assertEquals(0, gameBridge.appliedActions.get(), "Untrusted item/model output must trigger 0 actions");

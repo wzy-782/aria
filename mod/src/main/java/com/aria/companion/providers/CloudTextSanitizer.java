@@ -75,7 +75,7 @@ final class CloudTextSanitizer {
             out.append(ch);
             prevNewline = false;
         }
-        return out.toString().trim();
+        return stripTrailingHighSurrogates(out.toString().trim());
     }
 
     static String sanitizeSingleLine(String raw, int maxLen) {
@@ -105,9 +105,21 @@ final class CloudTextSanitizer {
         }
         String result = out.toString().trim();
         if (raw.length() > maxLen && result.length() == maxLen && maxLen > 1) {
-            return result.substring(0, maxLen - 1) + "…";
+            int cut = maxLen - 1;
+            while (cut > 0 && Character.isHighSurrogate(result.charAt(cut - 1))) {
+                cut--;
+            }
+            return result.substring(0, cut) + "…";
         }
-        return result;
+        return stripTrailingHighSurrogates(result);
+    }
+
+    private static String stripTrailingHighSurrogates(String text) {
+        int end = text.length();
+        while (end > 0 && Character.isHighSurrogate(text.charAt(end - 1))) {
+            end--;
+        }
+        return end == text.length() ? text : text.substring(0, end).trim();
     }
 
     static String sanitizeUntrustedPreservingLength(String raw) {

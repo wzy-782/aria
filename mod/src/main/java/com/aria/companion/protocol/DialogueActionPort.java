@@ -8,6 +8,13 @@ import java.util.Optional;
 public interface DialogueActionPort {
     String sendMessage(String text, boolean detailRequested);
 
+    /**
+     * Sends a player message along with an optional crosshair target pinned at dialogue-open time.
+     */
+    default String sendMessage(String text, boolean detailRequested, PinnedCrosshairTarget pinnedTarget) {
+        return sendMessage(text, detailRequested);
+    }
+
     boolean cancelActiveRequest();
 
     boolean issueLocalControl(AllowedActionType action);
@@ -21,4 +28,16 @@ public interface DialogueActionPort {
     ConnectionState getConnectionState();
 
     Optional<SessionContext> getActiveSession();
+
+    default CompanionMood getCurrentMood() {
+        return CompanionMood.CALM;
+    }
+
+    default Optional<PendingCompanionObservation> getPendingObservation() {
+        return Optional.empty();
+    }
+
+    default boolean isCompanionBusyInCombat() {
+        return false;
+    }
 }
