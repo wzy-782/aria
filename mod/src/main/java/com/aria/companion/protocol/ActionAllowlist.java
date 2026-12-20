@@ -50,13 +50,20 @@ public final class ActionAllowlist {
             "假如|假设|倘若|万一|是否|能不能|会不会|可不可以|难道|(?<![主只重首])要是"
                     + "|\\b(?:if|whether|should|would|could|shall|suppose|imagine)\\b",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern TRAILING_POLITE_TAG_PATTERN =
+            Pattern.compile("(?:[,，]\\s*|(?<![不\\s])\\s*)(?:好吗|行吗|可以吗|好不好)[？?]?$");
+    private static final Pattern SENTENCE_SPLIT_PATTERN =
+            Pattern.compile("[。；;！!\\n\\r]+|\\.(?!\\d)");
     private static final Pattern CLAUSE_SPLIT_PATTERN =
-            Pattern.compile("[，,。；;！!、~～\\n\\r]+|\\.(?!\\d)");
+            Pattern.compile("[，,、~～]+");
     private static final Pattern WHITESPACE_RUN_PATTERN = Pattern.compile("\\s+");
-    private static final Pattern REPORTING_CLAUSE_END_PATTERN = Pattern.compile(
-            "(?:说|写着|写道|提到|提及|问|讲|喊|意思是|原话是|告诉[我你]"
-                    + "|\\b(?:said|says|wrote|asked|reads|means|mentioned|told\\s+(?:me|you)))$",
-            Pattern.CASE_INSENSITIVE);
+    private static final String REPORTING_VERB =
+            "(?:说(?:了|过|道)?|写着|写道|提到|提及|问(?:道)?|讲|喊(?:道)?|意思是|原话是|告诉[我你]"
+                    + "|\\b(?:said|says|say|wrote|asked|reads|means|mentioned|told\\s+(?:me|you))\\b)";
+    private static final Pattern REPORTING_CLAUSE_END_PATTERN =
+            Pattern.compile(REPORTING_VERB + "$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern REPORTING_COLON_PATTERN =
+            Pattern.compile(REPORTING_VERB + "\\s*[:：]", Pattern.CASE_INSENSITIVE);
 
     private static final String ZH_COMPANION_NAME = "(?:艾莉娅|艾姆柏|莉拉|aria|ember|lyra)";
     private static final String ZH_DISCOURSE_LEAD = "(?:好的|好|行|嗯|哦|那就|那|请|麻烦|拜托|嘿|喂|诶|哎)";
@@ -68,11 +75,12 @@ public final class ActionAllowlist {
                     + "(?>" + ZH_ADDRESSEE + "\\s*){0,2}"
                     + "(?:请|麻烦)?"
                     + "(?>" + ZH_CMD_ADV + "){0,3}";
-    private static final String ZH_STAY_PLACE = "(?:这里|这儿|这|家里|家|原地|就地)";
+    private static final String ZH_STAY_PLACE =
+            "(?:这里|这儿|这|那里|那儿|家里|家|原地|就地|门口|外面|里面|洞口|楼下|楼上|屋里|营地|基地|树下|上面|下面|船上|岸边|路边|旁边|附近)";
     private static final String ZH_STAY_DURATION =
             "(?:一下|一会儿|一会|会儿|一阵子|一阵|片刻|几分钟|回来)?";
     private static final String ZH_FREEZE_CORE = "(?:别|不要)(?:乱)?(?:动|走开|走)";
-    private static final String ZH_TAIL = "(?:了|啦|啊|呀|吧|哦|哈|嘛|呢|呗|咯|谢谢){0,2}";
+    private static final String ZH_TAIL = "(?:了|啦|啊|呀|吧|哦|哈|嘛|呗|咯|谢谢){0,2}";
 
     private static final String ZH_STAY_CORE =
             "(?:在" + ZH_STAY_PLACE
@@ -101,13 +109,13 @@ public final class ActionAllowlist {
             Pattern.CASE_INSENSITIVE);
 
     private static final String ZH_NEG_FOLLOW_VERB =
-            "(?:跟(?:着|紧|上|随)(?:我|来)?|跟我(?:一起)?(?:来|走)|跟(?:过来|过去|上来|来|走|了)"
-                    + "|过来(?:跟我走|跟着我|一起走))";
+            "(?:跟(?:着|紧|上|随)(?:我|来)?|跟我(?:一起)?(?:来|走(?![散丢]))|跟(?:过来|过去|上来|来|走(?![散丢])|了)"
+                    + "|过来(?:跟我走(?![散丢])|跟着我|一起走(?![散丢])))";
     private static final Pattern ZH_NEGATED_FOLLOW_CMD_PATTERN = Pattern.compile(
             ZH_CMD_PREFIX
                     + "(?:不要|不用|不需要|不必|不许|不准|不再|别|停止|暂停|取消|勿)"
                     + "(?>先|再|就|继续|一直|现在|立刻|马上|赶紧|赶快|直接){0,2}"
-                    + ZH_NEG_FOLLOW_VERB + ZH_TAIL + "$",
+                    + "(?:" + ZH_NEG_FOLLOW_VERB + "|跟)" + ZH_TAIL + "$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern ZH_NEGATED_FOLLOW_VETO_PATTERN = Pattern.compile(
             "(?:不要|不用|不需要|不必|不许|不准|不能|不想|不再|别|停止|暂停|取消|勿)"
@@ -138,7 +146,7 @@ public final class ActionAllowlist {
                     + ")(?:一下)?" + ZH_TAIL + "$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern ZH_GO_AFTER_NEG_STAY_PATTERN = Pattern.compile(
-            "^(?:那就|那|好的|好|行|来)?(?:我们|咱们|咱|你|快)?(?:一起)?走(?:吧|啦|咯|了)$");
+            "^(?:那就|那|好的|好|行|来)?(?:我们|咱们|咱|快)?(?:一起)?走(?:吧|啦|咯|了)$");
 
     private static final String EN_NEG_PREFIX =
             "^(?>(?:hey|hi|ok|okay|alright|well|so|now|then|please|just|aria|ember|lyra) ){0,3}";
@@ -157,9 +165,9 @@ public final class ActionAllowlist {
                     + ")" + EN_DURATION + EN_TAIL);
     private static final Pattern EN_NEGATED_FOLLOW_CMD_PATTERN = Pattern.compile(
             EN_NEG_PREFIX + "(?:"
-                    + "(?:don'?t|do not|never|no longer) (?:(?:follow|come with)(?: me)?|come along)"
+                    + "(?:don'?t|do not|never|no longer) (?:(?:keep following|follow|come with)(?: me)?|come along)"
                     + "|(?:stop|quit|pause|cancel) (?:following(?: me)?|follow)"
-                    + "|no need to follow(?: me)?"
+                    + "|no need to (?:keep following|follow)(?: me)?"
                     + ")" + EN_DURATION + EN_TAIL);
     private static final Pattern EN_NEGATED_FOLLOW_VETO_PATTERN = Pattern.compile(
             "\\b(?:don'?t|do not|never|stop|quit|pause|cancel|no longer|not|no need to) "
@@ -248,6 +256,10 @@ public final class ActionAllowlist {
         if (direct.isPresent()) {
             return direct.get() == actionType;
         }
+        text = TRAILING_POLITE_TAG_PATTERN.matcher(text).replaceFirst("").trim();
+        if (text.isEmpty()) {
+            return false;
+        }
         String lowered = text.toLowerCase(Locale.ROOT);
         for (String marker : DISCUSSION_MARKERS) {
             if (text.contains(marker) || lowered.contains(marker)) {
@@ -269,48 +281,55 @@ public final class ActionAllowlist {
         boolean hasNegatedStayCmd = false;
         boolean hasNegatedStayVeto = false;
         boolean hasGoCue = false;
-        boolean previousWasReporting = false;
 
-        for (String rawClause : CLAUSE_SPLIT_PATTERN.split(masked)) {
-            String clause = WHITESPACE_RUN_PATTERN.matcher(rawClause.trim()).replaceAll(" ");
-            if (clause.isEmpty()) {
-                continue;
-            }
-            String lowerClause = clause.toLowerCase(Locale.ROOT);
-            boolean reported = previousWasReporting;
-            previousWasReporting = REPORTING_CLAUSE_END_PATTERN.matcher(clause).find();
+        for (String rawSentence : SENTENCE_SPLIT_PATTERN.split(masked)) {
+            boolean inReported = false;
+            for (String rawClause : CLAUSE_SPLIT_PATTERN.split(rawSentence)) {
+                String clause = WHITESPACE_RUN_PATTERN.matcher(rawClause.trim()).replaceAll(" ");
+                if (clause.isEmpty()) {
+                    continue;
+                }
+                String lowerClause = clause.toLowerCase(Locale.ROOT);
+                if (REPORTING_COLON_PATTERN.matcher(clause).find()) {
+                    inReported = true;
+                }
+                boolean reported = inReported;
+                if (REPORTING_CLAUSE_END_PATTERN.matcher(clause).find()) {
+                    inReported = true;
+                }
 
-            if (ZH_NEGATED_FOLLOW_VETO_PATTERN.matcher(clause).find()
-                    || EN_NEGATED_FOLLOW_VETO_PATTERN.matcher(lowerClause).find()) {
-                hasNegatedFollowVeto = true;
-            }
-            if (ZH_NEGATED_STAY_VETO_PATTERN.matcher(clause).find()
-                    || EN_NEGATED_STAY_VETO_PATTERN.matcher(lowerClause).find()) {
-                hasNegatedStayVeto = true;
-            }
-            if (reported) {
-                continue;
-            }
-            if (ZH_NEGATED_FOLLOW_CMD_PATTERN.matcher(clause).matches()
-                    || EN_NEGATED_FOLLOW_CMD_PATTERN.matcher(lowerClause).matches()) {
-                hasNegatedFollowCmd = true;
-            }
-            if (ZH_NEGATED_STAY_CMD_PATTERN.matcher(clause).matches()
-                    || EN_NEGATED_STAY_CMD_PATTERN.matcher(lowerClause).matches()) {
-                hasNegatedStayCmd = true;
-            }
-            if (ZH_POSITIVE_STAY_PATTERN.matcher(clause).matches()
-                    || ZH_YOU_WAIT_STAY_PATTERN.matcher(clause).matches()
-                    || EN_POSITIVE_STAY_PATTERN.matcher(lowerClause).matches()) {
-                hasPositiveStay = true;
-            }
-            if (ZH_POSITIVE_FOLLOW_PATTERN.matcher(clause).matches()
-                    || EN_POSITIVE_FOLLOW_PATTERN.matcher(lowerClause).matches()) {
-                hasPositiveFollow = true;
-            }
-            if (ZH_GO_AFTER_NEG_STAY_PATTERN.matcher(clause).matches()
-                    || EN_GO_AFTER_NEG_STAY_PATTERN.matcher(lowerClause).matches()) {
-                hasGoCue = true;
+                if (ZH_NEGATED_FOLLOW_VETO_PATTERN.matcher(clause).find()
+                        || EN_NEGATED_FOLLOW_VETO_PATTERN.matcher(lowerClause).find()) {
+                    hasNegatedFollowVeto = true;
+                }
+                if (ZH_NEGATED_STAY_VETO_PATTERN.matcher(clause).find()
+                        || EN_NEGATED_STAY_VETO_PATTERN.matcher(lowerClause).find()) {
+                    hasNegatedStayVeto = true;
+                }
+                if (reported) {
+                    continue;
+                }
+                if (ZH_NEGATED_FOLLOW_CMD_PATTERN.matcher(clause).matches()
+                        || EN_NEGATED_FOLLOW_CMD_PATTERN.matcher(lowerClause).matches()) {
+                    hasNegatedFollowCmd = true;
+                }
+                if (ZH_NEGATED_STAY_CMD_PATTERN.matcher(clause).matches()
+                        || EN_NEGATED_STAY_CMD_PATTERN.matcher(lowerClause).matches()) {
+                    hasNegatedStayCmd = true;
+                }
+                if (ZH_POSITIVE_STAY_PATTERN.matcher(clause).matches()
+                        || ZH_YOU_WAIT_STAY_PATTERN.matcher(clause).matches()
+                        || EN_POSITIVE_STAY_PATTERN.matcher(lowerClause).matches()) {
+                    hasPositiveStay = true;
+                }
+                if (ZH_POSITIVE_FOLLOW_PATTERN.matcher(clause).matches()
+                        || EN_POSITIVE_FOLLOW_PATTERN.matcher(lowerClause).matches()) {
+                    hasPositiveFollow = true;
+                }
+                if (ZH_GO_AFTER_NEG_STAY_PATTERN.matcher(clause).matches()
+                        || EN_GO_AFTER_NEG_STAY_PATTERN.matcher(lowerClause).matches()) {
+                    hasGoCue = true;
+                }
             }
         }
 

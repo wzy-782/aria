@@ -2,9 +2,11 @@ package com.aria.companion.protocol;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * Unit tests for {@link ActionAllowlist}: positive Chinese/English FOLLOW and STAY commands
@@ -184,7 +186,6 @@ class ActionAllowlistTest {
                 "我觉得你先在这里等我",
                 "你应该先在这里等我",
                 "现在跟我来行不行",
-                "先在这里等我好不好",
                 "现在跟我来吗",
                 "跟我来？",
                 "follow me?",
@@ -207,6 +208,16 @@ class ActionAllowlistTest {
                     ActionAllowlist.validate("STAY", sentence, false),
                     "Discussion must NOT authorize STAY: " + sentence);
         }
+
+        // Single trailing polite tag "好不好" authorizes STAY intent without triggering a direct local command.
+        String politeStay = "先在这里等我好不好";
+        assertEquals(Optional.empty(), ActionAllowlist.detectDirectLocalCommand(politeStay));
+        assertEquals(
+                ActionAllowlist.ValidationResult.REJECTED_UNAUTHORIZED,
+                ActionAllowlist.validate("FOLLOW", politeStay, false));
+        assertEquals(
+                ActionAllowlist.ValidationResult.ALLOWED,
+                ActionAllowlist.validate("STAY", politeStay, false));
     }
 
     @Test
@@ -381,5 +392,82 @@ class ActionAllowlistTest {
         }
         assertFalse(ActionAllowlist.hasExplicitMovementIntent(null, AllowedActionType.FOLLOW));
         assertFalse(ActionAllowlist.hasExplicitMovementIntent("   ", AllowedActionType.STAY));
+    }
+
+    @Test
+    void rejectsUnquotedReportedSpeechAcrossCommasAndResetsAtSentenceBoundary() {
+        List<String> reported = List.of(
+                "牌子写着：危险，别动",
+                "书上写着：先别急，跟我走",
+                "他说了，跟我走",
+                "the sign says: danger, stay here",
+                "他说，等一下，跟我走",
+                "他说道，跟我走",
+                "i didn't say, follow me");
+        List<Executable> checks = new ArrayList<>();
+        for (String msg : reported) {
+            checks.add(() -> assertIntent(msg, false, false));
+        }
+        checks.add(() -> assertIntent("牌子写着：危险。你先在这儿等我", false, true));
+        assertAll(checks);
+    }
+
+    @Test
+    void rejectsDismissiveGoAndProgressiveFollowFalsePositives() {
+        assertAll(
+                () -> assertIntent("不用等我，你走吧", false, false),
+                () -> assertIntent("你跟着我呢", false, false));
+    }
+
+    @Test
+    void handlesBareNegatedFollowPoliteTagsAndExpandedStayPlaces() {
+        List<String> stayOnly = List.of(
+                "先别跟",
+                "别跟",
+                "不用跟",
+                "don't keep following me",
+                "你在这儿等我一会儿，好吗？",
+                "你在这儿等我一会儿，行吗？",
+                "你在这儿等我一会儿，可以吗？",
+                "你在这儿等我一会儿，好不好？",
+                "你先在门口等我",
+                "你在外面等我一下",
+                "你在洞口待着",
+                "你先别动，帮我看一眼铜锭放哪儿最合适。");
+        List<String> followOnly = List.of(
+                "你跟着我，别跟我走散了",
+                "你跟着我，别跟我走丢了");
+        List<String> neither = List.of(
+                "别跟我说话",
+                "如果我让你留这，好吗？",
+                "你觉得要跟我走吗？",
+                "要不要在这等？",
+                "在这儿等我，好吗，好吗？",
+                "你在这儿等我，不可以吗？",
+                "你在这儿等我，不行吗？",
+                "你在这儿等我，不好吗？",
+                "你在这儿等我，可不可以吗？",
+                "别在门口等我");
+
+        List<Executable> checks = new ArrayList<>();
+        for (String msg : stayOnly) {
+            checks.add(() -> assertIntent(msg, false, true));
+        }
+        for (String msg : followOnly) {
+            checks.add(() -> assertIntent(msg, true, false));
+        }
+        for (String msg : neither) {
+            checks.add(() -> assertIntent(msg, false, false));
+        }
+        assertAll(checks);
+    }
+
+    private static void assertIntent(String msg, boolean expectFollow, boolean expectStay) {
+        assertEquals(Optional.empty(), ActionAllowlist.detectDirectLocalCommand(msg),
+                "Must not trigger direct local command: " + msg);
+        assertEquals(expectFollow, ActionAllowlist.hasExplicitMovementIntent(msg, AllowedActionType.FOLLOW),
+                "Unexpected FOLLOW intent for: " + msg);
+        assertEquals(expectStay, ActionAllowlist.hasExplicitMovementIntent(msg, AllowedActionType.STAY),
+                "Unexpected STAY intent for: " + msg);
     }
 }

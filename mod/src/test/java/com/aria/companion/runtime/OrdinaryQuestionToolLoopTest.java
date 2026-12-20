@@ -1646,18 +1646,27 @@ class OrdinaryQuestionToolLoopTest {
         assertFalse(dlReply.actionAppliedVerified);
         assertTrue(dlReply.missingFacts.contains(JavaTurnRuntime.DEADLINE_FALLBACK_GUARD_NOTE));
 
-        JavaTurnRuntime markerRuntime = createLiveRuntime(liveProvider((req, tok) -> {
-            AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "好，我留在这儿等你。", "java_live", 1);
-            r.action.type = "STAY";
-            r.actionAppliedVerified = true;
-            r.missingFacts = new ArrayList<>(List.of(JavaTurnRuntime.DEADLINE_FALLBACK_GUARD_NOTE));
-            return CompletableFuture.completedFuture(r);
-        }), 5_000L);
-        AriaProtocolModels.CompanionReplyResponse markerReply = markerRuntime.submitTurn(
-                        ordinaryRequest("req-w3c-dl-marker", "你在这儿等我一会儿", shard, null))
-                .future().get(5, TimeUnit.SECONDS);
-        assertEquals("NONE", markerReply.action.type);
-        assertFalse(markerReply.actionAppliedVerified);
+        for (String[] caseSpec : new String[][] {
+                {"dl", "ok", JavaTurnRuntime.DEADLINE_FALLBACK_GUARD_NOTE},
+                {"budget", "ok", "ordinary_tool_loop_budget_reached_fallback"},
+                {"err-status", "error", null},
+                {"null-status", null, null}}) {
+            JavaTurnRuntime markerRuntime = createLiveRuntime(liveProvider((req, tok) -> {
+                AriaProtocolModels.CompanionReplyResponse r = matchingReply(req, "好，我留在这儿等你。", "java_live", 1);
+                r.status = caseSpec[1];
+                r.action.type = "STAY";
+                r.actionAppliedVerified = true;
+                if (caseSpec[2] != null) {
+                    r.missingFacts = new ArrayList<>(List.of(caseSpec[2]));
+                }
+                return CompletableFuture.completedFuture(r);
+            }), 5_000L);
+            AriaProtocolModels.CompanionReplyResponse markerReply = markerRuntime.submitTurn(
+                            ordinaryRequest("req-w3c-marker-" + caseSpec[0], "你在这儿等我一会儿", shard, null))
+                    .future().get(5, TimeUnit.SECONDS);
+            assertEquals("NONE", markerReply.action.type, caseSpec[0]);
+            assertFalse(markerReply.actionAppliedVerified, caseSpec[0]);
+        }
     }
 
     // -------------------------------------------------------------------------

@@ -1657,8 +1657,10 @@ public final class JavaTurnRuntime implements NativeTurnRuntimePort {
                     resolveRetrievedExternalDocuments(requestForVerification, verifiedReply);
             if (!isPlanningActive(requestForVerification)) {
                 boolean checkDialogueTruth = !(this.provider instanceof OfflineTestModelProvider);
-                boolean allowMovementAction =
-                        !timeoutFallback && !fallbackReply && !hasTimeoutFallbackMarker(verifiedReply);
+                boolean allowMovementAction = !timeoutFallback
+                        && !fallbackReply
+                        && !hasFallbackMarker(verifiedReply)
+                        && "ok".equalsIgnoreCase(verifiedReply.status);
                 ordinaryGuardFallback = enforceOrdinaryTurnPostGuards(
                         requestForVerification,
                         verifiedReply,

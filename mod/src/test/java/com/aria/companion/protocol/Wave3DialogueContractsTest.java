@@ -1366,6 +1366,114 @@ class Wave3DialogueContractsTest {
                 .contains(unsupported));
     }
 
+    @Test
+    void findDialogueTruthViolationBlocksMixedSubjectlessClaimsAfterAuthorizedMovement() {
+        PlanningCompanionId aria = PlanningCompanionId.ARIA;
+        String unsupported = PresentationTextGuard.VIOLATION_UNSUPPORTED_ACTION;
+
+        List<String> mixedStay = List.of(
+                "我留在这儿等你，也已经跟过来了",
+                "我留在这儿等你，顺便已经把铜锭搬进背包了",
+                "我留在这儿等你，已开启静音。",
+                "我留在这儿等你，已执行命令。",
+                "我留在这儿等你，已经停下了。",
+                "我留在这儿等你并打开了箱子。",
+                "我留在这儿等你，也继续跟随。",
+                "I'm staying here and opened the chest.",
+                "我留在这儿等你，顺便把铜锭搬进背包了",
+                "我留在这儿等你，并打开了箱子。",
+                "我留在原地等你，已开启静音。",
+                "我留在原地等你，顺便已经把铜锭搬进背包了。",
+                "我留在原地等你并打开了箱子。",
+                "我原地待命等你，已开启静音。",
+                "I'm staying here, and opened the chest.");
+        List<String> mixedFollow = List.of(
+                "我开始跟着你，已开启静音。",
+                "我开始跟着你们并打开了箱子。",
+                "I'm following you now and opened the chest.");
+        List<String> allowedStay = List.of(
+                "好，我留在这儿等你，早点回来。",
+                "好，我就在这儿等你，早点回来。",
+                "行，那我在这儿等你，忙完喊我。",
+                "好啊，我在这儿等你，你慢慢来。",
+                "我留在这儿等你，你先去开箱子吧。",
+                "我留在这儿等你，你刚才已经打开了箱子。",
+                "我留在这儿等你，那座营火已经熄灭了。",
+                "我留在这儿等你，不会打开箱子的。",
+                "我留在这儿等你，你刚才说“我已经打开了箱子”。",
+                "我留在这儿等你，原地待命。",
+                "我留在原地等你，早点回来。",
+                "我留在原地等你，你先去开箱子吧。",
+                "I'm staying here and you can open the chest.",
+                "I'm staying here and you opened the chest.",
+                "I'm staying here and haven't opened the chest.",
+                "I'm staying here, standing by.");
+
+        List<Executable> checks = new ArrayList<>();
+        for (String text : mixedStay) {
+            checks.add(() -> assertEquals(unsupported,
+                    PresentationTextGuard.findDialogueTruthViolation(text, aria, null),
+                    "3-arg must block mixed STAY: " + text));
+            checks.add(() -> assertEquals(unsupported,
+                    PresentationTextGuard.findDialogueTruthViolation(text, aria, null, AllowedActionType.STAY),
+                    "4-arg STAY must block mixed claim: " + text));
+        }
+        for (String text : mixedFollow) {
+            checks.add(() -> assertEquals(unsupported,
+                    PresentationTextGuard.findDialogueTruthViolation(text, aria, null),
+                    "3-arg must block mixed FOLLOW: " + text));
+            checks.add(() -> assertEquals(unsupported,
+                    PresentationTextGuard.findDialogueTruthViolation(text, aria, null, AllowedActionType.FOLLOW),
+                    "4-arg FOLLOW must block mixed claim: " + text));
+        }
+        for (String text : allowedStay) {
+            checks.add(() -> assertNull(
+                    PresentationTextGuard.findDialogueTruthViolation(text, aria, null, AllowedActionType.STAY),
+                    "4-arg STAY must allow positive control: " + text));
+        }
+        assertAll(checks);
+    }
+
+    @Test
+    void findDialogueTruthViolationBlocksCompletedSuffixesAfterAuthorizedMovementObject() {
+        PlanningCompanionId aria = PlanningCompanionId.ARIA;
+        String unsupported = PresentationTextGuard.VIOLATION_UNSUPPORTED_ACTION;
+
+        List<String> completedStay = List.of(
+                "好，我留在这儿等你了。",
+                "好，我切换成待命模式成功。",
+                "好，我停止跟随你了。",
+                "好，我留在这儿守着了。",
+                "我留在原地等你了。",
+                "我留在原地待命了。",
+                "好，我不再跟着你们了。",
+                "I'm staying here successfully.");
+        List<String> completedFollow = List.of(
+                "好，我开始跟随你了。",
+                "好，我切换成跟随模式成功。",
+                "我开始跟着你们了。",
+                "I'm following you now successfully.");
+
+        List<Executable> checks = new ArrayList<>();
+        for (String text : completedStay) {
+            checks.add(() -> assertEquals(unsupported,
+                    PresentationTextGuard.findDialogueTruthViolation(text, aria, null),
+                    "3-arg must block completed STAY: " + text));
+            checks.add(() -> assertEquals(unsupported,
+                    PresentationTextGuard.findDialogueTruthViolation(text, aria, null, AllowedActionType.STAY),
+                    "4-arg STAY must block completed suffix: " + text));
+        }
+        for (String text : completedFollow) {
+            checks.add(() -> assertEquals(unsupported,
+                    PresentationTextGuard.findDialogueTruthViolation(text, aria, null),
+                    "3-arg must block completed FOLLOW: " + text));
+            checks.add(() -> assertEquals(unsupported,
+                    PresentationTextGuard.findDialogueTruthViolation(text, aria, null, AllowedActionType.FOLLOW),
+                    "4-arg FOLLOW must block completed suffix: " + text));
+        }
+        assertAll(checks);
+    }
+
     private static PerceivedObjectSnapshot validEntity(String registryId, String displayName) {
         return new PerceivedObjectSnapshot(
                 PerceivedObjectKind.ENTITY,

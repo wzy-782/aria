@@ -902,8 +902,8 @@ public final class CloudReplyParser {
         List<String> notes = new ArrayList<>();
         AllowedActionType authorizedAction = AllowedActionType.NONE;
         boolean outerDisallowsMovement = hasMessageToolCalls
-                || hasNonNullField(obj, "command")
-                || hasNonNullField(obj, "tool_calls");
+                || obj.has("command")
+                || obj.has("tool_calls");
         JsonElement actionEl = obj.get("action");
         boolean nestedCommand = false;
         if (actionEl != null && !actionEl.isJsonNull()) {
@@ -964,11 +964,6 @@ public final class CloudReplyParser {
             return AllowedActionType.STAY;
         }
         return null;
-    }
-
-    private static boolean hasNonNullField(JsonObject obj, String field) {
-        JsonElement el = obj.get(field);
-        return el != null && !el.isJsonNull();
     }
 
     private static boolean hasOnlyAllowedMovementActionKeys(JsonObject actionObj) {
@@ -1199,7 +1194,10 @@ public final class CloudReplyParser {
             }
         }
 
-        if (hasRejectedActionNote) {
+        boolean rejectedAuthorizedAction = parsed.authorizedAction != null
+                && parsed.authorizedAction != AllowedActionType.NONE
+                && !authorizedMovement;
+        if (hasRejectedActionNote || rejectedAuthorizedAction) {
             response.rejectedStructuredAction = true;
         }
         return response;

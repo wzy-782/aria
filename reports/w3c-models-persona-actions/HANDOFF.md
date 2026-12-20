@@ -45,6 +45,14 @@
 - Updated 10 test classes under `mod/src/test/java/com/aria/companion/{protocol,providers,runtime}/` (+15 new test methods, 0 removed): `ActionAllowlistTest` (+1), `ProtocolContractTest` (+1), `Wave3DialogueContractsTest` (+1), `CloudConfigManagerTest` (+1), `CompanionPersonaPromptTest` (+1), `CloudReplyParserTest` (+2), `LivingDialoguePromptAndParserTest` (+1), `OpenAiCompatibleCloudProviderTest` (+4), `OrdinaryQuestionToolLoopTest` (+1), `MultiTurnAndAmbientRuntimeTest` (+2).
 - Applied only the 3 approved narrow updates: `SettingsViewStateTest.java` (L196, L216), `OrdinaryQuestionBridgeTest.java` (L224), and `OrdinaryQuestionToolsGameTests.java` (L372, L401).
 
+### 1.7 Review follow-up (after `49a8cc978f3cab476ca4b4b806f10538fcc103d3`)
+Follow-up commit touches 12 files (6 `mod/src/main/`, 5 test files, and this `HANDOFF.md`); `CompanionPersonaPrompt` and all `golden/*.json` files are untouched. Note `origin/main` advanced to `aff28bf12a8ac07f3b36716a7f5df508a984530f` (PR #42, Team E UX) with 0 overlapping files; it was not merged here so this stays a single clean follow-up commit on base `d8cbd1d1`.
+- **HTTP 400 adaptation & caching (`OpenAiCompatibleCloudProvider`, P1 #1 + P2 #3)**: Removed bare cross-token-parameter `msg.contains(...)` matches and rejected value/range errors (`unsupported_value`, `above_max`, `below_min`, `invalid_value`, `out_of_range`, `unsupported value`, `invalid value`) in token-parameter branches. Explicit `param` checks run first with no fallthrough, and `param == "reasoning_effort"` omits `reasoning_effort` directly (covering schema/enum errors such as `'none' is not one of ...`). Empty-`param` checks strip trailing `allowed:` lists (skipping `not allowed:`) and evaluate `reasoning_effort` before token parameters. Capability overrides are now cached only after attempt 2 succeeds or returns HTTP 400 on a different parameter (preserving 2-call convergence on two-mismatch endpoints). If attempt 2 rejects the swapped/original token parameter, the swap is not cached and the original attempt-1 HTTP 400 is surfaced.
+- **4-arg truth guard (`PresentationTextGuard`, P1 #2 + P2 #7)**: Kept 3-arg `findDialogueTruthViolation`, 2-arg `hasUnverifiedFirstPersonActionClaim`, and unrelated regexes unchanged. When a first-person/companion/beneficiary movement match is exempted under `STAY`/`FOLLOW`, the same-clause remainder and following clauses in the same sentence are re-checked with first-person carry-over until a sentence delimiter or another subject (treating exempted phrases and trailing `模式|状态`, `们`, `待命`/`等`/`守` + `着?(?:你们|你|您)`, and `for you` / `you` after `following` as non-subject, and respecting attributed quotes and questions). Completed-tense suffix checks now reject `了|完毕|完成|成功` after those trailing tokens (including `留在原地等你了`, `留在原地待命了`, `切换成跟随模式成功`, `开始跟着你们了`) and `successfully` in English.
+- **Movement allowlist (`ActionAllowlist`, P2 #4–#6)**: Kept `detectDirectLocalCommand` unchanged. Extended reporting verbs (`说(?:了|过|道)?`, `问(?:道)?`, `喊(?:道)?`, `say`), added `[:：]` colon triggers, and kept reported mode active across commas until a sentence-ending delimiter. Removed `呢` from `ZH_TAIL` and `你` from `ZH_GO_AFTER_NEG_STAY_PATTERN`. Added bare trailing `跟` to `ZH_NEGATED_FOLLOW_CMD_PATTERN` only, `keep following` to `EN_NEGATED_FOLLOW_CMD_PATTERN`, `走(?![散丢])` guards in `ZH_NEG_FOLLOW_VERB`, expanded `ZH_STAY_PLACE` (keeping `就地`), and single trailing polite-tag stripping `(?:[,，]\s*|(?<![不\s])\s*)(?:好吗|行吗|可以吗|好不好)[？?]?$` before `DISCUSSION_MARKERS` (preventing `不可以吗？`/`不行吗？`/`不好吗？`/`可不可以吗？` from stripping).
+- **P3 cleanups (#9)**: `CloudReplyParser` now uses `obj.has(...)` for outer `command`/`tool_calls` (rejecting `null` values; `reason` remains allowed in `ALLOWED_MOVEMENT_ACTION_KEYS`) and sets `rejectedStructuredAction = true` whenever `parsed.authorizedAction != NONE && !authorizedMovement`. `JavaTurnRuntime` now gates `allowMovementAction` on `!hasFallbackMarker(verifiedReply) && "ok".equalsIgnoreCase(verifiedReply.status)`. `CloudPromptAssembler` line 667 changes `按规则1` to `按安全与准确规则1` (+15 UTF-8 bytes on tool-enabled ordinary prompts; 0 golden diffs).
+- **Follow-up tests (#8, +12 new test methods; +27 total vs `d8cbd1d1`)**: `OpenAiCompatibleCloudProviderTest` (+6, including #1, #3, `REQUEST_TOO_LARGE` on retry, `remainingTimeoutMs` budget, handler-done latches, and `deadlineScheduler` queue drain on `testConnectionAsync` cancel), `CloudReplyParserTest` (+1, including unclosed `<think>` with `finish_reason == "length"`, `command:null`/`tool_calls:null` moved to rejected, and `rejectedStructuredAction` on clamped `STAY`), `Wave3DialogueContractsTest` (+2, mixed carry-over + `留在原地`/`跟着你们` + positive controls + completed suffixes), `ActionAllowlistTest` (+3; moved `先在这里等我好不好` to assert `direct=empty, FOLLOW=REJECTED_UNAUTHORIZED, STAY=ALLOWED`, leaving the other 16 discussion entries unchanged), and `OrdinaryQuestionToolLoopTest` (extended marker check for budget fallback note and non-`ok`/`null` status).
+
 ## 2. Before / After Prompt UTF-8 Byte Sizes
 
 Measured on `d8cbd1d1` (before) and the final Wave 3C production classes (after). Shared safety-rule blocks are `3,478 B` (ordinary) and `3,145 B` (planning).
@@ -54,17 +62,17 @@ Measured on `d8cbd1d1` (before) and the final Wave 3C production classes (after)
 | Aria | Persona | 2,082 B (742 chars) | 5,909 B (2,011 chars) | 8,000 B |
 | Aria | Ambient identity / system | 149 B / 675 B | 155 B / 681 B | 240 B (id) |
 | Aria | Ordinary plain | 3,319 B | 9,388 B | 11,000 B |
-| Aria | Ordinary tools (local / ext) | 6,764 B / 7,739 B | 13,085 B / 14,060 B | — |
+| Aria | Ordinary tools (local / ext) | 6,764 B / 7,739 B | 13,100 B / 14,075 B | — |
 | Aria | Planning (local) | 8,400 B | 14,274 B | — |
 | Ember | Persona | 2,095 B (743 chars) | 6,037 B (2,051 chars) | 8,000 B |
 | Ember | Ambient identity / system | 144 B / 670 B | 138 B / 664 B | 240 B (id) |
 | Ember | Ordinary plain | 3,332 B | 9,516 B | 11,000 B |
-| Ember | Ordinary tools (local / ext) | 6,778 B / 7,753 B | 13,214 B / 14,189 B | — |
+| Ember | Ordinary tools (local / ext) | 6,778 B / 7,753 B | 13,229 B / 14,204 B | — |
 | Ember | Planning (local) | 8,414 B | 14,403 B | — |
 | Lyra | Persona | 2,161 B (763 chars) | 6,075 B (2,061 chars) | 8,000 B |
 | Lyra | Ambient identity / system | 152 B / 678 B | 149 B / 675 B | 240 B (id) |
 | Lyra | Ordinary plain | 3,398 B | 9,554 B | 11,000 B |
-| Lyra | Ordinary tools (local / ext) | 6,843 B / 7,818 B | 13,251 B / 14,226 B | — |
+| Lyra | Ordinary tools (local / ext) | 6,843 B / 7,818 B | 13,266 B / 14,241 B | — |
 | Lyra | Planning (local) | 8,479 B | 14,440 B | — |
 
 ## 3. Golden Diff Summary
@@ -102,15 +110,15 @@ export PATH="$JAVA_HOME/bin:$PATH"
 cd mod
 ./gradlew verifyJavaToolchain test build --offline --no-daemon --no-build-cache --rerun-tasks --console=plain && ./gradlew runGameTestServer --offline --no-daemon --no-build-cache --console=plain
 ```
-- **Build & JUnit**: exit `0` (`BUILD SUCCESSFUL in 1m 29s`, 14 actionable tasks executed). **100 suites, 1,108 total: 1,105 passed, 3 skipped, 0 failures, 0 errors.** Only 2 pre-existing `[removal]` compiler warnings in untouched `external/OnlinePlayerNameRegistry.java:21`.
+- **Build & JUnit**: exit `0` (`BUILD SUCCESSFUL in 1m 31s`, 14 actionable tasks executed). **100 suites, 1,120 total: 1,117 passed, 3 skipped, 0 failures, 0 errors.** Only 2 pre-existing `[removal]` compiler warnings in untouched `external/OnlinePlayerNameRegistry.java:21`.
   - Note on `:downloadAssets`: despite `--offline`, NeoFormRuntime logged fetching Mojang asset index `17` (`piston-meta.mojang.com/.../17.json`) during both golden regeneration and the `--rerun-tasks` build.
   - 3 opt-in skips:
     1. `ExternalKnowledgeLiveSmokeTest#liveAcceptanceSuite4aThrough4f(Path)` (`@EnabledIfSystemProperty(named = "aria.externalKnowledge.liveSmoke", matches = "true")`)
     2. `DPlanningLiveModelEvalExportTest#exportLiveModelDPlanningRunIfOptedIn()` (`ARIA_LIVE_EVAL=1` + live eval URL/model/key env vars)
     3. `W3ContinuityAcceptanceTest#strictContinuityAcceptanceGateIfOptedIn()` (`ARIA_W3_CONTINUITY_STRICT=true` or `-Daria.w3.continuity.strict=true`)
-- **GameTestServer**: exit `0` (`BUILD SUCCESSFUL in 37s`, 11 actionable tasks: 3 executed, 8 up-to-date). **65/65 required GameTests passed** in `18.93 s` with **22 loaded mods**.
-  - `HBENCH_MAIN_05`: `passiveHits=0, positiveControlHits=1, bodyBytes=17092`.
-  - Log warnings/errors: `37` `WARN` (15 `minecraft/Weight`, 12 `mixin/`, 5 `minecraft/Commands`, 3 `minecraft/UniformHeight`, 2 `minecraft/VanillaPackResourcesBuilder`), `0` `ERROR`, and `0` Aria or sound `WARN`/`ERROR`.
+- **GameTestServer**: exit `0` (`BUILD SUCCESSFUL in 36s`, 11 actionable tasks: 2 executed, 9 up-to-date). **65/65 required GameTests passed** in `17.76 s` with **22 loaded mods**.
+  - `HBENCH_MAIN_05`: `passiveHits=0, positiveControlHits=1, bodyBytes=17107`.
+  - Log warnings/errors: `34` `WARN`, `0` `ERROR`, and `0` Aria or sound `WARN`/`ERROR`.
   - Restored 7 auto-generated tracked files after the run (`reports/a-planning/run/manifest.json` and 6 files under `reports/gametest/`).
 
 ### 4.2 Opt-in strict continuity gate
@@ -140,20 +148,20 @@ ARIA_W3_CONTINUITY_STRICT=true ./gradlew test --tests '*W3Continuity*' --offline
 ## 5. JAR Audit
 
 Artifact: `mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`
-- **Size / SHA-256**: `2,299,864` bytes / `7bdf6044539f58f4e3b2a252233367ace03e0e1c17e50ba483a1d98af541be76`
-- **Contents**: `640` entries (`26` dirs, `614` files): `607` `.class` files and `7` non-class files (`META-INF/MANIFEST.MF`, `META-INF/neoforge.mods.toml`, `assets/aria/lang/{en_us,zh_cn}.json`, `assets/aria/sounds.json`, `assets/aria/textures/entity/{aria_companion,ember_field}.png`).
-- **Bytecode & package**: all `607` classes are Java 21 (`major = 65`) and under `com/aria/`.
-- **Side isolation**: `557` common classes and `50` client classes (`48` under `com/aria/companion/client/` and `AriaClientMod`, plus the `2` pre-existing client-only classes `game/McClientHooks.class` and `game/AriaCompanionClientRenderer.class`). `0` common-side client references (slash or dot form), including `0` references from common classes to those 2 game-package client classes.
+- **Size / SHA-256**: `2,306,001` bytes / `2c282d5fcfc8f00cecf177391d42ccd728988dfa843e6d2b046e79b7b0b09ae3`
+- **Contents**: `641` entries (`26` dirs, `615` files): `608` `.class` files (adds private `OpenAiCompatibleCloudProvider$ParsedHttpError`) and `7` non-class files (`META-INF/MANIFEST.MF`, `META-INF/neoforge.mods.toml`, `assets/aria/lang/{en_us,zh_cn}.json`, `assets/aria/sounds.json`, `assets/aria/textures/entity/{aria_companion,ember_field}.png`).
+- **Bytecode & package**: all `608` classes are Java 21 (`major = 65`) and under `com/aria/`.
+- **Side isolation**: `558` common classes and `50` client classes (`48` under `com/aria/companion/client/` and `AriaClientMod`, plus the `2` pre-existing client-only classes `game/McClientHooks.class` and `game/AriaCompanionClientRenderer.class`). `0` common-side client references (slash or dot form), including `0` references from common classes to those 2 game-package client classes.
 - **Cleanliness**: `0` test, gametest, golden, `data/`, nested `.jar`, jarjar, script, env, key, log, or world artifacts, and `0` API key tokens or personal paths (only generic path-redaction literals in 5 untouched privacy/metadata classes). The only `*Test*`-named entries are the 4 pre-existing production classes (`CloudConnectionTestResult`, `CloudConnectionTestResult$CloudConfigPort`, `OfflineTestModelProvider`, `OfflineTestModelProvider$1`), and the only `secret`-named entry is `SecretRedactor.class`.
 
 ## 6. Remaining Risks & Cross-Track Notes
 
 - **Unverified live behavior**: Live `gpt-6-luna` compatibility (including whether it accepts `reasoning_effort = "none"` on probes/ambient), persona naturalness, and graphical client rendering/UI behavior require a live playtest after merging Wave 3C tracks.
-- **HTTP 400 adaptation caching**: `OpenAiCompatibleCloudProvider` adapts one parameter per call (token parameter before `reasoning_effort`) and writes the override to the LRU cache before sending the retry so a two-mismatch endpoint converges on call 2. A failed retry keeps its override for that `endpointBindingKey|modelId` until a reverse 400 (token parameter), LRU eviction, or restart.
+- **HTTP 400 adaptation caching**: Overrides are now recorded only after attempt 2 succeeds or fails with HTTP 400 on a different parameter. If attempt 2 returns a value/range 400 on the swapped token parameter, the swap stays uncached and attempt 1's 400 is surfaced. Empty-`param` `max_tokens is not supported. Allowed: model, max_completion_tokens` conservatively returns no retry after stripping `allowed:`.
 - **Overhead bubble on authorized `STAY`/`FOLLOW`**: `PlanningOutputVerifier.sanitizeAndVerifyBubble` is outside this track's scope, so a bubble like `我留在这儿等你` may still be cleared on an authorized `STAY` (the client falls back to `dialogue` per `DialogueViewState.java:384-393`).
 - **Minor P3 edge cases kept as-is**:
-  - `PresentationTextGuard.isAuthorizedZhMovementMatch` exempts `好，我留在这儿等你了。` / `好，我停止跟随你了。` under authorized `STAY` while blocking `好，我在这儿等你了。` (`已`/`已经` remain blocked; `actionAppliedVerified` stays `false`).
-  - `ActionAllowlist` allows `呢` in `ZH_TAIL` without `？`, treats trailing possessive apostrophes as unclosed quotes (fail-closed), and splits unquoted multi-clause colon speech on commas.
+  - `PresentationTextGuard`: fail-closed on pivotal `等你` + completed VP (e.g. `我留在这儿等你把箱子打开了再走。`) and `等你成功回来` / `until you successfully return`; intervening duration/adverb before same-clause `并`/`and` (e.g. `我留在这儿等你一会儿并打开了箱子。`, `I'm staying here for a bit and opened the chest.`) is not stripped (comma-separated is blocked).
+  - `ActionAllowlist`: treats trailing possessive apostrophes as unclosed quotes (fail-closed), keeps `牌子写着：“危险”，你先在这儿等我` in reported mode until a sentence delimiter, resets reported mode on `!`/`！` per spec, and keeps bare `跟` out of `ZH_NEGATED_FOLLOW_VETO_PATTERN`.
   - `JavaTurnRuntime.handleProviderRoundReply` relies on `CloudReplyParser` clearing `action` on intermediate tool rounds; only a custom mock provider returning planning tool requests + blank `dialogue` + authorized `STAY` would bypass the blank-dialogue budget fallback.
   - `CompanionPersonaPrompt`: Aria and Lyra's missing-recipe voice examples mention the manual (no fabricated quote), and Ember's family line briefly groups parents and younger brother with the workshop.
 - **Sibling-track & untouched items (not edited here)**: `DefaultTurnEvidenceProvider.java:2139,2163` (`当前所在群系：` vs `当前所在：…`), `item_immune_to_fire_and_lava` emission (not yet present on `d8cbd1d1`), `AriaSettingsScreen.java:152` (`gpt-4.1-mini` placeholder hint), `NearbyConeEntityCapture.java:28` (`MAX_ENTITIES = 5`), `PendingCompanionObservation.java` (`structure_or_landmark` constant), `AriaBridgeService.java:1455-1525` (`actionAppliedVerified = true` on `ApplyOutcome.APPLIED`), `AriaConfig.java:17` (`28_000`), and `NativeTurnRuntimePort.java:17` (`28_000L`).

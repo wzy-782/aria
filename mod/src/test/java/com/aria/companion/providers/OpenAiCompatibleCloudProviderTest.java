@@ -86,9 +86,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 class OpenAiCompatibleCloudProviderTest {
 
@@ -2085,84 +2088,134 @@ class OpenAiCompatibleCloudProviderTest {
         requestCount.set(0);
         CountDownLatch a1Arrived = new CountDownLatch(1);
         CountDownLatch a1Release = new CountDownLatch(1);
+        CountDownLatch a1Done = new CountDownLatch(1);
         activeHandler.set((ex, body) -> {
-            a1Arrived.countDown();
             try {
-                a1Release.await(3, TimeUnit.SECONDS);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-            try {
-                sendJson(ex, 400, compatBody);
-            } catch (IOException ignored) {
-                // Client cancelled.
+                a1Arrived.countDown();
+                try {
+                    a1Release.await(3, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                try {
+                    sendJson(ex, 400, compatBody);
+                } catch (IOException ignored) {
+                    // Client cancelled.
+                }
+            } finally {
+                a1Done.countDown();
             }
         });
-        TestCancellationToken cancelTok1 = new TestCancellationToken();
-        CompletableFuture<?> f1 = provider.generateReply(
-                turnRequest("req-c1", "hi", HeldItemSnapshot.emptyHand(), false), cancelTok1);
-        assertTrue(a1Arrived.await(3, TimeUnit.SECONDS));
-        cancelTok1.cancel("user_cancel");
-        assertTrue(f1.isCancelled());
-        a1Release.countDown();
-        assertEquals(1, requestCount.get());
+        try {
+            TestCancellationToken cancelTok1 = new TestCancellationToken();
+            CompletableFuture<?> f1 = provider.generateReply(
+                    turnRequest("req-c1", "hi", HeldItemSnapshot.emptyHand(), false), cancelTok1);
+            assertTrue(a1Arrived.await(3, TimeUnit.SECONDS));
+            cancelTok1.cancel("user_cancel");
+            assertTrue(f1.isCancelled());
+            a1Release.countDown();
+            assertTrue(a1Done.await(3, TimeUnit.SECONDS));
+            assertEquals(1, requestCount.get());
+        } finally {
+            a1Release.countDown();
+            if (a1Arrived.getCount() == 0) {
+                a1Done.await(3, TimeUnit.SECONDS);
+            }
+        }
 
         // Cancel in-flight retry (attempt 2) via CancellationToken on generateReply and future.cancel on testConnectionAsync.
         cfg.set(new CloudProviderConfig(CloudProviderPreset.OPENAI_COMPATIBLE, baseUrl(), "cancel-a2", 10_000, 512));
         CountDownLatch a2Arrived = new CountDownLatch(1);
         CountDownLatch a2Release = new CountDownLatch(1);
+        CountDownLatch a2Done = new CountDownLatch(1);
         activeHandler.set((ex, body) -> {
             if (JsonParser.parseString(body).getAsJsonObject().has("max_tokens")) {
                 sendJson(ex, 400, compatBody);
                 return;
             }
-            a2Arrived.countDown();
             try {
-                a2Release.await(3, TimeUnit.SECONDS);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-            try {
-                sendJson(ex, 200, "{\"choices\":[{\"message\":{\"content\":\"late\"}}]}");
-            } catch (IOException ignored) {
-                // Client cancelled.
+                a2Arrived.countDown();
+                try {
+                    a2Release.await(3, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                try {
+                    sendJson(ex, 200, "{\"choices\":[{\"message\":{\"content\":\"late\"}}]}");
+                } catch (IOException ignored) {
+                    // Client cancelled.
+                }
+            } finally {
+                a2Done.countDown();
             }
         });
-        TestCancellationToken cancelTok2 = new TestCancellationToken();
-        CompletableFuture<?> f2 = provider.generateReply(
-                turnRequest("req-c2", "hi", HeldItemSnapshot.emptyHand(), false), cancelTok2);
-        assertTrue(a2Arrived.await(3, TimeUnit.SECONDS));
-        cancelTok2.cancel("cancel_retry");
-        assertTrue(f2.isCancelled());
-        assertThrows(CancellationException.class, () -> f2.get(2, TimeUnit.SECONDS));
-        a2Release.countDown();
+        try {
+            TestCancellationToken cancelTok2 = new TestCancellationToken();
+            CompletableFuture<?> f2 = provider.generateReply(
+                    turnRequest("req-c2", "hi", HeldItemSnapshot.emptyHand(), false), cancelTok2);
+            assertTrue(a2Arrived.await(3, TimeUnit.SECONDS));
+            cancelTok2.cancel("cancel_retry");
+            assertTrue(f2.isCancelled());
+            assertThrows(CancellationException.class, () -> f2.get(2, TimeUnit.SECONDS));
+            a2Release.countDown();
+            assertTrue(a2Done.await(3, TimeUnit.SECONDS));
+        } finally {
+            a2Release.countDown();
+            if (a2Arrived.getCount() == 0) {
+                a2Done.await(3, TimeUnit.SECONDS);
+            }
+        }
 
+        ScheduledThreadPoolExecutor sched = deadlineSchedulerOf(provider);
+        assertTrue(awaitCondition(() -> sched.getQueue().isEmpty(), 2_000),
+                "Expected deadlineScheduler queue to be empty before testConnectionAsync cancellation check");
         CloudProviderConfig probeCancelCfg = new CloudProviderConfig(
                 CloudProviderPreset.OPENAI_COMPATIBLE, baseUrl(), "cancel-probe-a2", 10_000, 512);
+        AtomicReference<Object> p1TaskRef = new AtomicReference<>();
         CountDownLatch p2Arrived = new CountDownLatch(1);
         CountDownLatch p2Release = new CountDownLatch(1);
+        CountDownLatch p2Done = new CountDownLatch(1);
         activeHandler.set((ex, body) -> {
             if (JsonParser.parseString(body).getAsJsonObject().has("max_tokens")) {
+                awaitCondition(() -> !sched.getQueue().isEmpty(), 500);
+                p1TaskRef.set(sched.getQueue().peek());
                 sendJson(ex, 400, compatBody);
                 return;
             }
-            p2Arrived.countDown();
             try {
-                p2Release.await(3, TimeUnit.SECONDS);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-            try {
-                sendJson(ex, 200, "{\"choices\":[{\"message\":{\"content\":\"OK\"}}]}");
-            } catch (IOException ignored) {
-                // Client cancelled.
+                p2Arrived.countDown();
+                try {
+                    p2Release.await(3, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                try {
+                    sendJson(ex, 200, "{\"choices\":[{\"message\":{\"content\":\"OK\"}}]}");
+                } catch (IOException ignored) {
+                    // Client cancelled.
+                }
+            } finally {
+                p2Done.countDown();
             }
         });
-        CompletableFuture<CloudConnectionTestResult> pf = provider.testConnectionAsync(probeCancelCfg, apiKey);
-        assertTrue(p2Arrived.await(3, TimeUnit.SECONDS));
-        assertTrue(pf.cancel(true));
-        assertTrue(pf.isCancelled());
-        p2Release.countDown();
+        try {
+            CompletableFuture<CloudConnectionTestResult> pf = provider.testConnectionAsync(probeCancelCfg, apiKey);
+            assertTrue(p2Arrived.await(3, TimeUnit.SECONDS));
+            assertTrue(awaitCondition(() -> findOtherDeadlineTask(sched, p1TaskRef.get()) != null, 2_000),
+                    "Expected attempt-2 deadline task in deadlineScheduler queue while in flight");
+            assertFalse(sched.getQueue().isEmpty());
+            assertTrue(pf.cancel(true));
+            assertTrue(pf.isCancelled());
+            assertTrue(awaitCondition(() -> sched.getQueue().isEmpty(), 2_000),
+                    "Expected deadlineScheduler queue to drain after testConnectionAsync cancel");
+            p2Release.countDown();
+            assertTrue(p2Done.await(3, TimeUnit.SECONDS));
+        } finally {
+            p2Release.countDown();
+            if (p2Arrived.getCount() == 0) {
+                p2Done.await(3, TimeUnit.SECONDS);
+            }
+        }
     }
 
     @Test
@@ -2267,15 +2320,558 @@ class OpenAiCompatibleCloudProviderTest {
         CompletableFuture<AmbientReactionResult> ambFut = provider.generateAmbientReaction(
                 sampleAmbientRequest("前方有高塔", List.of()), CancellationToken.NONE);
         assertTrue(ambArrived.await(3, TimeUnit.SECONDS));
-        Field schedField = OpenAiCompatibleCloudProvider.class.getDeclaredField("deadlineScheduler");
-        schedField.setAccessible(true);
-        ScheduledThreadPoolExecutor sched = (ScheduledThreadPoolExecutor) schedField.get(provider);
+        ScheduledThreadPoolExecutor sched = deadlineSchedulerOf(provider);
         ScheduledFuture<?> task = (ScheduledFuture<?>) sched.getQueue().peek();
         assertNotNull(task);
         long delayMs = task.getDelay(TimeUnit.MILLISECONDS);
         assertTrue(delayMs > 10_000L && delayMs <= 20_000L, "Expected ambient deadline in (10s, 20s], got " + delayMs);
         ambFut.cancel(true);
         ambRelease.countDown();
+    }
+
+    @Test
+    void doesNotRetryTokenParamValueOrRangeErrorsEvenWhenMentioningOtherTokenParam() {
+        record NoRetryCase(String label, CloudProviderPreset preset, String model, String body400) {}
+        List<NoRetryCase> cases = List.of(
+                new NoRetryCase("1a-openai-above-max", CloudProviderPreset.OPENAI, "gpt-6-luna",
+                        "{\"error\":{\"param\":\"max_completion_tokens\",\"code\":\"integer_above_max_value\","
+                                + "\"message\":\"max_completion_tokens exceeds model max_tokens (4096)\"}}"),
+                new NoRetryCase("1a-compat-range-mentions-both", CloudProviderPreset.OPENAI_COMPATIBLE, "compat-range",
+                        "{\"error\":{\"param\":\"max_tokens\","
+                                + "\"message\":\"max_tokens (or max_completion_tokens) must be <= 4096\"}}"),
+                new NoRetryCase("1b-unsupported-value", CloudProviderPreset.OPENAI, "gpt-6-luna",
+                        "{\"error\":{\"param\":\"max_completion_tokens\",\"code\":\"unsupported_value\","
+                                + "\"message\":\"Unsupported value: 16384 is not supported for max_completion_tokens\"}}"),
+                new NoRetryCase("1b-invalid-value", CloudProviderPreset.OPENAI, "gpt-6-luna",
+                        "{\"error\":{\"param\":\"max_completion_tokens\",\"code\":\"invalid_value\","
+                                + "\"message\":\"Invalid value: 16384 is not supported for max_completion_tokens\"}}"),
+                new NoRetryCase("1b-below-min", CloudProviderPreset.OPENAI, "gpt-6-luna",
+                        "{\"error\":{\"param\":\"max_completion_tokens\",\"code\":\"integer_below_min_value\","
+                                + "\"message\":\"Unsupported: max_completion_tokens must be >= 1\"}}"));
+
+        List<Executable> checks = new ArrayList<>();
+        for (NoRetryCase tc : cases) {
+            checks.add(() -> {
+                OpenAiCompatibleCloudProvider provider = freshProvider(tc.preset, tc.model, 5_000);
+                requestCount.set(0);
+                activeHandler.set((ex, body) -> sendJson(ex, 400, tc.body400));
+                assertFailsWithTurnException(provider.generateReply(
+                        turnRequest("req-" + tc.label, "hi", HeldItemSnapshot.emptyHand(), false),
+                        CancellationToken.NONE));
+                assertEquals(1, requestCount.get(), tc.label + " must not retry");
+                assertEquals(0, provider.capabilityCacheSize(), tc.label + " must not cache capability");
+            });
+        }
+        assertAll(checks);
+    }
+
+    @Test
+    void ignoresAllowedParameterListAndPrioritizesReasoningEffortOnEmptyParam400() {
+        String unknownEffortBody = "{\"error\":{\"message\":"
+                + "\"Unknown parameter: 'reasoning_effort'. Allowed: model, messages, max_completion_tokens\"}}";
+        String unknownTokenBody = "{\"error\":{\"message\":"
+                + "\"Unknown parameter: 'max_completion_tokens'. Allowed: model, messages, reasoning_effort\"}}";
+        String okBody = "{\"choices\":[{\"message\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}";
+
+        assertAll(
+                () -> {
+                    OpenAiCompatibleCloudProvider provider =
+                            freshProvider(CloudProviderPreset.OPENAI, "gpt-6-luna", 5_000);
+                    List<JsonObject> seen = new CopyOnWriteArrayList<>();
+                    activeHandler.set((ex, body) -> {
+                        JsonObject req = JsonParser.parseString(body).getAsJsonObject();
+                        seen.add(req);
+                        if (req.has("reasoning_effort")) {
+                            sendJson(ex, 400, unknownEffortBody);
+                            return;
+                        }
+                        sendJson(ex, 200, okBody);
+                    });
+                    AriaProtocolModels.CompanionReplyResponse r1 = provider.generateReply(
+                            turnRequest("req-1c-luna-1", "hi", HeldItemSnapshot.emptyHand(), false),
+                            CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+                    assertEquals("OK", r1.dialogue);
+                    assertEquals(2, seen.size());
+                    assertTrue(seen.get(1).has("max_completion_tokens"));
+                    assertFalse(seen.get(1).has("max_tokens"));
+                    assertFalse(seen.get(1).has("reasoning_effort"));
+
+                    seen.clear();
+                    provider.generateReply(
+                            turnRequest("req-1c-luna-2", "hi", HeldItemSnapshot.emptyHand(), false),
+                            CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+                    assertEquals(1, seen.size());
+                    assertTrue(seen.get(0).has("max_completion_tokens"));
+                    assertFalse(seen.get(0).has("reasoning_effort"));
+                },
+                () -> {
+                    OpenAiCompatibleCloudProvider provider =
+                            freshProvider(CloudProviderPreset.OPENAI, "gpt-4.1-mini", 5_000);
+                    List<JsonObject> seen = new CopyOnWriteArrayList<>();
+                    activeHandler.set((ex, body) -> {
+                        seen.add(JsonParser.parseString(body).getAsJsonObject());
+                        sendJson(ex, 400, unknownEffortBody);
+                    });
+                    assertFailsWithTurnException(provider.generateReply(
+                            turnRequest("req-1c-legacy", "hi", HeldItemSnapshot.emptyHand(), false),
+                            CancellationToken.NONE));
+                    assertEquals(1, seen.size(), "effort==null must not flip max_completion_tokens from Allowed list");
+                    assertTrue(seen.get(0).has("max_completion_tokens"));
+                    assertEquals(0, provider.capabilityCacheSize());
+                },
+                () -> {
+                    OpenAiCompatibleCloudProvider provider =
+                            freshProvider(CloudProviderPreset.OPENAI, "gpt-6-luna", 5_000);
+                    List<JsonObject> seen = new CopyOnWriteArrayList<>();
+                    activeHandler.set((ex, body) -> {
+                        JsonObject req = JsonParser.parseString(body).getAsJsonObject();
+                        seen.add(req);
+                        if (req.has("max_completion_tokens")) {
+                            sendJson(ex, 400, unknownTokenBody);
+                            return;
+                        }
+                        sendJson(ex, 200, okBody);
+                    });
+                    AriaProtocolModels.CompanionReplyResponse r = provider.generateReply(
+                            turnRequest("req-1c-tok", "hi", HeldItemSnapshot.emptyHand(), false),
+                            CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+                    assertEquals("OK", r.dialogue);
+                    assertEquals(2, seen.size());
+                    assertTrue(seen.get(1).has("max_tokens"));
+                    assertFalse(seen.get(1).has("max_completion_tokens"));
+                    assertEquals("low", seen.get(1).get("reasoning_effort").getAsString());
+                });
+    }
+
+    @Test
+    void cachesProtocolAdaptationOnlyAfterAttemptTwoOutcomeConfirmsIt() {
+        String okBody = "{\"choices\":[{\"message\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}";
+        String attempt1SwapBody = "{\"error\":{\"param\":\"max_completion_tokens\","
+                + "\"message\":\"Unsupported: sentinel-attempt-1\"}}";
+        String attempt1EffortBody = "{\"error\":{\"param\":\"reasoning_effort\","
+                + "\"message\":\"Unsupported parameter: 'reasoning_effort'\"}}";
+        String attempt1CompatBody = "{\"error\":{\"param\":\"max_tokens\","
+                + "\"message\":\"unsupported, use max_completion_tokens\"}}";
+
+        List<Executable> checks = new ArrayList<>();
+
+        // Swapped token param rejected on attempt 2 (explicit param and empty param): no cache, original error surfaced.
+        for (String attempt2Body : List.of(
+                "{\"error\":{\"param\":\"max_tokens\",\"message\":\"Unsupported parameter: 'max_tokens'\"}}",
+                "{\"error\":{\"message\":\"Unsupported parameter: 'max_tokens'\"}}")) {
+            checks.add(() -> {
+                OpenAiCompatibleCloudProvider provider =
+                        freshProvider(CloudProviderPreset.OPENAI, "gpt-4.1-mini", 5_000);
+                List<JsonObject> seen = new CopyOnWriteArrayList<>();
+                activeHandler.set((ex, body) -> {
+                    JsonObject req = JsonParser.parseString(body).getAsJsonObject();
+                    seen.add(req);
+                    if (req.has("max_completion_tokens")) {
+                        sendJson(ex, 400, attempt1SwapBody);
+                    } else {
+                        sendJson(ex, 400, attempt2Body);
+                    }
+                });
+                NativeTurnException ex = assertFailsWithTurnException(provider.generateReply(
+                        turnRequest("req-1d-swap-rej", "hi", HeldItemSnapshot.emptyHand(), false),
+                        CancellationToken.NONE));
+                assertEquals(2, seen.size(), attempt2Body);
+                assertTrue(seen.get(0).has("max_completion_tokens"));
+                assertTrue(seen.get(1).has("max_tokens"));
+                assertEquals(0, provider.capabilityCacheSize(), "Must not cache rejected swap: " + attempt2Body);
+                assertTrue(ex.userMessage().contains("sentinel-attempt-1"),
+                        "Expected original attempt-1 error, got: " + ex.userMessage());
+                assertFalse(ex.userMessage().contains("Unsupported parameter: 'max_tokens'"),
+                        "Must not surface attempt-2 swapped-param error: " + ex.userMessage());
+
+                // Next call still starts with max_completion_tokens (no ping-pong).
+                seen.clear();
+                activeHandler.set((ex2, body) -> {
+                    seen.add(JsonParser.parseString(body).getAsJsonObject());
+                    sendJson(ex2, 200, okBody);
+                });
+                provider.generateReply(
+                        turnRequest("req-1d-swap-next", "hi", HeldItemSnapshot.emptyHand(), false),
+                        CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+                assertEquals(1, seen.size());
+                assertTrue(seen.get(0).has("max_completion_tokens"));
+            });
+        }
+
+        // Two-mismatch convergence across 3 calls.
+        checks.add(() -> {
+            OpenAiCompatibleCloudProvider provider =
+                    freshProvider(CloudProviderPreset.OPENAI, "gpt-6-luna", 5_000);
+            List<JsonObject> seen = new CopyOnWriteArrayList<>();
+            activeHandler.set((ex, body) -> {
+                JsonObject req = JsonParser.parseString(body).getAsJsonObject();
+                seen.add(req);
+                if (req.has("max_completion_tokens")) {
+                    sendJson(ex, 400, "{\"error\":{\"param\":\"max_completion_tokens\","
+                            + "\"message\":\"Unsupported parameter: 'max_completion_tokens'\"}}");
+                } else if (req.has("reasoning_effort")) {
+                    sendJson(ex, 400, "{\"error\":{\"param\":\"reasoning_effort\","
+                            + "\"message\":\"Unsupported parameter: 'reasoning_effort' sentinel-effort\"}}");
+                } else {
+                    sendJson(ex, 200, okBody);
+                }
+            });
+
+            NativeTurnException call1Ex = assertFailsWithTurnException(provider.generateReply(
+                    turnRequest("req-1d-conv-1", "hi", HeldItemSnapshot.emptyHand(), false),
+                    CancellationToken.NONE));
+            assertEquals(2, seen.size());
+            assertTrue(call1Ex.userMessage().contains("sentinel-effort"),
+                    "Expected attempt-2 reasoning_effort error, got: " + call1Ex.userMessage());
+            assertEquals(1, provider.capabilityCacheSize());
+
+            seen.clear();
+            AriaProtocolModels.CompanionReplyResponse call2 = provider.generateReply(
+                    turnRequest("req-1d-conv-2", "hi", HeldItemSnapshot.emptyHand(), false),
+                    CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+            assertEquals("OK", call2.dialogue);
+            assertEquals(2, seen.size());
+            assertTrue(seen.get(0).has("max_tokens"));
+            assertEquals("low", seen.get(0).get("reasoning_effort").getAsString());
+            assertTrue(seen.get(1).has("max_tokens"));
+            assertFalse(seen.get(1).has("reasoning_effort"));
+
+            seen.clear();
+            AriaProtocolModels.CompanionReplyResponse call3 = provider.generateReply(
+                    turnRequest("req-1d-conv-3", "hi", HeldItemSnapshot.emptyHand(), false),
+                    CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+            assertEquals("OK", call3.dialogue);
+            assertEquals(1, seen.size());
+            assertTrue(seen.get(0).has("max_tokens"));
+            assertFalse(seen.get(0).has("reasoning_effort"));
+        });
+
+        // reasoning_effort omission cached when attempt 2 fails on a different param (messages).
+        checks.add(() -> {
+            OpenAiCompatibleCloudProvider provider =
+                    freshProvider(CloudProviderPreset.OPENAI, "gpt-6-luna", 5_000);
+            List<JsonObject> seen = new CopyOnWriteArrayList<>();
+            activeHandler.set((ex, body) -> {
+                JsonObject req = JsonParser.parseString(body).getAsJsonObject();
+                seen.add(req);
+                if (req.has("reasoning_effort")) {
+                    sendJson(ex, 400, attempt1EffortBody);
+                } else {
+                    sendJson(ex, 400, "{\"error\":{\"param\":\"messages\",\"message\":\"bad messages\"}}");
+                }
+            });
+            assertFailsWithTurnException(provider.generateReply(
+                    turnRequest("req-1d-re-diff", "hi", HeldItemSnapshot.emptyHand(), false),
+                    CancellationToken.NONE));
+            assertEquals(2, seen.size());
+            assertEquals(1, provider.capabilityCacheSize());
+
+            seen.clear();
+            activeHandler.set((ex, body) -> {
+                seen.add(JsonParser.parseString(body).getAsJsonObject());
+                sendJson(ex, 200, okBody);
+            });
+            provider.generateReply(
+                    turnRequest("req-1d-re-diff-next", "hi", HeldItemSnapshot.emptyHand(), false),
+                    CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+            assertEquals(1, seen.size());
+            assertFalse(seen.get(0).has("reasoning_effort"));
+        });
+
+        // reasoning_effort omission NOT cached on generic 400, 500, or still param="reasoning_effort".
+        record FailureReply(String label, int status, String body) {}
+        for (FailureReply fail : List.of(
+                new FailureReply("re-generic-400", 400, "{\"error\":{\"message\":\"bad request\"}}"),
+                new FailureReply("re-500", 500, "{\"error\":{\"message\":\"internal error\"}}"),
+                new FailureReply("re-same-param", 400,
+                        "{\"error\":{\"param\":\"reasoning_effort\",\"message\":\"still invalid\"}}"))) {
+            checks.add(() -> {
+                OpenAiCompatibleCloudProvider provider =
+                        freshProvider(CloudProviderPreset.OPENAI, "gpt-6-luna", 5_000);
+                requestCount.set(0);
+                activeHandler.set((ex, body) -> {
+                    if (JsonParser.parseString(body).getAsJsonObject().has("reasoning_effort")) {
+                        sendJson(ex, 400, attempt1EffortBody);
+                    } else {
+                        sendJson(ex, fail.status, fail.body);
+                    }
+                });
+                assertFailsWithTurnException(provider.generateReply(
+                        turnRequest("req-1d-" + fail.label, "hi", HeldItemSnapshot.emptyHand(), false),
+                        CancellationToken.NONE));
+                assertEquals(2, requestCount.get(), fail.label);
+                assertEquals(0, provider.capabilityCacheSize(), fail.label + " must not cache effort omission");
+            });
+        }
+
+        // Token-param swap NOT cached on attempt-2 generic 400, 500, or cancellation.
+        for (FailureReply fail : List.of(
+                new FailureReply("tok-generic-400", 400, "{\"error\":{\"message\":\"bad request\"}}"),
+                new FailureReply("tok-500", 500, "{\"error\":{\"message\":\"internal error\"}}"))) {
+            checks.add(() -> {
+                OpenAiCompatibleCloudProvider provider =
+                        freshProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "compat-nocache", 5_000);
+                requestCount.set(0);
+                activeHandler.set((ex, body) -> {
+                    if (JsonParser.parseString(body).getAsJsonObject().has("max_tokens")) {
+                        sendJson(ex, 400, attempt1CompatBody);
+                    } else {
+                        sendJson(ex, fail.status, fail.body);
+                    }
+                });
+                assertFailsWithTurnException(provider.generateReply(
+                        turnRequest("req-1d-" + fail.label, "hi", HeldItemSnapshot.emptyHand(), false),
+                        CancellationToken.NONE));
+                assertEquals(2, requestCount.get(), fail.label);
+                assertEquals(0, provider.capabilityCacheSize(), fail.label + " must not cache token swap");
+            });
+        }
+
+        checks.add(() -> {
+            OpenAiCompatibleCloudProvider provider =
+                    freshProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "compat-cancel", 10_000);
+            CountDownLatch a2Arrived = new CountDownLatch(1);
+            CountDownLatch a2Release = new CountDownLatch(1);
+            CountDownLatch a2Done = new CountDownLatch(1);
+            activeHandler.set((ex, body) -> {
+                if (JsonParser.parseString(body).getAsJsonObject().has("max_tokens")) {
+                    sendJson(ex, 400, attempt1CompatBody);
+                    return;
+                }
+                try {
+                    a2Arrived.countDown();
+                    try {
+                        a2Release.await(3, TimeUnit.SECONDS);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                    try {
+                        sendJson(ex, 200, okBody);
+                    } catch (IOException ignored) {
+                        // Client cancelled.
+                    }
+                } finally {
+                    a2Done.countDown();
+                }
+            });
+            try {
+                TestCancellationToken token = new TestCancellationToken();
+                CompletableFuture<?> fut = provider.generateReply(
+                        turnRequest("req-1d-tok-cancel", "hi", HeldItemSnapshot.emptyHand(), false), token);
+                assertTrue(a2Arrived.await(3, TimeUnit.SECONDS));
+                token.cancel("cancel_before_cache");
+                assertTrue(fut.isCancelled());
+                a2Release.countDown();
+                assertTrue(a2Done.await(3, TimeUnit.SECONDS));
+                assertEquals(0, provider.capabilityCacheSize(), "Cancelled retry must not cache token swap");
+            } finally {
+                a2Release.countDown();
+                if (a2Arrived.getCount() == 0) {
+                    a2Done.await(3, TimeUnit.SECONDS);
+                }
+            }
+        });
+
+        assertAll(checks);
+    }
+
+    @Test
+    void omitsReasoningEffortOnExplicitParamEnumNotOneOfErrorAndCachesForNone() throws Exception {
+        CloudProviderConfig lunaCfg = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI, baseUrl(), "gpt-6-luna", 5_000, 2_048);
+        OpenAiCompatibleCloudProvider provider = freshProvider(lunaCfg);
+        List<JsonObject> seen = new CopyOnWriteArrayList<>();
+        activeHandler.set((ex, body) -> {
+            JsonObject req = JsonParser.parseString(body).getAsJsonObject();
+            seen.add(req);
+            if (req.has("reasoning_effort") && "none".equals(req.get("reasoning_effort").getAsString())) {
+                sendJson(ex, 400, "{\"error\":{\"param\":\"reasoning_effort\",\"type\":\"invalid_request_error\","
+                        + "\"code\":null,\"message\":\"'none' is not one of ['low', 'medium', 'high']\"}}");
+                return;
+            }
+            sendJson(ex, 200, "{\"model\":\"gpt-6-luna\",\"choices\":[{\"message\":{\"content\":\"OK\"}}]}");
+        });
+
+        CloudConnectionTestResult probe1 = provider.testConnectionAsync(lunaCfg, null).get(5, TimeUnit.SECONDS);
+        assertTrue(probe1.success(), probe1.userMessage());
+        assertEquals(2, seen.size());
+        assertEquals("none", seen.get(0).get("reasoning_effort").getAsString());
+        assertFalse(seen.get(1).has("reasoning_effort"));
+        assertEquals(1, probe1.usage().retryCount);
+
+        seen.clear();
+        CloudConnectionTestResult probe2 = provider.testConnectionAsync(lunaCfg, null).get(5, TimeUnit.SECONDS);
+        assertTrue(probe2.success(), probe2.userMessage());
+        assertEquals(1, seen.size());
+        assertFalse(seen.get(0).has("reasoning_effort"));
+
+        // Omission is scoped to "none"; ordinary "low" stays intact.
+        seen.clear();
+        provider.generateReply(
+                turnRequest("req-3-low", "hi", HeldItemSnapshot.emptyHand(), false),
+                CancellationToken.NONE).get(5, TimeUnit.SECONDS);
+        assertEquals(1, seen.size());
+        assertEquals("low", seen.get(0).get("reasoning_effort").getAsString());
+    }
+
+    @Test
+    void rejectsAdaptationRetryWhenSwappedPayloadExceedsMaxRequestBytes() {
+        CloudProviderConfig cfg = new CloudProviderConfig(
+                CloudProviderPreset.OPENAI_COMPATIBLE, baseUrl(), "compat-max-bytes", 5_000, 512);
+        OpenAiCompatibleCloudProvider provider = freshProvider(cfg);
+        long fixedNowMs = 1_766_000_000_000L;
+        NativeTurnRequest seedReq = new NativeTurnRequest(
+                "req-8a-tight", SESSION, "A", false, HeldItemSnapshot.emptyHand(),
+                fixedNowMs, "minecraft:overworld", List.of());
+        int seedLen = ProtocolConstants.GSON.toJson(CloudPromptAssembler.buildTurnRequestPayload(cfg, seedReq))
+                .getBytes(StandardCharsets.UTF_8).length;
+        int targetLen = OpenAiCompatibleCloudProvider.MAX_REQUEST_BYTES - 5;
+        assertTrue(targetLen > seedLen);
+        NativeTurnRequest tightReq = new NativeTurnRequest(
+                "req-8a-tight", SESSION, "A".repeat(1 + targetLen - seedLen), false,
+                HeldItemSnapshot.emptyHand(), fixedNowMs, "minecraft:overworld", List.of());
+        int actualLen = ProtocolConstants.GSON.toJson(CloudPromptAssembler.buildTurnRequestPayload(cfg, tightReq))
+                .getBytes(StandardCharsets.UTF_8).length;
+        assertEquals(targetLen, actualLen);
+
+        requestCount.set(0);
+        activeHandler.set((ex, body) -> sendJson(ex, 400,
+                "{\"error\":{\"param\":\"max_tokens\",\"code\":\"unsupported_parameter\","
+                        + "\"message\":\"Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.\"}}"));
+        NativeTurnException ex = assertFailsWithTurnException(
+                provider.generateReply(tightReq, CancellationToken.NONE));
+        assertEquals(CloudErrorCategory.REQUEST_TOO_LARGE.errorCode(), ex.errorCode());
+        assertEquals(1, requestCount.get());
+        assertEquals(0, provider.capabilityCacheSize());
+    }
+
+    @Test
+    void appliesRemainingTimeoutBudgetToAdaptationRetry() throws Exception {
+        OpenAiCompatibleCloudProvider provider =
+                freshProvider(CloudProviderPreset.OPENAI_COMPATIBLE, "compat-budget", 1_500);
+        ScheduledThreadPoolExecutor sched = deadlineSchedulerOf(provider);
+        String compatBody = "{\"error\":{\"param\":\"max_tokens\","
+                + "\"message\":\"unsupported, use max_completion_tokens\"}}";
+
+        CountDownLatch a1Arrived = new CountDownLatch(1);
+        CountDownLatch a1Delay = new CountDownLatch(1);
+        CountDownLatch a1Done = new CountDownLatch(1);
+        CountDownLatch a2Arrived = new CountDownLatch(1);
+        CountDownLatch a2Release = new CountDownLatch(1);
+        CountDownLatch a2Done = new CountDownLatch(1);
+
+        activeHandler.set((ex, body) -> {
+            if (JsonParser.parseString(body).getAsJsonObject().has("max_tokens")) {
+                try {
+                    a1Arrived.countDown();
+                    try {
+                        a1Delay.await(900, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                    try {
+                        sendJson(ex, 400, compatBody);
+                    } catch (IOException ignored) {
+                        // Client already timed out.
+                    }
+                } finally {
+                    a1Done.countDown();
+                }
+                return;
+            }
+            try {
+                a2Arrived.countDown();
+                try {
+                    a2Release.await(4, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                try {
+                    sendJson(ex, 200, "{\"choices\":[{\"message\":{\"content\":\"late\"}}]}");
+                } catch (IOException ignored) {
+                    // Client already timed out.
+                }
+            } finally {
+                a2Done.countDown();
+            }
+        });
+
+        try {
+            long startNanos = System.nanoTime();
+            CompletableFuture<?> fut = provider.generateReply(
+                    turnRequest("req-8b-budget", "hi", HeldItemSnapshot.emptyHand(), false),
+                    CancellationToken.NONE);
+            assertTrue(a1Arrived.await(3, TimeUnit.SECONDS));
+            assertTrue(awaitCondition(() -> !sched.getQueue().isEmpty(), 500));
+            Object a1Task = sched.getQueue().peek();
+            assertNotNull(a1Task);
+
+            assertTrue(a2Arrived.await(3, TimeUnit.SECONDS));
+            AtomicReference<ScheduledFuture<?>> a2TaskRef = new AtomicReference<>();
+            assertTrue(awaitCondition(() -> {
+                ScheduledFuture<?> candidate = findOtherDeadlineTask(sched, a1Task);
+                if (candidate != null) {
+                    a2TaskRef.set(candidate);
+                    return true;
+                }
+                return false;
+            }, 500), "Expected attempt-2 deadline task to be scheduled");
+            long remainingDelayMs = a2TaskRef.get().getDelay(TimeUnit.MILLISECONDS);
+            assertTrue(remainingDelayMs <= 750L,
+                    "Expected remaining timeout delay <= 750 ms (not full 1500 ms), got " + remainingDelayMs);
+
+            NativeTurnException timeoutEx = assertFailsWithTurnException(fut);
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+            assertEquals(CloudErrorCategory.TIMEOUT.errorCode(), timeoutEx.errorCode());
+            assertTrue(elapsedMs < 2_100L, "Expected total timeout < 2100 ms, got " + elapsedMs);
+            assertEquals(2, requestCount.get());
+        } finally {
+            a1Delay.countDown();
+            a2Release.countDown();
+            if (a1Arrived.getCount() == 0) {
+                a1Done.await(3, TimeUnit.SECONDS);
+            }
+            if (a2Arrived.getCount() == 0) {
+                a2Done.await(3, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    private OpenAiCompatibleCloudProvider freshProvider(CloudProviderPreset preset, String model, int timeoutMs) {
+        return freshProvider(new CloudProviderConfig(preset, baseUrl(), model, timeoutMs, 1_024));
+    }
+
+    private OpenAiCompatibleCloudProvider freshProvider(CloudProviderConfig config) {
+        SessionCredentialStore store = new SessionCredentialStore();
+        store.setSessionCredential("sk-w3c2-test-key", baseUrl());
+        return createProvider(new AtomicReference<>(config), store);
+    }
+
+    private static ScheduledThreadPoolExecutor deadlineSchedulerOf(OpenAiCompatibleCloudProvider provider)
+            throws Exception {
+        Field schedField = OpenAiCompatibleCloudProvider.class.getDeclaredField("deadlineScheduler");
+        schedField.setAccessible(true);
+        return (ScheduledThreadPoolExecutor) schedField.get(provider);
+    }
+
+    private static ScheduledFuture<?> findOtherDeadlineTask(ScheduledThreadPoolExecutor sched, Object excluded) {
+        for (Runnable queued : sched.getQueue()) {
+            if (queued != excluded && queued instanceof ScheduledFuture<?> sf) {
+                return sf;
+            }
+        }
+        return null;
+    }
+
+    private static boolean awaitCondition(BooleanSupplier condition, long timeoutMs) {
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() >= deadlineNanos) {
+                return condition.getAsBoolean();
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(2));
+        }
+        return true;
     }
 
     private static AmbientReactionRequest sampleAmbientRequest(String factSummary, List<String> recentNotices) {

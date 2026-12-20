@@ -59,6 +59,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -97,6 +99,8 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
     private static final int STREAM_READ_BUFFER_BYTES = 8_192;
     private static final int MAX_ERROR_DETAIL_CHARS = 240;
     private static final Set<String> KNOWN_REASONING_EFFORTS = Set.of("none", "low", "medium");
+    private static final Pattern ALLOWED_LIST_PATTERN =
+            Pattern.compile("\\ballowed(?:\\s+(?:parameters|params|fields|keys))?\\s*:");
 
     private static final AtomicInteger POOL_COUNTER = new AtomicInteger(1);
 
@@ -535,86 +539,149 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
         }
     }
 
-    private static ProtocolAdaptation detectProtocolAdaptation(
-            String bodyText, CloudPromptAssembler.RequestProtocolOptions sentOptions) {
-        if (bodyText == null || bodyText.isBlank() || sentOptions == null) {
-            return null;
+    private static ParsedHttpError parseHttpError(String bodyText) {
+        if (bodyText == null || bodyText.isBlank()) {
+            return ParsedHttpError.EMPTY;
         }
-        String param = "";
-        String code = "";
-        String msg = "";
         try {
             JsonElement parsed = JsonParser.parseString(bodyText);
-            if (!parsed.isJsonObject()) {
-                return null;
+            if (parsed == null || !parsed.isJsonObject()) {
+                return ParsedHttpError.EMPTY;
             }
             JsonObject obj = parsed.getAsJsonObject();
             JsonElement errEl = obj.get("error");
             if (errEl != null && errEl.isJsonObject()) {
                 JsonObject errObj = errEl.getAsJsonObject();
-                param = readLowerString(errObj.get("param"));
-                code = readLowerString(errObj.get("code"));
-                msg = readLowerString(errObj.get("message"));
-            } else {
-                String topMsg = readLowerString(obj.get("message"));
-                msg = !topMsg.isEmpty() ? topMsg : readLowerString(errEl);
+                return new ParsedHttpError(
+                        readLowerString(errObj.get("param")),
+                        readLowerString(errObj.get("code")),
+                        readLowerString(errObj.get("message")));
             }
-        } catch (JsonParseException | IllegalStateException ex) {
-            return null;
+            String topMsg = readLowerString(obj.get("message"));
+            String msg = !topMsg.isEmpty() ? topMsg : readLowerString(errEl);
+            return new ParsedHttpError("", "", msg);
+        } catch (RuntimeException ex) {
+            return ParsedHttpError.EMPTY;
         }
+    }
 
-        boolean hasUnsupportedSignal = msg.contains("unsupported")
+    private static boolean hasUnsupportedSignal(String msg, String code) {
+        return msg.contains("unsupported")
                 || msg.contains("not supported")
                 || msg.contains("unknown")
                 || msg.contains("unrecognized")
                 || msg.contains("extra inputs")
                 || code.contains("unsupported");
+    }
+
+    private static String stripTrailingAllowedList(String lowerMsg) {
+        if (lowerMsg.isEmpty() || !lowerMsg.contains("allowed")) {
+            return lowerMsg;
+        }
+        Matcher matcher = ALLOWED_LIST_PATTERN.matcher(lowerMsg);
+        while (matcher.find()) {
+            String prefix = lowerMsg.substring(0, matcher.start()).trim();
+            if (prefix.equals("not")
+                    || (prefix.endsWith("not")
+                            && !Character.isLetterOrDigit(prefix.charAt(prefix.length() - 4))
+                            && prefix.charAt(prefix.length() - 4) != '_')) {
+                continue;
+            }
+            return prefix;
+        }
+        return lowerMsg;
+    }
+
+    private static ProtocolAdaptation detectProtocolAdaptation(
+            String bodyText, CloudPromptAssembler.RequestProtocolOptions sentOptions) {
+        if (bodyText == null || bodyText.isBlank() || sentOptions == null) {
+            return null;
+        }
+        return detectProtocolAdaptation(parseHttpError(bodyText), sentOptions);
+    }
+
+    private static ProtocolAdaptation detectProtocolAdaptation(
+            ParsedHttpError error, CloudPromptAssembler.RequestProtocolOptions sentOptions) {
+        if (error == null || sentOptions == null) {
+            return null;
+        }
+        String param = error.param();
+        String code = error.code();
+        String msg = error.msg();
+        if (param.isEmpty() && code.isEmpty() && msg.isEmpty()) {
+            return null;
+        }
+
+        boolean isValueOrRangeError = code.equals("unsupported_value")
+                || code.contains("above_max")
+                || code.contains("below_min")
+                || code.contains("invalid_value")
+                || code.contains("out_of_range")
+                || msg.contains("unsupported value")
+                || msg.contains("invalid value");
+        boolean hasUnsupportedSignal = hasUnsupportedSignal(msg, code);
 
         String maxTokens = CloudPromptAssembler.PARAM_MAX_TOKENS;
         String maxCompletionTokens = CloudPromptAssembler.PARAM_MAX_COMPLETION_TOKENS;
-        if (!sentOptions.useMaxCompletionTokens()) {
-            boolean matches = (param.equals(maxTokens)
-                            && ((msg.isEmpty() && code.isEmpty())
-                                    || hasUnsupportedSignal
-                                    || msg.contains(maxCompletionTokens)))
-                    || (param.isEmpty()
-                            && msg.contains(maxTokens)
-                            && hasUnsupportedSignal
-                            && msg.contains(maxCompletionTokens));
-            if (matches) {
-                return new ProtocolAdaptation(
-                        new CloudPromptAssembler.RequestProtocolOptions(true, sentOptions.reasoningEffortOrNull()),
-                        Boolean.TRUE,
-                        null);
-            }
-        } else {
-            boolean matches = (param.equals(maxCompletionTokens)
-                            && ((msg.isEmpty() && code.isEmpty())
-                                    || hasUnsupportedSignal
-                                    || msg.contains(maxTokens)))
-                    || (param.isEmpty() && msg.contains(maxCompletionTokens) && hasUnsupportedSignal);
-            if (matches) {
-                return new ProtocolAdaptation(
-                        new CloudPromptAssembler.RequestProtocolOptions(false, sentOptions.reasoningEffortOrNull()),
-                        Boolean.FALSE,
-                        null);
-            }
-        }
-
+        String reasoningParam = CloudPromptAssembler.PARAM_REASONING_EFFORT;
         String effort = sentOptions.reasoningEffortOrNull();
-        if (effort != null) {
-            boolean hasUnsupportedOrInvalidSignal = hasUnsupportedSignal
-                    || msg.contains("invalid")
-                    || code.contains("invalid");
-            String reasoningParam = CloudPromptAssembler.PARAM_REASONING_EFFORT;
-            boolean matches = (param.equals(reasoningParam)
-                            && ((msg.isEmpty() && code.isEmpty()) || hasUnsupportedOrInvalidSignal))
-                    || (param.isEmpty() && msg.contains(reasoningParam) && hasUnsupportedOrInvalidSignal);
-            if (matches) {
+
+        if (!param.isEmpty()) {
+            if (!sentOptions.useMaxCompletionTokens() && param.equals(maxTokens)) {
+                if (!isValueOrRangeError && ((msg.isEmpty() && code.isEmpty()) || hasUnsupportedSignal)) {
+                    return new ProtocolAdaptation(
+                            new CloudPromptAssembler.RequestProtocolOptions(true, effort),
+                            Boolean.TRUE,
+                            null);
+                }
+                return null;
+            }
+            if (sentOptions.useMaxCompletionTokens() && param.equals(maxCompletionTokens)) {
+                if (!isValueOrRangeError && ((msg.isEmpty() && code.isEmpty()) || hasUnsupportedSignal)) {
+                    return new ProtocolAdaptation(
+                            new CloudPromptAssembler.RequestProtocolOptions(false, effort),
+                            Boolean.FALSE,
+                            null);
+                }
+                return null;
+            }
+            if (effort != null && param.equals(reasoningParam)) {
                 return new ProtocolAdaptation(
                         new CloudPromptAssembler.RequestProtocolOptions(sentOptions.useMaxCompletionTokens(), null),
                         null,
                         effort.trim().toLowerCase(Locale.ROOT));
+            }
+            return null;
+        }
+
+        String primaryMsg = stripTrailingAllowedList(msg);
+        boolean hasPrimaryUnsupported = hasUnsupportedSignal(primaryMsg, code);
+
+        if (effort != null
+                && primaryMsg.contains(reasoningParam)
+                && (hasPrimaryUnsupported
+                        || primaryMsg.contains("invalid")
+                        || code.contains("invalid")
+                        || primaryMsg.contains("not one of"))) {
+            return new ProtocolAdaptation(
+                    new CloudPromptAssembler.RequestProtocolOptions(sentOptions.useMaxCompletionTokens(), null),
+                    null,
+                    effort.trim().toLowerCase(Locale.ROOT));
+        }
+
+        if (!isValueOrRangeError && hasPrimaryUnsupported) {
+            if (!sentOptions.useMaxCompletionTokens()) {
+                if (primaryMsg.contains(maxTokens) && primaryMsg.contains(maxCompletionTokens)) {
+                    return new ProtocolAdaptation(
+                            new CloudPromptAssembler.RequestProtocolOptions(true, effort),
+                            Boolean.TRUE,
+                            null);
+                }
+            } else if (primaryMsg.contains(maxCompletionTokens)) {
+                return new ProtocolAdaptation(
+                        new CloudPromptAssembler.RequestProtocolOptions(false, effort),
+                        Boolean.FALSE,
+                        null);
             }
         }
         return null;
@@ -760,7 +827,6 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                     return;
                 }
 
-                recordCapabilityAdaptation(config, adaptation);
                 LOGGER.debug(
                         "Retrying cloud request once for {} after HTTP 400 parameter mismatch "
                                 + "(useMaxCompletionTokens={}, reasoningEffort={})",
@@ -770,13 +836,14 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                                 ? "omitted"
                                 : adaptation.nextOptions().reasoningEffortOrNull());
 
+                // Capture a second HTTP 400 only to decide caching and which error to surface; never retry a 3rd time.
                 CompletableFuture<HttpAttemptOutcome<T>> secondAttempt = executePostAttemptAsync(
                         endpointUri,
                         remainingMs,
                         apiKey,
                         retryBytes,
                         token,
-                        false,
+                        true,
                         bodyText -> responseParser.parse(bodyText, 1));
                 activeAttemptRef.set(secondAttempt);
                 if (outerFuture.isCancelled() || token.isCancelled()) {
@@ -800,7 +867,28 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                         outerFuture.cancel(false);
                         return;
                     }
-                    outerFuture.complete(retryOutcome.value());
+                    try {
+                        if (!retryOutcome.badRequest()) {
+                            recordCapabilityAdaptation(config, adaptation);
+                            outerFuture.complete(retryOutcome.value());
+                            return;
+                        }
+                        handleRetryBadRequest(
+                                outerFuture,
+                                config,
+                                initialOptions,
+                                adaptation,
+                                badRequestBody,
+                                retryOutcome.badRequestBody(),
+                                apiKey,
+                                safeEndpoint);
+                    } catch (Throwable ex) {
+                        if (outerFuture.isCancelled() || token.isCancelled()) {
+                            outerFuture.cancel(false);
+                        } else {
+                            outerFuture.completeExceptionally(classifyTransportException(unwrap(ex), apiKey));
+                        }
+                    }
                 });
             } catch (Throwable ex) {
                 if (outerFuture.isCancelled() || token.isCancelled()) {
@@ -811,6 +899,62 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
             }
         });
         return outerFuture;
+    }
+
+    private void handleRetryBadRequest(
+            CompletableFuture<?> outerFuture,
+            CloudProviderConfig config,
+            CloudPromptAssembler.RequestProtocolOptions initialOptions,
+            ProtocolAdaptation adaptation,
+            String initialBadRequestBody,
+            String retryBadBody,
+            String apiKey,
+            String safeEndpoint) {
+        ParsedHttpError retryErr400 = parseHttpError(retryBadBody);
+        ProtocolAdaptation secondAdaptation =
+                detectProtocolAdaptation(retryErr400, adaptation.nextOptions());
+
+        if (adaptation.useMaxCompletionTokensOverride() != null) {
+            String swappedParam = adaptation.nextOptions().useMaxCompletionTokens()
+                    ? CloudPromptAssembler.PARAM_MAX_COMPLETION_TOKENS
+                    : CloudPromptAssembler.PARAM_MAX_TOKENS;
+            String originalParam = initialOptions.useMaxCompletionTokens()
+                    ? CloudPromptAssembler.PARAM_MAX_COMPLETION_TOKENS
+                    : CloudPromptAssembler.PARAM_MAX_TOKENS;
+            String retryPrimaryMsg = stripTrailingAllowedList(retryErr400.msg());
+            boolean retryHasUnsupported = hasUnsupportedSignal(retryPrimaryMsg, retryErr400.code());
+            boolean rejectsSwappedTokenParam =
+                    (secondAdaptation != null && secondAdaptation.useMaxCompletionTokensOverride() != null)
+                            || retryErr400.param().equals(swappedParam)
+                            || retryErr400.param().equals(originalParam)
+                            || (retryErr400.param().isEmpty()
+                                    && secondAdaptation == null
+                                    && retryPrimaryMsg.contains(swappedParam)
+                                    && retryHasUnsupported);
+            if (rejectsSwappedTokenParam) {
+                failWithHttp400(outerFuture, initialBadRequestBody, apiKey, safeEndpoint);
+                return;
+            }
+            boolean failsOnDifferentParam = !retryErr400.param().isEmpty()
+                    || (secondAdaptation != null && secondAdaptation.omittedReasoningEffort() != null);
+            if (failsOnDifferentParam) {
+                recordCapabilityAdaptation(config, adaptation);
+            }
+            failWithHttp400(outerFuture, retryBadBody, apiKey, safeEndpoint);
+            return;
+        }
+
+        if (adaptation.omittedReasoningEffort() != null) {
+            boolean failsOnDifferentParam =
+                    (!retryErr400.param().isEmpty()
+                                    && !retryErr400.param().equals(CloudPromptAssembler.PARAM_REASONING_EFFORT))
+                            || (secondAdaptation != null
+                                    && secondAdaptation.useMaxCompletionTokensOverride() != null);
+            if (failsOnDifferentParam) {
+                recordCapabilityAdaptation(config, adaptation);
+            }
+        }
+        failWithHttp400(outerFuture, retryBadBody, apiKey, safeEndpoint);
     }
 
     private static void failWithHttp400(
@@ -1225,6 +1369,10 @@ public final class OpenAiCompatibleCloudProvider implements NativeModelProvider 
                 omittedReasoningEfforts = Set.copyOf(bounded);
             }
         }
+    }
+
+    private record ParsedHttpError(String param, String code, String msg) {
+        private static final ParsedHttpError EMPTY = new ParsedHttpError("", "", "");
     }
 
     private record ProtocolAdaptation(

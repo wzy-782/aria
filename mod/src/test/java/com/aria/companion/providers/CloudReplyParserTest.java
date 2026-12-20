@@ -1,5 +1,6 @@
 package com.aria.companion.providers;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -118,6 +119,7 @@ class CloudReplyParserTest {
                 completionWithFinishReason(null, "length", null),
                 completionWithFinishReason("   \n\t ", "LENGTH", null),
                 completionWithFinishReason("<think>reasoning consumed budget</think>", " length ", null),
+                completionWithFinishReason("<think>unclosed reasoning truncated mid-thought", "length", null),
                 completionWithFinishReason("{\"dialogue\":\"\"}", "length", null));
         for (String body : emptyBodies) {
             NativeTurnException ex = assertThrows(NativeTurnException.class,
@@ -127,11 +129,13 @@ class CloudReplyParserTest {
         }
 
         // finish_reason=stop keeps the default EMPTY_RESPONSE message (not the length diagnostic).
-        NativeTurnException stopEx = assertThrows(NativeTurnException.class,
-                () -> CloudReplyParser.parseCompletionResponse(
-                        completionWithFinishReason("", "stop", null), "gpt-6-luna", "sk-test"));
-        assertEquals(CloudErrorCategory.EMPTY_RESPONSE.errorCode(), stopEx.errorCode());
-        assertNotEquals(CloudReplyParser.EMPTY_RESPONSE_LENGTH_MESSAGE_ZH, stopEx.userMessage());
+        for (String stopContent : List.of("", "<think>unclosed reasoning without length")) {
+            NativeTurnException stopEx = assertThrows(NativeTurnException.class,
+                    () -> CloudReplyParser.parseCompletionResponse(
+                            completionWithFinishReason(stopContent, "stop", null), "gpt-6-luna", "sk-test"));
+            assertEquals(CloudErrorCategory.EMPTY_RESPONSE.errorCode(), stopEx.errorCode(), stopContent);
+            assertNotEquals(CloudReplyParser.EMPTY_RESPONSE_LENGTH_MESSAGE_ZH, stopEx.userMessage(), stopContent);
+        }
 
         // Non-empty dialogue or non-empty tool_requests with finish_reason=length are preserved.
         CloudReplyParser.ParsedCompletion partial = CloudReplyParser.parseCompletionResponse(
@@ -143,11 +147,12 @@ class CloudReplyParserTest {
                 completionWithFinishReason(toolOnly, "length", null), "gpt-6-luna", "sk-test");
         assertEquals(1, withTools.toolRequests.size());
 
-        // Ambient reaction returns error() cleanly on null/blank/think-only/truncated JSON/plain-text with length.
-        for (String content : new String[] {null, "  ", "<think>only</think>", "{\"system_notice\":\"半截", "半截普通文本"}) {
+        // Ambient reaction returns error() cleanly on null/blank/think-only/unclosed-think/truncated JSON/plain-text with length.
+        for (String content : new String[] {
+                null, "  ", "<think>only</think>", "<think>unclosed reasoning", "{\"system_notice\":\"半截", "半截普通文本"}) {
             AmbientReactionResult amb = CloudReplyParser.parseAmbientReactionResponse(
                     completionWithFinishReason(content, "length", null), "aria", "sk-test", List.of());
-            assertEquals(AmbientReactionResult.STATUS_ERROR, amb.status());
+            assertEquals(AmbientReactionResult.error(), amb);
         }
     }
 
@@ -175,8 +180,7 @@ class CloudReplyParserTest {
                 "{\"dialogue\":\"好，我在这儿等你。\",\"action\":\" stay \"}",
                 "{\"dialogue\":\"好，我在这儿等你。\",\"action\":{\"type\":\"STAY\"}}",
                 "{\"dialogue\":\"好，我在这儿等你。\",\"action\":{\"type\":\"stay\",\"reason\":\"player_asked\"}}",
-                "{\"dialogue\":\"好，我在这儿等你。\",\"action\":{\"type\":\"STAY\",\"reason\":null}}",
-                "{\"dialogue\":\"好，我在这儿等你。\",\"action\":\"STAY\",\"command\":null,\"tool_calls\":null}")) {
+                "{\"dialogue\":\"好，我在这儿等你。\",\"action\":{\"type\":\"STAY\",\"reason\":null}}")) {
             CloudReplyParser.ParsedCompletion parsed = CloudReplyParser.parseCompletionResponse(
                     completionWithFinishReason(content, "stop", "[]"), "gpt-6-luna", "sk-test", stayMsg, true);
             assertEquals(AllowedActionType.STAY, parsed.authorizedAction, content);
@@ -236,7 +240,12 @@ class CloudReplyParserTest {
                 new RejectCase("non-string-reason", "{\"dialogue\":\"好。\",\"action\":{\"type\":\"STAY\",\"reason\":123}}", stayMsg, true, null, false),
                 new RejectCase("outer-cmd", "{\"dialogue\":\"好。\",\"action\":\"STAY\",\"command\":\"/op\"}", stayMsg, true, null, true),
                 new RejectCase("outer-empty-cmd", "{\"dialogue\":\"好。\",\"action\":\"STAY\",\"command\":\"\"}", stayMsg, true, null, false),
+                new RejectCase("outer-null-cmd", "{\"dialogue\":\"好。\",\"action\":\"STAY\",\"command\":null}", stayMsg, true, null, false),
                 new RejectCase("outer-tool-calls", "{\"dialogue\":\"好。\",\"action\":\"STAY\",\"tool_calls\":[]}", stayMsg, true, null, false),
+                new RejectCase("outer-null-tool-calls", "{\"dialogue\":\"好。\",\"action\":\"STAY\",\"tool_calls\":null}", stayMsg, true, null, false),
+                new RejectCase("outer-null-cmd-and-tool-calls",
+                        "{\"dialogue\":\"好，我在这儿等你。\",\"action\":\"STAY\",\"command\":null,\"tool_calls\":null}",
+                        stayMsg, true, null, false),
                 new RejectCase("msg-tool-calls", "{\"dialogue\":\"好。\",\"action\":\"STAY\"}", stayMsg, true, "[{\"id\":\"c1\"}]", false),
                 new RejectCase("no-dialogue-json", "{\"reply\":\"好。\",\"action\":\"STAY\"}", stayMsg, true, null, false));
         for (RejectCase rc : rejected) {
@@ -282,6 +291,43 @@ class CloudReplyParserTest {
                 completionWithFinishReason("{\"system_notice\":\"Aria 望向远处。\",\"action\":\"STAY\"}", "stop", null),
                 "aria", "sk-test", List.of());
         assertEquals(AmbientReactionResult.STATUS_ERROR, ambStay.status());
+    }
+
+    @Test
+    void toCompanionReplyResponseFlagsRejectedStructuredActionWhenAuthorizedStayIsClamped() {
+        String stayMsg = "你在这儿等我一会儿";
+        CloudReplyParser.ParsedCompletion stayParsed = CloudReplyParser.parseCompletionResponse(
+                completionWithFinishReason(
+                        "{\"dialogue\":\"好，我在这儿等你。\",\"action\":\"STAY\"}", "stop", null),
+                "gpt-6-luna", "sk-test", stayMsg, true);
+        assertEquals(AllowedActionType.STAY, stayParsed.authorizedAction);
+        assertTrue(stayParsed.parseGuardNotes.isEmpty());
+
+        PlanningTurnBundle planningBundle = new PlanningTurnBundle(
+                true, "aria", "OPEN_ADVENTURE_PLANNING", PlanningGoalAction.PROPOSE_ONLY, null, false,
+                List.of(), List.of(), List.of(), List.of(), List.of(), PlayerPreferenceProfile.empty("aria"),
+                "下一步", List.of(), "先整理。", "先整理", PlanningQueryBudget.empty(), 1, List.of(), null);
+        AriaProtocolModels.CompanionReplyResponse planReply = CloudReplyParser.toCompanionReplyResponse(
+                ordinaryRequestWithMessage("req-plan-clamp-stay", stayMsg).withPlanningContext(planningBundle),
+                stayParsed, "sk-test");
+        AriaProtocolModels.CompanionReplyResponse noIntentReply = CloudReplyParser.toCompanionReplyResponse(
+                ordinaryRequestWithMessage("req-nointent-clamp-stay", "这是什么？"),
+                stayParsed, "sk-test");
+        assertAll(
+                () -> {
+                    assertEquals("NONE", planReply.action.type);
+                    assertEquals("cloud_read_only_j2", planReply.action.reason);
+                    assertFalse(planReply.actionAppliedVerified);
+                    assertTrue(planReply.rejectedStructuredAction,
+                            "Planning turn clamping STAY must set rejectedStructuredAction");
+                },
+                () -> {
+                    assertEquals("NONE", noIntentReply.action.type);
+                    assertEquals("cloud_read_only_j2", noIntentReply.action.reason);
+                    assertFalse(noIntentReply.actionAppliedVerified);
+                    assertTrue(noIntentReply.rejectedStructuredAction,
+                            "Request lacking explicit STAY intent must set rejectedStructuredAction");
+                });
     }
 
     private static String completionWithFinishReason(String contentOrNull, String finishReason, String toolCallsJsonOrNull) {
