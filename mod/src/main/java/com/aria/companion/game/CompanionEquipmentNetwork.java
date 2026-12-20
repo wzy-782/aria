@@ -46,7 +46,7 @@ public final class CompanionEquipmentNetwork {
                 CompanionEquipmentNetwork::handleOpenEquipment);
     }
 
-    private static void handleOpenEquipment(OpenCompanionEquipmentPayload payload, IPayloadContext context) {
+    static void handleOpenEquipment(OpenCompanionEquipmentPayload payload, IPayloadContext context) {
         if (context == null) {
             return;
         }

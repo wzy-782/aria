@@ -1,5 +1,6 @@
 package com.aria.companion.client.dialogue;
 
+import static com.aria.companion.client.dialogue.W3UxCameraAndLifecycleTest.setMinecraftInstance;
 import static com.aria.companion.client.dialogue.W3UxDialogueBehaviorAndIsolationTest.countOccurrences;
 import static com.aria.companion.client.dialogue.W3UxDialogueBehaviorAndIsolationTest.extractTooltipText;
 import static com.aria.companion.client.dialogue.W3UxDialogueLayoutTest.*;
@@ -26,9 +27,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.locale.Language;
+import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.MenuType;
@@ -352,11 +357,14 @@ final class Wave4CompanionEquipmentUiTest {
         }
         assertEquals(List.of("game/AriaCompanionEntity.java"), busyHits);
 
-        // Exact lang key, order, and placeholder parity.
+        // Exact lang key, order, and placeholder parity (lower-bounded so future waves can add keys).
         Map<String, String> zh = loadLangFileStrict("zh_cn.json");
         Map<String, String> en = loadLangFileStrict("en_us.json");
-        assertEquals(111 + W4_LANG_KEYS.size(), zh.size());
+        assertTrue(zh.size() >= 111 + W4_LANG_KEYS.size(),
+                "Expected at least " + (111 + W4_LANG_KEYS.size()) + " keys, got " + zh.size());
+        assertEquals(zh.size(), en.size());
         assertEquals(List.copyOf(zh.keySet()), List.copyOf(en.keySet()));
+        assertEquals("Armor applies; outfit & held items show.", en.get("screen.aria.equipment.armor_hidden_note"));
         for (var entry : W4_LANG_KEYS.entrySet()) {
             String key = entry.getKey();
             int expected = entry.getValue();
@@ -366,6 +374,88 @@ final class Wave4CompanionEquipmentUiTest {
             assertFalse(en.get(key).isBlank(), "Blank en_us key: " + key);
             assertEquals(expected, countOccurrences(zh.get(key), "%s"), "zh_cn %s mismatch: " + key);
             assertEquals(expected, countOccurrences(en.get(key), "%s"), "en_us %s mismatch: " + key);
+        }
+    }
+
+    @Test
+    void requestOpenEquipmentGuardsDisconnectedChannelAndPostsTooFarNotice() throws Exception {
+        Minecraft originalMc = Minecraft.getInstance();
+        try {
+            CloseRecordingPlayer stubPlayer = allocateWithoutConstructor(CloseRecordingPlayer.class);
+            CloseRecordingMinecraft stubMc = allocateWithoutConstructor(CloseRecordingMinecraft.class);
+            stubMc.player = stubPlayer;
+            setMinecraftInstance(stubMc);
+
+            // Null ClientPacketListener.
+            assertFalse(UxClientHooks.requestOpenEquipment());
+
+            // Disconnected Connection (null Netty channel) must return false without calling hasChannel.
+            StubPacketListener listener = allocateWithoutConstructor(StubPacketListener.class);
+            listener.conn = new Connection(PacketFlow.CLIENTBOUND);
+            listener.failOnHasChannel = true;
+            stubMc.connection = listener;
+            assertFalse(UxClientHooks.requestOpenEquipment());
+            assertEquals(0, listener.hasChannelCalls);
+
+            // Connected channel without aria:open_companion_equipment registered returns false.
+            StubConnection openConn = new StubConnection(true);
+            listener.conn = openConn;
+            listener.failOnHasChannel = false;
+            listener.hasChannelResult = false;
+            assertFalse(UxClientHooks.requestOpenEquipment());
+            assertEquals(1, listener.hasChannelCalls);
+        } finally {
+            setMinecraftInstance(originalMc);
+        }
+
+        // Too-far guard posts localized notice to DialogueViewState only strictly beyond 8 blocks (64.0 sq).
+        for (String langFile : List.of("zh_cn.json", "en_us.json")) {
+            Map<String, String> lang = loadLangFileStrict(langFile);
+            Language.inject(mapLanguage(lang));
+            DialogueViewState state = new DialogueViewState();
+            assertFalse(UxClientHooks.rejectEquipmentIfTooFar(64.0D, "Ember", state));
+            assertEquals("", state.getStatusNotice());
+            assertTrue(UxClientHooks.rejectEquipmentIfTooFar(64.01D, "Ember", state));
+            assertEquals(String.format(lang.get("message.aria.equipment_too_far"), "Ember"), state.getStatusNotice());
+        }
+    }
+
+    private static final class StubConnection extends Connection {
+        private final boolean connected;
+
+        private StubConnection(boolean connected) {
+            super(PacketFlow.CLIENTBOUND);
+            this.connected = connected;
+        }
+
+        @Override
+        public boolean isConnected() {
+            return this.connected;
+        }
+    }
+
+    private static final class StubPacketListener extends ClientPacketListener {
+        Connection conn;
+        boolean failOnHasChannel;
+        boolean hasChannelResult;
+        int hasChannelCalls;
+
+        private StubPacketListener() {
+            super(null, null, null);
+        }
+
+        @Override
+        public Connection getConnection() {
+            return this.conn;
+        }
+
+        @Override
+        public boolean hasChannel(CustomPacketPayload.Type<?> type) {
+            this.hasChannelCalls++;
+            if (this.failOnHasChannel) {
+                throw new AssertionError("hasChannel must not be called on a disconnected Connection");
+            }
+            return this.hasChannelResult;
         }
     }
 
@@ -384,9 +474,15 @@ final class Wave4CompanionEquipmentUiTest {
 
     private static final class CloseRecordingMinecraft extends Minecraft {
         List<String> events;
+        ClientPacketListener connection;
 
         private CloseRecordingMinecraft() {
             super(null);
+        }
+
+        @Override
+        public ClientPacketListener getConnection() {
+            return this.connection;
         }
 
         @Override

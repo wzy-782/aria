@@ -9,6 +9,8 @@ import io.netty.buffer.Unpooled;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +19,9 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.HolderLookup;
@@ -31,11 +36,13 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.fml.loading.LoadingModList;
 import net.neoforged.neoforge.items.SlotItemHandler;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -358,6 +365,42 @@ final class Wave4CompanionEquipmentUnitTest {
     }
 
     @Test
+    void handleOpenEquipmentGuardsNullContextAndEnqueuesWork() throws Exception {
+        var payload = CompanionEquipmentNetwork.OpenCompanionEquipmentPayload.INSTANCE;
+        assertDoesNotThrow(() -> CompanionEquipmentNetwork.handleOpenEquipment(payload, null));
+
+        // Non-ServerPlayer (and null player) must be checked inside enqueueWork and safely ignored.
+        Player nonServerPlayer = allocateNonServerPlayer();
+        for (Player candidate : new Player[] {null, nonServerPlayer}) {
+            AtomicInteger enqueueCalls = new AtomicInteger();
+            AtomicInteger playerCalls = new AtomicInteger();
+            AtomicReference<Runnable> queued = new AtomicReference<>();
+            IPayloadContext ctx = (IPayloadContext) Proxy.newProxyInstance(
+                    IPayloadContext.class.getClassLoader(),
+                    new Class<?>[] {IPayloadContext.class},
+                    (proxy, method, args) -> switch (method.getName()) {
+                        case "enqueueWork" -> {
+                            enqueueCalls.incrementAndGet();
+                            queued.set((Runnable) args[0]);
+                            yield CompletableFuture.completedFuture(null);
+                        }
+                        case "player" -> {
+                            playerCalls.incrementAndGet();
+                            yield candidate;
+                        }
+                        default -> throw new AssertionError("Unexpected IPayloadContext call: " + method.getName());
+                    });
+
+            CompanionEquipmentNetwork.handleOpenEquipment(payload, ctx);
+            assertEquals(1, enqueueCalls.get(), "handleOpenEquipment must call enqueueWork once");
+            assertEquals(0, playerCalls.get(), "player() should only be read inside enqueued work");
+            assertNotNull(queued.get());
+            assertDoesNotThrow(() -> queued.get().run());
+            assertEquals(1, playerCalls.get());
+        }
+    }
+
+    @Test
     void menuConstantsSlotLayoutAndNullEntityClientSafety() {
         assertEquals(6, CompanionEquipmentMenu.EQUIPMENT_SLOT_COUNT);
         assertEquals(6, CompanionEquipmentMenu.PLAYER_INV_START);
@@ -419,6 +462,30 @@ final class Wave4CompanionEquipmentUnitTest {
                 boolean overlaps = ax < bx + 18 && bx < ax + 18 && ay < by + 18 && by < ay + 18;
                 assertFalse(overlaps, "Slot " + i + " overlaps slot " + j);
             }
+        }
+    }
+
+    private static Player allocateNonServerPlayer() throws Exception {
+        Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
+        Field theUnsafe = unsafeClass.getDeclaredField("theUnsafe");
+        theUnsafe.setAccessible(true);
+        Object unsafe = theUnsafe.get(null);
+        return (Player) unsafeClass.getMethod("allocateInstance", Class.class).invoke(unsafe, DummyPlayer.class);
+    }
+
+    private static final class DummyPlayer extends Player {
+        private DummyPlayer() {
+            super(null, null, 0.0F, null);
+        }
+
+        @Override
+        public boolean isSpectator() {
+            return false;
+        }
+
+        @Override
+        public boolean isCreative() {
+            return false;
         }
     }
 

@@ -1,5 +1,6 @@
 package com.aria.companion.client.dialogue;
 
+import com.aria.companion.game.AriaCompanionEntity;
 import com.aria.companion.game.AriaMenus;
 import com.aria.companion.game.CompanionEquipmentMenu;
 import com.aria.companion.game.CompanionEquipmentNetwork;
@@ -208,10 +209,35 @@ public final class UxClientHooks {
         ClientPacketListener connection = mc.getConnection();
         if (connection == null
                 || connection.getConnection() == null
+                || !connection.getConnection().isConnected()
                 || !connection.hasChannel(CompanionEquipmentNetwork.OpenCompanionEquipmentPayload.TYPE)) {
             return false;
         }
+        AriaCompanionEntity companion = CompanionClientSync.findOwnedCompanion(mc);
+        if (companion != null
+                && companion.level() == mc.player.level()
+                && rejectEquipmentIfTooFar(
+                        companion.distanceToSqr(mc.player),
+                        CompanionEquipmentScreen.resolveCompanionName(companion),
+                        VIEW_STATE)) {
+            return false;
+        }
         PacketDistributor.sendToServer(CompanionEquipmentNetwork.OpenCompanionEquipmentPayload.INSTANCE);
+        return true;
+    }
+
+    static boolean rejectEquipmentIfTooFar(double distanceSqr, String displayName, DialogueViewState targetViewState) {
+        if (!(distanceSqr > AriaCompanionEntity.EQUIPMENT_INTERACT_MAX_DIST_SQR)) {
+            return false;
+        }
+        DialogueViewState state = targetViewState != null ? targetViewState : VIEW_STATE;
+        String name = (displayName == null || displayName.isBlank()) ? state.getActiveSpeakerName() : displayName;
+        String notice = Component.translatableWithFallback(
+                        "message.aria.equipment_too_far",
+                        "%s 离你太远了，请靠近到 8 格以内再打开装备。",
+                        name)
+                .getString();
+        runOnClientThread(() -> state.addLocalNotice(notice));
         return true;
     }
 

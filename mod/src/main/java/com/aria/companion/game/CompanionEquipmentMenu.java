@@ -17,6 +17,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.MenuType;
@@ -210,6 +211,14 @@ public final class CompanionEquipmentMenu extends AbstractContainerMenu {
 
     boolean isViewing(AriaCompanionEntity entity) {
         return entity != null && this.companion == entity;
+    }
+
+    @Override
+    public void clicked(int slotId, int button, ClickType clickType, Player player) {
+        if (this.serverSide && !stillValid(player)) {
+            return;
+        }
+        super.clicked(slotId, button, clickType, player);
     }
 
     @Override

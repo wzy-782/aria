@@ -35,6 +35,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.Entity;
@@ -51,6 +52,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -614,6 +617,220 @@ public final class Wave4CompanionEquipmentGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "wave4_eq_07", timeoutTicks = 240)
+    public static void w4eq_07InPlaceWearEmptyReloadCharSyncAndRemovedGuards(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        BlockPos base = arenaBase(helper, 14);
+        UUID ownerId = UUID.randomUUID();
+        MenuFakePlayer owner = new MenuFakePlayer(level, new GameProfile(ownerId, "W4EqOwner7"));
+        ServerLevel nether = server.getLevel(Level.NETHER);
+        ChunkPos netherChunk = new ChunkPos(12, 12);
+        BlockPos netherBase = new BlockPos(netherChunk.getMinBlockX() + 8, 64, netherChunk.getMinBlockZ() + 8);
+        boolean netherForced = false;
+        boolean netherBuilt = false;
+
+        try {
+            buildArena(level, base);
+            placePlayer(owner, base.above());
+            AriaWorldData worldData = AriaWorldData.get(server);
+            AriaCompanionEntity companion = summonReady(helper, owner);
+
+            // (a) In-place hurtAndBreak wear (e.g. Thorns / Soul Speed) persists on tick() and survives stale reload.
+            companion.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.DIAMOND_CHESTPLATE));
+            companion.tick();
+            CompoundTag staleWearNbt = new CompoundTag();
+            companion.addAdditionalSaveData(staleWearNbt);
+
+            companion.getItemBySlot(EquipmentSlot.CHEST).hurtAndBreak(5, companion, EquipmentSlot.CHEST);
+            helper.assertTrue(companion.getItemBySlot(EquipmentSlot.CHEST).getDamageValue() == 5,
+                    "Expected in-place damage 5");
+            companion.tick();
+            helper.assertTrue(
+                    worldData.getCompanionEquipmentSlot(ownerId, PlanningCompanionId.ARIA, EquipmentSlot.CHEST)
+                                    .getDamageValue()
+                            == 5,
+                    "In-place wear must persist to AriaWorldData on tick()");
+
+            companion.readAdditionalSaveData(staleWearNbt);
+            companion.tick();
+            helper.assertTrue(companion.getItemBySlot(EquipmentSlot.CHEST).getDamageValue() == 5,
+                    "Stale reload must not revert persisted in-place wear");
+
+            // (b) In-place break at 1 durability persists immediately (no tick) and does not resurrect on reload
+            // even when all 6 slots become empty.
+            ItemStack fragile = new ItemStack(Items.DIAMOND_CHESTPLATE);
+            fragile.setDamageValue(fragile.getMaxDamage() - 1);
+            companion.setItemSlot(EquipmentSlot.CHEST, fragile);
+            companion.tick();
+            CompoundTag beforeBreakNbt = new CompoundTag();
+            companion.addAdditionalSaveData(beforeBreakNbt);
+
+            companion.getItemBySlot(EquipmentSlot.CHEST).hurtAndBreak(1, companion, EquipmentSlot.CHEST);
+            helper.assertTrue(companion.getItemBySlot(EquipmentSlot.CHEST).isEmpty(),
+                    "Fragile chestplate should be empty after breaking");
+            helper.assertTrue(!worldData.hasCompanionEquipment(ownerId, PlanningCompanionId.ARIA),
+                    "Broken item must clear AriaWorldData immediately before next tick");
+
+            companion.readAdditionalSaveData(beforeBreakNbt);
+            companion.tick();
+            assertAllEmpty(helper, companion, "Empty-row reload after break");
+            helper.assertTrue(!worldData.hasCompanionEquipment(ownerId, PlanningCompanionId.ARIA),
+                    "Empty-row reload must not copy stale chunk gear back into AriaWorldData");
+
+            // (c) Unloaded character-switch reload followed immediately by openEquipmentMenu opens EMBER
+            // without losing ARIA's gear; also verify direct menu.clicked guard when !stillValid.
+            ItemStack ariaHelm = damaged(Items.DIAMOND_HELMET, 4);
+            ItemStack emberAxe = damaged(Items.IRON_AXE, 6);
+            companion.setItemSlot(EquipmentSlot.HEAD, ariaHelm.copy());
+            CompoundTag ariaNbt = new CompoundTag();
+            companion.addAdditionalSaveData(ariaNbt);
+
+            worldData.setCompanionEquipmentSlot(ownerId, PlanningCompanionId.EMBER, EquipmentSlot.MAINHAND, emberAxe);
+            worldData.setActiveCharacter(ownerId, PlanningCompanionId.EMBER);
+            companion.readAdditionalSaveData(ariaNbt);
+            helper.assertTrue(companion.getActiveCharacter() == PlanningCompanionId.ARIA,
+                    "Reloaded entity starts as ARIA before sync");
+
+            helper.assertTrue(companion.openEquipmentMenu(owner), "openEquipmentMenu should succeed after reload");
+            helper.assertTrue(companion.getActiveCharacter() == PlanningCompanionId.EMBER,
+                    "openEquipmentMenu must sync active character to EMBER immediately");
+            helper.assertTrue(owner.lastOpenedTitle != null && owner.lastOpenedTitle.getString().contains("Ember"),
+                    "Opened menu title must reflect Ember, got " + owner.lastOpenedTitle);
+            helper.assertTrue(ItemStack.matches(emberAxe, companion.getItemBySlot(EquipmentSlot.MAINHAND)),
+                    "Ember MAINHAND must be loaded on open");
+            helper.assertTrue(companion.getItemBySlot(EquipmentSlot.HEAD).isEmpty(),
+                    "Ember HEAD must be empty on open");
+            helper.assertTrue(
+                    ItemStack.matches(
+                            ariaHelm,
+                            worldData.getCompanionEquipmentSlot(ownerId, PlanningCompanionId.ARIA, EquipmentSlot.HEAD)),
+                    "Aria HEAD must remain preserved after unloaded character switch");
+
+            CompanionEquipmentMenu menu = (CompanionEquipmentMenu) owner.containerMenu;
+            owner.setPos(companion.getX() + 9.0D, companion.getY(), companion.getZ());
+            helper.assertTrue(!menu.stillValid(owner), "Menu must be invalid > 8 blocks away");
+            menu.clicked(CompanionEquipmentMenu.SLOT_MAINHAND, 0, ClickType.PICKUP, owner);
+            helper.assertTrue(menu.getCarried().isEmpty(), "Direct menu.clicked must be ignored when !stillValid");
+            helper.assertTrue(ItemStack.matches(emberAxe, companion.getItemBySlot(EquipmentSlot.MAINHAND)),
+                    "Ember MAINHAND must stay intact after rejected menu.clicked");
+            placePlayer(owner, base.above());
+            owner.closeContainer();
+
+            // (d) Removed entity (discard) returns isCanonicalCompanion() == false and cannot overwrite WorldData.
+            companion.discard();
+            helper.assertTrue(!companion.isCanonicalCompanion(), "Discarded entity must not be canonical");
+            companion.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.NETHERITE_SWORD));
+            companion.setActiveCharacter(PlanningCompanionId.ARIA);
+            helper.assertTrue(
+                    ItemStack.matches(
+                            emberAxe,
+                            worldData.getCompanionEquipmentSlot(
+                                    ownerId, PlanningCompanionId.EMBER, EquipmentSlot.MAINHAND)),
+                    "Discarded entity must not overwrite Ember gear");
+            helper.assertTrue(
+                    ItemStack.matches(
+                            ariaHelm,
+                            worldData.getCompanionEquipmentSlot(ownerId, PlanningCompanionId.ARIA, EquipmentSlot.HEAD)),
+                    "Discarded entity must not overwrite Aria gear");
+
+            // Dying duplicate must not be promoted by enforceDuplicateGuard.
+            UUID discardedUuid = companion.getUUID();
+            AriaCompanionEntity dyingDup = spawnRawDuplicate(level, base.above().west(2), ownerId);
+            dyingDup.setHealth(0.0F);
+            dyingDup.tickCount = 40;
+            dyingDup.tick();
+            helper.assertTrue(worldData.getCompanionUuid(ownerId).map(discardedUuid::equals).orElse(false),
+                    "Dying duplicate must not be promoted by enforceDuplicateGuard");
+            dyingDup.discard();
+
+            // Promotion via findOrDeduplicateCompanion syncs both gear and persisted character (EMBER).
+            AriaCompanionEntity promoted = spawnRawDuplicate(level, base.above().east(2), ownerId);
+            promoted.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.NETHERITE_SWORD));
+            Optional<AriaCompanionEntity> found = AriaCompanionEntity.findOrDeduplicateCompanion(server, ownerId);
+            helper.assertTrue(found.isPresent() && found.get() == promoted, "Expected promoted companion");
+            helper.assertTrue(promoted.getActiveCharacter() == PlanningCompanionId.EMBER,
+                    "Promoted companion must sync persisted character EMBER");
+            helper.assertTrue(ItemStack.matches(emberAxe, promoted.getItemBySlot(EquipmentSlot.MAINHAND)),
+                    "Promoted companion must load Ember gear");
+            helper.assertTrue(
+                    ItemStack.matches(
+                            ariaHelm,
+                            worldData.getCompanionEquipmentSlot(ownerId, PlanningCompanionId.ARIA, EquipmentSlot.HEAD)),
+                    "Aria gear must stay intact after promotion");
+
+            // CHANGED_DIMENSION clone guard (via real cross-dimension summonOrRecall to Nether when available).
+            if (nether != null) {
+                // Hold at FULL (level 33, radius 0) so ENTITY_TICKING promotion cannot cancel FULL's
+                // synchronous Visibility.TRACKED callback before pollTask() drains it.
+                nether.getChunkSource().addRegionTicket(TicketType.FORCED, netherChunk, 0, netherChunk);
+                netherForced = true;
+                nether.getChunk(netherChunk.x, netherChunk.z);
+                for (int i = 0; i < 64 && nether.getChunkSource().pollTask(); i++) {
+                    // Drain onFullChunkStatusChange(FULL) onto PersistentEntitySectionManager.
+                }
+                buildArena(nether, netherBase);
+                netherBuilt = true;
+                MenuFakePlayer netherOwner = new MenuFakePlayer(nether, new GameProfile(ownerId, "W4EqOwner7"));
+                placePlayer(netherOwner, netherBase.above());
+
+                AriaCompanionEntity.SummonResult recalled = AriaCompanionEntity.summonOrRecall(netherOwner);
+                helper.assertTrue(recalled.safeSpotFound() && !recalled.newlySpawned() && recalled.companion() != null,
+                        "Cross-dimension summonOrRecall to Nether must succeed");
+                AriaCompanionEntity netherClone = recalled.companion();
+                helper.assertTrue(netherClone != promoted && netherClone.level() == nether,
+                        "Expected new companion instance in Nether (oldRemoved=" + promoted.isRemoved()
+                                + ", reason=" + promoted.getRemovalReason()
+                                + ", lookup=" + nether.getEntity(promoted.getUUID()) + ")");
+                helper.assertTrue(promoted.getRemovalReason() == Entity.RemovalReason.CHANGED_DIMENSION,
+                        "Old overworld clone must have RemovalReason.CHANGED_DIMENSION");
+                helper.assertTrue(!promoted.isCanonicalCompanion(),
+                        "CHANGED_DIMENSION clone must not be canonical");
+                promoted.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.GOLDEN_SWORD));
+                helper.assertTrue(netherClone.isCanonicalCompanion(), "Nether clone must be canonical");
+                helper.assertTrue(ItemStack.matches(emberAxe, netherClone.getItemBySlot(EquipmentSlot.MAINHAND)),
+                        "Nether clone must keep Ember gear");
+                helper.assertTrue(
+                        ItemStack.matches(
+                                emberAxe,
+                                worldData.getCompanionEquipmentSlot(
+                                        ownerId, PlanningCompanionId.EMBER, EquipmentSlot.MAINHAND)),
+                        "CHANGED_DIMENSION clone must not overwrite AriaWorldData");
+            } else {
+                promoted.remove(Entity.RemovalReason.CHANGED_DIMENSION);
+                helper.assertTrue(!promoted.isCanonicalCompanion(),
+                        "CHANGED_DIMENSION entity must not be canonical");
+                promoted.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.GOLDEN_SWORD));
+                helper.assertTrue(
+                        ItemStack.matches(
+                                emberAxe,
+                                worldData.getCompanionEquipmentSlot(
+                                        ownerId, PlanningCompanionId.EMBER, EquipmentSlot.MAINHAND)),
+                        "CHANGED_DIMENSION entity must not overwrite AriaWorldData");
+            }
+
+            helper.succeed();
+        } finally {
+            cleanup(level, server, base, ownerId);
+            if (nether != null) {
+                if (netherBuilt) {
+                    clearItemEntities(nether, netherBase);
+                    for (int dx = -PLATFORM_RADIUS; dx <= PLATFORM_RADIUS; dx++) {
+                        for (int dz = -PLATFORM_RADIUS; dz <= PLATFORM_RADIUS; dz++) {
+                            for (int dy = 0; dy <= 4; dy++) {
+                                nether.setBlock(
+                                        netherBase.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), BLOCK_FLAGS);
+                            }
+                        }
+                    }
+                }
+                if (netherForced) {
+                    nether.getChunkSource().removeRegionTicket(TicketType.FORCED, netherChunk, 0, netherChunk);
+                }
+            }
+        }
+    }
+
     private static BlockPos arenaBase(GameTestHelper helper, int yOffset) {
         BlockPos abs = helper.absolutePos(BlockPos.ZERO);
         int cx = (abs.getX() & ~15) + 8;
@@ -744,6 +961,8 @@ public final class Wave4CompanionEquipmentGameTests {
         final List<RecordedMessage> messages = new ArrayList<>();
         boolean spectator = false;
         int lastOpenedEntityId = Integer.MIN_VALUE;
+        @Nullable
+        Component lastOpenedTitle = null;
         private int nextId = 1;
 
         MenuFakePlayer(ServerLevel level, GameProfile profile) {
@@ -779,6 +998,7 @@ public final class Wave4CompanionEquipmentGameTests {
                     buf.release();
                 }
             }
+            this.lastOpenedTitle = menuProvider.getDisplayName();
             this.containerMenu = created;
             return OptionalInt.of(id);
         }

@@ -116,7 +116,7 @@
   "screen.aria.dialogue.equipment.tooltip_busy": "Companion is fighting; cannot change equipment right now",
   "screen.aria.equipment.title": "%s · Equipment",
   "screen.aria.equipment.back_to_dialogue": "Dialogue",
-  "screen.aria.equipment.armor_hidden_note": "Armor stats apply; outfit & held items stay visible.",
+  "screen.aria.equipment.armor_hidden_note": "Armor applies; outfit & held items show.",
   "screen.aria.equipment.stats.hp": "HP %s/%s",
   "screen.aria.equipment.stats.armor": "Armor %s",
   "screen.aria.equipment.stats.attack": "Attack %s",
