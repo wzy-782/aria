@@ -72,7 +72,7 @@ final class PlanningIntentClassifier {
     // Match the shape of a request, not a place name. A destination or purpose after 去哪
     // (e.g. 去哪找矿) is a bound question, not an invitation to choose an adventure.
     private static final String PLAYER_ASK = "(?:那|所以)?(?:我|我们|咱们|咱俩)?(?:现在|接下来|下一步)?"
-            + "(?:也|真|完全|都)?(?:(?:不知道|不清楚|没想好|到底)(?:接下来|下一步)?)?(?:应该|该|要|还能|能|可以)?先?";
+            + "(?:也|真|完全|都)?(?:(?:不知道|不清楚|没想好|到底)(?:接下来|下一步)?(?:我|我们|咱们)?)?(?:应该|该|要|还能|能|可以)?先?";
     private static final Pattern OPEN_DIRECTION = Pattern.compile(
             "(?:^|[，,。！!])" + PLAYER_ASK
                     + "(?:去哪[里儿]?|往哪[里儿]?去|从哪[里儿]?(?:开始|入手|下手)|[干做玩]点?(?:什么|啥)|干嘛)"
@@ -520,7 +520,8 @@ final class PlanningIntentClassifier {
                 "what can i do", "what can i actually do", "what should i do", "what should we do",
                 "what can we do", "what else can we do", "what else can i do", "what next",
                 "what to do next", "focus on next", "where should i start", "which route",
-                "which one", "easiest to use", "start with", "makes more sense", "next step",
+                "which one should i start with", "which one should we do", "which one first",
+                "easiest to use", "start with", "makes more sense", "next step",
                 "next steps", "adventure plan", "plan next", "after clearing", "after raiding",
                 "with all this", "all this loot", "do something with", "can we do something",
                 "should we explore", "should i explore", "explore that", "explore the ruin", "revisit the ruin",
@@ -537,7 +538,8 @@ final class PlanningIntentClassifier {
                 "先用哪件", "先用哪个", "先做哪个", "先做哪件", "最省事", "更实在", "先从哪",
                 "能干嘛", "能干点什么", "能做啥", "做点什么", "现在能做什么", "我能做什么",
                 "推荐", "路线", "方案", "建议", "帮我挑", "给我几个", "接下来",
-                "which one", "which route", "where should i start", "what should i use",
+                "which one should i start with", "which one should we do", "which one first",
+                "which route", "where should i start", "what should i use",
                 "what should i do", "what can i do", "recommend", "easiest to start", "options", "routes");
     }
 

@@ -116,7 +116,8 @@ class DefaultPlanningToolExecutorTest {
                 Files.exists(toolsDir.resolve("FakeExternalKnowledgeRetrievalPort.java")),
                 "Test double MUST NOT exist under src/main");
 
-        for (String name : List.of("PlanningToolRegistry.java", "DefaultPlanningToolExecutor.java")) {
+        for (String name : List.of(
+                "PlanningToolRegistry.java", "DefaultPlanningToolExecutor.java", "ModpackToolHandlers.java")) {
             String src = Files.readString(toolsDir.resolve(name), StandardCharsets.UTF_8);
             assertFalse(src.matches("(?s).*\\bimport\\s+net\\.minecraft\\..*"), "Forbidden MC import in " + name);
             assertFalse(src.matches("(?s).*\\bimport\\s+net\\.neoforged\\..*"), "Forbidden NeoForge import in " + name);
@@ -126,8 +127,8 @@ class DefaultPlanningToolExecutorTest {
             assertFalse(src.contains("Runtime.getRuntime().exec"), "Forbidden shell exec in " + name);
         }
 
-        assertEquals(11, PlanningToolRegistry.allToolNames().size());
-        assertEquals(8, PlanningToolRegistry.localToolNames().size());
+        assertEquals(23, PlanningToolRegistry.allToolNames().size());
+        assertEquals(20, PlanningToolRegistry.localToolNames().size());
         assertEquals(3, PlanningToolRegistry.externalToolNames().size());
         assertTrue(PlanningToolRegistry.allSpecs().stream().allMatch(PlanningToolRegistry.ToolSpec::readOnly));
 
@@ -196,6 +197,11 @@ class DefaultPlanningToolExecutorTest {
         // Verify coordinates are NEVER exposed even though TurnGameContextCapture held (1234, 67, -890)
         assertFalse(res.summary().contains("1234"));
         assertFalse(res.summary().contains("-890"));
+        assertFalse(res.content().isEmpty());
+        assertFalse(res.content().contains("1234"));
+        assertFalse(res.content().contains("-890"));
+        assertTrue(res.content().contains("aetherweave:altar_be"));
+        assertTrue(res.content().contains("lit=false"));
         assertFalse(ev.data().toString().contains("1234"));
         assertFalse(ev.data().toString().contains("-890"));
 
@@ -563,6 +569,9 @@ class DefaultPlanningToolExecutorTest {
         assertEquals("aetherweave:stone_arch", filtered.addedLocalEvidence().get(0).data().get("registry_id"));
         assertFalse(filtered.addedLocalEvidence().get(0).data().toString().contains("500"));
         assertFalse(filtered.addedLocalEvidence().get(0).data().toString().contains("-250"));
+        assertTrue(filtered.content().contains("aetherweave:stone_arch"));
+        assertFalse(filtered.content().contains("500"));
+        assertFalse(filtered.content().contains("-250"));
         assertTrue(filtered.guardNotes().contains("hidden_observations_filtered:1"));
     }
 
@@ -717,11 +726,13 @@ class DefaultPlanningToolExecutorTest {
         }
         assertEquals("UNKNOWN_TOOL", executor.executeTool(null, ctx(null, 0, 0), CancellationToken.NONE).statusCode());
 
-        // Total tool cap = 6: toolCallsUsedSoFar == 6 rejects both local and external tools
+        // Total tool cap: toolCallsUsedSoFar == DEFAULT_MAX_TOOL_CALLS rejects both local and external tools
+        int maxTools = PlanningLoopConfig.DEFAULT_MAX_TOOL_CALLS;
+        int maxExternal = PlanningLoopConfig.DEFAULT_MAX_EXTERNAL_RETRIEVALS;
         PlanningToolResult localBudgetHit = executor.executeTool(
                 new PlanningToolRequest("b1", PlanningToolRegistry.TOOL_IDENTIFY_MOD,
                         Map.of("query", "aetherweave"), "over total budget"),
-                ctx(null, 6, 0),
+                ctx(null, maxTools, 0),
                 CancellationToken.NONE);
         assertFalse(localBudgetHit.success());
         assertEquals("TOOL_BUDGET_EXCEEDED", localBudgetHit.statusCode());
@@ -729,16 +740,16 @@ class DefaultPlanningToolExecutorTest {
         PlanningToolResult extTotalBudgetHit = executor.executeTool(
                 new PlanningToolRequest("b2", PlanningToolRegistry.TOOL_SEARCH_GAMEPLAY_KNOWLEDGE,
                         Map.of("query", "altar"), "over total budget"),
-                ctx(null, 6, 0),
+                ctx(null, maxTools, 0),
                 CancellationToken.NONE);
         assertFalse(extTotalBudgetHit.success());
         assertEquals("TOOL_BUDGET_EXCEEDED", extTotalBudgetHit.statusCode());
 
-        // External retrieval cap = 2: externalRetrievalsUsedSoFar == 2 rejects external while local still runs
+        // External retrieval cap: externalRetrievalsUsedSoFar == DEFAULT_MAX_EXTERNAL_RETRIEVALS rejects external while local still runs
         PlanningToolResult extCapHit = executor.executeTool(
                 new PlanningToolRequest("b3", PlanningToolRegistry.TOOL_SEARCH_GAMEPLAY_KNOWLEDGE,
                         Map.of("query", "altar"), "over external budget"),
-                ctx(null, 2, 2),
+                ctx(null, maxExternal, maxExternal),
                 CancellationToken.NONE);
         assertFalse(extCapHit.success());
         assertFalse(extCapHit.externalCall());
@@ -748,7 +759,7 @@ class DefaultPlanningToolExecutorTest {
         PlanningToolResult localStillAllowed = executor.executeTool(
                 new PlanningToolRequest("b4", PlanningToolRegistry.TOOL_IDENTIFY_MOD,
                         Map.of("query", "aetherweave"), "local allowed after external cap"),
-                ctx(null, 2, 2),
+                ctx(null, maxExternal, maxExternal),
                 CancellationToken.NONE);
         assertTrue(localStillAllowed.success());
         assertEquals("OK", localStillAllowed.statusCode());
@@ -972,7 +983,7 @@ class DefaultPlanningToolExecutorTest {
                 clockMs::get);
 
         assertFalse(nullPortExecutor.isExternalRetrievalAvailable());
-        assertEquals(8, nullPortExecutor.availableToolNames().size());
+        assertEquals(20, nullPortExecutor.availableToolNames().size());
         assertEquals(PlanningLoopConfig.DEFAULT_MAX_TOOL_CALLS, nullPortExecutor.loopConfig().maxToolCalls());
         assertEquals(PlanningLoopConfig.DEFAULT_MAX_EXTERNAL_RETRIEVALS, nullPortExecutor.loopConfig().maxExternalRetrievals());
 
@@ -1057,21 +1068,37 @@ class DefaultPlanningToolExecutorTest {
         assertFalse(localOnlySchema.toLowerCase(Locale.ROOT).contains("team f"),
                 "Local-only tool prompt schema must never expose internal 'Team F' jargon");
 
+        String openAiJson = PlanningToolRegistry.buildOpenAiToolsJson(true).toString();
+        assertFalse(openAiJson.toLowerCase(Locale.ROOT).contains("team f"),
+                "OpenAI tool JSON must never expose internal 'Team F' jargon");
+
         for (PlanningToolRegistry.ToolSpec spec : PlanningToolRegistry.allSpecs()) {
             assertFalse(spec.description().toLowerCase(Locale.ROOT).contains("team f"),
                     "Tool description must not contain 'Team F': " + spec.name());
             if (spec.isExternal()) {
-                String descLower = spec.description().toLowerCase(Locale.ROOT);
-                assertTrue(descLower.contains("subject") && descLower.contains("article title"),
-                        "External tool description should guide subject/article title in query: " + spec.name());
-                assertTrue(descLower.contains("object_id") && descLower.contains("namespace:path"),
-                        "External tool description should guide passing object_id (namespace:path): " + spec.name());
+                assertTrue(spec.acceptedArgs().contains("object_id"),
+                        "External tool should accept object_id: " + spec.name());
+                String queryDesc = spec.parameters().stream()
+                        .filter(p -> "query".equals(p.name()))
+                        .map(p -> p.description().toLowerCase(Locale.ROOT))
+                        .findFirst()
+                        .orElse("");
+                String objectIdDesc = spec.parameters().stream()
+                        .filter(p -> "object_id".equals(p.name()))
+                        .map(p -> p.description().toLowerCase(Locale.ROOT))
+                        .findFirst()
+                        .orElse("");
+                assertTrue(queryDesc.contains("subject") && queryDesc.contains("title"),
+                        "External tool query param should guide subject/title: " + spec.name());
+                assertTrue(objectIdDesc.contains("namespace:path"),
+                        "External tool object_id param should guide namespace:path: " + spec.name());
             }
         }
 
-        assertTrue(fullSchema.contains("article title"), "Prompt schema should include article-title guidance");
-        assertTrue(fullSchema.contains("object_id (namespace:path)"), "Prompt schema should include object_id (namespace:path) guidance");
-        assertTrue(fullSchema.contains("English"), "Prompt schema should include documentation language guidance");
+        assertTrue(openAiJson.contains("article title"), "OpenAI schema should include article-title guidance");
+        assertTrue(openAiJson.contains("namespace:path"), "OpenAI schema should include namespace:path guidance");
+        assertTrue(openAiJson.contains("English"), "OpenAI schema should include documentation language guidance");
+        assertTrue(fullSchema.contains("object_id"), "Compact prompt schema should list object_id arg");
     }
 
     @Test
@@ -1164,6 +1191,8 @@ class DefaultPlanningToolExecutorTest {
         assertTrue(noRelevant.guardNotes().contains("external_no_results"));
         assertTrue(noRelevant.summary().contains("obscure celestial relic"));
         assertTrue(noRelevant.summary().contains("直接相关") && noRelevant.summary().contains("公开文档"));
+        assertFalse(noRelevant.summary().contains("请勿臆测"));
+        assertTrue(noRelevant.summary().contains("本地图鉴") && noRelevant.summary().contains("通用知识"));
 
         // Standard NO_RESULTS without "no_relevant_document" keeps baseline guardNotes without external_no_relevant_document
         fakeExternalPort.setForcedStatus(RetrievalStatus.NO_RESULTS, "");
@@ -1178,6 +1207,8 @@ class DefaultPlanningToolExecutorTest {
         assertEquals("NO_RESULTS", plainNoResults.statusCode());
         assertTrue(plainNoResults.guardNotes().contains("external_no_results"));
         assertFalse(plainNoResults.guardNotes().contains("external_no_relevant_document"));
+        assertFalse(plainNoResults.summary().contains("请勿臆测"));
+        assertTrue(plainNoResults.summary().contains("本地图鉴") && plainNoResults.summary().contains("通用知识"));
     }
 
     @Test

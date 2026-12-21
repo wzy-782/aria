@@ -17,6 +17,7 @@ import com.aria.companion.protocol.ItemStackData;
 import com.aria.companion.protocol.ItemUsageEntry;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.ModOwnershipResolution;
+import com.aria.companion.protocol.ModpackInspectionPort;
 import com.aria.companion.protocol.ModpackKnowledgePort;
 import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.PerceivedObjectSnapshot;
@@ -56,7 +57,8 @@ final class LivePlanningSnapshotBuilder {
     private static final int MAX_LIVE_RECIPES_PER_QUERY = 4;
     private static final int MAX_EXPLORATION_OBSERVATIONS = 12;
     private static final int MAX_PERCEIVED_OBJECTS = 6;
-    private static final int MAX_INSTALLED_MODS_SUMMARY = 16;
+    private static final int MAX_INSTALLED_MODS_SUMMARY = 30;
+    private static final int MAX_DIMENSIONS_SUMMARY = 16;
     private static final int MAX_EXTERNAL_LOOKUP_DESCRIPTORS = 4;
 
     private static final Set<String> LOW_SIGNAL_CLUTTER = Set.of(
@@ -331,12 +333,15 @@ final class LivePlanningSnapshotBuilder {
             activeEvidence.add(buildPerceivedObjectsEvidence(perceivedObjects, nowMs));
         }
 
-        // 5d. Team B Installed Mods Summary (bounded non-vanilla catalog, <= 16 relevant mods, never full registries)
+        // 5d. Team B Installed Mods Summary (bounded content-ranked non-vanilla catalog, <= 30 mods)
         List<InstalledModMetadata> installedMods = knowledgePort != null
                 ? knowledgePort.listInstalledMods()
                 : List.of();
+        ModpackInspectionPort.ModpackOverview modpackOverview = knowledgePort != null
+                ? knowledgePort.getModpackOverview(MAX_INSTALLED_MODS_SUMMARY)
+                : ModpackInspectionPort.ModpackOverview.EMPTY;
         PlanningEvidenceItem installedModsEvidence = buildInstalledModsEvidence(
-                installedMods, allObservedStacks, visibleObservations, perceivedObjects, nowMs);
+                installedMods, modpackOverview, allObservedStacks, visibleObservations, perceivedObjects, nowMs);
         if (installedModsEvidence != null) {
             activeEvidence.add(installedModsEvidence);
         }
@@ -1059,11 +1064,15 @@ final class LivePlanningSnapshotBuilder {
 
     private static PlanningEvidenceItem buildInstalledModsEvidence(
             List<InstalledModMetadata> installedMods,
+            ModpackInspectionPort.ModpackOverview overview,
             List<ItemStackData> observedStacks,
             List<ExplorationObservation> observations,
             List<PerceivedObjectSnapshot> perceivedObjects,
             long nowMs) {
-        if (installedMods == null || installedMods.isEmpty()) {
+        ModpackInspectionPort.ModpackOverview safeOverview =
+                overview == null ? ModpackInspectionPort.ModpackOverview.EMPTY : overview;
+        List<InstalledModMetadata> safeInstalled = installedMods == null ? List.of() : installedMods;
+        if (safeInstalled.isEmpty() && safeOverview.topContentMods().isEmpty()) {
             return null;
         }
         Set<String> activeNamespaces = new LinkedHashSet<>();
@@ -1093,16 +1102,38 @@ final class LivePlanningSnapshotBuilder {
             }
         }
 
+        Map<String, ModpackInspectionPort.ModSummary> summaryById = new LinkedHashMap<>();
+        for (ModpackInspectionPort.ModSummary ms : safeOverview.topContentMods()) {
+            if (ms != null && !ms.modId().isEmpty()) {
+                summaryById.putIfAbsent(ms.modId(), ms);
+            }
+        }
+
         List<InstalledModMetadata> nonVanilla = new ArrayList<>();
-        for (InstalledModMetadata mod : installedMods) {
+        Set<String> seenIds = new LinkedHashSet<>();
+        String mcVersion = safeOverview.minecraftVersion();
+        for (InstalledModMetadata mod : safeInstalled) {
             if (mod == null || mod.modId().isEmpty()) {
                 continue;
+            }
+            if (mcVersion.isEmpty() && !mod.minecraftVersion().isEmpty()) {
+                mcVersion = mod.minecraftVersion();
             }
             String id = mod.modId().toLowerCase(Locale.ROOT);
             if ("minecraft".equals(id) || "java".equals(id) || "fml".equals(id)) {
                 continue;
             }
-            nonVanilla.add(mod);
+            if (seenIds.add(id)) {
+                nonVanilla.add(mod);
+            }
+        }
+        for (ModpackInspectionPort.ModSummary ms : summaryById.values()) {
+            String id = ms.modId();
+            if ("minecraft".equals(id) || "java".equals(id) || "fml".equals(id) || !seenIds.add(id)) {
+                continue;
+            }
+            nonVanilla.add(InstalledModMetadata.minimal(
+                    id, ms.displayName(), ms.version(), mcVersion, safeOverview.loader(), true));
         }
         if (nonVanilla.isEmpty()) {
             return null;
@@ -1119,6 +1150,18 @@ final class LivePlanningSnapshotBuilder {
             if (infraA != infraB) {
                 return Boolean.compare(infraA, infraB);
             }
+            ModpackInspectionPort.ModSummary sumA = summaryById.get(a.modId());
+            ModpackInspectionPort.ModSummary sumB = summaryById.get(b.modId());
+            boolean contentA = sumA != null && sumA.contentMod();
+            boolean contentB = sumB != null && sumB.contentMod();
+            if (contentA != contentB) {
+                return Boolean.compare(contentB, contentA);
+            }
+            int scoreA = sumA == null ? 0 : sumA.contentScore();
+            int scoreB = sumB == null ? 0 : sumB.contentScore();
+            if (scoreA != scoreB) {
+                return Integer.compare(scoreB, scoreA);
+            }
             return a.modId().compareTo(b.modId());
         });
 
@@ -1127,30 +1170,90 @@ final class LivePlanningSnapshotBuilder {
         List<String> names = new ArrayList<>(limit);
         for (int i = 0; i < limit; i++) {
             InstalledModMetadata mod = nonVanilla.get(i);
+            ModpackInspectionPort.ModSummary ms = summaryById.get(mod.modId());
+            String displayName = mod.displayName().isEmpty() ? mod.modId() : mod.displayName();
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("mod_id", mod.modId());
-            m.put("display_name", mod.displayName().isEmpty() ? mod.modId() : mod.displayName());
+            m.put("display_name", displayName);
             if (!mod.version().isEmpty()) {
                 m.put("version", mod.version());
             }
-            if (!mod.minecraftVersion().isEmpty()) {
-                m.put("minecraft_version", mod.minecraftVersion());
+            if (!mod.declaredNamespaces().isEmpty()) {
+                m.put("namespaces", mod.declaredNamespaces());
             }
-            m.put("namespaces", mod.declaredNamespaces());
+            if (ms != null && ms.contentScore() > 0) {
+                m.put("content_score", ms.contentScore());
+            }
             modMaps.add(Map.copyOf(m));
-            if (names.size() < 8) {
-                names.add(mod.displayName().isEmpty() ? mod.modId() : mod.displayName() + "(" + mod.modId() + ")");
+            names.add(displayName.equalsIgnoreCase(mod.modId())
+                    ? mod.modId()
+                    : displayName + "(" + mod.modId() + ")");
+        }
+
+        int totalMods = Math.max(safeOverview.totalMods(), Math.max(safeInstalled.size(), nonVanilla.size()));
+        int contentModCount = safeOverview.contentModCount();
+        List<ModpackInspectionPort.DimensionInfo> allDims = safeOverview.dimensions();
+        List<String> dimLabels = new ArrayList<>(Math.min(MAX_DIMENSIONS_SUMMARY, allDims.size()));
+        List<String> dimIds = new ArrayList<>(Math.min(MAX_DIMENSIONS_SUMMARY, allDims.size()));
+        for (ModpackInspectionPort.DimensionInfo dim : allDims) {
+            if (dim == null || dim.dimensionId().isEmpty() || dimIds.size() >= MAX_DIMENSIONS_SUMMARY) {
+                continue;
             }
+            dimIds.add(dim.dimensionId());
+            dimLabels.add((!dim.displayName().isEmpty() && !dim.displayName().equalsIgnoreCase(dim.dimensionId()))
+                    ? dim.displayName() + "(" + dim.dimensionId() + ")"
+                    : dim.dimensionId());
         }
 
         Map<String, Object> payload = new LinkedHashMap<>();
+        if (safeOverview.pack().isPresent()) {
+            payload.put("pack_name", safeOverview.pack().name());
+            if (!safeOverview.pack().version().isEmpty()) {
+                payload.put("pack_version", safeOverview.pack().version());
+            }
+            if (!safeOverview.pack().source().isEmpty()) {
+                payload.put("pack_source", safeOverview.pack().source());
+            }
+        }
+        if (!mcVersion.isEmpty()) {
+            payload.put("minecraft_version", mcVersion);
+        }
+        payload.put("total_mods", totalMods);
         payload.put("total_non_vanilla_mods", nonVanilla.size());
+        payload.put("content_mod_count", contentModCount);
+        payload.put("library_mod_count", safeOverview.libraryModCount());
+        payload.put("dimension_count", allDims.size());
+        if (!dimIds.isEmpty()) {
+            payload.put("dimensions", List.copyOf(dimIds));
+        }
         payload.put("truncated", nonVanilla.size() > limit);
         payload.put("mods", List.copyOf(modMaps));
 
-        String summary = "当前整合包已识别 " + nonVanilla.size() + " 个非原版模组"
-                + (nonVanilla.size() > limit ? "（已截取最相关 " + limit + " 个）" : "")
-                + "：" + String.join("、", names) + "。";
+        StringBuilder summary = new StringBuilder();
+        if (safeOverview.pack().isPresent()) {
+            summary.append("整合包 ").append(safeOverview.pack().name());
+            if (!safeOverview.pack().version().isEmpty()) {
+                summary.append(" v").append(safeOverview.pack().version());
+            }
+            summary.append("：");
+        } else {
+            summary.append("当前整合包");
+        }
+        summary.append("共 ").append(totalMods).append(" 个模组（非原版 ").append(nonVanilla.size());
+        if (contentModCount > 0) {
+            summary.append("，内容模组 ").append(contentModCount);
+        }
+        summary.append("）");
+        if (!allDims.isEmpty()) {
+            summary.append("；已注册维度 ").append(allDims.size()).append(" 个：")
+                    .append(String.join("、", dimLabels));
+            if (allDims.size() > dimLabels.size()) {
+                summary.append(" 等");
+            }
+        }
+        summary.append("；主要/相关模组")
+                .append(nonVanilla.size() > limit ? "（前 " + limit + " 个）" : "")
+                .append("：").append(String.join("、", names)).append("。");
 
         return new PlanningEvidenceItem(
                 "ev-live-installed-mods",
@@ -1158,8 +1261,8 @@ final class LivePlanningSnapshotBuilder {
                 EvidenceStatus.VERIFIED_CURRENT,
                 nowMs,
                 0L,
-                "ModpackKnowledgePort.listInstalledMods",
-                summary,
+                "ModpackKnowledgePort.getModpackOverview",
+                summary.toString(),
                 false,
                 "",
                 Map.copyOf(payload));

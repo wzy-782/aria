@@ -89,11 +89,11 @@ class AiDrivenPlanningCoreTest {
         SaveScopedInventoryService inv = new SaveScopedInventoryService(() -> NOW_MS, vis);
         FilePlanningMemoryStore mem = FilePlanningMemoryStore.inMemory();
 
-        // Populate 22 non-vanilla mods to verify bounded <= 16 cap (never dumps all registries!)
+        // Populate 36 non-vanilla mods to verify bounded <= 30 cap (never dumps all registries!)
         List<InstalledModMetadata> manyMods = new ArrayList<>();
         manyMods.add(InstalledModMetadata.minimal("astral_magic", "Astral Magic", "2.1.0", "1.21.1", "neoforge", true));
         manyMods.add(InstalledModMetadata.minimal("ancient_ruins", "Ancient Ruins", "1.4.0", "1.21.1", "neoforge", true));
-        for (int i = 1; i <= 20; i++) {
+        for (int i = 1; i <= 34; i++) {
             manyMods.add(InstalledModMetadata.minimal("extra_mod_" + i, "Extra Mod " + i, "1.0.0", "1.21.1", "neoforge", true));
         }
 
@@ -217,7 +217,7 @@ class AiDrivenPlanningCoreTest {
         assertTrue(bundle.activeEvidence().stream().anyMatch(e -> "perceived_object".equals(e.kind())));
         assertTrue(bundle.activeEvidence().stream().anyMatch(e -> "external_lookup_descriptor".equals(e.kind())));
 
-        // Verify installed mods summary bounded <= 16 and prioritizes relevant mods
+        // Verify installed mods summary bounded <= 30 and prioritizes relevant mods
         PlanningEvidenceItem modsEv = bundle.activeEvidence().stream()
                 .filter(e -> "installed_mods".equals(e.kind()))
                 .findFirst()
@@ -226,7 +226,7 @@ class AiDrivenPlanningCoreTest {
         assertEquals(Boolean.TRUE, modsEv.data().get("truncated"));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> modRows = (List<Map<String, Object>>) modsEv.data().get("mods");
-        assertEquals(16, modRows.size(), "Installed mods summary must be capped at <= 16");
+        assertEquals(30, modRows.size(), "Installed mods summary must be capped at <= 30");
         assertTrue(modRows.stream().anyMatch(m -> "astral_magic".equals(m.get("mod_id"))));
         assertTrue(modRows.stream().anyMatch(m -> "ancient_ruins".equals(m.get("mod_id"))));
 
