@@ -10,8 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.aria.companion.inventory.SaveScopedInventoryService;
 import com.aria.companion.memory.FilePlanningMemoryStore;
 import com.aria.companion.protocol.AggregatedItemCount;
+import com.aria.companion.protocol.AriaProtocolModels;
 import com.aria.companion.protocol.CompletenessInfo;
 import com.aria.companion.protocol.ContainerIdentity;
+import com.aria.companion.protocol.ConversationHistoryEntry;
 import com.aria.companion.protocol.DataFreshness;
 import com.aria.companion.protocol.EvidenceStatus;
 import com.aria.companion.protocol.HeldItemSnapshot;
@@ -23,6 +25,7 @@ import com.aria.companion.protocol.ItemUsageEntry;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.MainHandCaptureResult;
 import com.aria.companion.protocol.ModpackKnowledgePort;
+import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.ObservedContainerRecord;
 import com.aria.companion.protocol.PendingMemoryMutation;
 import com.aria.companion.protocol.PersistedGoalRecord;
@@ -45,7 +48,9 @@ import com.aria.companion.protocol.RuntimeKnowledgeCapture;
 import com.aria.companion.protocol.SessionContext;
 import com.aria.companion.protocol.SessionProposalState;
 import com.aria.companion.protocol.TurnGameContextCapture;
+import com.aria.companion.runtime.PlanningOutputVerifier;
 import com.aria.companion.tools.DefaultInformationVisibilityPolicy;
+import com.aria.companion.tools.DefaultTurnEvidenceProvider;
 import com.aria.companion.tools.LocalModpackKnowledgeService;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -69,6 +74,150 @@ class AdventurePlanningServiceTest {
 
     private static final long NOW_MS = 1_765_850_000_000L;
     private static final SessionContext SESSION = new SessionContext("sess-1", "save-alpha", "player-1");
+
+    @Test
+    void openDirectionAndGettingStartedUseRealQuestionEvidenceButNotDirectionsOrFacts() {
+        var knowledge = buildDefaultKnowledge();
+        var policy = new DefaultInformationVisibilityPolicy();
+        var inventory = new SaveScopedInventoryService(() -> NOW_MS, policy);
+        var evidence = new DefaultTurnEvidenceProvider(knowledge, inventory, policy);
+        var planner = new AdventurePlanningService(knowledge, inventory, policy, FilePlanningMemoryStore.inMemory());
+        var scene = basicCarriedContext(List.of()).withPerceptions(null, null, "minecraft:plains")
+                .withLocationContext("平原", List.of(), "正午", "晴朗");
+        try {
+            for (String text : List.of("我应该去哪？", "咱们现在先干啥呀？", "我完全不知道该怎么玩",
+                    "这个整合包我完全不会玩", "帮我定一个现在能做的游戏目标", "新开了个档，我该从哪儿入手？",
+                    "我现在能做什么？", "我们接下来干嘛？", "Where should we go next?")) {
+                var facts = evidence.resolveEvidence(SESSION, text, scene);
+                var plan = planner.preparePlanningTurn("ask", SESSION, text, scene, facts);
+                assertEquals(PlanningGoalAction.PROPOSE_ONLY, plan.goalAction(), text);
+                assertTrue(plan.proposedRoutes().getFirst().title().contains("平原"), text);
+                assertTrue(plan.immediateVerifiableStep().contains("路标"));
+                assertFalse(plan.pendingMutation().hasDurableMutation());
+                assertTrue(plan.budget().actualContextBytes() <= plan.budget().maxContextBytes());
+            }
+            for (String text : List.of("村庄怎么走？", "接下来怎么走到浮空港？", "我应该去哪找铜矿？",
+                    "能告诉我去黑曜石塔的路线吗？", "铁锭能做什么？", "我能做盾牌吗？", "做盾牌还差什么材料？",
+                    "我手里拿的是什么？", "这个机器怎么合成？", "我包里有几个铁锭？", "跟着我",
+                    "接下来怎么合成铁剑？", "我在哪？", "这台机器下一步怎么用？", "接下来能做盾牌吗？",
+                    "我手里的铁锭现在能做什么？", "我包里的铁锭能做什么？", "月光碎片现在能做啥？", "盾牌下一步怎么做？",
+                    "我想去白桦林，下一步往哪走？", "村庄在哪个方向？", "我应该去哪儿能找到石英？",
+                    "Where am I?", "How do we get to the village?")) {
+                var facts = evidence.resolveEvidence(SESSION, text, scene);
+                var request = NativeTurnRequest.fromCapture("fact", SESSION, text, false, scene.mainHand())
+                        .withGameContext(scene).withKnowledgeEvidence(facts);
+                assertFalse(planner.preparePlanningTurn("fact", SESSION, text, scene, facts).planningActive(), text);
+                assertFalse(planner.preparePlanningTurn("bare", SESSION, text, scene, null).planningActive(), text);
+                assertFalse(planner.shouldPlanFollowUp(request), text);
+                assertNull(planner.prepareSuggestedPlan(request), text);
+                assertNull(planner.prepareSuggestedPlan(request.withKnowledgeEvidence(null)), text);
+            }
+        } finally {
+            knowledge.shutdown();
+        }
+    }
+
+    @Test
+    void ellipsesUseOnlyThePreviousExchangeAndIgnoreAmbientText() {
+        var planner = new AdventurePlanningService(null, null, new DefaultInformationVisibilityPolicy(), null);
+        var invitation = ConversationHistoryEntry.assistant("Aria", "碰上了就结伴走一段吧，去哪你定。", null, 2);
+        var recipe = ConversationHistoryEntry.user("玩家", "这个炉子怎么合成？", 3);
+        var instruction = ConversationHistoryEntry.assistant("Aria", "先开工作台，下一步看配方。", null, 4);
+        for (String text : List.of("我不知道怎么走啊", "我不知道接下来该怎么走了", "那接下来呢？", "然后呢？", "接下来往哪走？")) {
+            var request = NativeTurnRequest.fromCapture("ellipsis", SESSION, text, false,
+                    MainHandCaptureResult.empty("minecraft:overworld", NOW_MS));
+            assertFalse(planner.preparePlanningTurn("ellipsis", SESSION, text, null, null).planningActive(), text);
+            assertEquals(!text.equals("然后呢？"), planner.shouldPlanFollowUp(request), text);
+            assertEquals(planner.shouldPlanFollowUp(request), planner.shouldPlanFollowUp(request.withConversationHistory(
+                    List.of(ConversationHistoryEntry.ambient("Aria", "先去那座塔。", 1)))));
+            assertTrue(planner.shouldPlanFollowUp(request.withConversationHistory(List.of(
+                    ConversationHistoryEntry.user("玩家", "你找我有事？", 1), invitation,
+                    ConversationHistoryEntry.ambient("Aria", "下雨了", 3)))), text);
+            var directions = request.withConversationHistory(List.of(
+                    ConversationHistoryEntry.user("玩家", "我想去那座塔，怎么走？", 1),
+                    ConversationHistoryEntry.assistant("Aria", "先沿着海岸往北。", null, 2)));
+            assertFalse(planner.shouldPlanFollowUp(directions), text);
+            assertNull(planner.prepareSuggestedPlan(directions), text);
+            var destination = request.withConversationHistory(List.of(
+                    ConversationHistoryEntry.user("玩家", "我应该去哪？", 1),
+                    ConversationHistoryEntry.assistant("Aria", "先去上回路过的风车塔吧。", null, 2)));
+            assertFalse(planner.shouldPlanFollowUp(destination), text);
+            assertNull(planner.prepareSuggestedPlan(destination), text);
+            assertFalse(planner.shouldPlanFollowUp(request.withConversationHistory(List.of(invitation, recipe, instruction))));
+            assertFalse(planner.shouldPlanFollowUp(request.withConversationHistory(List.of(
+                    ConversationHistoryEntry.user("玩家", "铁锭能做什么？", 3), instruction))));
+            assertFalse(planner.shouldPlanFollowUp(request.withConversationHistory(List.of(invitation,
+                    ConversationHistoryEntry.user("玩家", "你是谁？", 3),
+                    ConversationHistoryEntry.assistant("Aria", "我是艾莉娅。", null, 4)))));
+        }
+    }
+
+    @Test
+    void lostPlayerGetsADifferentDisplayedActionWhenAnUpgradeIsAvailable() {
+        var policy = new DefaultInformationVisibilityPolicy();
+        var planner = new AdventurePlanningService(null, null, policy, null);
+        var invitation = ConversationHistoryEntry.assistant("Aria", "去哪你定。", null, 2);
+        for (boolean upgrade : List.of(false, true)) {
+            var item = upgrade ? ItemStackData.of("artifacts:running_shoes", "疾跑鞋", 1, 0, 0, List.of(), Map.of())
+                    : ItemStackData.of("minecraft:dirt", "泥土", 3, 0, 0, List.of(), Map.of());
+            var scene = basicCarriedContext(List.of(item)).withPerceptions(null, null, "example:mist_valley")
+                    .withLocationContext("雾谷", List.of(), "", "");
+            var request = NativeTurnRequest.fromCapture("lost", SESSION, "我不知道怎么走啊", false, scene.mainHand())
+                    .withGameContext(scene).withConversationHistory(List.of(invitation));
+            assertTrue(planner.shouldPlanFollowUp(request));
+            var plan = planner.prepareSuggestedPlan(request);
+            var reply = new AriaProtocolModels.CompanionReplyResponse();
+            reply.dialogue = "先沿着平地走走，到了岔路口再挑。";
+            PlanningOutputVerifier.verify(request.withPlanningContext(plan), reply);
+            assertTrue(reply.dialogue.contains(plan.immediateVerifiableStep()),
+                    () -> reply.dialogue + " expected: " + plan.immediateVerifiableStep() + " guards: "
+                            + reply.planningResult.guardNotes());
+            assertTrue(reply.dialogue.contains(upgrade ? "疾跑鞋" : "雾谷"), reply.dialogue);
+            assertFalse(reply.dialogue.contains("泥土"));
+            assertEquals("NONE", reply.action.type);
+            assertFalse(reply.planningResult.pendingMutation().hasDurableMutation());
+        }
+    }
+
+    @Test
+    void semanticEscalationRetainsPlayerConstraintsButNeverEntersGoalLifecycle() {
+        var memory = FilePlanningMemoryStore.inMemory();
+        var planner = new AdventurePlanningService(null, null, new DefaultInformationVisibilityPolicy(), memory);
+        var scene = basicCarriedContext(List.of(
+                ItemStackData.of("artifacts:running_shoes", "疾跑鞋", 1, 0, 0, List.of(), Map.of())));
+        String original = "下线前还剩 8 分钟，给这趟旅途添点彩吧。";
+        var request = NativeTurnRequest.fromCapture("suggest", SESSION, original, false, scene.mainHand())
+                .withGameContext(scene).withCompanionId("ember")
+                .withConversationHistory(List.of(ConversationHistoryEntry.user("玩家", "就选第一个", 1)));
+        assertFalse(planner.preparePlanningTurn("suggest", SESSION, original, scene, null).planningActive());
+        assertFalse(planner.shouldPlanFollowUp(request));
+        var plan = planner.prepareSuggestedPlan(request);
+        assertEquals("ember", plan.companionId());
+        assertEquals("OPEN_ADVENTURE_PLANNING", plan.planningIntent());
+        assertEquals(PlanningGoalAction.PROPOSE_ONLY, plan.goalAction());
+        assertTrue(plan.immediateVerifiableStep().contains("疾跑鞋"));
+        assertTrue(plan.groundedReplyZh().contains("8 分钟"));
+        assertNull(plan.persistedGoalId());
+        assertTrue(plan.pendingMutation().updateSessionProposals());
+        assertFalse(plan.pendingMutation().hasDurableMutation());
+        assertTrue(memory.getSessionProposals(SESSION, "ember").isEmpty());
+        assertNull(planner.prepareSuggestedPlan(request.withPlanningContext(plan)));
+        planner.setActiveCompanionPort(session -> PlanningCompanionId.EMBER);
+        memory.applyGuardedMutation(SESSION, "ember", plan.pendingMutation(), true);
+        assertTrue(memory.loadSnapshot(SESSION, "ember").activeAcceptedGoals().isEmpty());
+        var selected = planner.preparePlanningTurn("explicit", SESSION, "我选第一个", scene, null);
+        assertEquals(PlanningGoalAction.PERSIST_SELECTED, selected.goalAction());
+        memory.applyGuardedMutation(SESSION, "ember", selected.pendingMutation(), true);
+        var another = planner.prepareSuggestedPlan(request);
+        assertEquals(selected.persistedGoalId(), another.activeGoals().getFirst().goalId());
+        assertFalse(another.pendingMutation().hasDurableMutation());
+        planner.setActiveCompanionPort(session -> PlanningCompanionId.ARIA);
+        assertNull(planner.prepareSuggestedPlan(request), "A stale companion must not receive a new proposal");
+        for (String text : List.of("选第一个", "暂停当前目标", "取消目标", "当前目标是什么？", "跟我来", "在这里等我")) {
+            assertNull(planner.prepareSuggestedPlan(NativeTurnRequest.fromCapture(
+                    "control", SESSION, text, false, scene.mainHand()).withGameContext(scene)), text);
+        }
+    }
 
     @Test
     void directFactualQuestionsPassThroughWithoutExtraKnowledgeCalls() {

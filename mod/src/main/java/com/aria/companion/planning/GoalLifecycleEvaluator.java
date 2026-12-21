@@ -1077,6 +1077,9 @@ final class GoalLifecycleEvaluator {
         if (ctx.facilityState().hasUnloadedChunk()) {
             return "请先靠近并加载对应储物区块、打开箱子核对物品，再让我重新规划。";
         }
+        if (ctx.itemsById().isEmpty()) {
+            return "先在原地环顾一圈，找一处容易认出的地标。告诉我你看到了什么，咱们再挑一条能认路回来的短线。";
+        }
         return "请先打开你存放战利品的箱子，或告诉我你手头最想处理的一两件物品和可用时间，我再为你列出 1–3 条路线。";
     }
 

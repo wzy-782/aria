@@ -863,6 +863,26 @@ final class LivePlanningSnapshotBuilder {
             ExplorationObservationPort explorationPort,
             long nowMs) {
         Map<String, ExplorationObservation> merged = new LinkedHashMap<>();
+        // Current location wins over a deduplicated past visit to the same biome.
+        if (gameContext != null && !gameContext.currentBiomeId().isBlank()) {
+            String biomeId = gameContext.currentBiomeId().trim().toLowerCase(Locale.ROOT);
+            String dim = gameContext.dimension() == null ? "" : gameContext.dimension();
+            String ns = biomeId.contains(":") ? biomeId.substring(0, biomeId.indexOf(':')) : "minecraft";
+            ExplorationObservation currentBiome = new ExplorationObservation(
+                    ExplorationObservation.ObservationKind.BIOME_VISITED,
+                    biomeId,
+                    gameContext.currentBiomeDisplayName(),
+                    ns,
+                    dim,
+                    biomeId,
+                    ExplorationObservation.EncounterState.VISITED,
+                    VisibilityLevel.PUBLIC,
+                    nowMs,
+                    nowMs,
+                    1,
+                    "current_player_biome");
+            absorbPublicObservation(currentBiome, merged);
+        }
         if (explorationPort != null && session != null) {
             List<ExplorationObservation> fromPort =
                     explorationPort.getVisibleObservations(session, null, MAX_EXPLORATION_OBSERVATIONS);
@@ -876,28 +896,6 @@ final class LivePlanningSnapshotBuilder {
             for (ExplorationObservation obs : filteredKnowledge.explorationObservations()) {
                 absorbPublicObservation(obs, merged);
             }
-        }
-        if (gameContext != null
-                && gameContext.currentBiomeId() != null
-                && !gameContext.currentBiomeId().isBlank()
-                && merged.size() < MAX_EXPLORATION_OBSERVATIONS) {
-            String biomeId = gameContext.currentBiomeId().trim().toLowerCase(Locale.ROOT);
-            String dim = gameContext.dimension() == null ? "" : gameContext.dimension();
-            String ns = biomeId.contains(":") ? biomeId.substring(0, biomeId.indexOf(':')) : "minecraft";
-            ExplorationObservation currentBiome = new ExplorationObservation(
-                    ExplorationObservation.ObservationKind.BIOME_VISITED,
-                    biomeId,
-                    biomeId,
-                    ns,
-                    dim,
-                    biomeId,
-                    ExplorationObservation.EncounterState.VISITED,
-                    VisibilityLevel.PUBLIC,
-                    nowMs,
-                    nowMs,
-                    1,
-                    "current_player_biome");
-            absorbPublicObservation(currentBiome, merged);
         }
         if (merged.isEmpty()) {
             return List.of();

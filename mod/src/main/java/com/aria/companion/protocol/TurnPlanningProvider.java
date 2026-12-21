@@ -15,6 +15,16 @@ public interface TurnPlanningProvider {
             TurnGameContextCapture gameContext,
             KnowledgeEvidenceBundle knowledgeBundle);
 
+    /** Evaluate an ambiguous ordinary turn only after its scoped conversation history is attached. */
+    default boolean shouldPlanFollowUp(NativeTurnRequest request) {
+        return false;
+    }
+
+    /** Read-only suggestion from the original request; never interpret it as a goal decision. */
+    default PlanningTurnBundle prepareSuggestedPlan(NativeTurnRequest request) {
+        return null;
+    }
+
     default PlanningMemoryPort memoryPort() {
         return null;
     }

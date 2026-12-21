@@ -1291,6 +1291,9 @@ final class RouteCandidateEngine {
         PlanningEvidenceAnalyzer.ObservedExplorationFact best = null;
         int bestRank = -1;
         for (PlanningEvidenceAnalyzer.ObservedExplorationFact obs : observations) {
+            if ("current_player_biome".equals(obs.note())) {
+                continue; // Already here; do not recommend travelling back to the current location.
+            }
             int rank = switch (obs.kind()) {
                 case "STRUCTURE_OBSERVED" -> 100;
                 case "LANDMARK_OBSERVED" -> 90;
@@ -1430,6 +1433,24 @@ final class RouteCandidateEngine {
             }
         }
 
+        // Prefer a local landmark to inspecting a random stack when no specific upgrade is grounded.
+        if (out.isEmpty()) {
+            for (var obs : ctx.explorationObservations()) {
+                if (!"BIOME_VISITED".equals(obs.kind()) || !"current_player_biome".equals(obs.note())
+                        || obs.displayName().isBlank() || obs.displayName().contains(":")) {
+                    continue;
+                }
+                out.add(new ScoredCandidate(new PlannedRouteCandidate(
+                        "orient-" + shortItemSlug(obs.registryId()), 1, "在「" + obs.displayName() + "」认个回程路标", "exploration",
+                        "记住出发点，探路时就不容易绕丢。", "先留在能看清起点的范围内，遇险就停。",
+                        List.of(obs.registryId()), List.of(), List.of(),
+                        "先环顾四周，挑一处轮廓醒目的地形当路标。转身再回头，能一眼认出它就行。",
+                        RouteFeasibilityState.equipOrExploreVerified(), List.of(obs.evidenceId()), 2, true, ""),
+                        56, Map.of()));
+                break;
+            }
+        }
+
         // General physical-prep fallback when concrete visible items exist (carried/historical/placed)
         // and no specialized recipe/equip/kitchen candidate matched.
         if (out.isEmpty() && input.carriedStatus() == EvidenceStatus.VERIFIED_CURRENT && !ctx.itemsById().isEmpty()) {
@@ -1471,7 +1492,7 @@ final class RouteCandidateEngine {
                                         ? List.of("对照当前已加载配方或公开任务栏核实下一件最需要的配件")
                                         : List.of("先打开" + nonEmptyHint(topVisible.historicalContainerHint()) + "确认实际余量"),
                                 heldNow
-                                        ? "先查看随身「" + name + "」的用途或公开前置条件，核实下一步所需配件后再推进。"
+                                        ? "把鼠标移到随身的「" + name + "」上看提示，找一条使用条件；如果没写，就先查它能参与哪些配方。"
                                         : "先重新打开" + nonEmptyHint(topVisible.historicalContainerHint()) + "确认「" + name + "」实际数量。",
                                 heldNow ? RouteFeasibilityState.equipOrExploreVerified()
                                         : new RouteFeasibilityState(

@@ -1,6 +1,12 @@
 package com.aria.companion.planning;
 
+import com.aria.companion.protocol.ActionAllowlist;
+import com.aria.companion.protocol.AllowedActionType;
+import com.aria.companion.protocol.ConversationHistoryEntry;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
+import com.aria.companion.protocol.NativeTurnRequest;
+import com.aria.companion.tools.ObjectTargetingResolver;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -63,7 +69,107 @@ final class PlanningIntentClassifier {
                     + "(?:go\\s+with|do|try|pursue|explore|investigate|start))\\s+"
                     + "(?:the\\s+|that\\s+)?[a-z0-9_ -]{2,40}[.!]?$");
 
+    // Match the shape of a request, not a place name. A destination or purpose after 去哪
+    // (e.g. 去哪找矿) is a bound question, not an invitation to choose an adventure.
+    private static final String PLAYER_ASK = "(?:那|所以)?(?:我|我们|咱们|咱俩)?(?:现在|接下来|下一步)?"
+            + "(?:也|真|完全|都)?(?:(?:不知道|不清楚|没想好|到底)(?:接下来|下一步)?)?(?:应该|该|要|还能|能|可以)?先?";
+    private static final Pattern OPEN_DIRECTION = Pattern.compile(
+            "(?:^|[，,。！!])" + PLAYER_ASK
+                    + "(?:去哪[里儿]?|往哪[里儿]?去|从哪[里儿]?(?:开始|入手|下手)|[干做玩]点?(?:什么|啥)|干嘛)"
+                    + "(?:好|合适)?[啊呀呢嘛吧？?!！。]*$|^where should (?:i|we) go(?: next)?[?!.]*$");
+    private static final Pattern OPEN_START = Pattern.compile(
+            "(?:不知道|不清楚|没想好|不懂|不会)(?:应该|该|要)?(?:怎么玩|怎么开局|怎么起步|怎么入手|从何下手)"
+                    + "[啊呀呢？?!！。]*$|(?:整合包|游戏).{0,12}(?:不会玩|没头绪|无从下手|一头雾水)"
+                    + "|(?:帮我|给我|请|咱们|我们)(?:定|订|设|找|挑|选|安排)?(?:一?个|一?条).{0,16}(?:目标|方向|任务)"
+                    + "|(?:i(?:'m| am) (?:lost|stuck)|i (?:have no idea|don't know) (?:how to (?:play|get started)|what to do))[?!.]*$");
+    private static final Pattern UNCLEAR_DIRECTION = Pattern.compile(
+            PLAYER_ASK + "(?:怎么走|往哪[边里儿]?走)[了啊呀呢嘛吧？?!！。]*");
+    private static final Pattern NEXT_PROMPT = Pattern.compile(
+            "(?:那|再)?(?:接下来|然后|之后|下一步)(?:呢|呐|嘞)?[？?!！。]*|(?:and )?then[?!.]*");
+    private static final Pattern NAVIGATION = Pattern.compile(
+            "怎么(?:走|去|回|到)|如何(?:去|回|到|前往)|(?:去|到|往|回)[^，。！？,!?]{1,20}的(?:路线|方向)"
+                    + "|去[^，。！？,!?]{1,20}[，,]?(?:下一步|接下来)?往哪|去哪[里儿]?(?:才?能)?(?:找|挖|买|拿|抓|弄|刷|采|获取)"
+                    + "|在哪(?:个方向|个位置|里|儿|[？?]|$)|where (?:am i|are we|is the)"
+                    + "|(?:how (?:do|can) (?:i|we)|directions?) (?:get |go )?to ");
+    private static final Pattern DESTINATION = Pattern.compile(
+            "(?:想去|要去|先去|带我去|前往)(?!哪|探索|冒险)[^，。！？,!?]{2,}|(?:go|head|travel) to (?:the )?\\w+");
+
+    private static final Pattern DIRECT_INSTRUCTION = Pattern.compile(
+            "(?:怎么|如何)(?:合成|制作|加工|使用|用|造)|(?:合成表|配方|缺什么材料|还差多少)|(?:我|我们)在哪|坐标是多少");
+
     private PlanningIntentClassifier() {}
+
+    static boolean canSuggest(NativeTurnRequest request, boolean followUpOnly) {
+        if (request == null || (request.planningContext() != null && request.planningContext().planningActive())) {
+            return false;
+        }
+        String text = sanitize(request.playerMessage()).toLowerCase(Locale.ROOT);
+        boolean needsContext = UNCLEAR_DIRECTION.matcher(text).matches() || NEXT_PROMPT.matcher(text).matches();
+        if (followUpOnly && !needsContext) {
+            return false;
+        }
+        KnowledgeEvidenceBundle evidence = request.knowledgeEvidence();
+        if (isFactual(text, evidence)
+                || ActionAllowlist.hasExplicitMovementIntent(text, AllowedActionType.FOLLOW)
+                || ActionAllowlist.hasExplicitMovementIntent(text, AllowedActionType.STAY)
+                || ActionAllowlist.detectDirectSilentModeCommand(text).isPresent()
+                || classifyFromText(text, text, true, false, false) != Intent.OPEN_ADVENTURE_PLANNING) {
+            return false;
+        }
+        return needsContext ? isPlanningFollowUp(text, request.conversationHistory(), followUpOnly)
+                : !NAVIGATION.matcher(text).find();
+    }
+
+    private static boolean isFactual(String text, KnowledgeEvidenceBundle evidence) {
+        if (DIRECT_INSTRUCTION.matcher(text).find()) {
+            return true;
+        }
+        if (evidence != null && DIRECT_FACTUAL_KINDS.contains(evidence.queryKind())) {
+            return !"ITEM_USES".equals(evidence.queryKind()) || !OPEN_DIRECTION.matcher(text).find();
+        }
+        if (OPEN_DIRECTION.matcher(text).find()) {
+            return false; // The object resolver also sees 能做什么 in subject-free requests.
+        }
+        var subject = ObjectTargetingResolver.analyze(text);
+        return subject.isObjectOrOwnershipQuestion() || DIRECT_FACTUAL_KINDS.contains(subject.compatibleQueryKind());
+    }
+
+    private static boolean isPlanningFollowUp(
+            String text, List<ConversationHistoryEntry> history, boolean followUpOnly) {
+        // Only the previous exchange can supply the missing topic. Never replay old chat as a decision.
+        String answer = "";
+        boolean hasDialogue = false;
+        for (int i = history.size() - 1; i >= Math.max(0, history.size() - 4); i--) {
+            ConversationHistoryEntry entry = history.get(i);
+            if (ConversationHistoryEntry.ROLE_AMBIENT.equals(entry.role())) {
+                continue;
+            }
+            hasDialogue = true;
+            String prior = sanitize(entry.text()).toLowerCase(Locale.ROOT);
+            boolean assistant = ConversationHistoryEntry.ROLE_ASSISTANT.equals(entry.role());
+            if (assistant && !answer.isEmpty()) {
+                break;
+            }
+            if (NAVIGATION.matcher(prior).find() || DESTINATION.matcher(prior).find()) {
+                return false;
+            }
+            if (assistant) {
+                answer = prior;
+                continue;
+            }
+            if (isFactual(prior, null)) {
+                return false;
+            }
+            if (!NEXT_PROMPT.matcher(prior).matches() && hasOpenPlanningSignal(prior)) {
+                return true;
+            }
+            break;
+        }
+        // A neutral exchange needs model disambiguation; only opt in locally for a clear invitation.
+        return !followUpOnly || containsAny(answer, "去哪", "想往哪", "你来定", "你来选", "想做什么", "想干嘛", "选个目标", "想冒险",
+                "where to", "your call")
+                || (!hasDialogue && containsAny(text, "不知道", "不清楚", "接下来", "下一步"));
+    }
 
     /**
      * Returns {@code true} when a live MC turn should stay on the existing J1-J3.2-T1 path
@@ -90,44 +196,32 @@ final class PlanningIntentClassifier {
             return false;
         }
 
-        // Explicit adventure planning / triage / time-budget / route-comparison triggers planning.
-        // Keep pure single-item J3 ITEM_USES and direct J3.2-T1 machine/recipe factual lookups
-        // (e.g. "铁锭能做什么？" / "动力搅拌器能做什么？" with a matched item/subject/recipe and
-        // no open-ended/bag/time/equipment planning context) on the J3/J3.2-T1 passthrough path.
-        if (hasOpenPlanningSignal(lower)) {
-            boolean isArtifactForQuestion = WHAT_IS_THIS_FOR_RE.matcher(lower).find();
-            boolean pureSingleItemOrMachineFactual = !isArtifactForQuestion
-                    && knowledgeBundle != null
-                    && ("ITEM_USES".equals(knowledgeBundle.queryKind())
-                    || "MACHINE_PROCESSING".equals(knowledgeBundle.queryKind())
-                    || "CRAFTING_RECIPE".equals(knowledgeBundle.queryKind())
-                    || "RECIPE_DIAGNOSIS".equals(knowledgeBundle.queryKind())
-                    || "PROCESS_HEATING".equals(knowledgeBundle.queryKind())
-                    || "OUTPUT_PROBABILITY".equals(knowledgeBundle.queryKind()))
-                    && (!knowledgeBundle.matchedItems().isEmpty()
-                    || !knowledgeBundle.recipes().isEmpty()
-                    || !knowledgeBundle.resolvedSubjectId().isEmpty())
-                    && !containsAny(lower,
-                    "现在", "包里", "身上", "手头", "装备", "保命", "地牢", "遗迹", "这些",
-                    "接下来", "下一步", "路线", "方案", "建议", "规划", "分钟", "半小时", "最省事", "先用", "先做",
-                    "what can i do", "what should i do", "next step", "adventure plan", "options", "routes");
-            if (!pureSingleItemOrMachineFactual) {
-                return false;
-            }
-        }
-
-        // Goal status, material check, or world-change re-evaluation when player has prior accepted/paused goals.
+        // An explicit update to a known goal (including a changed recipe) is not a standalone lookup.
         if (hasPriorGoals && (hasGoalReevalSignal(lower) || isGoalMaterialCheckIntent(lower))) {
             return false;
         }
 
-        // Direct J3 / J3.2-T1 factual query kinds pass through untouched.
-        if (knowledgeBundle != null && DIRECT_FACTUAL_KINDS.contains(knowledgeBundle.queryKind())) {
+        // The bridge has no history yet. Leave ellipses for shouldPlanFollowUp and named destinations for Q&A.
+        if (UNCLEAR_DIRECTION.matcher(lower).matches() || (!hasPriorGoals && NEXT_PROMPT.matcher(lower).matches())
+                || NAVIGATION.matcher(lower).find() || !hasOpenPlanningSignal(lower)) {
             return true;
         }
 
-        // Direct factual phrasing or simple chat/movement commands pass through untouched.
-        return true;
+        // A plan revision may cite a recipe, but a standalone query about that recipe stays ordinary.
+        if (WHAT_IS_THIS_FOR_RE.matcher(lower).find() || OPEN_START.matcher(lower).find()
+                || containsAny(lower, "调整计划", "改计划", "调整路线", "规划", "方案", "replan", "adjust the plan")) {
+            return false;
+        }
+        if (!isFactual(lower, knowledgeBundle)) {
+            return false;
+        }
+        // Inventory location alone doesn't turn an identified item into a whole-bag question.
+        boolean inventoryTriage = containsAny(lower, "包里", "身上", "手头")
+                && (knowledgeBundle == null || knowledgeBundle.resolvedSubjectId().isBlank())
+                && !containsAny(lower, "包里的", "身上的", "手头的");
+        return DIRECT_INSTRUCTION.matcher(lower).find() || (!inventoryTriage && !containsAny(lower,
+                "装备", "保命", "地牢", "遗迹", "这些", "路线", "建议", "分钟", "半小时", "最省事", "先用", "先做",
+                "what can i do", "what should i do", "adventure plan", "options", "routes"));
     }
 
     /**
@@ -404,7 +498,8 @@ final class PlanningIntentClassifier {
     }
 
     static boolean hasOpenPlanningSignal(String lower) {
-        if (WHAT_IS_THIS_FOR_RE.matcher(lower).find()) {
+        if (WHAT_IS_THIS_FOR_RE.matcher(lower).find() || OPEN_DIRECTION.matcher(lower).find()
+                || OPEN_START.matcher(lower).find() || NEXT_PROMPT.matcher(lower).matches()) {
             return true;
         }
         return containsAny(
@@ -437,7 +532,7 @@ final class PlanningIntentClassifier {
     }
 
     private static boolean hasRecommendationOrPrioritizationAsk(String lower) {
-        return containsAny(
+        return OPEN_START.matcher(lower).find() || OPEN_DIRECTION.matcher(lower).find() || containsAny(
                 lower,
                 "先用哪件", "先用哪个", "先做哪个", "先做哪件", "最省事", "更实在", "先从哪",
                 "能干嘛", "能干点什么", "能做啥", "做点什么", "现在能做什么", "我能做什么",

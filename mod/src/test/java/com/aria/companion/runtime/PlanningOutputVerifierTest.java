@@ -56,6 +56,49 @@ class PlanningOutputVerifierTest {
             new SessionContext("sess-ver-1", "save-ver-1", "11111111-2222-3333-4444-555555555555");
 
     @Test
+    void vagueDialogueShowsAnAdmittedActionRatherThanAnUnverifiedModelStep() {
+        var plan = sampleProposeBundle("aria");
+        var request = planningRequest("req-vague", plan);
+        var lead = plan.proposedRoutes().getFirst();
+        for (String vague : List.of("先沿着平地走走，到了岔路口再挑。", "随你，我都行。", "不着急，慢慢来。",
+                "刷完地牢后，不如先定一个目标吧。", "先打开背包看看再说。", "工作台嘛，不着急，随便走走吧。")) {
+            var reply = baseReply(request, vague);
+            reply.planningResult = plan.withVerifiedOutcome(plan.citedEvidenceIds(), plan.proposedRoutes(),
+                    vague, "", "去地底秘密仓库拿物资。", List.of(), 1, List.of());
+            PlanningOutputVerifier.verify(request, reply);
+            assertTrue(reply.dialogue.contains(lead.title()), reply.dialogue);
+            assertTrue(reply.dialogue.contains(lead.dailyGameplayBenefit()));
+            assertTrue(reply.dialogue.contains(lead.immediateVerifiableStep()));
+            assertFalse(reply.dialogue.contains("秘密仓库"));
+            assertEquals(reply.dialogue, reply.planningResult.groundedReplyZh());
+            assertEquals(lead.immediateVerifiableStep(), reply.planningResult.immediateVerifiableStep());
+            assertEquals("NONE", reply.action.type);
+        }
+        for (String good : List.of(lead.immediateVerifiableStep(), "先到工作台数数铁锭，凑足了就做铁护腿。",
+                "先挖三块铁矿石，回来烧好铁再补护甲，免得下矿吃亏。", "先找一棵树，砍三块原木做个工作台。")) {
+            var reply = baseReply(request, good);
+            PlanningOutputVerifier.verify(request, reply);
+            assertEquals(good, reply.dialogue);
+        }
+    }
+
+    @Test
+    void vagueAdviceTracksTheActualDisplayedOrderAndIsNotRepeated() {
+        var plan = sampleProposeBundle("aria");
+        var request = planningRequest("req-reordered", plan);
+        var routes = plan.proposedRoutes().reversed();
+        var reply = baseReply(request, "我们走着瞧吧。");
+        reply.planningResult = plan.withVerifiedOutcome(plan.citedEvidenceIds(), routes,
+                reply.dialogue, "", "", List.of(), 1, List.of());
+        PlanningOutputVerifier.verify(request, reply);
+        String shown = reply.dialogue;
+        assertTrue(shown.contains(routes.getFirst().immediateVerifiableStep()));
+        assertFalse(shown.contains(routes.getLast().immediateVerifiableStep()));
+        PlanningOutputVerifier.verify(request, reply);
+        assertEquals(shown, reply.dialogue);
+    }
+
+    @Test
     void leavesNonPlanningTurnsCompletelyUntouched() {
         NativeTurnRequest nonPlanningReq = new NativeTurnRequest(
                 "req-np-1",

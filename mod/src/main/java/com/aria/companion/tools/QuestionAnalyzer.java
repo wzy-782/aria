@@ -38,13 +38,17 @@ final class QuestionAnalyzer {
 
     private static final Pattern WHITESPACE_SPLIT_PATTERN = Pattern.compile("\\s+");
 
+    // A feasibility check needs an output, unlike an open use question or a relative clause (能做的…).
+    private static final Pattern ZH_CRAFT_CHECK = Pattern.compile(
+            "(?:能不能做|能做(?=[^，,。！？!?\\s]{0,48}(?:吗|么|不|[？?])))(?!的|点|些|什么|啥|哪)");
+
     private static final Pattern ZH_PHRASE_PATTERN = Pattern.compile(
             "(请问|帮我|告诉我|我目前|我现在|我手里|我背包里|背包里|我包里|包里|我身上|身上|"
                     + "手里|手上|手中|手头|主手|拿的是|拿的|拿着|拿了|这是|"
                     + "这个东西|这东西|那个东西|"
                     + "武器装备|防具装备|玩意儿|玩意|物件|一件|一把|一套|这件|这把|这套|那件|那把|那套|这个|那个|它|"
                     + "(?<![\\p{IsHan}])(?:物品|装备|防具|武器|工具|道具|衣服)(?![\\p{IsHan}])|"
-                    + "有什么用|用来干嘛|干嘛用|干什么用|用途|能做什么|可以做什么|能合成什么|怎么用|如何使用|"
+                    + "有什么用|用来干嘛|干嘛用|干什么用|用途|能做什么|能做啥|可以做什么|能合成什么|能不能做|能做|怎么用|如何使用|"
                     + "怎么合成|怎么做|怎么造|怎么加工|如何合成|如何制作|如何加工|合成表|配方|制作方法|"
                     + "还差什么材料|缺什么材料|还差多少|缺多少|缺少|还差|材料够不够|够不够|能合成吗|材料|"
                     + "我有多少个|我有多少|我有几个|有多少个|有多少|有几个|带了多少|带了几个|存了多少|还剩多少|数量|"
@@ -81,7 +85,7 @@ final class QuestionAnalyzer {
         boolean asksUsesToo = containsAny(
                 lower,
                 "used for", "use for", "uses of", "what can i make with", "what can i craft with",
-                "有什么用", "用来干嘛", "干嘛用", "干什么用", "用途", "能做什么", "能合成什么", "可以做什么");
+                "有什么用", "用来干嘛", "干嘛用", "干什么用", "用途", "能做什么", "能做啥", "能合成什么", "可以做什么");
         boolean hasHandAnchor = detectHandAnchor(lower);
         boolean deictic = hasHandAnchor || containsAny(
                 lower,
@@ -152,7 +156,8 @@ final class QuestionAnalyzer {
         if (containsAny(
                 lower,
                 "missing", "shortfall", "do i have enough", "can i craft", "materials needed",
-                "what do i need", "还差", "缺什么", "缺少", "缺多少", "材料够", "够不够", "能做", "能合成吗")) {
+                "what do i need", "还差", "缺什么", "缺少", "缺多少", "材料够", "够不够", "能合成吗")
+                || (!asksUsesToo && ZH_CRAFT_CHECK.matcher(lower).find())) {
             return QuestionAnalysis.QueryKind.MATERIAL_SHORTFALL;
         }
         if (asksCount || (containsAny(lower, "do i have") && !containsAny(lower, "do i have enough"))) {

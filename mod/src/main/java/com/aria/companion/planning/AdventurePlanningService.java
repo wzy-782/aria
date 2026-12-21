@@ -9,6 +9,7 @@ import com.aria.companion.protocol.InventoryAccountingRow;
 import com.aria.companion.protocol.InventoryAwarenessPort;
 import com.aria.companion.protocol.KnowledgeEvidenceBundle;
 import com.aria.companion.protocol.ModpackKnowledgePort;
+import com.aria.companion.protocol.NativeTurnRequest;
 import com.aria.companion.protocol.PersistedGoalRecord;
 import com.aria.companion.protocol.PlannedRouteCandidate;
 import com.aria.companion.protocol.PlanningCompanionId;
@@ -319,6 +320,35 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
             return PlanningTurnBundle.passthrough(companionId);
         }
 
+        return planLiveTurn(requestId, session, playerMessage, gameContext, knowledgeBundle,
+                snapshotCompanionOverride, false);
+    }
+
+    @Override
+    public boolean shouldPlanFollowUp(NativeTurnRequest request) {
+        return PlanningIntentClassifier.canSuggest(request, true);
+    }
+
+    @Override
+    public PlanningTurnBundle prepareSuggestedPlan(NativeTurnRequest request) {
+        if (!PlanningIntentClassifier.canSuggest(request, false)) {
+            return null;
+        }
+        ActiveCompanionPort port = activeCompanionPort;
+        String companionId = request.resolvedCompanionId();
+        if (port != null) {
+            PlanningCompanionId active = port.activeCompanion(request.session());
+            if (!(active == null ? PlanningCompanionId.ARIA : active).id().equals(companionId)) {
+                return null;
+            }
+        }
+        return planLiveTurn(request.requestId(), request.session(), request.playerMessage(),
+                request.gameContext(), request.knowledgeEvidence(), companionId, true);
+    }
+
+    private PlanningTurnBundle planLiveTurn(
+            String requestId, SessionContext session, String playerMessage, TurnGameContextCapture gameContext,
+            KnowledgeEvidenceBundle knowledgeBundle, String snapshotCompanionOverride, boolean suggestionOnly) {
         PlanningQueryBudgetTracker budgetTracker = new PlanningQueryBudgetTracker(
                 maxKnowledgeCalls, maxCandidateItems, maxRoutes, maxContextBytes);
 
@@ -333,7 +363,7 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
                 externalKnowledgeLookupPort,
                 snapshotCompanionOverride);
 
-        return planFromSnapshotInternal(snapshotInput, budgetTracker);
+        return planFromSnapshotInternal(snapshotInput, budgetTracker, suggestionOnly);
     }
 
     /**
@@ -344,11 +374,11 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
             return PlanningTurnBundle.passthrough(PlanningCompanionId.ARIA.id());
         }
         PlanningQueryBudgetTracker budgetTracker = PlanningQueryBudgetTracker.fromExisting(input.queryBudget());
-        return planFromSnapshotInternal(input, budgetTracker);
+        return planFromSnapshotInternal(input, budgetTracker, false);
     }
 
     private PlanningTurnBundle planFromSnapshotInternal(
-            PlanningSnapshotInput input, PlanningQueryBudgetTracker budgetTracker) {
+            PlanningSnapshotInput input, PlanningQueryBudgetTracker budgetTracker, boolean suggestionOnly) {
         PlanningEvidenceAnalyzer.AnalyzedContext ctx =
                 PlanningEvidenceAnalyzer.analyze(input, visibilityPolicy);
 
@@ -357,18 +387,18 @@ public final class AdventurePlanningService implements TurnPlanningProvider {
             budgetTracker.recordCandidateItemsObserved(ctx.itemsById().size());
         }
 
-        boolean hasActiveProposals = memoryPort != null
+        boolean hasActiveProposals = !suggestionOnly && memoryPort != null
                 && input.session() != null
                 && memoryPort.getSessionProposals(input.session(), input.companionId())
                 .map(s -> !s.displayedRoutes().isEmpty())
                 .orElse(false);
 
-        PlanningIntentClassifier.Intent intent = PlanningIntentClassifier.classifySnapshotTurn(
-                input.playerMessage(),
-                input.explicitDecisionDelta(),
-                hasActiveProposals,
-                !input.priorAcceptedGoals().isEmpty(),
-                !input.pausedGoals().isEmpty());
+        // The model may request ideas, never select, reject, pause or replace a goal.
+        PlanningIntentClassifier.Intent intent = suggestionOnly
+                ? PlanningIntentClassifier.Intent.OPEN_ADVENTURE_PLANNING
+                : PlanningIntentClassifier.classifySnapshotTurn(
+                        input.playerMessage(), input.explicitDecisionDelta(), hasActiveProposals,
+                        !input.priorAcceptedGoals().isEmpty(), !input.pausedGoals().isEmpty());
 
         GoalLifecycleEvaluator.LifecycleDecision decision =
                 GoalLifecycleEvaluator.evaluate(input, ctx, intent, memoryPort, budgetTracker);

@@ -63,6 +63,15 @@ public final class PlanningOutputVerifier {
     private static final String OFFLINE_SUMMARY_PREFIX = "\n（规划摘要：";
 
     private static final Pattern SENTENCE_SPLIT_PATTERN = Pattern.compile("(?<=[。！？!?\\n])");
+    private static final Pattern STEP_CUE = Pattern.compile(
+            "先|试试|看看|检查|确认|对照|研究|记下|找到|数数|穿戴|佩戴|放到|移到|拿去|装上");
+    private static final Pattern CONCRETE_ACTION = Pattern.compile(
+            "(?:(?:打开|点开)(?!背包|物品栏)|取出|放入|摆上|装备上|穿上|核对|补齐|采集|收集|合成|制作|搭建|标记|砍|挖|插上|种下)"
+                    + "(?:一[个块棵组把座支些])?[「『]?[\\p{L}\\d]{2,}"
+                    + "|(?:把|用|带上|拿上)[^，。！？]{1,20}(?:放|装|换|做|摆|试|去|查|敲|挖|开)"
+                    + "|(?:找|拿|打|垒|搭|备|留|做)(?:[0-9]+|[一两二三四五六七八九十]+)[块棵把根格组颗座只份支]\\p{L}"
+                    + "|(?:等|等到)[^。！？]{2,24}后再(?:去|做|用|开|试)\\p{L}{2,}"
+                    + "|(?i:\\b(?:check|equip|craft|open|gather|collect|place|build|mine)\\s+\\w+)");
     private static final Pattern ACTOR_ATTRIBUTION_SUFFIX_PATTERN = Pattern.compile(
             "^(?:\\s*(?:建议|认为|提醒|提到|表示|说(?!明)|推荐)"
                     + "|(?i:\\s+(?:suggests?|suggested|says|said|recommends?|recommended|reminds?|reminded|thinks|thought)\\b))");
@@ -296,6 +305,32 @@ public final class PlanningOutputVerifier {
                     extraGuardNotes);
         }
 
+        // Only the admitted/reordered route (or Java's own clarification) may supply missing advice.
+        // An arbitrary model immediate_step is not evidence, even if its formatting passed validation.
+        PlannedRouteCandidate first = verifiedRoutes.isEmpty() ? null : verifiedRoutes.getFirst();
+        boolean proposing = first != null && (authoritative.goalAction() == PlanningGoalAction.PROPOSE_ONLY || aiRoutesAdmitted);
+        boolean needsClarification = authoritative.goalAction() == PlanningGoalAction.CLARIFY_ONLY
+                && "OPEN_ADVENTURE_PLANNING".equals(authoritative.planningIntent())
+                && !finalDialogue.endsWith("？") && !finalDialogue.endsWith("?");
+        if ((proposing || needsClarification) && !fallbackTriggered && !dialogueSafetyFallback && !allowAuthoritativeAction
+                && !PresentationTextGuard.hasUnsupportedActionAssertion(finalDialogue)) {
+            String step = first == null ? authoritative.immediateVerifiableStep() : first.immediateVerifiableStep();
+            if (!step.isBlank() && step.length() <= MAX_IMMEDIATE_STEP_CHARS
+                    && !hasConcreteStep(finalDialogue, step, first, allowedObjectNames)) {
+                String advice = groundedSuggestion(first, step);
+                String safe = sanitizeAndVerifyPresentationText(advice, activeCompanion, allowedObjectNames,
+                        MAX_IMMEDIATE_STEP_CHARS + 2 * MAX_FACT_CHARS + 16, false);
+                if (safe != null && detectDialogueViolations(
+                        safe, activeCompanion, allowedObjectNames, suppliedObsId, false).isEmpty()) {
+                    finalDialogue = safe;
+                    verifiedImmediateStep = sanitizePresentationText(step);
+                    String bubble = sanitizeAndVerifyBubble(verifiedImmediateStep, activeCompanion, allowedObjectNames);
+                    finalBubble = bubble == null ? "" : bubble;
+                    extraGuardNotes.add("grounded_step_shown");
+                }
+            }
+        }
+
         response.dialogue = finalDialogue;
         response.overheadBubble = finalBubble.isEmpty() ? null : finalBubble;
         if (fallbackTriggered || dialogueSafetyFallback) {
@@ -359,6 +394,47 @@ public final class PlanningOutputVerifier {
         mirrorProposedGoalChanges(response, verifiedBundle, activeEvidenceMap.keySet(), externalDocMap.keySet());
 
         return response;
+    }
+
+    private static boolean hasConcreteStep(
+            String dialogue, String step, PlannedRouteCandidate route, List<String> objectNames) {
+        if (dialogue.contains(step) || CONCRETE_ACTION.matcher(dialogue).find()) {
+            return true;
+        }
+        // A noun alone (or an echo of the question) is not an instruction.
+        if (!STEP_CUE.matcher(dialogue).find()) {
+            return false;
+        }
+        if (objectNames.stream().anyMatch(name -> name.length() >= 2 && dialogue.contains(name))) {
+            return true;
+        }
+        String anchors = step + " " + (route == null ? "" : route.title());
+        for (int i = 0; i + 3 <= anchors.length(); i++) {
+            if (Character.isIdeographic(anchors.charAt(i)) && dialogue.contains(anchors.substring(i, i + 3))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String groundedSuggestion(PlannedRouteCandidate route, String step) {
+        if (route == null) {
+            return step;
+        }
+        String title = route.title();
+        String benefit = route.dailyGameplayBenefit();
+        StringBuilder result = new StringBuilder();
+        if (!title.isBlank() && title.length() <= MAX_FACT_CHARS && !step.contains(title)) {
+            result.append("我建议").append(title).append('。');
+        }
+        if (!benefit.isBlank() && benefit.length() <= MAX_FACT_CHARS && !benefit.equals(title)
+                && !step.contains(benefit) && !benefit.contains(step)) {
+            result.append(benefit);
+            if (!benefit.endsWith("。")) {
+                result.append('。');
+            }
+        }
+        return result.append(step).toString();
     }
 
     private static boolean hasRejectedActionNote(List<String> notes) {
