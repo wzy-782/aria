@@ -5,7 +5,7 @@
 - **Authoritative reference:** `narrative/art/Aria-Trio.png` figure `B` (Ember), confirmed by the owner on 2026-12-20 (keep the existing illustration's design and raise 3D model fidelity; do not apply the alternate Section 4 recolor/outfit text).
 - **Wave 6 (2026-12-21):** Rebuilt the copper bob around an off-centre part, jaw-length locks and one swept side. Adjusted the goggle cups and strap, raised one brow, opened the eyes and painted a crooked smile, warm cheeks and freckles. The bridge stays unmarked. Reshaped the neckerchief, shoulders, waist, rolled sleeves, elbow joints and trouser legs. Recessed the pouch to clear the thigh.
 - **Review:** Compared the [face](renders/ember_face_closeup.png) and [full figure](renders/ember_vs_reference.png) to B, inspected [clay](renders/ember_untextured_clay.png) and [textured hair](renders/ember_hair_closeup.png), then refined the fringe, jaw and elbow bend. A second lip shade keeps the smile connected in the [6-block sample](renders/ember_distance_2_6_12.png). Fine details still alias at distance.
-- **Integration:** The mod mesh and texture are synced. The lead should regenerate Java parity and the trio lineup. No Java, game client or Blockbench GUI checks were run for this revision.
+- **Integration:** The mod mesh and texture are synced. The lead regenerated the [Java comparison](renders/ember_java_parity.png) and [trio lineup](../renders/trio_vs_reference.png) for [Wave 6](../../../docs/wave6.md). No live client or Blockbench GUI check.
 - **Canon & compatibility:** Aria's canon age (`27`), `narrative/correspondence/*`, `CompanionPersonaPrompt.java`, `CompanionMood` wire protocol, entity hitbox (`0.6 × 1.8` blocks, `eyeHeight = 1.62F`), and `VISUAL_ARMOR_SUPPRESSED = true` are untouched.
 - **Reversible legacy fallback:** `EmberCompanionModel`, `AriaHumanoidCompanionModel`, `ember_field.png`, `aria_companion.png`, `lyra_companion.png`, `reports/e-art/`, and `reports/w4-aria-lyra-skins/` remain intact. `CompanionAppearanceId.textureLocation()` continues to return legacy textures. Switch back to legacy models with `-Daria.client.legacyModels=true` (or `CompanionAppearanceResolver.setLegacyModelsOverride(Boolean.TRUE)`). If `ember_v2.json` fails to load, `AriaCompanionClientRenderer` logs a warning and falls back to `EmberCompanionModel`.
 - **No external dependencies:** Pure-Java `HumanoidModel` subclass (`RiggedCompanionModel` + `RiggedCompanionMesh` + `CompanionExpression`), single `RenderType.entityCutoutNoCull` draw pass, using existing Gson, JOML, and `VertexConsumer`. No GeckoLib dependency.
@@ -24,7 +24,7 @@
 - **Offline renders (`reports/w5-3d-models/ember/renders/`, all generated from `ember_v2.bbmodel` or Java `VertexConsumer` output; NOT live in-game screenshots):**
   - Individual views: `ember_ortho_front.png`, `ember_ortho_rear.png`, `ember_ortho_left.png`, `ember_ortho_right.png`, `ember_3q_front.png`, `ember_3q_rear.png`.
   - Sheets: `ember_vs_reference.png`, `ember_turnaround_sheet.png`, `ember_face_closeup.png`, `ember_hair_closeup.png`, `ember_untextured_clay.png`, `ember_expressions_sheet.png`, `ember_poses_sheet.png`, `ember_modular_options.png`, `ember_distance_2_6_12.png` (FOV 70, no SSAA, nearest-neighbor, 540p 1:1 + 3×/4× zoom).
-  - Historical Wave 5 files, not regenerated here: `ember_stage2_blockout_sheet.png`, `ember_java_parity.png`.
+  - Blockout: `ember_stage2_blockout_sheet.png`; Java check: `ember_java_parity.png`.
 
 ### Rebuild (offline)
 

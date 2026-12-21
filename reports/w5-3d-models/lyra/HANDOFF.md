@@ -86,5 +86,5 @@ From `validation_report.json` (plus deterministic rebuild and contract checks):
 
 ## 5. Pending Lead & Live-Client Checks
 
-1. Lead: rerun the Java mesh/grip tests and regenerate `lyra_java_parity.png` from the Java vertex dump and the trio sheet. The prior parity image is not evidence for this revision.
+1. Lead regenerated the [Java comparison](renders/lyra_java_parity.png) and [trio lineup](../renders/trio_vs_reference.png); see [Wave 6](../../../docs/wave6.md).
 2. Live client and Blockbench GUI were not run. Check the two hat modes, held items, shoulder and book clearance in motion, dialogue/preview framing, low doorways and seats. At 12 blocks the offline 540p view resolves the silhouette better than the iris or smile.

@@ -1,5 +1,7 @@
 # Wave 5 — High-Fidelity 3D Companion Models Handoff (Aria, Ember, Lyra)
 
+> Historical Wave 5 measurements below refer to the original assets. The current sources, atlases, pose sheets and Java comparisons were rebuilt for [Wave 6](../../docs/wave6.md).
+
 ## 1. Scope, Reference & Compatibility
 
 - **Authoritative reference:** `narrative/art/Aria-Trio.png` (`1536×1024`; `A` Aria, `B` Ember, `C` Lyra), confirmed by the owner on 2026-12-20 (keep the existing illustration's designs and raise 3D model fidelity; do not apply the alternate Section 4 recolor/outfit text).

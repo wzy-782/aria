@@ -1,15 +1,20 @@
 # Aria Project Status
 
 - **Last updated**: 2026-12-21
-- **Wave 6 in progress** — [goals and acceptance](docs/wave6.md). Baseline `a277aa07` from `v0.1.0-wave5-pre.1`; approved portrait B from local `9c813f6`. Separate local branches for Ember, Lyra, local guides, external matching, planning and subject continuity. Lead owns B integration, art direction, runtime orchestration, format handling and acceptance. No live installation or release replacement. Next: reproduce Wave 5 failures with deterministic fixtures, then verify each fix.
+- **Wave 6 — ready for isolated playtest**: [goals, evidence, measurements and next checks](docs/wave6.md). Local `w6/integration`, code `3ca0f0a2` on `v0.1.0-wave5-pre.1` (`a277aa07`). Promoted Aria B, reworked Ember and Lyra, and integrated the six worker tracks. No gameplay UI, save schema or release replacement.
+- **Verified**: `verifyJavaToolchain test build` from a clean archive (1,310 passed, 3 opt-in skips), strict continuity 13/13, two cold GameTest runs 84/84, standalone validators, 48 sampled poses and Java/source parity. Fixed a failed paged guide lookup, J3 scenario 21 losing material uses, and an ambiguous entity classification found during replay. Upstream Alex's Mobs 1.20.1 sample reached the first model payload; no third-party guide data shipped.
+- **Next**: use the single local JAR in an isolated Java 1.21.1 / NeoForge 21.1.268 instance. Turn off the portrait study pack. Verify graphical rendering, real provider output and installed book/variant availability. External site discovery and model responses were simulated. No public Wave 6 release or installation.
+
+## Historical Wave 5 integration notes (superseded by Wave 6)
+
 - **Post-Wave 5 face texture pass** (base `d35f2646`): Removed the two nose-tip pixels on each v2 base face. The 3 embedded Blockbench atlases match the runtime PNGs; all other texels and mesh data are unchanged. Rebuilt with `build_<id>.py --stage full --sync-mod --ssaa 3`; 3/3 model validations and a pixel diff of all 30 expression renders passed. `./gradlew verifyJavaToolchain jar test --tests '*RiggedCompanionModelTest' --offline` passed (10/10). Next: inspect dialogue close-ups in an isolated client; the Wave 5 build numbers below refer to the original merge.
-- **Active Track**: **Pure-Java NeoForge `1.21.1` (`21.1.268`) Mod — Wave 5 (High-Fidelity 3D Companion Models) Complete; Ready for Live Playtest Acceptance**
+- **Wave 5 track**: **Pure-Java NeoForge `1.21.1` (`21.1.268`) Mod — Wave 5 (High-Fidelity 3D Companion Models) Complete; Ready for Live Playtest Acceptance**
 - **Git Baseline / Branch**: `w5/high-fidelity-3d-models` based on `origin/main` @ `b408693db65da2932ca0b186d8832f567612f39a` (tree `e9a24a9652ec61458cffeca2a9d22c3008318f30`, PR #51)
-- **Production Runtime**: Pure Java 21 (`mod/src/main/java/com/aria/companion/*`), zero Python / Node.js / local HTTP server prerequisites for players. Latest published tag remains `v0.1.0-wave3b-pre.1` (`d8cbd1d`); no Wave 3C, Wave 4, or Wave 5 release has been published yet.
+- **Production Runtime**: Pure Java 21 (`mod/src/main/java/com/aria/companion/*`), zero Python / Node.js / local HTTP server prerequisites for players. The Wave 5 pre-release is `v0.1.0-wave5-pre.1` (`a277aa07`).
 
 ---
 
-## Current Integrated State (Wave 3A–5, `main` @ `b408693d` + Wave 5)
+## Historical Integrated State (Wave 3A–5, `main` @ `b408693d` + Wave 5)
 
 ### Merged Milestones (PRs #25–#51 + Wave 5)
 - **Wave 2 cleanup & Wave 3A–3B (PRs #25–#41)**: Legacy Python removal (`#25`, `efb9333`, `v0.1.0-wave2-pre.1`); procedural animation & 24-event `AriaSounds` voice hook + vanilla player hurt/death sounds (`#26`); v1 narrative retirement & v2 `narrative/` canon/letters (`#27`, `#29`, `#32`); combat interaction guard & stay-threat feedback (`#28`, `#33`); clean target & subject-first evidence (`#30`, `#31`); pre-dispatch reload freshness (`#34`); split-view in-world dialogue UI, camera framing & crosshair pinning (`#35`, `#40`); living dialogue brain, mood/narration & persona/manual prompt (`#36`, `#38`); W3 continuity acceptance suite (`#37`); isolation/cache fixes (`#39`); event-driven ambient observations, 48-block presence guard & nearby cone (`#41`, `d8cbd1d`, `v0.1.0-wave3b-pre.1`).
@@ -49,7 +54,7 @@
 ### Unverified Boundaries & Items Held for Owner Decision
 - **Unverified (offline/headless only)**: live Minecraft `1.21.1` graphical client rendering/input (v2 3D models & `-Daria.client.legacyModels=true` fallback, 2/6/12-block screenshots, GPU FPS, shaders, `ItemInHandLayer` grip, boat/minecart seated height, Lyra's `1.991 b` hat in 2-block doorways, packaged-JAR `ResourceManager` load & `F3+T`, `CompanionEquipmentScreen`, `CompanionSelectScreen`, `AriaSettingsScreen`, live Netty C2S packets, voice resource-pack playback, Chinese IME), Blockbench 4.10+ GUI round-trip of `*.bbmodel`, live cloud LLM playtest (`gpt-6-luna` / OpenAI-compatible), Windows `pwsh` execution of `scripts/run_tests.ps1`, and dedicated-server multiplayer UX. Under `--rerun-tasks`, `:downloadAssets` still logs fetching Mojang asset index `17.json` metadata despite `--offline`. Known minor items: Ember `r_thigh_vs_pouch` `0.075–0.331 u` and Lyra `sit` `r_thigh_vs_book` `0.074 u` SAT contact; pre-existing unrelated test-only race in `Wave3BPresenceAndBridgeTest.java:470` (observed once in Wave 5 Phase 1; passed in Phase 1 Run 2 and Phase 2).
 - **Held for owner decision / external assets**:
-  1. Whether to publish `v0.1.0-wave5-pre.1` (and/or `v0.1.0-wave4-pre.1`, `v0.1.0-wave3c-pre.1`).
+  1. Wave 5 pre-release published; no additional release selected.
   2. In-world letter-delivery mechanic (`narrative/decisions.md`, `narrative/world/expeditions.md`; 17 indexed materials stay gated).
   3. Licensed `.ogg` voice audio assets (24-event hook ready; `curious`/`alert`/`worried` registered and reserved, not yet auto-triggered).
   4. Live visual acceptance of the Wave 5 v2 3D models (unified `0.9375F` scale is now applied to all v2 models and legacy Ember; legacy Aria/Lyra remain `1.0F`) and optional in-game UI toggles for modular accessories (star vs plain clasps, Ember `rear_pack` / `goggles`, Lyra `scholar_hat`).

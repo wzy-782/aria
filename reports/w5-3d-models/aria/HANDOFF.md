@@ -1,19 +1,21 @@
-# Aria v2 — High-Fidelity 3D Model Handoff (Wave 5, Phase 2)
+# Aria v2 — Wave 6 model handoff (portrait B)
+
+> The approved B portrait study is now built in. Its mesh is unchanged, including the eyelids, swept fringe and loose temple curl. All 84 changed atlas pixels are on the fingertips or their one-pixel padding. See [Wave 6](../../../docs/wave6.md) and the [Java comparison](renders/aria_java_parity.png).
 
 ## 1. Scope & Reference
 
 - **Authoritative reference:** `narrative/art/Aria-Trio.png` figure `A` (Aria), matching the Ember v2 visual style and pure-Java `RiggedCompanionModel` pipeline (not the alternate burgundy-waistcoat/low-bun text and not the legacy 64x64 skin).
-- **Canon & compatibility:** Aria's canon age (`27`), `narrative/**`, Java sources, `reports/w5-3d-models/tools/**`, `ember/**`, `lyra/**`, `STAGE1_DESIGN_ANALYSIS.md`, and `STATUS.md` were not modified. Legacy fallback assets remain untouched.
+- **Canon & compatibility:** No character canon, hitbox, equipment, legacy assets or save schema changes. The renderer adds a restrained weight shift and forearm pose while idle.
 - **Held prop rule:** The folded map shown in `Aria-Trio.png` is **not** permanently baked into Aria's hands so vanilla `ItemInHandLayer` can render equipped items via `right_grip` and `left_grip`. Instead, `prop_manual` (child of `left_hand`, default `visible: false`) holds a 3-panel accordion-folded painted parchment map shown only in the `read_book` pose.
-- **Verification boundary:** All checks reported here are offline Python/C++ validation and software renders from `aria_v2.bbmodel`. Java integration, Gradle/JUnit, GameTests, and Java-vs-`.bbmodel` `VertexConsumer` parity verification are run by the lead. Offline renders do **not** prove live graphical client rendering or live Blockbench GUI round-trip behavior.
+- **Verification boundary:** Offline validation, software renders from the Blockbench source and Java vertex dumps, not client screenshots.
 
 ## 2. Deliverables & Asset Hashes
 
 | Artifact | Path | Size (bytes) | SHA-256 |
 |---|---|---:|---|
-| Editable Blockbench source (4.10, `free`, `box_uv: false`, embedded PNG) | `reports/w5-3d-models/aria/model/aria_v2.bbmodel` | 311,804 | `147799049406be508b2208ffa1e2af87a2e376cbdccb77f94d6689e99c0555be` |
-| Runtime JSON mesh (synced byte-identically to `mod/src/main/resources/assets/aria/entity_models/aria_v2.json`) | `reports/w5-3d-models/aria/model/aria_v2.json` | 117,908 | `395d72bbda67d4bc826b77fd7d23d192291d2720498ef6fefb59f9c9795cd7dc` |
-| Original 512x512 RGBA atlas (synced byte-identically to `mod/src/main/resources/assets/aria/textures/entity/aria_v2.png`) | `reports/w5-3d-models/aria/textures/aria_v2.png` | 29,237 | `774e8fd6560a82218fc32b1015bf52c61a0f366edaa0a21c55ac4d7d982178b9` |
+| Editable Blockbench source (4.10, `free`, `box_uv: false`, embedded PNG) | `reports/w5-3d-models/aria/model/aria_v2.bbmodel` | 273,337 | `cd46c1db40c898f6d2f2ee70be3ddbaa3578acbfaeee7bd80bccbf1fccccc063` |
+| Runtime JSON mesh (synced byte-identically to `mod/src/main/resources/assets/aria/entity_models/aria_v2.json`) | `reports/w5-3d-models/aria/model/aria_v2.json` | 102,259 | `b13c04395ac69a58fd1510082a1cb4125e1c31d405d3ab71ae7327c0d668fa2b` |
+| Original 512x512 RGBA atlas (synced byte-identically to `mod/src/main/resources/assets/aria/textures/entity/aria_v2.png`) | `reports/w5-3d-models/aria/textures/aria_v2.png` | 25,565 | `8dc9eddaa3a19ab8a41a79df99f25f6fbca07fa37128f32d8c59b4feec3da919` |
 
 - **Scripts:** `reports/w5-3d-models/aria/{aria_geometry.py,aria_textures.py,aria_poses.py,aria_render_suite.py,build_aria.py}` (reuses `reports/w5-3d-models/tools/` with no duplication).
 - **Validation report:** `reports/w5-3d-models/aria/validation_report.json` (`passed: true`, `errors: []`, `warnings: []`).
@@ -33,25 +35,25 @@ From `validation_report.json` and the offline contract check:
 
 | Metric | Value | Target / Note |
 |---|---|---|
-| Elements | 412 (410 solid cuboids + 2 overlay planes) | 300–600 |
+| Elements | 362 (360 solid cuboids + 2 overlay planes) | 300–600 |
 | Bones | 48 (exact shared contract, parent-before-child) | 30–60 |
-| Total quads / triangles | 2,462 / 4,924 | Includes hidden modular bones |
-| Visible rest quads / triangles | 2,420 / 4,840 | 1,800–3,600 quads |
-| Texture atlas | 512x512 RGBA, binary alpha `{0, 255}` | 2,481 islands, `pad=1`, `max_y=365` |
+| Total quads / triangles | 2,162 / 4,324 | Includes hidden modular bones |
+| Visible rest quads / triangles | 2,120 / 4,240 | 1,800–3,600 quads |
+| Texture atlas | 512x512 RGBA, binary alpha `{0, 255}` | 2,181 islands, `pad=1`, `max_y=352` |
 | Opaque `#000000` / `#FFFFFF` texels | 0 / 0 | Verified in `build_aria.py` |
-| UV utilization | 109,840 texels (41.9% used, 69.6% padded) | 0 UV overlaps |
+| UV utilization | 108,262 texels (41.3% used, 66.92% padded) | 0 UV overlaps |
 | Median texel density | 64.0 px/block | 48–64 px/block (`default_ppu=4.0`; `3.0` on inner cap/lining faces) |
 | Effective face resolution (`head_core.north`) | 48x48 px | `>= 32x32` px |
 | Minimum solid dimension | 0.25 u (`sub_025_count = 0`) | `>= 0.25` u |
 | Inverted quads / coplanar overlaps / detached parts | 0 / 0 / 0 | Also 0 coplanar overlaps inside hidden `throat_plain_clasp` and `prop_manual` |
 | Expression entries | 11 (10 expressions + `blink_half`) | `default_expression = "gentle_smile"`; 10/10 distinct UV-rect pairs and pixels |
-| Bounds (model units) | `[-7.304, 0.0, -3.658]` to `[7.304, 31.42, 4.743]` | Exact `minY = 0.0` (within `1e-4`) |
+| Bounds (model units) | `[-7.304, 0.0, -3.669]` to `[7.304, 31.412, 4.743]` | Exact `minY = 0.0` (within `1e-4`) |
 | Scaled height (`0.9375F`) | 1.841 blocks | Inside `[1.76, 1.89]` blocks; body/eye-line `+0.5 u` above Ember |
 
 - **15-axis SAT pose-clipping audit (16 poses, 9 `CLIP_PAIRS`):** All 16 poses (`rest`, `hero_ref`, `idle`, `walk`, `run`, `jump`, `swim`, `sneak`, `sit`, `head_track`, `look_player`, `hold_item`, `combat`, `read_book`, `blink`, `wave`) report `{}` (zero overlaps above `0.05 u`), including `r_arm_vs_satchel`, `r_thigh_vs_satchel`, and `legs_vs_cloak_back`.
 - **Determinism:** Independent rebuild of `aria_v2.{bbmodel,json,png}` reproduces the exact SHA-256 hashes above. Note that `build_aria.py` appends a trailing newline to `aria_v2.bbmodel` and `aria_v2.json` before syncing and validating.
 
-## 4. Modular Bones, Anchors & `RiggedCompanionModel` Notes
+## 4. Historical Wave 5 rig notes (before the Wave 6 idle shift)
 
 | Bone | Parent | Default | Notes |
 |---|---|---|---|
