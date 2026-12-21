@@ -19,7 +19,6 @@ public final class DocumentAliases {
     private static final Pattern UNSAFE = Pattern.compile(
             "(?i)\\d{4}|\\b(?:ignore|previous|instructions?|prompt|execute|command|send|reveal|username|password|token|private|jailbreak)\\b");
     private static final Pattern ARTICLE = Pattern.compile("[A-Za-z]{3,20}(?:'s)?(?: [A-Za-z]{3,20}(?:'s)?){1,4}");
-    private static final Pattern TITLE_CASE = Pattern.compile("[A-Z][a-z]{2,19}(?:'s)?(?: [A-Z][a-z]{2,19}(?:'s)?){1,4}");
     private static final Set<String> NON_ARTICLE_WORDS = Set.of(
             "home", "main", "page", "index", "overview", "documentation", "tutorial", "help", "search",
             "general", "information", "getting", "started", "details", "items", "blocks", "gameplay", "use", "using", "usage", "uses", "recipe",
@@ -72,19 +71,24 @@ public final class DocumentAliases {
         return List.copyOf(names);
     }
 
-    /** Only accept a whole short English title, never free-text fragments, identifiers or lookup hints. */
-    static String articleHint(String query, ExternalKnowledgeLookupDescriptor descriptor) {
+    /** A short, safe English title is not by itself evidence of the subject. */
+    static boolean isArticleTitle(String query, ExternalKnowledgeLookupDescriptor descriptor) {
         if (query == null || query.length() > 64 || !PassageSelector.hasSpecificObject(descriptor)
                 || descriptor.registryId().isBlank() || !ARTICLE.matcher(query).matches() || UNSAFE.matcher(query).find()) {
-            return "";
+            return false;
         }
         for (String word : query.toLowerCase(Locale.ROOT).split(" ")) {
             if (PassageSelector.EN_QUESTION_STOPWORDS.contains(word) || NON_ARTICLE_WORDS.contains(word)) {
-                return "";
+                return false;
             }
         }
-        List<String> words = PassageSelector.extractContentWords(query, descriptor, true);
-        if (words.size() < 2 || !PRIVACY.allowsArticleName(query)) {
+        return PassageSelector.extractContentWords(query, descriptor, true).size() >= 2
+                && PRIVACY.allowsArticleName(query);
+    }
+
+    /** Only follow a query title that shares a content word with a known subject name. */
+    static String articleHint(String query, ExternalKnowledgeLookupDescriptor descriptor) {
+        if (!isArticleTitle(query, descriptor)) {
             return "";
         }
         for (String word : PassageSelector.extractSubjectOrQueryContentWords("", descriptor)) {
@@ -92,9 +96,7 @@ public final class DocumentAliases {
                 return query;
             }
         }
-        // Without any shared word, require an explicit title and no authoritative English label.
-        return PassageSelector.containsCjk(descriptor.displayName()) && englishName(descriptor).isEmpty()
-                && TITLE_CASE.matcher(query).matches() ? query : "";
+        return "";
     }
 
     static List<String> linkTargets(String query, ExternalKnowledgeLookupDescriptor descriptor) {

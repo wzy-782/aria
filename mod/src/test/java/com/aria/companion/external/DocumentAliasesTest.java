@@ -18,6 +18,8 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** Offline SourceTrace control: only the fetch boundary and installed name table are simulated. */
 class DocumentAliasesTest {
@@ -90,8 +92,14 @@ class DocumentAliasesTest {
         return new Fixture(Map.of("https://api.modrinth.com/v2/project/alexsmobs", PROJECT, ARTICLE, PAGE));
     }
 
+    private static void installEnglishName() {
+        DocumentAliases.setEnglishNameResolver((id, type) ->
+                id.equals("alexsmobs:pupfish_locator") && type.equals("ITEM") ? NAME : "");
+    }
+
     @Test
     void controlledWikiFindsTheSameUsefulArticleAcrossLoaderAndDisplayFormats() {
+        installEnglishName();
         for (String loader : List.of("neoforge", "neoforge-21.1.268", LOADER)) {
             for (String display : List.of("怪鱼寻觅器", NAME)) {
                 Fixture fetch = wiki();
@@ -116,8 +124,7 @@ class DocumentAliasesTest {
         var item = item("怪鱼寻觅器", LOADER);
         var request = lookup("怪鱼寻觅器怎么用", item);
         assertEquals(RetrievalStatus.NO_RESULTS, service.retrieve(request, deadline(), NONE).status());
-        DocumentAliases.setEnglishNameResolver((id, type) ->
-                id.equals("alexsmobs:pupfish_locator") && type.equals("ITEM") ? NAME : "");
+        installEnglishName();
         assertEquals(List.of("Strange_Fish_Finder", "Pupfish_Locator"),
                 MediaWikiSourceAdapter.buildEnglishTitleCandidates(request, item));
         var found = service.retrieve(request, deadline(), NONE);
@@ -134,13 +141,14 @@ class DocumentAliasesTest {
     }
 
     @Test
-    void aGenericMissDoesNotPoisonAnExplicitTitleAndAnOffTopicResponseIsNotEvidence(@TempDir Path dir) {
+    void aMissDoesNotPoisonAnInstalledAliasAndAnOffTopicResponseIsNotEvidence(@TempDir Path dir) {
         var descriptor = item("怪鱼寻觅器", LOADER);
         Fixture fetch = wiki();
         var cache = new ExternalKnowledgeDiskCache(() -> dir, CLOCK, 64, 2 * 1024 * 1024L);
         var service = new SourceDiscoveryOrchestrator(fetch, cache, CLOCK);
         assertEquals(RetrievalStatus.NO_RESULTS,
-                service.retrieve(lookup("strange fish finder", descriptor), deadline(), NONE).status());
+                service.retrieve(lookup(NAME, descriptor), deadline(), NONE).status());
+        installEnglishName();
         assertEquals(RetrievalStatus.OK, service.retrieve(lookup(NAME, descriptor), deadline(), NONE).status());
         var wrong = new Fixture(Map.of("https://api.modrinth.com/v2/project/alexsmobs", PROJECT,
                 ARTICLE, PAGE.replace(NAME, "Glowing Fish")));
@@ -186,7 +194,7 @@ class DocumentAliasesTest {
     void bilingualWikisCanUseTheOtherLanguageWithoutLeavingTheDeclaredSite() {
         var descriptor = item("怪鱼寻觅器", LOADER);
         var request = lookup("怪鱼寻觅器怎么用", descriptor);
-        DocumentAliases.setEnglishNameResolver((id, type) -> NAME);
+        installEnglishName();
         for (String host : List.of("wiki.example.org", "zh.example.org")) {
             String title = host.startsWith("zh.") ? NAME : descriptor.displayName();
             String article = MediaWikiSourceAdapter.buildArticleUrl(host, "/wiki/", title);
@@ -216,13 +224,28 @@ class DocumentAliasesTest {
     }
 
     @Test
+    void guessedTitleRepeatedInBodyIsNotIndependentEvidence() {
+        var descriptor = item("怪鱼寻觅器", LOADER);
+        String guess = "Emerald Crown";
+        assertFalse(PassageSelector.isDocumentRelevant(guess, "The Emerald Crown is green.", guess, descriptor));
+        assertFalse(PassageSelector.titleMatchesSubject(guess, guess, descriptor));
+        assertFalse(PassageSelector.isDocumentRelevant(guess, "The Emerald Crown has a relocator.", guess, descriptor));
+        assertFalse(PassageSelector.isDocumentRelevant(NAME, "The Strange Fish Finder emits sound.", NAME, descriptor));
+        assertTrue(PassageSelector.isDocumentRelevant(NAME, "This device emits sound.", "", item(NAME, LOADER)));
+        assertEquals("", DocumentAliases.articleHint(guess, descriptor));
+        assertEquals("Pupfish Finder", DocumentAliases.articleHint("Pupfish Finder", descriptor));
+        installEnglishName();
+        assertTrue(PassageSelector.isDocumentRelevant(NAME, "The Strange Fish Finder emits sound.", NAME, descriptor));
+    }
+
+    @Test
     void exactArticleOnlyAsFallbackAndDeepMentionOfTrustedNameCounts() {
         var descriptor = item("怪鱼寻觅器", LOADER);
         String mention = "Use the Strange Fish Finder to locate the chunk where the Devil's Hole Pupfish can be found.";
         assertTrue(PassageSelector.isDocumentRelevant("Devil's Hole Pupfish", mention, NAME, descriptor));
         assertFalse(PassageSelector.isDocumentRelevant(NAME, "An unrelated site about boats.", NAME, descriptor));
         assertFalse(PassageSelector.isDocumentRelevant("Fish Finder", "Find strange fish here.", NAME, descriptor));
-        DocumentAliases.setEnglishNameResolver((id, type) -> NAME);
+        installEnglishName();
         assertFalse(PassageSelector.isDocumentRelevant("Emerald Crown", "The Emerald Crown is green.",
                 "Emerald Crown", descriptor));
         assertTrue(PassageSelector.isDocumentRelevant("怪鱼寻觅器", "这是一个定位器。", "", descriptor));
@@ -265,7 +288,7 @@ class DocumentAliasesTest {
                 <a href="/search?query=fish">Strange Fish Finder</a>
                 <a href="/guide/1">Fish</a><a href="/guide/2">Strange Fish Finder</a></main></body></html>
                 """;
-        DocumentAliases.setEnglishNameResolver((id, type) -> NAME);
+        installEnglishName();
         var request = new RetrievalRequest(OperationKind.RETRIEVE_PUBLIC_GUIDE, "怪鱼寻觅器", item("怪鱼寻觅器", LOADER),
                 "", "1.21.1", 1);
         Fixture fetch = new Fixture(Map.of(root, landing, root + "guide/2", PAGE));
@@ -275,7 +298,28 @@ class DocumentAliasesTest {
     }
 
     @Test
-    void githubGuideAllowsOneListedSubdirectoryAndOnlyMatchingFilesInTheSameRepo(@TempDir Path dir) {
+    void githubLookupStopsAtRootForModsAndAfterOneDirectoryForObjects() {
+        String docs = "https://api.github.com/repos/team/guide/contents/docs";
+        var pages = Map.of(docs, """
+                [{"type":"dir","name":"guides","path":"docs/guides"}]
+                """, docs + "/guides", """
+                [{"type":"dir","name":"en","path":"docs/guides/en"}]
+                """);
+        var mod = new ExternalKnowledgeLookupDescriptor("MOD", "alexsmobs", "alexsmobs", "Alex's Mobs",
+                "", "alexsmobs", "Alex's Mobs", "", "1.21.1", LOADER, List.of(), "CONFIRMED");
+        for (var descriptor : List.of(mod, item("怪鱼寻觅器", LOADER))) {
+            Fixture fetch = new Fixture(pages);
+            new GitHubSourceAdapter(fetch, null, CLOCK)
+                    .retrieve("https://github.com/team/guide", lookup(NAME, descriptor), 1, deadline(), NONE);
+            assertEquals(descriptor.equals(mod) ? List.of(docs) : List.of(docs, docs + "/guides"),
+                    fetch.urls.stream().filter(url -> url.startsWith(docs)).toList());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = OperationKind.class, names = {"RETRIEVE_PUBLIC_GUIDE", "LOOKUP_MOD_DOCUMENTATION"})
+    void githubGuideAllowsOneListedSubdirectoryAndOnlyMatchingFilesInTheSameRepo(
+            OperationKind operation, @TempDir Path dir) {
         String docs = "https://api.github.com/repos/team/guide/contents/docs";
         String raw = "https://raw.githubusercontent.com/team/guide/main/docs/guides/strange-fish-finder.md";
         String rootListing = """
@@ -292,12 +336,12 @@ class DocumentAliasesTest {
                 """.formatted(raw);
         Fixture fetch = new Fixture(Map.of(docs, rootListing, docs + "/guides", guides,
                 raw, "# Field Guide\n\nThe Strange Fish Finder locates the home chunk with a sound wave."));
-        DocumentAliases.setEnglishNameResolver((id, type) -> NAME);
-        var request = new RetrievalRequest(OperationKind.RETRIEVE_PUBLIC_GUIDE, "怪鱼寻觅器", item("怪鱼寻觅器", LOADER),
-                "", "1.21.1", 1);
+        installEnglishName();
+        var request = new RetrievalRequest(operation, "怪鱼寻觅器", item("怪鱼寻觅器", LOADER), "", "1.21.1", 1);
         var cache = new ExternalKnowledgeDiskCache(() -> dir, CLOCK, 64, 2 * 1024 * 1024L);
         var adapter = new GitHubSourceAdapter(fetch, cache, CLOCK);
         var result = adapter.retrieve("https://github.com/team/guide", request, 1, deadline(), NONE);
+        assertEquals(1, result.documents().size(), fetch.urls.toString());
         assertTrue(result.documents().getFirst().excerpt().contains("sound wave"));
         assertTrue(adapter.retrieve("https://github.com/team/guide", request, 1, deadline(), NONE).allFromCache());
         assertEquals(List.of(docs, docs + "/guides", raw), fetch.urls);

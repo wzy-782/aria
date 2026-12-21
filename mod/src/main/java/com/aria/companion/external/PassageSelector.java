@@ -280,18 +280,14 @@ public final class PassageSelector {
                     return true;
                 }
             }
-            // An unverified translation needs a verbatim mention plus title or registry corroboration.
-            if (containsCjk(descriptor.displayName()) && DocumentAliases.englishName(descriptor).isEmpty()) {
-                String hint = DocumentAliases.articleHint(sanitizedQuery, descriptor);
-                if (!hint.isEmpty() && containsPhraseMatch(safeExcerpt, hint)) {
-                    if (containsPhraseMatch(safeTitle, hint)) {
+            // Repeating a guessed translation in the title and body adds no independent evidence.
+            if (containsCjk(descriptor.displayName()) && DocumentAliases.englishName(descriptor).isEmpty()
+                    && DocumentAliases.isArticleTitle(sanitizedQuery, descriptor)
+                    && containsPhraseMatch(safeExcerpt, sanitizedQuery)) {
+                for (String word : extractContentWordsForRelevance(
+                        extractRegistryPathPhrase(descriptor.registryId()), modNameWords, false)) {
+                    if (containsContentWord(safeTitle, word) || containsContentWord(safeExcerpt, word)) {
                         return true;
-                    }
-                    for (String word : extractContentWordsForRelevance(
-                            extractRegistryPathPhrase(descriptor.registryId()), modNameWords, false)) {
-                        if (containsContentWord(safeTitle, word) || containsContentWord(safeExcerpt, word)) {
-                            return true;
-                        }
                     }
                 }
             }

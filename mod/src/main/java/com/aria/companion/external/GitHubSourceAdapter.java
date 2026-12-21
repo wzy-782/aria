@@ -509,7 +509,10 @@ public final class GitHubSourceAdapter {
 
         DocsListing listing = parseAndRankMatchingDocsFiles(listingJson, docsSubPath, repoRef, request);
         // Only the root listing may lead to one advertised guide directory; still at most two files.
-        if ("docs".equals(docsSubPath) && request.operationKind() == OperationKind.RETRIEVE_PUBLIC_GUIDE
+        boolean allowGuideHop = request.operationKind() == OperationKind.RETRIEVE_PUBLIC_GUIDE
+                || (request.operationKind() == OperationKind.LOOKUP_MOD_DOCUMENTATION
+                        && PassageSelector.hasSpecificObject(request.lookupDescriptorOrNull()));
+        if ("docs".equals(docsSubPath) && allowGuideHop
                 && listing.files().isEmpty() && !listing.guidePath().isEmpty()
                 && remainingMs(deadlineEpochMs) > MIN_REMAINING_MS_FOR_HOP
                 && !isCancelled(cancellationToken) && !failure.isTerminalStop()) {
