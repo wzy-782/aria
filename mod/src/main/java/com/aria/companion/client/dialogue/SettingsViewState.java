@@ -42,8 +42,8 @@ public final class SettingsViewState {
     public static final String EXTERNAL_KNOWLEDGE_DISCLOSURE_ZH =
             "隐私说明：仅发送模组名、物品名与问题关键词至 Modrinth、GitHub、Minecraft Wiki 及模组官方文档站；绝不发送背包、坐标或账号信息。";
 
-    static final int[] MAX_OUTPUT_TOKEN_STEPS = {512, 1024, 2048, 4096, 8192};
-    static final int[] TIMEOUT_MS_STEPS = {15_000, 30_000, 45_000, 60_000, 90_000};
+    static final int[] MAX_OUTPUT_TOKEN_STEPS = {512, 1024, 2048, 4096, 8192, 16384};
+    static final int[] TIMEOUT_MS_STEPS = {15_000, 30_000, 45_000, 60_000, 90_000, 120_000};
 
     private static final Pattern BEARER_PATTERN =
             Pattern.compile("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]{6,}");

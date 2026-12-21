@@ -93,8 +93,8 @@ class W3cUxSettingsAndPinningTest {
     private static final String STORED_SECRET = "sk-test-w3c-stored-1234567890";
     private static final String UNSAVED_SECRET = "sk-test-w3c-unsaved-0987654321";
     private static final UUID OTHER_PLAYER_UUID = UUID.fromString("44444444-5555-6666-7777-888888888888");
-    private static final int[] RAW_TOKEN_STEPS = {512, 1024, 2048, 4096, 8192};
-    private static final int[] RAW_TIMEOUT_STEPS = {15_000, 30_000, 45_000, 60_000, 90_000};
+    private static final int[] RAW_TOKEN_STEPS = {512, 1024, 2048, 4096, 8192, 16384};
+    private static final int[] RAW_TIMEOUT_STEPS = {15_000, 30_000, 45_000, 60_000, 90_000, 120_000};
 
     private static final Map<String, Integer> W3C_NEW_LANG_KEYS = Map.ofEntries(
             Map.entry("screen.aria.settings.silent_mode_on", 0),
@@ -648,9 +648,10 @@ class W3cUxSettingsAndPinningTest {
         assertEquals("1.5", SettingsViewState.formatTimeoutSeconds(1_500));
         assertEquals("1.25", SettingsViewState.formatTimeoutSeconds(1_250));
         assertEquals("28", SettingsViewState.formatTimeoutSeconds(28_000));
+        assertEquals("120", SettingsViewState.formatTimeoutSeconds(120_000));
         assertEquals("1", SettingsViewState.formatTimeoutSeconds(1_000));
 
-        // Direct nextCycleStep check for simulated caps (4_096 vs 16_384) and empty allowed range.
+        // Direct nextCycleStep check for simulated caps (4_096 vs 8_192 vs 16_384, 90_000 vs 120_000) and empty range.
         assertEquals(512, SettingsViewState.nextCycleStep(
                 256, SettingsViewState.MAX_OUTPUT_TOKEN_STEPS, 64, 4_096));
         assertEquals(512, SettingsViewState.nextCycleStep(
@@ -658,11 +659,19 @@ class W3cUxSettingsAndPinningTest {
         assertEquals(8_192, SettingsViewState.nextCycleStep(
                 4_096, SettingsViewState.MAX_OUTPUT_TOKEN_STEPS, 64, 16_384));
         assertEquals(512, SettingsViewState.nextCycleStep(
+                8_192, SettingsViewState.MAX_OUTPUT_TOKEN_STEPS, 64, 8_192));
+        assertEquals(16_384, SettingsViewState.nextCycleStep(
                 8_192, SettingsViewState.MAX_OUTPUT_TOKEN_STEPS, 64, 16_384));
         assertEquals(512, SettingsViewState.nextCycleStep(
                 16_384, SettingsViewState.MAX_OUTPUT_TOKEN_STEPS, 64, 16_384));
         assertEquals(256, SettingsViewState.nextCycleStep(
                 300, SettingsViewState.MAX_OUTPUT_TOKEN_STEPS, 64, 256));
+        assertEquals(15_000, SettingsViewState.nextCycleStep(
+                90_000, SettingsViewState.TIMEOUT_MS_STEPS, 1_000, 90_000));
+        assertEquals(120_000, SettingsViewState.nextCycleStep(
+                90_000, SettingsViewState.TIMEOUT_MS_STEPS, 1_000, 120_000));
+        assertEquals(15_000, SettingsViewState.nextCycleStep(
+                120_000, SettingsViewState.TIMEOUT_MS_STEPS, 1_000, 120_000));
 
         int[] allowedTokens = Arrays.stream(RAW_TOKEN_STEPS)
                 .filter(s -> s >= CloudProviderConfig.MIN_MAX_OUTPUT_TOKENS
@@ -682,8 +691,10 @@ class W3cUxSettingsAndPinningTest {
         AtomicInteger listenerCalls = new AtomicInteger();
         defaultVs.setChangeListener(listenerCalls::incrementAndGet);
         defaultVs.cycleMaxOutputTokens();
+        assertEquals(16_384, defaultVs.getMaxOutputTokens());
         assertEquals(1, listenerCalls.get());
         defaultVs.cycleTimeoutMs();
+        assertEquals(120_000, defaultVs.getTimeoutMs());
         assertEquals(2, listenerCalls.get());
 
         // Non-step starting values 256 and 28_000 in ZH and EN, cycling through all allowed steps and wrapping.
