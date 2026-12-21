@@ -142,6 +142,55 @@ requests). Note: NeoFormRuntime's `:downloadAssets` still logged fetching Mojang
   `a5eb1cd` caught `loot_modifiers/inject/chests/abandoned_mineshaft.json` in `w7_02` (`86/87`),
   resolved in `45d8ed9` (`87/87` × 2).
 
+### 5.1 `pre.2` Follow-Up — Adaptive `/v1/responses` Hotfix (Verified Code Commit `49cd8e63f4d6c43b1b70e7bee8b8eb8f4e5fa5f5`)
+
+During live `v0.1.0-wave7-pre.1` playtesting, `gpt-6-luna` returned HTTP `400` on
+`POST /v1/chat/completions` when combining function `tools` with `reasoning_effort` (omitting
+`reasoning_effort` on retry still defaulted to a non-`none` effort). Commits `02e72df` and
+`49cd8e6` (6 files under `mod/src/{main,test}/java/com/aria/companion/providers/`, `+2,147 / -68`;
+zero `protocol/`, golden, 3D model, texture, UI, or save-schema changes; zero hardcoded model
+names) add adaptive stateless `POST {baseUrl}/responses` switching (`store: false`,
+`include: ["reasoning.encrypted_content"]`, `strict: false`, verbatim atomic replay via
+`OpenAiResponsesCodec`) for OpenAI-native endpoints and `reasoning_effort: "none"` (then
+`useNativeTools = false`) fallback for compatible proxies or `/responses` `400`/`404`/`405`
+downgrades, keeping the at-most-1-retry-per-call cap. See [docs/integrations.md](integrations.md)
+§11 for the full protocol and upstream `openai/openai-python` `f8be693b` schema notes.
+
+An independent read-only `ponytail-review` on `02e72df` (18 items: 8 must-fix, 7 should-fix, 3
+nice-to-have) was addressed in `49cd8e6`: salted cache keys reusing
+`SessionCredentialStore.computeSaltedDigest`, cache clearing with a generation guard on
+`shutdown()` / `clearConfiguration()` (also clearing `capabilityCache`) / credential-mutating
+`saveConfiguration()`, `call_id` hygiene and `putIfAbsent`, retry-cache convergence across
+two-parameter and `reasoning_effort` `400`s, no `/responses` lockout or retry on prompt/context
+`400`s (`context_length_exceeded`, `invalid_prompt`, `content_policy_violation`) or
+`max_output_tokens` range errors, cached `/responses` `404`/`405` downgrade without retry,
+empty-name stubs for truncated/`incomplete`/`in_progress` `function_call` items, `PROVIDER_ERROR`
+for `cancelled`/`in_progress`/`queued`, `commentary` vs `final_answer` separation, 3-tier byte-cap
+trimming (dropping cached verbatim `encrypted_content` before shrinking outputs or dropping whole
+rounds, plus stripping `tools`/`tool_choice` when all rounds drop under `tool_choice: "none"`),
+`256`-byte `/responses` envelope headroom, omitting `include` when `reasoning_effort` is empty, and
+tightening `suggestsResponses` to `v1/responses`. A speculative tool-free Responses-only branch was
+removed: `testConnectionAsync` and `generateAmbientReaction` remain tool-free on
+`/chat/completions`, so strictly Responses-only models that reject even tool-free
+`/chat/completions` are deferred.
+
+Verified from a clean `git archive 49cd8e6` (JDK 21, all 7 opt-in/API-key env vars unset, zero paid
+calls; `:downloadAssets` still logged fetching `17.json` despite `--offline`):
+
+- **JUnit 5 + build**: `146` suites, `1,428` total — **`1,425` passed**, `0` failed, `0` errors, `3`
+  opt-in skipped (including `OpenAiResponsesAdaptationTest` `14/14`). No `warning:` lines.
+- **Strict W3 continuity gate**: **`36/36` passed** (`13/13` unique scenarios `PASS`).
+- **Headless NeoForge `1.21.1` (`21.1.268`) GameTestServer** (`15/15` SHA-256-verified fixture JARs,
+  `22` loaded mods, 2 cold-world runs): **`87/87`** in `22.43 s` (only expected first-boot missing
+  `server.properties` `ERROR`, 2 `union:` `WARN`s, 1 intentional `ar.me.shared` `WARN`) and
+  **`87/87`** in `21.81 s` (`0` `ERROR`s, 2 `union:` `WARN`s, 1 intentional `ar.me.shared` `WARN`).
+- **JAR audit**: `3,103,109` bytes, `793` zip entries, **`752` Java 21 classes** (`major=65`),
+  **`14` non-class resources**, `3/3` embedded Blockbench atlases, `48` pose reports, SHA-256
+  `7be8eeaf3c3cae26cc1416972561755c293d300c793da90ff31a1ccecae7d08c`.
+- **Not re-run / unverified**: The 4 standalone Python/bash validators and the disposable real-asset
+  probe were not re-run (their inputs were untouched since `45d8ed9`). Live OpenAI `/v1/responses`
+  calls with `gpt-6-luna` remain unverified offline.
+
 ### Chinese IME Audit Findings
 
 - **Fixed**: `AriaDialogueScreen.keyPressed` now dispatches `Ctrl+Shift+C` (`Cmd+Shift+C` on macOS)

@@ -11,7 +11,7 @@
 **[Wave 7 改动与验收记录](docs/wave7.md)** · [Wave 6 改动与实测清单](docs/wave6.md) · [三人离线预览](reports/w5-3d-models/renders/trio_vs_reference.png)。Aria 默认使用 B 版脸型。升级测试时请先停用旧的头像试装资源包，避免覆盖内置模型；不要同时放两个版本的 JAR。
 
 - **纯 Java 云端推理与游戏内配置**：默认 `JAVA_LIVE` 模式，通过 `POST {baseUrl}/chat/completions` 支持 OpenAI（默认模型 `gpt-6-luna`）、DeepSeek（默认 `deepseek-flash`）与自定义 OpenAI 兼容端点（不设模型白名单）。API Key 仅在本次游戏会话内存中暂存（与 Base URL 绑定，绝不写入存档、日志或配置文件）；未配置密钥时严格 fail-closed，绝不静默伪造回复。
-  - **重试与截断恢复策略（诚实说明）**：仅当服务端返回 HTTP `400` 且明确拒绝 `max_tokens`、`max_completion_tokens`、`reasoning_effort`、`tools`（含 `tools[...]` / `tools.*`）或 `tool_choice` 参数时，才会做**至多 1 次**参数兼容重试（不支持原生工具调用的端点会自动回退到显式 JSON `tool_requests`，并在内存中有界缓存该端点与模型的兼容偏好，不存密钥；最终综合轮 `tool_choice: "none"` 的取值错误仅单次降级，不持久禁用原生工具）。此外，当回复因 `finish_reason=length` 被截断或推理占满为空时，在剩余时间预算内会做**至多 1 次**有界精简恢复调用。普通 `400`、`401`、`403`、`404`、`405`、`422`、`429`、`5xx`、重定向、超时、网络错误与已取消请求均**不会**自动重试。
+  - **重试与截断恢复策略（诚实说明）**：仅当服务端返回 HTTP `400` 且明确拒绝 `max_tokens`、`max_completion_tokens`、`reasoning_effort`、`tools`（含 `tools[...]` / `tools.*`）或 `tool_choice` 参数，或拒绝在 `/v1/chat/completions` 上同时使用函数工具与 `reasoning_effort`（如 `gpt-6-luna`）时，才会做**至多 1 次**参数/协议兼容重试（不硬编码模型名）。遇到 `tools` 与 `reasoning_effort` 冲突时：OpenAI 原生端点（`OPENAI` 预设或 `api.openai.com`）在报错指向 `v1/responses` 时会自动切换至无状态 `POST {baseUrl}/responses`（`store: false`，保留 `reasoning.effort` 与原生工具，回合内按需重放加密推理项并在内存中有界缓存，清除配置、更换密钥或关闭游戏时清空）；第三方 OpenAI 兼容代理（或 `/responses` 返回 `400`/`404`/`405` 降级后）在报错提示允许 `'none'` 时会回退到 `/chat/completions` + `reasoning_effort: "none"`；若仍不支持则回退到显式 JSON `tool_requests`（最终综合轮 `tool_choice: "none"` 的取值错误仅单次降级，不持久禁用原生工具；连接测试与环境观察不带工具，仍走 `/chat/completions`）。兼容偏好在内存中有界缓存（不存密钥，点击「清除配置」会一并重置）。此外，当回复因 `finish_reason=length` 被截断或推理占满为空时，在剩余时间预算内会做**至多 1 次**有界精简恢复调用。普通 `400`（含 `context_length_exceeded`、`invalid_prompt`、`content_policy_violation`）、`401`、`403`、`404`、`405`、`422`、`429`、`5xx`、重定向、超时、网络错误与已取消请求均**不会**自动重试。
 - **事件驱动的环境观察（诚实说明）**：配置并启用云端模型后，同伴**并非**定时轮询，也不会在挂机站立、捡取物品或破坏原版方块时发起调用（均为 `0` 次）。仅在**进入新群系或维度、踏入结构或看见刷怪笼、首次遇到陌生模组方块或生物、或真实战斗结束后**触发，向所配置的云端模型发送简短事实摘要（不含坐标、背包或聊天），可能消耗 Token，并在本地系统消息区给出可追问的短提示。常规冷却 `100` 秒（群系或维度提示后，高优先级的结构、刷怪笼或战后事件最快 `25` 秒可触发），默认上限每小时 `18` 次（硬上限 `24` 次）。可随时在设置页「免打扰」开关、`/aria mute` 或对话中输入 `先别主动说话` 关闭（与「联网查阅官方文档」相互独立）。
 - **通用整合包感知与原生只读调研 Agent（不绑死特定整合包）**：启动及数据包重载时自动索引已安装模组（支持 300+ 模组按内容量排序与分页检索，并从固定白名单文件 `config/bcc-common.toml`、`modrinth.index.json`、`manifest.json` 识别整合包名称与版本）、已注册维度与实体、注册物品、标签与运行时 `RecipeManager` 配方（支持通用 Codec 提取与常见模组机器解析）；采集手持物品（含跨轮换物记录与模组归属）、20 格内准星锁定目标与周围 360° 20 格内最多 8 个可见实体、当前群系/结构/天气/时间、存档隔离的背包与已观察容器，以及探索见闻。旅伴在单轮内通过原生 OpenAI 兼容 `tools` 调用 **23 个受审只读工具**（`20` 个本地 + `3` 个外网，默认上限 `6` 轮 / `16` 次工具调用 / `4` 次外网检索，对话栏实时显示查阅进度，不再停在“我查一下”空话上），可查询物品运行时机制（工具等级/挖掘速度/修复材料/护甲与动物铠甲/食物/属性）、本地公开图鉴（手册、Patchouli、Markdown 与 `lang` 提示/Ponder/JEI 说明，双语搜索与分页）、所属模组公开数据包 JSON 与非执行 ASM 字节码行为摘要。发往云端前执行可见性过滤（剥离未开战利品箱、宝箱/考古/宝库类战利品表与 `loot_modifiers`、未加载区块与隐藏进度/奖励）；不可信图鉴/数据包/字节码进入回合后同样禁止触发移动与记忆写入。
 - **问物品和生物**：可以先问“这是什么生物？”，再说“龙”“它能骑吗？”。旅伴会重新看当前可见的对象，同名或看不见时请重新指明。问手持物用途时，优先参考已安装模组随附的公开图鉴。能查到配方不代表知道右键效果。
@@ -125,13 +125,13 @@
 ## 6. 当前验证状态与诚实边界
 
 - **已通过自动化验证（无头 Linux / 零付费 API Key）**：
-  - Java 21 编译（有弃用提示）与全量 JUnit 5 测试套件（`145` 个测试类、`1,414` 项总计：`1,411` 通过、`0` 失败、`3` 个需显式 opt-in 的测试默认跳过）；
+  - Java 21 编译（有弃用提示）与全量 JUnit 5 测试套件（`146` 个测试类、`1,428` 项总计：`1,425` 通过、`0` 失败、`3` 个需显式 opt-in 的测试默认跳过）；
   - 严格 W3 连续性验收门禁（`ARIA_W3_CONTINUITY_STRICT=true`）：`13/13` 场景通过（`W3ContinuityAcceptanceTest` `8/8`、`W3ContinuityScorerTest` `28/28`）；
   - 真实无头 NeoForge `1.21.1`（`21.1.268`）`runGameTestServer`（`15` 个隔离固件 JAR、`22` 个已加载模组）：连续两次冷启动 `87/87` GameTest 通过；
-  - 独立标准库 Python 自检：书信校验（`reports/c-letters/validate_letters.py`，`17` 份材料通过、`0` 错误、`1` 条缺少 `input/` 目录提示）、规划校验器（`reports/d-planning/eval/`，`19` 项通过）、验收器自检（`reports/d-acceptance/`，通过）与性能基准自检（`reports/h-benchmark/`，`7/7` 通过）；
-  - 产物 JAR（`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`）仅含 Java 21 字节码（`748` 个类、`major=65`）与 `14` 个非类资源（含三位旅伴的 `entity_models/*_v2.json`、`textures/entity/*_v2.png` 及旧版回退贴图），不含 `gametest` 类、第三方模组、客户端侧越界引用或密钥。
+  - 独立标准库 Python 自检（于 `45d8ed9` 运行，后续 `pre.2` 仅改动云端提供方代码、未重跑）：书信校验（`reports/c-letters/validate_letters.py`，`17` 份材料通过、`0` 错误、`1` 条缺少 `input/` 目录提示）、规划校验器（`reports/d-planning/eval/`，`19` 项通过）、验收器自检（`reports/d-acceptance/`，通过）与性能基准自检（`reports/h-benchmark/`，`7/7` 通过）；
+  - 产物 JAR（`mod/build/libs/aria-neoforge-1.21.1-0.1.0.jar`）仅含 Java 21 字节码（`752` 个类、`major=65`）与 `14` 个非类资源（含三位旅伴的 `entity_models/*_v2.json`、`textures/entity/*_v2.png` 及旧版回退贴图），不含 `gametest` 类、第三方模组、客户端侧越界引用或密钥。
 - **尚未在真实交互环境验证（需本机实测）**：
   - 真实 Minecraft `1.21.1` 图形客户端渲染与交互（Aria/Ember/Lyra v2 高精度 3D 模型、表情、动画与 `-Daria.client.legacyModels=true` 回退、2/6/12 格实机画面、GPU 帧率、光影兼容、手持物品握持、坐船/矿车坐高、Lyra 戴帽 `1.991` 格高度通过两格门洞、Blockbench 桌面端打开回写、`CompanionEquipmentScreen` 预览框与 Shift+右键、`CompanionSelectScreen`、`AriaSettingsScreen`、真实 Netty C2S 发包、自定义语音资源包播放及中文 IME 选词；`reports/w5-3d-models/` 下的渲染图均为离线软件渲染，并非实机截图）；
-  - 填入真实云端模型 API Key（如 `gpt-6-luna`）后的端到端实战游玩体验、自然语言跟随/停留、长期记忆回提、重生语气、延迟与 Token 消耗；
+  - 填入真实云端模型 API Key（如 `gpt-6-luna`）后的真实 `POST /v1/responses`（`store: false` 与加密推理项重放）连通性、端到端实战游玩体验、自然语言跟随/停留、长期记忆回提、重生语气、延迟与 Token 消耗；
   - Windows PowerShell 脚本 `scripts/run_tests.ps1`（本轮在 Linux 无 `pwsh` 环境下仅做静态检查）；
   - 公开广泛分发前对 `minecraft.wiki` / `zh.minecraft.wiki` 的 Weird Gloop 站点运维许可与 API Key 分发安全复核。
